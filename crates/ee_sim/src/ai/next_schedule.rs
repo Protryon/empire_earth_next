@@ -134,6 +134,11 @@ impl Tick {
         Some(Self { time, session: session.clone(), trace, input_tick: crate::ai::llm::ReplySlot::read(w) })
     }
 
+    /// A restored arena may replace a session between the log and this turn.
+    pub fn publication(&self, world: &crate::World) -> Option<crate::world::view::WorldPublication> {
+        Arc::ptr_eq(&self.session, world.ai_session()).then(|| crate::world::view::WorldPublication::from_world(world))
+    }
+
     /// Emit this line after releasing the read and before loading the AI catalog.
     pub fn trace_line(&self) -> Option<&[u8]> {
         self.trace.as_deref().map(str::as_bytes)

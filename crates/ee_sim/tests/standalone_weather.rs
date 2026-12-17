@@ -1,0 +1,259 @@
+//! Storms must progress without a graphics manager or a presentation sink.
+use ee_base::random::URandom;
+use ee_sim::app::options_fields::EeAppOptionsFields;
+use ee_sim::app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::world::environment::{StormProjection, StormRect};
+use ee_sim::world::game_hooks::{GameSession, WorldStore};
+use ee_sim::world::view::{PublishedWorld, WorldRecords};
+use ee_sim::world::Map;
+use ee_sim::World;
+
+#[derive(Default)]
+struct Header {
+    rts: EeRtsWorldFields,
+    fields: EeWorldFields,
+    options: EeAppOptionsFields,
+    lobby: EeAppOptionsFields,
+}
+
+struct Session {
+    store: WorldStore,
+    // PublishedWorld borrows these records by address. Drop the store first.
+    _header: Box<Header>,
+}
+
+impl Session {
+    fn new() -> Self {
+        let mut world = World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 12;
+        map.reserve_tiles(144);
+        map.reset_grid(144);
+        for y in 0..12 {
+            for x in 0..12 {
+                let (index, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+            }
+        }
+        let mut header = Box::<Header>::default();
+        header.rts.mMap = world.install_map(map) as *mut _;
+        header.rts.mGameSpeed = 1.5;
+        let publication = PublishedWorld {
+            records: WorldRecords {
+                object: std::ptr::from_ref(header.as_ref()).expose_provenance(),
+                rts: std::ptr::from_ref(&header.rts).expose_provenance(),
+                fields: std::ptr::from_ref(&header.fields).expose_provenance(),
+                game_options: std::ptr::from_ref(&header.options).expose_provenance(),
+                lobby_options: std::ptr::from_ref(&header.lobby).expose_provenance(),
+            },
+            clock: world.shared.clock.clone(),
+        };
+        GameSession::publish(&mut world, publication);
+        Self { store: WorldStore::new(world), _header: header }
+    }
+
+    fn advance(&self, manager: usize, time: u32, schedule: &mut StormSchedule) -> Vec<StormProjection> {
+        let shared = self.store.shared();
+        shared.environment.advance_storms(&self.store, manager, time, &shared.recording, schedule)
+    }
+}
+
+#[test]
+fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
+    let live = Session::new();
+    let loaded = Session::new();
+    let a = live.store.shared();
+    let b = loaded.store.shared();
+    let mut schedule =
+        StormSchedule { interval: 100, max_storms: 0, wind: 1.25e-6, target: 1.4e-6, rate: 1e-8, ..Default::default() };
+    let mut snow = StormState {
+        fields: new_fields(STORM_SNOW),
+        route: StormRoute { start: [4, 4], goal: [8, 4] },
+        path: vec![[8, 4], [5, 4]],
+        center: [4, 4],
+        tiles: (1..=7).flat_map(|y| (1..=7).map(move |x| [x, y])).collect(),
+        ..Default::default()
+    };
+    snow.fields.mState = 3;
+    snow.fields.mNextMoveTime = 200;
+    snow.area.set(StormRect::at([4, 4]).grown(3, 12));
+    a.environment.install_manager(1);
+    a.environment.add_state(1, 11, snow);
+    a.random.set_seed(17);
+    let before = live.advance(1, 50, &mut schedule);
+    assert!(!before[0].moved);
+    assert_eq!(a.random.seed(), 17);
+    assert_eq!(schedule.wind, 1.25e-6 + 1e-8);
+    assert_eq!(schedule.next_step, 200);
+
+    // The loaded storm gets its saved bounds before the effect archive
+    // supplies the center and tiles. The old manager is still active.
+    let saved = a.environment.storm_state(1, 11).unwrap();
+    let mut staged = StormState { fields: saved.fields, route: saved.route, path: saved.path, ..Default::default() };
+    staged.area.set(saved.area.bounds());
+    b.environment.install_manager(1);
+    let mut previous = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    previous.area.set(StormRect::at([9, 9]));
+    b.environment.add_state(1, 10, previous);
+    b.environment.add_state(2, 11, staged);
+    b.environment.restore_storm(2, 11, saved.center, &saved.tiles);
+    assert!(b.environment.in_snow([9, 9]));
+    assert!(!b.environment.in_snow([4, 4]));
+    b.environment.install_manager(2);
+    b.environment.clear_storms(1);
+    b.environment.uninstall_manager(1);
+    assert!(!b.environment.in_snow([9, 9]));
+    assert!(b.environment.in_snow([4, 4]));
+    assert!(!b.environment.in_snow([8, 4]));
+    b.random.set_seed(a.random.seed());
+    let mut resumed = schedule;
+    let mut reference = URandom::new(17);
+    let stay = reference.generate_range(15000., 45000.);
+    let deadline = 200 + (1.5 * stay).round_ties_even() as u32;
+    for (time, state) in [(200, 7), (deadline - 1, 7), (deadline, 5), (deadline + 150, 6)] {
+        let left = live.advance(1, time, &mut schedule);
+        let right = loaded.advance(2, time, &mut resumed);
+        assert_eq!((left.len(), right.len()), (1, 1));
+        let (l, r) = (&left[0], &right[0]);
+        assert_eq!(l.state.fields.mState, state);
+        assert_eq!(l.state.fields.mNextMoveTime, deadline);
+        assert_eq!(l.state.center, [5, 4]);
+        assert_eq!(l.state.path, [[8, 4]]);
+        assert_eq!(l.state.tiles[0], [2, 1]);
+        assert_eq!(l.state.tiles[48], [8, 7]);
+        assert_eq!((l.moved, l.expired), (time == 200, state == 6));
+        assert_eq!((l.handle, l.moved, l.expired), (r.handle, r.moved, r.expired));
+        assert_eq!(l.state.fields, r.state.fields);
+        assert_eq!(l.state.tiles, r.state.tiles);
+        assert_eq!(l.state.center, r.state.center);
+        assert_eq!(l.state.path, r.state.path);
+        assert_eq!(l.state.area.bounds(), r.state.area.bounds());
+        assert_eq!(l.output.intensity, Some(l.state.fields.mIntensity));
+        assert_eq!(l.output.intensity, r.output.intensity);
+        assert_eq!(l.output.end_effect, r.output.end_effect);
+        assert_eq!(l.output.reset_color, r.output.reset_color);
+        assert_eq!(schedule, resumed);
+        for shared in [&a, &b] {
+            assert_eq!(shared.random.seed(), reference.seed);
+            assert_eq!(shared.environment.in_snow([8, 4]), state != 6);
+            assert!(!shared.environment.in_snow([1, 4]));
+        }
+        assert_eq!(live.store.update(World::take_outputs), loaded.store.update(World::take_outputs));
+    }
+    assert!(a.environment.active_storm_states().is_empty());
+    assert!(b.environment.active_storm_states().is_empty());
+}
+
+#[test]
+fn reverse_sweep_releases_snow_before_the_rain_probe_and_wind_draw() {
+    let session = Session::new();
+    let shared = session.store.shared();
+    let env = &shared.environment;
+    shared.random.set_seed(1);
+    env.install_manager(3);
+    let mut rain = StormState { fields: new_fields(STORM_RAIN), ..Default::default() };
+    rain.fields.mState = 7;
+    rain.fields.mNextMoveTime = 1000;
+    rain.fields.mEndTime = 50;
+    env.add_state(3, 21, rain);
+    let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    snow.fields.mState = 5;
+    snow.area.set(StormRect::at([2, 2]));
+    env.add_state(3, 22, snow);
+    assert!(env.in_snow([2, 2]));
+
+    let mut schedule = StormSchedule { state: 2, max_storms: 2, interval: 100, ..Default::default() };
+    let results = session.advance(3, 50, &mut schedule);
+    assert_eq!(results.len(), 2);
+    let (snow, rain) = (&results[0], &results[1]);
+    assert_eq!((snow.handle, snow.expired, snow.state.fields.mState), (22, true, 6));
+    assert_eq!((rain.handle, rain.expired, rain.state.fields.mState), (21, false, 5));
+    assert!(!snow.output.reset_color);
+    assert!(rain.output.reset_color);
+    assert!(!env.in_snow([2, 2]));
+    assert!(env.storm_state(3, 22).is_none());
+    assert_eq!(env.storm_handles(3), [21]);
+
+    // Expiration freed a slot. The successful rain probe takes two draws
+    // without spawning another storm. Wind must receive the third.
+    let mut reference = URandom::new(1);
+    assert!(reference.generate_range(0.0001, 1.) <= 0.2);
+    reference.generate();
+    let target = reference.generate_range(1.25e-6, 1.4285714e-6);
+    assert_eq!(schedule.target, target);
+    assert_eq!(shared.random.seed(), reference.seed);
+    assert_eq!((schedule.state, schedule.next_step), (0, 200));
+    assert!(session.store.update(World::take_outputs).is_none());
+}
+
+#[test]
+fn enabled_manager_advances_before_paths_without_consuming_visuals() {
+    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
+
+    let session = Session::new();
+    let shared = session.store.shared();
+    let env = &shared.environment;
+    env.install_manager(3);
+    let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    snow.fields.mState = 7;
+    snow.fields.mNextMoveTime = 1000;
+    snow.area.set(StormRect::at([2, 2]));
+    env.add_state(3, 22, snow);
+
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| {
+        clock.mGameClock = 0.;
+        clock.mTicksToProcess = 5;
+    });
+    shared.random.set_seed(17);
+    let mut draws = URandom::new(17);
+    let mut schedule = StormSchedule { next_step: 1000, interval: 1000, max_storms: 0, ..Default::default() };
+    let mut yaw = 0.;
+    for time in [500, 1000, 1500, 2000, 2500] {
+        let tick = TickDriver::begin(&session.store, time).unwrap();
+        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let manager = WeatherManager::Enabled { manager: 3, schedule };
+        let (storms, weather) = resources.after_civilization().weather(0., yaw, Some(manager));
+        yaw = weather.yaw;
+        draws.generate(); // Tick random.
+        draws.generate(); // Wind direction.
+        assert_eq!(shared.random.seed(), draws.seed);
+        let due = matches!(time, 1000 | 2500);
+        assert_eq!(weather.environment_ms, due.then_some(time));
+        assert!(env.in_snow([2, 2]));
+        let (paths, update) = storms.advance_storms();
+        assert_eq!(update.is_some(), due);
+        if let Some(update) = update {
+            assert_eq!(update.manager, 3);
+            assert_eq!(update.changes.len(), 1);
+            schedule = update.schedule;
+            // Speed is 1.5. Publishing this deadline keeps the two intermediate
+            // ticks from advancing the storm's final state prematurely.
+            assert_eq!(schedule.next_step, time + 1500);
+            if time == 1000 {
+                assert_eq!(schedule.target, draws.generate_range(1.25e-6, 1.4285714e-6));
+            }
+            // Drop the projection without applying any visual effects.
+        }
+        assert_eq!(shared.random.seed(), draws.seed);
+        assert_eq!(env.in_snow([2, 2]), time < 2500);
+        let state = env.storm_state(3, 22).map(|snow| snow.fields.mState);
+        assert_eq!(
+            state,
+            match time {
+                500 => Some(7),
+                2500 => None,
+                _ => Some(5),
+            }
+        );
+
+        let (units, capture) = paths.after_weather().after_area().update_units(None);
+        capture.unwrap();
+        let (completion, ai) = units.after_effects().after_calamities().after_log(false, &0);
+        assert!(ai.is_none());
+        completion.finish(time + 1);
+    }
+    assert_eq!(shared.clock.saved().mNumTicksDone, 5);
+    assert!(session.store.update(World::take_outputs).is_none());
+}

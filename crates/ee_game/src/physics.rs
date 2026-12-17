@@ -22,7 +22,7 @@ use std::sync::Mutex;
 
 use ee_sim::units::game_over::{BeforeScenario, VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
-use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherStep};
+use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -181,7 +181,7 @@ mod sys {
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
-    pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
+    pub(super) use crate::screens::area_effect_ffi::record_area_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
@@ -296,7 +296,7 @@ mod sys {
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
+    pub fn record_area_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
@@ -1055,9 +1055,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
-    let area = update_weather(p, weather).after_weather();
+    let area = update_weather(weather).after_weather();
     if area.area_due {
-        sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
+        sys::record_area_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
     let players = area.after_area();
     if players.shift_due {
@@ -1094,17 +1094,12 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
             ee_base::error::debug_out(line);
         }
         frame.owner.defer_outputs(|| {
-            let scripts = ee_sim::ai::next_game::ScriptInputs::new(
-                object(p).owner,
-                frame.token,
-                crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-                crate::cp_engine::ais(),
-            );
+            let catalog = crate::cp_engine::ais();
             use ee_sim::units::tick_driver::ai::Request;
             let reply = frame.owner.llm.take_response(tick.input_tick());
-            let Some(mut decisions) = tick.start(reply) else { return };
+            let Some(mut decisions) = tick.start_game(frame.owner, frame.token, catalog, reply) else { return };
             let mut profile = None;
-            while let Some(request) = decisions.run(scripts) {
+            while let Some(request) = decisions.run() {
                 match request {
                     Request::StartProfile => profile = Some(std::time::Instant::now()),
                     Request::Civilization { player, path } => {
@@ -1435,23 +1430,26 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
 }
 
 /// Publish the weather before the environment manager advances its storms.
-fn update_weather(p: P, step: WeatherStep<'_>) -> PathStep<'_> {
+fn update_weather(step: WeatherStep<'_>) -> PathStep<'_> {
     let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
-    let deadline = {
+    let input = if manager == 0 {
+        None
+    } else {
         let env = crate::gamecpp::records::env_mut(manager);
-        env.mIsEnabled.then_some(env.mNextStep)
+        env.mIsEnabled
+            .then(|| WeatherManager::Enabled { manager, schedule: ee_sim::app::storm::StormSchedule::from(&*env) })
     };
     let time_of_day = crate::gamecpp::records::g_fields().mTimeOfDay;
     let yaw = crate::gamecpp::records::world(world()).mWindYaw;
-    let (paths, weather) = step.weather(time_of_day, yaw, deadline);
+    let (storms, weather) = step.weather(time_of_day, yaw, input);
     if let Some(next) = weather.daylight {
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
     }
     crate::gamecpp::records::world(world()).mWindYaw = weather.yaw;
     crate::gamecpp::records::g_fields().mWindDirection = weather.wind;
-    if let Some(time) = weather.environment_ms {
-        let recording = object(p).shared.recording.clone();
-        crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);
+    let (paths, update) = storms.advance_storms();
+    if let Some(update) = update {
+        crate::gamecpp::weather::publish_storms(update);
     }
     paths
 }

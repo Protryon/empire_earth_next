@@ -4,6 +4,15 @@ Static trace of `3a2b559f78` for the [deterministic engine plan](ee-sim-determin
 
 Paths below start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Line numbers in the dispatch column refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L638) at the audited revision. These are code paths, with no runtime comparison or claim of observed checksum drift.
 
+## Changes in rounds 136 through 143
+
+The historical StartCalamity row below is closed. All 20 class kinds now
+use sim-owned records on cast and restore. The game no longer decides
+whether to register, update or retire an order. Capture and audio observe
+the same ordered transitions. Camera shake remains local, and the random
+stream advances independently of graphics setup success. See the
+[execution boundary](ee-sim-calamity-boundary.md).
+
 ## Changes in rounds 134 and 135
 
 `OrderMedia` handles sound nodes and asset lifetimes for morale and logic

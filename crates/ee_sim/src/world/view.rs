@@ -99,6 +99,7 @@ enum ReadSession<'w> {
     RecordsOnly,
     /// Pin only the arena identity. Every projection still borrows the live store.
     Live(&'w WorldStore),
+    StandaloneVm(std::sync::Weak<WorldStore>),
     #[cfg(any(test, feature = "test-world"))]
     Fixture(&'w dyn GameWorld),
 }
@@ -108,6 +109,7 @@ impl<'w> ReadSession<'w> {
     fn bind(owner: &'w dyn GameWorld) -> Self {
         match owner.access(std::panic::Location::caller()) {
             Access::Standalone(store) | Access::Connected { store, .. } => Self::Live(store),
+            Access::StandaloneVm(store) => Self::StandaloneVm(store.clone()),
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => Self::Fixture(owner),
         }
@@ -144,6 +146,11 @@ impl WorldPublication {
 
     pub(crate) fn from_world(world: &crate::World) -> Self {
         Self { records: world.published_rts.clone(), _thread: PhantomData }
+    }
+
+    /// The caller must already own simulation access, as for WorldRead::from_store.
+    pub(crate) fn read_for_vm(self, store: &std::sync::Weak<WorldStore>) -> WorldRead<'static> {
+        WorldRead { publication: self, handles: RecordRead::new(ReadSession::StandaloneVm(store.clone())) }
     }
 
     /// The caller must already own simulation access, as for WorldRead::from_store.
@@ -239,6 +246,7 @@ impl RecordRead<'_> {
     pub(crate) fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
         match self.session {
             ReadSession::Live(store) => store.inspect(read),
+            ReadSession::StandaloneVm(ref store) => store.upgrade()?.inspect(read),
             #[cfg(any(test, feature = "test-world"))]
             ReadSession::Fixture(owner) => owner.inspect(read),
             _ => panic!("unit and group views require a world owner"),

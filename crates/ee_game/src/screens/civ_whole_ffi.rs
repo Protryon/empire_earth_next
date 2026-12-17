@@ -77,18 +77,24 @@ fn delete_selected_file(form: i64) -> i64 {
 
 /// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
 /// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
-/// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
+/// name; then the capture's CVAF record (TEST ONLY). The load's result.
 pub(crate) fn apply_civilization_file(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     name: &[u8],
     player: usize,
 ) -> i32 {
-    use crate::screens::civ_file_calls::{Application, CivFileContext};
-    let mut ctx = CivFileContext::new(owner, player, name);
-    let files = ctx.files.clone();
-    let result = {
-        let mut app = Application { c: &mut crate::screens::game_cpp::Ffi, ctx: &mut ctx };
-        ee_sim::tech::civ_file::apply_file(&mut app, name, files.tables())
+    let files = owner.inspect(ee_sim::tech::capture_rec::CivilizationFiles::from_world);
+    let mut io = crate::screens::game_cpp::Ffi;
+    let result = match super::civ_load::resolve(&mut io, &files, name) {
+        Ok(choice) => {
+            let purchase = choice.begin(owner, player as u64, Some(crate::civilization::allow_custom()));
+            if let Some(capture) = purchase.capture() {
+                super::civ_capture::manager(&mut io, capture);
+            }
+            purchase.finish();
+            0
+        }
+        Err(result) => result,
     };
     if files.recording().active() {
         files.commit(b"CVAF", &super::civ_capture::apply_file(name, player, result));
@@ -106,9 +112,7 @@ pub(crate) fn apply_player_civilization(owner: &dyn ee_sim::world::game_hooks::G
     apply_civilization_file(owner, &name, player);
 }
 
-use super::area_effect_lists::EffectList;
 use crate::screens::game_cpp::AreaFfi;
-use ee_sim::tech::area_effect::UnitEffectList;
 use ee_sim::tech::area_records::AreaRecords;
 
 /// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).
@@ -141,12 +145,6 @@ impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
     }
 }
 
-/// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: ee_base::fs::FileHandle) -> i32 {
-    let ffi = &mut AreaFfi { owner: None, records };
-    crate::screens::area_effect_running::load_templates(ffi, crate::screens::ae_direct::aem_manager(records), file)
-}
-
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
 pub(crate) fn ee_screens_aes_save(
     owner: &crate::sim_world::WorldCell,
@@ -171,19 +169,6 @@ pub(crate) fn restore_areas(
         &mut AreaFfi { owner: Some(owner), records: &owner.shared().areas },
         state,
     );
-}
-
-pub(crate) fn ee_screens_ael_remove(
-    owner: &crate::sim_world::WorldCell,
-    records: &AreaRecords,
-    unit: usize,
-    kind: i32,
-) -> bool {
-    crate::screens::area_effect_lists::remove(
-        &mut AreaFfi { owner: Some(owner), records },
-        EffectList(unit, UnitEffectList::Generated),
-        kind as i64,
-    )
 }
 
 // ---- the builder's entry points

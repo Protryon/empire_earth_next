@@ -1,8 +1,8 @@
 //! A cast reads the map, participants, nearby units and continents from one
 //! world. Region searches and placement checks share that same borrow.
+use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
-use super::calamity_update::{CalamityHost, EeCalamityCall, EeCalamityOp as Op, EeCalamityReply, EeCalamityState};
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
 use crate::World;
@@ -143,8 +143,8 @@ impl<'a> Cast<'a> {
     }
 }
 
-impl CalamityHost for Cast<'_> {
-    fn call(&mut self, _: &mut EeCalamityState, c: &EeCalamityCall) -> EeCalamityReply {
+impl CastQueries for Cast<'_> {
+    fn query(&mut self, c: &EeCalamityCall) -> EeCalamityReply {
         use crate::astar::cm_unit::PATH_NON_SPACE;
         let mut out = EeCalamityReply::default();
         let (x, y) = (c.index as u32, c.index2 as u32);
@@ -228,7 +228,8 @@ impl CalamityHost for Cast<'_> {
             }
             Op::CasterIsRadioMan => out.ok = self.radio_man,
             Op::TileFree => out.ok = crate::units::uc_rest::tile_free_in_world(self.world, [c.index, c.index2]),
-            _ => unreachable!("unexpected cast operation {:?}", c.op),
+            #[cfg(test)]
+            Op::UnitsNear | Op::TileUnblocked => unreachable!("unexpected cast operation {:?}", c.op),
         }
         out
     }

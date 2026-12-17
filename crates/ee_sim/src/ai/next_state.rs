@@ -201,7 +201,7 @@ pub(super) enum ScriptPlan {
     Missing,
     Failed,
     Ready,
-    Open(Vec<u8>),
+    Open { script: Vec<u8>, seed: u64 },
 }
 
 impl NextState {
@@ -218,6 +218,7 @@ impl NextState {
         &mut self,
         session: &super::Session,
         id: u32,
+        game_seed: u32,
         entries: &[crate::ai::manifest::Entry],
     ) -> ScriptPlan {
         if self.script.is_empty() {
@@ -240,7 +241,7 @@ impl NextState {
         } else if self.lua.is_some() {
             ScriptPlan::Ready
         } else {
-            ScriptPlan::Open(self.bind_script(entries))
+            ScriptPlan::Open { script: self.bind_script(entries), seed: super::lua_value::seed(game_seed, id) }
         }
     }
 
@@ -665,20 +666,26 @@ mod tests {
             ..Default::default()
         }];
         let mut s = NextState::default();
-        assert_eq!(s.plan_script(&session, 2, &entries), ScriptPlan::Open(b"normal".to_vec()));
+        assert_eq!(
+            s.plan_script(&session, 2, 7, &entries),
+            ScriptPlan::Open { script: b"normal".to_vec(), seed: 0x0000_0007_0000_0002 }
+        );
         assert_eq!(s.ai, b"default");
         assert!(s.capabilities.unwrap().sees_all);
         s.assign_ai(b"default");
         assert!(s.capabilities.unwrap().sees_all);
         s.assign_ai(b"other");
         assert!(s.capabilities.is_none());
-        assert_eq!(s.plan_script(&session, 1, &entries), ScriptPlan::Open(b"normal".to_vec()));
+        assert_eq!(s.plan_script(&session, 1, 0, &entries), ScriptPlan::Open { script: b"normal".to_vec(), seed: 1 });
         s.script.clear();
-        assert_eq!(s.plan_script(&session, 1, &entries), ScriptPlan::Open(b"override".to_vec()));
+        assert_eq!(
+            s.plan_script(&session, 1, u32::MAX, &entries),
+            ScriptPlan::Open { script: b"override".to_vec(), seed: 0xffff_ffff_0000_0001 }
+        );
         s.failed = true;
-        assert_eq!(s.plan_script(&session, 1, &entries), ScriptPlan::Failed);
+        assert_eq!(s.plan_script(&session, 1, 7, &entries), ScriptPlan::Failed);
         s.script.clear();
-        assert_eq!(s.plan_script(&session, 2, &entries), ScriptPlan::Missing);
+        assert_eq!(s.plan_script(&session, 2, 7, &entries), ScriptPlan::Missing);
     }
 
     #[test]

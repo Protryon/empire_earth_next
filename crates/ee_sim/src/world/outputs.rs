@@ -54,7 +54,6 @@ pub enum Output {
     DestroyEffect(EffectHandle),
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
-    StartCalamity(crate::tech::calamity_record::CalamityStart),
     OrderMedia(crate::tech::calamity_record::OrderMedia),
     ObserveOrder(crate::tech::calamity_record::OrderObservation),
     ObserveCalamity(crate::tech::calamity_record::CastObservation),
@@ -143,8 +142,15 @@ impl MediaRequest {
         // consumer to complete an upgrade transaction before the next call.
         #[cfg(not(test))]
         let request = if let Output::UpgradeMedia(request) = self.0 {
-            if let super::game_hooks::Access::Standalone(store) = owner.access(std::panic::Location::caller()) {
-                return store.apply_upgrade(request);
+            use super::game_hooks::Access;
+            match owner.access(std::panic::Location::caller()) {
+                Access::Standalone(store) => return store.apply_upgrade(request),
+                Access::StandaloneVm(store) => {
+                    return store.upgrade().expect("closed Lua session").apply_upgrade(request)
+                }
+                Access::Connected { .. } => {}
+                #[cfg(feature = "test-world")]
+                Access::Fixture => {}
             }
             Self::upgrade(request)
         } else {
@@ -210,10 +216,6 @@ impl crate::World {
 
     pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
         self.outputs.push(Output::ObserveCalamity(cast));
-    }
-
-    pub(crate) fn start_calamity(&mut self, start: crate::tech::calamity_record::CalamityStart) {
-        self.outputs.push(Output::StartCalamity(start));
     }
 
     pub(crate) fn tech_media(&mut self, player: usize, kind: crate::tech::node_media::Media, id: i32, load: bool) {

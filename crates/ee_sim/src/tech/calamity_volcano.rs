@@ -1,0 +1,199 @@
+//! Volcano placement, footprint clearance and the shared storm/volcano retirement.
+use super::calamity_record::{DisasterStep, OrderMedia, OrderObservation};
+use crate::{
+    terrain::TerrainField,
+    units::rec,
+    world::{
+        effects::{EffectPlace, EffectRequest},
+        outputs::MediaRequest,
+    },
+};
+use ee_base::math::{types::Ge3DPoint, um::floor};
+
+#[cfg(not(test))]
+use crate::{
+    units::{
+        cu_body, group_host::GameGroups, selection, u12a_small, uck_kinds, unit_calls, uu_reads::VolcanoSite, waypoints,
+    },
+    world::game_hooks::GameWorld,
+};
+
+// The Windows max macro takes the second operand on ties and unordered comparisons.
+fn wmax(a: f32, b: f32) -> f32 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+fn maximum_height(terrain: &TerrainField, at: Ge3DPoint) -> f32 {
+    let radius = floor(3.5);
+    let (cx, cy) = (floor(at.x), floor(at.y));
+    let mut maximum = None;
+    // Keep the original tile and corner order for ties and unordered heights.
+    for y in (cy.wrapping_sub(radius)..cy.wrapping_add(radius)).rev() {
+        let y = y + 1;
+        for x in cx.wrapping_sub(radius)..cx.wrapping_add(radius) {
+            for (u, v) in [(x, y + 1), (x + 1, y + 1), (x + 1, y), (x, y)] {
+                // At a diamond edge a tile can have only some corners on the mesh.
+                if terrain.is_valid_point(u as u32, v as u32) {
+                    maximum = Some(wmax(maximum.unwrap_or(f32::MIN), terrain.z(u as u32, v as u32)));
+                }
+            }
+        }
+    }
+    maximum.unwrap_or(at.z)
+}
+
+pub(super) fn start(step: &mut DisasterStep<'_>) {
+    let target = step.links.mTargetLocation;
+    let at = Ge3DPoint::new(target.x - 0.5, target.y - 1.5, target.z);
+    if step.capture {
+        OrderObservation::StartPoint(at).emit(step.owner);
+    }
+    MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[0], place: EffectPlace::Placed { at } })
+        .submit(step.owner);
+    let maximum = step.owner.inspect(|world| {
+        let map = rec::MapSource::Published.select(world).expect("volcano on a published map");
+        maximum_height(&map.terrain, at)
+    });
+    step.fields.mHeight = maximum + step.class.start_size;
+    step.commit();
+    OrderMedia::StartSound { handle: step.handle }.emit(step.owner);
+}
+
+#[cfg(not(test))]
+fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
+    let mut scan = None;
+    let mut tiles = Vec::new();
+    // Collect the original footprint once. Search through stationary parts
+    // under the same borrow and resume only after a movement callback.
+    while let Some((move_to, mut transform)) = owner.update(|world| {
+        let (site, parts) = scan.get_or_insert_with(|| {
+            let size = world.unit_classes().by_handle(class).expect("live volcano class").fields.mTileSize;
+            let site = VolcanoSite::new([floor(at.x - 0.5), floor(at.y - 0.5)], size);
+            let mut parts = Vec::new();
+            site.collect_units(world, &world.shared.recording, &mut parts);
+            (site, parts.into_iter())
+        });
+        parts.find_map(|part| {
+            let displacement = site.displacement(world, part, &mut tiles)?;
+            let location = world.units().get_by_handle(displacement.unit)?.physical_model.location;
+            Some((displacement, location))
+        })
+    }) {
+        let unit = move_to.unit;
+        [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = move_to.point;
+        u12a_small::game::set_transformation_of(owner, unit, &transform.m, true);
+        if move_to.reset_path {
+            waypoints::drop_path(owner, unit);
+            cu_body::start_action(
+                &mut cu_body::game::Game::for_owner(owner),
+                unit,
+                crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+            );
+            uck_kinds::game::current_action(owner, unit, false);
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn build(step: &mut DisasterStep<'_>) {
+    use super::calamity_storm::{bind_target, set_built, spawn};
+    let Some((class, unit)) = spawn(step, step.fields.mHeight - 0.9) else { return };
+    set_built(step.owner, unit);
+    clear_area(step.owner, class, step.links.mTargetLocation);
+    bind_target(step, unit);
+}
+
+#[cfg(not(test))]
+pub(super) fn create(step: &mut DisasterStep<'_>) -> i32 {
+    build(step);
+    // Both effects are attempted even on failed placement. The lava glow
+    // precedes the smoke generator and neither retains a handle.
+    let unit = step.links.mTargetUnit as u64;
+    let request = |graphic_effect| EffectRequest {
+        graphic_effect,
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+    };
+    MediaRequest::effect(request(step.class.effects[2])).submit(step.owner);
+    let smoke = request(step.class.effects[1]);
+    let result = step.owner.update(|world| emit_smoke(world, smoke));
+    if step.capture {
+        OrderObservation::CreateVolcano(result).emit(step.owner);
+    }
+    result
+}
+
+fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
+    // Smoke generator setup always succeeds after admission. Let the
+    // renderer assign the handle after any nested effects it creates.
+    let plan = smoke.admission(world).expect("unit effect");
+    if plan.create {
+        world.emit_effect(smoke);
+    }
+    plan.result
+}
+
+#[cfg(not(test))]
+pub(super) fn kill_target(owner: &dyn GameWorld, target: u64) {
+    unit_calls::game::kill_for(owner, target, false, false, false);
+    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn highest_corner_uses_the_shifted_six_tile_square() {
+        let mut terrain = TerrainField::default();
+        terrain.create_flat_mesh(32, 32);
+        let at = Ge3DPoint::new(32.5, 32.5, 1.);
+        terrain.set_z(29, 36, 4.);
+        terrain.set_z(35, 30, 6.);
+        terrain.set_z(35, 29, 8.);
+        terrain.set_z(36, 35, 10.);
+        assert_eq!(maximum_height(&terrain, at), 6.);
+        terrain.set_z(29, 36, 7.);
+        assert_eq!(maximum_height(&terrain, at), 7.);
+    }
+
+    #[test]
+    fn partial_footprints_keep_valid_corners_along_the_diamond() {
+        let mut terrain = TerrainField::default();
+        terrain.create_flat_mesh(32, 32);
+        // A rectangular bounds test would still allow (28, 0).
+        assert!(!terrain.is_valid_point(28, 0));
+        terrain.set_z(31, 0, 9.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(32., 0., 1.)), 9.);
+        terrain.set_z(0, 32, 8.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(0., 32., 1.)), 8.);
+        terrain.set_z(32, 64, 7.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(32., 63., 1.)), 7.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(-10., -10., 1.)), 1.);
+    }
+
+    #[test]
+    fn equal_and_unordered_heights_take_the_second_corner() {
+        assert_eq!(wmax(f32::NAN, 1.), 1.);
+        assert!(wmax(1., f32::NAN).is_nan());
+        assert_eq!(wmax(-0., 0.).to_bits(), 0.0f32.to_bits());
+    }
+
+    #[test]
+    fn smoke_without_a_volcano_reports_failure_unless_filtered_by_detail() {
+        let mut world = crate::World::new();
+        let table = world.shared.graphic_effects.clone();
+        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, mDetailLevel: 1, ..Default::default() };
+        let smoke = EffectRequest {
+            graphic_effect: table.fixture(fields, 0) as u64,
+            place: EffectPlace::Unit { unit: 0, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        assert_eq!(emit_smoke(&mut world, smoke), 0);
+        table.set_detail(1);
+        assert_eq!(emit_smoke(&mut world, smoke), crate::world::effects::EFFECT_NOT_MADE);
+        assert!(world.take_outputs().is_none());
+    }
+}

@@ -55,7 +55,7 @@ impl ScheduledEffect {
 
 /// Replaying a loaded game arms the trigger timer once. Pending effects
 /// may replace later entries, but appends wait until the next replay.
-pub struct PendingReplay {
+pub(super) struct PendingReplay {
     manager: ScenarioManagerId,
     slots: Option<std::ops::Range<usize>>,
 }
@@ -66,7 +66,7 @@ impl PendingReplay {
 
     pub fn resume(&mut self, store: &mut ScenarioStore) -> Option<ScheduledEffect> {
         use super::lists::ScenarioElementKind::Pending;
-        let m = store.manager_mut(self.manager).expect("live manager");
+        let m = store.manager_mut(self.manager)?;
         let slots = self.slots.get_or_insert_with(|| {
             m.fields.mTriggerTimer = super::round::TRIGGER_INTERVAL;
             0..m.lists.list(Pending).len()
