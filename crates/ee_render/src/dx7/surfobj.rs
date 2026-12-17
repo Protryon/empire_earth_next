@@ -35,8 +35,8 @@ pub trait DxObjects: 'static {
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: Self::Screen) -> Self::Surface;
     /// `surface->Reference()`.
     fn surface_reference(&self, surface: Self::Surface);
-    /// `surface->Dereference()`: the last reference deletes the surface ([`EeDx7Surface::delete`]).
-    fn surface_dereference(&self, surface: Self::Surface);
+    /// `surface->Dereference()`: the last reference deletes the surface ([`EeDx7Surface::delete`]) on `gx`.
+    fn surface_dereference(&self, gx: &mut dyn Gx, surface: Self::Surface);
     /// The surface's GX surface (`mSurface`). The surface is not borrowed by the caller.
     fn surface_gx(&self, surface: Self::Surface) -> Option<GxSurface>;
     /// `surface->GetAllocatedSize()`: its bytes and its attached surfaces'. The surface is not borrowed by the caller.
@@ -81,8 +81,8 @@ impl DxObjects for GameObjects {
     fn surface_reference(&self, surface: SurfaceShell) {
         surface.shared().reference();
     }
-    fn surface_dereference(&self, surface: SurfaceShell) {
-        surface.shared().release(&mut crate::ge::cppobj::outer_gx());
+    fn surface_dereference(&self, gx: &mut dyn Gx, surface: SurfaceShell) {
+        surface.shared().release(gx);
     }
     fn surface_gx(&self, surface: SurfaceShell) -> Option<GxSurface> {
         surface.surface().gx
@@ -285,11 +285,11 @@ impl<D: DxObjects> EeDx7Surface<D> {
 
     /// `~DX7Surface`: ends any text lock, dereferences the attached surfaces, releases the GX surface (not a back
     /// buffer's: the flip chain owns it), then frees the object.
-    pub fn delete<G: Gx + ?Sized>(mut self, gx: &mut G) {
+    pub fn delete(mut self, gx: &mut dyn Gx) {
         self.text_unlock();
         for &surface in &self.attached {
             // this surface holds a reference to each attached surface (a chain never contains itself), and gives it up
-            self.objects.surface_dereference(surface);
+            self.objects.surface_dereference(gx, surface);
         }
         if self.desc.mType != SurfaceType::BackBuffer {
             gx.release_surface(self.surface());
@@ -315,7 +315,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
         let result = surface::detach(gx, host, self.surface(), other);
         if result == K_OK {
             self.attached.remove(index);
-            self.objects.surface_dereference(child);
+            self.objects.surface_dereference(gx, child);
         }
         result
     }

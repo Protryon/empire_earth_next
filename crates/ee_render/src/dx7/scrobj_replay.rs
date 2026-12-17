@@ -638,7 +638,7 @@ impl DxObjects for ReplayObjects {
     fn surface_reference(&self, surface: Serial) {
         reference(surface);
     }
-    fn surface_dereference(&self, surface: Serial) {
+    fn surface_dereference(&self, _gx: &mut dyn Gx, surface: Serial) {
         dereference(surface);
     }
     fn surface_gx(&self, surface: Serial) -> Option<GxSurface> {
