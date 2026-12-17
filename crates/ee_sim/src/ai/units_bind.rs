@@ -339,10 +339,6 @@ struct KnownUnit<'t> {
 }
 
 impl<'t> Game<'t> {
-    fn gaia(&self) -> u64 {
-        self.world.player(0).map_or(0, |p| p.handle())
-    }
-
     /// `EECPUnitsAlive`
     fn alive(&self, id: i32) -> Option<UnitView<'t>> {
         if id <= 0 {
@@ -1699,7 +1695,7 @@ fn lua_mark(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// `EECPUnitsRouteArgs`: the tiles at 1-4 and the options at `opts` -> (x1, y1, x2, y2, avoid, avoid_lost, sea)
-fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i32; 7]> {
+fn route_args(l: LuaCtx<'_>, opts: i32, g: &Seat<'_>, s: StateRef) -> Option<[i32; 7]> {
     for i in 1..=4 {
         if !is_int(l, i) {
             return None;
@@ -1713,19 +1709,25 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
     let avoid = avoid.clamp(0, 100);
     let avoid_lost = avoid_lost.clamp(0, 100);
     let sea = opt_bool(l, opts, c"sea", false);
-    let map = g.world.map()?;
-    let ok = |x: i32, y: i32| x >= 0 && y >= 0 && map.tile(x as i64, y as i64).is_some();
-    if !ok(x1, y1) || !ok(x2, y2) {
-        return None;
-    }
-    let now = g.world.game_time() as i32;
     s.scan(|world, st| {
-        if st.danger_w <= 0 {
-            let size = host_ops::map_size(world, true);
-            danger_build(world, g.world.num_players(), &g.me, st, size, now);
+        let published = g.t.view();
+        let map = match published {
+            Some(view) => view.map()?,
+            None => crate::world::MapView::from_world(world)?,
+        };
+        let ok = |x: i32, y: i32| x >= 0 && y >= 0 && map.tile(i64::from(x), i64::from(y)).is_some();
+        if !ok(x1, y1) || !ok(x2, y2) {
+            return None;
         }
-    });
-    Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
+        if st.danger_w <= 0 {
+            let (size, players) = match published {
+                Some(view) => (host_ops::map_size(world, true), view.num_players()),
+                None => (installed_danger_size(world), crate::ids::PlayerId::MAX_SLOTS as u64),
+            };
+            danger_build(world, players, &g.me, st, size, g.game_time() as i32);
+        }
+        Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
+    })
 }
 
 fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) {
@@ -1741,7 +1743,7 @@ fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) 
 fn lua_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    let Some(g) = input.game() else { return 0 };
+    let Some(g) = input.command_seat(l) else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
     charge(l, s, 5000);
     let (found, expanded) = route(s, &a, a[4], a[5]);
@@ -1779,7 +1781,7 @@ fn lua_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    let Some(g) = input.game() else { return 0 };
+    let Some(g) = input.command_seat(l) else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
     charge(l, s, 2000);
     let (found, expanded) = route(s, &a, 0, 0);
@@ -2072,18 +2074,40 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.attack(ids, target, {queue})`: the target seen now, or a building the player remembers
 fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::CanAttack, "attack");
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
+    let s = match begin(l, &g, false, Test::CanAttack, "attack") {
+        Ok(state) => state,
+        Err(n) => return n,
+    };
     let id = forwarded_arg(l, s, 2);
-    let Some(target) = g.alive(id) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    if let Some(p) = target.player() {
-        if p.handle() == g.me.handle() || (p.handle() != g.gaia() && g.is_ally(&p)) {
-            return result(l, BAD_ARGUMENT, 0, 0);
+    let reason = s.read(|world, st| {
+        let Some(target) = g.alive_in(world, id) else { return BAD_ARGUMENT };
+        let gaia = g.gaia_in(world).map_or(0, |p| p.handle());
+        if let Some(p) = target.player_in(world) {
+            if p.handle() == g.me.handle() || (p.handle() != gaia && g.is_ally(&p)) {
+                return BAD_ARGUMENT;
+            }
         }
-    }
-    let known = g.seen(&target, g.gaia()) || s.with(|st| st.memory.get(&id).is_some_and(|r| r.building != 0));
-    if !known {
-        trace_cmd(&g, s, "attack", NOT_SEEN, 0, id, 0);
-        return result(l, NOT_SEEN, 0, 0);
+        let seen = target.tile_xy().0 != NO_TILE && target.tile_in(world).is_some_and(|tile| g.tile_seen(&tile));
+        if !seen && st.memory.get(&id).is_none_or(|r| r.building == 0) {
+            return NOT_SEEN;
+        }
+        // An installed order must resolve the same target in the group
+        // command roster as it did in the player's bucket. Check this only
+        // after visibility, so hidden targets cannot reveal registration.
+        if input.world.is_none() && world.unit_store.object_of(id as u32) != Some(target.handle()) {
+            return BAD_ARGUMENT;
+        }
+        OK
+    });
+    if reason != OK {
+        if reason == NOT_SEEN {
+            trace_cmd(&g, s, "attack", NOT_SEEN, 0, id, 0);
+        }
+        return result(l, reason, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
     run(

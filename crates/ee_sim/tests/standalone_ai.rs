@@ -123,7 +123,11 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     memory.lost = ai.danger(0, 0, "lost")
                     memory.influence = ai.danger(0, 0, "influence")
                 end
-                if memory.width == 9 then memory.near = ai.enemy_near(2, 2) end
+                if memory.width == 9 then
+                    memory.near = ai.enemy_near(2, 2)
+                    local _, reason = ai.attack({0x01000001}, 0x02000007)
+                    memory.attack_reason = reason
+                end
                 if memory.width == 1 then
                     local resources = ai.resources({has_room=true})
                     local patch = ai.unit(7)
@@ -858,10 +862,29 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             unit.rts.mTileY = 2;
             unit.rts.mTileNode = TileNodeHandle::from_u64(1);
             unit.unit.mUnitClass = Some(class);
-            unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            unit.unit.mStats = stats;
             unit.unit.mHitPoints = 25;
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let bucket = &mut world.player_mut(other).unwrap().buckets[7];
+            bucket.first = handle as usize;
+            bucket.count = 1;
+            let mut attacker = Box::new(Unit::new(true));
+            attacker.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            attacker.rts.mUnitID = 0x0100_0001;
+            attacker.rts.mPlayer = Some(me);
+            attacker.rts.mIsValid = true;
+            attacker.rts.mTileX = 2;
+            attacker.rts.mTileY = 2;
+            attacker.unit.mUnitClass = Some(class);
+            attacker.unit.mStats = stats;
+            attacker.unit.mHitPoints = 20;
+            let (soldier, own) = world.units_mut().insert(attacker, false);
+            world.units_mut().get_mut(soldier).unwrap().unit.mComplexUnit = Some(soldier);
+            let bucket = &mut world.player_mut(me).unwrap().buckets[1];
+            bucket.first = own as usize;
+            bucket.count = 1;
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 9;
             map.reserve_tiles(1);
@@ -877,6 +900,7 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
         for (ms, war, timer, near) in [(1000, 1, 60000, sees_all), (2000, 1, 60001, false), (3000, 0, 0, false)] {
             store.update(|world| {
                 world.player_mut(me).unwrap().saved.mEnemies[2] = war;
+                world.player_mut(me).unwrap().rts.mSeesAll = ms == 2000;
                 world.units_mut().get_mut(key).unwrap().complex.mTargetSearchTimer = timer;
             });
             let (end, ai) = turn(&store, ms);
@@ -888,6 +912,13 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
                 panic!("missing memory")
             };
+            // The through-fog influence permission never authorizes an attack.
+            // Visible but unregistered targets and allies also refuse the order.
+            let reason = if ms == 1000 { "not_seen" } else { "bad_argument" };
+            assert!(
+                values.contains(&(OwnedKey::Str(b"attack_reason".to_vec()), Value::Str(reason.as_bytes().to_vec()))),
+                "{values:?}"
+            );
             assert!(
                 values.contains(&(OwnedKey::Str(b"near".to_vec()), Value::Bool(near))),
                 "sees_all {sees_all} ms {ms}: {values:?}"
