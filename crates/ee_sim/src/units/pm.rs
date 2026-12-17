@@ -716,7 +716,7 @@ pub trait PmHost {
     fn push_motion(
         &mut self,
         unit: u64,
-        speed: f32,
+        limit: PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
     /// A roll note may reenter before we inspect contact and rest state.
@@ -784,14 +784,6 @@ macro_rules! rb {
     };
 }
 pub(crate) use {rb, rd, wr};
-
-pub(crate) fn tile_x(c: &mut Ctx, u: EeUnitsPmUnit) -> i32 {
-    c.h.rts_summary(u.obj).1
-}
-
-pub(crate) fn tile_y(c: &mut Ctx, u: EeUnitsPmUnit) -> i32 {
-    c.h.rts_summary(u.obj).2
-}
 
 pub(crate) fn unit_id(c: &mut Ctx, u: EeUnitsPmUnit) -> u32 {
     c.h.rts_summary(u.obj).0
@@ -1534,19 +1526,29 @@ fn speed_mode_for(
     mode
 }
 
+/// A helicopter caps a push by current speed, other models use group-adjusted top speed.
+#[derive(Clone, Copy)]
+pub enum PushLimit {
+    Current,
+    Maximum,
+}
+
 impl crate::units::step::UnitStep<'_> {
     pub(super) fn push_motion(
         self,
-        speed: f32,
+        limit: PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
         let mut input = crate::units::motion::EeUnitsPushIn {
             period: tick.collision_period,
-            max_velocity: speed,
             tick_seconds: tick.tick_seconds,
             ..Default::default()
         };
         if let Some(u) = self.key.and_then(|k| self.world.units().get(k)) {
+            input.max_velocity = match limit {
+                PushLimit::Current => u.complex.mVelocity,
+                PushLimit::Maximum => crate::units::pm_flight::rates_in(self.world, u).linear.max,
+            };
             input.loc_x = u.physical_model.location.x();
             input.loc_y = u.physical_model.location.y();
             input.push_x = u.complex.mPushVelocityX;
@@ -1571,14 +1573,14 @@ impl crate::units::step::UnitStep<'_> {
 }
 
 /// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
-pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::units::motion::EeUnitsPush {
-    let (input, p) = c.h.push_motion(u.obj, speed, &c.t);
+pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, limit: PushLimit) -> crate::units::motion::EeUnitsPush {
+    let (input, p) = c.h.push_motion(u.obj, limit, &c.t);
     if c.h.noting() {
         let mut words = [
             bits(input.push_x),
             bits(input.push_y),
             input.period,
-            bits(speed),
+            bits(input.max_velocity),
             bits(input.tick_seconds),
             bits(input.loc_x),
             bits(input.loc_y),
@@ -1633,8 +1635,7 @@ impl super::step::UnitStep<'_> {
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
     let mut stopped = false;
-    let max = c.h.motion(u.obj).linear.max;
-    let p = push_step(c, u, max);
+    let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);

@@ -218,8 +218,7 @@ pub(crate) fn heli_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMHelicopter::Move`: the push (capped at its speed) applied onto a tile it can stand on; the push cleared.
 pub(crate) fn heli_move(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let speed = rd!(c, u, mVelocity);
-    let p = push_step(c, u, speed);
+    let p = push_step(c, u, PushLimit::Current);
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
