@@ -5,7 +5,7 @@ use super::{CivTimer, Divergence, StormUpdate, TickDriver, Weather, WeatherManag
 use crate::{
     ai::{llm::ReplyReplay, manifest::Entry},
     ids::PlayerId,
-    scenario::round::{OfflineRound, RoundError},
+    scenario::round::{OfflineInputs, OfflineRound, RoundError},
     tech::civ_file::Civilization,
     world::game_hooks::WorldStore,
 };
@@ -27,6 +27,7 @@ pub struct Inputs<'a> {
     pub yaw: f32,
     pub weather: Option<WeatherManager>,
     pub scripts: Option<Scripts<'a>>,
+    pub scenario: OfflineInputs<'a>,
     pub round: Option<&'a mut OfflineRound>,
 }
 
@@ -83,7 +84,7 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
     let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
     let result = if let Some(round) = input.round {
         round.time_of_day = time_of_day;
-        let result = round.run(store.as_ref()).map_err(Error::Scenario)?;
+        let result = round.run_with_inputs(store.as_ref(), input.scenario).map_err(Error::Scenario)?;
         time_of_day = round.time_of_day;
         Some(result)
     } else {
