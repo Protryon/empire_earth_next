@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::Ge3DPoint;
 use ee_base::random::RandomStream;
 use std::sync::Arc;
 
@@ -27,9 +27,6 @@ impl CarrierHost for ClsGame<'_> {
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
         super::unit_queries::UnitQueries { unit: carrier, class: 0 }
             .inspect_target_for(self.owner, |target| carrier_tag(target, plane, index))
-    }
-    fn set_orientation(&mut self, unit: u64, o: GeOrientation) {
-        crate::units::cls_move::MoveHost::edit_cx(self, unit, |cx| cx.mOrientation = o);
     }
     fn flight_command(&mut self, class: u64, unit: u64) -> cr::FlightCommand {
         crate::units::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, u| {
@@ -65,14 +62,6 @@ impl CarrierHost for ClsGame<'_> {
         );
         #[cfg(test)]
         let _ = (class, unit, p);
-    }
-    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
-        super::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
-            super::cls_air::air_control_in(world, u, class)?;
-            let height = u.rts.mTile.and_then(|at| world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
-            Some((u.physical_model.location, height))
-        })
-        .flatten()
     }
     fn land(&mut self, unit: u64, landing: cr::Landing) {
         super::cls_move_host::RoutePlan::Land(landing).apply(self.owner, unit);
@@ -176,7 +165,8 @@ impl RouteHeight {
 
 /// `EEUnitClass::LandableReturnToAirport(unit)`.
 pub fn ee_units_cr_return_to_airport(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> u8 {
-    u8::from(cr::return_to_airport(&mut ClsGame::new(owner), class, unit))
+    super::cls_move_host::RoutePlan::ReturnToAirport(class).apply(owner, unit);
+    1
 }
 
 // The carrier supplies the animation and scaled transform, the plane supplies its frame.
