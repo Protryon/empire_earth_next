@@ -205,10 +205,13 @@ pub struct EePathQueued {
 pub struct PathManager {
     /// Standalone managers (including replay hosts) have no registered owner.
     owner: Weak<ManagerSlot>,
+    // Running keeps the slot alive, but only Installed keeps this generation alive.
+    installation: Option<Weak<()>>,
+    pool: u64,
     nodes: Vec<Node>,
     /// Nested cancellation unlinks these nodes immediately. Their callers
     /// still own the machines until the host finishes using them.
-    active: Vec<u32>,
+    active: Vec<(u64, u32)>,
     free: Vec<u32>,
     pub paths: VecDeque<u32>,
     pub auto_paths: VecDeque<u32>,
@@ -237,6 +240,134 @@ impl Queue {
             Self::Tile => &mut manager.paths,
             Self::Graph => &mut manager.auto_paths,
         }
+    }
+}
+
+/// One detached machine action. The host never needs a reference to a
+/// manager or node, even for a forced completion or restored graph.
+#[derive(Clone, Copy)]
+struct Expansion {
+    queue: Queue,
+    node: u32,
+    pool: u64,
+    machine: u64,
+    complete: bool,
+}
+
+impl Expansion {
+    fn prepare(m: &PathManager, queue: Queue, node: u32, complete: bool) -> Option<Self> {
+        if m.retired() || m.active.contains(&(m.pool, node)) {
+            return None;
+        }
+        let machine = match queue {
+            Queue::Tile => m.node(node).path_machine,
+            Queue::Graph => m.node(node).graph_machine,
+        };
+        Some(Self { queue, node, pool: m.pool, machine, complete })
+    }
+
+    fn run(self, host: &mut dyn PathHost) -> (bool, i64) {
+        match self.queue {
+            Queue::Tile => host.run_tile(self.machine, self.complete),
+            Queue::Graph => {
+                host.run_graph(self.machine, if self.complete { GraphRun::Complete } else { GraphRun::Resume })
+            }
+        }
+    }
+
+    fn queued(self, m: &mut PathManager) -> bool {
+        !m.retired() && m.pool == self.pool && self.queue.entries(m).contains(&self.node)
+    }
+
+    /// Reset unlinked the machine but could not destroy it during its run.
+    /// A replacement installation has a different arena, possibly with the
+    /// very same numeric handle. Never release into that arena.
+    fn invalidated(self, m: &mut PathManager, host: &mut dyn PathHost) -> bool {
+        if m.retired() {
+            return true;
+        }
+        if m.pool == self.pool {
+            return false;
+        }
+        m.during_callback(|| match self.queue {
+            Queue::Graph => host.delete_graph(self.machine),
+            Queue::Tile => host.delete_tile(self.machine),
+        });
+        true
+    }
+
+    fn resume(self, m: &mut PathManager, host: &mut dyn PathHost, running: bool) -> bool {
+        if self.invalidated(m, host) {
+            return false;
+        }
+        let n = self.node;
+        if !self.complete {
+            let node = m.node_mut(n);
+            node.passes = node.passes.wrapping_add(1);
+        }
+        let rotate = running && !self.complete;
+        if self.queued(m) {
+            if rotate {
+                match self.queue {
+                    Queue::Tile => host.grow_tile_limit(self.machine),
+                    Queue::Graph => host.grow_graph_limit(self.machine),
+                }
+            } else if self.queue == Queue::Graph {
+                let unit = m.unit_of(host, n);
+                let target = GraphTarget { unit, request: m.node(n).request };
+                m.during_callback(|| host.apply_graph(self.machine, target));
+                if unit != 0 && self.queued(m) {
+                    m.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::AutoWaypoint);
+                }
+            } else {
+                m.finish_path(host, n);
+                if self.complete && self.queued(m) {
+                    let unit = m.unit_of(host, n);
+                    m.cancel_auto_paths(host, unit);
+                }
+            }
+            if self.invalidated(m, host) {
+                return false;
+            }
+        }
+        let entries = self.queue.entries(m);
+        if let Some(index) = entries.iter().position(|&id| id == n) {
+            entries.remove(index);
+            if rotate {
+                entries.push_back(n);
+                return true;
+            }
+        }
+        m.recycle(host, self.queue, n);
+        false
+    }
+}
+
+/// A pass yields one machine at a time. A nested operation may change the
+/// next node. Only the spent budget survives between iterations.
+struct QueuePass {
+    queue: Queue,
+    spent: i64,
+}
+impl QueuePass {
+    fn next(&self, m: &mut PathManager) -> Option<Expansion> {
+        if self.spent >= STEP_BUDGET {
+            return None;
+        }
+        let node = *self.queue.entries(m).front()?;
+        Expansion::prepare(m, self.queue, node, false)
+    }
+
+    fn run(queue: Queue, m: &mut PathManager, host: &mut dyn PathHost) -> bool {
+        let mut pass = Self { queue, spent: 0 };
+        while let Some(action) = pass.next(m) {
+            let (steps, _) = m.expand(host, action);
+            pass.spent = pass.spent.wrapping_add(steps);
+            if m.pool != action.pool || m.retired() {
+                return false;
+            }
+        }
+        !m.retired()
     }
 }
 
@@ -272,14 +403,13 @@ impl PathManager {
     }
 
     fn release_unit(&mut self, host: &mut dyn PathHost, n: u32) {
-        let id = self.node(n).unit;
+        let id = std::mem::replace(&mut self.node_mut(n).unit, EE_PATH_NO_UNIT);
         if id != EE_PATH_NO_UNIT {
             let unit = host.held_unit(id);
             if unit != 0 {
                 self.during_callback(|| host.unit_reference(unit, false));
             }
         }
-        self.node_mut(n).unit = EE_PATH_NO_UNIT;
     }
 
     /// The node's unit (resolved), 0 for none.
@@ -322,8 +452,11 @@ impl PathManager {
 
     /// `ReleaseNode`: its unit released, back to the pool (its request stays until the node's reuse).
     fn release_node(&mut self, host: &mut dyn PathHost, n: u32) {
+        let pool = self.pool;
         self.release_unit(host, n);
-        self.free.push(n);
+        if self.pool == pool && !self.retired() {
+            self.free.push(n);
+        }
     }
 
     /// The pool freed (`mNodePool.Release()`): every node's unit and request released.
@@ -342,6 +475,7 @@ impl PathManager {
             }
             end = start;
         }
+        self.pool = self.pool.wrapping_add(1);
         self.nodes.clear();
         self.free.clear();
     }
@@ -376,18 +510,28 @@ impl PathManager {
     /// `ReleaseGraphMachine`
     fn release_graph_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
         if self.spare_graphs.len() < SPARE_GRAPH_MACHINES {
+            let pool = self.pool;
             self.during_callback(|| host.release_graph(machine));
-            self.spare_graphs.push_back(machine);
-        } else {
-            self.during_callback(|| host.delete_graph(machine));
+            if self.retired() {
+                return;
+            }
+            if self.pool == pool {
+                self.spare_graphs.push_back(machine);
+                return;
+            }
         }
+        self.during_callback(|| host.delete_graph(machine));
     }
 
     /// `ReleasePathMachine`
     fn release_path_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
         let keep = self.spare_paths.len() < SPARE_PATH_MACHINES;
+        let pool = self.pool;
         self.during_callback(|| host.release_tile(machine, keep));
-        if keep {
+        if self.retired() {
+            return;
+        }
+        if keep && self.pool == pool {
             self.spare_paths.push_back(machine);
         } else {
             self.during_callback(|| host.delete_tile(machine));
@@ -412,17 +556,20 @@ impl PathManager {
     /// must never find this node again, or remove its successor.
     fn dequeue(&mut self, host: &mut dyn PathHost, queue: Queue, index: usize) {
         let n = queue.entries(self).remove(index).unwrap();
-        if !self.active.contains(&n) {
+        if !self.active.contains(&(self.pool, n)) {
             self.recycle(host, queue, n);
         }
     }
 
     fn recycle(&mut self, host: &mut dyn PathHost, queue: Queue, n: u32) {
+        let pool = self.pool;
         match queue {
             Queue::Tile => self.release_path_machine(host, self.node(n).path_machine),
             Queue::Graph => self.release_graph_machine(host, self.node(n).graph_machine),
         }
-        self.release_node(host, n);
+        if self.pool == pool && !self.retired() {
+            self.release_node(host, n);
+        }
     }
 
     /// `FreePaths`
@@ -542,7 +689,7 @@ impl PathManager {
         }
         let id = Self::unit_id(host, unit);
         if let Some(i) = self.find_in(&self.auto_paths, unit, id) {
-            self.advance(host, Queue::Graph, self.auto_paths[i], true);
+            self.complete_search(host, Queue::Graph, self.auto_paths[i]);
         }
     }
 
@@ -552,19 +699,23 @@ impl PathManager {
             return;
         }
         if let Some(i) = self.auto_paths.iter().position(|&n| self.node(n).request == request) {
-            self.advance(host, Queue::Graph, self.auto_paths[i], true);
+            self.complete_search(host, Queue::Graph, self.auto_paths[i]);
         }
     }
 
     /// `CompletePath`: the unit's graph search, then its tile search, finished at once.
     pub fn complete_path(&mut self, host: &mut dyn PathHost, unit: u64) {
         if !self.auto_paths.is_empty() {
+            let pool = self.pool;
             self.cancel_auto_path(host, unit);
+            if self.pool != pool || self.retired() {
+                return;
+            }
         }
         let Some(n) = self.find_path(host, unit) else {
             return;
         };
-        self.advance(host, Queue::Tile, n, true);
+        self.complete_search(host, Queue::Tile, n);
     }
 
     // ---- the requests
@@ -701,18 +852,6 @@ impl PathManager {
         }
     }
 
-    /// `FinishGraphPath`: the graph path applied; a unit that now has an auto waypoint goal asks its tile path.
-    fn finish_graph_path(&mut self, host: &mut dyn PathHost, n: u32) -> bool {
-        let node = *self.node(n);
-        let unit = self.unit_of(host, n);
-        let result =
-            self.during_callback(|| host.apply_graph(node.graph_machine, GraphTarget { unit, request: node.request }));
-        if unit != 0 && self.auto_paths.contains(&n) {
-            self.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::AutoWaypoint);
-        }
-        result
-    }
-
     /// `RequestPendingPath`: one unit's path asked again.
     pub fn request_pending_path(&mut self, host: &mut dyn PathHost, unit: u64, tile: (i32, i32)) {
         self.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::Pending { to: tile });
@@ -734,71 +873,23 @@ impl PathManager {
 
     // ---- the updates
 
-    /// Run a queued node without losing its identity during callbacks.
-    /// A cancelled node cannot be reused by a replacement search until
-    /// both the run and any application of its result have returned.
-    fn advance(&mut self, host: &mut dyn PathHost, queue: Queue, n: u32, complete: bool) -> i64 {
-        if self.active.contains(&n) {
-            return 0;
-        }
-        self.active.push(n);
-        let guard = ActiveSearch(self);
-        let manager = &mut *guard.0;
-        let machine = match queue {
-            Queue::Tile => manager.node(n).path_machine,
-            Queue::Graph => manager.node(n).graph_machine,
-        };
-        let (running, steps) = match queue {
-            Queue::Tile => manager.during_callback(|| host.run_tile(machine, complete)),
-            Queue::Graph => manager.during_callback(|| {
-                host.run_graph(machine, if complete { GraphRun::Complete } else { GraphRun::Resume })
-            }),
-        };
-        let spent = if complete {
-            0
-        } else {
-            let node = manager.node_mut(n);
-            node.passes = node.passes.wrapping_add(1);
-            steps
-        };
-        let resume = running && !complete;
-        if queue.entries(manager).contains(&n) {
-            if resume {
-                match queue {
-                    Queue::Tile => host.grow_tile_limit(machine),
-                    Queue::Graph => host.grow_graph_limit(machine),
-                }
-            } else if queue == Queue::Graph {
-                manager.finish_graph_path(host, n);
-            } else {
-                manager.finish_path(host, n);
-                if complete && manager.paths.contains(&n) {
-                    let unit = manager.unit_of(host, n);
-                    manager.cancel_auto_paths(host, unit);
-                }
-            }
-        }
-        drop(guard);
-        // Another callback may have removed this node, or earlier nodes.
-        let entries = queue.entries(self);
-        if let Some(i) = entries.iter().position(|&id| id == n) {
-            entries.remove(i);
-            if resume {
-                entries.push_back(n);
-                return spent;
-            }
-        }
-        self.recycle(host, queue, n);
-        spent
+    fn retired(&self) -> bool {
+        self.installation.as_ref().is_some_and(|w| w.strong_count() == 0)
     }
 
-    fn update_queue(&mut self, host: &mut dyn PathHost, queue: Queue) {
-        let mut revs: i64 = 0;
-        while let Some(&n) = queue.entries(self).front() {
-            if revs >= STEP_BUDGET || self.active.contains(&n) {
-                break;
-            }
-            revs = revs.wrapping_add(self.advance(host, queue, n, false));
+    /// Keep a cancelled node pinned through application. The only action
+    /// needed on unwind is local stack cleanup, after Published has returned.
+    fn expand(&mut self, host: &mut dyn PathHost, action: Expansion) -> (i64, bool) {
+        self.active.push((action.pool, action.node));
+        let guard = ActiveSearch(self);
+        let (running, steps) = guard.0.during_callback(|| action.run(host));
+        let rotated = action.resume(guard.0, host, running);
+        (steps, rotated)
+    }
+
+    fn complete_search(&mut self, host: &mut dyn PathHost, queue: Queue, node: u32) {
+        if let Some(action) = Expansion::prepare(self, queue, node, true) {
+            self.expand(host, action);
         }
     }
 
@@ -1608,6 +1699,7 @@ type ManagerSlot = Mutex<Option<PathManager>>;
 
 #[derive(Debug)]
 pub(crate) struct Installed {
+    _generation: Arc<()>,
     pub(super) terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
     slot: Arc<ManagerSlot>,
     recording: Arc<crate::app::capture::Recording>,
@@ -1711,8 +1803,14 @@ pub(crate) fn replay_graph(owner: &crate::world::game_hooks::WorldStore, request
             if Some(m.node(n).passes) == pending {
                 return true;
             }
-            m.advance(host, Queue::Graph, n, false);
-            if !m.auto_paths.contains(&n) {
+            let Some(action) = Expansion::prepare(m, Queue::Graph, n, false) else {
+                return false;
+            };
+            let (_, rotated) = m.expand(host, action);
+            if m.retired() || m.pool != action.pool {
+                return false;
+            }
+            if !rotated {
                 return pending.is_none();
             }
         }
@@ -1746,11 +1844,21 @@ fn install_paths(
     closest_tile: Option<ClosestTile>,
     terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
 ) {
-    world.path_manager.get_or_insert_with(|| Installed {
-        terrain,
-        closest_tile,
-        recording: world.shared.recording.clone(),
-        slot: Arc::new_cyclic(|owner| Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))),
+    world.path_manager.get_or_insert_with(|| {
+        let generation = Arc::new(());
+        Installed {
+            terrain,
+            closest_tile,
+            recording: world.shared.recording.clone(),
+            slot: Arc::new_cyclic(|owner| {
+                Mutex::new(Some(PathManager {
+                    owner: owner.clone(),
+                    installation: Some(Arc::downgrade(&generation)),
+                    ..PathManager::default()
+                }))
+            }),
+            _generation: generation,
+        }
     });
 }
 
@@ -1926,11 +2034,15 @@ impl Work {
         use std::ops::ControlFlow::{Break, Continue};
         Continue(match self {
             Self::Graphs => {
-                m.update_queue(host, Queue::Graph);
+                if !QueuePass::run(Queue::Graph, m, host) {
+                    return Continue(None);
+                }
                 (!m.paths.is_empty() || Self::can_repair(m)).then_some(Resume::AfterGraphs)
             }
             Self::Tiles(time) => {
-                m.update_queue(host, Queue::Tile);
+                if !QueuePass::run(Queue::Tile, m, host) {
+                    return Continue(None);
+                }
                 let (history, regions) = m.record.due(time);
                 (history || regions || Self::can_repair(m)).then_some(Resume::Prune { history, regions })
             }
@@ -2144,6 +2256,14 @@ impl<'a> PathUpdate<'a> {
         } else {
             (None, None)
         };
+        if manager.retired() {
+            if let Some(mut scope) = self.scope.take() {
+                // The request arena was torn down with the installation.
+                // Do not release the snapshot into the replacement arena.
+                drop(scope.take_requests());
+            }
+            return None;
+        }
         if resume.is_some() || self.scope.as_ref().is_some_and(|s| s.active()) {
             let edit = report.is_some()
                 || matches!(resume, Some(Resume::Prune { regions: true, .. }))
