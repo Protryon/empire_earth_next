@@ -128,7 +128,7 @@ fn reads_go_to_the_game_and_are_logged() {
     let mut h = dry(&[]);
     h.game.height = 2.5;
     h.game.town_point = Some(42);
-    assert_eq!(h.map_height(1.0, 2.0), 2.5);
+    assert_eq!(h.map_height(1.0, 2.0), Some(2.5));
     assert_eq!(h.town_patrol_point(9), Some(42));
     assert_eq!(h.game.calls, vec![Call::MapHeight(1.0f32.to_bits(), 2.0f32.to_bits()), Call::TownPoint(9)]);
     let (log, _) = h.finish();

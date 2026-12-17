@@ -234,7 +234,7 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
     if ids.is_empty() {
         return;
     }
-    let mut z = host.map_height(x, y);
+    let Some(mut z) = host.map_height(x, y) else { return };
     if z < 0.0 {
         z = 0.0;
     }

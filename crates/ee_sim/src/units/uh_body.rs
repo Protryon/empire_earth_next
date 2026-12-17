@@ -113,7 +113,6 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries {
         player: u64,
         technology: i32,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
-    fn mesh_height(&mut self, point: [f32; 2]) -> f32;
     fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64;
     /// Register the route after the last point callback.
     fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64;
@@ -159,11 +158,6 @@ pub fn farm_order(cx: i32, cy: i32, a: &FarmKey, b: &FarmKey, greater: bool) -> 
         return greater;
     }
     near
-}
-
-/// `ee_units_host_map_height`: the map's height at (x, y).
-pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
-    h.mesh_height([x, y])
 }
 
 impl super::unit_queries::Target<'_> {
@@ -553,9 +547,6 @@ pub(crate) mod game {
                 .1
         }
 
-        fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
-            crate::units::rec::MapSource::Order.read(self.0, |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
-        }
         fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64 {
             let class =
                 crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0));
