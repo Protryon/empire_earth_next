@@ -662,7 +662,7 @@ fn detour_points(path: Vec<Ge3DPoint>, previous: &[[f32; 3]], trim: bool, tile: 
 }
 
 impl RouteEdit {
-    pub(super) fn install(self, mut step: super::step::UnitStep<'_>) {
+    pub(super) fn install(self, step: &mut super::step::UnitStep<'_>) {
         match self {
             Self::Detour { path, trim } => {
                 let Some(u) = step.world.units().get_by_handle(step.handle) else {

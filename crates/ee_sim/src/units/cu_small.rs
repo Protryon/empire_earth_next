@@ -67,7 +67,12 @@ pub(super) enum ModelChange {
     Animation { frame: u32, paused: bool },
 }
 impl ModelChange {
-    pub(super) fn install(self, step: super::step::UnitStep<'_>, id: crate::ids::UnitId, placement: ModelPlacement) {
+    pub(super) fn install(
+        self,
+        step: &mut super::step::UnitStep<'_>,
+        id: crate::ids::UnitId,
+        placement: ModelPlacement,
+    ) {
         if step.key != Some(id) {
             return;
         }
@@ -425,7 +430,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(unit, true);
         let (other, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let publish = |world: &mut crate::World, owner, change: ModelChange| {
-            change.install(UnitStep::new(world, handle, false), owner, ModelPlacement::cleared());
+            change.install(&mut UnitStep::new(world, handle, false), owner, ModelPlacement::cleared());
         };
         publish(&mut world, id, ModelChange::Frame(9));
         publish(&mut world, id, ModelChange::Placement);

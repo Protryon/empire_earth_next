@@ -1339,3 +1339,27 @@ fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callba
     assert_eq!(WallUpdate::Completed.timing(&world, handle), Some(true));
     assert_eq!(WallUpdate::Explicit(false).timing(&world, handle), Some(false));
 }
+
+#[test]
+fn completion_only_requests_camouflage_for_the_first_vital_building() {
+    use crate::units::step::UnitStep;
+    use crate::world::{Unit, UnitClass};
+    use std::ops::ControlFlow::Break;
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let class = crate::ids::ClassId::new(1);
+    let mut definition = UnitClass::new();
+    definition.fields.mUnitType = TYPE_CAPITOL;
+    definition.fields.mCategory = 2;
+    definition.fields.mIsVital = true;
+    world.unit_classes_mut().insert(class, definition);
+    for first in [true, false] {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        let (_, handle) = world.units_mut().insert(unit, true);
+        let result = register_completion(&mut UnitStep::for_tick(&mut world, handle), player, None);
+        assert!(matches!(result, Break((TYPE_CAPITOL, camouflage)) if camouflage == first));
+    }
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mNumVitalBuildings, 2);
+}

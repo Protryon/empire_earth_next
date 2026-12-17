@@ -717,3 +717,17 @@ fn completion_pays_existing_parts_together_and_reloads_the_link_after_buttons() 
     assert_eq!(walk.resume(&mut world), PartAction::Done);
     assert!(world.units().get(extra).unwrap().complex.mIsPaidFor);
 }
+
+#[test]
+fn animation_wrap_uses_the_graphic_after_model_replacement() {
+    let request = AnimationChange { part: 2, requested: 8, paused: true };
+    let mut fields = ee_data::tables::graphic_object_default();
+    fields.mStartFrames[2] = 5;
+    fields.mLastFrames[2] = 9;
+    assert_eq!(request.next_frame(request.requested, Some(&fields)), 9);
+    fields.mLastFrames[2] = 8;
+    assert_eq!(request.next_frame(request.requested, Some(&fields)), 5);
+    assert!(request.paused);
+    assert_eq!(request.next_frame(0, None), 0);
+    assert_eq!(request.next_frame(i64::MAX, None), 0);
+}

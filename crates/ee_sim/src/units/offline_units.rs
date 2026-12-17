@@ -1,10 +1,17 @@
-//! Mutable properties of ordinary and idle complex units in an installed match.
-//! Empty seats can rebuild off-map rosters. The destination supplies classes and upgrades. Validate
+//! Mutable properties of ordinary, ambient and idle complex units in an installed match.
+//! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle, without queued orders, paths or attached effects.
+//! classed and idle or performing a supported ambient action. Completed routes and owned queue timers are portable.
+//! Pending path requests, live goal bodies and attached effects are not.
 
 #[path = "offline_units/install.rs"]
 mod install;
+
+#[path = "offline_units/ambient.rs"]
+mod ambient;
+
+#[path = "offline_units/orders.rs"]
+mod orders;
 
 #[path = "offline_idle.rs"]
 mod idle;
@@ -33,6 +40,9 @@ use std::collections::BTreeMap;
 const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
 const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
 const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
+// EEU4 marks tile membership independently on each x-chain node.
+// EEU3 still requires every chain node to be present on its tile.
+const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
 const ALL: u8 = u8::MAX;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +62,7 @@ struct Binding {
     first: bool,
     last: bool,
     registered: bool,
+    stored: bool,
     indexed: bool,
 }
 
@@ -94,6 +105,19 @@ impl UnitArchive {
         self.player
     }
 
+    pub(super) fn check_roster(&self, roster: &super::Roster) -> Result<(), &'static str> {
+        let mut seats = [false; PlayerId::MAX_SLOTS];
+        for seat in &roster.seats {
+            seats[seat.id.index()] = true;
+        }
+        if self.player.is_some_and(|id| !seats[id.index()])
+            || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+        {
+            return Err("ordinary unit seat missing from roster");
+        }
+        Ok(())
+    }
+
     fn capture_scope(world: &World, player: Option<PlayerId>, ids: &UnitsById) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
@@ -120,17 +144,20 @@ impl UnitArchive {
             {
                 return Err("inconsistent unit ID");
             }
-            let holders = if let Some(pos) = r.mTile {
-                if i32::from(pos.x) != r.mTileX
-                    || i32::from(pos.y) != r.mTileY
-                    || r.mTileNode != TileNodeHandle::from_u64(key.to_raw())
-                    || u.tile_node.is_none()
-                {
-                    return Err("inconsistent unit tile");
+            let holders = if u.tile_node.is_some() {
+                if r.mTileNode != TileNodeHandle::from_u64(key.to_raw()) {
+                    return Err("inconsistent unit node");
                 }
                 placed.insert(id);
-                2 // roster plus exactly one tile
-            } else if r.mTileNode.is_none() && u.tile_node.is_none() {
+                if let Some(pos) = r.mTile {
+                    if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
+                        return Err("inconsistent unit tile");
+                    }
+                    2 // roster plus exactly one tile
+                } else {
+                    1 // the x chain itself does not retain a unit
+                }
+            } else if r.mTileNode.is_none() && r.mTile.is_none() {
                 1
             } else {
                 return Err("unattached unit node");
@@ -141,20 +168,24 @@ impl UnitArchive {
                 || u.reference_count != holders
                 || r.mIsQueuedForDelete
                 || r.mIsEditorSelected
-                || r.mInUnitStore
                 || u.pending_load_refs.is_some()
-                || u.waypoints.is_some()
                 || !u.contacts().is_empty()
-                || !u.goal_queues().is_empty()
             {
                 return Err("unsupported unit state");
             }
             let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
-                (EE_OBJECT_UNIT, false, None) if u.complex == Default::default() => None,
+                (EE_OBJECT_UNIT, false, None)
+                    if u.complex == Default::default()
+                        && u.waypoints.is_none()
+                        && u.goal_queues().is_empty()
+                        && u.owned_goal_queue(0).is_none() =>
+                {
+                    None
+                }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root))
                     if root == key && u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) == 0 =>
                 {
-                    Some(Idle::capture(&u.complex)?)
+                    Some(Idle::capture(world, u)?)
                 }
                 _ => return Err("unsupported unit allocation or links"),
             };
@@ -165,7 +196,7 @@ impl UnitArchive {
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
-                    if idle.is_some() && data.mIsComplex == 0 {
+                    if idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && data.mIsComplex == 0 {
                         return Err("wrong class for complex unit");
                     }
                     let max_hp = if let Some(stats) = u.unit.mStats {
@@ -187,7 +218,14 @@ impl UnitArchive {
                 ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
             };
             let handle = u.as_handle();
+            let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
+            if live != if r.mInUnitStore { handle as usize } else { 0 }
+                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then_some(handle)
+            {
+                return Err("inconsistent live unit registration");
+            }
             let binding = Binding {
+                stored: r.mInUnitStore,
                 owner,
                 class,
                 previous: r.mPrevious.map(linked).transpose()?,
@@ -227,6 +265,16 @@ impl UnitArchive {
         }
         for (&id, row) in &self.rows {
             let b = &row.binding;
+            if b.stored && (!b.registered || !b.indexed) {
+                return Err("incomplete live unit registration");
+            }
+            if row.idle.as_ref().is_some_and(|cx| cx.ambient.is_some())
+                && b.class
+                    .as_ref()
+                    .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient as u32)
+            {
+                return Err("ambient action on wrong unit class");
+            }
             if row.idle.is_some() && b.class.is_none() {
                 return Err("missing complex unit class");
             }
@@ -270,23 +318,29 @@ impl UnitArchive {
         let current = Self::capture_scope(world, self.player, &ids)?;
         if current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
-                current
-                    .rows
-                    .get(id)
-                    .is_none_or(|other| other.binding != row.binding || other.idle.is_some() != row.idle.is_some())
+                current.rows.get(id).is_none_or(|other| {
+                    other.binding != row.binding
+                        || match (&row.idle, &other.idle) {
+                            (Some(saved), Some(current)) => !saved.orders.accepts(&current.orders),
+                            (None, None) => false,
+                            _ => true,
+                        }
+                })
             })
         {
             return Err("unit roster mismatch");
         }
         let placement = self.new_placement(world, &current)?;
-        for (&id, row) in &self.rows {
+        let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
+        for ((&id, row), command) in self.rows.iter().zip(commands) {
             let key = ids.resolve(id).expect("validated unit identity");
             let u = world.units_mut().get_mut(key).expect("validated unit");
-            row.apply(u);
+            row.apply(u, command);
         }
         if let Some(order) = placement {
             order.attach(world, &ids);
         }
+        self.publish_units(world);
         Ok(())
     }
 }
@@ -295,7 +349,7 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
-    fn apply(&self, u: &mut crate::world::Unit) {
+    fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
         [u.rts.mTileX, u.rts.mTileY] = self.tile;
         u.rts.mIsValid = self.valid;
         u.rts.mIsNodeFreed = self.node_freed;
@@ -306,7 +360,8 @@ impl Row {
         u.physical_model.scale = self.scale;
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
-            u.complex = idle.fields();
+            u.complex = idle.fields(command);
+            idle.orders.apply(u);
         }
     }
 
@@ -369,6 +424,7 @@ impl Row {
             next,
             first: bits & 1 != 0,
             last: bits & 2 != 0,
+            stored: false,
             registered: bits & 4 != 0,
             indexed: bits & 8 != 0,
         };
@@ -396,8 +452,10 @@ impl UnitArchive {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
         // Preserve the original format byte for byte on ordinary rosters.
-        let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some());
-        file.write_u32(if self.placement.is_some() {
+        let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
+        file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_untiled) {
+            CHAIN
+        } else if self.placement.is_some() {
             PLACED
         } else if mixed {
             MIXED
@@ -410,7 +468,8 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
-                file.write_u8(u8::from(row.idle.is_some())).map_err(|_| "cannot write unit kind")?;
+                file.write_u8(u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1)
+                    .map_err(|_| "cannot write unit kind")?;
                 if let Some(idle) = &row.idle {
                     idle.write(&mut file).map_err(|_| "cannot write idle unit")?;
                 }
@@ -424,10 +483,11 @@ impl UnitArchive {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
-        let (mixed, placed) = match file.read_u32() {
-            Ok(MAGIC) => (false, false),
-            Ok(MIXED) => (true, false),
-            Ok(PLACED) => (true, true),
+        let version = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let (mixed, placed) = match version {
+            MAGIC => (false, false),
+            MIXED => (true, false),
+            PLACED | CHAIN => (true, true),
             _ => return Err("unknown unit archive"),
         };
         let player = match file.read_u8().map_err(|_| "missing unit scope")? {
@@ -438,21 +498,27 @@ impl UnitArchive {
         for _ in 0..file.read_u32().map_err(|_| "missing unit count")? {
             let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
             if mixed {
-                row.idle = match file.read_u8() {
-                    Ok(0) => None,
-                    Ok(1) => Some(Idle::read(&mut file).map_err(|_| "invalid idle unit")?),
-                    _ => return Err("invalid unit kind"),
-                };
+                let flags = file.read_u8().map_err(|_| "missing unit kind")?;
+                if flags > 3 {
+                    return Err("invalid unit kind");
+                }
+                row.binding.stored = flags & 2 != 0;
+                if flags & 1 != 0 {
+                    row.idle = Some(Idle::read(&mut file).map_err(|_| "invalid idle unit")?);
+                }
             }
             if rows.last_key_value().is_some_and(|(&previous, _)| previous >= id) {
                 return Err("unordered unit IDs");
             }
             rows.insert(id, row);
         }
-        let placement =
-            if placed { Some(Placement::read(&mut file, rows.len()).map_err(|_| "invalid placement")?) } else { None };
-        if mixed && !placed && !rows.values().any(|row| row.idle.is_some()) {
-            return Err("missing idle unit in mixed archive");
+        let placement = if placed {
+            Some(Placement::read(&mut file, rows.len(), version == CHAIN).map_err(|_| "invalid placement")?)
+        } else {
+            None
+        };
+        if mixed && !placed && !rows.values().any(|row| row.idle.is_some() || row.binding.stored) {
+            return Err("missing extended unit in mixed archive");
         }
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");

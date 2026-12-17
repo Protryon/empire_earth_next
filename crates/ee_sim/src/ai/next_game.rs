@@ -2571,10 +2571,24 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
 pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) -> bool {
+    save_strategy(owner, me, out, None)
+}
+
+/// Capture the optional manifest ID from the same state as the strategy.
+/// The legacy strategy chunk only contains the latter.
+pub(crate) fn save_strategy(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    out: &mut Vec<u8>,
+    engine: Option<&mut Vec<u8>>,
+) -> bool {
     let Some((state, session, _)) = LiveNext::memory_snapshot(owner, me) else {
         return true;
     };
     state.apply(|s| {
+        if let Some(engine) = engine {
+            engine.clone_from(&s.ai);
+        }
         let mut ok = true;
         let memory = if s.restore {
             s.restore_bytes.clone()

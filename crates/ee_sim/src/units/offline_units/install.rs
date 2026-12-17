@@ -1,4 +1,4 @@
-//! Rebuild off-map units in owner-list order. UnitId and upgrade handles
+//! Rebuild units in owner-list order, then attach the saved spatial lists. UnitId and upgrade handles
 //! are local to the destination and never cross the archive boundary.
 use super::{Row, UnitArchive, EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::{
@@ -14,9 +14,6 @@ impl UnitArchive {
     /// ledger and next ID, so insertion must not charge or advance them.
     /// For externally constructed identities use [Self::restore] instead.
     pub fn install(&self, world: &mut World) -> Result<(), &'static str> {
-        if self.placement.is_some() {
-            return Err("placed units require a preinstalled roster");
-        }
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
@@ -39,6 +36,9 @@ impl UnitArchive {
         }) {
             return Err("unit seat already populated");
         }
+        if let Some(order) = &self.placement {
+            order.check_empty(world)?;
+        }
         // Validation at capture/decode has already ruled out cycles and
         // cross-seat links. Require a single fully indexed chain per owner,
         // with each bucket occupying one contiguous run in that chain.
@@ -60,11 +60,16 @@ impl UnitArchive {
                     return Err("split unit bucket");
                 }
                 prior = Some(bucket);
+                if world.unit_store.contains(id.raw())
+                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                {
+                    return Err("conflicting live registration");
+                }
                 if !row.binding.indexed || row.binding.last != next.is_none() || world.units().id_by_saved(id).is_some()
                 {
                     return Err("incomplete or conflicting unit index");
                 }
-                plan.push((id, row, row.stats(world)?));
+                plan.push((id, row, row.stats(world)?, row.command(world)?));
             }
         }
         if plan.len() != self.rows.len() {
@@ -74,7 +79,7 @@ impl UnitArchive {
         // All recoverable errors precede publication. Each new node links
         // directly to the previous allocation, even if IDs are unordered.
         let mut previous = None;
-        for (id, row, stats) in plan {
+        for (id, row, stats, command) in plan {
             let b = &row.binding;
             let complex = row.idle.is_some();
             let mut u = Box::new(Unit::new(complex));
@@ -84,7 +89,7 @@ impl UnitArchive {
             u.rts.mPrevious = previous;
             u.unit.mUnitClass = b.class.as_ref().map(|c| c.id);
             u.unit.mStats = stats;
-            row.apply(&mut u);
+            row.apply(&mut u, command);
             let units = world.units_mut();
             let (key, handle) = units.insert(u, false);
             if complex {
@@ -111,7 +116,28 @@ impl UnitArchive {
             }
             bucket.count += 1;
         }
+        if let Some(order) = &self.placement {
+            let ids = crate::world::unit::UnitsById::read(world);
+            order.attach(world, &ids);
+        }
+        self.publish_units(world);
         Ok(())
+    }
+
+    // Rebuild live lookup and refresh the pinned record only after the
+    // owner lists, addresses, coordinates and spatial links are final.
+    pub(super) fn publish_units(&self, world: &mut World) {
+        for (&id, row) in &self.rows {
+            if !row.binding.stored {
+                continue;
+            }
+            let handle =
+                world.units().id_by_saved(id).and_then(|key| world.units().handle_of(key)).expect("registered unit");
+            let owner = row.binding.owner;
+            let player = world.player_handle(owner);
+            world.unit_ids.register(id.raw(), handle as usize);
+            crate::units::us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
+        }
     }
 }
 
@@ -122,7 +148,7 @@ impl Row {
         let fields = &world.class(class.id).ok_or("missing unit class")?.fields;
         if fields.mUnitType != class.kind
             || fields.mCategory != class.category
-            || (self.idle.is_some() && fields.mIsComplex == 0)
+            || (self.idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && fields.mIsComplex == 0)
         {
             return Err("unit class mismatch");
         }

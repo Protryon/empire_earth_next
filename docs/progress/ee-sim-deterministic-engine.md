@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 180
+## Current implementation through round 183
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -76,7 +76,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 180
+### Standalone restoration through round 183
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -86,12 +86,19 @@ the opponent's ordinary unit. The child still constructs the human fixture
 and installs compatible content. Keep future commands and credentials out
 of checkpoint bytes.
 
-Two pieces work separately. The terrain codec saves dense square weather
-maps without occupants. The unit codec can restore a complete placed
-population on compatible terrain, preserving the x chain, tile lists and
-region traversal order. Combining these is required for a self-contained
-occupied map. Complex units have to be idle. Tests must exercise different
-destination handles and reject missing tiles before changing unit state.
+A [two-seat occupied map test](../../crates/ee_sim/tests/standalone_occupied.rs)
+restores the terrain and full unit archive together. The terrain owns the
+grid and region dimensions. Units own x chain, tile and region order.
+Rebind live IDs after building the lists. Validate the installed placement
+before restoring RNG and clock values. Standalone unit tests also cover
+ambient script actions, completed waypoint paths and empty goal queue timers.
+Active goal bodies and arbitrary orders remain outside these checks.
+
+The match saver reads turn, weather, route, roster and controller information
+under one borrow. It releases the borrow before calling the Lua interpreters
+to save their memory. The installed AI tests issue formation and movement
+orders without a game. They check admission and the chosen destination.
+Arrival and longer routes still need independent verification.
 
 ### Remaining feature work in the live tick
 

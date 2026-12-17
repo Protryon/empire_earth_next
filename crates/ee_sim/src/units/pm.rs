@@ -609,7 +609,6 @@ pub trait PmHost {
     /// `mPhysicalModel.SetScale(s)`
     fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool);
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation;
-    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>);
     fn orientation(&mut self, obj: u64) -> GeOrientation;
     fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
@@ -717,7 +716,7 @@ pub trait PmHost {
     fn push_motion(
         &mut self,
         unit: u64,
-        speed: f32,
+        limit: PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
     /// A roll note may reenter before we inspect contact and rest state.
@@ -785,14 +784,6 @@ macro_rules! rb {
     };
 }
 pub(crate) use {rb, rd, wr};
-
-pub(crate) fn tile_x(c: &mut Ctx, u: EeUnitsPmUnit) -> i32 {
-    c.h.rts_summary(u.obj).1
-}
-
-pub(crate) fn tile_y(c: &mut Ctx, u: EeUnitsPmUnit) -> i32 {
-    c.h.rts_summary(u.obj).2
-}
 
 pub(crate) fn unit_id(c: &mut Ctx, u: EeUnitsPmUnit) -> u32 {
     c.h.rts_summary(u.obj).0
@@ -982,26 +973,21 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {
-        self.h.steer(u.obj, GeOrientation { yaw, pitch, roll }, None);
+        write_cx(self, u, |cx| cx.mAngularVelocity = GeOrientation { yaw, pitch, roll });
     }
 
     pub(crate) fn set_heading(&mut self, u: EeUnitsPmUnit, yaw_rate: f32, pitch_rate: f32, yaw: f32, pitch: f32) {
-        self.h.steer(
-            u.obj,
-            GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. },
-            Some(GeOrientation { yaw, pitch, roll: 0. }),
-        );
+        write_cx(self, u, |cx| {
+            cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
+            cx.mOrientation = GeOrientation { yaw, pitch, roll: 0. };
+        });
     }
 }
 
-impl super::step::UnitStep<'_> {
-    pub(super) fn steer(self, rate: GeOrientation, facing: Option<GeOrientation>) {
-        let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
-        u.complex.mAngularVelocity = rate;
-        if let Some(facing) = facing {
-            u.complex.mOrientation = facing;
-        }
-    }
+/// A collision stops both velocities while leaving the model facing intact.
+pub(super) fn stop_motion(cx: &mut EeUnitsComplexUnitFields) {
+    apply_velocity(cx, 0.);
+    cx.mAngularVelocity = GeOrientation::default();
 }
 
 // ---- the dispatch (each kind's vtable)
@@ -1067,8 +1053,7 @@ pub(crate) fn step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     match k {
         Kind::Land | Kind::Hovercraft => {
-            set_velocity(c, u, 0.0);
-            c.set_angular(u, 0.0, 0.0, 0.0);
+            write_cx(c, u, stop_motion);
         }
         Kind::Naval => crate::units::pm_ground::naval_step2(c, k, u),
         Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step2(c, k, u),
@@ -1541,19 +1526,29 @@ fn speed_mode_for(
     mode
 }
 
+/// A helicopter caps a push by current speed, other models use group-adjusted top speed.
+#[derive(Clone, Copy)]
+pub enum PushLimit {
+    Current,
+    Maximum,
+}
+
 impl crate::units::step::UnitStep<'_> {
     pub(super) fn push_motion(
         self,
-        speed: f32,
+        limit: PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
         let mut input = crate::units::motion::EeUnitsPushIn {
             period: tick.collision_period,
-            max_velocity: speed,
             tick_seconds: tick.tick_seconds,
             ..Default::default()
         };
         if let Some(u) = self.key.and_then(|k| self.world.units().get(k)) {
+            input.max_velocity = match limit {
+                PushLimit::Current => u.complex.mVelocity,
+                PushLimit::Maximum => crate::units::pm_flight::rates_in(self.world, u).linear.max,
+            };
             input.loc_x = u.physical_model.location.x();
             input.loc_y = u.physical_model.location.y();
             input.push_x = u.complex.mPushVelocityX;
@@ -1578,14 +1573,14 @@ impl crate::units::step::UnitStep<'_> {
 }
 
 /// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
-pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::units::motion::EeUnitsPush {
-    let (input, p) = c.h.push_motion(u.obj, speed, &c.t);
+pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, limit: PushLimit) -> crate::units::motion::EeUnitsPush {
+    let (input, p) = c.h.push_motion(u.obj, limit, &c.t);
     if c.h.noting() {
         let mut words = [
             bits(input.push_x),
             bits(input.push_y),
             input.period,
-            bits(speed),
+            bits(input.max_velocity),
             bits(input.tick_seconds),
             bits(input.loc_x),
             bits(input.loc_y),
@@ -1640,8 +1635,7 @@ impl super::step::UnitStep<'_> {
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
     let mut stopped = false;
-    let max = c.h.motion(u.obj).linear.max;
-    let p = push_step(c, u, max);
+    let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
@@ -1662,16 +1656,19 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                 time = c.t.tick_time + delay;
             }
             c.h.set_location_xy(u.obj, p.x, p.y);
-            wr!(c, u, mCollisionResolutionCount, time);
-            let (mut action, radius) = read_cx(c, u, |cx| (cx.mCurrentPhysicsAction, cx.mCollisionRadius));
-            if action == 5 && radius >= MINIMUM_SPEED {
-                c.set_angular(u, 0.0, 0.0, 0.0);
-                action = rd!(c, u, mCurrentPhysicsAction);
-            }
+            let mut action = 0;
+            let mut animation = 0;
+            write_cx(c, u, |cx| {
+                cx.mCollisionResolutionCount = time;
+                action = cx.mCurrentPhysicsAction;
+                animation = cx.mAnimation;
+                if action == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
+                    cx.mAngularVelocity = GeOrientation::default();
+                }
+            });
             let mut started_shuffle = false;
             if action != 5 && action != 0 {
                 if p.past_move != 0 {
-                    let animation = rd!(c, u, mAnimation);
                     if c.h.command_type(u.obj) == ACTION_IDLE && (animation == 0 || animation == 7 || animation == 8) {
                         c.h.set_animation(u.obj, 0xd, -1, true);
                         started_shuffle = true;

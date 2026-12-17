@@ -52,40 +52,56 @@ fn fresh_controllers(world: &World) -> Result<Vec<(PlayerId, CpHandle)>, &'stati
     Ok(players)
 }
 
-impl<'a> AiCheckpoint<'a> {
-    /// Save admitted strategy seats. Saving Lua memory leaves the World
-    /// borrow, so retain only the validated roster while calling the VMs.
-    pub fn save(store: &WorldStore) -> Result<Vec<u8>, &'static str> {
-        let (cursor, players, replies) = store.inspect(|world| {
-            let cursor = schedule::installed_snapshot(world)?;
-            let replies = ReplyCheckpoint::save(world)?;
-            let mut players = Vec::new();
-            for (id, seat) in world.players().filter(|(_, p)| p.computer().is_some()) {
-                let units = units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?;
-                players.push((id, CpHandle::from(seat.as_handle()), units));
-            }
-            Ok::<_, &'static str>((cursor, players, replies))
-        })?;
+/// Captured at the same boundary as the roster. The Lua calls that
+/// complete the archive run only after releasing the world.
+pub(super) struct PendingAi {
+    cursor: SavedSchedule,
+    players: Vec<(PlayerId, CpHandle, Vec<u8>)>,
+    replies: ReplyCheckpoint,
+}
+
+impl PendingAi {
+    pub(super) fn finish(self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
+        let Self { cursor, players, replies } = self;
         let mut out = MAGIC.to_vec();
         out.extend(cursor.next_player.to_le_bytes());
         out.extend(cursor.next_time.to_le_bytes());
         out.push(players.len() as u8);
         let mut engines = Vec::with_capacity(players.len());
         for (id, cp, units) in players {
-            let engine = next_game::engine_ai_in(store, cp);
+            let mut strategy = Vec::new();
+            let mut engine = Vec::new();
+            if !next_game::save_strategy(store, cp, &mut strategy, Some(&mut engine)) || strategy.is_empty() {
+                return Err("AI strategy save failed");
+            }
             out.push(id.raw());
             put_bytes(&mut out, &engine)?;
             engines.push((id, engine));
-            let mut strategy = Vec::new();
-            if !next_game::next_save(store, cp, &mut strategy) || strategy.is_empty() {
-                return Err("AI strategy save failed");
-            }
             put_bytes(&mut out, &strategy)?;
             put_bytes(&mut out, &units)?;
         }
         replies.validate_players(engines.iter().map(|(id, name)| (*id, name.as_slice())))?;
         put_bytes(&mut out, &replies.encode()?)?;
         Ok(out)
+    }
+}
+
+impl<'a> AiCheckpoint<'a> {
+    /// Save admitted strategy seats. Saving Lua memory leaves the World
+    /// borrow, so retain only the validated roster while calling the VMs.
+    pub fn save(store: &WorldStore) -> Result<Vec<u8>, &'static str> {
+        store.inspect(Self::prepare)?.finish(store)
+    }
+
+    pub(super) fn prepare(world: &World) -> Result<PendingAi, &'static str> {
+        let cursor = schedule::installed_snapshot(world)?;
+        let replies = ReplyCheckpoint::save(world)?;
+        let mut players = Vec::new();
+        for (id, seat) in world.players().filter(|(_, p)| p.computer().is_some()) {
+            let units = units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?;
+            players.push((id, CpHandle::from(seat.as_handle()), units));
+        }
+        Ok(PendingAi { cursor, players, replies })
     }
 
     pub fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {

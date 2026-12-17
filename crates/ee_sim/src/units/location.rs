@@ -412,7 +412,7 @@ impl LocationRead {
             Self::Location => io.f[..3].copy_from_slice(&x.location),
             Self::Destination => {
                 io.f[..3].copy_from_slice(&x.location);
-                host.tell_group(unit, x.location);
+                super::rust_goal::Destination::GroupOnly.reserve(host, unit, x.location);
             }
             Self::Start => start_at(x, unit, host),
             Self::Evaluate => return i64::from(evaluate_at(x, unit, event as i64, host)),

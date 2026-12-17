@@ -812,6 +812,16 @@ fn a_second_cluster_uses_the_tile_after_immediate_delivery() {
 }
 
 #[test]
+fn missing_request_does_not_install_a_null_path() {
+    let mut w = World::default();
+    let unit = w.unit(0x10, 1, 7, 0);
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    add(&mut w, g, unit);
+    assert!(w.prepare_path(g, PathWork::Reply(PathRequest::default()), None).is_none());
+    w.inspect(|world, _| assert!(requests(world, g).is_empty()));
+}
+
+#[test]
 fn immediate_paths_deliver_in_order_and_release_after_membership_changes() {
     let mut w = World { immediate: true, ..Default::default() };
     let a = w.unit(0x10, 1, 7, 0);
