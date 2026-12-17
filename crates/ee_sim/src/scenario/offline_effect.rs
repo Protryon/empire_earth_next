@@ -172,6 +172,8 @@ fn check_object(
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
     match e.mObjectAction {
         1..=4 | 10 => {}
+        5 if e.mTaskAction == 2 => {}
+        6 if matches!(e.mTaskAction, 0 | 2) => {}
         7 => match e.mStance {
             2 | 3 => {}
             5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
@@ -220,6 +222,47 @@ fn check_object(
     geography.capture = crate::astar::area_ops::GeometryCapture::Suppressed;
     if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
+    }
+    if matches!(e.mObjectAction, 5 | 6) {
+        if e.mObjectAction == 5 {
+            lists.object(e.mTaskObject as usize).ok_or(EffectError::MissingObject(e.mTaskObject))?;
+            if !supported_object(&lists, &geography, e.mTaskObject) {
+                return Err(EffectError::UnsupportedObject(e.mTaskObject));
+            }
+        } else {
+            let area = &lists.area(e.mTaskArea as usize).ok_or(unsupported)?.mFields;
+            if area.is_unset() || area.is_off_map() || (area.mSelectMode == 1 && !geography.has_continents()) {
+                return Err(unsupported);
+            }
+        }
+        // Group preparation detaches and enables sources. Validate every
+        // possible mover before even drawing the area destination. Aircraft
+        // and off-map placement have separate launch and placement paths.
+        if !geography.has_map() {
+            return Err(unsupported);
+        }
+        let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
+        let candidates = records.rebuild_candidates(e.mObject, &mut geography).ok_or(unsupported)?;
+        for id in candidates.members {
+            let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
+            let Some(unit) = saved.effect().filter(crate::scenario::task::taskable) else { continue };
+            let owner = PlayerId::from_index(unit.player_index as usize).and_then(|slot| world.player(slot));
+            // Formation layout reads the complex root's class and stats.
+            let root = world.units().get_by_handle(unit.complex_handle).ok_or(unsupported)?;
+            let class = root.unit.mUnitClass.and_then(|id| world.class(id)).ok_or(unsupported)?;
+            if world.upgrade(crate::ids::StatsHandle::opt_u64(root.unit.mStats)).is_none()
+                || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
+                || super::flies(i64::from(class.fields.mCategory))
+                || unit.air
+                || super::flies(i64::from(unit.category))
+                || unit.container.is_some()
+                || !unit.on_tile
+                || !crate::scenario::task::on_map_or_carried(&unit)
+                || owner.and_then(|player| player.group_lists.as_ref()).is_none()
+            {
+                return Err(unsupported);
+            }
+        }
     }
     if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
         && !installed_classes(world, object, trigger, &mut geography, e)

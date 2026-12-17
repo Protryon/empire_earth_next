@@ -29,7 +29,7 @@ use crate::{
 /// Task groups are pending before the first member joins. Stances instead
 /// publish to the unit's current owner after changing its active group.
 pub(super) enum Members<'a> {
-    Task { player: u64, units: &'a [i64], service_idle_aircraft: bool },
+    Task { player: u32, units: &'a [i64], service_idle_aircraft: bool },
     Stance(u32),
 }
 
@@ -44,6 +44,7 @@ impl Members<'_> {
         world: &mut crate::World,
         state: &mut EeScenarioRunState,
         index: usize,
+        view: Option<crate::world::WorldView<'_>>,
     ) -> Option<u64> {
         use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         use crate::units::{rec, uu_cases::world_unit_in};
@@ -51,10 +52,18 @@ impl Members<'_> {
         match *self {
             Self::Task { player, units, service_idle_aircraft } => {
                 if index == 0 {
+                    let player = super::world_views::roster_player(world, view, player as i32)
+                        .expect("task source owner")
+                        .handle();
                     state.mGroup = group_obj::new_in(world, GroupKind::Active, player, 0);
                     queue_group(world, player, state.mGroup);
                 }
-                let handle = world_unit_in(world, *units.get(index)? as u32);
+                let id = *units.get(index)? as u32;
+                let handle = if view.is_some() {
+                    world_unit_in(world, id)
+                } else {
+                    crate::units::uu_cases::scenario_unit_in(world, id)
+                };
                 let part = crate::world::UnitView::from_world_handle(world, handle);
                 let complex = part.and_then(|u| u.complex_unit_in(world));
                 let unit = complex.map_or(0, |u| u.handle());
@@ -153,6 +162,12 @@ pub struct TaskBatch {
     pub(super) targets: Vec<i64>,
 }
 
+#[derive(Debug, PartialEq)]
+pub(super) struct PreparedTask {
+    id: u32,
+    enabled: Option<(u64, i64)>,
+}
+
 pub(super) struct TaskScan {
     object: u32,
     destination: TaskDestination,
@@ -168,42 +183,61 @@ impl TaskScan {
 
     /// Read the original count once and each ID after the preceding enable
     /// or placement. Resolve the target list only when all sources are ready.
-    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<(u32, u64)> {
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        manager: Option<crate::ids::ScenarioManagerId>,
+    ) -> Option<PreparedTask> {
         use super::unit_change::UnitMutation;
         use super::unit_effects::{DetachTask, TaskPermissions};
         use super::unit_views::SavedUnit;
-        if let Some(id) = self.enabled.take() {
-            let part = SavedUnit::resolve(world, id).handle;
-            TaskPermissions.apply(world, part);
-            self.batch.sources.push(i64::from(id));
-        }
-        let lists = super::store::ScenarioLists::current(world);
-        if !self.scan.finished() {
-            let members = lists.object(self.object as usize).expect("live task object");
-            let next = self.scan.remaining(&members.mUnits.items).find_map(|id| {
-                let unit = SavedUnit::resolve(world, id);
-                self.destination.accepts(&unit.effect()?).then_some((id, unit.handle))
-            });
-            if let Some((id, part)) = next {
-                if matches!(self.destination, TaskDestination::Object(_)) {
-                    self.enabled = Some(id);
-                }
-                return Some((id, DetachTask.apply(world, part)));
+        loop {
+            if let Some(id) = self.enabled.take() {
+                let part = SavedUnit::resolve(world, id).handle;
+                TaskPermissions { installed: manager.is_some() }.apply(world, part);
+                self.batch.sources.push(i64::from(id));
             }
+            let lists = match manager {
+                Some(manager) => super::store::ScenarioLists::new(world.scenario(), Some(manager)),
+                None => super::store::ScenarioLists::current(world),
+            };
+            if !self.scan.finished() {
+                let members = lists.object(self.object as usize).expect("live task object");
+                let next = self.scan.remaining(&members.mUnits.items).find_map(|id| {
+                    let unit = SavedUnit::resolve(world, id);
+                    self.destination.accepts(&unit.effect()?).then_some((id, unit.handle))
+                });
+                if let Some((id, part)) = next {
+                    if matches!(self.destination, TaskDestination::Object(_)) {
+                        self.enabled = Some(id);
+                    }
+                    let complex = DetachTask.apply(world, part);
+                    let enabled = world
+                        .units()
+                        .id_of_handle(complex)
+                        .and_then(|key| crate::units::step::UnitStep::retained(world, key).set_disabled(false, 0));
+                    // A source already enabled for an object needs no callback.
+                    // Apply its permissions and continue under this same borrow.
+                    if enabled.is_none() && self.enabled.is_some() {
+                        continue;
+                    }
+                    return Some(PreparedTask { id, enabled });
+                }
+            }
+            if let TaskDestination::Object(task) = self.destination {
+                let targets = lists.object(task as usize).expect("live task target");
+                self.batch.targets.extend(
+                    targets
+                        .mUnits
+                        .items
+                        .iter()
+                        .copied()
+                        .filter(|&id| SavedUnit::resolve(world, id).effect().is_some())
+                        .map(i64::from),
+                );
+            }
+            return None;
         }
-        if let TaskDestination::Object(task) = self.destination {
-            let targets = lists.object(task as usize).expect("live task target");
-            self.batch.targets.extend(
-                targets
-                    .mUnits
-                    .items
-                    .iter()
-                    .copied()
-                    .filter(|&id| SavedUnit::resolve(world, id).effect().is_some())
-                    .map(i64::from),
-            );
-        }
-        None
     }
 }
 
@@ -484,13 +518,15 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn prepare_task(&mut self, object: u32, destination: TaskDestination) -> TaskBatch {
         let mut scan = TaskScan::new(object, destination);
-        while let Some((id, complex)) = self.scene.edit(|edit| edit.prepare_task(&mut scan)) {
-            crate::units::cu_misc::set_disabled(
-                &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-                complex,
-                false,
-                0,
-            );
+        while let Some(PreparedTask { id, enabled }) = self.scene.edit(|edit| edit.prepare_task(&mut scan)) {
+            if let Some(recipient) = enabled {
+                crate::units::cu_misc::finish_disabled(
+                    &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+                    recipient,
+                    false,
+                    0,
+                );
+            }
             if let TaskDestination::Area { unset } = destination {
                 if self.assign_area(id, unset) {
                     scan.batch.sources.push(i64::from(id));
@@ -504,7 +540,6 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
 
     fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool) {
-        let player = self.scene.player(player as usize).unwrap_or_default();
         let state = self.ctx.run_state_mut().expect("effect run");
         assemble_group(self.scene, state, Members::Task { player, units, service_idle_aircraft });
     }
@@ -636,6 +671,7 @@ mod tests {
             unit.unit.mHitPoints = 1;
             unit.unit.mComplexUnit = Some(id);
             unit.complex.mIsCommandable = true;
+            unit.complex.mIsDisabled = true;
             let mut player = Box::new(Player::new());
             player.buckets[7].first = handle as usize;
             player.buckets[7].count = 1;
@@ -655,9 +691,12 @@ mod tests {
             (id, handle, source, target)
         });
         let mut scan = TaskScan::new(0, TaskDestination::Object(1));
-        assert_eq!(owner.scene().edit(|edit| edit.prepare_task(&mut scan)), Some((saved, handle)));
+        let prepared = owner.scene().edit(|edit| edit.prepare_task(&mut scan)).unwrap();
+        assert_eq!(prepared.id, saved);
+        assert_eq!(prepared.enabled.unwrap().0, handle);
         let replacement = owner.update(|world| {
             assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
+            assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
             let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let root = world.units_mut().get_mut(replacement).unwrap();
             root.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -702,7 +741,7 @@ mod tests {
 
         let mut state = EeScenarioRunState::default();
         let ids = [i64::from(saved), i64::from(saved)];
-        let tasks = Members::Task { player: world.player_handle(a), units: &ids, service_idle_aircraft: true };
+        let tasks = Members::Task { player: u32::from(a.raw()), units: &ids, service_idle_aircraft: true };
         assert_eq!(
             crate::scenario::world_views::ScenarioEdit::new(&mut world, None).group_member(&mut state, &tasks, 0),
             Some(unit)
@@ -710,7 +749,7 @@ mod tests {
         let task = state.mGroup as u64;
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
         world.player_mut(a).unwrap().buckets[7].count = 0;
-        assert_eq!(tasks.next_member(&mut world, &mut state, 1), Some(0));
+        assert_eq!(tasks.next_member(&mut world, &mut state, 1, None), Some(0));
         world.player_mut(a).unwrap().buckets[7].count = 1;
 
         world.goals_mut().enable_fixture_orders();
@@ -763,10 +802,10 @@ mod tests {
         assert_eq!(world.groups().get_raw(task).unwrap().goal, existing);
         assert_eq!(state.mGroupGoal, existing);
         let stance = Members::Stance(saved);
-        assert_eq!(stance.next_member(&mut world, &mut state, 0), Some(unit));
+        assert_eq!(stance.next_member(&mut world, &mut state, 0, None), Some(unit));
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
         world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(b);
-        assert_eq!(stance.next_member(&mut world, &mut state, 1), None);
+        assert_eq!(stance.next_member(&mut world, &mut state, 1, None), None);
         assert_eq!(world.player(b).unwrap().group_lists.as_ref().unwrap().pending, [state.mGroup as u64]);
     }
 

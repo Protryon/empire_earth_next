@@ -527,6 +527,7 @@ impl AreaPlacement {
 /// Carry only the run and its publication across callbacks. Each resumption
 /// resolves the saved unit anew except when restoring the object filter.
 struct PlacementStep<'a, 'view> {
+    installed: bool,
     phase: PlacementPhase,
     state: &'a mut EeScenarioRunState,
     view: Option<crate::world::WorldView<'view>>,
@@ -539,7 +540,14 @@ impl UnitMutation for PlacementStep<'_, '_> {
         // Enabling the unit may have replaced its complex root. Restore
         // permissions on the same part used to start this placement.
         if matches!(self.phase, PlacementPhase::Assign(_) | PlacementPhase::Depart(Departure::Begin)) {
-            super::unit_effects::TaskPermissions.apply(world, unit);
+            super::unit_effects::TaskPermissions { installed: self.installed }.apply(world, unit);
+            // Installed orders admit only on-map movers. Never fall through
+            // to off-map placement if the unit vanished during enabling.
+            if self.installed {
+                return super::world_views::effect_unit_in(world, None, unit)
+                    .filter(super::task::on_map_or_carried)
+                    .map(|_| PlacementAction::JoinGroup);
+            }
         }
         let manager = match self.phase {
             PlacementPhase::Assign(_) | PlacementPhase::Begin(_) | PlacementPhase::Found(_) => {
@@ -670,7 +678,7 @@ mod live {
                 } else {
                     views::ScenarioUnit::PlayerBucket(id)
                 };
-                let step = PlacementStep { phase, state, view: scene.view };
+                let step = PlacementStep { phase, state, view: scene.view, installed: scene.offline.is_some() };
                 let Some(action) = scene.edit_unit(source, step) else { break };
                 phase = match action {
                     PlacementAction::JoinGroup => return true,
@@ -937,7 +945,8 @@ mod tests {
         let step = |phase: PlacementPhase, state: &mut EeScenarioRunState| {
             owner.update(|world| phase.advance(world, Some(manager), handle, state))
         };
-        let assign = PlacementStep { phase: PlacementPhase::Assign(None), state: &mut state, view: None };
+        let assign =
+            PlacementStep { installed: false, phase: PlacementPhase::Assign(None), state: &mut state, view: None };
         assert!(matches!(owner.scene().edit_unit(handle, assign), Some(PlacementAction::JoinGroup)));
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
