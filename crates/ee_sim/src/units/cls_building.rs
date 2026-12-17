@@ -123,7 +123,7 @@ pub fn navy_yard_facing(world: &World, x: u32, y: u32) -> i32 {
 /// the map.
 pub fn facing_quarter(world: &World, x: i32, y: i32) -> i32 {
     let size = world.map().map_or(0, |m| m.rts.mSize);
-    let center = if MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map()) {
+    let center = if MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map()) {
         continent_center(world, x, y)
     } else {
         None
@@ -221,7 +221,7 @@ pub fn tiles_level(world: &World, tiles: &[Tile]) -> bool {
     let mut lowest = 100.0f32;
     let mut highest = -100.0f32;
     let grid = active_grid(world);
-    let mesh = MapSource::Published.select(world);
+    let mesh = MapSource::Order.select(world);
     for &[x, y] in tiles {
         let raised = mesh.map_or(0, |m| m.raised_corners(x as u32, y as u32));
         if grid.and_then(|m| m.tile(x.into(), y.into())).is_none() {

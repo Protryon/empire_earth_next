@@ -98,7 +98,7 @@ pub(super) fn swim_state(w: &crate::World, obj: u64) -> Option<bool> {
         return Some(false);
     }
     let m = &u.physical_model.location.m;
-    let z = crate::units::rec::MapSource::terrain(0).select(w).expect("terrain map").terrain.mesh_z(m[0][3], m[1][3]);
+    let z = rec::MapSource::Order.select(w).expect("terrain map").terrain.mesh_z(m[0][3], m[1][3]);
     Some(c.fields.mCruiseAltitude > z)
 }
 
@@ -498,7 +498,7 @@ impl PmHost for Game<'_> {
         .unwrap_or(false)
     }
     fn ground_point(&mut self, p: Ge3DPoint, surface: super::pm::GroundSurface) -> Ge3DPoint {
-        crate::units::rec::MapSource::terrain(0)
+        rec::MapSource::Order
             .read(self.owner, |w, m| {
                 let mut ground = crate::terrain::ground::ground_point(&m.terrain, &p);
                 if let super::pm::GroundSurface::Land { unit, cruise_altitude } = surface {
@@ -511,7 +511,7 @@ impl PmHost for Game<'_> {
             .expect("terrain map")
     }
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
-        crate::terrain::ground::published_slopes(self.owner, t, pitch, roll)
+        crate::terrain::ground::sample_slopes(rec::MapSource::Order, self.owner, t, pitch, roll)
     }
     fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool {
         rec::MapSource::Active(0)
@@ -521,8 +521,8 @@ impl PmHost for Game<'_> {
                     io,
                     |x, y| map.tile(i64::from(x), i64::from(y)).is_some(),
                     || {
-                        let published = rec::MapSource::Published.select(w).expect("terrain map");
-                        let [front, back, left, right] = *published.terrain.planes();
+                        let selected = rec::MapSource::Order.select(w).expect("terrain map");
+                        let [front, back, left, right] = *selected.terrain.planes();
                         [left, right, front, back]
                     },
                 )

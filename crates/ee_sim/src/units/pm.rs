@@ -268,9 +268,9 @@ impl StepTile {
         let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)) else { return Self::Blocked };
         let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats));
         if !crate::units::cls_answers::can_move_on_terrain(&class.fields, stats.map(|s| &s.fields), tile.terrain_type())
-            || crate::units::rec::MapSource::terrain(0)
+            || crate::units::rec::MapSource::Order
                 .select(world)
-                .is_some_and(|published| crate::terrain::ground::is_edge_tile(&published.rts, x, y))
+                .is_some_and(|selected| crate::terrain::ground::is_edge_tile(&selected.rts, x, y))
         {
             return Self::Blocked;
         }

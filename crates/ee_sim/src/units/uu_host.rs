@@ -169,7 +169,7 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
         tile_line(capture, from, to, true, thin)
     }
     fn open_water_tile(&mut self, [ux, uy]: [u32; 2], [x, y]: Tile) -> bool {
-        rec::MapSource::terrain(0).select(self.0).is_some_and(|map| {
+        rec::MapSource::Order.select(self.0).is_some_and(|map| {
             map.terrain.is_valid_tile(ux, uy)
                 && map.terrain.is_space_tile(ux, uy)
                 && !RegisteredManager::in_world(self.0)
@@ -265,7 +265,7 @@ impl super::uu_world::InteractionHost for Session<'_> {
 
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
-        rec::MapSource::terrain(0).select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
+        rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }
     fn group_len(&mut self, group: u64) -> i32 {
         self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32)
