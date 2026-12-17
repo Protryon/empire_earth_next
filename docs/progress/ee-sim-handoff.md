@@ -1101,6 +1101,15 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
+**Rounds 149–155 evidence.** Linux workspace gate passed with 8,984 tests
+and eight ignored. The simulation suite passed 4,636 tests. The fixture
+matched 4b82355e and 1,782 events across 4,096 ticks and three restores.
+Windows x64 MSVC cross-target Clippy, source checks, all 28 scenarios,
+editor, live tour, two-AI and LAN passed. All nine seed 2 profiles matched
+454 goldens and the previous 325 extra streams. All eight reloads met the
+existing expectations and the 686-tick continuation was identical.
+The upstream timer test guard joined after those checks.
+
 **Rounds 144–148 evidence.** Linux workspace gate passed with 8,970 tests,
 eight ignored. The simulation suite passed 4,620 tests. The 4,096-tick
 fixture matched lockstep 4b82355e across three restores and all three
