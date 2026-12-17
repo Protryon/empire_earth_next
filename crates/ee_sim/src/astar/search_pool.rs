@@ -7,6 +7,29 @@ use crate::world::game_hooks::GameWorld;
 use crate::World;
 use std::collections::BTreeMap;
 
+/// A callback may install a fresh arena with the exact same numeric handles.
+/// Comparing the installation also works if a caller kept the old one alive.
+#[derive(Clone)]
+pub(super) struct ArenaOrigin(Option<std::sync::Weak<()>>);
+
+impl ArenaOrigin {
+    pub(super) fn of(world: &World) -> Self {
+        Self(world.path_manager.as_ref().map(super::pm::Installed::generation))
+    }
+
+    pub(super) fn matches(&self, world: &World) -> bool {
+        match (&self.0, &world.path_manager) {
+            (Some(saved), Some(current)) => saved.ptr_eq(&current.generation()),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    pub(super) fn retired(&self) -> bool {
+        self.0.as_ref().is_some_and(|g| g.strong_count() == 0)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Pool<M> {
     next: u64,
@@ -98,14 +121,18 @@ pub(super) trait Machine: Sized {
         let (answer, pending) = Self::phase(owner, start, |world, h, mut machine| {
             let (answer, capture) = expand(world, &mut machine);
             if capture.on() {
-                (None, (answer, Some((h, machine, capture))))
+                (None, (answer, Some((h, machine, capture, ArenaOrigin::of(world)))))
             } else {
                 (Some(machine), (answer, None))
             }
         })?;
-        if let Some((h, machine, capture)) = pending {
+        if let Some((h, machine, capture, origin)) = pending {
             machine.emit(capture);
-            machine.publish(owner, Some(h), |_, _| ());
+            let _ = Self::phase(
+                owner,
+                |world| origin.matches(world).then_some((h, machine)),
+                |_, _, machine| (Some(machine), ()),
+            );
         }
         Some(answer)
     }

@@ -8,7 +8,7 @@
 //! TileWorld supplies the map view, references and unit facts at each search boundary.
 //! The hooks note the capture's events as `EEAIAStarHooks` did. Recorded expansions yield before ASRN delivery.
 
-use super::search_pool::{Machine, Pool};
+use super::search_pool::{ArenaOrigin, Machine, Pool};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{view, EeAStarNodeView};
 use crate::astar::machine::{self, Host, MachineState};
@@ -322,10 +322,25 @@ impl PathSearch {
         let (continent, avoid_units) = super::pm_host::bind_walker(world, unit).unwrap_or_default();
         #[cfg(test)]
         let (continent, avoid_units) = _host.fixture_walker(world, unit);
+        self.set_traversal(continent, avoid_units);
+    }
+
+    fn set_traversal(&mut self, continent: u16, avoid_units: bool) {
         let mut g = self.goal_mut();
         g.offset = [0.5, 0.5];
         g.continent = continent;
         g.avoid_units = avoid_units;
+    }
+
+    /// The manager retains only unbound storage. No previous walker can
+    /// require a destructor in this path.
+    fn bind_fresh(&mut self, world: &mut crate::World, unit: u64) {
+        debug_assert_eq!(self.goal().unit, 0);
+        if unit != 0 {
+            self.goal_mut().unit = unit;
+            let (continent, avoid_units) = super::pm_host::bind_walker(world, unit).unwrap_or_default();
+            self.set_traversal(continent, avoid_units);
+        }
     }
 
     fn release_base_modifier(&mut self) {
@@ -436,6 +451,10 @@ impl PathSearch {
             self.blocked.clear();
             self.blocked.extend(world.blocked_tiles(g.unit, g.goal, g.is_bounded));
         }
+        self.prepare_bounds();
+    }
+
+    fn prepare_bounds(&mut self) {
         let notes = &self.search_view.as_ref().expect("the goal's view").notes;
         for p in self.blocked.iter().rev() {
             notes.answer(EV_MARK_TILE, [p.x, p.y, 0, 0, 0], 0);
@@ -483,18 +502,46 @@ impl PathSearch {
         )
     }
 
+    fn begin_grid(&mut self, size: i32) {
+        self.m.num_runs = 0;
+        self.m.map_width = size;
+        self.m.map_height = size;
+        self.m.revs = 0;
+        self.st.init_begin(size, size);
+        self.st.prepare_grid(size, size, if self.bounded { GridKind::Bounded } else { GridKind::Hashed }, false);
+        self.st.alloc_tables();
+    }
+
+    fn map_size(&self, world: &crate::World) -> i32 {
+        if self.map == 0 {
+            0
+        } else {
+            world.map().map_or(0, |m| m.size() as i32)
+        }
+    }
+
+    fn run_quiet(&mut self, world: &crate::World, size: i32, capture: CaptureRun) {
+        let fresh = !self.m.found;
+        if fresh {
+            self.begin_grid(size);
+            self.attach_restored_map(world, self.map);
+            let g = self.goal();
+            if g.unit != 0 {
+                let (own, blocked) = super::pm_host::quiet_obstacles(world, g.unit, g.goal, g.is_bounded);
+                self.unit_tiles.extend(own);
+                self.blocked = blocked;
+            }
+            self.prepare_bounds();
+        }
+        self.expand(world, (fresh, capture));
+    }
+
     /// Prepare unit facts, blocked tiles and the capture before borrowing
     /// the expansion's terrain. These host calls may reenter.
     fn begin_run(&mut self, world: &mut dyn TileWorld, size: i32) -> (bool, CaptureRun) {
         let fresh = !self.m.found;
         if fresh {
-            self.m.num_runs = 0;
-            self.m.map_width = size;
-            self.m.map_height = size;
-            self.m.revs = 0;
-            self.st.init_begin(size, size);
-            self.st.prepare_grid(size, size, if self.bounded { GridKind::Bounded } else { GridKind::Hashed }, false);
-            self.st.alloc_tables();
+            self.begin_grid(size);
             self.attach(world, self.map);
         }
         let mut cap = CaptureRun::begin(&self.search_view.as_ref().expect("the goal's view").notes);
@@ -917,7 +964,7 @@ fn run_search<T: TileWorld>(
 ) -> TileRun {
     // A new or unchanged walker can be resolved during detachment. If an
     // old reference needs releasing, sample the grid only after its callback.
-    let (h, mut machine, size) = PathSearch::phase(
+    let (h, mut machine, size, origin) = PathSearch::phase(
         host.session(),
         |world| world.tile_searches.take(handle),
         |world, h, mut s| {
@@ -931,7 +978,7 @@ fn run_search<T: TileWorld>(
                 }
                 Some(host.search_size(world, s.map))
             };
-            (None, (h, s, size))
+            (None, (h, s, size, ArenaOrigin::of(world)))
         },
     )
     .expect("live path search handle");
@@ -940,24 +987,26 @@ fn run_search<T: TileWorld>(
         None => {
             let unit = walker.expect("replacing the goal unit");
             machine.release_walker(host, unit);
-            let (resumed, size) = PathSearch::phase(
+            let Some((resumed, size)) = PathSearch::phase(
                 host.session(),
-                |_| Some((h, machine)),
+                |world| origin.matches(world).then_some((h, machine)),
                 |world, _, mut s| {
                     s.bind_walker(host, world, unit);
                     let size = host.search_size(world, s.map);
                     (None, (s, size))
                 },
-            )
-            .expect("detached path search");
+            ) else {
+                return TileRun::default();
+            };
             machine = resumed;
             size
         }
     };
     after_binding(&mut machine);
-    run_detached(host, h, machine, size)
+    run_detached(host, h, machine, size, origin)
 }
 
+#[derive(Default)]
 struct TileRun {
     running: bool,
     accepted: bool,
@@ -966,17 +1015,23 @@ struct TileRun {
 
 /// A fresh start already owns its machine. Publish only after expansion
 /// and the optional ASRN writer, just like a resumed search.
-fn run_detached<T: TileWorld>(host: &mut T, h: u64, mut machine: PathSearch, size: i32) -> TileRun {
+fn run_detached<T: TileWorld>(
+    host: &mut T,
+    h: u64,
+    mut machine: PathSearch,
+    size: i32,
+    origin: ArenaOrigin,
+) -> TileRun {
     let setup = machine.begin_run(host, size);
     PathSearch::run_phase(
         host.session(),
-        |_| Some((h, machine)),
+        |world| origin.matches(world).then_some((h, machine)),
         |world, s| {
             let cap = s.expand(world, setup);
             (TileRun { running: s.m.found, accepted: !s.goal().flags[FAILED], steps: s.m.steps.into() }, cap)
         },
     )
-    .expect("detached path search")
+    .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -985,6 +1040,40 @@ pub struct TileStart {
     pub tiles: [Tile; 2],
     pub limit: i32,
     pub max_revs: Option<i32>,
+}
+
+impl TileStart {
+    fn prepare(self, world: &crate::World, s: &mut PathSearch) {
+        let TileStart { unit, tiles, limit, max_revs } = self;
+        let budget = max_revs.unwrap_or_else(|| super::pm_host::path_budget(world, unit, tiles));
+        let [from, to] = tiles.map(point);
+        s.cancel();
+        {
+            let mut g = s.goal_mut();
+            g.rev_limit = limit;
+            g.max_revs = budget;
+            g.start = from;
+            g.goal = to;
+            g.destination = to;
+        }
+        s.m.tile_x = to.x;
+        s.m.tile_y = to.y;
+    }
+
+    /// Only the recording path needs to interleave footprint and ASRN
+    /// writers. Normal starts read the same unit, contacts and map together.
+    pub(super) fn run_quiet(self, world: &mut crate::World, machine: u64) -> Option<bool> {
+        let capture = CaptureRun::without_writer(Some(&world.shared.recording))?;
+        let (_, mut search) = world.tile_searches.take(Some(machine))?;
+        self.prepare(world, &mut search);
+        search.bind_fresh(world, self.unit);
+        search.m.check_corners = true;
+        let size = search.map_size(world);
+        search.run_quiet(world, size, capture);
+        let running = search.m.found;
+        world.tile_searches.machines.restore(machine, search);
+        Some(running)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1099,22 +1188,7 @@ impl<T: TileWorld> TileMachines for T {
             self,
             Some(h),
             Some(args.unit),
-            |world, _, s| {
-                let TileStart { unit, tiles, limit, max_revs } = args;
-                let budget = max_revs.unwrap_or_else(|| super::pm_host::path_budget(world, unit, tiles));
-                let [from, to] = tiles.map(point);
-                s.cancel();
-                {
-                    let mut g = s.goal_mut();
-                    g.rev_limit = limit;
-                    g.max_revs = budget;
-                    g.start = from;
-                    g.goal = to;
-                    g.destination = to;
-                }
-                s.m.tile_x = to.x;
-                s.m.tile_y = to.y;
-            },
+            |world, _, s| args.prepare(world, s),
             |s| {
                 s.m.check_corners = true;
             },

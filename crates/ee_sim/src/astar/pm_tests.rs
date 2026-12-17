@@ -645,6 +645,75 @@ fn quiet_group_request_finishes_in_the_admitting_edit() {
     request::dereference(session, other);
 }
 
+fn movement_map(world: &mut crate::World) -> u64 {
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 8;
+    map.rts.mU19561C = 8;
+    map.reserve_tiles(64);
+    map.reset_grid(64);
+    for x in 0..8 {
+        for y in 0..8 {
+            let (id, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(id));
+        }
+    }
+    world.install_map(map)
+}
+
+#[test]
+fn first_tile_run_matches_capture_and_keeps_a_replacement_machine() {
+    use crate::astar::path_search::{tile_info_in, PathSearch, TileMachines};
+    use crate::astar::search_note::TAG_TILE_RUN;
+    struct Writer {
+        owner: Weak<TestOwner>,
+        replace: bool,
+    }
+    impl std::io::Write for Writer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_TILE_RUN);
+            let owner = self.owner.upgrade().unwrap();
+            let mut world = owner.0.try_lock().expect("ASRN outside World");
+            assert!(world.path_manager.as_ref().unwrap().queues().is_some());
+            assert_eq!(tile_info_in(&world, 1, false).machine_type, 0);
+            if self.replace {
+                world.path_manager = None;
+                install(&mut world);
+                world.tile_searches = Default::default();
+                assert_eq!(world.tile_searches.insert(PathSearch::new(false, 77, 0)), 1);
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut quiet = None;
+    for (capture, replace) in [(false, false), (true, false), (true, true)] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let map = owner.update(movement_map);
+        if capture {
+            let recording = owner.inspect(|w| w.shared.recording.clone());
+            recording.attach(Writer { owner: Arc::downgrade(&cell), replace }, &[]).unwrap();
+        }
+        let result = with_manager(owner, |m, host| {
+            let machine = host.new_tile(TileSpec { map, kind: 1 });
+            let args = TileStart { unit: 0, tiles: [(1, 3), (6, 3)], limit: 1, max_revs: Some(-1) };
+            m.launch_tile(host, machine, args)
+        });
+        assert_eq!(result.is_none(), replace);
+        let info = owner.inspect(|w| tile_info_in(w, 1, true));
+        if replace {
+            assert_eq!(info.machine_type, 77);
+        } else if capture {
+            assert_eq!(quiet, Some((result, info)));
+        } else {
+            quiet = Some((result, info));
+        }
+    }
+}
+
 #[test]
 fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement() {
     use crate::astar::{

@@ -1044,6 +1044,24 @@ impl PathManager {
         }
     }
 
+    fn launch_tile(&mut self, host: &mut dyn PathHost, machine: u64, args: TileStart) -> bool {
+        let Some(generation) = self.live_generation(host) else {
+            return self.during_callback(host, |host| host.start_tile(machine, args));
+        };
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let mut answer = None;
+        let writer = self.publish(host.session(), destination, |world, _| {
+            answer = args.run_quiet(world, machine);
+            answer.is_none().then_some(())
+        });
+        if writer.is_some() {
+            self.resume_after(host, generation, saved, |host| host.start_tile(machine, args))
+        } else {
+            answer.unwrap_or(false)
+        }
+    }
+
     /// `StartGraphPath`: queued while it runs (true), else applied and freed at once (false).
     fn start_graph_path(&mut self, host: &mut dyn PathHost, start: GraphStart, spec: GraphSpec, revs: i64) -> bool {
         let GraphTarget { unit, request } = start.target;
@@ -1156,9 +1174,8 @@ impl PathManager {
             // The initial search has not joined the queue yet. A nested
             // reset may reuse its node while a trace or path is delivered.
             let Some(start) = Expansion::prepare(self, Queue::Tile, n, false) else { return };
-            let running = self.during_callback(host, |host| {
-                host.start_tile(machine, TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs })
-            });
+            let args = TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs };
+            let running = self.launch_tile(host, machine, args);
             if start.invalidated(self, host) {
                 return;
             }
