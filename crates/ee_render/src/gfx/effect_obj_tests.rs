@@ -231,8 +231,7 @@ fn facts(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp) -> EeGfxGraph
 /// The effect queued on queue `index` under `texture` (as its queue operation would).
 fn queue_push(token: EffectScope<'_>, index: u32, texture: u64, e: EffectId) {
     let g = facts(token, e, EeGfxEffect3DOp::Queue);
-    let snapshot = Arc::new(fx(e, |o| QueuedEffect::snapshot(e, o, g)));
-    QUEUES.lock()[index as usize].push(texture, snapshot);
+    fx(e, |o| queue_snapshot(e, o, g, vec![(index, texture)]));
 }
 
 pub(crate) fn addr<T>(b: &T) -> u64 {
@@ -700,9 +699,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     queue_push(token, 1, 0x300, e);
     queue_push(token, 1, 0x100, f);
     queue_push(token, 1, 0x300, f);
-    ee_gfx_effect_reference(e);
-    ee_gfx_effect_reference(f);
-    ee_gfx_effect_reference(f);
+    assert_eq!((fx(e, |o| o.queued_draws), fx(f, |o| o.queued_draws)), (1, 2));
     let order: Vec<(u64, Vec<EffectId>)> =
         QUEUES.lock()[1].groups.iter().map(|(t, d)| (*t, d.iter().map(|q| q.effect).collect())).collect();
     // the first-queued texture's group first, though its address is the higher (address order lost the crater glow)
@@ -741,7 +738,6 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
         })
     });
     queue_push(token, 4, 0x500, e);
-    ee_gfx_effect_reference(e);
 
     // Mutate live effect state as physics `Step` does concurrently with Pass 2/3 draw.
     fx(e, |o| o.record.position = Ge3DPoint { x: 99.0, y: 99.0, z: 99.0 });
@@ -755,4 +751,55 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     // SAFETY: releases the queued reference and the owner's last reference
     ee_gfx_effect_queues_clear(true);
     ee_gfx_effect_release(e);
+}
+
+#[test]
+fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
+    let (_l, _g, _o) = setup();
+    for (queued, delayed) in [(false, false), (true, false), (true, true)] {
+        let e = ee_gfx_effect_new(&MockUnits);
+        ee_gfx_effect_reference(e);
+        fx(e, |fx| {
+            fx.record.kind = kind::TRACER_BEAM;
+            fx.record.position.x = 12.0;
+            fx.record.tile_x = 1;
+            fx.record.tile_y = 1;
+            fx.head.sound = 0x55;
+            fx.head.unit = 0x10;
+            fx.head.unit_id = Some(UnitId::from_parts(0x10, 3));
+            fx.head.target = 0x20;
+            fx.head.target_id = Some(UnitId::from_parts(0x20, 3));
+        });
+        regions_add(1, 1, e);
+        assert_eq!(region(1, 1), [e]);
+        if queued {
+            queue_push(token, 1, 0x300, e);
+            queue_push(token, 2, 0x300, e);
+            if !delayed {
+                ee_gfx_effect_queues_clear(true);
+            }
+        }
+        ee_gfx_effect_release(e);
+        assert!(take().is_empty());
+        ee_gfx_effect_release(e);
+        let retired = take();
+        assert_eq!(e.is_live(), delayed);
+        assert!(region(1, 1).is_empty());
+        assert_eq!(call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None), REMOVE);
+        if delayed {
+            assert_eq!(retired, ["unit- 20", "unit- 10"]);
+            assert_eq!(fx(e, |x| (x.head.target, x.head.unit)), (0, 0));
+            assert_eq!(QUEUES.lock()[2].groups[0].1[0].record.position.x, 12.0);
+            ee_gfx_effect_queues_clear(true);
+            assert_eq!(take(), ["sound- 55"]);
+            assert!(!e.is_live());
+        } else {
+            assert_eq!(retired, ["sound- 55", "unit- 20", "unit- 10"]);
+        }
+    }
 }
