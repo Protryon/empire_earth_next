@@ -69,7 +69,7 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
     let resources_due = step.resources_due;
     let (step, weather) = step.weather(input.time_of_day, input.yaw, input.weather);
     let (paths, storms) = step.advance_storms();
-    let area = paths.after_weather();
+    let area = paths.after_weather_in(input.round.as_ref().is_some_and(|round| round.victory.cinematic));
     let area_due = area.area_due;
     let players = area.after_area();
     let shift_due = players.shift_due;

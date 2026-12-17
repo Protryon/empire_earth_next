@@ -206,6 +206,12 @@ impl<'a> StormStep<'a> {
 
 impl<'a> PathStep<'a> {
     pub fn after_weather(self) -> AreaCheck<'a> {
+        self.after_weather_in(false)
+    }
+
+    fn after_weather_in(self, cinematic: bool) -> AreaCheck<'a> {
+        #[cfg(test)]
+        let _ = cinematic;
         let tick = self.0;
         let owner = tick.owner;
         if let Some(mut paths) = PathUpdate::begin(owner) {
@@ -226,7 +232,7 @@ impl<'a> PathStep<'a> {
         let area_due = tick.timing.area_check_due();
         #[cfg(not(test))]
         if area_due {
-            crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS);
+            crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS, cinematic);
         }
         AreaCheck { area_due, tick }
     }
