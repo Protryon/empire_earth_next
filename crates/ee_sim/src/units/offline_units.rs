@@ -1,5 +1,5 @@
 //! Mutable properties of ordinary and idle complex units in an installed match.
-//! Empty seats can rebuild off-map rosters. The destination supplies classes and upgrades. Validate
+//! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle, without queued orders, paths or attached effects.
 
