@@ -158,7 +158,7 @@ pub(crate) fn construct_in_place(o: P) {
         *super::records::at_head_mut(s as usize, 0) = ee_base::ustring::UWideString::new();
     }
     ee_gamecpp_options_init(
-        ee_sim::tech::tech_ids::epoch_count_in(super::records::user_interface().owner),
+        ee_sim::tech::tech_ids::epoch_titles_in(super::records::user_interface().owner).count,
         o as *mut c_void,
     );
 }
@@ -181,7 +181,7 @@ pub fn ee_gamecpp_options_copy(
     options: *mut c_void,
     other: *const c_void,
 ) {
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     construct(epochs, options as P);
     assign(options, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false));
 }
@@ -193,7 +193,7 @@ pub fn ee_gamecpp_options_assign(
     options: *mut c_void,
     other: *const c_void,
 ) {
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     assign(options, other, &crate::screens::ui_objects::map_generators(), &limits(epochs, false))
 }
 
@@ -249,7 +249,7 @@ pub(super) fn set_defaults(
     let o = options as P;
     // gLobbyGameOptions: the preferences' last game options
     let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-    let l = limits(ee_sim::tech::tech_ids::epoch_count_in(owner), false);
+    let l = limits(ee_sim::tech::tech_ids::epoch_titles_in(owner).count, false);
     assign(options, lobby as *const c_void, catalog, &l);
     // gDifficultyLevel: the settings' computer players' level
     let difficulty = gobj::with_settings(|s| s.mComputerPlayerDifficultyLevel);
@@ -341,7 +341,7 @@ pub fn ee_gamecpp_options_load(
     file: ee_base::fs::FileHandle,
 ) -> i32 {
     let o = options as P;
-    let l = limits(ee_sim::tech::tech_ids::epoch_count_in(owner), true);
+    let l = limits(ee_sim::tech::tech_ids::epoch_titles_in(owner).count, true);
     let mut f = *fields(o);
     let mut p = slots_in(o);
     let r = game_options::load(&mut OptionsFile { o, file }, &mut f, &mut p, major as u32, minor as u32, &l);
@@ -376,7 +376,7 @@ mod tests {
             tech.finish_database(tree, 4);
         });
         let epochs = |owner: &WorldCell| {
-            let options = constructed_fields(ee_sim::tech::tech_ids::epoch_count_in(owner));
+            let options = constructed_fields(ee_sim::tech::tech_ids::epoch_titles_in(owner).count);
             (options.mEpochStart, options.mEpochEnd)
         };
         assert_eq!(epochs(&a), (4, 3));

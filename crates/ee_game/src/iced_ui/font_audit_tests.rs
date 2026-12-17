@@ -102,6 +102,10 @@ impl crate::screens::menus::MenuHost for RealAuditHost {
 }
 
 impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
+    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
+        ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![30145, 30145], 30145)
+    }
+
     fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
         use crate::screens::lobby_form::*;
         if op == EE_SCREENS_GAME_LE_RULE {
@@ -112,8 +116,6 @@ impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
                 EE_SCREENS_LE_RULE_GENERATORS => 2,
                 EE_SCREENS_LE_RULE_RESOURCE_LEVELS => 2,
                 EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME => 30116,
-                EE_SCREENS_LE_RULE_EPOCHS => 2,
-                EE_SCREENS_LE_RULE_EPOCH_TITLE => 30145,
                 EE_SCREENS_LE_RULE_UNIT_MINIMUM => 100,
                 EE_SCREENS_LE_RULE_UNIT_MAXIMUM => 400,
                 EE_SCREENS_LE_RULE_UNIT_STEP => 100,

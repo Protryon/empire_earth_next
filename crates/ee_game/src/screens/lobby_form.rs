@@ -151,7 +151,6 @@ pub const EE_SCREENS_LE_SOURCE_HEADER: u32 = 2;
 /// The game type's copy of the options (random map: shown as the copy, which keeps a loaded game's map type).
 pub const EE_SCREENS_LE_SOURCE_COPY: u32 = 3;
 /// [`EE_SCREENS_GAME_LE_RULE`]'s tables.
-pub const EE_SCREENS_LE_RULE_EPOCHS: u32 = 0;
 pub const EE_SCREENS_LE_RULE_UNIT_MINIMUM: u32 = 1;
 pub const EE_SCREENS_LE_RULE_UNIT_MAXIMUM: u32 = 2;
 pub const EE_SCREENS_LE_RULE_UNIT_STEP: u32 = 3;
@@ -168,7 +167,6 @@ pub const EE_SCREENS_LE_RULE_VARIANT_NAME: u32 = 13;
 pub const EE_SCREENS_LE_RULE_RESOURCE_LEVELS: u32 = 14;
 pub const EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME: u32 = 15;
 pub const EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME: u32 = 16;
-pub const EE_SCREENS_LE_RULE_EPOCH_TITLE: u32 = 17;
 pub const EE_SCREENS_LE_RULE_GENERATORS: u32 = 18;
 pub const EE_SCREENS_LE_RULE_ENGINES: u32 = 19;
 pub const EE_SCREENS_LE_RULE_DEFAULT_COLOUR: u32 = 20;
@@ -178,14 +176,6 @@ pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 #[cfg(not(test))]
 pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
     use ee_data::tables::{game_variant, starting_resources, world_entry_or_default, EeDataList};
-    if matches!(which, EE_SCREENS_LE_RULE_EPOCHS | EE_SCREENS_LE_RULE_EPOCH_TITLE) {
-        let owner = crate::gamecpp::records::user_interface().owner;
-        return if which == EE_SCREENS_LE_RULE_EPOCHS {
-            ee_sim::tech::tech_ids::epoch_count_in(owner) as u32
-        } else {
-            ee_sim::tech::tech_ids::epoch_title_id_in(owner, arg as i32) as u32
-        };
-    }
     let rules = crate::gamecpp::options::option_rules();
     match which {
         EE_SCREENS_LE_RULE_ENGINES => crate::cp_engine::ee_cp_engine_choice_count() as u32,
@@ -403,6 +393,7 @@ impl Default for LobbyForm {
 /// The toolkit's and the game's calls of the lobby. `form` names the form a call acts on ([`LE_FORM_EVENT`]: the
 /// event's). Texts are the game's UTF-8 bytes.
 pub trait LobbyHost {
+    fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles;
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` on `form` with up to four arguments and an answer.
     fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32;
     fn text(&mut self, form: u32, which: u32, arg: u32) -> Vec<u8>;
@@ -487,11 +478,6 @@ fn number(value: i64) -> Vec<u8> {
 /// `sprintf("%ld", x)` of an `unsigned long` (a Windows `long`: 32 bits, signed).
 fn number_u(value: u32) -> Vec<u8> {
     number(value as u32 as i32 as i64)
-}
-/// An epoch's title string.
-fn epoch_title<H: LobbyHost + ?Sized>(h: &mut H, epoch: u32) -> Vec<u8> {
-    let id = rule(h, EE_SCREENS_LE_RULE_EPOCH_TITLE, epoch);
-    h.string(id)
 }
 /// The options' value for each EEMGameOptions option number.
 fn current_options(o: &EeScreensLobbyOptionsRecord) -> [i32; EE_SCREENS_OPTION_COUNT] {
@@ -816,13 +802,14 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(h: &mut H, source: u32, host: &L
     let text = h.string(id);
     label(h, F, LE_RESOURCES_LABEL, &text);
     show_option_row(h, edit, LE_RESOURCES, LE_RESOURCES_LABEL);
-    let text = epoch_title(h, o.epoch_start as u32);
+    let titles = h.epoch_titles();
+    let text = h.string(titles.title_id(o.epoch_start) as u32);
     label(h, F, LE_EPOCH_START_LABEL, &text);
     if plan.set_epoch_start {
         select(h, F, LE_EPOCH_START, o.epoch_start as u32);
     }
     show_option_row(h, edit, LE_EPOCH_START, LE_EPOCH_START_LABEL);
-    let text = epoch_title(h, o.epoch_end as u32);
+    let text = h.string(titles.title_id(o.epoch_end) as u32);
     label(h, F, LE_EPOCH_END_LABEL, &text);
     show_option_row(h, edit, LE_EPOCH_END, LE_EPOCH_END_LABEL);
     select(h, F, LE_UNIT_LIMIT, plan.unit_line as u32);
@@ -907,13 +894,13 @@ fn refresh<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
 }
 
 /// `LobbyUpdateEpochEnd`: the end epoch box trimmed or refilled to the epochs from the chosen start on.
-fn update_epoch_end<H: LobbyHost + ?Sized>(h: &mut H) {
+fn update_epoch_end<H: LobbyHost + ?Sized>(h: &mut H, titles: &ee_sim::tech::tech_ids::EpochTitles) {
     const F: u32 = LE_FORM_LOBBY;
     let (ok, selection) = h.selection(F, LE_EPOCH_START);
     if !ok {
         return;
     }
-    let epochs = rule(h, EE_SCREENS_LE_RULE_EPOCHS, 0) as i32;
+    let epochs = titles.count;
     let first = if selection == epochs as u32 { 0 } else { selection as i32 }; // random: every epoch
     let limit = epochs.wrapping_sub(op(h, F, EE_SCREENS_OP_LE_COMBO_LINES, LE_EPOCH_END, 0) as i32);
     if first > limit {
@@ -923,7 +910,7 @@ fn update_epoch_end<H: LobbyHost + ?Sized>(h: &mut H) {
     } else if first < limit {
         let mut i = limit - 1;
         while i >= first {
-            let text = epoch_title(h, i as u32);
+            let text = h.string(titles.title_id(i) as u32);
             h.put_text(F, EE_SCREENS_TEXT_COMBO_INSERT, LE_EPOCH_END << 16, &text);
             i -= 1;
         }
@@ -937,10 +924,11 @@ pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
         return;
     }
     read_options(h, |h| {
-        update_epoch_end(h);
+        let titles = h.epoch_titles();
+        update_epoch_end(h, &titles);
         let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY);
         let mut end = o.epoch_end;
-        if o.epoch_start != rule(h, EE_SCREENS_LE_RULE_EPOCHS, 0) as i32 {
+        if o.epoch_start != titles.count {
             end = end.wrapping_sub(o.epoch_start);
         }
         select(h, F, LE_EPOCH_END, end as u32);
@@ -1074,13 +1062,14 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
         let text = h.string(id);
         append(h, F, LE_RESOURCES, &text);
     }
-    let epochs = rule(h, EE_SCREENS_LE_RULE_EPOCHS, 0);
+    let titles = h.epoch_titles();
+    let epochs = titles.count;
     for j in 0..=epochs {
-        let text = epoch_title(h, j); // every epoch, then "Random Epoch"
+        let text = h.string(titles.title_id(j) as u32); // every epoch, then "Random Epoch"
         append(h, F, LE_EPOCH_START, &text);
     }
     for j in 0..epochs {
-        let text = epoch_title(h, j);
+        let text = h.string(titles.title_id(j) as u32);
         append(h, F, LE_EPOCH_END, &text);
     }
     let minimum = rule(h, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0);
@@ -1396,9 +1385,10 @@ fn is_color_unique<H: LobbyHost + ?Sized>(h: &mut H, colour: u32) -> bool {
 /// under the options' write lock (the caller's).
 fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: i32, selection: u32) {
     let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY);
+    let titles = h.epoch_titles();
     let state = EeScreensLobbyOptionState {
         current: current_options(&o),
-        epoch_count: rule(h, EE_SCREENS_LE_RULE_EPOCHS, 0) as i32,
+        epoch_count: titles.count,
         unit_minimum: rule(h, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0) as u32,
         unit_step: rule(h, EE_SCREENS_LE_RULE_UNIT_STEP, 0) as i32 as i32,
     };
@@ -1406,7 +1396,7 @@ fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: i32, selection: u32) 
     let change = lobby_options::option_change(option, selection as u32, &state, &selectable);
     for (i, m) in change.messages[..change.count as usize].iter().enumerate() {
         if i == 0 && change.update_epoch_end {
-            update_epoch_end(h);
+            update_epoch_end(h, &titles);
         }
         if change.set_difficulty {
             op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS, m.value as u32, 0);
