@@ -622,7 +622,7 @@ impl WorldCell {
         outputs: &[ee_sim::world::outputs::Output],
     ) -> Option<crate::gamecpp::session_objs::FarmTransport> {
         use ee_sim::world::outputs::Output;
-        if outputs.iter().any(|o| matches!(o, Output::Replant { .. })) {
+        if outputs.iter().any(|o| matches!(o, Output::ProposeReplant { .. })) {
             self.farms.capture()
         } else {
             None
@@ -720,9 +720,9 @@ impl WorldCell {
                 Output::WonderStarted { player, name_id } => {
                     crate::gamecpp::unit_ai_host::wonder_started_chat(&player, name_id)
                 }
-                Output::Replant { unit_id } => {
+                Output::ProposeReplant { unit_id } => {
                     if let Some(sender) = &batch.transport {
-                        sender.replant(unit_id);
+                        sender.propose_replant(unit_id);
                     }
                 }
                 Output::MayNotUnpack => {

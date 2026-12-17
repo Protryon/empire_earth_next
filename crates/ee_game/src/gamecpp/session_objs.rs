@@ -84,13 +84,15 @@ pub(crate) enum FarmTransport {
 }
 
 impl FarmTransport {
-    pub(crate) fn replant(&self, unit_id: u32) {
+    /// Keep playback filtering in RecPlay::process and the client send path.
+    /// Skipping client admission here would also skip its input throttle.
+    pub(crate) fn propose_replant(&self, unit_id: ee_sim::ids::SavedUnitId) {
         // Both transports consume the record, even on rejection. Allocate
         // only once the owning transport has been retained for the call.
         let message = || {
             super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-                &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
+                &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id.raw()))],
             )
         };
         match self {
@@ -917,8 +919,8 @@ mod tests {
         assert!(route.capture().is_none());
         assert!(matches!(first, FarmTransport::Client(_)));
         assert!(matches!(next, FarmTransport::Server(_)));
-        first.replant(17);
-        next.replant(42);
+        first.propose_replant(ee_sim::ids::SavedUnitId::new(17));
+        next.propose_replant(ee_sim::ids::SavedUnitId::new(42));
     }
 
     #[test]
