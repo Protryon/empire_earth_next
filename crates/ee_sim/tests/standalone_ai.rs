@@ -1890,6 +1890,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
         tech::calamity_class::{ClassSnapshot, EeCalamityClassFields},
         world::GoalKind,
     };
+    let mut target_holders = [0; 2];
     for (installed, targeted) in [(false, false), (true, true), (true, false)] {
         let destination = if targeted { "0x01000002" } else { "6,7" };
         let script = format!(
@@ -1901,7 +1902,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
         );
         let (store, player, worker) = citizen_with_micro(12, false, Some(&script));
         let target = add_producer(&store, player, true);
-        let before = store.update(|world| {
+        store.update(|world| {
             let tree = world.player_by_handle(player).unwrap().objects.mTechnologies.unwrap();
             let epoch = world.tech().tree_fields(tree).epochs()[0];
             let node = world.tech_mut().prepare_node(epoch);
@@ -1916,7 +1917,6 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
                 world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
             }
             world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
-            world.units().holders(world.units().id_of_handle(target).unwrap()).unwrap()
         });
         run_order_probe(&store, player, installed);
         store.inspect(|world| {
@@ -1928,11 +1928,16 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
             } else {
                 assert!(queue.goals.is_empty());
             }
-            let after = world.units().holders(world.units().id_of_handle(target).unwrap()).unwrap();
-            assert_eq!(after, before + u32::from(targeted));
+            if installed {
+                target_holders[usize::from(targeted)] =
+                    world.units().holders(world.units().id_of_handle(target).unwrap()).unwrap();
+            }
         });
         retire(&store, player);
     }
+    // Both turns retain the AI's unit list. Only targeting the producer
+    // adds a reference from the spell itself.
+    assert_eq!(target_holders[1], target_holders[0] + 1);
 }
 
 fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
