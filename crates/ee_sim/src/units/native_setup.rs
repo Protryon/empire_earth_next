@@ -16,6 +16,9 @@ use crate::{
     World,
 };
 
+#[path = "native_units.rs"]
+mod native_units;
+
 pub struct NativeSetup {
     world: World,
     pending: NativePlayers,

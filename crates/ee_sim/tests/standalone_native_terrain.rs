@@ -2,7 +2,7 @@
 //! separated by the platform path separator (as in PATH).
 //! This isolates the native mesh and graph from a running match. The graph
 //! request uses all saved terrain kinds. Texture rules, building images,
-//! unit publication and town installation are outside this fixture.
+//! unit placement and town installation are outside this fixture.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
@@ -237,7 +237,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             load(chunk, &database.engines).unwrap().stage(World::new(), &directory).err(),
             Some("native players require a fresh class world")
         );
-        let setup = all.stage(database.world(), &directory).unwrap();
+        let setup = all.stage(database.world(), &directory).unwrap().stage_units(&roster).unwrap();
         for (state, controller) in &setup.pending().players {
             let input = &state.staged.player;
             let id = input.player;
@@ -253,6 +253,22 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
             }
             assert_eq!(player.rts.mNextUniqueID, input.next_unique_id);
+            assert_eq!(player.rts.mUnitCount, input.unit_count);
+            assert!(setup.owner_order(id).iter().copied().eq(roster.players[id.index()].iter().map(|unit| unit.raw())));
+            for (base, complex) in &state.staged.units {
+                let unit = setup.unit(base.id).unwrap();
+                assert_eq!(unit.rts.mPlayer, Some(id));
+                assert_eq!(unit.unit.mUnitClass, Some(base.class));
+                assert_eq!(unit.rts.mUnitID, base.id.raw());
+                assert_eq!(unit.unit.mHitPoints as u32, base.hit_fraction.to_bits());
+                assert_eq!(unit.unit.mResourceAmount, base.resource_amount);
+                assert_eq!(unit.is_complex_alloc(), complex.is_some());
+                assert!(unit.rts.mInUnitStore);
+                if let Some(cx) = complex {
+                    assert_eq!(unit.pending_load_refs.as_ref(), Some(&cx.refs));
+                    assert_eq!(unit.physical_model.frame, cx.frame);
+                }
+            }
             assert_eq!(player.names.mName.bytes(), input.name);
             assert_eq!(player.stats_store.as_ref(), &state.statistics);
             assert_eq!(player.saved.mScenarioVariables, input.variables);
