@@ -207,7 +207,7 @@ fn behavior(
 /// resulting record only after the dispatch returns. None of these link
 /// fixes invokes media, goal destruction, or unit callbacks.
 #[derive(Clone, Copy)]
-struct Repaired {
+pub(super) struct Repaired {
     goal: u64,
     version: Version,
     classed: bool,
@@ -225,6 +225,11 @@ enum FollowUp {
 }
 
 impl Repaired {
+    /// The native staging pass requires a class and rejects failed repairs.
+    pub(super) fn native(goal: u64, (major, minor): (u32, u32), primary: bool) -> Self {
+        Self { goal, version: Version { major, minor }, classed: true, primary, success: true }
+    }
+
     fn follow_up(self, kind: u8) -> FollowUp {
         if self.success && kind == Goal::kGoalAttackUnit as u8 && self.version.major == 0 && self.version.minor < 0xe0 {
             FollowUp::RestoreAttacker
