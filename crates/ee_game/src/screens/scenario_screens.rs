@@ -140,16 +140,18 @@ const SC_IDS_FILE_COULDNT_BE_OPENED: u32 = 7152;
 const SC_IDS_DIFFICULTIES: [u32; 3] = [30269, 30248, 30270]; // easy, medium, hard
 const SC_IDS_CAMPAIGN_COMPLETED: u32 = 31806;
 const SC_IDS_SCENARIO_COMPLETED: u32 = 31807;
+/// The host's answer for no sound instance (`EE_SCREENS_GAME_SI_PLAY_SOUND`) and its argument for none.
 const SC_NO_SOUND: u32 = u32::MAX;
 
-/// The intro's briefing sound (`sSoundID`: its close and sound-over stop it, its open resets it).
+/// The intro's briefing sound (`sSoundID`: its close and sound-over stop it, its open resets it to none).
 pub struct ScenarioScreens {
-    pub sound: u32,
+    /// The playing instance (`None`: no sound). It starts as the original's zeroed static, instance 0.
+    pub sound: Option<u32>,
 }
 
 impl ScenarioScreens {
     pub const fn new() -> Self {
-        ScenarioScreens { sound: 0 }
+        ScenarioScreens { sound: Some(0) }
     }
 }
 
@@ -451,8 +453,7 @@ pub fn dispatch<H: ScenarioHost>(host: &mut H, state: &Mutex<ScenarioScreens>, e
             host.call(i, EE_SCREENS_GAME_SI_BLINK_OFF, 0, 0, 0, 0);
             host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_IN_GAME, 0, 0, 0);
             host.call(i, EE_SCREENS_GAME_SI_SET_FLAG, EE_SCREENS_SI_FLAG_LOADING, 0, 0, 0);
-            let sound = state.lock().unwrap().sound;
-            if sound != SC_NO_SOUND {
+            if let Some(sound) = state.lock().unwrap().sound {
                 host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0);
                 host.call(i, EE_SCREENS_GAME_SOUND_LATENCY, 200, 0, 0, 0);
             }
@@ -466,20 +467,20 @@ pub fn dispatch<H: ScenarioHost>(host: &mut H, state: &Mutex<ScenarioScreens>, e
         EE_SCREENS_SI_SOUND_OVER => {
             // the briefing sound once, then the briefing page
             let sound = state.lock().unwrap().sound;
-            if sound != SC_NO_SOUND {
+            if let Some(sound) = sound {
                 host.call(i, EE_SCREENS_GAME_SOUND_STOP, sound, 0, 0, 0);
             }
             host.call(i, EE_SCREENS_OP_GROUP, 0, 1, 0, 0);
             if host.call(i, EE_SCREENS_GAME_SI_OPEN_SOUND, 0, 0, 0, 0) != 0 {
-                let sound = host.call(i, EE_SCREENS_GAME_SI_PLAY_SOUND, sound, 0, 0, 0);
-                state.lock().unwrap().sound = sound;
+                let sound = host.call(i, EE_SCREENS_GAME_SI_PLAY_SOUND, sound.unwrap_or(SC_NO_SOUND), 0, 0, 0);
+                state.lock().unwrap().sound = Some(sound).filter(|&s| s != SC_NO_SOUND);
             }
             host.call(i, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_SI_BRIEFING, 0, 0, 0);
         }
         EE_SCREENS_SI_OPEN => {
             // the map backdrop, the buttons that apply (the movie button for the sound alone: no movie plays), then the
             // sound or the briefing; no media: start at once
-            state.lock().unwrap().sound = SC_NO_SOUND;
+            state.lock().unwrap().sound = None;
             host.call(i, EE_SCREENS_GAME_SI_MAP_BACKDROP, 0, 0, 0, 0);
             host.call(i, EE_SCREENS_OP_BACKGROUND, SC_BACKGROUND_81, 0, 0, 0);
             let map = host.call(i, EE_SCREENS_GAME_SI_OPEN_MAP, 0, 0, 0, 0) != 0;
@@ -559,5 +560,58 @@ mod tests {
         assert_eq!(scenario_intro_event_for(138), 0);
         assert!(is_scenario_event(EE_SCREENS_CS_CLOSE_CALLBACK) && is_scenario_event(EE_SCREENS_SI_MOUSE));
         assert!(!is_scenario_event(0x2109) && !is_scenario_event(0x130c));
+    }
+
+    /// Answers the briefing's sound calls; every other call answers 0.
+    struct Sounds {
+        play: u32,
+        log: Vec<(u32, u32)>,
+    }
+
+    impl ScenarioHost for Sounds {
+        fn call(&mut self, _: u32, op: u32, a: u32, _: u32, _: u32, _: u32) -> u32 {
+            match op {
+                EE_SCREENS_GAME_SOUND_STOP | EE_SCREENS_GAME_SI_PLAY_SOUND => self.log.push((op, a)),
+                _ => {}
+            }
+            match op {
+                EE_SCREENS_GAME_SI_OPEN_SOUND => 1,
+                EE_SCREENS_GAME_SI_PLAY_SOUND => self.play,
+                _ => 0,
+            }
+        }
+        fn text(&mut self, _: u32, _: u32, _: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn put_text(&mut self, _: u32, _: u32, _: u32, _: &[u8]) -> u32 {
+            0
+        }
+        fn string(&mut self, _: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn combo_selection(&mut self, _: u32, _: u32) -> u32 {
+            0
+        }
+    }
+
+    /// The briefing sound: the zeroed start stops instance 0, a played instance is stopped and passed on, and a
+    /// play that finds no instance (the host's u32::MAX) leaves nothing to stop.
+    #[test]
+    fn the_briefing_sound_is_stopped_only_when_one_plays() {
+        let (stop, play) = (EE_SCREENS_GAME_SOUND_STOP, EE_SCREENS_GAME_SI_PLAY_SOUND);
+        let state = Mutex::new(ScenarioScreens::new());
+        let mut h = Sounds { play: 7, log: Vec::new() };
+        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER);
+        assert_eq!(h.log, [(stop, 0), (play, 0)]);
+        assert_eq!(state.lock().unwrap().sound, Some(7));
+        h.log.clear();
+        h.play = SC_NO_SOUND;
+        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER);
+        assert_eq!(h.log, [(stop, 7), (play, 7)]);
+        assert_eq!(state.lock().unwrap().sound, None);
+        h.log.clear();
+        dispatch(&mut h, &state, EE_SCREENS_SI_SOUND_OVER);
+        dispatch(&mut h, &state, EE_SCREENS_SI_CLOSE);
+        assert_eq!(h.log, [(play, SC_NO_SOUND)]);
     }
 }
