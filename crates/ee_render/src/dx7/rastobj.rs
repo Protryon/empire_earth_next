@@ -9,7 +9,7 @@
 //! re-reads what a call may have changed.
 #![allow(clippy::missing_safety_doc, clippy::unnecessary_cast)]
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use std::ffi::CString;
 
 use crate::ge::cppobj::{ScreenShell, SurfaceShell};
@@ -160,14 +160,6 @@ impl EeDx7Rasterizer {
         }))
     }
 
-    /// `~DX7Rasterizer()`.
-    ///
-    /// # Safety
-    /// `p` came from [`EeDx7Rasterizer::create`] and is not used after.
-    pub unsafe fn destroy(p: *mut Self) {
-        drop(Box::from_raw(p));
-    }
-
     /// The base's record of screen `screen`, borrowed with the rasterizer.
     fn ge(&mut self, screen: u32) -> &mut EeGeRastScreen {
         // SAFETY: `self.base` is the live base object this rasterizer was made with; `screen` is one of its screens
@@ -182,15 +174,22 @@ impl EeDx7Rasterizer {
 
     /// `ActivateRasterizer`: the DirectDraw devices enumerated into screens, then the active rasterizer: the status
     /// and the screens found valid (the base adds them).
-    ///
-    /// # Safety
-    /// `p` is live and not borrowed elsewhere during the enumeration (it is the enumeration callback's context).
-    pub unsafe fn activate_rasterizer(p: *mut Self) -> (isize, Vec<ScreenShell>) {
-        let before = (*p).screens.len();
-        let status = direct_draw_enumerate(device_enumerated, p.cast());
-        let this = &mut *p;
-        let status = raster::finish_activation(&mut RawHost, &mut Enumeration(this), status);
-        (status as isize, this.screens[before..].iter().filter_map(|s| s.screen).collect())
+    pub fn activate_rasterizer(&mut self) -> (isize, Vec<ScreenShell>) {
+        let before = self.screens.len();
+        // `DX7DirectDrawEnumerateExCallback` for each display
+        let status = direct_draw_enumerate(|guid_is_null, description, monitor_is_null| {
+            let enumeration = &mut Enumeration(self);
+            raster::on_device_enumerated(
+                &mut RawGx,
+                &mut RawHost,
+                enumeration,
+                guid_is_null,
+                monitor_is_null,
+                description,
+            );
+        });
+        let status = raster::finish_activation(&mut RawHost, &mut Enumeration(self), status);
+        (status as isize, self.screens[before..].iter().filter_map(|s| s.screen).collect())
     }
 
     /// `AddValidScreen`: a fresh DX7 record (the base adds its own when the activation returns).
@@ -468,24 +467,4 @@ impl EnumerationHost for Enumeration<'_> {
     fn set_active(&mut self) {
         set_active(self.0.owner as *mut c_void)
     }
-}
-
-/// `DX7DirectDrawEnumerateExCallback`: `context` is the rasterizer [`EeDx7Rasterizer::activate_rasterizer`] enumerates for.
-unsafe extern "C" fn device_enumerated(
-    guid: *mut c_void,
-    description: *mut c_char,
-    _name: *mut c_char,
-    context: *mut c_void,
-    monitor: *mut c_void,
-) -> i32 {
-    let bytes = core::ffi::CStr::from_ptr(description).to_bytes().to_vec();
-    raster::on_device_enumerated(
-        &mut RawGx,
-        &mut RawHost,
-        &mut Enumeration(&mut *context.cast::<EeDx7Rasterizer>()),
-        guid.is_null(),
-        monitor.is_null(),
-        &bytes,
-    );
-    1 // TRUE: keep enumerating
 }
