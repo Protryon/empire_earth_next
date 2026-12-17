@@ -1,5 +1,20 @@
 # Standalone campaign effect coverage
 
+## Standalone dispatch through round 202
+
+All 5,314 linked effects have a selector path across the 26 files below.
+The final 71 entries comprise 38 cinematic starts, seven immediate spells
+and 26 object tasks. Five area leprosy actions, one object leprosy and
+one object plague use installed spell classes. Object orders include
+24 normal tasks, one load and one location spell aimed at an object.
+That last case prepares the group and skips the cast, matching live play.
+
+This measures dispatch before validation. It cannot establish campaign
+completion. An eligible selector can still require unavailable unit state,
+terrain, placement, ownership or spell data. The tables below retain the
+original audit for comparison. Recount the static candidates separately
+from executing the live scenarios.
+
 All 26 scenarios reference **unit creation**. Ownership transfer has
 references in 19 scenarios. These actions need roster registration,
 placement and lifecycle changes in the installed world so subsequent
@@ -8,7 +23,7 @@ triggers see the right units.
 ## Creation since the audit
 
 The [standalone executor](../../crates/ee_sim/src/scenario/create.rs) can
-now create single-tile land units and stationary ambient buildings for a
+now create single-tile land units, surface ships, transports and stationary ambient buildings for a
 fixed player in a rectangular area.
 It uses the ordinary placement and registration code. It checks the player,
 technology, upgrade, pending roster, map and available saved IDs before
@@ -18,9 +33,9 @@ and off-map creation still require other paths.
 Of 598 linked creation effects, 534 select a new class for a fixed seat
 with ordered count bounds and a rectangular area with a nonnegative anchor,
 without a parent, map selection, proximity or attribute filters. Of these,
-444 in 24 scenarios reference a candidate class with tile size 1 in
+470 in 25 scenarios reference a candidate class with tile size 1 in
 `data/db/dbobjects.csv`. The breakdown is 304 land units (category 5),
-20 citizens (6), five priests (13), two military heroes (23) and 113 flags
+20 citizens (6), five priests (13), two military heroes (23), 11 ships (4), 14 naval transports (18), one land transport (16) and 113 flags
 or flares (category 2 in the ambient family). The installed class flags,
 terrain, player state and placement still determine whether a unit can
 be created.
@@ -353,7 +368,7 @@ def candidates(sm, linked):
         yield "rectangle"
         row = classes.get(obj["mClass"], {})
         category = row.get("mCategory")
-        allowed = category in ("5", "6", "13", "23") or (category == "2" and row["mFamily"] == "ambient")
+        allowed = category in ("4", "5", "6", "13", "16", "18", "23") or (category == "2" and row["mFamily"] == "ambient")
         if allowed and row["mTileSize"] == "1":
             yield "create"
             yield "category " + category
@@ -361,7 +376,7 @@ def candidates(sm, linked):
 cinematic_hours = Counter()
 condition_kinds = Counter()
 dependencies = Counter()
-remaining = Counter()
+gaps_at_a385564bf0 = Counter()
 eligible = Counter()
 scenarios = Counter()
 counts = Counter()
@@ -377,7 +392,7 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         refs = {i for t in sm["triggers"] for _, _, i in t["effs"] if i}
         linked = [definitions[i - 1] for i in refs]
         cinematic_hours.update(e["mDaylightHour"] for e in linked if gap(e) == "cinematic")
-        remaining.update(gap(e) for e in linked if gap(e) in {
+        gaps_at_a385564bf0.update(gap(e) for e in linked if gap(e) in {
             "cinematic", "object task", "calamity", "instant turn", "invalid attribute"
         })
         checks = {i for t in sm["triggers"] for _, _, i in t["conds"]}
@@ -402,7 +417,8 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         files.update(set(map(gap, linked)))
         for label, records in (("defined", definitions), ("linked", linked)):
             counts.update((label, e["mType"], gap(e)) for e in records)
+print("linked", sum(v for (label, _, _), v in counts.items() if label == "linked"))
 print(sorted(counts.items()), files)
 print(eligible, scenarios, len(graphic_rows))
-print(condition_kinds, dependencies, remaining, cinematic_hours)
+print(condition_kinds, dependencies, gaps_at_a385564bf0, cinematic_hours)
 ```
