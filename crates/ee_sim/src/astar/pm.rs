@@ -39,8 +39,8 @@ const SPARE_GRAPH_MACHINES: usize = 0x19;
 const STEP_LIMIT: i64 = 0xf;
 pub(super) const STEP_BUDGET: i64 = 0x20;
 
-use crate::astar::graph_search::{GraphRun, GraphSpec, GraphStart, GraphTarget};
-use crate::astar::path_search::{TileSpec, TileStart};
+use crate::astar::graph_search::{GraphLoad, GraphRun, GraphSpec, GraphStart, GraphTarget};
+use crate::astar::path_search::{TileLoad, TileSpec, TileStart};
 /// Time-related values sampled at one boundary. Refresh after callbacks
 /// that can advance or change the simulation.
 #[derive(Clone, Copy, Debug, Default)]
@@ -642,12 +642,12 @@ impl PathManager {
     /// Reuse the newest compatible graph storage. The graph pool discards
     /// stale counts while it owns the same borrow as allocation.
     fn new_graph_machine(&mut self, host: &mut dyn PathHost, spec: GraphSpec) -> u64 {
-        host.claim_graph(&mut self.spare_graphs, spec)
+        host.claim_graph(&mut self.spare_graphs, spec, None).0
     }
 
     /// Only the newest tile machine is considered, even when its map changed.
     fn new_path_machine(&mut self, host: &mut dyn PathHost, kind: i64, map: u64) -> u64 {
-        host.claim_tile(self.spare_paths.pop_back(), TileSpec { map, kind })
+        host.claim_tile(self.spare_paths.pop_back(), TileSpec { map, kind }, None).0
     }
 
     /// A machine and its node usually retain the same walker. Release
@@ -891,7 +891,7 @@ impl PathManager {
         if unit != 0 {
             self.cancel_auto_paths(host, unit);
         }
-        let ([_, to], budget) = self.during_callback(host, |host| host.start_graph(machine, start, revs));
+        let ([_, to], budget) = host.start_graph(machine, start, revs);
         let limit = budget.limit(to, &self.record);
         let started = self.during_callback(host, |host| host.run_graph(machine, GraphRun::Start(limit))).0;
         if started {
@@ -1737,8 +1737,10 @@ impl PathManager {
             if unit == 0 || map == 0 {
                 continue;
             }
-            let machine = self.new_path_machine(host, s.m.fields[0] as i64, map);
-            if !self.during_callback(host, |host| host.load_tile(machine, unit, &s.m, &s.lists)) {
+            let spec = TileSpec { map, kind: i64::from(s.m.fields[0]) };
+            let load = TileLoad { unit, saved: &s.m, lists: &s.lists };
+            let (machine, loaded) = host.claim_tile(self.spare_paths.pop_back(), spec, Some(load));
+            if !loaded {
                 self.retire_machine(host, Queue::Tile, machine, None);
                 continue;
             }
@@ -1795,8 +1797,9 @@ impl PathManager {
             }
             let mut machine = 0;
             if ok {
-                machine = self.new_graph_machine(host, GraphSpec { kind: s.g.machine[2], count: graph_size });
-                ok = self.during_callback(host, |host| host.load_graph(machine, modifier, goal_unit, &s.g, &s.storage));
+                let spec = GraphSpec { kind: s.g.machine[2], count: graph_size };
+                let load = GraphLoad { modifier, unit: goal_unit, saved: &s.g, storage: &s.storage };
+                (machine, ok) = host.claim_graph(&mut self.spare_graphs, spec, Some(load));
             }
             if ok {
                 let n = self.new_node(host, request, unit);
@@ -1830,6 +1833,9 @@ impl PathManager {
         }
         for n in restored.into_iter().rev() {
             self.auto_paths.push_front(n);
+        }
+        if waiting.is_empty() {
+            return;
         }
         self.during_callback(host, |host| {
             for attach in waiting.into_values() {

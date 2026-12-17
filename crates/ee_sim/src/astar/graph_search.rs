@@ -763,11 +763,25 @@ pub enum GraphRun {
     Complete,
 }
 
+pub struct GraphLoad<'a> {
+    pub modifier: Option<GraphPlanner>,
+    pub unit: u64,
+    pub saved: &'a EePathSavedGraph,
+    pub storage: &'a [u8],
+}
+
 pub trait GraphMachines {
-    fn claim_graph(&mut self, spares: &mut std::collections::VecDeque<u64>, spec: GraphSpec) -> u64;
+    /// Return the claimed handle even on bad storage, so normal retirement
+    /// can reclaim its slot and preserve the spare queue order.
+    fn claim_graph(
+        &mut self,
+        spares: &mut std::collections::VecDeque<u64>,
+        spec: GraphSpec,
+        load: Option<GraphLoad<'_>>,
+    ) -> (u64, bool);
     #[cfg(test)]
     fn new_graph(&mut self, kind: i32, count: i32) -> u64 {
-        self.claim_graph(&mut Default::default(), GraphSpec { kind, count })
+        self.claim_graph(&mut Default::default(), GraphSpec { kind, count }, None).0
     }
     fn delete_graph(&mut self, h: u64);
     fn run_graph(&mut self, h: u64, run: GraphRun) -> (bool, i64);
@@ -778,17 +792,14 @@ pub trait GraphMachines {
     fn start_graph(&mut self, h: u64, args: GraphStart, requested: i64) -> ([Tile; 2], GraphBudget);
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool;
     fn save_graph(&mut self, node: &Node) -> Option<SavedGraph>;
-    fn load_graph(
-        &mut self,
-        h: u64,
-        modifier: Option<GraphPlanner>,
-        unit: u64,
-        saved: &EePathSavedGraph,
-        storage: &[u8],
-    ) -> bool;
 }
 impl<T: GraphWorld> GraphMachines for T {
-    fn claim_graph(&mut self, spares: &mut std::collections::VecDeque<u64>, spec: GraphSpec) -> u64 {
+    fn claim_graph(
+        &mut self,
+        spares: &mut std::collections::VecDeque<u64>,
+        spec: GraphSpec,
+        load: Option<GraphLoad<'_>>,
+    ) -> (u64, bool) {
         GraphSearch::phase(
             self.session(),
             |world| {
@@ -804,7 +815,21 @@ impl<T: GraphWorld> GraphMachines for T {
                 let mut machine = GraphSearch::new(spec.kind, spec.count);
                 Some((machine.reserve_handle(world), machine))
             },
-            |_, h, machine| (Some(machine), h),
+            |world, h, mut machine| {
+                let loaded = load.is_none_or(|input| {
+                    // The spare pool never holds a walker. Reset cannot
+                    // release a unit or invalidate the saved endpoints.
+                    machine.reset();
+                    if !machine.load_storage(world, input.saved, input.storage) {
+                        return false;
+                    }
+                    machine.bind(world, input.unit);
+                    machine.modifier = input.modifier;
+                    machine.restore_endpoints(world, input.saved);
+                    true
+                });
+                (Some(machine), (h, loaded))
+            },
         )
         .expect("fresh or pooled graph search")
     }
@@ -846,11 +871,15 @@ impl<T: GraphWorld> GraphMachines for T {
         reset_search(self, h, |_, _, s| s.m.found = false);
     }
     fn start_graph(&mut self, h: u64, args: GraphStart, requested: i64) -> ([Tile; 2], GraphBudget) {
-        reset_search(self, h, |_host, world, search| {
+        // Only a freshly claimed machine can start. The previous search
+        // relinquished its walker before the machine became a spare.
+        configure(self.session(), h, |world, search| {
+            debug_assert_eq!(search.goal.unit, 0);
+            search.reset();
             #[cfg(not(test))]
             let ends = super::pm_host::graph_ends(world, args.tiles);
             #[cfg(test)]
-            let ends = _host.fixture_ends(world, args.tiles);
+            let ends = self.fixture_ends(world, args.tiles);
             search.bind(world, args.target.unit);
             let tiles = search.start(args, ends);
             let budget = search.start_budget(world, tiles, args.target.request, requested);
@@ -920,25 +949,6 @@ impl<T: GraphWorld> GraphMachines for T {
         missing.emit();
         Some(saved)
     }
-    fn load_graph(
-        &mut self,
-        h: u64,
-        modifier: Option<GraphPlanner>,
-        unit: u64,
-        saved: &EePathSavedGraph,
-        storage: &[u8],
-    ) -> bool {
-        reset_search(self, h, |_, world, machine| {
-            if !machine.load_storage(world, saved, storage) {
-                return false;
-            }
-            machine.bind(world, unit);
-            machine.modifier = modifier;
-            machine.restore_endpoints(world, saved);
-            true
-        })
-        .unwrap_or(false)
-    }
 }
 
 #[cfg(test)]
@@ -978,7 +988,7 @@ pub(super) mod tests {
         let stale = row.new_graph(2, 7);
         configure(row.session(), stale, |_, s| s.st.init(7));
         let mut spares = [machine, stale].into();
-        assert_eq!(row.claim_graph(&mut spares, GraphSpec { kind: 3, count: 6 }), machine);
+        assert_eq!(row.claim_graph(&mut spares, GraphSpec { kind: 3, count: 6 }, None), (machine, true));
         assert!(spares.is_empty());
         assert!(row.session().inspect(|world| world.graph_searches.get(stale).is_none()));
         row.session().update(|world| install_row(world, 5));
@@ -1118,8 +1128,10 @@ pub(super) mod tests {
         assert_eq!(saved.modifier, modifier_obj::SAVED_ENEMY_AVOIDANCE as i32);
         assert_eq!(saved.weights[6], 9.5);
         let restored = modifier_obj::from_saved(&saved).unwrap();
-        let h = row.new_graph(1, 7);
-        assert!(row.load_graph(h, Some(restored), 0, &saved, &bytes));
+        let spec = GraphSpec { kind: 1, count: 7 };
+        let input = GraphLoad { modifier: Some(restored), unit: 0, saved: &saved, storage: &bytes };
+        let (h, loaded) = row.claim_graph(&mut Default::default(), spec, Some(input));
+        assert!(loaded);
         configure(row.session(), h, |_, loaded| {
             assert_eq!(loaded.modifier, Some(kind));
             assert_eq!((loaded.goal.from, loaded.goal.to), (handles[0], handles[4]));
@@ -1127,9 +1139,13 @@ pub(super) mod tests {
         .unwrap();
         let (id, unit) =
             row.session().update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
-        assert!(row.load_graph(h, None, unit, &saved, &bytes));
+        row.release_graph(h);
+        let input = GraphLoad { modifier: None, unit, saved: &saved, storage: &bytes };
+        assert_eq!(row.claim_graph(&mut [h].into(), spec, Some(input)), (h, true));
         assert_eq!(row.session().inspect(|w| w.units().holders(id)), Some(2));
-        assert!(!row.load_graph(h, None, unit, &saved, &[]));
+        row.release_graph(h);
+        let failed = GraphLoad { modifier: None, unit, saved: &saved, storage: &[] };
+        assert_eq!(row.claim_graph(&mut [h].into(), spec, Some(failed)), (h, false));
         assert_eq!(row.session().inspect(|w| w.units().holders(id)), Some(1));
         assert!(configure(row.session(), h, |_, s| s.goal().unit).is_some_and(|u| u == 0));
         row.delete_graph(h);
