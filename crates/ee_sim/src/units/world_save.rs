@@ -69,6 +69,10 @@ mod native_centers;
 mod native_roster;
 pub use native_roster::{NativeRoster, NativeSeats};
 
+#[path = "native_ghosts.rs"]
+mod native_ghosts;
+pub(super) use native_ghosts::native_target;
+
 const OK: i32 = 0;
 
 /// Feature flags in the order checked by the save and restore passes.
@@ -1288,13 +1292,16 @@ pub(crate) enum GhostRequest {
     Create(GhostInit),
 }
 
+fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
+    world.world_save_ghosts.made.iter().find_map(|&handle| {
+        let unit = world.units().get_by_handle(handle as u64)?;
+        (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle as u64, unit))
+    })
+}
+
 pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
-    for &handle in &world.world_save_ghosts.made {
-        if let Some(u) = world.units().get_by_handle(handle as u64) {
-            if u.rts.mUnitID == id {
-                return GhostRequest::Ready(GhostHandle::new(handle as u64, u));
-            }
-        }
+    if let Some(ghost) = made_ghost(world, id) {
+        return GhostRequest::Ready(ghost);
     }
     match GhostInit::lookup(world, id) {
         Some(init) => init.begin(world),
