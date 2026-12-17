@@ -326,6 +326,8 @@ impl crate::World {
 
     /// Return owned events in production order so no borrow spans host I/O.
     pub fn take_outputs(&mut self) -> Option<Vec<Output>> {
+        #[cfg(not(test))]
+        self.queued_endpoints.clear();
         self.has_outputs().then(|| std::mem::take(&mut self.outputs))
     }
 }

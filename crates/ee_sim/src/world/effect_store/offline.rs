@@ -44,7 +44,9 @@ pub(crate) struct Projectiles {
 
 impl Projectiles {
     /// Camera and scenario replacement have finished. The swap queue
-    /// still owns both units, so no last release can occur here.
+    /// still owns both units during live swaps. During startup the surviving
+    /// arena entries predate the new projectile holders. Neither transfer
+    /// can cause a last release.
     pub(crate) fn swap(&mut self, units: &mut Units, pair: UnitSwap) {
         let mut key = self.store.head();
         while key != 0 {
@@ -76,6 +78,27 @@ impl Projectiles {
     }
 }
 
+/// Setup effects can precede the first standalone step. Keep the exact
+/// issuing generations until the corresponding output is consumed. Addresses
+/// alone could be reused before the server gets its first turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct QueuedEndpoints {
+    index: usize,
+    source: UnitId,
+    target: Option<UnitId>,
+}
+
+impl QueuedEndpoints {
+    fn read(units: &Units, index: usize, place: EffectPlace<'_>) -> Option<Self> {
+        let (source, target) = match place {
+            EffectPlace::BetweenUnits { from, to } => (from, Some(units.id_of_handle(to)?)),
+            EffectPlace::UnitToPoint { unit, .. } => (unit, None),
+            _ => return None,
+        };
+        Some(Self { index, source: units.id_of_handle(source)?, target })
+    }
+}
+
 impl crate::World {
     /// Pending setup commands precede the first server step. Leave their
     /// presentation outputs intact and never scan them again on an idle step.
@@ -85,9 +108,16 @@ impl crate::World {
         }
         let store = EffectStore { handles: self.shared.effect_handles.clone(), ..Default::default() };
         self.offline_projectiles = Some(Box::new(Projectiles { store, ..Default::default() }));
+        let mut pending = std::mem::take(&mut self.queued_endpoints).into_iter().peekable();
         for i in 0..self.outputs.len() {
             match self.outputs[i] {
-                Output::Effect { request, reserved } => self.launch_offline(request, reserved),
+                Output::Effect { request, reserved } => {
+                    let Some(expected) = pending.next_if(|item| item.index == i) else { continue };
+                    if QueuedEndpoints::read(self.units(), i, request.place) == Some(expected) {
+                        self.launch_offline(request, reserved);
+                    }
+                }
+                Output::SwapEffects(pair) if pair.handles(self).is_some() => self.swap_projectiles(pair),
                 Output::DestroyEffect(handle) => self.cancel_offline(handle),
                 _ => {}
             }
@@ -95,9 +125,18 @@ impl crate::World {
     }
 
     pub(crate) fn launch_offline(&mut self, request: EffectRequest<'static>, reserved: Option<EffectHandle>) {
-        if self.offline_projectiles.is_none()
-            || !matches!(request.place, EffectPlace::BetweenUnits { .. } | EffectPlace::UnitToPoint { .. })
-        {
+        if !matches!(request.place, EffectPlace::BetweenUnits { .. } | EffectPlace::UnitToPoint { .. }) {
+            return;
+        }
+        if self.offline_projectiles.is_none() {
+            let index = self.outputs.len();
+            // A failed edit may have truncated the tail of the output batch.
+            while self.queued_endpoints.last().is_some_and(|item| item.index >= index) {
+                self.queued_endpoints.pop();
+            }
+            if let Some(item) = QueuedEndpoints::read(self.units(), index, request.place) {
+                self.queued_endpoints.push(item);
+            }
             return;
         }
         let time = self.shared.clock.saved().mGameTime;
