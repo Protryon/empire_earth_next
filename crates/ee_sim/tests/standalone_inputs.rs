@@ -503,34 +503,37 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
     let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
     let header = |inputs| TickHeader { inputs, ticks: 2, speed_divisor: 1 };
     let empty = [0; EE_NETMSG_RECORD_BYTES];
-    let first = [
+    let mut first = [
         message(1, CLEAR, 7, empty),
         message(1, STOCK, 7, stock(8, false)),
         Message { target: 1, ..message(1, STOCK, 7, stock(10, true)) },
         message(1, COLLISION, 6, collision(99)),
         message(1, COLLISION, 7, collision(16)),
     ];
-    assert_eq!(cursor.play(&session.store, rules, header(4), &first), Err(Error::Count));
+    assert_eq!(cursor.play(&session.store, rules, header(4), &mut first), Err(Error::Count));
     assert_eq!(cursor.processed, 0);
     assert_eq!(session.store.shared().clock.saved().mCurrentTick, 0);
-    cursor.play(&session.store, rules, header(5), &first).unwrap();
+    cursor.play(&session.store, rules, header(5), &mut first).unwrap();
     assert_eq!((cursor.processed, cursor.selection[1], session.wood(), session.collision_unit()), (4, 7, 15, 16));
     session.store.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 9);
     let mut flags = empty;
     flags[..4].copy_from_slice(&[2, 1, 0, 1]);
-    let next = [
+    let mut next = [
         message(1, COLLISION, 7, collision(33)),
         message(9, COLLISION, 7, collision(42)),
         message(9, REMOVE, 0, flags),
         message(2, COLLISION, 0, collision(55)),
     ];
-    cursor.play(&session.store, rules, header(4), &next).unwrap();
+    cursor.play(&session.store, rules, header(4), &mut next).unwrap();
     assert_eq!((cursor.processed, session.collision_unit()), (8, 42));
     let saved = session.store.shared().clock.saved();
     assert_eq!((saved.mCurrentTick, saved.mTicksToProcess, saved.mTickTimeMs), (4, 2, 500));
-    let bad =
+    let mut bad =
         [message(9, COLLISION, 7, collision(19)), message(9, 0xff, 7, empty), message(9, COLLISION, 7, collision(22))];
-    assert_eq!(cursor.play(&session.store, rules, header(3), &bad), Err(Error::Unsupported { index: 1, kind: 0xff }));
+    assert_eq!(
+        cursor.play(&session.store, rules, header(3), &mut bad),
+        Err(Error::Unsupported { index: 1, kind: 0xff })
+    );
     assert_eq!((cursor.processed, session.collision_unit()), (10, 19));
 }
 
@@ -558,4 +561,87 @@ fn cursor_rejects_partial_or_unknown_state_and_preserves_pending_order() {
     *bytes.last_mut().unwrap() = 0;
     bytes[4] += 1;
     assert!(Cursor::restore(&bytes).is_err());
+}
+
+#[test]
+fn replay_group_orders_write_back_only_after_fast_selection_admission() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: true, victory: None };
+    let session = Session::new();
+    session.store.update(|world| {
+        let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
+        player.rts.mSlot = 9;
+        // An uninstalled class keeps this focused on the real order's
+        // fallback and writeback, without requiring terrain for creation.
+        player.fields.mHackUnitClass = 73;
+    });
+    let mut cursor = Cursor::default();
+    cursor.selection[1] = 7;
+    let mut hack = Message {
+        slot: 9,
+        target: BROADCAST,
+        kind: EEMessageID::kMessageHackANewUnit as u8,
+        fast: 7,
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &[],
+    };
+    Record::new(hack.kind, &mut hack.fields).set_i32(1, -1);
+    let mut path = Message { kind: EEMessageID::kMessagePathTo as u8, fields: [0; EE_NETMSG_RECORD_BYTES], ..hack };
+    let mut record = Record::new(path.kind, &mut path.fields);
+    record.set_f32(2, 1.25);
+    record.set_f32(3, 2.5);
+    let mut messages = [Message { fast: 6, ..hack }, Message { slot: 1, ..hack }, hack, path];
+    let header = TickHeader { inputs: 4, ticks: 1, speed_divisor: 1 };
+    cursor.play(&session.store, rules, header, &mut messages).unwrap();
+    assert_eq!(messages[0].fields, hack.fields);
+    assert_eq!(messages[1].fields, hack.fields);
+    Record::new(hack.kind, &mut hack.fields).set_i32(1, 73);
+    assert_eq!(messages[2].fields, hack.fields);
+    assert_eq!(messages[3].fields, path.fields, "empty selection retains the requested destination");
+    assert_eq!(cursor.processed, 4);
+}
+
+#[test]
+fn headerless_path_replay_projects_onto_installed_terrain_and_writes_only_the_destination() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
+    let session = Session::new();
+    let [gate, _] = session.gates();
+    session.store.update(|world| {
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.rts.mSize = 8;
+        map.terrain.create_flat_mesh(4, 4);
+        map.reserve_tiles(64);
+        map.reset_grid(64);
+        for y in 0..8 {
+            for x in 0..8 {
+                let (index, _) = map.take_next_tile(2.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+            }
+        }
+        world.install_map(map);
+    });
+    let mut cursor = Cursor::default();
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let list = FIRST.to_le_bytes();
+    let mut select =
+        Message { slot: 1, target: BROADCAST, kind: SELECT, fast: 9, fields: [0; EE_NETMSG_RECORD_BYTES], list: &list };
+    cursor.execute(&session.store, rules, 0, Framing::Selection, &mut select).unwrap();
+    // The address still sets the destination, but the dead member doesn't
+    // join any newly created group or start pathfinding.
+    session.store.update(|world| world.units_mut().get_mut(gate).unwrap().unit.mHitPoints = 0);
+    let mut path = Message { kind: EEMessageID::kMessagePathTo as u8, list: &[], ..select };
+    let mut record = Record::new(path.kind, &mut path.fields);
+    record.set_f32(1, 0.75);
+    record.set_f32(2, -1.7);
+    record.set_f32(3, 2.5);
+    let mut expected = path.fields;
+    cursor.execute(&session.store, rules, 1, Framing::Command, &mut path).unwrap();
+    let record = Record::new(path.kind, &mut path.fields);
+    let (x, y) = (record.f32(2), record.f32(3));
+    assert_ne!(x, -1.7);
+    assert_eq!((x.fract().abs(), y.fract().abs()), (0.5, 0.5));
+    let mut mapped = Record::new(path.kind, &mut expected);
+    mapped.set_f32(2, x);
+    mapped.set_f32(3, y);
+    assert_eq!(path.fields, expected);
 }

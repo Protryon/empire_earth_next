@@ -681,38 +681,53 @@ pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
     })
 }
 
-/// Dispatch a network order and write the resulting path or created class back to its record.
-fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
-    let Some(order) = decode_order(&b.m, message_type) else { return false };
-    match order {
-        Order::BuildGate(_) => {
-            b.order(0, 0, order);
-        }
-        Order::BuildWall { .. } => {
-            // A wall uses the selection of the player named in the message.
-            let player = b.player(b.m.i32(4) as i64);
-            let group = b.group(player);
-            b.order(player, group, order);
-        }
-        Order::SetRallyGoal { .. } => {
-            let sender = b.sender();
-            b.order(sender, 0, order);
-        }
-        Order::HackNewUnit { .. } => {
-            let sender = b.sender();
-            if let OrderResult::Created(class) = b.order(sender, 0, order) {
-                b.m.set_i32(1, class);
-            }
-        }
-        _ => {
-            let player = b.sender();
-            let group = b.group(player);
-            if let OrderResult::Moved { x, y } = b.order(player, group, order) {
-                b.m.set_f32(2, x);
-                b.m.set_f32(3, y);
-            }
+/// Most commands act on the sender's active selection. Walls instead
+/// name the player whose selection builds them. Gates carry their own
+/// player and the rally and creation orders do not use a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OrderRoute {
+    Independent,
+    NamedGroup(i32),
+    Sender,
+    SenderGroup,
+}
+
+impl Order {
+    pub(super) fn route(self, record: &Record<'_>) -> OrderRoute {
+        match self {
+            Self::BuildGate(_) => OrderRoute::Independent,
+            Self::BuildWall { .. } => OrderRoute::NamedGroup(record.i32(4)),
+            Self::SetRallyGoal { .. } | Self::HackNewUnit { .. } => OrderRoute::Sender,
+            _ => OrderRoute::SenderGroup,
         }
     }
+}
+
+impl OrderResult {
+    fn write_back(self, record: &mut Record<'_>) {
+        match self {
+            Self::Moved { x, y } => {
+                record.set_f32(2, x);
+                record.set_f32(3, y);
+            }
+            Self::Created(class) => record.set_i32(1, class),
+            Self::Done => {}
+        }
+    }
+}
+
+fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
+    let Some(order) = decode_order(&b.m, message_type) else { return false };
+    let (player, group) = match order.route(&b.m) {
+        OrderRoute::Independent => (0, 0),
+        OrderRoute::NamedGroup(index) => {
+            let player = b.player(i64::from(index));
+            (player, b.group(player))
+        }
+        OrderRoute::Sender => (b.sender(), 0),
+        OrderRoute::SenderGroup => b.selection(),
+    };
+    b.order(player, group, order).write_back(&mut b.m);
     true
 }
 

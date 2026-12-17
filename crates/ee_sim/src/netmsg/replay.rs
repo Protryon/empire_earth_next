@@ -4,7 +4,7 @@
 #[path = "replay_checkpoint.rs"]
 mod checkpoint;
 use super::DaylightCommand;
-use super::{accepted_edit, command_sender, AcceptedCommand, AcceptedEdit, Record};
+use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
 use crate::netmsg::{
     batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
@@ -47,6 +47,8 @@ pub enum Error {
 }
 
 impl Cursor {
+    /// Path destinations and created classes are written back into the
+    /// executed messages. Skipped messages retain their original fields.
     /// Install the tick debt once, including for empty batches. A rejected
     /// body stops at its input position. Restore before retrying since
     /// preceding inputs and the broadcast counter have already committed.
@@ -55,7 +57,7 @@ impl Cursor {
         store: &WorldStore,
         rules: Rules,
         header: TickHeader,
-        messages: &[Message<'_>],
+        messages: &mut [Message<'_>],
     ) -> Result<(), Error> {
         if header.inputs as usize != messages.len() {
             return Err(Error::Count);
@@ -64,7 +66,7 @@ impl Cursor {
         let batch = header.begin(clock.saved().mCurrentTick);
         clock.update(|p| batch.install(p));
         clock.set_standalone_rate(rules.ticks_per_second, batch.speed);
-        for (input, &message) in batch.zip(messages) {
+        for (input, message) in batch.zip(messages) {
             input.record(message.target, &mut self.processed);
             for step in input.steps(message.kind) {
                 match step {
@@ -86,10 +88,10 @@ impl Cursor {
         rules: Rules,
         index: u32,
         frame: Framing,
-        message: Message<'_>,
+        message: &mut Message<'_>,
     ) -> Result<(), Error> {
         use SelectionStep::*;
-        let Message { slot, kind, fast, .. } = message;
+        let (slot, kind, fast) = (message.slot, message.kind, message.fast);
         if frame == Framing::Raw {
             return message
                 .apply(store, rules, &mut self.pending_daylight)
@@ -129,9 +131,9 @@ impl Cursor {
 }
 
 impl Message<'_> {
-    fn apply(mut self, store: &WorldStore, rules: Rules, pending: &mut Vec<DaylightCommand>) -> bool {
+    fn apply(&mut self, store: &WorldStore, rules: Rules, pending: &mut Vec<DaylightCommand>) -> bool {
         let slot = self.slot;
-        let record = Record::new(self.kind, &mut self.fields);
+        let mut record = Record::new(self.kind, &mut self.fields);
         match accepted_edit(slot, &record, self.list, || false) {
             Some(AcceptedEdit::Speed(speed)) => speed.apply(&store.shared().clock, rules.ticks_per_second, None),
             Some(AcceptedEdit::Epoch(order)) => order.apply(store),
@@ -154,10 +156,38 @@ impl Message<'_> {
                 store.update(|world| order.apply_offline(world, victory.input(world)));
             }
             None => {
+                if let Some(order) = decode_order(&record, self.kind) {
+                    let route = order.route(&record);
+                    if let Some((player, group)) = store.inspect(|world| route.resolve(world, slot)) {
+                        crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
+                    }
+                    return true;
+                }
                 let Some(input) = AcceptedCommand::from_record(slot, &record) else { return false };
                 store.update(|world| input.apply_in(world));
             }
         }
         true
+    }
+}
+
+impl OrderRoute {
+    /// Published players take precedence during load. Copy the handles
+    /// before the order can run scripts or change selection membership.
+    fn resolve(self, world: &crate::World, slot: u8) -> Option<(u64, u64)> {
+        let player = match self {
+            Self::Independent => return Some((0, 0)),
+            Self::Sender => return Some((command_sender(world, slot)?.as_handle(), 0)),
+            Self::SenderGroup => command_sender(world, slot)?,
+            Self::NamedGroup(index) => {
+                let index = usize::try_from(index).ok()?;
+                if let Some(view) = crate::world::WorldView::from_world(world) {
+                    view.player(index)?.player()
+                } else {
+                    world.player(crate::ids::PlayerId::from_index(index)?)?
+                }
+            }
+        };
+        Some((player.as_handle(), player.objects.mActiveGroup.raw() as u64))
     }
 }

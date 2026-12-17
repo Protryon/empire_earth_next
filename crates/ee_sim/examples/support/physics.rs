@@ -78,8 +78,7 @@ fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, com
     assert_eq!(cursor.processed as u32, processed);
     let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
     let header = TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 };
-    cursor.play(store, rules, header, &messages).expect("accepted input batch");
-
+    cursor.play(store, rules, header, &mut messages).expect("accepted input batch");
     cursor.processed as u32
 }
 
