@@ -1,25 +1,29 @@
 //! Orders owned by the group itself, independent of cloned per-unit goals.
-//! Live path requests and their intermediate destination maps require a path
-//! manager checkpoint and are rejected by the enclosing group snapshot.
+//! Reserved destinations are keyed by saved unit ID. Outstanding path requests
+//! require a manager checkpoint and are rejected by the enclosing snapshot.
 use crate::{
+    ids::SavedUnitId,
     units::{
         ag_fields::EeUnitsActiveGroupFields,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
     },
-    world::{Goal, GoalKind},
+    world::{group::Group, Goal, GoalKind},
     World,
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct GroupOrder {
     pub fields: EeUnitsActiveGroupFields,
+    pub destinations: BTreeMap<u32, [f32; 3]>,
     goal: Option<(GoalBaseSnapshot, EeUnitsLocationGoal)>,
 }
 
 impl GroupOrder {
-    pub fn capture(w: &World, fields: EeUnitsActiveGroupFields, key: u64) -> Result<Self, &'static str> {
+    pub fn capture(w: &World, group: &Group) -> Result<Self, &'static str> {
+        let key = group.goal;
         let goal = if key == 0 {
             None
         } else {
@@ -29,12 +33,21 @@ impl GroupOrder {
                 _ => return Err("unsupported group goal"),
             }
         };
-        Ok(Self { fields, goal })
+        Ok(Self { fields: group.fields, goal, destinations: group.destinations.clone() })
     }
     pub fn id(&self) -> Option<u32> {
         self.goal.map(|(b, _)| b.id)
     }
-    pub fn valid(&self) -> bool {
+    pub fn valid(&self, members: &[SavedUnitId], finished: bool) -> bool {
+        if self.fields.mIsFinished != finished || finished && self.goal.is_some() {
+            return false;
+        }
+        if !self.destinations.is_empty() {
+            let allowed = members.iter().map(|id| id.raw()).collect::<BTreeSet<_>>();
+            if self.destinations.iter().any(|(key, p)| !allowed.contains(key) || !p.iter().all(|x| x.is_finite())) {
+                return false;
+            }
+        }
         self.fields.values().into_iter().all(f32::is_finite)
             && self.goal.is_none_or(|(_, g)| g.location.into_iter().all(f32::is_finite) && g.yaw.is_finite())
     }
@@ -56,7 +69,7 @@ impl GroupOrder {
         key.to_raw()
     }
 
-    pub fn write(&self, f: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
+    pub fn write(&self, f: &mut MemoryBuffer, extended: bool) -> ee_base::fs::Result<()> {
         let a = self.fields;
         f.write_i32(a.mAction)?;
         for value in a.values() {
@@ -79,10 +92,19 @@ impl GroupOrder {
             }
             f.write_u8(g.group_path_state)?;
         }
+        if extended {
+            f.write_u32(self.destinations.len() as u32)?;
+            for (&id, p) in &self.destinations {
+                f.write_u32(id)?;
+                for &v in p {
+                    f.write_f32(v)?;
+                }
+            }
+        }
         Ok(())
     }
 
-    pub fn read(f: &mut MemoryBuffer) -> ee_base::fs::Result<Self> {
+    pub fn read(f: &mut MemoryBuffer, extended: bool, rows: usize) -> ee_base::fs::Result<Self> {
         fn flag(f: &mut MemoryBuffer) -> ee_base::fs::Result<bool> {
             match f.read_u8()? {
                 0 => Ok(false),
@@ -138,6 +160,20 @@ impl GroupOrder {
         } else {
             None
         };
-        Ok(Self { fields, goal })
+        let mut destinations = BTreeMap::new();
+        if extended {
+            let n = f.read_u32()? as usize;
+            if n > rows {
+                return Err(Error::Failed);
+            }
+            for _ in 0..n {
+                let key = f.read_u32()?;
+                if destinations.last_key_value().is_some_and(|(&previous, _)| previous >= key) {
+                    return Err(Error::Failed);
+                }
+                destinations.insert(key, [f.read_f32()?, f.read_f32()?, f.read_f32()?]);
+            }
+        }
+        Ok(Self { fields, goal, destinations })
     }
 }

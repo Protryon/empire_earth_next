@@ -7,8 +7,11 @@
 //! build/repair and pre-boarding transport and garrison orders.
 //! Complete rosters also preserve single-level cargo and off-map passenger records.
 //! Local, network and hot-key groups preserve selection order and formation sharing.
-//! Pending and running groups can resume independent location orders before
-//! path submission. Live group paths and attached effects remain unsupported.
+//! Group checkpoints preserve running and pending orders, reservations and
+//! the finished list through the removal pass. Live path requests and
+//! attached effects remain unsupported.
+#[path = "offline_units/group_lists.rs"]
+mod group_lists;
 #[path = "offline_units/group_order.rs"]
 mod group_order;
 
