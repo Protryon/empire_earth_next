@@ -279,10 +279,6 @@ pub trait TreeRecords {
     fn epoch(&mut self, index: i32) -> TechNodeId {
         self.tree_fields(|t| t.epoch(index.into()).expect("an epoch on the list"))
     }
-    fn node(&mut self, id: i32) -> Option<TechNodeId> {
-        let tree = self.tree().0;
-        self.read_store(|s, _| s.tree_get(tree, id))
-    }
 }
 
 /// Keep the event gate closed through the capture write, including nested
@@ -355,10 +351,6 @@ fn tree_view<H: TreeRecords + ?Sized>(h: &H) -> TreeView {
 
 fn tree_saved<H: TreeRecords + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeTechTreeSaved)) {
     h.update_tree(|t| f(t.mSaved.get_or_insert_with(Box::default)))
-}
-
-fn tree_saved_copy<H: TreeRecords + ?Sized>(h: &H) -> EeTechTreeSaved {
-    h.tree_fields(|t| t.mSaved.as_deref().cloned().unwrap_or_default())
 }
 
 fn state(s: &store::TechStore, t: Tree, epoch_count: i32) -> EeTechTreeState {
@@ -1223,14 +1215,15 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 
         if result == OK {
             // Keep the ID list fixed, but release the borrow before verification
             // and read any remaining records after its callback returns.
-            let (start, ids) =
-                h.read_store(|s, _| (s.tree_fields(t.0).mStartEpoch, s.tree_ids(t.0).collect::<Vec<_>>()));
-            let mut ids = ids.into_iter();
+            let mut selection = None;
             let mut kept = Vec::new();
             while !h.read_store(|s, _| {
-                for id in &mut ids {
+                let (start, ids) = selection.get_or_insert_with(|| {
+                    (s.tree_fields(t.0).mStartEpoch, s.tree_ids(t.0).collect::<Vec<_>>().into_iter())
+                });
+                for id in ids {
                     let Some((researched, obsolete, editor)) = s.id_state(t.0, id) else { return false };
-                    if obsolete || editor || (researched && s.epochs.epoch_of(id) >= start) {
+                    if obsolete || editor || (researched && s.epochs.epoch_of(id) >= *start) {
                         kept.push(id);
                     }
                 }
@@ -1289,22 +1282,35 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 
 /// `EETechTree::ApplySavedResearch`: the saved obsolete ids obsoleted (media kept), the researched ones made
 /// available and researched.
 pub fn tree_apply_saved_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree) {
-    let saved = tree_saved_copy(h);
-    for id in saved.obsolete {
-        if let Some(n) = h.node(id) {
-            node_set_obsolete(h, n, true, true);
+    let tree = h.tree();
+    // Freeze both lists together before the first event. Only keep IDs
+    // across callbacks so each later lookup uses the current catalog.
+    let mut obsolete = None;
+    let mut researched = Vec::new();
+    loop {
+        let next = h.read_store(|s, _| {
+            let ids = obsolete.get_or_insert_with(|| {
+                let Some(saved) = s.tree_fields(tree.0).mSaved.as_ref() else { return Vec::new().into_iter() };
+                researched = saved.researched.clone();
+                saved.obsolete.clone().into_iter()
+            });
+            ids.find_map(|id| s.tree_get(tree.0, id))
+        });
+        let Some(node) = next else { break };
+        node_set_obsolete(h, node, true, true);
+        if obsolete.as_ref().is_some_and(|ids| ids.as_slice().is_empty()) {
+            break;
         }
     }
-    let tree = h.tree();
-    for id in saved.researched {
+    let mut ids = researched.into_iter();
+    while !ids.as_slice().is_empty() {
         let ready = h.write_store(|s| {
-            let node = s.tree_get(tree.0, id)?;
+            let node = ids.find_map(|id| s.tree_get(tree.0, id))?;
             s.fields_mut(node).mIsAvailable = true;
             Some(node)
         });
-        if let Some(n) = ready {
-            h.research_node(n, None);
-        }
+        let Some(node) = ready else { break };
+        h.research_node(node, None);
     }
 }
 
@@ -1349,23 +1355,24 @@ pub fn tree_apply_saved_state<H: TechHost + ?Sized>(h: &mut H, t: Tree, apply_ob
     }
     // Keep the count fixed but allow each availability callback to replace
     // subsequent entries. Enable counting before resolving the next slot.
-    let (count, mut next) = h.write_store(|s| {
-        let count = s.restore_counters(t.0);
-        (count, s.tree_fields(t.0).epoch(0))
-    });
-    for index in 0..count {
-        let epoch = next.expect("an epoch on the list");
-        h.update_availability(epoch);
-        next = h.write_store(|s| {
+    let mut count = None;
+    let mut previous = None;
+    let mut index = 0;
+    while let Some(epoch) = h.commit_node(|s| {
+        let count = *count.get_or_insert_with(|| s.restore_counters(t.0));
+        if let Some(epoch) = previous {
             s.fields_mut(epoch).mIsCountingSOL = true;
-            if index + 1 < count {
-                s.tree_fields(t.0).epoch(i64::from(index + 1))
-            } else {
-                None
-            }
-        });
+        }
+        if index >= count {
+            return (None, NodeNotice::Refresh(TechRefresh::CurrentEpoch));
+        }
+        let epoch = s.tree_fields(t.0).epoch(i64::from(index)).expect("an epoch on the list");
+        (Some(epoch), NodeNotice::None)
+    }) {
+        h.update_availability(epoch);
+        previous = Some(epoch);
+        index += 1;
     }
-    h.refresh(TechRefresh::CurrentEpoch);
 }
 
 // ---- the tech tree file's record and the nodes' fill from it
