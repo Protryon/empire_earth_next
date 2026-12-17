@@ -189,19 +189,25 @@ impl<'a> WeatherStep<'a> {
     }
 
     pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
-        let manager = manager.filter(|input| match input {
-            WeatherManager::Installed { manager, .. } => {
-                self.tick.owner.inspect(|world| world.storms.enabled_manager() == Some(*manager))
+        // Resolve the installed manager and consume daylight together.
+        // The wind observer can reenter, so draw after releasing the borrow.
+        let sample = self.tick.owner.update(|world| {
+            if !std::ptr::eq(world.shared.clock.as_ref(), self.tick.clock) {
+                return None;
             }
-            WeatherManager::ClockOnly { .. } => true,
+            let deadline = match manager {
+                Some(WeatherManager::Installed { manager, schedule }) => {
+                    (world.storms.enabled_manager() == Some(manager)).then_some(schedule.next_step)
+                }
+                Some(WeatherManager::ClockOnly { deadline }) => Some(deadline),
+                None => None,
+            };
+            Some(world.prepare_weather(time_of_day, deadline))
         });
-        let deadline = manager.as_ref().map(|input| match input {
-            WeatherManager::Installed { schedule, .. } => schedule.next_step,
-            WeatherManager::ClockOnly { deadline } => *deadline,
-        });
-        // Commit daylight before the wind draw. Even a disabled manager
-        // consumes one draw, whose observer may update the clock again.
-        let sample = self.tick.clock.update(|saved| saved.prepare_weather(time_of_day, deadline));
+        let Some(sample) = sample else {
+            // A retired session cannot schedule work on a replacement manager.
+            return (StormStep { tick: self.tick, due: None }, Weather::unchanged(yaw));
+        };
         let weather = sample.finish(yaw, self.tick.random.generate());
         let due = match (manager, weather.environment_ms) {
             (Some(WeatherManager::Installed { manager, schedule }), Some(time)) => {

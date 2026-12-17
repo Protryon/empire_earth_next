@@ -887,3 +887,31 @@ fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
         }
     }
 }
+
+#[test]
+fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
+    let store = WorldStore::default();
+    store.update(|world| {
+        world.set_standalone_rate(2, 1.);
+        world.admit_live_batch(1);
+        world.storms.install_manager(1);
+    });
+    let tick = TickDriver::begin(&store, 10).unwrap();
+    let weather = tick.civilization(CivilizationInputs::default()).0.after_civilization();
+    let original = store.shared().random.seed();
+    store.update(|world| {
+        *world = World::new();
+        world.storms.install_manager(1);
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTimeOfDayRuns: true,
+            ..world.shared.clock.saved()
+        });
+    });
+    let before = store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed()));
+    let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+    let (storms, sample) = weather.weather(0.1, 0.25, Some(manager));
+    assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
+    assert!(storms.advance_storms().1.is_none());
+    assert_eq!(store.shared().random.seed(), original);
+    assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed())), before);
+}

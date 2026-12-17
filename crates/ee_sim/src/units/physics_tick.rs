@@ -321,6 +321,13 @@ pub struct Weather {
     pub environment_ms: Option<u32>,
 }
 
+impl Weather {
+    pub(super) fn unchanged(yaw: f32) -> Self {
+        let (_, wind) = wind(yaw, 0., 0.5);
+        Self { daylight: None, yaw, wind, environment_ms: None }
+    }
+}
+
 /// The admitted HUD time survives callbacks. Further clock samples and
 /// edits use the session held by the driver that admitted this tick.
 #[must_use]
@@ -341,6 +348,10 @@ impl PhysicsTick {
 }
 
 impl crate::World {
+    pub(super) fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
+        self.shared.clock.update(|saved| saved.prepare_weather(current, deadline))
+    }
+
     pub(crate) fn start_physics_tick(&mut self) -> Option<TickStart> {
         self.shared.clock.update(EeUnitsPhysicsSaved::start_tick)
     }
