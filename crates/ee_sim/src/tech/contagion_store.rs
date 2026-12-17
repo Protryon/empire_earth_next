@@ -100,6 +100,9 @@ pub trait ContagionRuntime {
         functor: u64,
         calamity: u64,
     ) -> (&mut super::contagion_functor::ContagionFunctor, &mut super::calamity_record::EeCalamityFields);
+    /// Publish cast timers before damage or conversion can reenter gameplay.
+    /// Archive-backed records already expose their timer changes in place.
+    fn timers_updated(&mut self, _elapsed: f32) {}
     #[cfg(test)]
     fn log(&mut self) -> &mut Vec<String>;
 }
@@ -622,6 +625,7 @@ impl EeContagionHelper {
             since_update += elapsed;
         }
         w.functor_update(self.functor, self.calamity, elapsed);
+        w.io.timers_updated(elapsed);
 
         // Apply can kill another held unit. Recheck each one after the last
         // operation and revisit the same index after erasing a dead unit.
