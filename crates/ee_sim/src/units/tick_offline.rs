@@ -107,3 +107,7 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
     completion.finish(0);
     Ok(Some(Outcome { civilization, resources_due, weather, time_of_day, storms, area_due, shift_due, result }))
 }
+
+#[path = "offline_server.rs"]
+mod server;
+pub use server::{Batch, Server, ServerError, Step, Turn};
