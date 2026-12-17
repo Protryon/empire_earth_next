@@ -236,7 +236,7 @@ impl Driver {
         &mut self,
         connected: bool,
         commands: &[CollisionCommand],
-        round: Option<offline::Inputs<'_>>,
+        round: Option<(offline::Inputs<'_>, &mut super::climate::Climate)>,
     ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
@@ -292,13 +292,15 @@ impl Driver {
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
-        let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some(mut inputs) = round {
+        let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some((mut inputs, climate)) = round
+        {
             assert!(!connected);
             inputs.time_of_day = self.time_of_day;
             inputs.yaw = self.yaw;
-            inputs.weather = manager;
+            inputs.weather = Some(climate.manager());
             inputs.processed = self.processed as i32;
             let result = offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick");
+            climate.advance(&result);
             (
                 result.civilization,
                 result.weather,
