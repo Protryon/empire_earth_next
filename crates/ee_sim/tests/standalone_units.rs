@@ -254,17 +254,23 @@ fn terrain(world: &mut World) {
 }
 
 fn placed() -> (World, [UnitId; 2]) {
+    linked([true, true])
+}
+
+fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
     use ee_sim::{
         ids::{TileNodeHandle, TilePos},
         units::placement::{link_in, HEAD},
     };
     let (mut world, keys) = roster(false, true);
-    terrain(&mut world);
+    if tiles.contains(&true) {
+        terrain(&mut world);
+    }
     let mut after = HEAD;
-    for key in keys {
+    for (key, tiled) in keys.into_iter().zip(tiles) {
         let u = world.units_mut().get_mut(key).unwrap();
         u.rts.mIsValid = true;
-        u.rts.mTile = Some(TilePos::new(2, 1));
+        u.rts.mTile = tiled.then_some(TilePos::new(2, 1));
         u.rts.mTileX = 2;
         u.rts.mTileY = 1;
         u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
@@ -273,6 +279,9 @@ fn placed() -> (World, [UnitId; 2]) {
         let complex = u.is_complex_alloc();
         link_in(&mut world, handle, after);
         after = handle as usize;
+        if !tiled {
+            continue;
+        }
         world.units_mut().add_holder(key);
         let map = world.map_mut().unwrap();
         map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
@@ -350,4 +359,62 @@ fn install_rebuilds_placed_units_without_a_preallocated_unit_list() {
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     assert!(archive.install(&mut target).is_err());
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+}
+
+#[test]
+fn chain_only_actors_resume_without_tiles_or_extra_references() {
+    let (source, _) = linked([false, false]);
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU4");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, mut owner, _, upgrade) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    target.set_player(seat(), owner);
+    archive.install(&mut target).unwrap();
+    assert!(target.map().is_none());
+    let first = target.units().first_placed().unwrap();
+    assert_eq!(first.rts.mUnitID, SavedUnitId::from_parts(seat(), 1).raw());
+    let second = target.units().get_by_handle(first.tile_node.unwrap().next as u64).unwrap();
+    assert_eq!(second.complex.mReloadTimer, 472);
+    for actor in [first, second] {
+        assert!(actor.rts.mTile.is_none());
+        assert!(actor.rts.mTileNode.is_some());
+        assert_eq!(actor.reference_count, 1);
+    }
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    // Two empty lists follow the last per-node tile membership byte.
+    let marker = bytes.len() - 9;
+    for bad in [1, 2] {
+        let mut changed = bytes.clone();
+        changed[marker] = bad;
+        assert!(UnitArchive::decode(&changed).is_err());
+    }
+}
+
+#[test]
+fn a_mixed_chain_restores_only_tiled_members_to_the_combat_region() {
+    let (mut source, [a, _]) = linked([false, true]);
+    let archive = UnitArchive::capture(&source).unwrap();
+    let bytes = archive.encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, [first, second]) = roster(true, true);
+    terrain(&mut target);
+    archive.restore(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let handle = target.units().handle_of(second).unwrap();
+    assert_eq!(target.units().get(first).unwrap().tile_node.unwrap().next as u64, handle);
+    assert!(target.units().get(first).unwrap().rts.mTile.is_none());
+    assert_eq!(target.units().holders(first), Some(1));
+    assert_eq!(target.units().holders(second), Some(2));
+    let map = target.map().unwrap();
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[handle]);
+    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[handle]);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let actor = source.units().handle_of(a).unwrap();
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(actor);
+    assert!(UnitArchive::capture(&source).is_err());
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(actor);
+    source.units_mut().add_holder(a);
+    assert!(UnitArchive::capture(&source).is_err());
 }

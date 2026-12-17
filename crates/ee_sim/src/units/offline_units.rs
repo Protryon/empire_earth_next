@@ -37,6 +37,9 @@ use std::collections::BTreeMap;
 const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
 const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
 const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
+// EEU4 marks tile membership independently on each x-chain node.
+// EEU3 still requires every chain node to be present on its tile.
+const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
 const ALL: u8 = u8::MAX;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,17 +140,20 @@ impl UnitArchive {
             {
                 return Err("inconsistent unit ID");
             }
-            let holders = if let Some(pos) = r.mTile {
-                if i32::from(pos.x) != r.mTileX
-                    || i32::from(pos.y) != r.mTileY
-                    || r.mTileNode != TileNodeHandle::from_u64(key.to_raw())
-                    || u.tile_node.is_none()
-                {
-                    return Err("inconsistent unit tile");
+            let holders = if u.tile_node.is_some() {
+                if r.mTileNode != TileNodeHandle::from_u64(key.to_raw()) {
+                    return Err("inconsistent unit node");
                 }
                 placed.insert(id);
-                2 // roster plus exactly one tile
-            } else if r.mTileNode.is_none() && u.tile_node.is_none() {
+                if let Some(pos) = r.mTile {
+                    if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
+                        return Err("inconsistent unit tile");
+                    }
+                    2 // roster plus exactly one tile
+                } else {
+                    1 // the x chain itself does not retain a unit
+                }
+            } else if r.mTileNode.is_none() && r.mTile.is_none() {
                 1
             } else {
                 return Err("unattached unit node");
@@ -424,7 +430,9 @@ impl UnitArchive {
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
         // Preserve the original format byte for byte on ordinary rosters.
         let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some());
-        file.write_u32(if self.placement.is_some() {
+        file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_untiled) {
+            CHAIN
+        } else if self.placement.is_some() {
             PLACED
         } else if mixed {
             MIXED
@@ -451,10 +459,11 @@ impl UnitArchive {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
-        let (mixed, placed) = match file.read_u32() {
-            Ok(MAGIC) => (false, false),
-            Ok(MIXED) => (true, false),
-            Ok(PLACED) => (true, true),
+        let version = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let (mixed, placed) = match version {
+            MAGIC => (false, false),
+            MIXED => (true, false),
+            PLACED | CHAIN => (true, true),
             _ => return Err("unknown unit archive"),
         };
         let player = match file.read_u8().map_err(|_| "missing unit scope")? {
@@ -476,8 +485,11 @@ impl UnitArchive {
             }
             rows.insert(id, row);
         }
-        let placement =
-            if placed { Some(Placement::read(&mut file, rows.len()).map_err(|_| "invalid placement")?) } else { None };
+        let placement = if placed {
+            Some(Placement::read(&mut file, rows.len(), version == CHAIN).map_err(|_| "invalid placement")?)
+        } else {
+            None
+        };
         if mixed && !placed && !rows.values().any(|row| row.idle.is_some()) {
             return Err("missing idle unit in mixed archive");
         }
