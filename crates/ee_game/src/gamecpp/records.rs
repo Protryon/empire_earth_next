@@ -741,11 +741,6 @@ pub fn lobby_options_ptr() -> P {
     g_world() + core::mem::offset_of!(super::global_objects::WorldM, mLobbyOptions)
 }
 
-/// A terrain type's record (`EETerrainTypeTable`'s only base, no vtable: the same address).
-pub fn terrain_type<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainTypeFields {
-    at_head_mut(t, 0)
-}
-
 /// Snapshot the live map dimensions without lending a mutable record across callbacks.
 pub fn world_map_rts() -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
     *super::map::rts(super::map::world_map())

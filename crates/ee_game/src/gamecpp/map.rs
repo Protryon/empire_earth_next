@@ -467,22 +467,16 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
     }
     let types = ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as u32;
     for j in 0..types {
-        let kind = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, j as usize) as P;
-        if kind == 0 {
-            continue;
-        }
+        let Some(kind) = ee_data::tables::terrain_type(j as usize) else { continue };
         set.clear();
-        let (first, last) = (
-            (crate::gamecpp::records::terrain_type(kind).mFirstColor as i64) as u32,
-            (crate::gamecpp::records::terrain_type(kind).mLastColor as i64) as i32,
-        );
+        let (first, last) = ((kind.mFirstColor as i64) as u32, (kind.mLastColor as i64) as i32);
         let mut k = first;
         while (k as i32) <= last {
             set.push(k);
             k = k.wrapping_add(1);
         }
         let id = map.terrain.register_color_set(&set).0;
-        super::records::terrain_type(kind).mColorSetID = id as i32;
+        ee_data::tables::set_terrain_type_color_set(j as usize, id as i32);
     }
     let count = db_media::terrain_color_count();
     for c in 0..count {
@@ -561,13 +555,7 @@ pub fn map_save_finish(owner: &crate::sim_world::WorldCell, m: P) -> i32 {
 // ---- the map's host for ee_app map.rs (was EEMapHostOp, EEMapHost, EEMapEdit)
 
 fn terrain_type_color_set(color_type: i32) -> i64 {
-    let t =
-        ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, color_type as u32 as usize) as P;
-    if t == 0 {
-        0
-    } else {
-        super::records::terrain_type(t).mColorSetID as i64
-    }
+    ee_data::tables::terrain_type(color_type as u32 as usize).map_or(0, |t| t.mColorSetID as i64)
 }
 
 #[derive(Clone, Copy)]
