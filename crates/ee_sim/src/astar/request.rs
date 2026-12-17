@@ -236,7 +236,7 @@ pub(crate) fn displace(world: &mut crate::World, id: i64) -> Option<Attach> {
 
 pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
     world.path_waits.awaited.insert(id, owner);
-    world.shared.fixups.queue_graphs();
+    world.fixups.queue_graphs();
 }
 
 #[cfg(test)]

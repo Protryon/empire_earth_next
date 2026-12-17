@@ -223,7 +223,7 @@ impl UnitArchive {
         projectiles: &BTreeMap<UnitId, u32>,
         with_group_routes: bool,
     ) -> Result<Self, &'static str> {
-        if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
+        if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
         if player.is_some_and(|id| world.player(id).is_none_or(|p| p.raw_id() != u32::from(id.raw()))) {

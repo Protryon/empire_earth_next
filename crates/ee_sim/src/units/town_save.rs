@@ -273,7 +273,7 @@ impl PendingTowns {
     /// world's first tick. An interrupted load discards the queued cleanup.
     pub fn install(self, world: &mut crate::World) {
         world.pending_towns = Some(std::sync::Arc::new(self));
-        world.shared.fixups.queue(crate::world::game_hooks::WorldFixup::ClearTowns);
+        world.fixups.queue(crate::world::game_hooks::WorldFixup::ClearTowns);
     }
 }
 

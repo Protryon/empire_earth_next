@@ -14,7 +14,7 @@ impl UnitArchive {
     /// ledger and next ID, so insertion must not charge or advance them.
     /// For externally constructed identities use [Self::restore] instead.
     pub fn install(&self, world: &mut World) -> Result<(), &'static str> {
-        if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
+        if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
         if self.player.is_some_and(|id| world.player(id).is_none()) {

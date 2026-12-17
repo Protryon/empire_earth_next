@@ -85,7 +85,7 @@ impl From<ee_base::fs::Error> for Error {
 
 impl AreaCheckpoint {
     pub fn capture(world: &World) -> Result<Self, Error> {
-        if !world.shared.fixups.is_empty() {
+        if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);
         }
         let records = &world.area_effects;
@@ -199,7 +199,7 @@ impl AreaCheckpoint {
     /// media loads after releasing the borrow so later retirement is balanced.
     pub fn restore(&self, world: &mut World) -> Result<AreaLoads, Error> {
         let refs = self.references()?;
-        if !world.shared.fixups.is_empty() {
+        if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);
         }
         let records = world.shared.areas.clone();
