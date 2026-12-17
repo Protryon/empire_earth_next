@@ -394,7 +394,6 @@ enum AreaMedia {
     ReleaseEffect(AreaGraphicHandle),
 }
 
-#[cfg(not(test))]
 impl AreaMedia {
     fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, records: &AreaRecords) {
         match self {
@@ -584,7 +583,6 @@ impl AreaRecords {
 
     /// Load media before resolving the live owner. Transfer the constructor's
     /// single reference to the generated list and return its non-owning handle.
-    #[cfg(not(test))]
     pub fn install_generated(
         &self,
         session: &dyn crate::world::game_hooks::GameWorld,
@@ -592,11 +590,23 @@ impl AreaRecords {
         unit: u64,
         variant: AreaVariant,
     ) -> Option<AreaEffectHandle> {
-        let effect = self
-            .construct(index, || variant.morale_bonus(), |asset| asset.apply(session, self))
-            .expect("live area effect");
-        let installed =
-            crate::units::step::UnitStep::for_owner(session, unit, |step| self.attach_generated(step, effect));
+        self.install_at(session, index, unit.into(), variant).map(|(_, effect)| effect)
+    }
+
+    /// Resolve a retained caster after media delivery. Read its position in
+    /// the same edit as the attachment so a replacement cannot inherit it.
+    pub(super) fn install_at(
+        &self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        index: u32,
+        unit: crate::units::step::StepUnit,
+        variant: AreaVariant,
+    ) -> Option<(ee_base::math::types::Ge3DPoint, AreaEffectHandle)> {
+        let effect = self.construct(index, || variant.morale_bonus(), |asset| asset.apply(session, self))?;
+        let installed = crate::units::step::UnitStep::for_owner(session, unit, |step| {
+            let at = crate::units::pm::position(&step.world.units().get(step.key?)?.physical_model.location);
+            Some((at, self.attach_generated(step, effect)?))
+        });
         if installed.is_none() {
             // Media loading can retire the owner. Release temporary media only
             // after the world edit so its unload callbacks may reenter.
@@ -654,11 +664,19 @@ impl AreaRecords {
         });
     }
 
-    #[cfg(not(test))]
     pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
         self.destroy(
             effect,
-            |u| crate::units::cu_fwd_view::release_unit_ref_in(owner, u.raw() as u64),
+            |u| {
+                #[cfg(not(test))]
+                crate::units::cu_fwd_view::release_unit_ref_in(owner, u.raw() as u64);
+                // Fixtures retain their original owner and never need a virtual destructor.
+                #[cfg(test)]
+                crate::units::step::UnitStep::for_owner(owner, u.raw() as u64, |step| {
+                    let key = step.key.expect("retained fixture unit");
+                    assert!(step.world.units_mut().release_holder(key).unwrap() > 0);
+                });
+            },
             |asset| asset.apply(owner, self),
         );
     }
