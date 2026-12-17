@@ -125,7 +125,7 @@ fn small_group(world: &crate::World, u: &crate::world::UnitView) -> bool {
 }
 
 pub(super) fn area_bounds(world: &crate::World, unit: u64) -> Option<[i32; 4]> {
-    let manager = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+    let manager = super::rec::order_terrain(world)?;
     let area = manager.unit_area_at_in(world, crate::astar::cm_queries::CmArea::PathArea, unit);
     if area == 0 {
         return None;
@@ -541,6 +541,66 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
 mod tests {
     use super::*;
     use crate::units::rust_goal::*;
+
+    #[test]
+    fn installed_explorers_and_group_placement_share_the_same_path_areas() {
+        use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+        use crate::astar::continent_grid::TilePoint;
+        use crate::units::{group_obj::GroupRecords, uu::PlacementReader, uu_cases::View};
+        use crate::world::{Map, Unit, UnitView};
+
+        let mut w = crate::World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 4;
+        map.reserve_tiles(1);
+        map.reset_grid(16);
+        let (idx, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(1, 1, Some(idx));
+        w.install_map(map);
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 4;
+        cm.height = 4;
+        cm.continent_ids = Some(vec![1; 16].into());
+        cm.sub_sector_ids = Some(vec![1; 16].into());
+        let (_, continent) = w.areas_mut().alloc(Table::Continents);
+        w.areas_mut().continent_mut(continent).unwrap().rec.id = 1;
+        crate::astar::cm_host::area_create_in(&mut w, continent, &[TilePoint { x: 1, y: 1 }]);
+        let (id, area) = w.areas_mut().alloc(Table::PathAreas);
+        let path = w.areas_mut().path_area_mut(id).unwrap();
+        path.rec.id = 1;
+        path.rec.surface_region = 8;
+        let bounds = &mut path.base.area.hull_bounds;
+        bounds.top = 0;
+        bounds.bottom = 2;
+        bounds.left = 1;
+        bounds.right = 3;
+        let (_, sub) = w.areas_mut().alloc(Table::PathSubSectors);
+        let rec = &mut w.areas_mut().sub_mut(sub).unwrap().rec;
+        rec.path_area_id = 1;
+        rec.is_stale = false;
+        let tables = &mut cm.tables_mut().tables;
+        tables[Table::Continents as usize] = vec![0, continent];
+        tables[Table::PathAreas as usize] = vec![0, area];
+        tables[Table::PathSubSectors as usize] = vec![0, sub];
+        crate::astar::pm::install_standalone(&mut w, cm);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = 1;
+        unit.rts.mTileY = 1;
+        let (_, handle) = w.units_mut().insert(unit, false);
+
+        assert_eq!(area_bounds(&w, handle), None);
+        w.shared.clock.set_standalone_rate(2, 1.);
+        assert_eq!(w.continent_of(handle), 1);
+        assert_eq!(w.continent_at(1, 1), 8);
+        assert_eq!(View(&w).path_area([1, 1]), 1);
+        assert_eq!(area_bounds(&w, handle), Some([0, 2, 1, 3]));
+        let u = UnitView::from_world_handle(&w, handle).unwrap();
+        let Fallback::OnMap(Some(choice)) = Explore::default().fallback_in(&w, &u) else {
+            panic!("expected a reachable continent");
+        };
+        assert_eq!(choice.choose(|| 0.).break_value(), Some(Some((1, 1))));
+    }
 
     #[test]
     fn partial_search_resets_attempts_but_only_a_completed_search_claims_the_tile() {

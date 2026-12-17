@@ -180,15 +180,12 @@ mod live {
         }
         fn continent_of(&self, unit: u64) -> u16 {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit);
-            crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
+            crate::units::rec::order_terrain(self)
                 .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::TilePoint { x, y }))
         }
         fn continent_at(&self, x: i64, y: i64) -> u16 {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
-                .map_or(0, |r| r.region_id_in(self, point, 4))
+            crate::units::rec::order_terrain(self).map_or(0, |r| r.region_id_in(self, point, 4))
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
