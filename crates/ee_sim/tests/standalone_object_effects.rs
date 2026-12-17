@@ -2950,6 +2950,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         let mut seat = Seat::human(slot);
         seat.next_unit = 10;
         Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
+        dest.shared.clock.set_standalone_rate(2, 1.);
         install_task_map(&mut dest);
         install_path_point(&mut dest, slot);
         let mut unit_class = UnitClass::new();
