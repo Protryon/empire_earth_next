@@ -19,6 +19,9 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     let class = ClassId::new(52);
     let mut data = UnitClass::new();
     data.fields.mUnitType = 52;
+    // Registering the completed producer must not research epoch zero
+    // before the first paid order starts.
+    data.fields.mTechnology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
     data.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
     data.fields.mIsComplex = 1;
     data.fields.mIsLandBuildingClass = true;
