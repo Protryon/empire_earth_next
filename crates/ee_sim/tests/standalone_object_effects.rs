@@ -3023,9 +3023,19 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     for store in [&s.owner, &returning] {
         advance(store, 0);
         arrive(store);
-        advance(store, 1);
     }
     assert_eq!(s.owner.inspect(capture), returning.inspect(capture));
+    for store in [&s.owner, &returning] {
+        // PrepareToMove requests the path immediately on the action change.
+        store.shared().clock.set_standalone_rate(10, 1.);
+        store.shared().random.set_seed(37);
+        store.update(|w| {
+            let map = w.map_mut().unwrap();
+            map.configure_dimensions(4, 4, map.rts.mU19561C);
+            graph::install(w, 8);
+        });
+        advance(store, 1);
+    }
     walk_patrol(s.owner, returning, mover);
 }
 
@@ -3043,21 +3053,14 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId) {
     };
     use std::sync::Arc;
     let stores = [Arc::new(source), Arc::new(resumed)];
-    for store in &stores {
-        store.shared().clock.set_standalone_rate(10, 1.);
-        store.shared().random.set_seed(37);
-        store.update(|w| {
-            let map = w.map_mut().unwrap();
-            map.configure_dimensions(4, 4, map.rts.mU19561C);
-            graph::install(w, 8);
-        });
-    }
     #[derive(Debug, PartialEq)]
     struct Sample {
         tile: (i32, i32),
         pose: [[f32; 4]; 4],
         speed: f32,
         command: Option<u32>,
+        updates: u32,
+        trigger: u32,
         requests: i32,
         points: Vec<[f32; 3]>,
         target: u32,
@@ -3078,6 +3081,8 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId) {
                 pose: unit.physical_model.location.m,
                 speed: unit.complex.mVelocity,
                 command: script::registered_command(w, unit.complex.mCommand),
+                updates: unit.complex.mTimesUpdated,
+                trigger: unit.complex.mNextTriggerTime,
                 requests: unit.complex.mNumPathRequests,
                 points: unit.waypoints.as_ref().unwrap().locations(),
                 target: w.units().get_by_handle(target).unwrap().rts.mUnitID,
