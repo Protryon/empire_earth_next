@@ -109,7 +109,7 @@ fn advance(step: &mut UnitSpell<'_>, time: f32, world: Option<&mut crate::World>
 }
 
 pub(super) enum Event {
-    Helper(i32, Option<infection::Update>),
+    Helper(i32, Option<super::contagion_store::ActiveHelper>),
     Sound,
     Placed(ee_base::math::types::Ge3DPoint, u32),
     Announce(Option<i32>),
@@ -163,7 +163,7 @@ impl Disease {
         }
         if let Phase::Helper(id) = self.phase {
             self.phase = Phase::Advance;
-            let pending = infection::begin(world, id);
+            let pending = world.contagions.begin_update(id);
             if pending.is_some() || step.capture {
                 return Event::Helper(id, pending);
             }
@@ -208,10 +208,16 @@ impl Disease {
         }
     }
 
-    pub(super) fn deliver(&mut self, step: &mut UnitSpell<'_>, elapsed: f32, event: Event) -> bool {
+    pub(super) fn deliver(
+        &mut self,
+        step: &mut UnitSpell<'_>,
+        elapsed: f32,
+        event: Event,
+        random: &ee_base::random::RandomStream,
+    ) -> bool {
         let owner = step.owner;
         match event {
-            Event::Helper(id, pending) => self.returning = infection::update(step, id, elapsed, pending),
+            Event::Helper(id, pending) => self.returning = infection::update(step, id, elapsed, pending, random),
             Event::Sound => OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(owner),
             Event::Placed(at, effect) => fx::publish_impact(step, (at, effect)),
             Event::Announce(created) => {

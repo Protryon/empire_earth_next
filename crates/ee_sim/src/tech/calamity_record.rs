@@ -977,7 +977,7 @@ impl<'a> CastBinding<'a> {
                     if let Some(CastLaunch::Infection(super::calamity_disease_fx::Launch::Scatter(scatter))) =
                         &mut ready.launch
                     {
-                        if let Some(beam) = scatter.next() {
+                        if let Some(beam) = scatter.next_beam(&shared.random) {
                             phase = Bind::Beam(ready, beam, shared);
                             continue;
                         }
@@ -1704,13 +1704,15 @@ impl CalamityTick {
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_update::kind;
-        while let Some(next) = self.sweep(owner) {
-            let (snapshot, disaster_rng) = match next {
+        let session = owner.tick_session().expect("cast tick requires an installed session");
+        let random = session.random.as_ref();
+        while let Some(next) = self.sweep(owner, random) {
+            let snapshot = match next {
                 unit_tick::Next::Unit(completed) => {
                     self.finish_order(owner, completed);
                     continue;
                 }
-                unit_tick::Next::Outside(snapshot, random) => (snapshot, random),
+                unit_tick::Next::Outside(snapshot) => snapshot,
             };
             let (handle, kind, mut fields, links) = snapshot;
             let slot = self.slot;
@@ -1720,12 +1722,13 @@ impl CalamityTick {
             if capture {
                 OrderObservation::Updating { handle, elapsed }.emit(owner);
             }
-            let class = (capture || disaster_rng.is_some())
+            let disaster = DISASTERS.contains(&kind);
+            let class = (capture || disaster)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
-            let result = if let Some(random) = disaster_rng {
+            let result = if disaster {
                 let mut step =
-                    self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot, &random);
+                    self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot, random);
                 let result = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed),
                     kind::HURRICANE => super::calamity_hurricane::update(&mut step, elapsed),

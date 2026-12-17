@@ -1555,11 +1555,11 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     });
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut tick = CalamityTick::begin(&db, 3.);
-    let Some(unit_tick::Next::Outside((handle, kind, fields, _), Some(random))) = tick.sweep(&owner) else {
+    let Some(unit_tick::Next::Outside((handle, kind, fields, _))) = tick.sweep(&owner, &rng) else {
         panic!("expected the hurricane before the second sight cast");
     };
     assert_eq!((tick.slot, handle, kind, fields.mTimeAlive), (1, expected, kind::HURRICANE, 0.));
-    assert!(std::sync::Arc::ptr_eq(&rng, &random));
+    assert_eq!(std::sync::Arc::strong_count(&rng), 2);
     let state = owner.0.lock().unwrap();
     assert_eq!(state.1, 1);
     assert_eq!([0, 1, 2].map(|i| state.0.active_casts.order(i).unwrap().2.mTimeAlive), [3., 0., 0.]);
@@ -1678,14 +1678,14 @@ fn the_first_cast_edit_resets_viewers_once_even_on_an_empty_tick() {
     let db = world.shared.environment.calamities.clone();
     let store = WorldStore::new(world);
     let mut tick = CalamityTick::begin(&db, 1.);
-    assert!(tick.sweep(&store).is_none());
+    assert!(tick.sweep(&store, &store.shared().random).is_none());
     store.update(|world| {
         assert!(world.player(nature).unwrap().fields.mEarthquakeShaken);
         assert!(!world.player(last).unwrap().fields.mEarthquakeShaken);
         world.player_mut(last).unwrap().fields.mEarthquakeShaken = true;
     });
-    assert!(tick.sweep(&store).is_none());
+    assert!(tick.sweep(&store, &store.shared().random).is_none());
     assert!(store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
-    assert!(CalamityTick::begin(&db, 1.).sweep(&store).is_none());
+    assert!(CalamityTick::begin(&db, 1.).sweep(&store, &store.shared().random).is_none());
     assert!(!store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
 }
