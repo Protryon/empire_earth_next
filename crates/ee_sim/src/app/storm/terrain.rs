@@ -49,7 +49,11 @@ impl StormTerrain<'_> {
         }
         let on_map = |[x, y]: [i32; 2]| map.tile(i64::from(x), i64::from(y)).is_some();
         for node in self.sectors {
-            if !on_map(node.center) || !on_map(node.location) || !node.neighbors.iter().all(valid) {
+            if !(0..17).contains(&node.kind)
+                || !on_map(node.center)
+                || !on_map(node.location)
+                || !node.neighbors.iter().all(valid)
+            {
                 return Err("invalid storm sector");
             }
         }
@@ -106,4 +110,39 @@ impl StormTerrain<'_> {
         terrain.sub_sector_ids = Some(self.grid.into());
         Ok(pm::install_standalone(world, terrain))
     }
+}
+
+/// Fingerprint the actual routing inputs, independent of session-local
+/// handles. Snow's edge cost also depends on hills at sub-sector locations.
+pub(super) fn routing_hash(world: &crate::World) -> Option<u64> {
+    use crate::app::capture_record::Fnv;
+    use crate::astar::{cm_query::hill_at_in, world_view::search_terrain};
+    let terrain = search_terrain(world)?;
+    let areas = world.areas();
+    let mut hash = Fnv::default();
+    hash.u32(terrain.width);
+    hash.u32(terrain.height);
+    for &id in terrain.sub_sector_ids.as_deref()? {
+        hash.u16(id);
+    }
+    let table = terrain.table(EeAStarCmTable::PathSubSectors);
+    hash.u32(table.len() as u32);
+    for &handle in table.iter().skip(1) {
+        let sub = areas.sub(handle)?;
+        let sector = areas.sector(sub.sector)?;
+        hash.u16(sub.id);
+        hash.u16(sector.id);
+        hash.i32(sub.kind);
+        hash.i32(sector.center.x);
+        hash.i32(sector.center.y);
+        let point = TilePoint { x: sub.location.x, y: sub.location.y };
+        hash.i32(point.x);
+        hash.i32(point.y);
+        hash.u8(u8::from(hill_at_in(world, terrain, point) != 0));
+        hash.u32(sub.lists.neighbors.len() as u32);
+        for &neighbor in &sub.lists.neighbors {
+            hash.u16(areas.sub(neighbor)?.id);
+        }
+    }
+    Some(hash.0)
 }

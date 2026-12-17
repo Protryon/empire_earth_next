@@ -743,3 +743,115 @@ fn invalid_route_descriptors_leave_the_session_available_for_installation() {
     }
     install_terrain(&session.store);
 }
+
+/// A directed chain takes more than one graph budget. The two storm
+/// requests rotate in the queue at a different rate from the weather list.
+fn extended_route(changed: bool) -> Session {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    let session = Session::new();
+    let links: Vec<_> = (2u16..=145).map(|next| [next]).collect();
+    let sectors: Vec<_> = links
+        .iter()
+        .enumerate()
+        .map(|(index, next)| {
+            let point = [(index / 12) as i32, (index % 12) as i32];
+            StormSector {
+                center: point,
+                location: point,
+                kind: if changed && index == 12 { 2 } else { 1 },
+                neighbors: if index == 143 { &[] } else { next },
+            }
+        })
+        .collect();
+    let input = StormTerrain {
+        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 11, y: 11 }] }],
+        sectors: &sectors,
+        grid: &(1..=144).collect::<Vec<_>>(),
+    };
+    session.store.update(|world| input.install(world)).unwrap();
+    session
+}
+
+fn advance_paths(session: &Session) {
+    use ee_sim::astar::pm::{PathPhase, PathUpdate};
+    let mut paths = PathUpdate::begin(&session.store).unwrap();
+    while let Some(phase) = paths.run() {
+        let PathPhase::Read(schedule) = phase else {
+            panic!("an isolated storm cannot repair sectors or strand units")
+        };
+        session.store.inspect(|world| schedule.prepare(world));
+    }
+}
+
+#[test]
+fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
+    let live = extended_route(false);
+    let shared = live.store.shared();
+    shared.environment.install_manager(1);
+    let mut schedule = StormSchedule::default();
+    for (effect, kind) in [(33, STORM_RAIN), (22, STORM_SNOW)] {
+        let mut state = StormState {
+            fields: new_fields(kind),
+            route: StormRoute { start: [0, 0], goal: [11, 11] },
+            ..Default::default()
+        };
+        state.begin(&live.store, vec![[0, 0]]);
+        shared.environment.add_state(1, effect, state);
+    }
+    let first = schedule.checkpoint(&live.store, 1).unwrap();
+    advance_paths(&live);
+    let bytes = schedule.checkpoint(&live.store, 1).unwrap();
+    assert_ne!(bytes, first);
+    let changed = extended_route(true);
+    assert!(StormSchedule::restore_checkpoint(&changed.store, 2, 3, &bytes).is_err());
+    assert!(changed.store.shared().environment.enabled_manager().is_none());
+
+    let restored = extended_route(false);
+    let other = restored.store.shared();
+    other.random.set_seed(shared.random.seed());
+    let mut invalid = bytes.clone();
+    let at = invalid.len() - 4;
+    invalid[at..].copy_from_slice(&499i32.to_le_bytes());
+    assert!(StormSchedule::restore_checkpoint(&restored.store, 2, 3, &invalid).is_err());
+    assert!(other.environment.enabled_manager().is_none());
+    let mut resumed = StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes).unwrap();
+    let mut done = false;
+    for tick in 1..=16 {
+        assert_eq!(schedule.checkpoint(&live.store, 1).unwrap(), resumed.checkpoint(&restored.store, 2).unwrap());
+        advance_paths(&live);
+        advance_paths(&restored);
+        let a = live.advance(1, tick, &mut schedule);
+        let b = restored.advance(2, tick, &mut resumed);
+        assert_eq!(a.len(), b.len());
+        for (original, replay) in a.iter().zip(&b) {
+            assert_eq!(original.handle, replay.handle);
+            assert_eq!(original.state.fields, replay.state.fields);
+            assert_eq!(original.state.path, replay.state.path);
+            assert_eq!(original.state.request == 0, replay.state.request == 0);
+        }
+        assert_eq!(shared.random.seed(), other.random.seed());
+        if a.iter().all(|entry| entry.state.request == 0) {
+            done = true;
+            break;
+        }
+    }
+    assert!(done);
+
+    // When path updates finish before the next weather sweep, the archived
+    // state is still 2 but there is no queue left to resume. The pre-existing
+    // checkpoint format must continue to represent this case.
+    let ready = extended_route(false);
+    StormSchedule::restore_checkpoint(&ready.store, 3, 3, &bytes).unwrap();
+    for _ in 0..16 {
+        advance_paths(&ready);
+    }
+    let completed = StormSchedule::default().checkpoint(&ready.store, 3).unwrap();
+    assert_eq!(&bytes[..completed.len()], completed);
+    assert!(completed.len() < bytes.len());
+    let restored = extended_route(false);
+    let mut schedule = StormSchedule::restore_checkpoint(&restored.store, 4, 3, &completed).unwrap();
+    let results = restored.advance(4, 1, &mut schedule);
+    assert_eq!(results.len(), 2);
+    assert!(results.iter().all(|p| p.state.fields.mState == 3 && p.state.request == 0 && p.state.path.len() > 90));
+}
