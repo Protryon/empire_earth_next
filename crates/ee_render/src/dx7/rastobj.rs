@@ -61,8 +61,8 @@ mod objects {
     }
 
     /// `new DX7Screen(NULL, dd, name, attached, shares_primary)`, as its `GEScreen*`.
-    pub(super) unsafe fn screen_new(dd: GxDisplay, name: &CStr, attached: bool, shares_primary: bool) -> H {
-        cppobj::made::screen_make(crate::dx7::surfobj::game_obj_host(), dd, name.as_ptr(), attached, shares_primary)
+    pub(super) fn screen_new(dd: GxDisplay, name: &CStr, attached: bool, shares_primary: bool) -> H {
+        cppobj::made::screen_make(dd, &name.to_string_lossy(), attached, shares_primary)
     }
 
     /// `delete (DX7Screen*)screen`.
@@ -472,8 +472,7 @@ struct Enumeration<'a>(&'a mut EeDx7Rasterizer);
 impl EnumerationHost for Enumeration<'_> {
     fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H {
         let name = CString::new(description).unwrap_or_default();
-        // SAFETY: `dd` is the enumerated DirectDraw
-        unsafe { objects::screen_new(dd, &name, attached, primary) }
+        objects::screen_new(dd, &name, attached, primary)
     }
     fn screen_is_valid(&mut self, screen: H) -> bool {
         // SAFETY: the screen `new_screen` made
