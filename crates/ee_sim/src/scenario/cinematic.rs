@@ -36,7 +36,7 @@ impl<'a, 'view> Transition<'a, 'view> {
             }
         }
         let f = &self.manager().fields;
-        Some((f.mTime - f.mCinematicStartTime, f.mIsEndingCinematic))
+        Some((f.mTime - f.mCinematicStartTime, f.mCinematicExitTime.is_some()))
     }
 
     fn finish_messages(&mut self, elapsed: i32) {
@@ -80,7 +80,9 @@ pub trait Cinematic {
     fn copy_selection(&mut self, index: u32);
     fn letterbox_in(&mut self);
 }
-const CINEMATIC_DELAY: i32 = 3000;
+/// Original duration shared by the trigger shift and the two visual transitions.
+/// The scenario clock already compensates for game speed during a cinematic.
+pub const LETTERBOX_MS: i32 = 3000;
 
 /// `EESMDropMessages`: the dialog messages of a cinematic (`cinematic`) or the others dropped, the last first.
 pub(super) fn drop_messages(messages: &mut super::elements::EeScenarioMessages, cinematic: bool) {
@@ -123,15 +125,18 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
         return;
     }
     h.latency(100);
-    let shift = ftol(elapsed).wrapping_add(CINEMATIC_DELAY);
+    let shift = ftol(elapsed).wrapping_add(LETTERBOX_MS);
     h.transition(|state| delay_timers(state.world.scenario_mut(), state.manager, shift));
     h.post_hide();
     h.transition(|state| state.finish_messages(ftol(elapsed)));
     h.letterbox_out();
-    h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
+    h.transition(|state| {
+        let f = &mut state.manager().fields;
+        f.mCinematicExitTime = Some(f.mTime + LETTERBOX_MS as f32);
+    });
     h.restore_camera();
 }
-/// `EEScenarioManager::ExitCinematic`: once the end's letterbox is gone, the game speed, the main game form and the
+/// `EEScenarioManager::ExitCinematic`: once the transition duration elapses, the game speed, the main game form and the
 /// mouse back, faded in, the one-shot sounds stopped.
 pub fn exit_cinematic<H: Cinematic>(h: &mut H) {
     h.set_in_cinematic(false);

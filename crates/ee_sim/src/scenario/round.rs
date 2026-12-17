@@ -1,6 +1,6 @@
 //! `EEScenarioManager::Update`, each physics tick: the dialog queue, the clocks, and every 500 ms while a human
 //! plays the trigger round (each trigger's `Evaluate`, the due timed effects run once each, the run ones erased,
-//! the chat text cleared), then the end of a cinematic once its letterbox is gone. The manager state is read again after
+//! the chat text cleared), then the end of a cinematic when its scenario deadline is due. The manager state is read again after
 //! every callback (an effect may start or end a cinematic, show a dialog, schedule or re-arm a timed effect).
 
 #![allow(clippy::unnecessary_cast)]
@@ -218,14 +218,11 @@ impl Update {
     }
 }
 
-/// Capture is delivered before the final manager read. Only a live end
-/// request needs the display's current letterbox position. Clearing the
-/// request and restoring the UI must straddle a release of the world borrow.
+/// Capture and its callbacks precede the final manager edit. The game
+/// restores the UI and speed only after releasing the world borrow.
 enum Ending {
     Playing,
     Check,
-    Waiting,
-    Clear,
     Exit,
     Done,
 }
@@ -235,31 +232,19 @@ pub enum RoundAction<'a> {
     Dialog,
     Camera,
     CheckEnding(EndCheck<'a>),
-    Letterbox(Letterbox<'a>),
-    ClearEnding(EndClear<'a>),
 }
 
 pub struct EndCheck<'a>(&'a mut Ending, crate::ids::ScenarioManagerId);
-pub struct Letterbox<'a>(&'a mut Ending);
-pub struct EndClear<'a>(&'a mut Ending, crate::ids::ScenarioManagerId);
 
 impl EndCheck<'_> {
-    pub fn read(self, world: &crate::World) {
-        let ending = world.scenario().manager(self.1).expect("live manager").fields.mIsEndingCinematic;
-        *self.0 = if ending { Ending::Waiting } else { Ending::Done };
-    }
-}
-
-impl Letterbox<'_> {
-    pub fn report(self, position: f32) {
-        *self.0 = if position == 1. { Ending::Clear } else { Ending::Done };
-    }
-}
-
-impl EndClear<'_> {
     pub fn apply(self, world: &mut crate::World) {
-        world.scenario_mut().manager_mut(self.1).expect("live manager").fields.mIsEndingCinematic = false;
-        *self.0 = Ending::Exit;
+        let f = &mut world.scenario_mut().manager_mut(self.1).expect("live manager").fields;
+        *self.0 = if f.mCinematicExitTime.is_some_and(|deadline| f.mTime >= deadline) {
+            f.mCinematicExitTime = None;
+            Ending::Exit
+        } else {
+            Ending::Done
+        };
     }
 }
 
@@ -268,8 +253,6 @@ impl Schedule {
         match self.ending {
             Ending::Playing => Some(RoundAction::Advance),
             Ending::Check => Some(RoundAction::CheckEnding(EndCheck(&mut self.ending, manager))),
-            Ending::Waiting => Some(RoundAction::Letterbox(Letterbox(&mut self.ending))),
-            Ending::Clear => Some(RoundAction::ClearEnding(EndClear(&mut self.ending, manager))),
             Ending::Exit | Ending::Done => None,
         }
     }
@@ -443,51 +426,61 @@ mod tests {
         assert_eq!(first.difficulty(), 2);
     }
     #[test]
-    fn completed_and_idle_ticks_wait_for_the_live_letterbox_and_exit_once() {
+    fn completed_and_idle_ticks_exit_once_without_any_render_frames() {
         use crate::scenario::world_views::{ScenarioContext, TestOwner};
         use crate::world::{view_tests::FakeWorld, WorldView};
-        let header = FakeWorld::default();
+        let mut header = FakeWorld::default();
+        header.fields.mInCinematic = true;
         let owner = TestOwner::new();
         let manager = owner.update(|world| world.scenario_mut().new_manager());
         let scene = ScenarioContext::from(WorldView::fixture(&header));
         let host = EeScenarioRoundHost::<()>::new(manager, Some(2), scene);
-        let ending = || owner.inspect(|world| world.scenario().manager(manager).unwrap().fields.mIsEndingCinematic);
 
-        for (completed, position) in [(true, 0.99), (false, f32::NAN), (false, 1.)] {
-            let mut schedule = Schedule::new(1., 0.1);
-            if completed {
+        // A callback after capture arms the transition. At double speed each
+        // 100 ms physics step advances the cinematic clock by 50 ms.
+        for tick in 0..=61 {
+            let mut schedule = Schedule::new(2., 0.1);
+            if tick == 0 {
                 schedule.cursor = Update::Scanning(TriggerRound { triggers: 0..0, next_effect: 0 });
             }
             assert!(matches!(schedule.next(manager), Some(RoundAction::Advance)));
             let (work, _) = owner.update(|world| host.resume(world, &mut schedule));
-            assert_eq!(work, if completed { Work::CompletedRound } else { Work::Idle });
-            // An output delivered between scheduler release and the final
-            // manager read can request the end of the cinematic.
-            if completed {
+            assert_eq!(work, if tick == 0 { Work::CompletedRound } else { Work::Idle });
+            if tick == 0 {
                 owner.update(|world| {
-                    world.scenario_mut().manager_mut(manager).unwrap().fields.mIsEndingCinematic = true
+                    world.scenario_mut().manager_mut(manager).unwrap().fields.mCinematicExitTime = Some(3000.);
                 });
             }
             let Some(RoundAction::CheckEnding(check)) = schedule.next(manager) else { panic!("check") };
-            owner.inspect(|world| check.read(world));
-            let Some(RoundAction::Letterbox(request)) = schedule.next(manager) else { panic!("letterbox") };
-            request.report(position);
-            assert!(ending());
+            owner.update(|world| check.apply(world));
+            let deadline = owner.inspect(|world| world.scenario().manager(manager).unwrap().fields.mCinematicExitTime);
+            assert_eq!(deadline, (tick < 60).then_some(3000.));
+            assert_eq!(schedule.take_exit(), tick == 60);
             assert!(!schedule.take_exit());
-            if position == 1. {
-                let Some(RoundAction::ClearEnding(clear)) = schedule.next(manager) else { panic!("clear") };
-                owner.update(|world| clear.apply(world));
-                assert!(!ending());
-                assert!(schedule.take_exit());
-            }
             assert!(schedule.next(manager).is_none());
-            assert!(!schedule.take_exit());
         }
-        let mut schedule = Schedule::new(1., 0.1);
-        let _ = owner.update(|world| host.resume(world, &mut schedule));
-        let Some(RoundAction::CheckEnding(check)) = schedule.next(manager) else { panic!("check") };
-        owner.inspect(|world| check.read(world));
-        assert!(schedule.next(manager).is_none());
+    }
+
+    #[test]
+    fn a_late_camera_update_cannot_move_the_exit_past_the_first_due_tick() {
+        let mut world = crate::World::new();
+        let id = world.scenario_mut().new_manager();
+        let manager = world.scenario_mut().manager_mut(id).unwrap();
+        manager.fields.mTime = 4100.;
+        manager.fields.mCinematicExitTime = Some(7100.);
+        for step in 1..=31 {
+            let manager = world.scenario_mut().manager_mut(id).unwrap();
+            if step == 30 {
+                manager.camera_key = Default::default();
+                manager.fields.mSavedZoom = 0.5;
+            }
+            // 29 ticks leave the clock short of the deadline. The 30th
+            // crosses it without landing exactly on it.
+            let _ = advance(manager, 101., 1., true, false);
+            let mut ending = Ending::Check;
+            EndCheck(&mut ending, id).apply(&mut world);
+            assert_eq!(matches!(ending, Ending::Exit), step == 30);
+        }
     }
 
     #[test]

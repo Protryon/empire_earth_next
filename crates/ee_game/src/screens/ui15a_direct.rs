@@ -1102,7 +1102,7 @@ pub(crate) fn cinematic_ending() -> bool {
     ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
         .and_then(|mid| {
             ui15_owner().inspect(std::panic::Location::caller(), |world| {
-                world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
+                world.scenario().manager(mid).map(|mgr| mgr.fields.mCinematicExitTime.is_some())
             })
         })
         .unwrap_or(false)
