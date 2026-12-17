@@ -64,6 +64,16 @@ RTS read. Init discards older input before resetting the match. A start
 submitted after either discard is the next independent input. The
 standalone EECL format has no worker and needs no pending input field.
 
+**Retired physics command at `034d263ec5` plus this change.** The
+`0x50c` handler only wrote `mLD4` and `mBE7`. A repository-wide search for
+`0x50c`, `0x050c`, decimal `1292`, both field names and the physics
+post/handler names found no live sender or gameplay reader. Tracing
+`O::ThreadPost`, `ee_physics_post`, `msg_direct::physics_post`, screen
+forwarders and direct worker-thread posts confirmed their inputs.
+The matching music-volume ID and editor output belong to UI controls.
+Keep both saved fields in EECL v1. The standalone clock restore test
+round-trips non-default values for both.
+
 **Remaining cutover work.** The UI editor and startup stop polls precede
 their explicit world replacement locks. Keep those waits outside the
 gate. Preserve the existing held-writer regression for delivery of a
