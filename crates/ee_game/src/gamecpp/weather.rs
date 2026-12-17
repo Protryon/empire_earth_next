@@ -1,14 +1,6 @@
-//! The weather (game core lane, round 10, lane D; was EEEMStorm.cpp's and EEEnvironmentManager.cpp's bodies): a
-//! storm's start (its goal in a random player's town, its start over water or cliffs and hills, the shaped path and
-//! the weather effect around it), its route request, its save and load, its step's host (ee_sim app storm.rs's
-//! [`StormHost`] over one-statement cases), the environment manager's storms, wind and save, and the TEST ONLY storm
-//! record (STRM) and sweep. Each C++ call is a one-statement case of Empire Earth.cpp's `EECore10OpD2`
-//! ([`super::EeGameCpp`]'s `Ds` ops). A storm is Rust's [`Storm`] (was the C++ class EEEMStorm; game core round 25),
-//! and the simulation owns the ordered storm lists and shared bounds.
-//!
-//! Simulation code (RUST_PLAN 2.1): the random draws are the C++'s, in its order (the player, the town, the snow's
-//! coin, the steps; the storm roll and its extra draw); the wind's step is the same f32 sum and its rate the C++'s
-//! double division rounded to f32; `UMFloatToLong` is `lrintf`.
+//! Storm media, persistence and STRM capture. The simulator chooses the
+//! route, shapes the initial footprint and advances the weather RNG.
+
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::c_void;
@@ -16,8 +8,8 @@ use std::sync::Arc;
 
 use ee_base::math::um;
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
+use ee_sim::app::storm::{StormRoute, STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW, STORM_UNKNOWN};
 use ee_sim::app::{capture::Recording, capture_record::Payload};
-use ee_sim::astar::modifier_obj::{GraphPlanner, TilePlan};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
@@ -27,21 +19,9 @@ use ee_base::fs::ResultCode as _;
 use ee_render::gfx::effect_obj::EeGfxEffectHead;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 
-/// `kStormUnknown`, `kStormRain`, `kStormSnow`, `kStormHurricane`, `kStormBlizzard`.
-const STORM_UNKNOWN: i32 = 0;
-const STORM_RAIN: i32 = 1;
-const STORM_SNOW: i32 = 2;
-const STORM_HURRICANE: i32 = 3;
-const STORM_BLIZZARD: i32 = 4;
 /// `kGraphicEffectRain`, `kGraphicEffectSnow`.
 const EFFECT_RAIN: i64 = 0x54;
 const EFFECT_SNOW: i64 = 0xac;
-/// the wind's limits (EEEnvironmentManager.cpp's .rdata)
-const WIND_STEP_MAXIMUM: f32 = 1.3333333e-06;
-const WIND_MINIMUM: f32 = 1.25e-06;
-const WIND_MAXIMUM: f32 = 1.4285714e-06;
-const WIND_STEP_MINIMUM: f32 = 1e-08;
-
 // ---- the storm
 
 /// A storm of the environment manager (was the C++ class EEEMStorm, sizeof 0x74: its name, which nothing read, went
@@ -54,8 +34,7 @@ pub struct Storm {
     path: Vec<[i32; 2]>,
     /// the effect's tiles' bounds (`IsInStorm`'s)
     area: StormArea,
-    start: [i32; 2],
-    goal: [i32; 2],
+    route: StormRoute,
     /// Live, referenced weather effect. Only assigned after a successful lookup.
     effect: P,
     /// The save's numeric ID owns no effect and may be dropped without repair.
@@ -118,23 +97,6 @@ fn delete_storm(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     drop(super::take_boxed::<Storm>(s));
 }
 
-fn is_rain(storm_type: i32) -> bool {
-    storm_type == STORM_RAIN || storm_type == STORM_HURRICANE
-}
-
-fn is_snow(storm_type: i32) -> bool {
-    storm_type == STORM_SNOW || storm_type == STORM_BLIZZARD
-}
-
-fn largest_continent(world: &dyn ee_sim::world::game_hooks::GameWorld, continent_type: i32) -> P {
-    let cm = super::records::at_head_mut::<ee_sim::astar::cm::EeAStarCmRecord>(
-        super::global_objects::gContinentManager.as_mut_ptr() as P,
-        0,
-    );
-    let idx = world.inspect(|w| cm.largest_continent_in(w, continent_type)) as u16 as usize;
-    cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
-}
-
 fn effect_reference(eff: P) {
     ee_render::gfx::effect_obj::ee_gfx_effect_reference(eff as *mut EeGfxEffectHead);
 }
@@ -161,73 +123,16 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
     }
 }
 
-/// `Begin`: the goal in a random player's town (else the largest land, else any continent), the start over the
-/// largest water (rain), a random cliff or hill (snow) or any continent, the path shaped around the start, the weather
-/// effect over the tiles it visited, the route request; state 2.
+/// Publish the footprint before asking for a route. Creating the weather
+/// effect can itself run game callbacks.
 fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, s: P) {
-    use ee_sim::astar::cm_inline::{AreaSample, TerrainRegion};
-    use ee_sim::units::player_lists::StormTowns;
-    // A draw or capture writer can reenter and change the live area.
-    let sample = |mut next: AreaSample| loop {
-        let draw = world.inspect(|arena| next.read(arena));
-        match draw.draw() {
-            std::ops::ControlFlow::Break(result) => break result.map(|p| [p.mX, p.mY]),
-            std::ops::ControlFlow::Continue(read) => next = read,
-        }
-    };
-    let area_point = |area: P| sample(AreaSample::at(area as u64)).expect("supplied storm area");
-    let pl = super::app_direct::random_player(&env.random);
-    let mut a =
-        if pl == 0 { 0 } else { world.inspect(|arena| StormTowns::read(arena, pl as u64)).draw(&env.random) as P };
-    if a == 0 {
-        a = largest_continent(world, 1);
-        if a == 0 {
-            a = largest_continent(world, 0);
-        }
-    }
-    sm(s).goal = area_point(a);
     let kind = fields(s).mType;
-    let start = if is_rain(kind) {
-        let water = largest_continent(world, 2);
-        (water != 0).then(|| area_point(water))
-    } else if is_snow(kind) {
-        let region = if env.random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
-        sample(AreaSample::terrain(region, &env.random))
-    } else {
-        None
-    };
-    sm(s).start = start.unwrap_or_else(|| area_point(largest_continent(world, 0)));
-    let start = sm(s).start;
-    let goal = sm(s).goal;
-    let size = super::records::world_map_rts().mSize;
-    let inner = StormRect::at(start).grown(4, size);
-    let outer = inner.grown(4, size);
-    let steps = env.random.generate_int(0x2d, 0x87);
-    let shaper = TilePlan::storm(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
-    let bounds = StormRect::at(start).grown(30, size);
-    let map = super::records::g_rts().mMap as usize as u64;
-    let window = ee_sim::astar::pm_entry::EePathWindow {
-        top: bounds.top,
-        left: bounds.left,
-        bottom: bounds.bottom,
-        right: bounds.right,
-    };
-    let (_tiles, seen) = ee_sim::astar::pm_entry::find_path_visited(
-        world,
-        0,
-        map,
-        (start[0], start[1]),
-        (goal[0], goal[1]),
-        window,
-        4,
-        0x6e,
-        Some(shaper),
-        true,
-    );
-    let visited: Vec<[i32; 2]> = seen.iter().map(|t| [t.x, t.y]).collect();
-    let graphic = if is_rain(kind) {
+    let route = StormRoute::choose(world, kind, &env.random);
+    sm(s).route = route;
+    let visited = route.footprint(world, kind, &env.random);
+    let graphic = if st::is_rain(kind) {
         env.graphic_effects().get(EFFECT_RAIN as u32)
-    } else if is_snow(kind) {
+    } else if st::is_snow(kind) {
         env.graphic_effects().get(EFFECT_SNOW as u32)
     } else {
         0
@@ -262,24 +167,9 @@ fn cancel_request(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
 /// `RequestRoute`: the old request cancelled, a route requested with the kind's planner.
 fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     cancel_request(world, s);
-    let planner = GraphPlanner::storm(is_rain(fields(s).mType));
-    let flags = ee_sim::astar::request::EePathAsgFlags { player: 0, flags: [true; 17] };
-    let from = sm(s).start;
-    let to = sm(s).goal;
-    *request(s) = ee_sim::astar::pm::call(
-        world,
-        ee_sim::astar::pm::PathCall::RequestPath {
-            player: 0,
-            from: (from[0], from[1]),
-            to: (to[0], to[1]),
-            flags,
-            kind: 1,
-            revs: 500,
-            modifier: Some(planner),
-            unlimited: false,
-        },
-    )
-    .request() as P;
+    let route = sm(s).route;
+    let kind = fields(s).mType;
+    *request(s) = route.request(world, kind) as P;
 }
 
 /// `Release`: the route request cancelled, the effect ended and released.
@@ -312,8 +202,8 @@ fn storm_load(s: P, f: Pf) -> i32 {
     }
     let mut bounds = area(s);
     rect_io(&mut bounds, f, false);
-    point_io(&mut sm(s).start, f, false);
-    point_io(&mut sm(s).goal, f, false);
+    point_io(&mut sm(s).route.start, f, false);
+    point_io(&mut sm(s).route.goal, f, false);
     rect_io(&mut bounds, f, false);
     sm(s).area.set(bounds);
     let mut buf = [0u8; 4];
@@ -371,8 +261,8 @@ fn storm_save(s: P, f: Pf) -> i32 {
         return 0;
     }
     rect_io(&mut area(s), f, true);
-    point_io(&mut sm(s).start, f, true);
-    point_io(&mut sm(s).goal, f, true);
+    point_io(&mut sm(s).route.start, f, true);
+    point_io(&mut sm(s).route.goal, f, true);
     rect_io(&mut area(s), f, true);
     let handle = effect_record(s).handle;
     let k = *fields(s);
@@ -393,7 +283,6 @@ fn storm_save(s: P, f: Pf) -> i32 {
 /// The step's host (ee_sim app storm.rs): each fact one case.
 struct Host<'a> {
     storm: P,
-    random: &'a ee_base::random::RandomStream,
     world: &'a dyn ee_sim::world::game_hooks::GameWorld,
 }
 
@@ -449,12 +338,6 @@ impl StormHost for Host<'_> {
     fn game_speed(&mut self) -> f32 {
         super::records::g_rts().mGameSpeed
     }
-    fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        self.random.generate() * (max - min) + min
-    }
-    fn random(&mut self) -> f32 {
-        self.random.generate()
-    }
     fn reset_color(&mut self) {
         // `mManager->mC18 = gStormColor` (a default GEColor: white)
         ef(sm(self.storm).manager).mC18 = ee_base::math::types::GeColor { red: 1.0, green: 1.0, blue: 1.0 };
@@ -465,7 +348,7 @@ impl StormHost for Host<'_> {
 fn target(s: P, goal: bool) -> [i32; 2] {
     let st = sm(s);
     if goal {
-        st.goal
+        st.route.goal
     } else {
         *st.path.last().expect("a route")
     }
@@ -495,7 +378,7 @@ fn storm_step(
 ) {
     // the record copied in and back, as ee_app_storm_step did (no host operation touches it)
     let mut k = *fields(s);
-    st::step(&mut k, &mut Host { storm: s, random: &env.random, world }, time);
+    st::step(&mut k, &mut Host { storm: s, world }, time, &env.random);
     *fields(s) = k;
     capture_storm(s, 1, time, recording);
 }
@@ -517,7 +400,7 @@ fn capture_storm(s: P, phase: u32, time: u32, recording: &Recording) {
     r.u32(k.mNextMoveTime as u32);
     r.u32(k.mEndTime as u32);
     r.u32(k.mIsSevere as u32);
-    let (start, goal, a) = (sm(s).start, sm(s).goal, area(s));
+    let (start, goal, a) = (sm(s).route.start, sm(s).route.goal, area(s));
     for v in [start[0], start[1], goal[0], goal[1], a.top, a.left, a.bottom, a.right] {
         r.i32(v as i32);
     }
@@ -649,55 +532,20 @@ fn update_storms(
         }
     }
     let max = ef(m).mMaxStorms as u32;
-    if (remaining as u64) < max as u64 && (env.random.generate() * (1.0 - 0.0001) + 0.0001) <= 0.2 {
-        env.random.generate();
+    if st::roll_for_rain(&env.random, remaining, max) {
         env.graphic_effects().get(EFFECT_RAIN as u32);
     }
 }
 
-/// The wind's step toward `target` by `rate`: the new wind.
-pub fn wind_toward(wind: f32, target: f32, rate: f32) -> f32 {
-    if wind < target {
-        let w = wind + rate;
-        if w > target {
-            target
-        } else {
-            w
-        }
-    } else {
-        let w = wind - rate;
-        if w < target {
-            target
-        } else {
-            w
-        }
-    }
-}
-
-/// The rate that reaches `target` from `wind` in about fifteen steps (the C++'s `/ 15.0` in double), clamped.
-pub fn wind_rate(wind: f32, target: f32) -> f32 {
-    let delta = target - wind;
-    let step = ((if delta < 0.0 { -delta } else { delta }) as f64 / 15.0) as f32;
-    let at_least = if step > WIND_STEP_MINIMUM { step } else { WIND_STEP_MINIMUM };
-    if at_least < WIND_STEP_MAXIMUM {
-        at_least
-    } else {
-        WIND_STEP_MAXIMUM
-    }
-}
-
-/// `UpdateWind`: one step toward the target; there, a new random target and its rate.
 fn update_wind(m: P, env: &Environment) {
-    let wind = ef(m).mWind;
-    let target = ef(m).mWindTarget;
-    if wind != target {
-        let rate = ef(m).mWindRate;
-        ef(m).mWind = wind_toward(wind, target, rate);
-    } else {
-        let target = env.random.generate() * (WIND_MAXIMUM - WIND_MINIMUM) + WIND_MINIMUM;
-        ef(m).mWindTarget = target;
-        if wind != target {
-            ef(m).mWindRate = wind_rate(wind, target);
+    let (wind, target, rate) = (ef(m).mWind, ef(m).mWindTarget, ef(m).mWindRate);
+    match st::advance_wind(&env.random, wind, target, rate) {
+        st::WindChange::Step(value) => ef(m).mWind = value,
+        st::WindChange::Target { target, rate } => {
+            ef(m).mWindTarget = target;
+            if let Some(rate) = rate {
+                ef(m).mWindRate = rate;
+            }
         }
     }
 }
@@ -912,17 +760,5 @@ mod tests {
         assert_eq!(std::mem::size_of::<StormRect>(), 4 * std::mem::size_of::<i32>());
         let a = r.astar();
         assert_eq!((a.bottom, a.left, a.right, a.top), (52, 0, 6, 46));
-    }
-
-    #[test]
-    fn the_wind_steps_and_its_rate_clamps() {
-        assert_eq!(wind_toward(1.0, 2.0, 0.5), 1.5);
-        assert_eq!(wind_toward(1.0, 1.2, 0.5), 1.2);
-        assert_eq!(wind_toward(2.0, 1.0, 0.5), 1.5);
-        assert_eq!(wind_toward(2.0, 1.9, 0.5), 1.9);
-        assert_eq!(wind_rate(WIND_MINIMUM, WIND_MINIMUM + 1e-12), WIND_STEP_MINIMUM);
-        assert_eq!(wind_rate(0.0, 1.0), WIND_STEP_MAXIMUM);
-        let d = WIND_MAXIMUM - WIND_MINIMUM;
-        assert_eq!(wind_rate(WIND_MINIMUM, WIND_MAXIMUM), (d as f64 / 15.0) as f32);
     }
 }
