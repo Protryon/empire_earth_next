@@ -522,10 +522,6 @@ pub mod game {
         pub(in crate::units) fn sender(&self, player: HostRef) -> (u32, HostRef) {
             crate::units::player::ee_units_player_refs(self.owner, player.0).read(CommandSender)
         }
-        fn live_pair(&self, actor: u32, target: u32) -> (u64, u64) {
-            UnitQueries::order(actor).inspect_target_for(self.owner, |order| (order.handle, order.target(target)))
-        }
-
         fn view_of<R>(&self, id: u32, f: impl FnOnce(&crate::World, &crate::world::UnitView) -> R) -> Option<R> {
             if id == EE_UNIT_ID_NONE {
                 return None;
@@ -851,16 +847,11 @@ pub mod game {
             })
         }
         fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
-            let (unit, target) = self.live_pair(unit, target);
-            crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                target,
-            )
+            crate::units::cu_cargo::BuildOrder::Live { unit, target }.append(self.owner);
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
-            crate::units::cu_cargo::RepairOrder::Build { unit, target }
-                .issue(&mut crate::units::cu_body::game::Game::for_owner(self.owner));
+            crate::units::cu_cargo::BuildOrder::Live { unit, target }
+                .repair(&mut crate::units::cu_body::game::Game::for_owner(self.owner));
         }
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             uh::unit_start_action(&mut UhGame(self.owner), unit, action)
@@ -893,9 +884,6 @@ pub mod game {
             );
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
-            let (farm, unit) = self.live_pair(farm, unit);
-            // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
-            // SAFETY: registered units are live
             crate::units::uu_body::work_farm(&mut crate::units::uu_body::game::Game::for_owner(self.owner), farm, unit);
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
@@ -1151,19 +1139,12 @@ pub mod game {
             .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            let (handle, recording) = UnitQueries::order(unit).inspect_target_for(self.owner, |order| {
-                let recording = &order.world.shared.recording;
-                (order.handle, recording.active().then(|| recording.clone()))
-            });
-            if let Some(record) = crate::units::cu_more::queue_research(
+            crate::units::cu_cargo::queue_order(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                handle,
+                unit,
                 technology,
                 front,
-                recording,
-            ) {
-                record.commit();
-            }
+            );
         }
         fn hack_placement(&mut self, sender: HostRef, request: hack::Request) -> (i32, Option<hack::Placement>) {
             crate::units::player::ee_units_player_refs(self.owner, sender.0).read(request)

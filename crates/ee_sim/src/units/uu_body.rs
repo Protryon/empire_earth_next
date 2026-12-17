@@ -540,6 +540,7 @@ pub struct UtilityResult {
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
+    fn live_unit(&self, id: u32) -> u64;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
     fn part_left_out(&self, unit: u64) -> bool;
@@ -561,6 +562,9 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
+    fn live_unit(&self, id: u32) -> u64 {
+        super::ffi::UnitLookup::Live.resolve_in(self, id) as u64
+    }
     fn calamity_cast(&self, unit: u64) -> Option<Cast> {
         let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self).current_goal();
         let (target, technology) = match goal.record.map(|record| &record.state) {
@@ -1181,10 +1185,12 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, cla
 }
 
 /// `EEWorkFarm(target, unit)`: the unit gathers from a built, whole farm, else builds or repairs it.
-pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, target: u64, unit: u64) {
-    let repair_owner = h.read_site(|r| {
+pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32) {
+    let (target, unit, repair_owner) = h.read_site(|r| {
+        let (target, unit) = (r.live_unit(farm), r.live_unit(worker));
         let health = r.health(target);
-        (!health.built || health.current != health.maximum).then(|| r.placement(target).player)
+        let owner = (!health.built || health.current != health.maximum).then(|| r.placement(target).player);
+        (target, unit, owner)
     });
     h.assign_farm(unit, target, repair_owner);
     h.start_action(unit, if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
