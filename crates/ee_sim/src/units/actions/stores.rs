@@ -17,17 +17,50 @@ fn motion_writes(action: u32) -> [Write; 4] {
     [physics_action(action), physics_order(5), CLEAR_ARRIVED, CLEAR_F220]
 }
 
-#[derive(Clone, Copy)]
-enum FlightEdit {
+enum RouteChange {
     Advance,
     Check,
+    Drop(Option<u32>),
+    Circle,
 }
 
-impl FlightEdit {
-    fn note(self) -> ActionNote {
+impl RouteChange {
+    fn apply(self, action: &mut ActionReads<'_>, #[cfg(not(test))] step: &mut crate::units::step::UnitStep<'_>) {
         match self {
-            Self::Advance => ActionNote::UnitNextWaypoint,
-            Self::Check => ActionNote::FlyCheckPath,
+            Self::Advance => {
+                action.note(ActionNote::UnitNextWaypoint, 0, 0);
+                #[cfg(not(test))]
+                step.next_flight_waypoint();
+            }
+            Self::Check => {
+                action.note(ActionNote::FlyCheckPath, 0, 0);
+                #[cfg(not(test))]
+                step.fly_check_path();
+            }
+            Self::Drop(hold) => {
+                #[cfg(not(test))]
+                step.finish_path(hold);
+                #[cfg(test)]
+                {
+                    let _ = hold;
+                    action.note(ActionNote::DropPath, 0, 0);
+                }
+            }
+            Self::Circle => {
+                #[cfg(not(test))]
+                if step
+                    .key
+                    .and_then(|key| step.world.units().get(key))
+                    .and_then(|u| u.waypoints.as_deref())
+                    .is_some_and(|path| !path.is_empty())
+                {
+                    step.finish_path(None);
+                }
+                #[cfg(test)]
+                if action.host.waypoints() > 0 {
+                    action.note(ActionNote::DropPath, 0, 0);
+                }
+            }
         }
     }
 }
@@ -39,18 +72,14 @@ impl ActionReads<'_> {
 
     /// The next landing probe uses the route after advancing the waypoint,
     /// with all earlier physics stores and their notes already committed.
-    fn stores_and_route<const N: usize, const M: usize>(&mut self, writes: [Write; N], route: [FlightEdit; M]) {
+    fn stores_and_route<const N: usize, const M: usize>(&mut self, writes: [Write; N], route: [RouteChange; M]) {
         #[cfg(not(test))]
         crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |mut step| {
             for (edit, tag, value) in writes {
                 edit.commit_action(&mut step, self.host.class, (tag as i32, value, 0));
             }
             for edit in route {
-                self.note(edit.note(), 0, 0);
-                match edit {
-                    FlightEdit::Advance => step.next_flight_waypoint(),
-                    FlightEdit::Check => step.fly_check_path(),
-                }
+                edit.apply(self, &mut step);
             }
         });
         #[cfg(test)]
@@ -59,7 +88,7 @@ impl ActionReads<'_> {
                 self.note(tag, value, 0);
             }
             for edit in route {
-                self.note(edit.note(), 0, 0);
+                edit.apply(self);
             }
         }
     }
@@ -162,16 +191,36 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         crate::units::waypoints::cancel_paths(self.owner, self.host.unit);
     }
+    pub(super) fn drop_path_after(&mut self, hold: Option<u32>) {
+        self.stores_and_route([], [RouteChange::Drop(hold)]);
+    }
+
+    pub(super) fn drop_path(&mut self) {
+        self.drop_path_after(None);
+    }
+
+    pub(super) fn start_circle(&mut self) {
+        self.stores_and_route([physics_action(0), CLEAR_ARRIVED, CLEAR_F220], [RouteChange::Circle]);
+    }
+
+    pub(super) fn prepare_air_route(&mut self) {
+        self.stores_and_route([physics_action(0), physics_order(5)], [RouteChange::Drop(None)]);
+    }
+
+    pub(super) fn prepare_helicopter_route(&mut self) {
+        self.stores_and_route([physics_action(6)], [RouteChange::Drop(None)]);
+    }
+
     pub(super) fn continue_flying(&mut self) {
-        self.stores_and_route([physics_order(5)], [FlightEdit::Advance]);
+        self.stores_and_route([physics_order(5)], [RouteChange::Advance]);
     }
 
     pub(super) fn begin_flight_path(&mut self) {
-        self.stores_and_route(motion_writes(0), [FlightEdit::Check]);
+        self.stores_and_route(motion_writes(0), [RouteChange::Check]);
     }
 
     pub(super) fn continue_flight_path(&mut self) {
-        self.stores_and_route([physics_order(5)], [FlightEdit::Advance, FlightEdit::Check]);
+        self.stores_and_route([physics_order(5)], [RouteChange::Advance, RouteChange::Check]);
     }
 
     pub(super) fn death_effect(&mut self) {
