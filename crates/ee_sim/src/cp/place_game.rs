@@ -249,9 +249,9 @@ impl PlaceHost for Game<'_> {
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
     }
-    fn scope_open(&mut self, method: u32) -> u64 {
+    fn scope_open(&mut self, method: u32, unit: Option<u64>) -> u64 {
         let Some(s) =
-            pc::scope_begin_in(self.cp.owner, &self.cp.session().shared.recording, self.cp.me(), method, false)
+            pc::scope_begin_in(self.cp.owner, &self.cp.session().shared.recording, self.cp.me(), method, false, unit)
         else {
             return 0;
         };
@@ -264,12 +264,6 @@ impl PlaceHost for Game<'_> {
     fn scope_word(&mut self, scope: u64, word: u32) {
         if let Some(Some(s)) = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)) {
             s.word(word);
-        }
-    }
-    fn scope_unit(&mut self, scope: u64, unit: u64) {
-        let owner = self.cp.owner;
-        if let Some(Some(s)) = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)) {
-            s.record_unit_in(owner, unit);
         }
     }
     fn scope_close(&mut self, scope: u64) {
