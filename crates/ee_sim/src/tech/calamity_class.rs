@@ -24,6 +24,7 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::tech::calamity_start::EE_CALAMITY_POSITIVE;
 use crate::tech::calamity_update::{
     kind, EeCalamityParams, EE_CALAMITY_BLOCKED_BY_IMMUNITY, EE_CALAMITY_EFFECT1, EE_CALAMITY_EFFECT2,
@@ -247,6 +248,14 @@ pub struct ClassSnapshot {
     pub cost: i32,
     pub cast_by_all: bool,
     pub unit_set: u32,
+    pub class_flags: u32,
+    pub radius_tiles: u32,
+    pub area_delay: u32,
+    pub area_time2: i32,
+    /// Initial values only. A running helper owns its discrete update count.
+    pub functor: Option<ContagionFunctor>,
+    /// Opaque compatibility identity. Standalone classes can have a functor without a game allocation.
+    pub functor_handle: u64,
     pub unit_class: i32,
     pub radii: [f32; 2],
     pub sight_bonus: f32,
@@ -280,6 +289,9 @@ impl ClassSnapshot {
             ..Default::default()
         };
         cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
+        let kind = functor_kind(fields.mClassEnum);
+        let functor = (kind != EE_CALAMITY_FUNCTOR_NONE)
+            .then(|| ContagionFunctor::from_fields(fields, EeContagionFunctorFields::new(fields, kind)));
         Self {
             cast,
             handle,
@@ -289,6 +301,12 @@ impl ClassSnapshot {
             cost: fields.mCost,
             cast_by_all: fields.mIsCastByAllSelected,
             unit_set: fields.mUnitSet,
+            class_flags: fields.mClassFlags,
+            radius_tiles: fields.mRadiusTiles,
+            area_delay: fields.mEffect1Duration,
+            area_time2: fields.mEffect2Time,
+            functor,
+            functor_handle: fields.mFunctor as u64,
             unit_class: fields.mUnitClassIndex,
             radii: [fields.mMinimumRadius, fields.mMaximumRadius],
             sight_bonus: fields.mSightBonus,
