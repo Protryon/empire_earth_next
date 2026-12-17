@@ -229,6 +229,10 @@ impl Driver {
     }
 
     pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
+        // Finish the destination session's deferred edits before reading inputs
+        // or drawing the first random value. This fixture has no file services.
+        let shared = self.store.shared();
+        assert!(shared.fixups.records_for(&self.store).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         if !commands.is_empty() {
@@ -239,7 +243,6 @@ impl Driver {
                 }
             });
         }
-        let shared = self.store.shared();
         let n = shared.clock.saved().mNumTicksDone + 1;
         // One citizen reservation request every other tick. Cancel the
         // batch every eight ticks. The player's ledger decides which
@@ -467,7 +470,7 @@ impl Driver {
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
-        driver.store.shared().random.set_seed(archive.seed);
+        driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
         archive.read_ulong(&mut driver.processed);
         let (mut budget, mut flags, mut period) = (0, 0, 0);
         archive.read_ulong(&mut budget);
