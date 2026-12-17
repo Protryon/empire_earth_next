@@ -251,13 +251,13 @@ pub fn glow<H: Effect2DHost>(
                 *spots(r) = made;
                 r.position = u.position;
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             r.bounding_radius = g.size;
             res
         }
         // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             if res == 0 {
                 if r.glow.hidden {
                     res = 9;
@@ -323,7 +323,7 @@ fn place<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
     let p = h.glow_place();
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     r.position = p.position;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
     let age = {
         r.glow.age += g.tick_time;
         r.glow.age

@@ -88,7 +88,7 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
     t.m[2][3] = p.z;
     // SAFETY: the function's contract
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
 }
 
 /// The emitter's lines through the host (`CreateLineEffect` of the graphic effect's linked effect 1).
@@ -138,7 +138,7 @@ fn particle<H: Effect3DHost>(
         }
         // 0x4f4d0f: the base's, the move (0x4f50b2), render queue 4
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             if res == OK {
                 let p = position(r);
                 let tick = h.particle_tick(&p);
@@ -234,7 +234,7 @@ fn emitter<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &
         }
         // 0x4f5f23: on the unit (the C++ places it)
         EeGfxEffect3DOp::Create => {
-            h.emitter_place();
+            h.emitter_place(r);
             OK
         }
         // 0x4f634b: the timers
@@ -305,7 +305,7 @@ fn emitter_step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFact
         transformation.m[1][3] = location.y;
         transformation.m[2][3] = location.z;
         r.transformation = transformation;
-        h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+        h.move_to_transformation(r);
         let first = !r.emitter.stepped;
         h.emitter_sound(&location, first);
         let b = EeGfxEmitterBurst {
@@ -372,7 +372,7 @@ fn march<H: Effect3DHost>(
         }
         // 0x4f3793: the base effect's (not the 3D one's), the ends for the draw, render queue 2
         EeGfxEffect3DOp::Queue => {
-            let res = h.effect_queue();
+            let res = h.effect_queue(r);
             if res == OK {
                 let (from, to) = (r.march.from, r.march.to);
                 let ends = h.march_ends(&from, &to);

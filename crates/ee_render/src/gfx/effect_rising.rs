@@ -173,8 +173,6 @@ pub struct EeGfxEffect3DHost<'a> {
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
-    /// `MoveToTransformation(mTransformation)` (the region)
-    pub move_to: fn(context: *mut c_void, at: Ge3DPoint),
     /// the unit's model is the effect's second model (`mUnit->GetModel()`); its `LoadMedia`
     pub unit_model_media: fn(context: *mut c_void) -> i32,
     /// the animation's sound at `frame` (`changed`: a new frame) at the unit's location (`PlayAnimationSound`), kept
@@ -197,6 +195,7 @@ pub struct EeGfxEffect3DHost<'a> {
     pub volcano_build: fn(
         token: crate::gfx::effect_reads::EffectScope<'_>,
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
+        r: &mut EeGfxEffectRecord,
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
     ) -> i32,
@@ -221,11 +220,9 @@ pub struct EeGfxEffect3DHost<'a> {
     pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
     /// the weather storms' map (`effect_weather.rs`; its own context)
     pub storm: EeGfxStormHost,
-    /// the rain's three sound objects' media loaded (the record's `storm.sounds`)
-    pub rain_media: fn(context: *mut c_void),
     /// the rain's sounds: the loop started (`start`), the thunder `rumble` (1 or 2: the record's `storm.sounds[rumble]`)
     /// played, then both levels from the camera's distance (`EEE3DRain::StartSounds` after its timer, 0xf8195)
-    pub rain_sounds: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, start: bool, rumble: i32),
+    pub rain_sounds: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rumble: i32),
     /// the terrain the particles bounce off (`EEParticleGround`)
     pub particle_ground: fn(context: *mut c_void) -> EeGfxParticleGround,
     /// the emitter's animation sound at `location` (`first`: its first step)
@@ -249,9 +246,15 @@ pub trait Effect3DHost {
     }
     fn unit_position(&mut self) -> Ge3DPoint;
     fn model_height(&mut self) -> f32;
-    fn move_to(&mut self, at: Ge3DPoint);
+    /// `MoveToTransformation`: the effect's region under `at`
+    fn move_to(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint);
+    /// `MoveToTransformation(mTransformation)`: the region under the record's translation
+    fn move_to_transformation(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
+        let at = Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() };
+        self.move_to(r, at);
+    }
     fn create_line(&mut self, start: &Ge3DPoint, direction: &GeVector, linked: u32);
-    fn base_queue(&mut self) -> i32;
+    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32;
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
     fn model(&mut self) -> EeGfxModel;
@@ -384,7 +387,12 @@ pub trait Effect3DHost {
         0xffff_ffff
     }
     /// the tests' hosts that make no volcano build nothing
-    fn volcano_build(&mut self, _points: &mut [Ge3DPoint], _heights: &mut [f32]) -> i32 {
+    fn volcano_build(
+        &mut self,
+        _r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
+        _points: &mut [Ge3DPoint],
+        _heights: &mut [f32],
+    ) -> i32 {
         0
     }
     fn volcano_model(&mut self) -> EeGfxModel {
@@ -448,8 +456,8 @@ pub trait Effect3DHost {
         from
     }
     fn storm_ripple(&mut self, _x: f32, _y: f32) {}
-    fn rain_media(&mut self) {}
-    fn rain_sounds(&mut self, _start: bool, _rumble: i32) {}
+    fn rain_media(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {}
+    fn rain_sounds(&mut self, _r: &crate::gfx::effect_state::EeGfxEffectRecord, _start: bool, _rumble: i32) {}
     /// the particles' world (the tests' hosts that make none: the clock at 0, flat ground everywhere)
     fn particle_tick(&mut self, position: &Ge3DPoint) -> EeGfxParticleTick {
         EeGfxParticleTick { position: *position, ..Default::default() }
@@ -460,7 +468,7 @@ pub trait Effect3DHost {
     fn effect_duration(&mut self) -> u32 {
         0
     }
-    fn emitter_place(&mut self) {}
+    fn emitter_place(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {}
     fn emitter_unit(&mut self, _tag_point: u32) -> EeGfxEmitterUnit {
         EeGfxEmitterUnit::default()
     }
@@ -468,8 +476,8 @@ pub trait Effect3DHost {
     fn emitter_line(&mut self, _start: &Ge3DPoint, _direction: &Ge3DPoint) -> i32 {
         0
     }
-    fn effect_queue(&mut self) -> i32 {
-        self.base_queue()
+    fn effect_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+        self.base_queue(r)
     }
     fn march_media(&mut self) {}
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
@@ -498,14 +506,14 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn model_height(&mut self) -> f32 {
         self.ask().model_height()
     }
-    fn move_to(&mut self, at: Ge3DPoint) {
-        (self.move_to)(self.context, at)
+    fn move_to(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint) {
+        crate::gfx::effect_obj::move_to_region(self.call.effect, r, at.x, at.y)
     }
     fn create_line(&mut self, start: &Ge3DPoint, direction: &GeVector, linked: u32) {
         crate::gfx::effect_obj::a_line(self.unit.token, self.call, start, direction, linked)
     }
-    fn base_queue(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_base_queue_3d(self.unit.token, self.call)
+    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+        crate::gfx::effect_obj::a_base_queue_3d(self.unit.token, self.call, r)
     }
     fn queue(&mut self, index: u32) {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
@@ -520,8 +528,8 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         self.ask().texture_at(0)
     }
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord) {
-        let (move_to, context) = (self.move_to, self.context);
-        self.ask().follow(r, |at| move_to(context, at))
+        let e = self.call.effect;
+        self.ask().follow(r, |r, at| crate::gfx::effect_obj::move_to_region(e, r, at.x, at.y))
     }
     fn model_at(&mut self, index: u32) -> EeGfxModel {
         self.ask().model_at(index)
@@ -663,8 +671,13 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn tracer_target_id(&mut self) -> u32 {
         self.ask().tracer_target_id()
     }
-    fn volcano_build(&mut self, points: &mut [Ge3DPoint], heights: &mut [f32]) -> i32 {
-        (self.volcano_build)(self.unit.token, self.call, points, heights)
+    fn volcano_build(
+        &mut self,
+        r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
+        points: &mut [Ge3DPoint],
+        heights: &mut [f32],
+    ) -> i32 {
+        (self.volcano_build)(self.unit.token, self.call, r, points, heights)
     }
     fn volcano_model(&mut self) -> EeGfxModel {
         self.ask().volcano_model()
@@ -731,11 +744,11 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         let ripple = token.session.graphic_effects.get(13);
         crate::gfx::effect_obj::place(token, ripple as u64, Ge3DPoint::new(x, y, 0.0));
     }
-    fn rain_media(&mut self) {
-        (self.rain_media)(self.context)
+    fn rain_media(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
+        crate::gfx::effect_obj::a_rain_media(r.storm.sounds)
     }
-    fn rain_sounds(&mut self, start: bool, rumble: i32) {
-        (self.rain_sounds)(self.call, start, rumble)
+    fn rain_sounds(&mut self, r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
+        (self.rain_sounds)(self.call, r, start, rumble)
     }
     fn particle_tick(&mut self, position: &Ge3DPoint) -> EeGfxParticleTick {
         crate::gfx::effect_obj::particle_tick(self.unit.token, self.call.effect, *position, self.call.tick)
@@ -746,8 +759,8 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn effect_duration(&mut self) -> u32 {
         self.ask().effect_duration()
     }
-    fn emitter_place(&mut self) {
-        crate::gfx::effect_obj::a_emitter_place(self.unit.token, self.call)
+    fn emitter_place(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
+        crate::gfx::effect_obj::a_emitter_place(self.unit.token, self.call, r)
     }
     fn emitter_unit(&mut self, tag_point: u32) -> EeGfxEmitterUnit {
         self.ask().emitter_unit(tag_point)
@@ -758,8 +771,8 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn emitter_line(&mut self, start: &Ge3DPoint, direction: &Ge3DPoint) -> i32 {
         crate::gfx::effect_obj::a_emitter_line(self.unit.token, self.call, start, direction)
     }
-    fn effect_queue(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_effect_queue(self.unit.token, self.call)
+    fn effect_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+        crate::gfx::effect_obj::a_effect_queue(self.unit.token, self.call, r)
     }
     fn march_media(&mut self) {
         crate::gfx::effect_obj::a_own_media(self.unit.token, self.call.effect);
@@ -981,7 +994,7 @@ fn rising<H: Effect3DHost>(
                 t.m[2][3] = point.z - height;
             }
             r.transformation = t;
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             r.bounding_radius = g.size;
             let direction = GeVector { x: 0.0, y: 0.0, z: if g.flag1 { -g.param1 } else { g.param1 } };
             h.create_line(&point, &direction, 1);
@@ -998,7 +1011,7 @@ fn rising<H: Effect3DHost>(
             0
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     r.aged.draw_age = r.aged.age;
@@ -1043,7 +1056,7 @@ fn rising<H: Effect3DHost>(
             };
             let result = timed_step(r, &tick);
             if result == EE_GFX_EFFECT_MOVED {
-                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+                h.move_to_transformation(r);
                 0
             } else {
                 result
@@ -1071,13 +1084,13 @@ mod tests {
         fn model_height(&mut self) -> f32 {
             2.0
         }
-        fn move_to(&mut self, _at: Ge3DPoint) {
+        fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
             self.calls.push("move".into());
         }
         fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, linked: u32) {
             self.calls.push(format!("line {} {} {} {} {linked}", s.x, s.y, s.z, d.z));
         }
-        fn base_queue(&mut self) -> i32 {
+        fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
             self.queue_result
         }
         fn queue(&mut self, index: u32) {

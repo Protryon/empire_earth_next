@@ -49,8 +49,6 @@ pub struct EeGfxEffect2DHost<'a> {
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
-    /// `MoveToPoint(at)` (the second half of `SetPosition`)
-    pub move_to_point: fn(context: *mut c_void, at: Ge3DPoint),
     /// the goal the confirmation shows (`EeGfxConfirmGoal`) for the unit's goal queue at the tile
     pub confirm_goal:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal,
@@ -105,11 +103,17 @@ pub trait Effect2DHost {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         panic!("test host has no effect sequence")
     }
-    fn base_queue(&mut self) -> i32;
+    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32;
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
     fn frames(&mut self, index: u32) -> EeGfxFrames;
-    fn move_to_point(&mut self, at: Ge3DPoint);
+    /// `MoveToPoint(at)`: the effect's region under `at` (the second half of `SetPosition`)
+    fn move_to_point(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint);
+    /// `MoveToPoint(mPosition)`
+    fn move_to_position(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
+        let at = r.position;
+        self.move_to_point(r, at);
+    }
     fn model(&mut self) -> EeGfxModel;
     fn selection_size(&mut self) -> f32;
     fn confirm_enemy(&mut self) -> bool;
@@ -257,8 +261,8 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         self.unit.token.session.effect_random.clone()
     }
-    fn base_queue(&mut self) -> i32 {
-        crate::gfx::effect_obj::ee_gfx_effect_base_queue(self.unit.token, self.call.effect, !self.is_confirm)
+    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+        crate::gfx::effect_obj::ee_gfx_effect_base_queue(self.unit.token, self.call.effect, r, !self.is_confirm)
     }
     fn queue(&mut self, index: u32) {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
@@ -269,8 +273,8 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)
     }
-    fn move_to_point(&mut self, at: Ge3DPoint) {
-        (self.move_to_point)(self.context, at)
+    fn move_to_point(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint) {
+        crate::gfx::effect_obj::move_to_region(self.call.effect, r, at.x, at.y)
     }
     fn model(&mut self) -> EeGfxModel {
         self.ask().plane_model()

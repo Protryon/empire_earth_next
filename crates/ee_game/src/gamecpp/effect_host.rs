@@ -19,10 +19,10 @@ use ee_render::dx7::api::SurfaceDescription;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{
-    ee_gfx_effect_part_object, ee_gfx_effect_set_transformation, EeGfxEffectAsk, EeGfxEffectHead, EffectPtr,
+    ee_gfx_effect_part_object, set_transformation_for, EeGfxEffectAsk, EeGfxEffectHead, EffectPtr,
 };
 use ee_render::gfx::effect_sprite::EeGfx2DPoint;
-use ee_render::gfx::effect_state::EeGfxDamagedTick;
+use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord};
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::ffi_mesh::EeGfxFarmTerrain;
@@ -140,16 +140,15 @@ fn keep_sound(e: EffectPtr, sound: u64) {
 
 /// A rain sound's volume, pan and pitch from the camera's distance to the storm (range 5 times its radius), scaled by
 /// `volume` and by 0.4 in the first 6.5 s (`EESetRainSoundLevel`, EEE3DRain::SetSoundLevel 0xf80e8).
-fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
+fn rain_sound_level(r: &EeGfxEffectRecord, sound: u64, volume: f32) {
     if sound == 0 {
         return;
     }
-    let r = rec(e);
     let at = position(&r.transformation);
     let out = super::compute_sound(1.0, [at.x, at.y, at.z]);
     let (mut v, pan, pitch) = (out[0], out[1], out[2]);
     v *= volume;
-    if rec(e).storm.elapsed < EE_GFX_RAIN_FADE_TIME {
+    if r.storm.elapsed < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
     if let (Some(sm), Some(n)) = (super::globals::sound_manager(), Node::from_raw(sound as usize)) {
@@ -286,15 +285,13 @@ pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f3
 pub fn ee_gamecpp_fx_volcano_build(
     token: ee_render::gfx::effect_reads::EffectScope<'_>,
     ask: &EeGfxEffectAsk,
+    record: &mut EeGfxEffectRecord,
     points_slice: &mut [Ge3DPoint],
     heights_slice: &mut [f32],
 ) -> i32 {
     let e = ask.effect;
-    let record = head(e).record;
     let height_scale = token.graphic(head(e).graphic_effect as P).fields().mSize;
-    // SAFETY: the effect's record
-    let area =
-        super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).volcano.area;
+    let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
     let mut description = SurfaceDescription {
@@ -351,12 +348,7 @@ pub fn ee_gamecpp_fx_volcano_build(
         &mut Mesh::new(&mut vertices, &mut triangles),
     );
     x.store_mesh(model, &vertices, &triangles);
-    // SAFETY: the effect's record (no C++ call between)
-    super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0)
-        .volcano
-        .area
-        .center
-        .z = built.center_z;
+    record.volcano.area.center.z = built.center_z;
     let maximum = built.maximum;
     let mut transformation = GeTransformation::IDENTITY;
     x.model_normals(model);
@@ -364,16 +356,14 @@ pub fn ee_gamecpp_fx_volcano_build(
     x.model_transform(model, &transformation);
     let center = x.bounding_volumes(model).map(|v| v.center).unwrap_or_default();
     set_position(&mut transformation, center.x, center.y, center.z);
-    ee_gfx_effect_set_transformation(e, transformation);
+    set_transformation_for(ask, record, transformation);
     let top = Ge3DPoint::new(center.x, center.y, height_scale + maximum);
     let mut radius = center.distance_to(top);
     let bound = x.bounding_radius(model);
     if radius <= bound {
         radius = bound;
     }
-    // SAFETY: the effect's record
-    super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).bounding_radius =
-        radius;
+    record.bounding_radius = radius;
     if result == 0 {
         // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
         let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
@@ -438,10 +428,9 @@ pub fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DPoint) -> Ge
 
 /// The rain's sounds (EEE3DRain::StartSounds, 0xf8195): the loop at the start or after a load, the thunder `rumble`
 /// (1 or 2), both levels.
-pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, start: bool, rumble: i32) {
+pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rumble: i32) {
     let e = ask.effect;
-    // SAFETY: the effect's record
-    let ids = rec(e).storm.sounds;
+    let ids = r.storm.sounds;
     if start {
         let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[ids[0] as i64], &[]) as usize;
         if let Some(row) = crate::preload_media::sound_obj(sound) {
@@ -472,8 +461,8 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, start: bool, rumble: i32)
             head(e).rumble = slot;
         }
     }
-    rain_sound_level(e, head(e).sound, 0.5);
-    rain_sound_level(e, head(e).rumble, 1.0);
+    rain_sound_level(r, head(e).sound, 0.5);
+    rain_sound_level(r, head(e).rumble, 1.0);
 }
 
 /// The emitter's animation sound at its place (its graphic effect's object, if any).

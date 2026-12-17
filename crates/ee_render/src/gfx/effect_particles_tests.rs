@@ -27,11 +27,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.base
     }
     fn queue(&mut self, index: u32) {
@@ -68,7 +68,7 @@ impl Effect3DHost for Host {
     fn effect_duration(&mut self) -> u32 {
         750
     }
-    fn emitter_place(&mut self) {
+    fn emitter_place(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
         self.calls.push("place".into());
     }
     fn emitter_unit(&mut self, _tag_point: u32) -> EeGfxEmitterUnit {
@@ -81,7 +81,7 @@ impl Effect3DHost for Host {
         self.calls.push("line".into());
         0
     }
-    fn effect_queue(&mut self) -> i32 {
+    fn effect_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.base
     }
     fn march_media(&mut self) {

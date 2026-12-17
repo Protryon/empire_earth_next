@@ -393,24 +393,24 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     ee_gfx_effect_begin(e, 0x24);
     rec(e).local_only = true;
     rec(e).player = 1;
-    assert_eq!(ee_gfx_effect_base_queue(token, e, false), 10, "a different viewer");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, rec(e), false), 10, "a different viewer");
     rec(e).player = 0;
-    assert_eq!(ee_gfx_effect_base_queue(token, e, false), 0);
+    assert_eq!(ee_gfx_effect_base_queue(token, e, rec(e), false), 0);
     rec(e).local_only = false;
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
     rec(e).transformation = t;
-    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 0);
+    assert_eq!(ee_gfx_effect_base_queue(token, e, rec(e), true), 0);
     *TILES.lock().unwrap() = 0;
-    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "an unseen tile without a free camera");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, rec(e), true), 10, "an unseen tile without a free camera");
     token.session.camera.set_free(true);
-    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 0, "the session's free camera can see unseen tiles");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, rec(e), true), 0, "the session's free camera can see unseen tiles");
     token.session.camera.set_free(false);
     *TILES.lock().unwrap() = 1;
     rec(e).bounding_radius = 200.0;
-    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "out of view");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, rec(e), true), 10, "out of view");
     rec(e).transformation.m[0][3] = -3.0;
-    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "off the map");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, rec(e), true), 10, "off the map");
     // SAFETY: the last reference
     unsafe { ee_gfx_effect_release(e) };
 }

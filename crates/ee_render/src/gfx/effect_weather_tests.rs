@@ -28,11 +28,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.base
     }
     fn queue(&mut self, index: u32) {
@@ -77,10 +77,10 @@ impl Effect3DHost for Host {
     fn storm_ripple(&mut self, x: f32, y: f32) {
         self.calls.push(format!("ripple {x} {y}"));
     }
-    fn rain_media(&mut self) {
+    fn rain_media(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
         self.calls.push("rain media".into());
     }
-    fn rain_sounds(&mut self, start: bool, rumble: i32) {
+    fn rain_sounds(&mut self, _r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
         self.calls.push(format!("sounds {start} {rumble}"));
     }
 }

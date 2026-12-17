@@ -184,7 +184,7 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
     r.bounding_radius = 2.828;
 }
 
@@ -223,7 +223,7 @@ pub fn wall<H: Effect3DHost>(
             if !r.wall.state.placed {
                 return 0;
             }
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res != 0 {
                 return res;
             }

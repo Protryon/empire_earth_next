@@ -643,7 +643,7 @@ impl Ask<'_> {
     /// `EEE3DBlastWave`'s and `EEE3DShield`'s `FollowUnit` (0xe904a): to the unit's first tag point of kind 0x12 in its
     /// scaled location (the orientation kept), else to its location; the record's transformation, then the host's
     /// `move_to`
-    pub fn follow(&self, r: &mut EeGfxEffectRecord, move_to: impl FnOnce(Ge3DPoint)) {
+    pub fn follow(&self, r: &mut EeGfxEffectRecord, move_to: impl FnOnce(&mut EeGfxEffectRecord, Ge3DPoint)) {
         let (handle, p, a) = self.view_complex(|c| (c.handle(), physical(&c), animation(&c)));
         let graphic = self.graphic_of(handle);
         let mut location = p.location;
@@ -653,7 +653,7 @@ impl Ask<'_> {
             set_position(&mut location, point);
         }
         r.transformation = location;
-        move_to(position(&location));
+        move_to(r, position(&location));
     }
     /// `EEE3DCitizenBeam::Aim` (0xe9606): the unit's first weapon tag point at its frame in its scaled location
     pub fn beam_start(&self) -> Ge3DPoint {

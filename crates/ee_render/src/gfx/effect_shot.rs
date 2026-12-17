@@ -93,7 +93,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             t.m[2][3] = start.z;
             t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
             r.transformation = t;
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             {
                 r.bounding_radius = g.size;
                 let s = &mut r.shot;
@@ -108,7 +108,7 @@ pub(crate) fn shot<H: Effect3DHost>(
         }
         EeGfxEffect3DOp::SetUp => h.load_media(),
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     let t = r.transformation;
@@ -202,7 +202,7 @@ pub(crate) fn shot<H: Effect3DHost>(
                     r.transformation.m[1][3] = point.y;
                     r.transformation.m[2][3] = point.z;
                 }
-                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+                h.move_to_transformation(r);
                 if ball {
                     pulse(&mut r.shot);
                 }

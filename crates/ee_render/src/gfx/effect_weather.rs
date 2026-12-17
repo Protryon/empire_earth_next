@@ -76,7 +76,7 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
 }
 
 /// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids and their
@@ -90,7 +90,7 @@ fn settings<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h
     let rain = r.kind == EE_GFX_EFFECT_KIND_RAIN;
     if rain {
         s.sounds = [g.int_param1 as u32, g.int_param2 as u32, g.int_param3 as u32];
-        h.rain_media();
+        h.rain_media(r);
     }
     if r.storm.model.is_null() {
         r.storm.model = if rain { rain_model(x) } else { snow_model(x) };
@@ -156,7 +156,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
 /// `Queue` (the rain's 0xf76da, the snow's 0xf9e42): the base's, then the drops copied for the frame's draw and the
 /// storm queued in render queue 4.
 fn queue<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> i32 {
-    let res = h.base_queue();
+    let res = h.base_queue(r);
     if res != OK {
         return res;
     }
@@ -254,7 +254,7 @@ pub fn weather<H: Effect3DHost>(
             if r.kind == EE_GFX_EFFECT_KIND_RAIN {
                 let start = r.storm.elapsed == 0.0 || r.storm.restored;
                 let rumble = crate::gfx::ffi_effect::ee_gfx_rain_rumble(&rng, r, g.tick_time);
-                h.rain_sounds(start, rumble);
+                h.rain_sounds(r, start, rumble);
             }
             with_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, &mut Weather(h)))
         }

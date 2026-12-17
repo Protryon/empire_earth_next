@@ -233,7 +233,7 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
 }
 
 /// Animation 13 of the kept graphic object restarted (`mFrame`, `mFrameCount`, `mFrameTime`, `mTime`).
@@ -328,7 +328,7 @@ pub(crate) fn icon<H: Effect3DHost>(
             }
         }
         EeGfxEffect3DOp::Queue => {
-            let result = if g.flag2 { 0 } else { h.base_queue() };
+            let result = if g.flag2 { 0 } else { h.base_queue(r) };
             if result != 0 {
                 return result;
             }

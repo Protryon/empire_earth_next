@@ -352,7 +352,7 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     let a = ask(&w, &r, 0);
     let mut moved_to = false;
     let mut rec = EeGfxEffectRecord::new(0x1a);
-    a.follow(&mut rec, |_| moved_to = true);
+    a.follow(&mut rec, |_, _| moved_to = true);
     assert!(moved_to);
     assert_eq!(rec.transformation.m, moved(10.0, 20.0, 1.0));
     let seed = w.session.effect_random.random_seed();

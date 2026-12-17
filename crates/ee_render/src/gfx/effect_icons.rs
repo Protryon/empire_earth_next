@@ -141,7 +141,7 @@ fn lay_out<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
     }
     let p = translation(&h.unit_location());
     r.position = p;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
 }
 
 /// The marching icons' virtuals.
@@ -177,7 +177,7 @@ pub fn marching<H: Effect2DHost>(
         EeGfxEffect3DOp::SetUp => h.object_media(),
         // 0xe3c32: the unit's position and the offsets for the draw, render queue 4, while visible; 10 while hidden
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             lists(r).shown.clear();
             if res == 0 {
                 if r.marching.visible {

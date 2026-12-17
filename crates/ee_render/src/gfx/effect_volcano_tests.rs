@@ -24,9 +24,9 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {}
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {}
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         0
     }
     fn queue(&mut self, index: u32) {
@@ -57,7 +57,12 @@ impl Effect3DHost for Host {
         false
     }
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn volcano_build(&mut self, points: &mut [Ge3DPoint], heights: &mut [f32]) -> i32 {
+    fn volcano_build(
+        &mut self,
+        _r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
+        points: &mut [Ge3DPoint],
+        heights: &mut [f32],
+    ) -> i32 {
         self.calls.push(format!("build {}", points.len()));
         assert_eq!(points.len(), heights.len());
         for (i, p) in points.iter_mut().enumerate() {

@@ -184,7 +184,7 @@ fn step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
             at = h.unit_location().apply_point(offset);
         }
         r.position = at;
-        h.move_to_point(r.position);
+        h.move_to_position(r);
     }
     if time >= frames.time as f32 {
         let n = um::lrintf(time / frames.time as f32);
@@ -272,7 +272,7 @@ pub fn confirm<H: Effect2DHost>(
     match op {
         EeGfxEffect3DOp::Create | EeGfxEffect3DOp::CreateAt => {
             if op == EeGfxEffect3DOp::CreateAt {
-                h.move_to_point(r.position);
+                h.move_to_position(r);
             }
             // SAFETY (every access below): the function's contract
             let c = &mut r.confirm;
@@ -285,7 +285,7 @@ pub fn confirm<H: Effect2DHost>(
         }
         EeGfxEffect3DOp::SetUp => set_up(r, g, h),
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 let c = &mut r.confirm;
                 c.draw_age = c.age;

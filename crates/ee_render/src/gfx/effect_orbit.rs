@@ -225,7 +225,7 @@ pub(crate) fn orbit<H: Effect3DHost>(
                 t.m[2][3] = from.z;
                 r.transformation = t;
             }
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             let duration = g.duration as f32;
             {
                 r.bounding_radius = g.size;
@@ -239,7 +239,7 @@ pub(crate) fn orbit<H: Effect3DHost>(
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     r.shot.draw_position = r.shot.position;
@@ -265,7 +265,7 @@ pub(crate) fn orbit<H: Effect3DHost>(
                 t.m[1][3] = point.y;
                 t.m[2][3] = point.z;
                 r.transformation = t;
-                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+                h.move_to_transformation(r);
                 0
             } else {
                 r.shot.position = 1.0;
@@ -377,13 +377,13 @@ fn sick<H: Effect3DHost>(
             } else {
                 let location = h.unit_location();
                 r.transformation = location;
-                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+                h.move_to_transformation(r);
             }
             r.bounding_radius = g.size;
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     r.orbit.draw_frame = r.orbit.frame;
@@ -440,7 +440,7 @@ fn step_sick<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, 
     } else {
         let location = h.unit_location();
         r.transformation = location;
-        h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+        h.move_to_transformation(r);
     }
     time = g.tick_time + time;
     let frame_time = animation.frame_time as f32;

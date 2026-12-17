@@ -244,6 +244,7 @@ pub struct EeGfxEffectAnswers3D {
     pub volcano_build: fn(
         token: crate::gfx::effect_reads::EffectScope<'_>,
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
+        r: &mut EeGfxEffectRecord,
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
     ) -> i32,
@@ -258,7 +259,7 @@ pub struct EeGfxEffectAnswers3D {
         opacity: f32,
     ) -> f32,
     pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
-    pub rain_sounds: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, start: bool, rumble: i32),
+    pub rain_sounds: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rumble: i32),
     pub emitter_sound: fn(
         token: crate::gfx::effect_reads::EffectScope<'_>,
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
@@ -577,9 +578,9 @@ fn ee_gfx_effect_graphic_object(token: EffectScope<'_>, e: EffectPtr) -> u64 {
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
 /// (`EEE3DFarm::IsTileVisible`: any tile of its field seen, else the current player's doppelganger of it there) and
 /// the energy wall's (`EEE3DEnergyWall::IsTileVisible`: else a doppelganger, which marks the wall seen).
-fn tile_visible(token: EffectScope<'_>, e: EffectPtr, x: i64, y: i64) -> bool {
+fn tile_visible(token: EffectScope<'_>, e: EffectPtr, r: &mut EeGfxEffectRecord, x: i64, y: i64) -> bool {
     let w = world();
-    let k = rec(e).kind;
+    let k = r.kind;
     if k == kind::FARM {
         let mut seen = false;
         let unit = attached_unit(token, e);
@@ -608,7 +609,7 @@ fn tile_visible(token: EffectScope<'_>, e: EffectPtr, x: i64, y: i64) -> bool {
     }
     let held = (w.doppelganger)(effect_units(e), x, y, head(e).unit, false);
     if held {
-        rec(e).wall.seen = true;
+        r.wall.seen = true;
     }
     held
 }
@@ -616,9 +617,8 @@ fn tile_visible(token: EffectScope<'_>, e: EffectPtr, x: i64, y: i64) -> bool {
 /// The base queues: 10 (skip) for an effect shown only to another player; with `in_view` also off the map, on a tile
 /// the current player does not see (the 3D kinds' tile test) unless the camera is free, or with its bounding sphere
 /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation); else 0.
-pub fn ee_gfx_effect_base_queue(token: EffectScope<'_>, e: EffectPtr, in_view: bool) -> i32 {
+pub fn ee_gfx_effect_base_queue(token: EffectScope<'_>, e: EffectPtr, r: &mut EeGfxEffectRecord, in_view: bool) -> i32 {
     let w = world();
-    let r = rec(e);
     if r.local_only && r.player != (w.tick)().viewer {
         return 10;
     }
@@ -635,11 +635,11 @@ pub fn ee_gfx_effect_base_queue(token: EffectScope<'_>, e: EffectPtr, in_view: b
     if seen < 0 {
         return 10;
     }
-    let seen = if head(e).is_2d { seen == 1 } else { tile_visible(token, e, x, y) };
+    let seen = if head(e).is_2d { seen == 1 } else { tile_visible(token, e, r, x, y) };
     if !seen && !token.session.camera.free() {
         return 10;
     }
-    let radius = rec(e).bounding_radius;
+    let radius = r.bounding_radius;
     if !(w.in_view)(&at, radius) {
         return 10;
     }
@@ -709,15 +709,15 @@ fn regions_add(x: i64, y: i64, e: EffectPtr) {
 }
 
 /// `MoveToRegion`: to the region under (x, y) when it changed (the old region's list left, the new one's joined).
-fn move_to_region(e: EffectPtr, x: f32, y: f32) {
+pub(crate) fn move_to_region(e: EffectPtr, r: &mut EeGfxEffectRecord, x: f32, y: f32) {
     let Some(size) = with_regions(|t| t.size) else { return };
     let (rx, ry) = EeGfxEffectRecord::region_of(x, y, size);
-    if rx == rec(e).tile_x && ry == rec(e).tile_y {
+    if rx == r.tile_x && ry == r.tile_y {
         return;
     }
-    regions_remove(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
-    rec(e).tile_x = rx;
-    rec(e).tile_y = ry;
+    regions_remove(r.tile_x as i64, r.tile_y as i64, e);
+    r.tile_x = rx;
+    r.tile_y = ry;
     regions_add(rx as i64, ry as i64, e);
 }
 
@@ -777,7 +777,7 @@ pub fn ee_gfx_effect_move_to_point(e: EffectPtr, at: Ge3DPoint) {
     if march {
         remove_regions(e);
     }
-    move_to_region(e, at.x, at.y);
+    move_to_region(e, rec(e), at.x, at.y);
     if march {
         let to = rec(e).march.to;
         add_regions(e, at, to);
@@ -794,6 +794,19 @@ pub fn ee_gfx_effect_set_position(e: EffectPtr, at: Ge3DPoint) {
 pub fn ee_gfx_effect_set_transformation(e: EffectPtr, t: GeTransformation) {
     rec(e).transformation = t;
     ee_gfx_effect_move_to_point(e, Ge3DPoint { x: t.x(), y: t.y(), z: t.z() });
+}
+
+/// `SetTransformation` during one of the effect's own operations, on the record the operation holds (a 3D kind:
+/// not the marching line).
+pub(crate) fn set_transformation_in(e: EffectPtr, r: &mut EeGfxEffectRecord, t: GeTransformation) {
+    debug_assert_ne!(r.kind, kind::MARCHING_LINE);
+    r.transformation = t;
+    move_to_region(e, r, t.x(), t.y());
+}
+
+/// `SetTransformation` from an answer during the effect's operation, on the record the operation holds.
+pub fn set_transformation_for(ask: &EeGfxEffectAsk, r: &mut EeGfxEffectRecord, t: GeTransformation) {
+    set_transformation_in(ask.effect, r, t);
 }
 
 /// `SetFrom` / `SetTo` (the marching line's ends, set unless the end follows a unit): whether it was set.
@@ -1279,17 +1292,11 @@ fn facts_at(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, tick: EeG
 }
 
 // the answers this module gives (the tables' entries it replaces)
-fn a_move_to(context: *mut c_void, at: Ge3DPoint) {
-    move_to_region(e_of(context), at.x, at.y);
+pub(super) fn a_base_queue_3d(token: EffectScope<'_>, ask: &EeGfxEffectAsk, r: &mut EeGfxEffectRecord) -> i32 {
+    ee_gfx_effect_base_queue(token, ask.effect, r, true)
 }
-fn a_move_to_point(context: *mut c_void, at: Ge3DPoint) {
-    move_to_region(e_of(context), at.x, at.y);
-}
-pub(super) fn a_base_queue_3d(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    ee_gfx_effect_base_queue(token, ask.effect, true)
-}
-pub(super) fn a_effect_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    ee_gfx_effect_base_queue(token, ask.effect, false)
+pub(super) fn a_effect_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, r: &mut EeGfxEffectRecord) -> i32 {
+    ee_gfx_effect_base_queue(token, ask.effect, r, false)
 }
 /// pushes the effect on render queue `index` under its graphic effect's object's texture for `gScreenIndex`
 pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
@@ -1546,8 +1553,7 @@ pub(super) fn a_tracer_hit(ask: &EeGfxEffectAsk) {
     ee_sim::units::cls_status::notify_damage(ask.owner, target);
 }
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
-fn a_rain_media(context: *mut c_void) {
-    let sounds = rec(e_of(context)).storm.sounds;
+pub(super) fn a_rain_media(sounds: [u32; 3]) {
     for id in sounds {
         (world().sound_object_load)(id);
     }
@@ -1611,7 +1617,7 @@ fn a_particle_ground(_: *mut c_void) -> crate::gfx::ffi_effect::EeGfxParticleGro
 
 /// the emitter on a unit (`EEE3DParticleEmitter`'s unit constructor): at its complex unit's location unless it follows
 /// the tag point (the identity then); a unit without a complex unit at its tile's centre on the map (0 off it)
-pub(super) fn a_emitter_place(token: EffectScope<'_>, ask: &EeGfxEffectAsk) {
+pub(super) fn a_emitter_place(token: EffectScope<'_>, ask: &EeGfxEffectAsk, r: &mut EeGfxEffectRecord) {
     let e = ask.effect;
     let flag1 = token.graphic(head(e).graphic_effect as usize).fields().mFlag1;
     let (location, size, (tx, ty)) = attached_unit(token, e).read(|w, u| {
@@ -1639,7 +1645,7 @@ pub(super) fn a_emitter_place(token: EffectScope<'_>, ask: &EeGfxEffectAsk) {
             t
         }
     };
-    ee_gfx_effect_set_transformation(e, t);
+    set_transformation_in(e, r, t);
 }
 
 /// The 3D kinds' answers for one call: this module's and the C++'s.
@@ -1651,7 +1657,6 @@ fn host3d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> Ee
         unit,
         call: ask,
         refs: refs(e),
-        move_to: a_move_to,
         unit_model_media: a_unit_model_media,
         animation_sound: c.animation_sound,
         terrain_z: a_terrain_z,
@@ -1668,7 +1673,6 @@ fn host3d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> Ee
         farm_opacity: c.farm_opacity,
         ground_point: c.ground_point,
         storm: w.storm,
-        rain_media: a_rain_media,
         rain_sounds: c.rain_sounds,
         particle_ground: a_particle_ground,
         emitter_sound: c.emitter_sound,
@@ -1685,7 +1689,6 @@ fn host2d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_co
         is_confirm,
         call: ask,
         refs: refs(e),
-        move_to_point: a_move_to_point,
         confirm_goal: c.confirm_goal,
         terrain_z: a_terrain_z,
         weapon_point: a_weapon_point,
@@ -2001,7 +2004,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         unreachable!("snapshot drawing cannot advance simulation effects")
     }
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         debug_assert!(false, "DrawPass2..6 invoked 2D base_queue");
         0
     }
@@ -2015,7 +2018,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         Gobj(self.queued.graphic_object as usize).frames(index as usize)
     }
-    fn move_to_point(&mut self, _: Ge3DPoint) {
+    fn move_to_point(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _: Ge3DPoint) {
         debug_assert!(false, "DrawPass2..6 invoked 2D move_to_point");
     }
     fn model(&mut self) -> EeGfxModel {
@@ -2096,13 +2099,13 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
         debug_assert!(false, "DrawPass2..6 invoked 3D model_height");
         0.0
     }
-    fn move_to(&mut self, _: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _: Ge3DPoint) {
         debug_assert!(false, "DrawPass2..6 invoked 3D move_to");
     }
     fn create_line(&mut self, _: &Ge3DPoint, _: &GeVector, _: u32) {
         debug_assert!(false, "DrawPass2..6 invoked 3D create_line");
     }
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         debug_assert!(false, "DrawPass2..6 invoked 3D base_queue");
         0
     }
