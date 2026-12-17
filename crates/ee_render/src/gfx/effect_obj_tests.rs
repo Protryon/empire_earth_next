@@ -403,8 +403,8 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 #[test]
 fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let (_lock, _graphic, mut loaded) = setup();
-    let session = ee_sim::world::game_hooks::SharedWorld::default();
-    let owner = crate::gfx::effect_reads::tests::TestArena::new();
+    let owner = ee_sim::world::game_hooks::WorldStore::default();
+    let session = owner.shared();
     let token =
         EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(&owner), session: session.effect_resources() };
     loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
@@ -419,6 +419,13 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
         assert_eq!(ask.head().graphic_object, addr(&*loaded));
     });
     let seed = session.random.seed();
+    for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
+        with_ask(e, op, |ask, _| {
+            assert!(ask.media_setup(token).is_none());
+            assert_eq!(a_reload_media(token, ask), 10);
+            assert_eq!(ask.head().graphic_object, addr(&*loaded));
+        });
+    }
     table.file_media(&[]);
     for _ in 0..3 {
         with_ask(e, EeGfxEffect3DOp::Queue, |ask, _| {
@@ -652,6 +659,52 @@ fn file() -> EeGfxEffectFile {
         write_f32: wf,
         write_bool: wb,
     }
+}
+
+#[test]
+fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
+    let (_lock, _g, object) = setup();
+    let store = ee_sim::world::game_hooks::WorldStore::default();
+    let session = store.shared();
+    let read = ee_sim::world::WorldRead::unpublished_for(&store);
+    let token = EffectScope { world: &read, session: session.effect_resources() };
+    let table = &session.graphic_effects;
+    let mut rows: Vec<_> = (0..43).map(|_| None).collect();
+    rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    });
+    table.replace(rows);
+    let handle = addr(&*object);
+    table.file_media(&[(handle as usize, Some(4))]);
+    let original = EffectId::new(&MockUnits);
+    original.attach(token, 0, GraphicEffectId::from_handle(table.get(42)), kind::EXPLOSION, false);
+    fx(original, |fx| {
+        fx.parts.push(Part { tag: 71, object: handle, ..Default::default() });
+        fx.parts.push(Part { tag: 82, object: handle, ..Default::default() });
+    });
+    let saved = file();
+    let mut expected = ee_base::random::LcgRandom::default();
+    assert_eq!(original.save(token, &saved, 0, 0x100), 0);
+    assert_eq!(session.random.seed(), expected.seed);
+    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
+    assert_eq!(copy.load(token, &saved, 0, 0x100), 0);
+    expected.next_in_series();
+    expected.next_in_series();
+    assert_eq!(session.random.seed(), expected.seed);
+    fx(copy, |fx| {
+        assert_eq!((fx.parts[0].object, fx.parts[1].object), (handle, handle));
+        fx.head.unit_is_saved_id = false;
+        fx.head.unit = 0;
+    });
+    let restored = file();
+    assert_eq!(copy.save(token, &restored, 0, 0x100), 0);
+    assert_eq!(session.random.seed(), expected.seed);
+    let bytes = |file: &EeGfxEffectFile| with_bytes(file.context, |b| b.data.clone());
+    assert_eq!(bytes(&saved), bytes(&restored));
+    original.release();
+    copy.release();
 }
 
 #[test]

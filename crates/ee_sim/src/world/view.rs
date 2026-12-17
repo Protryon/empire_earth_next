@@ -266,6 +266,26 @@ impl RecordRead<'_> {
 }
 
 impl<'w> WorldRead<'w> {
+    /// Bind media setup to the session that admitted this effect. A retained
+    /// header alone cannot supply random draws. No arena borrow spans loading.
+    pub fn effect_media_setup<'a>(
+        &'a self,
+        resources: &'a super::game_hooks::EffectResources,
+        effect: usize,
+    ) -> Option<super::graphic_effects::EffectMediaSetup<'a>> {
+        let session = match &self.handles.session {
+            ReadSession::Live(store) => store.shared(),
+            ReadSession::StandaloneVm(store) => store.upgrade()?.shared(),
+            #[cfg(any(test, feature = "test-world"))]
+            ReadSession::Fixture(owner) => owner.inspect(|world| world.shared.clone()),
+            ReadSession::Uninstalled | ReadSession::RecordsOnly => return None,
+        };
+        if self.publication.records.as_ref().is_some_and(|p| !p.clock.observes(&session.clock)) {
+            return None;
+        }
+        session.effect_media_setup(resources, effect)
+    }
+
     /// The RTS record associated with this read, if the game registered one.
     pub fn view(&self) -> Option<WorldView<'_>> {
         self.publication.records.as_ref().map(WorldView::at)

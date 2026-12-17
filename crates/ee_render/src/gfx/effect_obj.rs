@@ -25,6 +25,7 @@ use std::sync::Arc;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_sim::ids::UnitId;
+use ee_sim::world::graphic_effects::EffectMediaSetup;
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_common::{EeGfxEffectFile, File};
@@ -187,6 +188,17 @@ pub struct EeGfxEffectAsk {
 }
 
 impl EeGfxEffectAsk {
+    /// Only initialization and restoration may select fallback media. A
+    /// queue, draw, step or save must reuse the media already on the effect.
+    fn media_setup<'a>(&self, token: EffectScope<'a>) -> Option<EffectMediaSetup<'a>> {
+        use EeGfxEffect3DOp::{Load, Rebuild, Repair, SetUp};
+        if !matches!(self.op, SetUp | Load | Repair | Rebuild) {
+            return None;
+        }
+        let graphic = self.head().graphic_effect;
+        token.world.effect_media_setup(token.session, graphic_handle(graphic))
+    }
+
     /// The effect's head, for the length of one answer's read or write.
     pub fn head(&self) -> std::cell::RefMut<'_, EeGfxEffectHead> {
         self.head.borrow_mut()
@@ -638,12 +650,6 @@ impl EffectId {
     }
 }
 
-/// `GetGraphicObject`: the graphic effect's object (`GetMedia`: a random one of its kind without one; 0 without a
-/// graphic effect).
-fn graphic_object_of(token: EffectScope<'_>, graphic_effect: Option<GraphicEffectId>) -> u64 {
-    token.session.effect_media(graphic_handle(graphic_effect)) as u64
-}
-
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
 /// (`EEE3DFarm::IsTileVisible`: any tile of its field seen, else the current player's doppelganger of it there) and
 /// the energy wall's (`EEE3DEnergyWall::IsTileVisible`: else a doppelganger, which marks the wall seen).
@@ -1009,14 +1015,14 @@ impl EffectId {
 /// The 2D parts as `effect_state.rs`' Load and Save use them: a loaded part takes the effect's graphic object and is
 /// kept when its media loads.
 struct LoadParts<'a> {
-    token: EffectScope<'a>,
-    graphic_effect: Option<GraphicEffectId>,
+    media: Option<EffectMediaSetup<'a>>,
     parts: &'a mut Vec<Part>,
 }
 
 impl EffectParts for LoadParts<'_> {
     fn push(&mut self, p: &EeGfxEffectPart) -> i32 {
-        let object = graphic_object_of(self.token, self.graphic_effect);
+        let Some(media) = &self.media else { return 10 };
+        let object = media.select() as u64;
         let res = (world().media_load)(object);
         if res == 0 {
             self.parts.push(Part {
@@ -1084,7 +1090,8 @@ impl EffectId {
             return file_op(token, self, EeGfxEffect3DOp::Load, f, base, major, minor);
         }
         let base = arena::with(self, |fx| {
-            let mut parts = LoadParts { token, graphic_effect: fx.head.graphic_effect, parts: &mut fx.parts };
+            let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
+            let mut parts = LoadParts { media, parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
@@ -1121,7 +1128,7 @@ impl EffectId {
             return file_op(token, self, EeGfxEffect3DOp::Save, f, base, major, minor);
         }
         let base = arena::with(self, |fx| {
-            let mut parts = LoadParts { token, graphic_effect, parts: &mut fx.parts };
+            let mut parts = LoadParts { media: None, parts: &mut fx.parts };
             effect_state::save_2d(&fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
@@ -1250,6 +1257,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 position.z = z + lift;
             }
         }
+        let Some(media) = ask.media_setup(token) else { return EeGfx2DPlace { position, height } };
         match list.filter(|l| !l.is_empty()) {
             Some(list) => {
                 let (mut t, scale, frame) = match physical {
@@ -1265,7 +1273,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 crate::gfx::tags::scale(&mut t, scale);
                 let mut maximum = 0.0f32;
                 for i in 0..list.len() {
-                    let object = graphic_object_of(token, graphic_effect);
+                    let object = media.select() as u64;
                     (w.media_load)(object);
                     let point = effect_reads::tag_point(list, i, frame, &t, None);
                     let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
@@ -1284,7 +1292,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 height = (f64::from(maximum)).sqrt() as f32 + size;
             }
             None => {
-                let object = graphic_object_of(token, graphic_effect);
+                let object = media.select() as u64;
                 (w.media_load)(object);
                 let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
                 ask.parts.borrow_mut().push(Part {
@@ -1416,7 +1424,8 @@ pub(super) fn a_queue_screen(ask: &EeGfxEffectAsk, index: u32) {
 }
 /// the graphic object is `GetGraphicObject()`; its `LoadMedia`
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    let object = graphic_object_of(token, ask.head().graphic_effect);
+    let Some(media) = ask.media_setup(token) else { return 10 };
+    let object = media.select() as u64;
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
@@ -1429,11 +1438,9 @@ pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 }
 /// the icon's set-up: the new object loaded, then the one it replaces unloaded (shared media stays loaded)
 pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    let (previous, g) = {
-        let h = ask.head();
-        (h.graphic_object, h.graphic_effect)
-    };
-    let object = graphic_object_of(token, g);
+    let Some(media) = ask.media_setup(token) else { return 10 };
+    let previous = ask.head().graphic_object;
+    let object = media.select() as u64;
     ask.head().graphic_object = object;
     let res = (world().media_load)(object);
     if previous != 0 {
