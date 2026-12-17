@@ -644,6 +644,41 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
 }
 
 #[test]
+fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(4);
+    let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+    let player = crate::ids::PlayerId::new(1).unwrap();
+    let owner = Box::new(crate::world::Player::new());
+    let handle = owner.as_handle();
+    world.set_player(player, owner);
+
+    let mut old = Box::new(crate::world::Unit::new(true));
+    old.rts.mTileX = 2;
+    old.rts.mTileY = 3;
+    let (_, source) = world.units_mut().insert(old, false);
+    let mut new = Box::new(crate::world::Unit::new(true));
+    new.rts.mTileX = 6;
+    new.rts.mTileY = 9;
+    new.rts.mPlayer = Some(player);
+    new.unit.mUnitClass = Some(id);
+    let (_, replacement) = world.units_mut().insert(new, false);
+
+    assert_eq!(
+        ClearanceSite::Unpack { source, replacement, player: 73 }.resolve(&world),
+        SiteInputs { unit: replacement, class, player: 73, at: [2, 3], force: true }
+    );
+    assert_eq!(
+        ClearanceSite::Current { unit: replacement }.resolve(&world),
+        SiteInputs { unit: replacement, class, player: handle, at: [6, 9], force: false }
+    );
+    assert_eq!(
+        ClearanceSite::Volcano { caster: replacement, kind: 4, at: [8, 7] }.resolve(&world),
+        SiteInputs { unit: 0, class, player: handle, at: [8, 7], force: true }
+    );
+}
+
+#[test]
 fn the_units_on_a_site_step_aside_unless_busy_or_hostile() {
     let mut w = World::new(8, 8);
     let class_unit = w.add(0, 0, 0x60, 1, |c| c.mTileSize = 2);

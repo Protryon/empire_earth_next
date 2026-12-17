@@ -661,6 +661,65 @@ impl BuildingClearance {
     }
 }
 
+/// Resolve the initial footprint and capture inputs together before issuing
+/// any movement. A replacement keeps the source tile for the UUTL record.
+#[derive(Clone, Copy)]
+pub(crate) enum ClearanceSite {
+    Current { unit: u64 },
+    Unpack { source: u64, replacement: u64, player: u64 },
+    Volcano { caster: u64, kind: i32, at: Tile },
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct SiteInputs {
+    pub unit: u64,
+    pub class: u64,
+    pub player: u64,
+    pub at: Tile,
+    pub force: bool,
+}
+
+impl ClearanceSite {
+    pub(super) fn resolve(self, world: &crate::World) -> SiteInputs {
+        match self {
+            Self::Current { unit } => {
+                let u = crate::world::UnitView::from_world_handle(world, unit).expect("a unit");
+                let (x, y) = u.tile_xy();
+                SiteInputs {
+                    unit,
+                    class: u.class_in(world).map_or(0, |c| c.handle()),
+                    player: u.player_in(world).map_or(0, |p| p.handle()),
+                    at: [x as i32, y as i32],
+                    force: false,
+                }
+            }
+            Self::Unpack { source, replacement, player } => {
+                let old = world.units().get_by_handle(source).expect("source retained during replacement");
+                SiteInputs {
+                    unit: replacement,
+                    class: super::rec::unit_class_handle_in(world, replacement),
+                    player,
+                    at: [old.rts.mTileX, old.rts.mTileY],
+                    force: true,
+                }
+            }
+            Self::Volcano { caster, kind, at } => {
+                let caster = super::unit_queries::UnitQueries { unit: caster, class: 0 }.resolve(world);
+                SiteInputs {
+                    unit: 0,
+                    class: usize::try_from(kind)
+                        .ok()
+                        .and_then(|index| world.unit_classes().handle_at(index))
+                        .unwrap_or(0),
+                    player: super::rec::player_handle_in(world, caster.unit().and_then(|u| u.rts.mPlayer)),
+                    at,
+                    force: true,
+                }
+            }
+        }
+    }
+}
+
 /// `EEStepAsideFromSite` stops at each movement. The original footprint
 /// stays fixed, while commands, ownership and flying height are live.
 pub(super) struct SiteClearance {
