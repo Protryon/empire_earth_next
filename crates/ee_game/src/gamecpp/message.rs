@@ -893,13 +893,6 @@ pub fn msg_player_act(
             super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, prts(pl).mPlayerID);
             set_game_result(owner, pl, 2);
         }
-        PlayerCommand::RemoveImprovement { category, item } => {
-            if let Some(refs) = md::player_refs(owner, pl) {
-                let (ty, index) = (category as u32, item as i32);
-                let queued = refs.economy(|e| e.queued(ty, index)) != 0;
-                refs.economy(|e| e.remove_queued(owner, ty, index, queued));
-            }
-        }
     }
 }
 

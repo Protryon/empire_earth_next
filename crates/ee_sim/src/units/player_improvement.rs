@@ -4,12 +4,24 @@ use super::*;
 use crate::units::player_upgrades::{ClassAt, Quote, UpgradeLevel};
 
 #[derive(Clone, Copy)]
-pub(super) struct Order {
+pub(crate) struct Order {
     pub unit_type: u32,
     pub index: i32,
 }
 
 impl Order {
+    /// Prefer a waiting entry over the running one. Recount after every
+    /// removal because the last matching order may now be running.
+    pub(crate) fn cancel_next(self, world: &mut crate::World, player: u64) {
+        let waiting = Progress(self).read(world, player).map_or(0, |(_, count)| count);
+        #[cfg(not(test))]
+        crate::units::player_econ::game::record_waiting(world, player, self, waiting);
+        let not_running = waiting != 0;
+        PlayerEdit { world, player }.cancel(self, not_running);
+        #[cfg(not(test))]
+        crate::units::player_econ::game::record_removal(world, player, self, not_running);
+    }
+
     pub(super) fn enqueue(self, queue: &mut EeUnitsQueued, front: bool) {
         let list = &mut queue.entry(self.unit_type).1;
         if front {

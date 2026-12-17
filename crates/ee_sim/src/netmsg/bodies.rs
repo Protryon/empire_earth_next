@@ -49,7 +49,6 @@ pub enum PlayerCommand {
     Cheat { code: i64, arg: i64 },
     Acknowledge { unit: u64 },
     Remove,
-    RemoveImprovement { category: i64, item: i64 },
     UpdateJit,
 }
 /// A gate is built for the player named in the record, independently of
@@ -711,32 +710,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let p = b.sender();
             let g = b.group(p);
             b.each_unit(g, false, |b, u| b.unit_command(u, UnitCommand::Halt));
-        }
-        // EEMRemoveImprovement (0x4c45b8): the improvement out of the queue of every living selected building of
-        // the clicked unit's type
-        t::REMOVE_IMPROVEMENT => {
-            let p = b.sender();
-            let g = b.group(p);
-            let id = b.m.i32(1) as u32;
-            if let Some(kind) = b.h.inspect(|v| v.living_type(id)) {
-                let improvement = b.m.i32(2) as i64;
-                b.each_selected(
-                    g,
-                    false,
-                    |v, o| {
-                        let other = v.unit_type(o);
-                        v.hp(o) > 0 && other == kind && v.complex(o) != 0
-                    },
-                    |b, _, matches| {
-                        if matches {
-                            b.h.player_command(
-                                p,
-                                PlayerCommand::RemoveImprovement { category: i64::from(kind), item: improvement },
-                            );
-                        }
-                    },
-                );
-            }
         }
         // EEMReturnToBase (0x4c4e02): the target the home base of the selected aircraft in flight (their flight
         // time reset unless kept); the last one acknowledges
