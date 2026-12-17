@@ -933,7 +933,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
             }
         }
         if error == 0 {
-            super::calamity_objects::calamity_play_sound(calamity);
+            super::calamity_objects::calamity_play_sound(owner, calamity);
             list.push(calamity);
         } else {
             super::calamity_objects::calamity_delete(owner, calamity);
@@ -1150,16 +1150,23 @@ mod tests {
         let pending = new_calamities();
         let first = Arc::new(Environment::default());
         let second = Arc::new(Environment::default());
-        first.calamities.add_active(41, 2);
-        second.calamities.add_active(58, 1);
+        let activate = |env: &Environment| {
+            let class = ee_sim::tech::calamity_class::ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
+            let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());
+            head.links.mClass = class.handle as usize;
+            env.calamities.activate_order(head, &class).0
+        };
+        let live_handle = activate(&first);
+        let pending_handle = activate(&second);
+        assert_ne!(live_handle, pending_handle);
         pch(live).owner = Some(first);
         assert!(calamity_owner(pending).is_none());
         let in_flight = calamity_owner(live).unwrap();
         let retired = Arc::downgrade(&in_flight);
         delete_calamities(live);
         pch(pending).owner = Some(second);
-        assert_eq!(in_flight.calamities.active_handles(), [41]);
-        assert_eq!(calamity_owner(pending).unwrap().calamities.active_handles(), [58]);
+        assert_eq!(in_flight.calamities.active_handles(), [live_handle]);
+        assert_eq!(calamity_owner(pending).unwrap().calamities.active_handles(), [pending_handle]);
         drop(in_flight);
         assert!(retired.upgrade().is_none());
         delete_calamities(pending);

@@ -73,11 +73,6 @@ use ee_render as _;
 // The platform layer (PlatFile, PlatThread, PlatSocket, PlatWindow on winit, PlatFont).
 use ee_base as _;
 
-// the WON library's leaves (ee_won/src/ffi.rs): the buffers' and text helpers, CRC-16, MD5, Blowfish, ElGamal, the auth
-// blocks and the CD keys behind the C++ forwarders of src/Empire Earth/WONAPI
-use ee_won_lobby as _;
-use ee_won_net as _;
-
 // the unit registry behind EEUnitHandle<T> and the unit store (ee_units/src/ffi.rs), called by RTSUnit.cpp and
 // EEComplexUnit.cpp (EEUnitStoreMoved); its host imports the C++ world calls (EEUnitHost.cpp), absent from a test binary
 #[cfg(not(test))]
@@ -202,8 +197,12 @@ pub mod path_host;
 pub mod sim_world;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
 pub mod ai_host;
-// the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
-pub mod won_glue;
+// the multiplayer lobby's shell, settings, texts and launched sessions (lobby/mod.rs)
+pub mod lobby;
+/// The lobby's entry points where the graphics thread's shims name them (rts/graphics.rs).
+pub mod won_glue {
+    pub use crate::lobby::entry;
+}
 // direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
 pub mod test_fixture;
 

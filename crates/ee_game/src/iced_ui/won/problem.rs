@@ -92,7 +92,7 @@ pub fn title(lookup: impl Fn(&str, &str) -> Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_won_lobby::lobbystrings::LobbyStrings;
+    use crate::lobby::strings::LobbyStrings;
 
     /// The checked-in translation's lobby strings.
     fn strings(language: &str) -> LobbyStrings {
@@ -100,7 +100,7 @@ mod tests {
         let mut s = LobbyStrings::default();
         for file in ["_LobbyResource.cfg", "_GameResource.cfg", "_WONStatus.cfg"] {
             let bytes = std::fs::read(format!("{root}{language}/{file}")).expect("the lobby's translation");
-            s.parse(&ee_won_lobby::lobbystrings::decode(&bytes));
+            s.parse(&crate::lobby::strings::decode(&bytes));
         }
         s
     }

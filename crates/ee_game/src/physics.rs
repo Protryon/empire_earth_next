@@ -181,7 +181,7 @@ mod sys {
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
-    pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
+    pub(super) use crate::screens::area_effect_ffi::record_area_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
@@ -296,7 +296,7 @@ mod sys {
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
+    pub fn record_area_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
@@ -1057,7 +1057,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     }
     let area = update_weather(p, weather).after_weather();
     if area.area_due {
-        sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
+        sys::record_area_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
     let players = area.after_area();
     if players.shift_due {
@@ -1090,12 +1090,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
             ee_base::error::debug_out(line);
         }
         frame.owner.defer_outputs(|| {
-            let scripts = ee_sim::ai::next_game::ScriptInputs::new(
-                object(p).owner,
-                frame.token,
-                crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-                crate::cp_engine::ais(),
-            );
+            let scripts =
+                ee_sim::ai::next_game::ScriptInputs::new(object(p).owner, frame.token, crate::cp_engine::ais());
             use ee_sim::units::tick_driver::ai::Request;
             let reply = frame.owner.llm.take_response(tick.input_tick());
             let Some(mut decisions) = tick.start(reply) else { return };

@@ -317,6 +317,44 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
 }
 
 #[test]
+fn area_rebuild_releases_only_the_due_sessions_previous_list() {
+    use ee_sim::ids::AreaEffectHandle;
+    use ee_sim::tech::area_effect::EeAreaEffectCount;
+    use ee_sim::world::heads::AreaEffectHead;
+
+    fn session(clock_ms: f32) -> (WorldStore, usize) {
+        let store = WorldStore::new(World::new());
+        let shared = store.shared();
+        shared.clock.set_rate(2, 1.);
+        shared.clock.update(|clock| {
+            clock.mTicksToProcess = 1;
+            clock.mAreaEffectsClock = clock_ms;
+        });
+        // Keep an independent reference to inspect after the manager releases its own.
+        let areas = &shared.areas;
+        let id = areas
+            .effects
+            .insert(AreaEffectHead { count: EeAreaEffectCount { mReferenceCount: 1 }, fields: Default::default() });
+        areas.effects.retain(id);
+        areas.manager.lock().unwrap().mEffects.items.push(AreaEffectHandle::from_raw(id).unwrap());
+        (store, id)
+    }
+
+    let due = session(1800.);
+    let waiting = session(0.);
+    for ((store, id), expected) in [(&due, true), (&waiting, false)] {
+        let tick = TickDriver::begin(store, 1).unwrap();
+        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let (paths, _) = resources.after_civilization().weather(0., 0., None);
+        let area = paths.after_weather();
+        assert_eq!(area.area_due, expected);
+        let shared = store.shared();
+        assert_eq!(shared.areas.manager.lock().unwrap().mEffects.is_empty(), expected);
+        assert_eq!(shared.areas.effects.read(*id, |effect| effect.count.mReferenceCount), if expected { 1 } else { 2 });
+    }
+}
+
+#[test]
 fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     let store = WorldStore::new(World::new());
     store.update(|world| ee_sim::astar::pm::install(world, |_, _| panic!("no queued paths")));
@@ -427,7 +465,8 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
 
 #[test]
 fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
-    use ee_sim::tech::calamity_record::EeCalamityFields;
+    use ee_sim::tech::calamity_class::ClassSnapshot;
+    use ee_sim::world::heads::CalamityHead;
     let store = WorldStore::new(World::new());
     let shared = store.shared();
     shared.clock.set_rate(2, 1.);
@@ -438,29 +477,33 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     let (units, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
 
-    // Effect delivery changes the elapsed time and installs a live cast.
-    shared.clock.update(|clock| clock.mTickTime = 250.);
-    shared.environment.calamities.add_active(81, 1);
-    let mut phase = units.after_effects();
-    let (cast, env, elapsed) = phase.current().unwrap();
-    assert_eq!((cast.handle, cast.slot(), elapsed), (81, 0, 250.));
-    env.calamities.add_active(82, 2);
-    let fields = EeCalamityFields::default();
-    let retirement = cast.updated(0., &fields, 1., 7).unwrap();
-    assert_eq!(retirement.handle(), 81);
-    retirement.finish();
+    let db = &shared.environment.calamities;
+    let sight = ClassSnapshot { handle: 1, kind: 25, lifetime: 500., ..Default::default() };
+    db.replace_classes(vec![Some(sight)]);
+    let activate = |age| {
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = sight.handle as usize;
+        head.fields.mTimeAlive = age;
+        db.activate_order(head, &sight)
+    };
 
-    // The new cast occupies slot zero. Its update sees the same elapsed
-    // time, but the next phase must use the latest game time.
+    // Delivery changes the elapsed time and installs a cast. A second
+    // cast arriving after the sample must still get that same 250 ms.
+    shared.clock.update(|clock| clock.mTickTime = 250.);
+    assert_eq!(activate(250.).1, 0);
+    let phase = units.after_effects();
     shared.clock.update(|clock| {
         clock.mTickTime = 120.;
         clock.mGameTime = 750;
     });
-    let (cast, _, elapsed) = phase.current().unwrap();
-    assert_eq!((cast.handle, cast.slot(), elapsed), (82, 0, 250.));
-    assert!(cast.updated(0., &fields, 1., 0).is_none());
+    assert_eq!(activate(250.).1, 1);
+    let (survivor, slot) = activate(0.);
+    assert_eq!(slot, 2);
+
+    // Two retirements shift the survivor into slot zero. The log takes
+    // the new game time only once the simulation finishes the sweep.
     let log = phase.after_calamities();
-    assert_eq!(shared.environment.calamities.active_count(), 1);
+    assert_eq!(db.active_handles(), [survivor]);
     shared.clock.update(|clock| clock.mGameTime = 800);
     assert_eq!(log.time(), 750);
     let (completion, ai) = log.after_log(false, &0);

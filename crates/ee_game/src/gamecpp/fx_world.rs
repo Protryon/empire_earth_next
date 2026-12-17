@@ -426,11 +426,6 @@ pub fn placed(at: &Ge3DPoint, graphic: usize) -> Made {
     create(&EeGfxEffectArgs { at: *at, ..args(EffectEntry::Placed, graphic) })
 }
 
-/// CreateEffectBetween: between two points.
-pub fn between(from: &Ge3DPoint, to: &Ge3DPoint, graphic: usize) -> Made {
-    create(&EeGfxEffectArgs { at: *from, to: *to, ..args(EffectEntry::Between, graphic) })
-}
-
 /// Weather creation copies the tile pairs synchronously.
 pub fn weather(tiles: &[[i32; 2]], graphic: usize) -> Made {
     create(&weather_args(tiles, graphic))

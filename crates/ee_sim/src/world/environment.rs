@@ -8,13 +8,20 @@ use crate::tech::calamity_record::Calamities;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Environment {
     pub random: Arc<ee_base::random::RandomStream>,
     /// Weather and calamity actions share area templates and their graphics.
     pub areas: Arc<crate::tech::area_records::AreaRecords>,
     pub calamities: Arc<Calamities>,
     storms: RwLock<Storms>,
+}
+
+impl Default for Environment {
+    fn default() -> Self {
+        let calamities = Arc::new(Calamities::default());
+        Self { random: calamities.random.clone(), calamities, storms: Default::default(), areas: Default::default() }
+    }
 }
 
 #[derive(Debug, Default)]

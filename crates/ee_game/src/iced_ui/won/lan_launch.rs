@@ -3,7 +3,7 @@
 //! game ports), the LAN lobby hands it to the game's launch code through [`DirectLauncher`].
 //!
 //! The game's launch code (`lobby_launch.rs`: the one launch of both routes, its session from
-//! `won_glue/internet.rs` over the direct sockets instead of the relay) implements [`DirectLauncher`] and is
+//! `lobby/launch.rs` over the direct sockets instead of the relay) implements [`DirectLauncher`] and is
 //! installed with [`install`] when the LAN lobby service starts. Without one a direct launch is only said on stderr.
 
 use std::net::IpAddr;
