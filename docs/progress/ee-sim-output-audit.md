@@ -43,6 +43,14 @@ Keep any required class transitions in S before publishing presentation work. Mo
 
 ## Effects, groups and swaps
 
+Round 173 adds a [standalone projectile manager](../../crates/ee_sim/src/world/effect_store/offline.rs).
+It consumes typed requests while leaving ordered outputs available to the
+caller. It applies cancellations and impacts after units, then releases the
+target, graphic and attachment in that order. A release checks the retained
+generation because teardown can reenter. The live manager continues to own
+its references. Compare both against the cases below, especially saved IDs
+when other visual effects allocate handles between shots.
+
 `Effect` (663), `FinishFire` (682) and `DestroyEffect` (693) reach R/gfx/sim_effects.rs. Creation receives a session read view, but rendering still resolves the current manager. A missing effect makes fire completion a no-op. Three dependencies need checks.
 
 1. **Unit lifetime.** [R/gfx/effect_obj.rs:428](../../crates/ee_render/src/gfx/effect_obj.rs#L428) retains a unit. Since `e4f7e222f4`, manager retirement at 462–510 releases targets and attachments even when queued draws retain media. Replacement at 947–965 transfers holders. Legacy marching-line endpoints at 208–211 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
