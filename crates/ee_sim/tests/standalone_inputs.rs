@@ -687,6 +687,15 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
     install_order_terrain(store);
     let player_id = PlayerId::new(1).unwrap();
     let (player, worker) = store.update(|world| {
+        // Roster registration checks the citizen node before updating
+        // capitol permissions. The requested building remains unavailable.
+        let tree = world.tech_mut().new_tree();
+        world.player_mut(player_id).unwrap().objects.mTechnologies = Some(tree);
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let citizen = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, citizen);
         let class = ClassId::new(17);
         let mut row = UnitClass::new();
         row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
@@ -721,7 +730,7 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
     let header = TickHeader { inputs: 3, ticks: 1, speed_divisor: 1 };
     cursor.play(store, rules, header, &mut [select, attack, build]).unwrap();
     // The worker cannot attack. The build prepares its group before it
-    // discovers that this player has no technology tree.
+    // discovers that the requested building has no technology node.
     store.inspect(|world| {
         let p = world.player(player_id).unwrap();
         let pending = &p.group_lists.as_ref().unwrap().pending;
