@@ -1686,10 +1686,6 @@ fn installed_stance_only_changes_eligible_members() {
 }
 
 fn install_order_routes(world: &mut World) {
-    order_routes().install(world).unwrap();
-}
-
-fn order_routes() -> ee_sim::app::storm::StormTerrain<'static> {
     use ee_sim::{
         app::storm::{StormContinent, StormSector, StormTerrain},
         astar::continent_grid::TilePoint,
@@ -1699,6 +1695,8 @@ fn order_routes() -> ee_sim::app::storm::StormTerrain<'static> {
         sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
         grid: &[1; 144],
     }
+    .install(world)
+    .unwrap();
 }
 
 #[test]
@@ -1784,7 +1782,9 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64,
     let (store, player, worker) = citizen_with_micro(12, false, Some(script));
     let carrier = add_producer(&store, player, true);
     store.update(|world| {
-        order_routes().install_with_continent_grid(world, &[1; 144]).unwrap();
+        // Approach paths need sub-sectors and passenger placement needs
+        // a real continent on both tiles. Load both from the native graph.
+        graph::install(world, 12);
         let cargo = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
         cargo.mCanGarrison = true;
         cargo.mCanEnterLandTransports = true;

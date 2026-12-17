@@ -35,30 +35,6 @@ impl StormTerrain<'_> {
     /// Validate before allocating any world-local handles. The caller owns
     /// the map's terrain and the simulation clock, neither is replaced here.
     pub fn install(self, world: &mut crate::World) -> Result<Arc<EeAStarCmRecord>, &'static str> {
-        self.install_routes(world, None)
-    }
-
-    /// Install the movement graph and a separate column-major grid of
-    /// one-based continent IDs. Cargo landing uses this grid while boarding
-    /// and range checks use the sub-sector graph.
-    pub fn install_with_continent_grid(
-        self,
-        world: &mut crate::World,
-        continents: &[u16],
-    ) -> Result<Arc<EeAStarCmRecord>, &'static str> {
-        if continents.len() != self.grid.len()
-            || continents.iter().any(|&id| id == 0 || usize::from(id) > self.continents.len())
-        {
-            return Err("invalid storm continent grid");
-        }
-        self.install_routes(world, Some(continents))
-    }
-
-    fn install_routes(
-        self,
-        world: &mut crate::World,
-        continents: Option<&[u16]>,
-    ) -> Result<Arc<EeAStarCmRecord>, &'static str> {
         if world.path_manager.is_some() {
             return Err("path manager already installed");
         }
@@ -92,7 +68,6 @@ impl StormTerrain<'_> {
         }
 
         let mut terrain = EeAStarCmRecord::new();
-        terrain.continent_ids = continents.map(Into::into);
         terrain.width = size as u32;
         terrain.height = size as u32;
         let regions = EeAStarCmTable::Continents;
