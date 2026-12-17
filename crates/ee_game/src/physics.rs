@@ -342,7 +342,7 @@ mod sys {
     pub fn physics_save(_: usize, _: usize) -> i32 {
         panic!("no engine in the tests")
     }
-    pub fn physics_set_speed(_: usize, _: f32) {
+    pub fn physics_set_speed(_: usize, _: f32) -> u32 {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
@@ -381,12 +381,26 @@ pub(crate) fn show_dialog(
     #[cfg(test)]
     panic!("no world in the tests");
 }
-/// `RTSPhysics::SetSpeed` (rts physics.rs)
-fn set_speed(p: P, speed: f32) {
-    sys::physics_set_speed(p, speed)
+/// Init and playback messages may run outside the frame. Sample the
+/// receiving worker's multiplier after the timer returns. Neither
+/// operation may wait for the UI frame gate.
+#[cfg(not(test))]
+pub(crate) fn refresh_playback_rate(p: usize) {
+    let interval = object(p).rts.mSpeed;
+    let ticks_per_second = sys::physics_set_speed(p, interval);
+    let worker = object(p);
+    let header = worker.owner.publication();
+    let records = ee_sim::world::WorldRead::records_only(&header);
+    let multiplier = records.view().expect("published RTS header").game_speed();
+    worker.shared.clock.set_rate(ticks_per_second, multiplier);
 }
 
-/// `RTSPhysics::HandleMessage` (rts physics.rs): the engine's messages (the timer, the speed, the quit)
+#[cfg(test)]
+fn refresh_playback_rate(_: usize) {
+    panic!("no engine in the tests")
+}
+
+/// Dispatch the base timer and quit messages.
 fn rts_handle_message(p: P, message: u32) {
     sys::physics_handle_message(p, message as u32)
 }
@@ -675,7 +689,7 @@ fn init(p: P) {
     h(O::LoadSaveClear, p, &[]);
     drop(save);
     h(O::SetInputMessages, p, &[0]);
-    set_speed(p, crate::gamecpp::records::physics_rts(p).mSpeed);
+    refresh_playback_rate(p);
 }
 
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
@@ -1258,7 +1272,13 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
         net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
         net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
         let divisor = ne_get(message, 4, 1) as u8;
-        set_speed(p, TickAdvance::speed(divisor));
+        let frequency = sys::physics_set_speed(p, TickAdvance::speed(divisor));
+        // Host callbacks can change the multiplier. Deliver the resulting
+        // pair before even an empty batch can expose the next command.
+        let speed = frame.world.game_speed();
+        frame.owner.update(std::panic::Location::caller(), |world| {
+            world.admit_timer_rate(&shared, frequency, speed);
+        });
         let batch = advance.batch(divisor, ne_get(message, 0, 4) as u32);
         crate::lle::nemsg::release(message);
         for position in batch {

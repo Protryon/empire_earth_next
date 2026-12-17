@@ -1072,25 +1072,6 @@ mod tests {
     }
 
     #[test]
-    fn worker_rate_is_visible_while_ui_holds_the_frame_writer() {
-        let clock = Arc::new(ee_sim::units::physics_save::SessionClock::default());
-        let worker = clock.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let ui = WorldScope::write_if(true);
-        let handle = std::thread::spawn(move || {
-            crate::rts::physics::apply_timing(&worker, 16, 1.5);
-            tx.send(()).unwrap();
-        });
-        let ack = rx.recv_timeout(std::time::Duration::from_secs(5));
-        let saved = clock.saved();
-        drop(ui);
-        handle.join().unwrap();
-        ack.expect("timer input must not wait on the UI writer");
-        assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
-        assert_eq!(saved.mTickTime, 93.75);
-    }
-
-    #[test]
     fn world_cell_allows_concurrent_readers_across_threads() {
         let barrier = Arc::new(Barrier::new(2));
         let b2 = Arc::clone(&barrier);

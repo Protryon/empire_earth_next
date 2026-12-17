@@ -92,11 +92,23 @@ leaves the timer running flag and worker debt unchanged.
 **Remaining cutover work.** The UI editor and startup stop polls precede
 their explicit world replacement locks. Keep those waits outside the
 gate. Keep the held-writer regression for both stop and start.
-Live batch admission commits debt and samples timing averages together.
-The timer can then call back before the worker reads the input count.
-Move the saved rate to World only when the active writer can apply the
-captured rate before that read and before another command, save or
-checksum. An idle session may never tick again.
+
+**Ordered rate input at `b57abe1fe2` plus this change.** The RTS timer
+returns its actual frequency after any callbacks. An unchanged interval
+returns the stored frequency, including values from legacy saves. No RTS
+timing callback can edit the simulation. Live admission commits debt and
+samples averages before programming the timer. After that call the frame
+samples game speed and admits the resulting pair to its borrowed World.
+This precedes the input count read even for an idle or empty batch. A
+replacement session rejects a delayed rate. There is no timer callback,
+network access or frame acquisition inside the edit.
+
+Init still refreshes the rate after releasing the queue locks. The
+RecordFrames message checks the receiving session before changing slow
+playback and refreshing the rate. Both use the receiving worker's clock
+and records-only header, since these routes can run outside a frame.
+They must retain synchronous ordering with save and checksum through the
+final cutover. Neither stop nor start needs this route.
 
 ## Cutover status at round 222
 
@@ -122,14 +134,8 @@ step unchanged.
   and clock edits update that stamp. A pending capture can outlive its
   session without keeping a clock alive. RNG tracing still observes the
   weak millisecond publication.
-* The RTS worker takes the rate after timer callbacks and samples speed
-  from its owner's records-only header. It applies that pair synchronously
-  before the next message, even with no tick owed. Tests cover a held UI
-  writer during rate application and timer reset with and without debt.
-  **Do not replace this call with a World acquisition.** The current
-  implementation still relies on a separately writable session clock.
-  For the final cutover the UI must release the writer before waiting or
-  the ordered rate must be applied by the writer before a dependent read.
+* The former RTS timing callback has been removed. See the ordered
+  rate input update above for the two outstanding off-frame paths.
 * PhysicsTick keeps only HUD time. Its driver remains bound to the
   admitting session. Forest regrowth samples the borrowed World again
   after the last creation. The saved-state writers in the driver, game,

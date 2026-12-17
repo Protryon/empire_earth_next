@@ -173,18 +173,41 @@ pub(crate) fn physics_post(message: u32) {
 }
 
 /// `gPhysics->SetSlowPlayback(slow)`: stored, then the speed set again.
-pub(crate) fn physics_set_slow_playback(slow: bool) {
-    let p = records::g_physics_rts();
-    p.mSlowPlayback = slow;
-    let speed = p.mSpeed;
-    #[cfg(not(test))]
-    {
-        let physics = get!(gPhysics) as *mut c_void;
-        // SAFETY: the live physics
-        crate::rts::physics::physics_set_speed(physics as usize, speed);
+pub(crate) fn physics_set_slow_playback(session: &ee_sim::world::game_hooks::SharedWorld, slow: bool) {
+    let physics = get!(gPhysics) as usize;
+    if physics == 0 {
+        return;
     }
-    #[cfg(test)]
-    let _ = speed;
+    let worker = records::physics_obj(physics);
+    if !admit_playback(worker, session, slow) {
+        return;
+    }
+    #[cfg(not(test))]
+    crate::physics::refresh_playback_rate(physics);
+}
+
+fn admit_playback(
+    worker: &mut crate::physics::EePhysicsObject,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    slow: bool,
+) -> bool {
+    if !std::ptr::eq(worker.shared.as_ref(), session) {
+        return false;
+    }
+    worker.rts.mSlowPlayback = slow;
+    true
+}
+
+#[test]
+fn playback_from_an_old_session_cannot_retime_its_replacement() {
+    let mut worker = crate::physics::EePhysicsObject::default();
+    let old = ee_sim::World::new();
+    assert!(!admit_playback(&mut worker, &old.shared, true));
+    assert!(!worker.rts.mSlowPlayback);
+    let live = worker.shared.clone();
+    assert!(admit_playback(&mut worker, &live, true));
+    assert!(worker.rts.mSlowPlayback);
+    assert!(admit_playback(&mut worker, &live, true), "refresh the rate even when unchanged");
 }
 
 /// `gGraphics->PostSetFlag5B(flag)` (0x40a).

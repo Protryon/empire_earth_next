@@ -59,6 +59,20 @@ pub struct Autosave {
 }
 
 impl crate::World {
+    /// A live header's timer can reenter after debt admission. Only the
+    /// original session may consume the returned rate. No timer callbacks
+    /// or header reads occur while editing this world.
+    pub fn admit_timer_rate(
+        &mut self,
+        receiver: &crate::world::game_hooks::SharedWorld,
+        ticks_per_second: u32,
+        multiplier: f32,
+    ) {
+        if std::ptr::eq(receiver, self.shared.as_ref()) {
+            self.shared.clock.set_rate(ticks_per_second, multiplier);
+        }
+    }
+
     /// Count every enabled server interval, including time spent in a
     /// cinematic or dialog. Reset only when the caller should post a save.
     pub fn take_autosave(&mut self, input: Autosave) -> bool {
@@ -378,6 +392,28 @@ mod tests {
         saved.mAutoSaveClock = i32::MAX;
         assert!(saved.autosave_due(1, i32::MAX as u32));
         assert!(!saved.autosave_due(1 << 31, 1000));
+    }
+
+    #[test]
+    fn rate_returned_after_timer_callbacks_respects_replacement_and_debt() {
+        let mut world = crate::World::new();
+        let mut replacement = crate::World::new();
+        let receiver = world.shared.clone();
+        for debt in [0, 3] {
+            let step = receiver.clock.update(|saved| crate::netmsg::batch::TickAdvance::admit(saved, debt));
+            // A timer callback changes the multiplier and may replace the session.
+            receiver.clock.set_rate(16, 0.5);
+            replacement.admit_timer_rate(&receiver, 16, 1.5);
+            assert_eq!(replacement.shared.clock.saved(), Default::default());
+            assert_eq!(receiver.clock.saved().mTicksPerGameSecond, 32.);
+            world.admit_timer_rate(&receiver, 16, 1.5);
+            let saved = receiver.clock.saved();
+            assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
+            assert_eq!(saved.mTickTime, 93.75);
+            assert_eq!(saved.mTicksToProcess, step.ticks_to_process);
+            assert_eq!(saved.mCurrentTick, step.current_tick);
+            assert_eq!(receiver.clock.standalone_speed(), None);
+        }
     }
 
     #[test]

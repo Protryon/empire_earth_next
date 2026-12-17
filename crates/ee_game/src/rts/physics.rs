@@ -87,12 +87,6 @@ impl EeRtsPhysicsFields {
     }
 }
 
-/// An ordered rate input must be visible before any following save,
-/// checksum or idle command, even when the timer has no more ticks.
-pub(crate) fn apply_timing(clock: &ee_sim::units::physics_save::SessionClock, ticks_per_second: u32, speed: f32) {
-    clock.set_rate(ticks_per_second, speed);
-}
-
 ee_base::seam! {
     trait PhysicsCpp;
     fn fields(physics: usize) -> usize = rust::f;
@@ -106,7 +100,6 @@ ee_base::seam! {
     fn message_dereference(message: usize) = rust::message_dereference;
     fn handle_message(physics: usize, message: u32, first: usize, second: usize) = rust::handle_message;
     fn idle(physics: usize) = rust::idle;
-    fn update_timing(physics: usize, ticks_per_second: u32) = rust::update_timing;
     fn ee_physics(physics: usize) -> usize = rust::ee_physics;
     fn ticks_to_process(ee_physics: usize) -> u32 = rust::ticks_to_process;
     fn sim_server() -> Option<ServerId> = rust::sim_server;
@@ -176,15 +169,6 @@ pub(crate) mod rust {
     }
     pub fn idle(physics: usize) {
         crate::physics::ee_physics_idle(physics as *mut c_void)
-    }
-    pub fn update_timing(physics: usize, ticks_per_second: u32) {
-        let object = crate::gamecpp::records::physics_obj(physics);
-        // Worker messages can run before the frame gate. Read only the
-        // RTS header so timer acknowledgement never waits on a UI writer.
-        let header = object.owner.publication();
-        let records = ee_sim::world::WorldRead::records_only(&header);
-        let speed = records.view().expect("published RTS header").game_speed();
-        apply_timing(&object.shared.clock, ticks_per_second, speed);
     }
     pub fn ee_physics(physics: usize) -> usize {
         physics
@@ -497,9 +481,10 @@ pub fn save<C: PhysicsCpp>(c: &mut C, physics: usize, file: usize) -> i32 {
     c.write_bool(file, slow)
 }
 
-/// `RTSPhysics::SetSpeed`: seconds per tick; a change reprograms the timer (restarted when it runs); then the
-/// timing is updated (a virtual).
-pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize, speed: f32) {
+/// Program seconds per tick, restarting a running timer on change. The
+/// caller owns admission of the resulting frequency to the simulation.
+#[must_use]
+pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize, speed: f32) -> u32 {
     let changed = speed != pf(c, physics).mSpeed;
     if changed {
         let (interval, restart) = {
@@ -519,8 +504,7 @@ pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
     }
     // Timer callbacks have completed. Deliver even an unchanged interval
     // since the simulation multiplier can have changed independently.
-    let ticks_per_second = pf(c, physics).mTicksPerSecond;
-    c.update_timing(physics, ticks_per_second);
+    pf(c, physics).mTicksPerSecond
 }
 
 /// `RTSPhysics::HandleMessage`: quit; stop the timer; start it.
@@ -856,7 +840,8 @@ pub fn physics_save(physics: usize, file: usize) -> i32 {
 
 /// `RTSPhysics::SetSpeed`.
 #[cfg(not(test))]
-pub fn physics_set_speed(physics: usize, speed: f32) {
+#[must_use]
+pub fn physics_set_speed(physics: usize, speed: f32) -> u32 {
     set_speed(&mut Ffi, &mut Plat, physics, speed)
 }
 
@@ -1063,22 +1048,25 @@ mod tests {
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
-        set_speed(&mut c, &mut p, 1, 0.25);
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 4);
         assert_eq!((f.mTimerInterval, f.mTicksPerSecond), (250, 4));
-        set_speed(&mut c, &mut p, 1, 0.25);
-        assert_eq!(c.log.iter().filter(|s| s.as_str() == "update_timing(1, 4)").count(), 2);
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 4);
+        // An unchanged interval must return the actual loaded frequency,
+        // even if an old save disagrees with the rounded reciprocal.
+        f.mTicksPerSecond = 7;
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 7);
         assert_eq!(log.borrow().iter().filter(|l| *l == "plat:timer_stop").count(), 1);
         f.mTicksRun = 5;
         f.mTicksOwed.store(2, Ordering::Relaxed);
         handle_message(&mut c, &mut p, 1, 0x402);
         assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 0);
         assert_eq!((f.mSpeed, f.mTicksRun, f.timer_running()), (0.25, 0, false));
-        set_speed(&mut c, &mut p, 1, 0.1);
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.1), 10);
         assert_eq!(f.mTicksPerSecond, 10);
         handle_message(&mut c, &mut p, 1, 0x404);
         assert!(f.timer_running());
         log.borrow_mut().clear();
-        set_speed(&mut c, &mut p, 1, 0.25);
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 4);
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_interval(250) plat:timer_start");
         handle_message(&mut c, &mut p, 1, 0x401);
         assert!(f.mStopThread.load(Ordering::Acquire));
@@ -1221,7 +1209,6 @@ mod tests {
             message_dereference(message: usize);
             handle_message(physics: usize, message: u32, first: usize, second: usize);
             idle(physics: usize);
-            update_timing(physics: usize, ticks_per_second: u32);
             ee_physics(physics: usize) -> usize;
             ticks_to_process(ee_physics: usize) -> u32;
             sim_server() -> Option<ServerId>;
