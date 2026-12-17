@@ -3419,3 +3419,26 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
     assert_eq!(active.len(), 9, "active ticks {active:?}");
     retire(&store, player);
 }
+
+#[test]
+fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
+    use ee_sim::{ids::ClassId, units::gather_spot};
+    let (store, player, worker) = citizen_session(12, false);
+    let resource = store.update(|world| {
+        let resource = resource_on_map(world);
+        world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.mTileSize = 1;
+        let tile = world.map_mut().unwrap().tile_mut(6, 6).unwrap();
+        tile.add_unit_raw(resource);
+        tile.set_height(8.);
+        place_actor(world, worker, [5, 6]);
+        resource
+    });
+    assert_eq!(gather_spot::game_find_spot(store.as_ref(), worker, resource), None);
+    assert!(!gather_spot::game_accessible(store.as_ref(), worker, resource));
+    store.update(install_order_routes);
+    let [x, y, height] = gather_spot::game_find_spot(store.as_ref(), worker, resource).expect("free gathering spot");
+    assert_eq!(height, 2.);
+    assert!((5.0..8.0).contains(&x) && (5.0..8.0).contains(&y));
+    assert!(gather_spot::game_accessible(store.as_ref(), worker, resource));
+    retire(&store, player);
+}

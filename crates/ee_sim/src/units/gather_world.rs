@@ -369,7 +369,7 @@ impl super::step::UnitStep<'_> {
         let corners = super::uu_direct::corners_in(self.world, 0, [x, y], [size, size], true);
         let mut space = GatherSpace::around(sides.len(), corners.len());
         for [x, y] in sides.into_iter().chain(corners) {
-            let occupants = super::rec::TileSource::Published(x.into(), y.into()).unit_handles_in(self.world);
+            let occupants = super::rec::TileSource::Order(x.into(), y.into()).unit_handles_in(self.world);
             space.visit(self.world, worker, occupants);
         }
         self.open_spot(worker, space)

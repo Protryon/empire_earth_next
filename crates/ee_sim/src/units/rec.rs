@@ -202,7 +202,7 @@ pub(crate) fn stats_view<'t>(t: &'t RecordRead<'t>, stats: u64) -> Option<crate:
 #[derive(Clone, Copy)]
 pub(super) enum TileSource {
     Handle(u64),
-    Published(i64, i64),
+    Order(i64, i64),
     Unit(u64),
 }
 
@@ -210,7 +210,7 @@ impl TileSource {
     fn source(self) -> MapSource {
         match self {
             Self::Handle(handle) => MapSource::ContainingTile(handle),
-            Self::Published(..) => MapSource::Published,
+            Self::Order(..) => MapSource::Order,
             Self::Unit(_) => MapSource::Active(0),
         }
     }
@@ -218,7 +218,7 @@ impl TileSource {
     fn resolve<'a>(self, world: &crate::World, map: &'a crate::world::Map) -> Option<&'a crate::world::Tile> {
         match self {
             Self::Handle(handle) => map.tile_by_array_index(map.array_index_of_handle(handle)? as usize),
-            Self::Published(x, y) => map.tile(x, y),
+            Self::Order(x, y) => map.tile(x, y),
             Self::Unit(unit) => map.tile_at_pos(world.units().get_by_handle(unit)?.rts.mTile?),
         }
     }
@@ -505,6 +505,11 @@ mod terrain_tests {
         };
         let (map, tile) = install(a, 2.0);
         let (_, other) = install(b, 8.0);
+        let order = TileSource::Order(0, 0);
+        assert!(a.inspect(|w| order.in_world(w).is_none()));
+        a.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        assert_eq!(a.inspect(|w| order.in_world(w).unwrap().as_handle()), tile);
+        assert!(b.inspect(|w| order.in_world(w).is_none()));
         let src = TileSource::Handle(tile);
         assert_eq!(a.inspect(|w| src.in_world(w).unwrap().as_handle()), tile);
         assert!(b.inspect(|w| src.in_world(w).is_none()));
