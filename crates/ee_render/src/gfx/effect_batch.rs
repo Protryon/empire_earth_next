@@ -72,10 +72,10 @@ fn with(which: u32, f: impl FnOnce(&mut Batch)) {
 /// coordinate, opacity, index)`: the colour and that corner's opacity packed into one ARGB word, each times 255
 /// rounded to even; the normal unused by the batches' prelit and white-lit draws).
 pub fn quad_vertices(q: &EeGfxEffectQuad) -> [EffectVertex; 4] {
-    let [r, g, b] = [q.color.red, q.color.green, q.color.blue].map(unit_to_byte);
+    let rgb = [q.color.red, q.color.green, q.color.blue].map(unit_to_byte);
     std::array::from_fn(|i| EffectVertex {
         position: [q.points[i].x, q.points[i].y, q.points[i].z],
-        color: pack_argb(r, g, b, unit_to_byte(q.opacities[i])),
+        color: pack_argb(rgb, unit_to_byte(q.opacities[i])),
         uv: [q.coords[i].u, q.coords[i].v],
     })
 }

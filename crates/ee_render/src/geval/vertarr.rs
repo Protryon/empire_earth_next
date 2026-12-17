@@ -53,8 +53,8 @@ impl From<Vertex> for Dx7StdColorVertex {
         let [x, y, z] = v.point;
         let [nx, ny, nz] = v.normal;
         let [tu, tv] = v.uv;
-        let [r, g, b] = v.color.map(unit_to_byte);
-        Dx7StdColorVertex { x, y, z, nx, ny, nz, color: pack_argb(r, g, b, unit_to_byte(v.opacity)), tu, tv }
+        let color = pack_argb(v.color.map(unit_to_byte), unit_to_byte(v.opacity));
+        Dx7StdColorVertex { x, y, z, nx, ny, nz, color, tu, tv }
     }
 }
 
@@ -76,23 +76,23 @@ pub fn unit_to_byte(value: f32) -> i32 {
     round_to_int(value * 255.0)
 }
 
-/// `GXRGBA(r, g, b, a)` on [`round_to_int`] values: unclamped, each component shifted into place and wrapped to 32
+/// `GXRGBA(r, g, b, a)` (red, green, blue, then alpha) on [`round_to_int`] values: unclamped, each component shifted into place and wrapped to 32
 /// bits exactly as the C++ macro's `unsigned long` arithmetic did (components above 255 bleed into the next byte).
 #[inline]
-pub const fn pack_argb(r: i32, g: i32, b: i32, a: i32) -> u32 {
-    ((a as u32) << 24) | pack_rgb(r, g, b)
+pub const fn pack_argb(rgb: [i32; 3], a: i32) -> u32 {
+    ((a as u32) << 24) | pack_rgb(rgb)
 }
 
 /// `GXRGB_MAKE(r, g, b)`: as [`pack_argb`], with no alpha.
 #[inline]
-pub const fn pack_rgb(r: i32, g: i32, b: i32) -> u32 {
+pub const fn pack_rgb([r, g, b]: [i32; 3]) -> u32 {
     ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
 }
 
 /// A packed colour with its red, green and blue replaced (unclamped: [`pack_rgb`]'s overflow reaches the alpha byte).
 #[inline]
-pub const fn with_rgb(color: u32, r: i32, g: i32, b: i32) -> u32 {
-    (color & 0xff00_0000) | pack_rgb(r, g, b)
+pub const fn with_rgb(color: u32, rgb: [i32; 3]) -> u32 {
+    (color & 0xff00_0000) | pack_rgb(rgb)
 }
 
 /// A packed colour with its alpha byte replaced, keeping the 24 bits below it.
@@ -229,8 +229,7 @@ impl StdColorVertexArray {
     /// `SetColor`: unclamped, keeping the alpha byte.
     pub fn set_color(&mut self, index: usize, color: [f32; 3]) {
         let v = &mut self.vertices[index];
-        let [r, g, b] = color.map(unit_to_byte);
-        v.color = with_rgb(v.color, r, g, b);
+        v.color = with_rgb(v.color, color.map(unit_to_byte));
     }
 
     pub fn set_normal(&mut self, index: usize, [nx, ny, nz]: [f32; 3]) {
@@ -441,11 +440,11 @@ mod tests {
 
     #[test]
     fn color_packing_goldens() {
-        assert_eq!(pack_argb(255, 0, 128, 64), 0x40ff_0080);
-        assert_eq!(pack_argb(300, 256, 0, 255), 0xff00_0000 | (300 << 16) | (256 << 8));
-        assert_eq!(pack_argb(-1, 0, 0, 255), 0xffff_0000);
-        assert_eq!(pack_rgb(12, 34, 56), 0x000c_2238);
-        assert_eq!(pack_rgb(256, 0, 0), 0x0100_0000);
+        assert_eq!(pack_argb([255, 0, 128], 64), 0x40ff_0080);
+        assert_eq!(pack_argb([300, 256, 0], 255), 0xff00_0000 | (300 << 16) | (256 << 8));
+        assert_eq!(pack_argb([-1, 0, 0], 255), 0xffff_0000);
+        assert_eq!(pack_rgb([12, 34, 56]), 0x000c_2238);
+        assert_eq!(pack_rgb([256, 0, 0]), 0x0100_0000);
     }
 
     #[test]

@@ -280,8 +280,7 @@ impl BuiltModels {
                 out.uv = [v.coord.u, v.coord.v];
             }
             if colored && v.set & EE_GFX_MESH_COLOR != 0 {
-                let [r, g, b] = [v.color.red, v.color.green, v.color.blue].map(unit_to_byte);
-                out.color = with_rgb(out.color, r, g, b);
+                out.color = with_rgb(out.color, [v.color.red, v.color.green, v.color.blue].map(unit_to_byte));
             }
             if colored && v.set & EE_GFX_MESH_OPACITY != 0 {
                 out.color = with_alpha(out.color, unit_to_byte(v.opacity));
