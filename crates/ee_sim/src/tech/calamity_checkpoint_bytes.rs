@@ -73,7 +73,14 @@ impl ContagionFile for Stream<'_> {
     }
 }
 
+#[derive(PartialEq)]
+enum Layout {
+    Portable,
+    Native,
+}
+
 struct Order<'a, 'b> {
+    layout: Layout,
     stream: &'a mut Stream<'b>,
     row: SavedCalamity,
 }
@@ -113,15 +120,20 @@ impl CalamityIo for Order<'_, '_> {
 impl CalamityFile for Order<'_, '_> {
     fn rectangle(&mut self) -> i32 {
         let r = &mut self.row.rectangle;
-        status(
-            [&mut r.bottom, &mut r.left, &mut r.right, &mut r.top].into_iter().try_for_each(|v| self.stream.float(v)),
-        )
+        let coordinates = match self.layout {
+            Layout::Portable => [&mut r.bottom, &mut r.left, &mut r.right, &mut r.top],
+            Layout::Native => [&mut r.left, &mut r.top, &mut r.right, &mut r.bottom],
+        };
+        status(coordinates.into_iter().try_for_each(|v| self.stream.float(v)))
     }
     fn target_location(&mut self) -> i32 {
         let p = &mut self.row.location;
         status([&mut p.x, &mut p.y, &mut p.z].into_iter().try_for_each(|v| self.stream.float(v)))
     }
     fn shake_location(&mut self) -> i32 {
+        if self.layout == Layout::Native {
+            return status(self.stream.transfer(&mut [0; 12]));
+        }
         0
     }
     fn effect_generation(&mut self) -> i32 {
@@ -140,6 +152,9 @@ impl CalamityFile for Order<'_, '_> {
         status(self.stream.word(self.row.tile.mY).map(|n| self.row.tile.mY = n))
     }
     fn effect_handle(&mut self) -> i32 {
+        if self.layout == Layout::Native {
+            return status(self.stream.transfer(&mut [0; 4]));
+        }
         0
     }
     fn target_id(&mut self) -> u32 {
@@ -162,7 +177,7 @@ impl CalamityCheckpoint {
             stream.link(order.target)?;
             stream.link(order.caster)?;
             u32::try_from(order.generations.len()).map_err(|_| Error::Oversized)?;
-            let mut file = Order { stream: &mut stream, row: order.clone() };
+            let mut file = Order { layout: Layout::Portable, stream: &mut stream, row: order.clone() };
             record::save_fields(&mut file, &order.fields).map_err(|_| Error::InvalidBytes)?;
         }
         stream.count(self.helpers.len())?;
@@ -199,7 +214,7 @@ impl CalamityCheckpoint {
                 generations: Vec::new(),
             };
             let mut fields = Default::default();
-            let mut file = Order { stream: &mut stream, row };
+            let mut file = Order { layout: Layout::Portable, stream: &mut stream, row };
             record::load_fields(&mut file, &mut fields).map_err(|_| Error::InvalidBytes)?;
             file.row.fields = fields;
             checkpoint.orders.push(file.row);
@@ -218,6 +233,82 @@ impl CalamityCheckpoint {
             checkpoint.helpers.push(SavedContagion { order, fields, units });
         }
         checkpoint.next_helper_id = stream.word(0)? as i32;
+        if !matches!(stream, Stream::Read([])) {
+            return Err(Error::InvalidBytes);
+        }
+        checkpoint.validate()?;
+        Ok(checkpoint)
+    }
+}
+
+impl CalamityCheckpoint {
+    /// Native chunk 11. Unlike ECAL, the file saves current unit IDs in
+    /// the fields themselves. Resolve only installed player buckets here.
+    /// No holder is acquired until the entire checkpoint has been checked.
+    pub(crate) fn from_native(world: &crate::World, bytes: &[u8], version: (u32, u32)) -> Result<Self, Error> {
+        use crate::tech::calamity_class::ClassKey;
+        let mut stream = Stream::Read(bytes);
+        let mut checkpoint = Self::default();
+        let db = &world.shared.environment.calamities;
+        let live = |id: SavedUnitId| {
+            let Some(player) = id.player() else {
+                return false;
+            };
+            crate::units::player_units::player_unit_in(world, world.player_handle(player), id.raw()).is_some()
+        };
+        let mut slots = Vec::new();
+        for _ in 0..stream.count(0)? {
+            let row = SavedCalamity {
+                kind: 0,
+                target: None,
+                caster: None,
+                class_index: 0,
+                fields: Default::default(),
+                location: Default::default(),
+                rectangle: Default::default(),
+                tile: Default::default(),
+                generations: Vec::new(),
+            };
+            let mut file = Order { layout: Layout::Native, stream: &mut stream, row };
+            let mut fields = Default::default();
+            record::load_fields(&mut file, &mut fields).map_err(|_| Error::InvalidBytes)?;
+            let mut row = file.row;
+            let class = db.class(ClassKey::Index(row.class_index)).ok_or(Error::MissingClass)?;
+            row.kind = class.kind;
+            row.fields = fields;
+            row.target = fields.mHasTargetUnit.then(|| SavedUnitId::new(fields.mTargetUnitID));
+            row.caster = (fields.mOriginatingUnitID != u32::MAX).then(|| SavedUnitId::new(fields.mOriginatingUnitID));
+            // Native repair deletes casts whose references disappeared. Do
+            // not shift later contagion indices when a record is discarded.
+            if row.caster.into_iter().chain(row.target).any(|id| !live(id)) {
+                slots.push(None);
+                continue;
+            }
+            // FSLoadVector appends to the six entries on the new record.
+            row.generations.splice(..0, [0; 6]);
+            slots.push(Some(checkpoint.orders.len() as u32));
+            checkpoint.orders.push(row);
+        }
+        for _ in 0..stream.count(0)? {
+            let slot = stream.word(0)? as usize;
+            let mut fields = Default::default();
+            let mut ids = Vec::new();
+            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, version.0, version.1) != 0 {
+                return Err(Error::InvalidBytes);
+            }
+            let Some(&order) = slots.get(slot) else {
+                return Err(Error::InvalidHelper(fields.mHelperID));
+            };
+            let Some(order) = order else {
+                continue;
+            };
+            let units = ids.into_iter().map(SavedUnitId::new).filter(|&id| live(id)).collect();
+            checkpoint.next_helper_id = checkpoint.next_helper_id.max(fields.mHelperID);
+            checkpoint.helpers.push(SavedContagion { order, fields, units });
+        }
+        if crate::save_versions::EESaveHasContagionCounter(version.0, version.1) {
+            checkpoint.next_helper_id = checkpoint.next_helper_id.max(stream.word(0)? as i32);
+        }
         if !matches!(stream, Stream::Read([])) {
             return Err(Error::InvalidBytes);
         }
