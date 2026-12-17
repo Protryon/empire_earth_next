@@ -1302,6 +1302,24 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
     !out.is_empty()
 }
 
+/// Gather goals resolve targets by saved ID and sample height at their
+/// tile centres. An installed grid can extend beyond the playable mesh.
+pub(crate) fn installed_harvest_target(world: &crate::World, id: u32, target: UnitView<'_>) -> bool {
+    let (x, y) = target.tile_xy();
+    world.unit_store.object_of(id) == Some(target.handle())
+        && target.class_in(world).is_some()
+        && target.tile_in(world).is_some()
+        && world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
+}
+
+/// A field can be reached via a tile occupant or a retained gather
+/// goal. Verify the complex owner before converting back to an order ID.
+pub(super) fn installed_farm(world: &crate::World, farm: u64) -> bool {
+    UnitView::from_world_handle(world, farm).is_some_and(|u| {
+        u.valid() && u.class_in(world).is_some_and(|c| c.tile_size() > 0) && installed_harvest_target(world, u.id(), u)
+    })
+}
+
 /// The full ring search holds one mutable borrow because checking a farm's
 /// worker count can materialize an entry in the resource users table.
 pub(super) trait FarmScan {
@@ -1348,6 +1366,9 @@ impl super::step::UnitStep<'_> {
         let unit = self.world.units().get(self.key?)?;
         unit.rts.mTileNode?;
         let farm = self.world.units().handle_of_opt(unit.unit.mComplexUnit);
+        if super::rec::standalone_orders(self.world) && !installed_farm(self.world, farm) {
+            return None;
+        }
         let candidate = UuView(unit_record(self.world, farm));
         available_farm(candidate, player, free_only, |handle| self.world.units_mut().resource_users(handle))
     }

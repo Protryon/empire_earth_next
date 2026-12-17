@@ -379,7 +379,11 @@ pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
     {
         return NONE;
     }
-    part.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(NONE, |unit| unit.rts.mUnitID)
+    let Some(owner) = part.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return NONE };
+    if super::rec::standalone_orders(world) && !super::uu::installed_farm(world, owner.as_handle()) {
+        return NONE;
+    }
+    owner.rts.mUnitID
 }
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
