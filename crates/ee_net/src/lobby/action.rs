@@ -142,8 +142,10 @@ pub enum LobbyAction {
         mode: GameMode,
         name: String,
         data: FileData,
-        /// The slot patches applied after the settings name the file (a saved game's seats, by slot index).
-        seats: Vec<(u8, SlotPatch)>,
+        /// The seats the file gives (`None`: the room's slots stay): the slot patches are planned from the room
+        /// the settings change returns, and once more from a fresh read when one is refused (someone joined
+        /// meanwhile; [`LobbyProblem::SeatsChanged`] when that fails too).
+        seats: Option<super::seats::FileSeats>,
     },
     /// Says a line in the staging room, to all or to the team.
     GameChat {
@@ -259,6 +261,10 @@ pub enum LobbyProblem {
     NotInGame,
     /// "Resume" without a remembered sign-in.
     NothingRemembered,
+    /// A shared file cannot seat the room's people (planned from the room as the share found it).
+    Seats(super::seats::SeatError),
+    /// A shared file's seats were refused twice: the room kept changing under the share (a player joined).
+    SeatsChanged,
 }
 
 impl LobbyProblem {
@@ -296,6 +302,11 @@ impl fmt::Display for LobbyProblem {
             Self::NotInRoom => f.write_str("not in a room"),
             Self::NotInGame => f.write_str("not in a game"),
             Self::NothingRemembered => f.write_str("no remembered sign-in"),
+            Self::Seats(super::seats::SeatError::NotInGame(name)) => write!(f, "{name} is not in the saved game"),
+            Self::Seats(super::seats::SeatError::TooMany(count)) => {
+                write!(f, "more people than the scenario's {count} players")
+            }
+            Self::SeatsChanged => f.write_str("the room changed while the file was shared"),
         }
     }
 }

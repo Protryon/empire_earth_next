@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::cp::Selection;
+use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
 use super::fields::EeCpFields;
@@ -266,16 +267,7 @@ pub fn set_citizen_percentage_in(world: &mut crate::World, player: u64, value: f
 }
 
 fn clock(w: &crate::World) -> u32 {
-    WorldView::from_world(w).map_or(0, |v| v.game_time() as u32)
-}
-
-pub(crate) fn set_next_attack_time_in(world: &mut crate::World, player: u64, time: u32) {
-    let options = WorldView::from_world(world).map(|w| *w.game_options().get()).unwrap_or_default();
-    let epochs = (options.mEpochEnd - options.mEpochStart + 1) as i32;
-    let p = world.player_by_handle_mut(player).expect("registered player");
-    let random = p.ai_session().shared.random.clone();
-    let fields = &mut p.computer_mut().expect("computer player").fields;
-    fields.set_next_attack_time(time, epochs, is_deathmatch(&options), &random);
+    w.game_time_ms()
 }
 
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
@@ -293,29 +285,65 @@ pub(crate) fn record_income(player: &crate::world::Player, index: i32, amount: i
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
 
+fn rival_has_wonders(world: &crate::World, player_id: u32, rules: Option<PopulationRules>) -> bool {
+    use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in, meets_wonder_goal};
+    (0..count_in(world)).any(|team| {
+        !contains_in(world, team, player_id)
+            && rules.map_or_else(
+                || has_enough_wonders_in(world, team),
+                |r| meets_wonder_goal(world, team, r.wonders_to_win),
+            )
+    })
+}
+
+fn population_weights(data: &ee_data::tables::SimulationData) -> [f32; 2] {
+    use super::events as ev;
+    [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN].map(|i| data.cp_behavior(i as usize).mFloatValue)
+}
+
+/// An inactive computer can need the database weights on its first census.
+/// Reject a missing controller or unloaded weights before a scenario draw.
+pub(crate) fn can_recount(world: &crate::World, player: &crate::world::Player, rules: PopulationRules) -> bool {
+    if !player.is_computer() {
+        return true;
+    }
+    let Some(computer) = player.computer() else { return false };
+    let f = &computer.fields;
+    if f.mIgnoreOthers
+        || f.mActive
+        || f.mPopulationCap != 0
+        || rules.deathmatch
+        || rival_has_wonders(world, player.raw_id(), Some(rules))
+    {
+        return true;
+    }
+    let [other, own] = population_weights(world.data());
+    (other + own).is_finite() && other + own != 0.
+}
+
 /// Resolve the complete census in the current world. Human economy queries
 /// record their PLECs inside this CPEV before the adjusted cap is stored.
-struct RecountPopulation<'a>(&'a EeCpPlaceCtx);
+struct RecountPopulation<'a>(&'a EeCpPlaceCtx, Option<PopulationRules>);
 impl PlayerMutation for RecountPopulation<'_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
-        let ctx = self.0;
+        let Self(ctx, rules) = self;
         use super::events as ev;
-        use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
         let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
-        let weights = [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN]
-            .map(|i| ctx.session.data().cp_behavior(i as usize).mFloatValue);
+        let weights = population_weights(&ctx.session.data());
         let player = world.player_by_handle(ctx.player).expect("registered player");
         let fields = &player.computer().expect("computer player").fields;
         let policy = ev::PopulationPolicy::resolve(
             fields,
-            crate::units::player_econ::base_population_limit(world, player),
-            is_deathmatch(&ctx.game_options()),
+            population_base(world, player, rules),
+            rules.map_or_else(|| is_deathmatch(&ctx.game_options()), |r| r.deathmatch),
+            || rival_has_wonders(world, ctx.player_id, rules),
             || {
-                (0..count_in(world))
-                    .any(|team| !contains_in(world, team, ctx.player_id) && has_enough_wonders_in(world, team))
+                super::place_world::human_players_in(
+                    world,
+                    if rules.is_some() { crate::ids::PlayerId::MAX_SLOTS as u32 } else { player_count(world) },
+                )
             },
-            || super::place_world::human_players_in(world, player_count(world)),
         );
         let cap = ev::population_cap(
             policy,
@@ -331,7 +359,7 @@ impl PlayerMutation for RecountPopulation<'_> {
             || {
                 ctx.session.switches().cheat_on(
                     ctx.player_id as u64,
-                    ctx.lobby_options().mDifficulty,
+                    rules.map_or_else(|| ctx.lobby_options().mDifficulty, |r| r.lobby_difficulty),
                     ev::CP_CHEAT_POP_BAND,
                 )
             },
@@ -376,7 +404,9 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
 }
 
 /// Ordinary player calls honor the live kind tag even during installation and teardown.
+#[derive(Clone, Copy)]
 pub(crate) enum PopulationSeat {
+    Installed { slot: crate::ids::PlayerId, rules: PopulationRules },
     Slot(usize),
     Player(u64),
 }
@@ -387,6 +417,7 @@ impl Selection for PopulationSeat {
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         let handle = match self {
             Self::Player(handle) => handle,
+            Self::Installed { slot, .. } => return world.player(slot),
             Self::Slot(index) => {
                 let handle = crate::units::player_units::Roster::Slot(index).resolve(world);
                 return world.player_by_handle(handle);
@@ -396,13 +427,21 @@ impl Selection for PopulationSeat {
     }
 }
 
+fn population_base(world: &crate::World, player: &crate::world::Player, rules: Option<PopulationRules>) -> i32 {
+    rules.map_or_else(|| crate::units::player_econ::base_population_limit(world, player), |r| r.limit_for(player))
+}
+
 /// Only an inactive computer without an initialized cap needs an edit.
 /// Ordinary checks remain reads, including calls from player accounting.
-fn computer_limit(world: &crate::World, player: &crate::world::Player) -> std::ops::ControlFlow<i32, EeCpPlaceCtx> {
+fn computer_limit(
+    world: &crate::World,
+    player: &crate::world::Player,
+    rules: Option<PopulationRules>,
+) -> std::ops::ControlFlow<i32, EeCpPlaceCtx> {
     use std::ops::ControlFlow::{Break, Continue};
     let fields = &player.computer().expect("computer player").fields;
     if fields.mIgnoreOthers {
-        return Break(crate::units::player_econ::base_population_limit(world, player));
+        return Break(population_base(world, player, rules));
     }
     if fields.mPopulationCap != 0 || fields.mActive {
         return Break(fields.mPopulationCap);
@@ -418,19 +457,23 @@ pub(crate) fn production_limit(world: &mut crate::World, player: u64) -> i32 {
     if !owner.is_computer() {
         return crate::units::player_econ::base_population_limit(world, owner);
     }
-    match computer_limit(world, owner) {
+    match computer_limit(world, owner, None) {
         Break(limit) => limit,
-        Continue(ctx) => RecountPopulation(&ctx).apply_in(world),
+        Continue(ctx) => RecountPopulation(&ctx, None).apply_in(world),
     }
 }
 
 pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
     use std::ops::ControlFlow::{Break, Continue};
+    let rules = match seat {
+        PopulationSeat::Installed { rules, .. } => Some(rules),
+        _ => None,
+    };
     let decision = seat.read_for(owner, |world, p| {
         if p.is_computer() {
-            computer_limit(world, p)
+            computer_limit(world, p, rules)
         } else {
-            Break(crate::units::player_econ::base_population_limit(world, p))
+            Break(population_base(world, p, rules))
         }
     });
     match decision {
@@ -438,7 +481,7 @@ pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorl
         Some(Break(limit)) => limit,
         Some(Continue(ctx)) => {
             let cp = Cp { owner, ctx };
-            cp.notify(RecountPopulation(&cp.ctx))
+            cp.notify(RecountPopulation(&cp.ctx, rules))
         }
     }
 }
@@ -453,9 +496,9 @@ pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHan
         TotalPopulation { pending: true, garrisoned: false },
     );
     let player = world.player_by_handle(me.0).expect("live player");
-    let cap = match computer_limit(world, player) {
+    let cap = match computer_limit(world, player, None) {
         Break(limit) => limit,
-        Continue(ctx) => RecountPopulation(&ctx).apply_in(world),
+        Continue(ctx) => RecountPopulation(&ctx, None).apply_in(world),
     };
     (count, cap)
 }
@@ -1440,7 +1483,7 @@ impl<'t> Update<'t> {
         let action = self.cursor.next_in(world, player, time);
         if let Some(ops::TurnAction::Engine { population }) = action {
             if population {
-                RecountPopulation(&self.cp.ctx).apply_in(world);
+                RecountPopulation(&self.cp.ctx, None).apply_in(world);
                 let p = world.player_by_handle_mut(player).expect("registered player");
                 ops::finish_population(p, time);
             }

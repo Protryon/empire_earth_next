@@ -16,7 +16,9 @@ use ee_lobby_api::{
 use ee_net::lobby::{self as service, ActionKind, LobbyProblem, LobbyService, Secret};
 use time::OffsetDateTime;
 
-use super::backend::{Chat, Connection, CurrentRoom, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, Server};
+use super::backend::{
+    Chat, Connection, CurrentRoom, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, Server, ShareRefusal,
+};
 
 /// What the adapter keeps beside the service's state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -187,6 +189,18 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
 pub fn map_notice(notice: service::LobbyNotice) -> Option<LobbyNotice> {
     use ee_lobby_api::event::{RemovalReason, SessionEndReason};
     Some(match notice {
+        service::LobbyNotice::Refused { action: ActionKind::ShareFile, problem } => {
+            LobbyNotice::ShareRefused(match problem {
+                LobbyProblem::Seats(error) => ShareRefusal::Seats(error),
+                LobbyProblem::SeatsChanged => ShareRefusal::RoomChanged,
+                problem => {
+                    match map_notice(service::LobbyNotice::Refused { action: ActionKind::UpdateSettings, problem })? {
+                        LobbyNotice::Problem { code, detail } => ShareRefusal::Problem { code, detail },
+                        other => return Some(other),
+                    }
+                }
+            })
+        }
         service::LobbyNotice::Refused { action, problem } => {
             let (code, detail) = match problem {
                 LobbyProblem::Refused { code, detail } => (code, detail),

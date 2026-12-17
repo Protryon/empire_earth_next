@@ -174,6 +174,32 @@ pub fn fill(text: &str, args: &[&str]) -> String {
     out
 }
 
+/// A text of the port's own where no lobby string fits (the lobby's files have no such message): English and
+/// German, as the lobby service's refusals (`iced_ui::lobby_screens::problem`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortText {
+    pub en: &'static str,
+    pub de: &'static str,
+}
+
+impl PortText {
+    /// The text in `language` (a lobby translation folder's name: `en`, `de`, ...; English for the others).
+    pub fn get(self, language: &str) -> String {
+        if language == "de" { self.de } else { self.en }.to_owned()
+    }
+}
+
+/// The title of a share the service refused (the upload, the settings or the room's seats).
+pub const FILE_NOT_SHARED: PortText = PortText { en: "File Not Shared", de: "Datei nicht freigegeben" };
+/// The room changed under the share twice (a player joined between the host's view and the seats).
+pub const ROOM_CHANGED_WHILE_SHARING: PortText = PortText {
+    en: "A player joined while the file was shared; share it again.",
+    de: "Ein Spieler ist beigetreten, während die Datei freigegeben wurde. Bitte geben Sie sie erneut frei.",
+};
+/// The title of a scenario with too few players for the room's people (`IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY`
+/// is the text).
+pub const SCENARIO_TOO_SMALL: PortText = PortText { en: "Too Many Players", de: "Zu viele Spieler" };
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,6 +247,16 @@ mod tests {
     fn markers_fill_in_order() {
         assert_eq!(fill("Games: <s1> (<s2>)", &["3", "LAN"]), "Games: 3 (LAN)");
         assert_eq!(fill("no markers", &["x"]), "no markers");
+    }
+
+    #[test]
+    fn port_texts_are_english_but_in_german() {
+        assert_eq!(FILE_NOT_SHARED.get("en"), "File Not Shared");
+        assert_eq!(FILE_NOT_SHARED.get("fr"), "File Not Shared");
+        assert_eq!(FILE_NOT_SHARED.get("de"), "Datei nicht freigegeben");
+        for text in [FILE_NOT_SHARED, ROOM_CHANGED_WHILE_SHARING, SCENARIO_TOO_SMALL] {
+            assert!(!text.en.is_empty() && !text.de.is_empty() && text.en != text.de);
+        }
     }
 
     #[test]

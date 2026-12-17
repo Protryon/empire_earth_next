@@ -108,7 +108,9 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
     while let Some(step) = destruction.advance(cal(c), super::records::cal_links(c)) {
         match step {
             Release::StopSounds => stop_sounds(c),
-            Release::Media { class, caster } => unload_cast_media(session, class, caster),
+            Release::Media { class, caster } => {
+                cc::ClassSnapshot::read(class as u64, klass(class)).unload_assets(session, caster)
+            }
             Release::Unit(unit) => ee_sim::units::cu_fwd_view::release_unit_ref_in(session, unit),
             Release::ReleaseSounds => release_sounds(c),
         }
@@ -125,11 +127,6 @@ fn stop_sounds(handle: P) {
 fn release_sounds(handle: P) {
     calamity_release_sound(handle, false);
     calamity_release_sound(handle, true);
-}
-
-fn unload_cast_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, class: P, caster: u64) {
-    let player = owner.inspect(|world| ee_sim::tech::calamity_record::media_player(world, caster));
-    unload_class_media(owner, class, player as P);
 }
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
@@ -370,7 +367,6 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
                 calamity_class_update_sound(owner, handle, sound, -1., false);
             }
         }
-        Load { class, player } => load_class_media(owner, class, player, true),
         QuakeCamera { handle, volume, minimum, falloff, shake } => {
             super::calamity::quake_camera(owner, handle, volume, minimum, falloff, shake);
         }
@@ -410,7 +406,6 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
         StopPrimary { handle } => calamity_stop_sound(handle, false),
         StopSounds { handle } => stop_sounds(handle),
         ReleaseSounds { handle } => release_sounds(handle),
-        Unload { class, caster } => unload_cast_media(owner, class, caster),
     }
 }
 
@@ -420,15 +415,6 @@ pub fn calamity_dump_all(index: &Calamities, file: ee_base::fs::FileHandle) {
     for handle in index.active_handles() {
         calamity_dump(handle, file);
     }
-}
-
-/// `GetOutOfSynchChecksum`: the sum of the active calamities' (a long, wrapping).
-pub fn calamity_checksum_all(index: &Calamities) -> i32 {
-    let mut sum: i32 = 0;
-    for handle in index.active_handles() {
-        sum = sum.wrapping_add(ee_gamecpp_calamity_checksum(handle as *mut c_void));
-    }
-    sum
 }
 
 /// `EECalamity::GetOutOfSynchChecksum` (ee_tech calamity_record.rs checksum).
@@ -517,60 +503,8 @@ pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::Worl
     id
 }
 
-pub fn load_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P, on_demand: bool) {
-    use cc::ClassAsset::*;
-    for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
-        match asset {
-            Effect(effect) => crate::preload_media::effect_load(effect as P, on_demand),
-            Sound(sound) => {
-                super::media_load(sound as P, true);
-            }
-            Unit(index) => {
-                if on_demand {
-                    owner.update(|world| {
-                        ee_sim::units::player_rest::media_check(world, player as u64, index as i32, false)
-                    });
-                }
-                crate::preload::set_unit_class_media(owner, player, i64::from(index));
-            }
-            Buttons(index) => {
-                super::player_class_media(
-                    owner,
-                    player,
-                    index,
-                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-                );
-            }
-        }
-    }
-}
-
-fn unload_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P) {
-    use cc::ClassAsset::*;
-    for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
-        match asset {
-            Effect(effect) => crate::preload_media::effect_unload(effect as P),
-            Sound(sound) => {
-                super::media_load(sound as P, false);
-            }
-            Unit(index) => {
-                super::player_class_media(
-                    owner,
-                    player,
-                    index,
-                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                );
-            }
-            Buttons(index) => {
-                super::player_class_media(
-                    owner,
-                    player,
-                    index,
-                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
-                );
-            }
-        }
-    }
+pub(super) fn restore_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P) {
+    cc::ClassSnapshot::read(kl as u64, klass(kl)).restore_assets(owner, player as u64);
 }
 
 fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) {
@@ -821,7 +755,6 @@ mod tests {
         record.links.mClass = class;
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
         for request in [
-            Load { class, player: 0 },
             WarpSound { handle, departing: true },
             WarpSound { handle, departing: false },
             UpdateWarpSounds { handle },
@@ -833,7 +766,6 @@ mod tests {
             UpdateSound { handle, secondary: true },
             PlaySecondary { handle },
             StopSounds { handle },
-            Unload { class, caster: 0 },
             ReleaseSounds { handle },
         ] {
             present_order(&owner, request);

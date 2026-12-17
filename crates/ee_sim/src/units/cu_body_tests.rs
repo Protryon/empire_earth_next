@@ -609,12 +609,14 @@ fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
 fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
     fn data(bonus: i32) -> std::sync::Arc<ee_data::tables::SimulationData> {
         let mut data = ee_data::tables::SimulationData::default();
+        data.variants.push(Default::default());
         data.variants.push(ee_data::tables::EeDataGameVariantFields { mMoraleBonus: bonus, ..Default::default() });
         std::sync::Arc::new(data)
     }
 
     let mut world = crate::World::new();
     world.install_data(data(2));
+    world.set_game_variant(1);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mAreaEffectTemplates = [-1, 0, 2, 3];
     let key = world.register_upgrade(stats);
@@ -624,6 +626,7 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
     world.install_data(data(5));
     world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates[3] = 9;
     let second = AreaTemplate::read(&world, key, 3).unwrap();
+    world.set_game_variant(0);
     assert_eq!((first.index, second.index), (2, 9));
     assert_eq!((first.variant.morale_bonus(), second.variant.morale_bonus()), (2, 5));
     assert!(std::sync::Arc::ptr_eq(&first.records, &world.shared.areas));

@@ -139,7 +139,7 @@ mod imp {
     }
 
     fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
-        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::Slot::object)
+        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::WindowShell::object)
     }
 
     enum AppCmd<'a> {
@@ -319,16 +319,17 @@ mod imp {
                 }
                 AppCmd::RastActivateScreen(full, format) => {
                     let dx7 = crate::gamecpp::rast::rasterizer_objects().1;
-                    let win = g::get!(gGameWindow);
                     let win_rust = game_window_rust();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::Error::NotFound.code() as i64;
                     };
+                    let manager =
+                        ee_render::ge::cppobj::ManagerShell::from_handle(manager.address().expose_provenance());
                     (*dx7).activate_screen(
                         sid,
-                        manager.address(),
-                        win,
+                        manager.expect("the texture manager's slot"),
+                        super::super::game_window().expect("the game window"),
                         (*win_rust).width(),
                         (*win_rust).height(),
                         mode,
@@ -344,7 +345,7 @@ mod imp {
                                 screen,
                                 &mut RawGx,
                                 &mut RawHost,
-                                g::get!(gGameWindow),
+                                super::super::game_window().expect("the game window"),
                                 full,
                             ) as i64
                         })
@@ -356,7 +357,7 @@ mod imp {
                             screen,
                             &mut RawGx,
                             &mut RawHost,
-                            g::get!(gGameWindow),
+                            super::super::game_window().expect("the game window"),
                         );
                     });
                     0

@@ -210,10 +210,14 @@ impl<'t> BindingWorld<'t> {
     // Replay admission checked the installed computer and the VM's player
     // binding. No RTS header is needed to read that player's own records.
     fn actor(self, l: LuaCtx<'_>) -> Option<PlayerView<'t>> {
+        self.command_seat(l).map(|seat| seat.me)
+    }
+
+    fn command_seat(self, l: LuaCtx<'_>) -> Option<Seat<'t>> {
         if self.world.is_none() && !l.standalone() {
             return None;
         }
-        self.player_view()
+        self.seat()
     }
 
     pub(super) fn player_view(self) -> Option<PlayerView<'t>> {
@@ -330,12 +334,19 @@ impl<'t> Game<'t> {
         }
         None
     }
+}
 
+impl<'t> Seat<'t> {
     fn lookup_in(&self, world: &crate::World, id: i32) -> Option<UnitView<'t>> {
         if id <= 0 {
             return None;
         }
-        UnitView::of_handle_in(self.t, world, crate::units::uu_cases::world_unit_in(world, id as u32))
+        let handle = if self.t.view().is_some() {
+            crate::units::uu_cases::world_unit_in(world, id as u32)
+        } else {
+            crate::netmsg::bodies::linked_unit(world, id as u32)?
+        };
+        UnitView::of_handle_in(self.t, world, handle)
     }
 
     fn alive_in(&self, world: &crate::World, id: i32) -> Option<UnitView<'t>> {
@@ -357,7 +368,9 @@ impl<'t> Game<'t> {
         }
         unit.complex_unit_in(world)
     }
+}
 
+impl<'t> Game<'t> {
     /// `EECPUnitsOwn` -> the complex unit
     fn own(&self, s: StateRef, id: i32) -> Option<UnitView<'t>> {
         s.read(|world, state| self.own_in(world, state, id))
@@ -1496,7 +1509,11 @@ fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 fn hold(l: LuaCtx<'_>, input: BindingWorld<'_>, take_it: bool) -> i32 {
-    game!(l, input, g);
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        l.push_nil();
+        return 1;
+    };
     let _work = !take_it && opt_bool(l, 2, c"gather", false);
     let (s, n_ids) = StateRef::with_ids(l, input.player);
     l.charge(COST_CALL + n_ids as i64 * COST_ID);
@@ -1850,7 +1867,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
 
 /// Filter the live roster, reuse the selection buffer and reserve the
 /// step's order budget together. A partial match still admits the order.
-fn admit(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32> {
+fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32> {
     s.scan(|world, st| {
         st.ids2.clear();
         let mut reason = OK;
@@ -1879,7 +1896,7 @@ fn admit(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
         if st.ids2.is_empty() {
             return Err(if reason == OK { BAD_ARGUMENT } else { reason });
         }
-        if !st.within_limits(st.ids2.len() as i32, g.world.game_time() as i32) {
+        if !st.within_limits(st.ids2.len() as i32, g.game_time() as i32) {
             return Err(LIMIT);
         }
         Ok(())
@@ -1887,7 +1904,7 @@ fn admit(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
 }
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
-fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: i32, b: i32) {
+fn trace_cmd(g: &Seat<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: i32, b: i32) {
     if !crate::ai::personality::trace_on(g.me.player().ai_session()) {
         return;
     }
@@ -1909,13 +1926,13 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 }
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
-fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
+fn run(g: &Seat<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
     case_ops::exec(g, s, m, Some(CommandSelection::new(s.ctx, take_them)));
 }
 
 /// Only the plain ID array crosses Lua reads. Publish the input and
 /// used flag before charging. A budget error must leave the old selection intact.
-fn begin<'a>(l: LuaCtx<'a>, g: &Game<'_>, inside: bool, test: Test, verb: &str) -> Result<StateRef<'a>, i32> {
+fn begin<'a>(l: LuaCtx<'a>, g: &Seat<'_>, inside: bool, test: Test, verb: &str) -> Result<StateRef<'a>, i32> {
     let (s, count) = StateRef::with_ids(l, g.me_ptr);
     l.charge(COST_COMMAND + count as i64 * COST_ORDERED);
     if let Err(reason) = admit(g, s, inside, test) {
@@ -1968,7 +1985,7 @@ macro_rules! command {
 }
 
 /// The usual end: the trace line, then ok with the units' count
-fn done(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, verb: &str, a: i32, b: i32) -> i32 {
+fn done(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, verb: &str, a: i32, b: i32) -> i32 {
     let n = ids_len(s);
     trace_cmd(g, s, verb, OK, n, a, b);
     result(l, OK, n, 0)
@@ -2413,7 +2430,17 @@ fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.pack(ids, on)` and `ai.lock(ids, on)`
 fn switch(l: LuaCtx<'_>, input: BindingWorld<'_>, lock: bool) -> i32 {
     let verb = if lock { "lock" } else { "pack" };
-    command!(l, input, g, s, false, if lock { Test::Gate } else { Test::Any }, verb);
+    // Lock is a local selection edit. Packing can replace the unit and
+    // still needs the game's placement map.
+    let seat = if lock { input.command_seat(l) } else { input.game().map(|g| g.seat) };
+    let Some(g) = seat else {
+        StateRef::of(l, input.player);
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
+    let s = match begin(l, &g, false, if lock { Test::Gate } else { Test::Any }, verb) {
+        Ok(state) => state,
+        Err(n) => return n,
+    };
     let on = l.to_boolean(2);
     let msg = if lock { EEMessageID::kMessageLockUnlock } else { EEMessageID::kMessagePackUnpack };
     run(&g, s, &message(msg, Execution::Selection, &[V::I(on as i64)]), !lock);

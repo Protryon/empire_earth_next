@@ -1,6 +1,6 @@
 //! Shared graphic records. The preloader publishes a complete table and
 //! retains renderer resources through the last in-flight row reader.
-use super::graphic::{GraphicPart, Tags, TurretPart};
+use super::graphic::{GraphicGeometry, GraphicPart, Tags, TurretLayout, TurretPart};
 use super::model_handle::ModelHandle;
 use crate::world::unit_fields::EeUnitsWheel;
 use ee_base::render_ids::AnimatedTextureId;
@@ -85,6 +85,8 @@ impl Default for EeGameGraphicObject {
 }
 
 pub struct GraphicRow {
+    /// Fixed for the lifetime of this row, independent of renderer residency.
+    geometry: GraphicGeometry,
     /// The model registry belongs to the session that published this row.
     pub collision: super::collision::CollisionStore,
     pub usage: MediaUse,
@@ -123,12 +125,43 @@ pub struct GraphicTable {
 }
 
 impl GraphicTable {
+    /// Snapshot a definition supplied with its parts already populated.
     pub fn push(&mut self, owner: GraphicAllocation, collision: &super::collision::CollisionStore) -> usize {
+        let mounts = owner
+            .parts
+            .turrets
+            .iter()
+            .map(|part| {
+                let p = part.mPosition;
+                TurretPart { position: [p.x, p.y, p.z], transform: part.mTransformation.m }
+            })
+            .collect();
+        self.push_with_layout(owner, collision, TurretLayout(mounts))
+    }
+
+    pub fn push_with_layout(
+        &mut self,
+        owner: GraphicAllocation,
+        collision: &super::collision::CollisionStore,
+        layout: TurretLayout,
+    ) -> usize {
+        self.push_with_geometry(owner, collision, GraphicGeometry { layout, initial_radius: None })
+    }
+
+    /// Install geometry alongside the graphic definition, before any output
+    /// consumer runs.
+    pub fn push_with_geometry(
+        &mut self,
+        owner: GraphicAllocation,
+        collision: &super::collision::CollisionStore,
+        geometry: GraphicGeometry,
+    ) -> usize {
         if owner.record.fields.mMediaIndex == 0 {
             self.rows.push(None);
             return 0;
         }
         let row = Arc::new(GraphicRow {
+            geometry,
             usage: MediaUse::default(),
             storage: Box::new(Mutex::new(owner)),
             collision: collision.shared(),
@@ -229,10 +262,12 @@ impl GraphicLibrary {
         storage.record.mModel
     }
 
+    pub fn initial_radius(&self, handle: u64) -> Option<f32> {
+        self.lookup(handle as usize)?.geometry.initial_radius
+    }
+
     pub fn turret_count(&self, handle: u64) -> usize {
-        let Some(row) = self.lookup(handle as usize) else { return 0 };
-        let storage = row.storage.lock().unwrap();
-        storage.parts.turrets.len()
+        self.lookup(handle as usize).map_or(0, |row| row.geometry.layout.mounts().len())
     }
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
@@ -240,7 +275,7 @@ impl GraphicLibrary {
         let storage = row.storage.lock().unwrap();
         let parts = &storage.parts;
         crate::units::cu_life::GraphicComponents {
-            turrets: parts.turrets.len(),
+            turrets: row.geometry.layout.mounts().len(),
             orbitals: parts
                 .orbitals
                 .iter()
@@ -256,20 +291,17 @@ impl GraphicLibrary {
 
     pub fn turret(&self, handle: u64, index: usize) -> Option<TurretPart> {
         let row = self.lookup(handle as usize)?;
-        let storage = row.storage.lock().unwrap();
-        let part = storage.parts.turrets.get(index)?;
-        let p = part.mPosition;
-        Some(TurretPart { position: [p.x, p.y, p.z], transform: part.mTransformation.m })
+        row.geometry.layout.mounts().get(index).copied()
     }
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
         let Some(row) = self.lookup(handle as usize) else { return GraphicPart::default() };
         let storage = row.storage.lock().unwrap();
-        part_snapshot(&storage, animation, tags)
+        part_snapshot(&storage, animation, tags, row.geometry.layout.mounts().len())
     }
 }
 
-pub fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags) -> GraphicPart {
+fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags, turrets: usize) -> GraphicPart {
     let r = &storage.record;
     let model = r.mModels.get(animation).copied().flatten();
     let list = r.mTags.as_ref().and_then(|lists| match tags {
@@ -287,10 +319,10 @@ pub fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags) 
         sounds: [&r.mSounds1, &r.mSounds2].map(|v| v.get(animation).copied().unwrap_or_default() as u64),
         top: point(r.mTopPoint),
         default_point: point(r.mDefaultPoint),
-        turrets: storage.parts.turrets.len(),
+        turrets,
         tag_count: list.map(|v| v.len()),
         turret_models: if matches!(tags, Tags::WeaponWithTurrets) {
-            storage.parts.turrets.iter().map(|p| p.mModel).collect()
+            storage.parts.turrets.iter().take(turrets).map(|p| p.mModel).collect()
         } else {
             Vec::new()
         },
@@ -305,19 +337,77 @@ mod tests {
     use crate::world::outputs::Output;
     use std::panic::Location;
 
-    fn row() -> Arc<GraphicRow> {
-        let mut table = GraphicTable::default();
+    fn allocation() -> GraphicAllocation {
         let mut record = EeGameGraphicObject::default();
         record.fields.mMediaIndex = 7;
-        let handle = table.push(
-            GraphicAllocation {
-                record,
-                names: Box::new(std::array::from_fn(|_| Box::default())),
-                parts: Default::default(),
-            },
-            &super::super::collision::CollisionStore::new(),
-        );
+        GraphicAllocation {
+            record,
+            names: Box::new(std::array::from_fn(|_| Box::default())),
+            parts: Default::default(),
+        }
+    }
+
+    fn row() -> Arc<GraphicRow> {
+        let mut table = GraphicTable::default();
+        let handle = table.push(allocation(), &super::super::collision::CollisionStore::new());
         table.lookup(handle).unwrap()
+    }
+
+    #[test]
+    fn installed_mounts_keep_order_and_transforms_without_a_media_consumer() {
+        use super::super::model_info::{self, ModelInfo};
+        let (mut model, shared) = model_info::tests::sample();
+        let mut child = model.sub_models[0].clone();
+        child.name = b"turret_inner".to_vec();
+        child.frames[0].transform.m[1][3] = 3.;
+        let outer = &mut model.sub_models[0];
+        outer.name = b"turret_base".to_vec();
+        outer.frames[0].transform.m[1][3] = 2.;
+        outer.counts.as_mut().unwrap().sub_model = 1;
+        outer.sub_models.push(child.clone());
+        // The refused second child leaves a hole. A mixed-case prefix
+        // is not a mount, even when the other model fields are identical.
+        child.name = b"Turret_end".to_vec();
+        model.sub_models.push(child);
+        let layout = TurretLayout::from_model(&ModelInfo::from_cem(&model, &shared));
+        let graphics = GraphicLibrary::new();
+        let collision = super::super::collision::CollisionStore::new();
+        let mut table = GraphicTable::default();
+        let id = table.push_with_layout(allocation(), &collision, layout);
+        let empty = table.push_with_layout(allocation(), &collision, TurretLayout::default());
+        drop(graphics.replace(table, |_| {}));
+        let check = || {
+            let handle = id as u64;
+            assert_eq!(graphics.turret_count(handle), 2);
+            assert_eq!(graphics.components(handle).turrets, 2);
+            assert_eq!(graphics.part(handle, 0, Tags::WeaponWithTurrets).turrets, 2);
+            assert_eq!(graphics.turret(handle, 0).unwrap().position, [1., 2., 0.]);
+            let inner = graphics.turret(handle, 1).unwrap();
+            assert_eq!(inner.position, [1.5, 5., 0.]);
+            assert_eq!(inner.transform[1][3], 5.);
+            assert!(graphics.turret(handle, 2).is_none());
+            assert_eq!(graphics.turret_count(empty as u64), 0);
+            assert!(graphics.turret(empty as u64, 0).is_none());
+        };
+        check();
+        let owner: &dyn GameWorld = &TestOwner::default();
+        let row = graphics.lookup(id).unwrap();
+        row.clone().load_media(owner, true);
+        row.clone().load_media(owner, false);
+        drop(owner.update(crate::World::take_outputs));
+        check();
+        // A different renderer's part list cannot override either definition.
+        for handle in [id, empty] {
+            let row = graphics.lookup(handle).unwrap();
+            row.storage.lock().unwrap().parts.turrets.push(EeTurretPart {
+                mModel: None,
+                mPosition: Default::default(),
+                mTransformation: Default::default(),
+            });
+        }
+        check();
+        row.storage.lock().unwrap().parts = GraphicParts::default();
+        check();
     }
 
     #[test]

@@ -1404,7 +1404,7 @@ impl LinkChange {
         mut retain: impl FnMut(&mut T, u64),
     ) {
         match self.link {
-            Link::HomeBase => {
+            Link::HomeBase | Link::LandAtHomeBase => {
                 if self.next != 0 {
                     retain(context, self.next);
                 }
@@ -1462,7 +1462,14 @@ pub fn set_last_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
 
 /// `SetHomeBase(base)`: the unit's home base (reference counted).
 pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
-    set_link(h, unit, base, Query::HomeBase, Link::HomeBase);
+    return_to_base(h, unit, base, true);
+}
+
+/// Reset flight time only after releasing the previous base and publishing
+/// the new link. A final release can retire the aircraft before publication.
+pub(crate) fn return_to_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64, keep: bool) {
+    let link = if keep { Link::HomeBase } else { Link::LandAtHomeBase };
+    set_link(h, unit, base, Query::HomeBase, link);
 }
 
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).

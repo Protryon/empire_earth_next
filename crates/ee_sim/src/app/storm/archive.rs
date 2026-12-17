@@ -120,8 +120,8 @@ impl EeEnvironmentFields {
         file.write_f32(self.mWindRate)?;
         file.write_u32(self.mNextStep)?;
         file.write_i32(self.mInterval)?;
-        for color in [self.mC24, self.mC18] {
-            ee_data::value_codecs::color_save(&color, file)?;
+        for color in [&self.mC24, &self.mC18] {
+            ee_data::value_codecs::color_save(color, file)?;
         }
         file.write_u32(self.mL50)
     }

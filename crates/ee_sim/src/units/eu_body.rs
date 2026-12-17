@@ -111,7 +111,7 @@ impl MoveOrigin {
         use super::player_lists::{move_off_map, OffMapOp};
         if to.0 == OFF_MAP {
             let (x, y) = self.coords;
-            let time = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+            let time = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
             let op = OffMapOp::Add { unit, x: x as i32, y: y as i32, time };
             self.release = move_off_map(world, self.owner, op);
         } else if self.coords.0 == OFF_MAP {

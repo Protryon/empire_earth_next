@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
-use crate::gfx::effect_common::{ee_gfx_storm_new, with_storm};
+use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_storm::EeGfxStormDrop;
@@ -83,7 +83,7 @@ impl Effect3DHost for Host {
 fn storm(kind: i32, h: &mut Host) -> Box<EeGfxEffectRecord> {
     let mut r = Box::new(EeGfxEffectRecord::new(kind));
     let tiles = [[2, 3], [3, 3], [4, 3], [5, 3]];
-    ee_gfx_storm_new(&mut r, &tiles);
+    r.init_storm(&tiles);
     call(EeGfxEffect3DOp::Create, &mut r, &facts(), h, &mut LogRaster::default());
     r
 }
@@ -269,7 +269,7 @@ fn a_storm_saves_and_loads_after_its_base() {
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, lr, &mut f, 0, 0, &mut h), 0);
     assert_eq!((lr.storm.center_x, lr.storm.center_y), (3, 3));
     // SAFETY: both live
-    assert_eq!(crate::gfx::effect_common::ee_gfx_storm_tile_count(&l), 4);
+    assert_eq!(l.storm_tile_count(), 4);
 }
 
 #[derive(Default)]

@@ -505,7 +505,7 @@ fn save_to_file(spec: &mut ee_base::fs::spec::FileSpec, time: u32) -> i64 {
     }
     let report: &std::ffi::CStr =
         if r == PF_OK { c"Game saved.  " } else { c"Error saving game.  Please report this bug." };
-    super::utilities::ee_gamecpp_report_load_failure(report, false, std::ptr::null_mut());
+    super::utilities::report_load_failure(report, false, std::ptr::null_mut());
     r
 }
 
@@ -787,7 +787,7 @@ fn load_game(
         }
     }
     if result.is_none() {
-        super::utilities::ee_gamecpp_report_load_failure(c"Load game file is corrupt.", false, std::ptr::null_mut());
+        super::utilities::report_load_failure(c"Load game file is corrupt.", false, std::ptr::null_mut());
         super::state::ee_gamecpp_state_clear(owner, st as *mut c_void);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");

@@ -75,70 +75,84 @@ pub fn evaluate<H: Host>(
     time: f32,
     out: &mut Vec<EeScenarioTimedEffect>,
 ) {
-    let Ok(fired) = check(state, in_world_cinematic, conditions, time, |index| {
-        Ok::<_, std::convert::Infallible>(host.read(ScenarioRead::Condition(index as i32)) == 1)
-    });
-    if fired {
-        schedule(effects, time, out, |groups| host.read(ScenarioRead::Random(0, groups)) as i32);
+    let Some(mut chain) = Chain::start(state, in_world_cinematic) else { return };
+    while let Some(index) = chain.next(conditions) {
+        let value = host.read(ScenarioRead::Condition(index as i32)) == 1;
+        chain.answer(conditions, value);
+    }
+    if chain.finish(state, time) {
+        let last = last_group(effects);
+        let chosen = if last > 0 { host.read(ScenarioRead::Random(0, last)) as i32 } else { 0 };
+        schedule(effects, time, out, chosen);
     }
 }
 
-/// Test conditions only as the AND/OR chain reaches them. An unavailable
-/// external condition leaves the duration and firing state untouched.
-pub(super) fn check<E>(
-    state: &mut EeScenarioTriggerState,
-    in_world_cinematic: bool,
-    conditions: &[EeScenarioConditionEntry],
-    time: f32,
-    mut condition: impl FnMut(u32) -> Result<bool, E>,
-) -> Result<bool, E> {
-    if !state.is_on || (in_world_cinematic && !state.is_in_cinematic) {
-        return Ok(false);
+/// The wrapper position belongs to the original trigger snapshot, even
+/// when evaluating one condition temporarily yields to gameplay.
+pub(super) struct Chain {
+    position: usize,
+    result: bool,
+}
+
+impl Chain {
+    pub(super) fn start(state: &EeScenarioTriggerState, cinematic: bool) -> Option<Self> {
+        (state.is_on && (!cinematic || state.is_in_cinematic)).then_some(Self { position: 0, result: false })
     }
-    let count = conditions.len();
-    let mut next = true;
-    let mut result = false;
-    let mut i = 0;
-    while i < count && next {
-        result = combine(&conditions[i], condition(conditions[i].condition)?, &mut next);
-        if !next && conditions[i].op == EE_SCENARIO_OPERATOR_AND {
-            // a false AND: on after the next OR entry (the loop's increment skips that entry itself)
-            if let Some(j) = (i + 1..count).find(|&j| conditions[j].op == EE_SCENARIO_OPERATOR_OR) {
-                i = j;
-                next = true;
+
+    pub(super) fn next(&self, entries: &[EeScenarioConditionEntry]) -> Option<u32> {
+        entries.get(self.position).map(|entry| entry.condition)
+    }
+
+    pub(super) fn answer(&mut self, entries: &[EeScenarioConditionEntry], value: bool) {
+        let entry = &entries[self.position];
+        let mut next = true;
+        self.result = combine(entry, value, &mut next);
+        self.position += 1;
+        if !next {
+            // A false AND skips the OR wrapper too, then tries the next group.
+            self.position = if entry.op == EE_SCENARIO_OPERATOR_AND {
+                (self.position..entries.len())
+                    .find(|&i| entries[i].op == EE_SCENARIO_OPERATOR_OR)
+                    .map_or(entries.len(), |i| i + 1)
+            } else {
+                entries.len()
+            };
+        }
+    }
+
+    pub(super) fn finish(self, state: &mut EeScenarioTriggerState, time: f32) -> bool {
+        if !self.result {
+            state.condition_start_time = 0;
+            return false;
+        }
+        if state.condition_duration != 0 {
+            if state.condition_start_time == 0 {
+                state.condition_start_time = ftol(time) as u32;
+                return false;
+            }
+            if state.condition_duration as f32 > (time - state.condition_start_time as f32) * 0.001 {
+                return false;
             }
         }
-        i += 1;
-    }
-    if !result {
+        state.has_fired = true;
         state.condition_start_time = 0;
-        return Ok(false);
-    }
-    if state.condition_duration != 0 {
-        if state.condition_start_time == 0 {
-            state.condition_start_time = ftol(time) as u32;
-            return Ok(false);
+        if !state.is_looping {
+            state.is_on = false;
         }
-        if state.condition_duration as f32 > (time - state.condition_start_time as f32) * 0.001 {
-            return Ok(false);
-        }
+        true
     }
-    state.has_fired = true;
-    state.condition_start_time = 0;
-    if !state.is_looping {
-        state.is_on = false;
-    }
-    Ok(true)
+}
+
+pub(super) fn last_group(effects: &[EeScenarioEffectEntry]) -> i32 {
+    effects.iter().filter(|e| e.op == EE_SCENARIO_OPERATOR_OR).count() as i32
 }
 
 pub(super) fn schedule(
     effects: &[EeScenarioEffectEntry],
     time: f32,
     out: &mut Vec<EeScenarioTimedEffect>,
-    choose: impl FnOnce(i32) -> i32,
+    chosen: i32,
 ) {
-    let groups = effects.iter().filter(|e| e.op == EE_SCENARIO_OPERATOR_OR).count() as i32;
-    let chosen = if groups > 0 { choose(groups) } else { 0 };
     let mut group = 0i32;
     for e in effects {
         if group == chosen {

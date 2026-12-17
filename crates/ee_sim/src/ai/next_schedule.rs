@@ -15,7 +15,7 @@ use crate::world::{game_hooks::WorldStore, view::WorldPublication};
 #[derive(Debug)]
 pub(crate) struct Schedule {
     players: Vec<u64>,
-    installed: bool,
+    pub(in crate::ai) installed: bool,
     interval: u32,
     cursor: SavedSchedule,
     // Restored VMs resolve permissions once on open. A later seat must

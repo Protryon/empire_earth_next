@@ -623,14 +623,15 @@ fn the_host_picks_a_scenario_or_saved_game_and_shares_it() {
     use crate::lobby::game_files::FileSeats;
     l.share_file(ApiMode::Scenario, "Coast.SCN", b"map".to_vec(), Some(&FileSeats::Scenario(1)));
     assert!(l.backend().sent.is_empty());
-    assert!(matches!(l.dialog(), Some(Dialog::Message { text, .. }) if text == "too many players: 1"));
+    assert!(matches!(l.dialog(), Some(Dialog::Message { title, text })
+        if title == "Too Many Players" && text == "too many players: 1"));
     l.dialogs_action(lobby_dialogs::Action::DismissDialog);
     l.share_file(ApiMode::Scenario, "Coast.SCN", b"map".to_vec(), Some(&FileSeats::Scenario(2)));
     let shared = LobbyAction::ShareFile {
         mode: ApiMode::Scenario,
         name: "Coast.SCN".into(),
         bytes: b"map".to_vec(),
-        seats: Vec::new(),
+        seats: Some(FileSeats::Scenario(2)),
     };
     assert_eq!(l.backend().sent, [shared]);
     let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
@@ -644,7 +645,8 @@ fn the_host_picks_a_scenario_or_saved_game_and_shares_it() {
     l.backend_mut().sent.clear();
     l.staging_action(ws::Action::LaunchGame);
     assert!(l.backend().sent.is_empty(), "no launch");
-    assert!(matches!(l.dialog(), Some(Dialog::Message { text, .. }) if text == "too many players: 2"));
+    assert!(matches!(l.dialog(), Some(Dialog::Message { title, text })
+        if title == "EELobbyGame.StartGameError" && text == "too many players: 2"));
     l.dialogs_action(lobby_dialogs::Action::DismissDialog);
     l.backend_mut().state.staging.as_mut().unwrap().slots[4].user = None;
     l.staging_action(ws::Action::LaunchGame);
@@ -656,7 +658,43 @@ fn the_host_picks_a_scenario_or_saved_game_and_shares_it() {
     let saved = FileSeats::Saved(vec![SavedPlayer { kind: 1, name: "Max".into(), team: 1, color: 0 }]);
     l.share_file(ApiMode::SavedGame, "Old.ees", b"save".to_vec(), Some(&saved));
     assert!(l.backend().sent.is_empty());
-    assert!(matches!(l.dialog(), Some(Dialog::Message { text, .. }) if text.contains("PlayerNotInGame")));
+    assert!(matches!(l.dialog(), Some(Dialog::Message { title, text })
+        if title == "EELobbyInterface.LoadGameError" && text.contains("PlayerNotInGame")));
+}
+
+#[test]
+fn a_share_the_service_refused_says_why_under_its_own_title() {
+    use super::super::backend::ShareRefusal;
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let mut l = lobby(b);
+    let shown = |l: &mut ProtocolLobby<FakeBackend>, refusal| {
+        l.backend_mut().notices.push(LobbyNotice::ShareRefused(refusal));
+        l.poll();
+        let Some(Dialog::Message { title, text }) = l.dialog().cloned() else { panic!("no message box") };
+        l.dialogs_action(lobby_dialogs::Action::DismissDialog);
+        (title, text)
+    };
+    // the room changed under the seats twice (players joined meanwhile)
+    assert_eq!(
+        shown(&mut l, ShareRefusal::RoomChanged),
+        ("File Not Shared".into(), "A player joined while the file was shared; share it again.".into())
+    );
+    // the server's refusal of the upload: its own text, not a generic one
+    assert_eq!(
+        shown(&mut l, ShareRefusal::Problem { code: ProblemCode::TooLarge, detail: None }),
+        ("File Not Shared".into(), "The file is too large for the server.".into())
+    );
+    // the seats as the service found the room
+    use crate::lobby::game_files::SeatError;
+    assert_eq!(
+        shown(&mut l, ShareRefusal::Seats(SeatError::TooMany(2))),
+        ("Too Many Players".into(), "too many players: 2".into())
+    );
+    assert_eq!(
+        shown(&mut l, ShareRefusal::Seats(SeatError::NotInGame("Bea".into()))),
+        ("EELobbyInterface.LoadGameError".into(), "EELobbyInterface.PlayerNotInGame".into())
+    );
 }
 
 #[test]

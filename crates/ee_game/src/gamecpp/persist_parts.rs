@@ -901,21 +901,19 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
         super::calamity_objects::calamity_set_unit(owner, calamity, caster, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                crate::gamecpp::calamity_objects::load_class_media(
+                crate::gamecpp::calamity_objects::restore_class_media(
                     owner,
                     class,
                     crate::gamecpp::records::g_player(0),
-                    false,
                 );
             } else {
                 error = 9;
             }
         } else {
-            crate::gamecpp::calamity_objects::load_class_media(
+            crate::gamecpp::calamity_objects::restore_class_media(
                 owner,
                 class,
                 crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize,
-                false,
             );
         }
         if cal(calamity).mHasTargetUnit {
@@ -1227,12 +1225,12 @@ mod tests {
         let (handle, _) = db.activate_order(storm, &snapshot);
         // The roster assigns an ID after the pending storm is bound.
         world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037;
-        let checksum = crate::gamecpp::calamity_objects::calamity_checksum_all(&db);
+        let checksum = db.sync_checksum();
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = Pf(memory.handle());
         assert_eq!(save_active_calamities(&db, file), [handle]);
         assert_eq!(cal(handle).mTargetUnitID, u32::MAX);
-        assert_eq!(crate::gamecpp::calamity_objects::calamity_checksum_all(&db), checksum);
+        assert_eq!(db.sync_checksum(), checksum);
 
         crate::gamecpp::mem_file_rewind(file.0);
         let mut count = 0;

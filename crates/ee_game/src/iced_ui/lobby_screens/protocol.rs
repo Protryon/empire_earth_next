@@ -19,7 +19,7 @@ use ee_lobby_api::{
 };
 
 use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
-use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState};
+use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, ShareRefusal};
 use super::problem;
 
 /// The service's ids as the screens' numbers: index + 1 (0 is no one).
@@ -188,6 +188,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     }
                     self.show_problem(code);
                 }
+                LobbyNotice::ShareRefused(refusal) => self.show_share_refusal(refusal),
                 LobbyNotice::AccountCreated => self.pending = None,
                 LobbyNotice::RemovedFromGame { banned } => {
                     // GameStagingLogic's message boxes (`BannedTitle`/`BannedDetails`, `KickedTitle`/...)
@@ -576,37 +577,54 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     /// for (`IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY`, the original's start check).
     pub fn share_file(&mut self, mode: ApiMode, name: &str, bytes: Vec<u8>, seats: Option<&game_files::FileSeats>) {
         let Some(staging) = self.state().staging.as_ref() else { return };
-        let seats_of = seats;
-        let seats = match seats.map(|seats| game_files::seat_plan(seats, staging)) {
-            None => Vec::new(),
-            Some(Ok(seats)) => seats,
-            Some(Err(error)) => {
-                let get = |r: &str, n: &str| (self.lookup)(r, n).unwrap_or_else(|| format!("{r}.{n}"));
-                let title = get("EELobbyInterface", "LoadGameError");
-                let text = match error {
-                    game_files::SeatError::NotInGame(player) => {
-                        crate::lobby::strings::fill(&get("EELobbyInterface", "PlayerNotInGame"), &[&player])
-                    }
-                    game_files::SeatError::TooMany(count) => game_files::too_many_players_text(count),
-                };
-                self.dialog = Some(Dialog::Message { title, text });
-                return;
-            }
-        };
+        // checked against the room as this client sees it (nothing uploaded when it cannot seat it); the service
+        // plans the seats again from the room it changes
+        if let Some(Err(error)) = seats.map(|seats| game_files::seat_plan(seats, staging)) {
+            return self.show_share_refusal(ShareRefusal::Seats(error));
+        }
         self.picking = None;
-        self.scenario = match seats_of {
+        self.scenario = match seats {
             Some(game_files::FileSeats::Scenario(count)) => Some((name.to_owned(), *count)),
             _ => None,
         };
-        self.send(LobbyAction::ShareFile { mode, name: name.to_owned(), bytes, seats });
+        self.send(LobbyAction::ShareFile { mode, name: name.to_owned(), bytes, seats: seats.cloned() });
     }
 
-    /// A saved game that cannot be read (`EELobbyInterface.ErrorReadingFile`).
+    /// A saved game that cannot be read (`EELobbyInterface.ErrorReadingFile`, titled `LoadGameError`: the
+    /// original's pair).
     #[cfg_attr(test, allow(dead_code))]
     pub fn show_file_error(&mut self) {
         let get = |r: &str, n: &str| (self.lookup)(r, n).unwrap_or_else(|| format!("{r}.{n}"));
         let title = get("EELobbyInterface", "LoadGameError");
         self.dialog = Some(Dialog::Message { title, text: get("EELobbyInterface", "ErrorReadingFile") });
+    }
+
+    /// A refused share's message box, each with its own title:
+    /// - a seated player missing from the saved game: the original's `EELobbyInterface` pair, `LoadGameError` and
+    ///   `PlayerNotInGame` (the player's name);
+    /// - more people than the scenario's players: "Too Many Players" and `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY`;
+    /// - the room changed under the seats twice: "File Not Shared", "A player joined while the file was shared;
+    ///   share it again.";
+    /// - the server refused the upload or the settings: "File Not Shared" and the refusal's text.
+    pub fn show_share_refusal(&mut self, refusal: ShareRefusal) {
+        use crate::lobby::strings;
+        let get = |r: &str, n: &str| (self.lookup)(r, n).unwrap_or_else(|| format!("{r}.{n}"));
+        let (title, text) = match refusal {
+            ShareRefusal::Seats(game_files::SeatError::NotInGame(player)) => (
+                get("EELobbyInterface", "LoadGameError"),
+                strings::fill(&get("EELobbyInterface", "PlayerNotInGame"), &[&player]),
+            ),
+            ShareRefusal::Seats(game_files::SeatError::TooMany(count)) => {
+                (strings::SCENARIO_TOO_SMALL.get(&self.language), game_files::too_many_players_text(count))
+            }
+            ShareRefusal::RoomChanged => {
+                (strings::FILE_NOT_SHARED.get(&self.language), strings::ROOM_CHANGED_WHILE_SHARING.get(&self.language))
+            }
+            ShareRefusal::Problem { code, .. } => {
+                (strings::FILE_NOT_SHARED.get(&self.language), self.problem_text(code))
+            }
+        };
+        self.dialog = Some(Dialog::Message { title, text });
     }
 
     /// A user this client has seen by `name` (the room's members, friends, the game list's hosts).
@@ -866,8 +884,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             A::SetReady(ready) => Some(LobbyAction::SetReady(ready)),
             A::LaunchGame => match self.scenario_overfull() {
                 Some(count) => {
+                    // the original's start check: `EELobbyGame.StartGameError`
                     let get = |r: &str, n: &str| (self.lookup)(r, n).unwrap_or_else(|| format!("{r}.{n}"));
-                    let title = get("EELobbyInterface", "LoadGameError");
+                    let title = get("EELobbyGame", "StartGameError");
                     self.dialog = Some(Dialog::Message { title, text: game_files::too_many_players_text(count) });
                     None
                 }

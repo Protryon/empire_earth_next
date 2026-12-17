@@ -802,14 +802,20 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
     }
     let (count, units) = crate::units::us_check::chain_hash(world);
     let published = WorldView::from_world(world);
-    let current = published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32);
+    let installed = published.is_none() && world.ai_schedule.installed;
+    let current = if installed {
+        world.shared.clock.saved().mCurrentTick
+    } else {
+        published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32)
+    };
     let hash = crate::ai::next_sync::TraceHash {
         time,
         units: [current, count, units],
         seed: world.shared.random.seed(),
         inputs: *inputs,
     };
-    Some(hash.line(crate::ai::checksum(world)))
+    let checksum = if installed { crate::ai::installed_checksum(world) } else { crate::ai::checksum(world) };
+    Some(hash.line(checksum))
 }
 
 /// Per-player checksum inputs for EE-SIM's state dump.
@@ -818,6 +824,8 @@ pub fn out_of_synch_dump(world: &crate::World) -> Vec<u8> {
     if let Some(view) = WorldView::from_world(world) {
         let players = view.published_players().map(|player| player.handle());
         crate::ai::next_sync::sync_state_in(world, players, Some(&mut text));
+    } else if world.ai_schedule.installed {
+        crate::ai::next_sync::sync_installed(world, Some(&mut text));
     }
     text
 }

@@ -339,6 +339,104 @@ fn multi_node_multi_lod_gltf() -> Vec<u8> {
     .into_bytes()
 }
 
+#[test]
+fn turret_scan_uses_the_shared_model_once_with_glb_priority_and_escaped_names() {
+    let json = String::from_utf8(multi_node_multi_lod_gltf()).unwrap().replace("child_part", r"t\u0075rret_arm");
+    let mut padded = json.as_bytes().to_vec();
+    padded.resize(padded.len().next_multiple_of(4), b' ');
+    let mut glb = b"glTF".to_vec();
+    glb.extend_from_slice(&2u32.to_le_bytes());
+    glb.extend_from_slice(&(20 + padded.len() as u32).to_le_bytes());
+    glb.extend_from_slice(&(padded.len() as u32).to_le_bytes());
+    glb.extend_from_slice(b"JSON");
+    glb.extend_from_slice(&padded);
+
+    let host = TestHost::new(&[("gun.glb", &glb), ("gun.gltf", b"unused"), ("other.gltf", json.as_bytes())]);
+    let model = find_model(&host, b"gun", &[(1, -1)]).unwrap();
+    let expected = GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[(1, -1)]));
+    assert_eq!(expected.layout.mounts().len(), 1);
+    assert_eq!(host.take_log(), ["read gun.glb true"]);
+    let mut layouts = GraphicDefinitions::new(host);
+    for name in [b"gun".as_slice(), b"other", b"gun"] {
+        assert_eq!(layouts.geometry(name, b"").layout.mounts(), expected.layout.mounts());
+    }
+    assert_eq!(layouts.host.take_log(), ["read gun.glb true", "read other.glb false", "read other.gltf true"]);
+}
+
+#[test]
+fn model_geometry_matches_imported_radii_and_part_zero_selection() {
+    let base = String::from_utf8(multi_node_multi_lod_gltf()).unwrap();
+    let named = base.replace(r#""lods":"#, r#""radii":[4.2500001,9.0],"lods":"#);
+    let invalid = named.replace("[4.2500001,9.0]", "[488.0]");
+    let host = TestHost::new(&[
+        ("base.gltf", base.as_bytes()),
+        ("named.gltf", named.as_bytes()),
+        ("badcount.gltf", invalid.as_bytes()),
+    ]);
+    let mut definitions = GraphicDefinitions::new(host);
+    let expected = |source: &str| {
+        let model = gltf_to_model(source.as_bytes(), None, SharedFrames(&[])).unwrap();
+        ModelInfo::from_cem(&model, &[]).radius(0)
+    };
+    let radius = expected(&base);
+    let declared = expected(&named);
+    assert!(radius.is_some());
+    assert_eq!(declared, Some(4.25));
+    assert_ne!(radius, declared);
+    assert_eq!(definitions.geometry(b"base", b"").initial_radius, radius);
+    assert_eq!(definitions.geometry(b"base", b"named").initial_radius, declared);
+    assert_eq!(definitions.geometry(b"named", b"badcount").initial_radius, radius);
+    assert_eq!(definitions.geometry(b"", b"named").initial_radius, declared);
+    assert_eq!(definitions.geometry(b"base", b"missing").initial_radius, None);
+    assert_eq!(definitions.geometry(b"", b"").initial_radius, None);
+}
+
+#[test]
+fn declared_radius_uses_scene_root_and_does_not_fetch_external_geometry() {
+    let model = br#"{
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[1]}],
+        "nodes":[
+            {"mesh":0,"extensions":{"EE_model":{"radii":[99]}}},
+            {"children":[2]},
+            {"mesh":0,"extensions":{"EE_model":{"radii":[6.5]}}}
+        ],
+        "meshes":[{"primitives":[{"attributes":{}}]}],
+        "buffers":[{"byteLength":3,"uri":"a.bin"}]
+    }"#;
+    let host = TestHost::new(&[("m.gltf", model), ("a.bin", b"abc")]);
+    let mut definitions = GraphicDefinitions::new(host);
+    assert_eq!(definitions.geometry(b"m", b"").initial_radius, Some(6.5));
+    assert_eq!(definitions.host.take_log(), ["read m.glb false", "read m.gltf true"]);
+}
+
+#[test]
+fn turret_scan_skips_non_mesh_names_and_defers_media_errors() {
+    let tags =
+        br#"{"asset":{"version":"2.0"},"nodes":[{"name":"turret_tag"}],"buffers":[{"byteLength":3,"uri":"a.bin"}]}"#;
+    let mesh=br#"{"asset":{"version":"2.0"},"nodes":[{"name":"turret_main","mesh":0}],"meshes":[{"primitives":[]}],"buffers":[{"byteLength":3,"uri":"sub/a.bin"}]}"#;
+    let host = TestHost::new(&[("tags.gltf", tags), ("bad.glb", b"glTF"), ("bad.gltf", mesh), ("m/gun.gltf", mesh)]);
+    let mut layouts = GraphicDefinitions::new(host);
+    for _ in 0..2 {
+        for name in ["", "none", "tags", "bad", "m/gun"] {
+            assert!(layouts.geometry(name.as_bytes(), b"").layout.mounts().is_empty());
+        }
+    }
+    assert_eq!(
+        layouts.host.take_log(),
+        [
+            "read none.glb false",
+            "read none.gltf false",
+            "read tags.glb false",
+            "read tags.gltf true",
+            "read bad.glb true",
+            "read m/gun.glb false",
+            "read m/gun.gltf true",
+            "read m/sub\\a.bin false",
+        ]
+    );
+    assert!(matches!(find_model(&layouts.host, b"bad", &[]), Err(FindError::Invalid { .. })));
+}
+
 /// Reference `Models` implementation reading directly from decoded `CemModel` arrays (matching the model cache's store
 /// vertex, polygon, transform, bounding-box, and LOD storage) for differential testing against `CollisionStore`.
 struct CemReferenceModels {

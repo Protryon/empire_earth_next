@@ -12,7 +12,7 @@ use std::ffi::{c_void, CStr};
 
 use ee_base::math::types::Ge3DPoint;
 
-use super::{pa, ptr, P};
+use super::{ptr, P};
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -25,7 +25,6 @@ const SERVER_PAUSED: i64 = 4;
 const VIDEO_MEMORY_MINIMUM: u32 = 0x3e8000;
 
 /// `GEVideoMode`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGamecppVideoMode {
     pub width: u32,
@@ -79,7 +78,7 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
 
 /// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
 /// world's read lock when asked) and whether it matches, its differences logged in verbose mode.
-pub fn ee_gamecpp_report_load_failure(message: &CStr, lock: bool, checksum: *mut c_void) {
+pub fn report_load_failure(message: &CStr, lock: bool, checksum: *mut c_void) {
     let mut text = message.to_bytes().to_vec();
     let expected = checksum as P;
     if expected != 0 {
@@ -189,7 +188,7 @@ pub fn display_clear() {
 
 /// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
-pub fn ee_gamecpp_enumerate_display_devices() {
+pub fn enumerate_display_devices() {
     let mut last = EeGamecppVideoMode {
         pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8 as u32,
         ..EeGamecppVideoMode::default()
@@ -237,7 +236,7 @@ fn parameters(sound: P, location: P) -> [f32; 3] {
 
 /// `PlayAnimationSound`: an animation frame's sound at a location started, restarted or updated; the referenced
 /// instance now playing (the given one when nothing changes).
-pub fn ee_gamecpp_play_animation_sound(
+pub fn play_animation_sound(
     location: *const c_void,
     graphic: *mut c_void,
     animation: i32,
@@ -318,7 +317,7 @@ pub fn ee_gamecpp_play_animation_sound(
 }
 
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
-pub fn ee_gamecpp_order_at_cursor(
+pub fn order_at_cursor(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     screen: *const c_void,
@@ -326,17 +325,17 @@ pub fn ee_gamecpp_order_at_cursor(
 ) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
     let mut tile: P = 0;
-    ee_gamecpp_point_unit_or_tile(
+    point_unit_or_tile(
         screen,
         &mut tile as *mut P as *mut *mut c_void,
         core::ptr::from_mut(&mut point).cast::<c_void>(),
         true,
     );
-    ee_gamecpp_make_click_effect(owner, session, core::ptr::from_ref(&point).cast::<c_void>(), unit);
+    make_click_effect(owner, session, core::ptr::from_ref(&point).cast::<c_void>(), unit);
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
-pub fn ee_gamecpp_make_click_effect(
+pub fn make_click_effect(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: *const c_void,
@@ -361,12 +360,14 @@ pub fn ee_gamecpp_make_click_effect(
         }
         graphic
     };
-    let mut handle: u32 = 0;
-    crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
-    let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
+    let made = super::fx_world::create(
+        graphic,
+        super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+    );
+    let flare = super::fx_world::find(made.handle.unwrap_or(0));
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
-    super::fx_world::ee_gamecpp_fw_set_local(flare, id as i32);
+    super::fx_world::set_local(flare, id as i32);
 }
 
 /// `gWorld.mMap`.
@@ -375,7 +376,7 @@ fn world_map() -> *mut c_void {
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
-pub fn ee_gamecpp_first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, out: &mut *mut c_void) -> bool {
+pub fn first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, out: &mut *mut c_void) -> bool {
     let player = super::records::world_current_player(super::records::g_world());
     let Some(first) = super::message::with_selected_members(owner, player, |members| members.first().copied()) else {
         return false;
@@ -386,13 +387,7 @@ pub fn ee_gamecpp_first_selected_unit(owner: &dyn ee_sim::world::game_hooks::Gam
 
 /// `EEPointUnitOrTileXY`: the tile under a screen point (the visible tile picked first); false when only the plain
 /// map lookup hit.
-pub fn ee_gamecpp_point_tile_xy(
-    screen: *const c_void,
-    tile: *mut *mut c_void,
-    x: *mut i32,
-    y: *mut i32,
-    flag: bool,
-) -> bool {
+pub fn point_tile_xy(screen: *const c_void, tile: *mut *mut c_void, x: *mut i32, y: *mut i32, flag: bool) -> bool {
     let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen.cast(), x, y, flag) as P;
     let found = picked != 0;
     let out_tile = if found {
@@ -407,12 +402,7 @@ pub fn ee_gamecpp_point_tile_xy(
 
 /// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
 /// and false.
-pub fn ee_gamecpp_point_unit_or_tile(
-    screen: *const c_void,
-    tile: *mut *mut c_void,
-    out: *mut c_void,
-    flag: bool,
-) -> bool {
+pub fn point_unit_or_tile(screen: *const c_void, tile: *mut *mut c_void, out: *mut c_void, flag: bool) -> bool {
     let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen.cast(), out.cast(), flag) as P;
     if at != 0 {
         // SAFETY: the caller's out pointer
@@ -431,7 +421,7 @@ pub fn ee_gamecpp_point_unit_or_tile(
 
 /// `EEExitGame`: a client removes itself (the server lost) or tells the server; the server posts the removal of
 /// every player when the game is open, running or paused.
-pub fn ee_gamecpp_exit_game() {
+pub fn exit_game() {
     if super::net::global().is_client() {
         if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
             if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
