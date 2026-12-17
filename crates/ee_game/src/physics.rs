@@ -557,9 +557,17 @@ pub(crate) fn hud_game_clock() -> f32 {
     HUD_CLOCK.load()
 }
 
-fn set_clock(saved: &mut EeUnitsPhysicsSaved, value: f32, display: &gc::globals::AtomicF32) {
-    saved.mGameClock = value;
-    display.store(value);
+/// The engine initializes every saved field except the host autosave
+/// accumulator. Keep both independent time samples, including wraparound.
+fn reset_clock(saved: &mut EeUnitsPhysicsSaved, start: i32, previous: i32) {
+    *saved = EeUnitsPhysicsSaved {
+        mTickStartTime: start,
+        mPreviousTickStartTime: previous,
+        mAutoSaveClock: saved.mAutoSaveClock,
+        mCivTimerRuns: true,
+        mResourceTimerPending: true,
+        ..Default::default()
+    };
 }
 
 fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<(), i32> {
@@ -627,39 +635,10 @@ fn init(p: P) {
         let _guard = gc::WorldReadGuard::acquire();
         object(p).owner.update(std::panic::Location::caller(), |world| world.set_loaded_seed(None));
     }
-    let r = p;
-    set!(r, mCurrentTick, 0);
-    set!(r, mNumTicksDone, 0);
-    set!(r, mF84, 0.0);
-    set!(r, mTicksPerGameSecond, 0.0);
-    set!(r, mGameTime, 0);
-    set!(r, mTickSeconds, 0.0);
-    set!(r, mTickRandom, 0);
-    set!(r, mTimeOfDayStep, 0.0);
-    set!(r, mTickTime, 0.0);
-    object(r).shared.clock.update(|s| set_clock(s, 0.0, &HUD_CLOCK));
-    set!(r, mTickStartTime, time() as i32);
-    set!(r, mPreviousTickStartTime, time() as i32);
-    set!(r, mAreaEffectsClock, 0.0);
-    set!(r, mTickTimeMs, 0);
-    set!(r, mShiftModeClock, 0.0);
-    set!(r, mTicksToProcess, 0);
-    set!(r, mTickGapSum, 0);
-    set!(r, mTickGapCount, 0);
-    set!(r, mTickWorkSum, 0);
-    set!(r, mTickWorkCount, 0);
-    set!(r, mAveragePhysicsUpdateTime, 0);
-    set!(r, mAverageTimeBetweenPhysicsTicks, 0);
-    set!(r, mLD4, 0);
-    set!(r, mTimeOfDayRuns, false);
-    set!(r, mGameStarted, false);
-    set!(r, mBE2, false);
-    set!(r, mCivTimerRuns, true);
-    set!(r, mCivTimerFirstWarning, false);
-    set!(r, mCivTimerSecondWarning, false);
-    set!(r, mGameOver, false);
-    set!(r, mBE7, false);
-    set!(r, mResourceTimerPending, true);
+    let start = time() as i32;
+    let previous = time() as i32;
+    object(p).shared.clock.update(|saved| reset_clock(saved, start, previous));
+    HUD_CLOCK.store(0.0);
     clear_server_messages(p);
     let save = object(p).members.mSaveGameLock.as_ref().expect("live save lock").lock();
     let mut i = 0;
@@ -960,8 +939,10 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
     match message {
         0x404 => {
             let now = time() as i32;
-            set!(r, mTickStartTime, now);
-            set!(r, mPreviousTickStartTime, now);
+            object(r).shared.clock.update(|saved| {
+                saved.mTickStartTime = now;
+                saved.mPreviousTickStartTime = now;
+            });
             rts_handle_message(p, 0x404);
         }
         TOGGLE_DAY_NIGHT => apply_daylight(p, DaylightCommand::Toggle),
@@ -982,8 +963,10 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
             h(O::LoadSavePush, p, &[parameter1 as i64]);
         }
         0x50c => {
-            set!(r, mLD4, parameter1 as isize as i32);
-            set!(r, mBE7, true);
+            object(r).shared.clock.update(|saved| {
+                saved.mLD4 = parameter1 as isize as i32;
+                saved.mBE7 = true;
+            });
         }
         _ => {
             rts_handle_message(p, message);
@@ -1253,15 +1236,12 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             }
         }
         gc::net::global().increment_cts();
-        let r = p;
+        let saved = shared.clock.saved();
         let net = gc::net::global();
-        net.set(EeNetCommsField::AveragePhysicsUpdateTime, get!(r, mAveragePhysicsUpdateTime) as u32 as u32);
-        net.set(
-            EeNetCommsField::AverageTimeBetweenPhysicsTicks,
-            get!(r, mAverageTimeBetweenPhysicsTicks) as u32 as u32,
-        );
+        net.set(EeNetCommsField::AveragePhysicsUpdateTime, saved.mAveragePhysicsUpdateTime as u32);
+        net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, saved.mAverageTimeBetweenPhysicsTicks as u32);
         let ticks = ne_get(message, 1, 1) as u8;
-        let advance = TickAdvance::new(get!(r, mCurrentTick), ticks);
+        let advance = TickAdvance::new(saved.mCurrentTick, ticks);
         shared.clock.update(|saved| advance.install(saved));
         let divisor = ne_get(message, 4, 1) as u8;
         set_speed(p, TickAdvance::speed(divisor));
@@ -1627,14 +1607,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hud_clock_tracks_fractional_ticks_and_reset_exactly() {
-        let display = gc::globals::AtomicF32::new(0.0);
-        let mut saved = EeUnitsPhysicsSaved::default();
-        for value in [1999.75, 2001.125, 0.0] {
-            set_clock(&mut saved, value, &display);
-            assert_eq!(display.load().to_bits(), saved.mGameClock.to_bits());
-            assert_eq!(display.load(), value);
-        }
+    fn physics_reset_preserves_only_autosave_and_uses_both_clock_samples() {
+        let mut saved = EeUnitsPhysicsSaved {
+            mGameClock: 2001.125,
+            mTicksToProcess: 3,
+            mGameOver: true,
+            mGameStarted: true,
+            mAutoSaveClock: 55,
+            mTickRandom: 99,
+            ..Default::default()
+        };
+        reset_clock(&mut saved, i32::MAX, i32::MIN);
+        assert_eq!(
+            saved,
+            EeUnitsPhysicsSaved {
+                mTickStartTime: i32::MAX,
+                mPreviousTickStartTime: i32::MIN,
+                mAutoSaveClock: 55,
+                mCivTimerRuns: true,
+                mResourceTimerPending: true,
+                ..Default::default()
+            }
+        );
     }
 
     #[test]
