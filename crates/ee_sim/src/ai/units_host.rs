@@ -88,11 +88,11 @@ pub(super) fn facts(
     let g = u.goal_handle();
     // A goal can run its own unit logic. Finish the entire goal query
     // before the caller resumes pushing fields onto the Lua stack.
-    let command = (g != 0).then(|| state.command(seat.t));
-    let state = command.as_ref().map_or(state, CommandState::state);
+    let command = (g != 0).then(|| state.command());
+    let owner = command.as_ref().map_or(state.owner, |cmd| cmd.state().owner);
     let call = |op: GoalAction| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        let r = crate::units::goal_obj::invoke_io_in(state.owner, g, op, (0, 0), &mut io);
+        let r = crate::units::goal_obj::invoke_io_in(owner, g, op, (0, 0), &mut io);
         (r, io)
     };
     let mut target = 0u64;
@@ -100,7 +100,7 @@ pub(super) fn facts(
     if g != 0 {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
-        crate::units::goal_calls::goal_point_in(state.owner, GoalAction::Location, g, 0, &mut place, true);
+        crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, 0, &mut place, true);
         f.tx = ee_base::math::um::floor(place[0]) as i32;
         f.ty = ee_base::math::um::floor(place[1]) as i32;
         target = match u.goal().map(|k| k.0) {
@@ -118,7 +118,7 @@ pub(super) fn facts(
                 check_stalled = u.command_type() == k::ACTION_WAIT_FOR_SITE && target != 0;
                 target
             }
-            Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of_for(state.owner, g).target,
+            Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of_for(owner, g).target,
             _ => 0,
         };
     }

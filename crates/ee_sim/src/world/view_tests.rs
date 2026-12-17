@@ -1020,6 +1020,20 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
 }
 
 #[test]
+#[should_panic(expected = "Lua writes require an active script command")]
+fn weak_lua_access_can_inspect_but_cannot_edit_its_store() {
+    use crate::world::game_hooks::{GameWorld, WorldStore};
+    use std::sync::Arc;
+
+    let store = Arc::new(WorldStore::default());
+    store.update(|world| world.set_ai_seed(91));
+    let weak = Arc::downgrade(&store);
+    let vm: &dyn GameWorld = &weak;
+    assert_eq!(vm.inspect(|world| world.ai_game_seed), 91);
+    vm.update(|world| world.set_ai_seed(11));
+}
+
+#[test]
 fn a_script_command_lends_the_original_stream_without_tick_authority() {
     use crate::world::game_hooks::{GameWorld, WorldStore};
     use std::sync::Arc;

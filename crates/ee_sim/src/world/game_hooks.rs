@@ -310,7 +310,7 @@ impl dyn GameWorld + '_ {
         match self.access(caller) {
             Access::Standalone(store) => store.write_at(caller, f),
             Access::ScriptCommand(command) => command.0.write_at(caller, f),
-            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").write_at(caller, f),
+            Access::StandaloneVm(_) => panic!("Lua writes require an active script command"),
             Access::Connected { store, sink } => {
                 let (result, batch) = store.commit_at(caller, f);
                 if let Some(batch) = batch {

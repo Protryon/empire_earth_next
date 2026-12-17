@@ -81,38 +81,47 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
     super::trace_line::trace_out(me, Some("next"), event.to_bytes(), text.as_bytes());
 }
 
-/// Both contexts are Copy with no destructor across a Lua longjmp.
-type StateRef<'a> = Cp<'a, UnitsStateId>;
+/// A binding can keep a read-only owner and a generation across Lua
+/// calls. It cannot retain an editable player context.
+#[derive(Clone, Copy)]
+struct StateRef<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    token: &'a WorldRead<'static>,
+    ctx: UnitsStateId,
+}
 
 /// A concrete owner for just the Rust part of a mutating binding.
 /// Release it before result pushes, Lua argument reads or budget checks.
-struct CommandState<'a> {
-    source: StateRef<'a>,
+struct CommandState<'a, C = UnitsStateId> {
+    source: Cp<'a, C>,
     script: Option<crate::world::game_hooks::ScriptCommand>,
 }
 
-impl CommandState<'_> {
-    fn state(&self) -> StateRef<'_> {
+impl<'a, C: Copy> CommandState<'a, C> {
+    fn new(token: &WorldRead<'_>, owner: &'a dyn crate::world::game_hooks::GameWorld, ctx: C) -> Self {
+        Self { source: Cp { owner, ctx }, script: token.script_command(owner) }
+    }
+
+    fn state(&self) -> Cp<'_, C> {
         let owner: &dyn crate::world::game_hooks::GameWorld = match &self.script {
             Some(command) => command,
             None => self.source.owner,
         };
-        StateRef { owner, ctx: self.source.ctx }
+        Cp { owner, ctx: self.source.ctx }
     }
 }
 
 impl<'a> StateRef<'a> {
-    fn command(self, token: &WorldRead<'_>) -> CommandState<'a> {
-        CommandState { source: self, script: token.script_command(self.owner) }
+    fn command(self) -> CommandState<'a> {
+        CommandState::new(self.token, self.owner, self.ctx)
     }
 
     /// Resolve the Lua upvalue once. Further changes target this exact
     /// state generation, even if a callback later replaces the player.
     fn enter(l: LuaCtx<'a>, player: CpHandle, input: BindingInput<'_>) -> (Self, usize) {
-        let owner = l.owner();
-        let seat = Cp { ctx: player, owner };
-        let (ctx, n) = seat.notify(BindingEntry { player: seat.ctx, input });
-        (Self { ctx, owner }, n)
+        let (owner, token) = (l.owner(), l.token());
+        let (ctx, n) = CommandState::new(token, owner, player).state().notify(BindingEntry { player, input });
+        (Self { ctx, owner, token }, n)
     }
 
     /// The Lua arguments are plain IDs. Stage them and mark the call used
@@ -141,15 +150,15 @@ impl<'a> StateRef<'a> {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        self.select(self.ctx, f).expect("live UnitsState")
+        self.ctx.read_for(self.owner, f).expect("live UnitsState")
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
-        self.notify(ScanState(self.ctx, f))
+        self.command().state().notify(ScanState(self.ctx, f))
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        self.notify(EditState(self.ctx, f))
+        self.command().state().notify(EditState(self.ctx, f))
     }
 }
 
@@ -673,7 +682,7 @@ impl StateRef<'_> {
         take: bool,
         select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
     ) -> i32 {
-        self.notify(UpdateHeld { key: self.ctx, count, take, select })
+        self.command().state().notify(UpdateHeld { key: self.ctx, count, take, select })
     }
 }
 
@@ -1158,7 +1167,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let filter = read_filter(l, s, 1);
     let limit = filter.limit;
     let room = opt_bool(l, 1, c"has_room", false);
-    let (tested, len) = s.notify(ResourceList { state: s.ctx, game: &g, filter, room });
+    let (tested, len) = s.command().state().notify(ResourceList { state: s.ctx, game: &g, filter, room });
     push_sorted(l, s, scan_cost(tested, len), limit);
     1
 }
@@ -1242,7 +1251,7 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>)
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        let (workers, room) = s.notify(ResourceRecord(g, u.handle()));
+        let (workers, room) = s.command().state().notify(ResourceRecord(g, u.handle()));
         set_int(l, c"workers", workers);
         set_bool(l, c"has_room", room);
         return;
@@ -1593,10 +1602,7 @@ fn hold(l: LuaCtx<'_>, input: BindingWorld<'_>, take_it: bool) -> i32 {
     let _work = !take_it && opt_bool(l, 2, c"gather", false);
     let (s, n_ids) = StateRef::with_ids(l, input.player);
     l.charge(COST_CALL + n_ids as i64 * COST_ID);
-    let n = s
-        .command(g.t)
-        .state()
-        .update_held(n_ids, take_it, |world, state, k| g.own_in(world, state, state.ids[k])?.unit_id());
+    let n = s.update_held(n_ids, take_it, |world, state, k| g.own_in(world, state, state.ids[k])?.unit_id());
     l.push_integer(n as i64);
     1
 }
@@ -2292,7 +2298,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let (x, y) = (int_at(l, 3), int_at(l, 4));
     // The builder tests the base decision, including for a computer.
-    let offer = crate::units::player::PlayerEdit::run(g.world_owner(), g.me_ptr.0, |edit| {
+    let offer = crate::units::player::PlayerEdit::run(s.command().state().owner, g.me_ptr.0, |edit| {
         let tech =
             class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?.technology();
         let approved = crate::units::player_econ::game::approved_production(
@@ -2329,7 +2335,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let new = new_building(&g, s, unit_type, x, y, before);
     if new != 0 {
         if let Some(c) = g.own(s, new) {
-            take(s.command(g.t).state(), &c);
+            take(s, &c);
         }
     }
     let n = ids_len(s);
@@ -2408,7 +2414,7 @@ fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
     };
     let kind = if garrison { EEMessageID::kMessageLoadGarrison } else { EEMessageID::kMessageLoadTransport };
     run(&g, s, &message(kind, Execution::Selection, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
-    s.command(g.t).state().update_held(1, true, |_, _, _| Some(into));
+    s.update_held(1, true, |_, _, _| Some(into));
     done(l, &g, s, verb, id, before)
 }
 

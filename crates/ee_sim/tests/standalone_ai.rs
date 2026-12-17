@@ -405,6 +405,45 @@ fn installed_script_observes_dispatch_time_on_load_and_each_micro_call() {
 }
 
 #[test]
+fn installed_micro_matches_published_inbox_and_metadata_edits() {
+    let script = r#"
+        local line, sender = ai.chat()
+        memory.line = line
+        memory.sender = sender
+        memory.empty = ai.chat() == nil and #ai.events() == 0
+        ai.reflex({danger = false, memory_ms = 47000})
+        memory.duration = ai.config({})
+    "#;
+    let mut header = Box::<Header>::default();
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let dispatch = |header: Option<&mut Header>| {
+        let (store, player, _) = session_with_micro(header, Some(script), false);
+        store.update(|world| ee_sim::ai::chat::push(world, 7, b"hold"));
+        let (end, ai) = turn(&store, 1000);
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(1001);
+        let saved = script_save(&store, player);
+        retire(&store, player);
+        saved
+    };
+    let installed = dispatch(None);
+    let live = dispatch(Some(&mut header));
+    assert_eq!(installed.units, live.units);
+    let state = next_save::decode(&installed.strategy, 0).unwrap();
+    assert_eq!(state.memory, next_save::decode(&live.strategy, 0).unwrap().memory);
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for (key, value) in [
+        ("line", Value::Str(b"hold".to_vec())),
+        ("sender", Value::Int(7)),
+        ("empty", Value::Bool(true)),
+        ("duration", Value::Int(47_000)),
+    ] {
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), value)), "{values:?}");
+    }
+}
+
+#[test]
 fn restored_micro_consumes_only_the_admitted_turns_reply() {
     let mut header = Box::<Header>::default();
     let (store, player, publication) = session(Some(&mut header));

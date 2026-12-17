@@ -115,12 +115,15 @@ pub struct Config {
     pub open_context: *mut c_void,
 }
 
+/// The read token and owner are borrowed together by each unit binding.
+pub(super) type VmBinding = (crate::world::WorldRead<'static>, BindingOwner);
+
 /// Stable userdata held by LuaHost from before lua_newstate until lua_close returns.
 /// Allocation can occur while the host is borrowed. Its counters are disjoint from that borrow.
 struct AllocState {
     // Keep the read outside the mutable host. A binding may call back into
     // the host or raise via longjmp, so its stack cannot own this token.
-    world: Option<(crate::world::WorldRead<'static>, BindingOwner)>,
+    world: Option<VmBinding>,
     host: RefCell<Host>,
     bytes: AtomicUsize,
     peak: AtomicUsize,
@@ -261,8 +264,8 @@ pub(super) fn with_bindings<R>(
     f: impl for<'a> FnOnce(LuaCtx<'a>, &'a crate::world::WorldRead<'static>) -> R,
 ) -> R {
     with_alloc(l, |alloc| {
-        let (token, owner) = alloc.world.as_ref().expect("unit binding requires gameplay");
-        f(l.bind(owner), token)
+        let binding = alloc.world.as_ref().expect("unit binding requires gameplay");
+        f(l.bind(binding), &binding.0)
     })
 }
 
@@ -1643,7 +1646,11 @@ mod tests {
     fn seed_binding(l: LuaCtx<'_>) -> i32 {
         with_bindings(l, |l, _| {
             let seed = l.check_integer(1);
-            l.owner().update(|world| world.set_ai_seed(seed as u32));
+            {
+                let command = l.token().script_command(l.owner()).expect("standalone seed binding");
+                let owner: &dyn crate::world::game_hooks::GameWorld = &command;
+                owner.update(|world| world.set_ai_seed(seed as u32));
+            }
             l.charge(l.check_integer(2));
             0
         })
