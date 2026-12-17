@@ -2,7 +2,7 @@
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::{
     ai::{
-        llm::{LlmRequestId, ReplyReplay},
+        llm::{ClientConfig, LlmRequest, LlmRequestId, ReplyCheckpoint, ReplyReplay},
         lua_value::{self, OwnedKey, Value},
         manifest::Entry,
         next_game, next_save, units_bind, units_save, CpHandle, Inputs, LuaModules,
@@ -50,11 +50,16 @@ fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
             step = function() return {} end,
             micro = function(info, memory)
                 if memory.seq then
-                    memory.answer = ai.llm(memory.seq)
+                    local answer, seq = ai.llm(memory.seq)
+                    if seq <= memory.seq then
+                        memory.previous = ai.llm(0)
+                        return
+                    end
+                    memory.answer = answer or "cancelled"
                 else
                     ai.llm({enabled=true, url="offline"})
                 end
-                memory.seq = ai.llm("test")
+                memory.seq = ai.llm("test " .. info.time .. " " .. ai.random(1000))
             end
         }
     "#
@@ -129,13 +134,17 @@ fn request(store: &WorldStore) -> LlmRequestId {
         .expect("Lua submitted a request without a network worker")
 }
 
-fn answer(store: &WorldStore, id: LlmRequestId) -> ReplyReplay {
+fn record(tick: u64, id: LlmRequestId, answer: &[u8]) -> Vec<u8> {
     let mut bytes = id.generation.to_le_bytes().to_vec();
-    bytes.extend(store.inspect(World::tick_count).to_le_bytes());
+    bytes.extend(tick.to_le_bytes());
     bytes.extend(id.player.to_le_bytes());
     bytes.extend(id.seq.to_le_bytes());
-    bytes.extend(b"ready");
-    ReplyReplay::from_capture(&ee_sim::app::capture::record_bytes(u32::from_le_bytes(*b"AIRE"), &bytes)).unwrap()
+    bytes.extend(answer);
+    ee_sim::app::capture::record_bytes(u32::from_le_bytes(*b"AIRE"), &bytes)
+}
+
+fn answer(store: &WorldStore, id: LlmRequestId) -> ReplyReplay {
+    ReplyReplay::from_capture(&record(store.inspect(World::tick_count), id, b"ready")).unwrap()
 }
 
 #[test]
@@ -189,8 +198,122 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
         end.finish(time + 1);
     }
 
+    retire(&store, player);
+}
+
+fn retire(store: &WorldStore, player: u64) {
     let mut retire = Some(PlayerRetirement::reset_scripts(player));
     while let Some(step) = retire {
-        retire = store.update(|world| step.advance(world)).continue_value().unwrap().resume(store.as_ref());
+        retire = store.update(|world| step.advance(world)).continue_value().unwrap().resume(store);
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ScriptSave {
+    strategy: Vec<u8>,
+    units: Vec<u8>,
+}
+
+fn script_save(store: &WorldStore, player: u64) -> ScriptSave {
+    let cp = CpHandle::from(player);
+    let mut saved = ScriptSave { strategy: Vec::new(), units: Vec::new() };
+    assert!(next_game::next_save(store, cp, &mut saved.strategy));
+    units_bind::units_save(store, cp, &mut saved.units);
+    assert!(!saved.units.is_empty());
+    saved
+}
+
+fn config(enabled: bool) -> ClientConfig {
+    ClientConfig {
+        url: "offline".into(),
+        key: String::new(),
+        model: String::new(),
+        enabled,
+        timeout_s: 20,
+        think: false,
+        max_tokens: 300,
+        temperature: 80,
+        extra: String::new(),
+    }
+}
+
+fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let (end, ai) = turn(store, tick * 1000);
+    ai.replay(store, &catalog, &Default::default(), replies).unwrap();
+    end.finish(tick * 1000 + 1);
+    assert_eq!(store.inspect(World::tick_count), u64::from(tick));
+    store
+        .update(World::take_outputs)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|output| if let Output::Llm(request) = output { Some(request) } else { None })
+        .collect()
+}
+
+#[test]
+fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
+    let mut header = Box::<Header>::default();
+    let (live, player, _) = session(&mut header);
+    let first = play(&live, 1, &mut ReplyReplay::default());
+    assert_eq!(first.len(), 1);
+    let id = first[0].id;
+    let mut early = ReplyReplay::from_capture(&record(2, id, b"first")).unwrap();
+    let second = play(&live, 2, &mut early);
+    early.finish().unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].id.seq, id.seq + 1);
+    let checkpoint = live.inspect(ReplyCheckpoint::save).unwrap();
+    let saved = script_save(&live, player);
+    let clock = live.shared().clock.saved();
+    let seed = live.shared().random.seed();
+
+    // A different arena installs the content independently. Restore the
+    // production player save blocks, never the original Lua interpreter.
+    let mut restored_header = Box::<Header>::default();
+    let (resumed, other, _) = session(&mut restored_header);
+    assert_ne!(player, other);
+    resumed.shared().clock.update(|current| *current = clock);
+    resumed.shared().random.set_seed(seed);
+    let cp = CpHandle::from(other);
+    assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
+    resumed.update(|world| {
+        assert!(units_bind::units_load(world, cp, &saved.units));
+        assert_eq!(checkpoint.restore(world, config(false)), Err("AI replay client availability changed"));
+        assert_eq!(world.tick_count(), 0);
+        checkpoint.restore(world, config(true)).unwrap();
+        assert_eq!(checkpoint.restore(world, config(true)), Err("AI replay requires a fresh world"));
+    });
+
+    // Delay one answer past the first post-restore poll. A cancellation
+    // must also advance the poll cursor and allow another request.
+    let mut tape = Vec::new();
+    for (tick, offset, answer) in [(4, 1, &b"later"[..]), (5, 2, b""), (6, 3, b"last")] {
+        tape.extend(record(tick, LlmRequestId { seq: id.seq + offset, ..id }, answer));
+    }
+    let mut a = ReplyReplay::from_capture(&tape).unwrap();
+    let mut b = ReplyReplay::from_capture(&tape).unwrap();
+    for tick in 3..=7 {
+        let expected = play(&live, tick, &mut a);
+        let actual = play(&resumed, tick, &mut b);
+        assert_eq!(actual, expected, "outgoing request on tick {tick}");
+        assert_eq!(actual.len(), usize::from((4..=6).contains(&tick)));
+        let state = script_save(&resumed, other);
+        assert_eq!(state, script_save(&live, player), "script memory, RNG and unit deadlines on tick {tick}");
+        let saved = next_save::decode(&state.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
+        let (key, expected) = match tick {
+            3 => ("previous", "first"),
+            4 => ("answer", "later"),
+            5 => ("answer", "cancelled"),
+            6 => ("answer", "last"),
+            _ => ("previous", "last"),
+        };
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Str(expected.as_bytes().to_vec()))));
+    }
+    a.finish().unwrap();
+    b.finish().unwrap();
+    retire(&live, player);
+    retire(&resumed, other);
 }
