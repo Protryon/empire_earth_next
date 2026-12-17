@@ -1,6 +1,6 @@
 # Simulation output authority audit
 
-Static trace of `67d9a64ac6` for the [deterministic engine plan](ee-sim-deterministic-engine.md). **The media consumer can change how units brake.** Loading graphics populates model parts that the simulation reads to choose a turn algorithm. Effects also retain simulation units, and the renderer can initiate their final release. These are the first two dependencies to remove before treating a disconnected renderer as interchangeable with a live one.
+Static trace of `4c55bf78cf` for the [deterministic engine plan](ee-sim-deterministic-engine.md). **Turret geometry now survives media unload, and queued draws no longer delay effect unit releases.** Remaining risks include nested class loads skipped without a consumer, live model and tag reads, renderer-held units and shared effect IDs.
 
 This audit identifies branches and writes in code. It does not establish a first divergent tick or claim a measured checksum difference. Paths start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Dispatch lines refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L654) at this revision.
 
@@ -14,9 +14,9 @@ The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **25 product
 
 ## Media and audio
 
-### 1. Separate simulation model data from graphic residency
+### Rule data and graphic residency
 
-`GraphicMedia` (703) enters G/preload_media.rs:54–80. The first acquisition loads a pinned row. G/preload_media.rs:220–282 gives R/gfx/gobj_media.rs:156–305 access to mutable models, tags, parts and collision storage. Final unload resets `GraphicParts`. [S/geom/graphic_store.rs:232](../../crates/ee_sim/src/geom/graphic_store.rs#L232) reads the current turret vector length and returns zero for a missing row. A session with no loader and no preinstalled parts can therefore supply zero for a turreted model.
+`7f0eca7bf8` closed the turret residency dependency. G/preload_media.rs:913–944 installs immutable layouts during table loading. R/openformats/find.rs:150–167 decodes matching model definitions once per name. Missing definitions, failed decoding and models without mounts get empty layouts. [S/geom/graphic_store.rs:256–281](../../crates/ee_sim/src/geom/graphic_store.rs#L256) reads the installed count and transforms independently of mutable render parts. Standalone setup must supply equivalent layouts with the same content.
 
 There are **ten direct turret count reads** under S/units, S/combat and S/world at this revision.
 
@@ -24,12 +24,12 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 | --- | --- |
 | [S/units/pm_host.rs:295](../../crates/ee_sim/src/units/pm_host.rs#L295) → [S/units/pm.rs:1346–1364](../../crates/ee_sim/src/units/pm.rs#L1346) | For non-air braking, a positive count chooses `spin_down_from`. Zero chooses `turn_toward` or a bearing-based turn. Air always spins down. |
 | S/units/uc_body.rs:846,1912, S/combat/cg_query.rs:397, S/combat/world.rs:844 | Turret transforms and aiming depend on parts. The zero case skips `aim.turn` and changes the turret flag in the shot plan. |
-| S/units/cu_life.rs:302, S/units/host_fwd.rs:684 | Unit model and part handling consults the same live storage. |
+| S/units/cu_life.rs:302, S/units/host_fwd.rs:684 | Unit model and part handling uses the same installed layout. |
 | S/units/unit_file.rs:261, S/world/load_queue.rs:119, S/units/dop_repair/game.rs:33 | Save, restore and repair consult model part counts. Check compatibility across different media availability. |
 
-Fix the source of these reads together. Install deterministic per-model data with match content before unit creation and restore. Keep texture uploads and renderer residency separate. Preserve the distinction between a legitimately turretless model and missing required content. A count alone cannot supply the positions and transforms read by aiming. Also trace tags, collision, animation timing and radii. For example S/tech/calamity_bomb_fx.rs:26–61 adjusts launch height using model geometry, which can change the captured start point. Damage divergence there is unproven.
+`GraphicMedia` (703) still loads a pinned row via G/preload_media.rs:54–80. G/preload_media.rs:220–282 and R/gfx/gobj_media.rs:156–305 mutate model handles, tags, parts and collision storage. Verify tag positions, collision, animation timing and radii separately. For example S/tech/calamity_bomb_fx.rs:26–61 adjusts launch height using model geometry, which can change the captured start point. Damage divergence there is unproven.
 
-### 2. Separate loader bookkeeping from rule changes
+### Separate loader bookkeeping from rule changes
 
 | Barrier and dispatch | What a missing consumer skips |
 | --- | --- |
@@ -43,9 +43,9 @@ Keep any required class transitions in S before publishing presentation work. Mo
 
 ## Effects, groups and swaps
 
-**Second priority after model data.** `Effect` (663), `FinishFire` (682) and `DestroyEffect` (693) reach R/gfx/sim_effects.rs. Creation receives a session read view, but rendering still resolves the current manager. A missing effect makes fire completion a no-op. Two separate dependencies need checks.
+`Effect` (663), `FinishFire` (682) and `DestroyEffect` (693) reach R/gfx/sim_effects.rs. Creation receives a session read view, but rendering still resolves the current manager. A missing effect makes fire completion a no-op. Two separate dependencies need checks.
 
-1. **Unit lifetime.** [R/gfx/effect_obj.rs:426](../../crates/ee_render/src/gfx/effect_obj.rs#L426) retains a unit. Destruction at 517–551 and replacement at 891–909 release or transfer holders. Legacy marching-line endpoints at 206–209 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
+1. **Unit lifetime.** [R/gfx/effect_obj.rs:428](../../crates/ee_render/src/gfx/effect_obj.rs#L428) retains a unit. Since `e4f7e222f4`, manager retirement at 462–510 releases targets and attachments even when queued draws retain media. Replacement at 947–965 transfers holders. Legacy marching-line endpoints at 208–211 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
 2. **Handle sequence.** S/world/effects.rs:149–170 reserves handles for retained effects before delivery and also supports unreserved emissions. R/gfx/manager_obj.rs:352 activates the manager with the session counter. S/world/effect_store.rs:159–198 draws new handles from it. Skipping allocations for local effects can shift later reserved IDs. Separate local visual IDs from saved identities and test old saves, two sessions and late destruction. A different handle alone does not prove combat drift.
 
 `SwapCamera` (736) resolves a held pair. S/world/outputs.rs:281–292 updates contagion and scenario references before `SwapEffects` (737) transfers renderer references. Preserve that order. Since `ab512e45f9`, `GroupMarker` (738) carries decided placements and queue indices. G/gamecpp/message.rs:887–921 checks local state and creates visuals. It no longer chooses a goal. Include markers in the allocation test.
