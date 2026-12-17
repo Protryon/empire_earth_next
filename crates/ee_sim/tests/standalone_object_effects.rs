@@ -1339,6 +1339,13 @@ fn conversion_keeps_surface_fleets_and_empty_transports_on_water() {
     }
 }
 
+#[test]
+fn conversion_requires_a_complete_unoccupied_building_footprint() {
+    for id in [34, 54, 62, 63, 64] {
+        assert_transfer(id, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding, false);
+    }
+}
+
 fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild: bool) {
     use ee_sim::{
         ids::{ClassId, TilePos},
@@ -1348,6 +1355,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
     };
     let mut s = assert_created_unit(id, category);
     let class = ClassId::new(id);
+    let building = s.owner.inspect(|world| world.class(class).unwrap().fields.mTileSize == 2);
     let ship = matches!(category, EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalTransport);
     let target = PlayerId::new(2).unwrap();
     let saved = SavedUnitId::from_parts(PlayerId::new(1).unwrap(), 6).raw();
@@ -1372,6 +1380,14 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
             ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         world.tech_mut().index_database_node(epoch, 0, citizen);
+        if building {
+            let tech = world.class(class).unwrap().fields.mTechnology;
+            let node = world.tech_mut().prepare_node(epoch);
+            let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+            fields.mID = tech;
+            fields.mKind = 1;
+            world.tech_mut().index_database_node(epoch, 0, node);
+        }
         let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.mMaxHitPoints = 100;
         if ship {
@@ -1405,7 +1421,29 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
             object.mUnits.items.clear();
         }
     });
-    if category == EEUnitCategory::kUnitCategoryBuilding {
+    if building {
+        // Break only the last tile. The origin is still present and the
+        // simulation must reject the entire transfer before consuming an ID.
+        let handle = s.owner.update(|world| {
+            let slot = PlayerId::new(1).unwrap();
+            let handle = player_unit_in(world, world.player_handle(slot), saved).unwrap().as_handle();
+            assert!(world.map_mut().unwrap().tile_mut(4, 5).unwrap().remove_unit_raw(handle));
+            handle
+        });
+        assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            assert_eq!(world.player(target).unwrap().rts.mNextUniqueID, 15);
+            world.map_mut().unwrap().tile_mut(4, 5).unwrap().add_unit_raw(handle);
+            world.units_mut().get_by_handle_mut(handle).unwrap().complex.mBuildQueue.push(Default::default());
+        });
+        assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            assert_eq!(world.player(target).unwrap().rts.mNextUniqueID, 15);
+            world.units_mut().get_by_handle_mut(handle).unwrap().complex.mBuildQueue.clear();
+        });
+    } else if category == EEUnitCategory::kUnitCategoryBuilding {
         // A blocking building cannot share this conversion path. Reject
         // before consuming the recipient's first free ID or touching the map.
         s.owner.update(|world| world.class_mut(class).unwrap().fields.mBlocksTile = true);
@@ -1440,6 +1478,13 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         assert_eq!(unit.unit.mUnitClass, Some(class));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
         assert_eq!(unit.unit.mHitPoints, 50);
+        if building {
+            assert!(unit.complex.mIsBuilt);
+            assert!(unit.complex.mBuildQueue.is_empty());
+            for (x, y) in [(3, 4), (3, 5), (4, 4), (4, 5)] {
+                assert!(world.map().unwrap().tile(x, y).unwrap().has_unit(unit.as_handle()));
+            }
+        }
         if ship {
             let pose = &unit.physical_model.location.m;
             assert_eq!(world.map().unwrap().terrain.mesh_z(pose[0][3], pose[1][3]), -2.);

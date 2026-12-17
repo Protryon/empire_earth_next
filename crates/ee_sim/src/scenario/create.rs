@@ -256,7 +256,7 @@ pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId,
 pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
     use crate::unit_ids::{
         EEUnitCategory as Category,
-        EEUnitFamily::kUnitFamilyAmbient,
+        EEUnitFamily::{kUnitFamilyAmbient, kUnitFamilyBuilding},
         EEUnitMovementFlag::{kMovementLand, kMovementSea},
     };
     if !crate::units::rec::standalone_orders(world) {
@@ -322,22 +322,54 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
         let ship = c.mDomains == kMovementSea as u8
             && (c.mCategory == Category::kUnitCategoryNaval as u32
                 || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
+        // A completed building is rebuilt on the same footprint before the
+        // source is removed. Air bases and production in flight need more
+        // than an empty replacement queue and a matching class.
+        let building = c.mCategory == Category::kUnitCategoryBuilding as u32
+            && c.mFamily == kUnitFamilyBuilding as u32
+            && c.mDomains == 0
+            && c.mTileSize == 2
+            && c.mIsLandBuildingClass
+            && c.mBlocksTile
+            && !c.mIsDecoration
+            && c.mAirTrafficType == 0
+            && c.mTransportCapacity == 0
+            && unit.complex.mIsBuilt
+            && unit.complex.mBuildQueue.is_empty()
+            && unit.complex.mCitizenBuildQueue.is_empty()
+            // The completion and removal callbacks must see ordinary
+            // building nodes on both sides, never a wall or a wonder.
+            && [from, player].iter().all(|owner| {
+                owner.objects.mTechnologies
+                    .and_then(|tree| world.tech().tree_get(tree, c.mTechnology))
+                    .and_then(|node| world.tech().node_data(node))
+                    .is_some_and(|node| node.fields.mKind == 1)
+            });
+        let [x, y] = [i32::from(tile.x), i32::from(tile.y)];
         // Copy scales health by the two player upgrades. The conversion
         // damage calculation also needs the current unit's linked stats.
-        if !(land || flare || ship)
-            || c.mTileSize != 1
+        if !(building || ((land || flare || ship) && c.mTileSize == 1))
             || c.mIsComplex != 1
             || class.id().index() != c.mUnitType as usize
-            || unit.rts.mTileX != i32::from(tile.x)
-            || unit.rts.mTileY != i32::from(tile.y)
-            || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
+            || unit.rts.mTileX != x
+            || unit.rts.mTileY != y
+            || !crate::units::uu_world::footprint_order([x, y], c.mTileSize).all(|[tx, ty]| {
+                map.terrain.is_valid_tile(tx as u32, ty as u32)
+                    && map.tile(tx.into(), ty.into()).is_some_and(|t| {
+                        // A second occupant could trigger displacement during completion.
+                        if building {
+                            t.units() == [source.handle]
+                        } else {
+                            t.has_unit(source.handle)
+                        }
+                    })
+            })
             || (ship && !map.terrain.is_water_tile(tile.x.into(), tile.y.into()))
-            || !map.tile(tile.x.into(), tile.y.into()).is_some_and(|t| t.has_unit(source.handle))
             || !installed_roster(world, slot, from, 0)
             || !installed_class(world, from, class)
             || unit.unit.mStats.map(|key| key.raw_u64()) != from.objects.upgrades.get(class.id().index()).copied()
             || !installed_class(world, player, class)
-            || !crate::units::uu_body::keeps_land_class(world, player, class)
+            || !crate::units::uu_body::keeps_conversion_class(world, player, class)
         {
             return false;
         }

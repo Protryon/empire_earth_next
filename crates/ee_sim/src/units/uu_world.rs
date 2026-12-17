@@ -529,7 +529,7 @@ pub fn escape_point<H: WorldSearch + ?Sized>(h: &mut H, unit: u64, complex: u64,
 
 /// The origin is always visited, including for zero-size footprints. After
 /// the origin, walk x first and then y within each column.
-pub(super) fn footprint_order([x, y]: Tile, size: i32) -> impl Iterator<Item = Tile> {
+pub(crate) fn footprint_order([x, y]: Tile, size: i32) -> impl Iterator<Item = Tile> {
     let columns = x..x.wrapping_add(size);
     let rows = y..y.wrapping_add(size);
     std::iter::once([x, y]).chain(columns.flat_map(move |tx| rows.clone().map(move |ty| [tx, ty])).skip(1))

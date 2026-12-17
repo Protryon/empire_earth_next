@@ -833,13 +833,19 @@ fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassS
 }
 
 #[cfg(not(test))]
-pub(crate) fn keeps_land_class(
+pub(crate) fn keeps_conversion_class(
     world: &crate::World,
     player: &crate::world::Player,
     class: &crate::world::UnitClass,
 ) -> bool {
     let purchases = Purchases::copy_from(world, &player.civilization);
-    transferred_class(world, &purchases, ClassSummary::read(class)).handle == class.as_handle()
+    let summary = ClassSummary::read(class);
+    // Adaptation can grant powers before the normal class substitution
+    // and can turn a captured town center into a settlement.
+    if matches!(summary.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER) && purchases.has(CIV_POWER_ADAPTATION) {
+        return false;
+    }
+    transferred_class(world, &purchases, summary).handle == class.as_handle()
 }
 
 /// Removal can change ownership. Resolve its final owner and series only
