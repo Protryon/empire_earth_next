@@ -325,6 +325,31 @@ macro_rules! seg_i {
         )
     };
 }
+
+/// Overlay a current (0.283+) computer block on a controller initialized
+/// from the destination rules. Only transfer fields listed in the stream.
+/// In particular, the seed and list storage belong to the receiving player.
+pub(crate) fn overlay_current(snapshot: &mut EeCpFields, saved: &EeCpFields) {
+    macro_rules! copy_fields {
+        ($to:ident, $from:ident; $($field:ident,)*) => {
+            $( $to.$field = $from.$field; )*
+        };
+    }
+    seg_a!(copy_fields, snapshot, saved);
+    snapshot.mIsEnableTimeSet = saved.mIsEnableTimeSet;
+    seg_b!(copy_fields, snapshot, saved);
+    snapshot.mNextAttackTime = saved.mNextAttackTime;
+    seg_c!(copy_fields, snapshot, saved);
+    seg_d!(copy_fields, snapshot, saved);
+    snapshot.mNextExpansionTime = saved.mNextExpansionTime;
+    seg_e!(copy_fields, snapshot, saved);
+    snapshot.lists_mut().history.clone_from(&saved.lists().history);
+    seg_f!(copy_fields, snapshot, saved);
+    seg_g!(copy_fields, snapshot, saved);
+    seg_h!(copy_fields, snapshot, saved);
+    seg_i!(copy_fields, snapshot, saved);
+}
+
 /// `EEComputerPlayer::Load` after `EEPlayer::Load` (whose result is `r`): the refusals, the managers' blocks (or a
 /// retail file's legacy blocks), the fields, the centres, the history; `out` gets the running state.
 pub fn load(

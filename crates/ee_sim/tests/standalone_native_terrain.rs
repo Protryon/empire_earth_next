@@ -244,6 +244,14 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
             assert_eq!(player.is_computer(), controller.is_some());
+            if let Some(ai) = controller {
+                let cp = player.computer().unwrap();
+                assert_eq!(cp.fields.mSeed, i32::from(id.raw() % 10));
+                assert_eq!(cp.fields.mNextAttackTime, ai.fields.mNextAttackTime);
+                assert_eq!(cp.fields.mNextExpansionTime, ai.fields.mNextExpansionTime);
+                assert_eq!(cp.fields.lists().history, ai.fields.lists().history);
+                assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
+            }
             assert_eq!(player.rts.mNextUniqueID, input.next_unique_id);
             assert_eq!(player.names.mName.bytes(), input.name);
             assert_eq!(player.stats_store.as_ref(), &state.statistics);

@@ -68,14 +68,17 @@ impl NativePlayers {
             {
                 return Err("missing native controller inputs");
             }
-            state.install(&mut world, difficulty)?;
+            let handle = state.install(&mut world, difficulty)?;
+            if let Some(ai) = computer {
+                crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
+            }
         }
         Ok(NativeSetup { world, pending: self })
     }
 }
 
 impl NativePlayerState {
-    fn install(&self, world: &mut World, difficulty: u32) -> Result<(), &'static str> {
+    fn install(&self, world: &mut World, difficulty: u32) -> Result<u64, &'static str> {
         let saved = &self.staged.player;
         let id = saved.player;
         let mut player = Box::new(Player::new());
@@ -132,7 +135,7 @@ impl NativePlayerState {
         if let Some(research) = &self.research {
             research.stage(world, tree.ok_or("missing native player tree")?)?;
         }
-        Ok(())
+        Ok(handle)
     }
 }
 
