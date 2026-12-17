@@ -1,5 +1,7 @@
 # Taking over the ee_sim World migration
 
+See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
+
 Round 123, 2026-12-16. Code checkpoint `cf2b25f6bf`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
