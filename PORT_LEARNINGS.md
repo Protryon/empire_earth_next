@@ -48066,6 +48066,31 @@ A global behind a lock that callers update through a closure (`update_game_viewp
 lock again inside the closure, directly or through a helper that reads the global: `parking_lot` locks
 are not re-entrant. Read what the update needs before the call, or pass it in.
 
+## The DX7 object host as a trait, the replay owning its objects, the screens as shells (r4-dx7 round 3, 2026-12-16)
+
+An op-coded host (`EeDx7ObjOp` with `obj`, `a`, `b` slots) becomes a trait of typed methods, not a typed wrapper
+over the same function pointer: the wrapper kept every `*const T as isize` cast at the call and at the answer.
+Make the trait object-safe (`&'static dyn DxObjects` in each object; a unit struct per host) so the objects need
+no generic parameter, and leave out any method that hands back a pointer to another object's Rust state
+(`surface_object`): ask for the value instead (`surface_gx`, `surface_allocated_size`, `push_attached`).
+
+A replay that numbered its objects but kept them as boxes behind raw pointers can own them by number: the handle
+is the serial (`ptr::without_provenance_mut(serial)`, never followed), the object lives in the replay's map and is
+taken out for the duration of a call on it (`with_object`), so a call that reaches another surface through the
+host (a reference, a size, an attachment) finds that one in place without a second borrow. A call on itself
+would find it missing and panic, which is the check that no host call re-enters its caller. Trace lines that the
+host used to print from inside the object (`UString copy`/`dtor` around the name) can move to the replay's own
+call site when nothing else is traced between them; the golden digests did not change.
+
+When a host kept a field empty (the game's `NameNew` answered null, so the screen's name was never stored), typing
+the field makes the original value visible again: here the settings' video-card box shows the display's name, as
+the original did. Say so in the commit; check that no screenshot set covers it before calling it a look change.
+
+A trait whose implementations differ in what a handle is (the tests' numbers, the game's `ScreenShell`) takes an
+associated type (`EnumerationHost::Screen`) instead of a raw pointer: the algorithm only passes it back, the game
+side needs no unchecked conversion, and the fakes keep their numbers.
+
+
 ## Borrowing players and gWorld's records from their owners (p0-gamecpp, 2026-12-16)
 
 `at_head_mut<'a, T>(handle, offset)` let every caller pick the type and the lifetime. Rewriting

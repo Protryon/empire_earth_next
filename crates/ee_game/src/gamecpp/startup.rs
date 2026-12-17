@@ -618,10 +618,10 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
         origin[0] + super::gfxops_direct::window_size(false) as f32,
         origin[1] + super::gfxops_direct::window_size(true) as f32,
     ];
-    if !super::rast::rast_on(screen as u32).primary_surface().is_null() {
+    if super::rast::rast_on(screen as u32).primary_surface().is_some() {
         super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
     }
-    if !super::rast::rast_on(screen as u32).secondary_surface().is_null() {
+    if super::rast::rast_on(screen as u32).secondary_surface().is_some() {
         super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     }
     let mode = super::app_direct_ops::screen_mode(screen as u32, Some(index));
@@ -810,7 +810,8 @@ pub fn ee_gamecpp_startup_change_screen(
         {
             let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
             let surf = super::rast::rast_on(sid).secondary_surface();
-            crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf as usize);
+            let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
+            crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf);
         }
     }
     let mut host = super::camera_io::CameraIoHost::new(owner, camera);

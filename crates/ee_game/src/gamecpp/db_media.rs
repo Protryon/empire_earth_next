@@ -27,7 +27,7 @@ use ee_data::tables::{
     ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
     EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::ge::cppobj::{SurfaceShell, TextureShell};
+use ee_render::ge::cppobj::TextureShell;
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
@@ -200,11 +200,6 @@ pub(crate) fn tex_dereference(texture: P) {
     unsafe { TextureShell::from_handle(texture) }.expect("a texture").dereference();
 }
 
-fn surface_size(surface: P, height: bool) -> u32 {
-    // SAFETY: a live GE surface
-    unsafe { SurfaceShell::from_handle(surface) }.expect("a surface").logical_size(height)
-}
-
 /// `gTexturePixelDepth`.
 fn pixel_depth() -> u32 {
     super::records::with_settings(|s| s.mTextureBitDepth) as u32
@@ -212,7 +207,7 @@ fn pixel_depth() -> u32 {
 
 /// The primary surface's width on the game's screen (`gRasterizer->GetPrimarySurface(gScreenIndex)->GetWidth()`).
 fn screen_width() -> u32 {
-    surface_size(super::rast::rast().primary_surface() as P, false)
+    super::rast::rast().primary_surface().expect("an activated screen").logical_size(false)
 }
 
 // ---- the terrains

@@ -234,7 +234,8 @@ pub(crate) fn render_to(
     super::globals::set!(gB529065, true);
     if capture.width == -1 {
         render_frame(g);
-        capture.surface = CaptureSurface::Viewport(super::rast::rast_on(screen as u32).render_target() as usize);
+        let target = super::rast::rast_on(screen as u32).render_target();
+        capture.surface = CaptureSurface::Viewport(target.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle));
     } else {
         let saved_location = camera.location();
         let saved_view = super::rast::game_viewport().view_rectangle;
@@ -360,7 +361,9 @@ pub(crate) fn render_to(
                 }
                 #[cfg(not(test))]
                 crate::rts::ge_direct::surf_copy(
-                    super::rast::rast_on(screen as u32).render_target() as usize,
+                    super::rast::rast_on(screen as u32)
+                        .render_target()
+                        .map_or(0, ee_render::ge::cppobj::SurfaceShell::handle),
                     capture.surface.address(),
                     source,
                     destination,
