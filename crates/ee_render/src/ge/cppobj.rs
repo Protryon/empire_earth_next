@@ -276,6 +276,18 @@ impl<T> Clone for Slot<T> {
 
 impl<T> Copy for Slot<T> {}
 
+impl<T> PartialEq for Slot<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<T> core::fmt::Debug for Slot<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Slot({:#x})", self.handle())
+    }
+}
+
 impl<T> Slot<T> {
     /// The slot at `handle` (None for 0).
     ///
@@ -283,6 +295,11 @@ impl<T> Slot<T> {
     /// `handle` is 0 or a live slot holding null or a live object, both live while the value is used.
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(std::ptr::with_exposed_provenance_mut::<*mut T>(handle)).map(Self)
+    }
+
+    /// The slot's address (the `GEWindow*`, the `GETextureManager*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
     }
 
     /// The object's address (null before it is made).

@@ -15,7 +15,7 @@ use crate::ge::pixel;
 use crate::dx7::api::*;
 use crate::dx7::filter::{copy_with_filter, PixelOps, Rect};
 use crate::dx7::surface::{self, LogicalMetrics};
-use crate::ge::cppobj::{ScreenShell, SurfaceShell};
+use crate::ge::cppobj::{ScreenShell, SurfaceShell, WindowShell};
 
 /// The objects around a `DX7Screen` and its `DX7Surface`s, by typed call: the counted surfaces (`GESurface`) that
 /// own each `EeDx7Surface`, the screens (`GEScreen`) that make them, the windows (`GEWindow`) and the window events.
@@ -29,6 +29,8 @@ pub trait DxObjects: 'static {
     type Surface: Copy + PartialEq + core::fmt::Debug;
     /// A `GEScreen` (a surface's parent).
     type Screen: Copy;
+    /// A `GEWindow` (live while the caller holds it).
+    type Window: Copy;
     /// `new DX7Surface(gx, desc, parent)` as its `GESurface` (one reference).
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: Self::Screen) -> Self::Surface;
     /// `surface->Reference()`.
@@ -45,18 +47,12 @@ pub trait DxObjects: 'static {
     /// `parent->mAttachedSurfaces.push_back(child)` (the attachment chain a screen builds; `parent` not borrowed).
     fn push_attached(&self, parent: Self::Surface, child: Self::Surface);
     /// The 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`): its
-    /// result and the window.
-    fn probe_window(&self) -> (i32, H);
+    /// result and the window (none when the platform refused).
+    fn probe_window(&self) -> (i32, Option<Self::Window>);
     /// A `GEWindow`'s platform window (`GetOSRepresentation()`).
-    ///
-    /// # Safety
-    /// `window` is a live window of this host.
-    unsafe fn window_os(&self, window: H) -> H;
-    /// `delete window`.
-    ///
-    /// # Safety
-    /// `window` was made by [`Self::probe_window`] and is not used again.
-    unsafe fn window_delete(&self, window: H);
+    fn window_os(&self, window: Self::Window) -> H;
+    /// `delete window`: the probe window, not used again.
+    fn window_delete(&self, window: Self::Window);
     /// `TSThread::DispatchWindowEvents()`.
     fn dispatch_events(&self);
     /// A screen joins `sScreens` (its constructor) or leaves it (its destructor). Nothing in the game reads the list:
@@ -72,6 +68,7 @@ pub struct GameObjects;
 impl DxObjects for GameObjects {
     type Surface = SurfaceShell;
     type Screen = ScreenShell;
+    type Window = WindowShell;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: ScreenShell) -> SurfaceShell {
         #[cfg(not(test))]
         return crate::ge::cppobj::made::surface_make(gx, desc, parent);
@@ -106,32 +103,29 @@ impl DxObjects for GameObjects {
     fn push_attached(&self, parent: SurfaceShell, child: SurfaceShell) {
         parent.surface().attached.push(child);
     }
-    fn probe_window(&self) -> (i32, H) {
+    fn probe_window(&self) -> (i32, Option<WindowShell>) {
         #[cfg(not(test))]
         {
             let mut window = NULL;
-            // SAFETY: `window` is a local the call writes
-            let result = unsafe { crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window) };
-            (result, window)
+            // SAFETY: `window` is a local the call writes; it is null or the new window's slot, live until
+            // `window_delete`
+            unsafe {
+                let result = crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window);
+                (result, WindowShell::from_handle(window.expose_provenance()))
+            }
         }
         #[cfg(test)]
         unreachable!("no game window under cargo test")
     }
-    unsafe fn window_os(&self, window: H) -> H {
-        #[cfg(not(test))]
-        {
-            use crate::ge::cppobj::{Slot, WindowShell};
-            WindowShell::from_handle(window.expose_provenance()).and_then(Slot::get).expect("a window").os_window()
-        }
-        #[cfg(test)]
-        {
-            let _ = window;
-            unreachable!("no game window under cargo test")
-        }
+    fn window_os(&self, window: WindowShell) -> H {
+        window.get().expect("a made window").os_window()
     }
-    unsafe fn window_delete(&self, window: H) {
+    fn window_delete(&self, window: WindowShell) {
+        // SAFETY: the probe window, made by `probe_window` and not used again
         #[cfg(not(test))]
-        crate::ge::game_hosts::delete_game_window(window);
+        unsafe {
+            crate::ge::game_hosts::delete_game_window(core::ptr::with_exposed_provenance_mut(window.handle()))
+        };
         #[cfg(test)]
         let _ = window;
     }

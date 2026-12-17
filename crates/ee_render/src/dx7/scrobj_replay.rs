@@ -608,6 +608,7 @@ struct ReplayObjects;
 impl DxObjects for ReplayObjects {
     type Surface = H;
     type Screen = H;
+    type Window = H;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: H) -> H {
         let gx = surface_h(gx);
         let serial = w(|w| {
@@ -637,16 +638,16 @@ impl DxObjects for ReplayObjects {
     fn push_attached(&self, parent: H, child: H) {
         with_object(parent, |o| o.attached.push(child));
     }
-    fn probe_window(&self) -> (i32, H) {
+    fn probe_window(&self) -> (i32, Option<H>) {
         let (res, window) = create_window(0.0, 0.0, 16, 16, "", 2);
         trace("UString dtor ".into());
         trace("UString dtor TestWindowClass".into());
-        (res, window)
+        (res, (!window.is_null()).then_some(window))
     }
-    unsafe fn window_os(&self, window: H) -> H {
+    fn window_os(&self, window: H) -> H {
         handle(w(|w| w.windows[&number(window)]))
     }
-    unsafe fn window_delete(&self, window: H) {
+    fn window_delete(&self, window: H) {
         delete_window(window);
     }
     fn dispatch_events(&self) {
@@ -1041,13 +1042,13 @@ fn sequence(seed: u64) -> u64 {
                     let window = windows[(r() % 2) as usize];
                     let exclusive = r() % 2 != 0;
                     // SAFETY: one of the world's two windows
-                    let res = unsafe { p.capture(&mut ReplayGx, &mut ReplayHost, window, exclusive) };
+                    let res = p.capture(&mut ReplayGx, &mut ReplayHost, window, exclusive);
                     trace(format!("capture {} -> {res}", screen_serial(owner)));
                 }
                 2 => {
                     let window = windows[(r() % 2) as usize];
                     // SAFETY: one of the world's two windows
-                    let res = unsafe { p.release(&mut ReplayGx, &mut ReplayHost, window) };
+                    let res = p.release(&mut ReplayGx, &mut ReplayHost, window);
                     trace(format!("release {} -> {res}", screen_serial(owner)));
                 }
                 0 | 3..=5 => create_surface(p, owner),

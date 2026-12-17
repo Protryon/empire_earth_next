@@ -12,7 +12,7 @@
 use core::ffi::c_void;
 use std::ffi::CString;
 
-use crate::ge::cppobj::{ScreenShell, SurfaceShell};
+use crate::ge::cppobj::{ManagerShell, ScreenShell, SurfaceShell, WindowShell};
 use crate::ge::rastobj::{set_active, EeGeRastScreen, EeGeRasterizer};
 use crate::ge::viewport::GeViewport;
 
@@ -31,8 +31,6 @@ pub struct EeDx7Rasterizer {
     flavor: Flavor,
     /// `mDX7ScreenStates`.
     screens: Vec<ScreenState>,
-    /// The activation in progress (`ActivateScreen`/`ActivateRenderingSurface`): screen, manager, window.
-    activation: (u32, usize, usize),
 }
 
 /// The rasterizer's calls on the screens, surfaces and windows it holds: each handle is its Rust object's
@@ -42,12 +40,11 @@ pub struct EeDx7Rasterizer {
 mod objects {
     use core::ffi::CStr;
 
-    use super::H;
     use crate::dx7::api::{GxDisplay, GxSurface, SurfaceDescription};
     use crate::dx7::gx::{RawGx, RawHost};
     use crate::dx7::screen::VideoMode;
     use crate::dx7::scrobj::EeDx7Screen;
-    use crate::ge::cppobj::{self, ScreenShell, SurfaceShell};
+    use crate::ge::cppobj::{self, ManagerShell, ScreenShell, SurfaceShell, WindowShell};
 
     fn display<'a>(screen: ScreenShell) -> &'a mut EeDx7Screen {
         screen.get().dx7.as_deref_mut().expect("screen initialized")
@@ -102,13 +99,9 @@ mod objects {
     }
 
     /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
-    ///
-    /// # Safety
-    /// `manager` is a live texture manager.
-    pub(super) unsafe fn join_texture_manager(screen: ScreenShell, manager: H) {
-        screen.get().texture_manager = manager;
-        let manager = cppobj::ManagerShell::from_handle(manager.expose_provenance()).and_then(cppobj::Slot::get);
-        manager.expect("a texture manager").set_screen(screen.handle());
+    pub(super) fn join_texture_manager(screen: ScreenShell, manager: ManagerShell) {
+        screen.get().texture_manager = core::ptr::with_exposed_provenance_mut(manager.handle());
+        manager.get().expect("a texture manager").set_screen(screen.handle());
     }
 
     /// `surface->GetAttachedSurface(0)`.
@@ -138,12 +131,8 @@ mod objects {
     }
 
     /// `window->GetClientOrigin()`.
-    ///
-    /// # Safety
-    /// `window` is a live `GEWindow`.
-    pub(super) unsafe fn window_origin(window: H) -> [f32; 2] {
-        let window = cppobj::WindowShell::from_handle(window.expose_provenance()).and_then(cppobj::Slot::get);
-        let origin = *window.expect("a window").origin();
+    pub(super) fn window_origin(window: WindowShell) -> [f32; 2] {
+        let origin = *window.get().expect("a made window").origin();
         [origin.x, origin.y]
     }
 }
@@ -156,7 +145,6 @@ impl EeDx7Rasterizer {
             base,
             flavor: if tnl { Flavor::Tnl } else { Flavor::Hal },
             screens: Vec::new(),
-            activation: (0, 0, 0),
         }))
     }
 
@@ -202,16 +190,16 @@ impl EeDx7Rasterizer {
     pub fn activate_screen(
         &mut self,
         screen: u32,
-        manager: H,
-        window: H,
+        manager: ManagerShell,
+        window: WindowShell,
         width: u32,
         height: u32,
         back_buffers: u32,
         z_buffer: bool,
         z_format: u32,
     ) -> i32 {
-        self.activation = (screen, manager as usize, window as usize);
-        raster::activate_screen(&mut Activation(self), width, height, back_buffers, z_buffer, z_format)
+        let mut activation = Activation { rasterizer: self, screen, manager, window };
+        raster::activate_screen(&mut activation, width, height, back_buffers, z_buffer, z_format)
     }
 
     /// `ActivateTheScreen`: the device on the secondary surface (a `DX7Surface`).
@@ -225,17 +213,16 @@ impl EeDx7Rasterizer {
 
     /// The activation's commit: the texture manager and the screen joined, the base record's surfaces and window, the
     /// render target (referenced).
-    fn commit_activation(&mut self, primary: SurfaceShell, secondary: SurfaceShell) {
-        let (screen, manager, window) = self.activation;
+    fn commit_activation(&mut self, activation: (u32, ManagerShell, WindowShell), surfaces: [SurfaceShell; 2]) {
+        let ((screen, manager, window), [primary, secondary]) = (activation, surfaces);
         let gscreen = self.ge(screen).screen;
-        // SAFETY: the activation's texture manager is live
-        unsafe { objects::join_texture_manager(gscreen, manager as H) };
+        objects::join_texture_manager(gscreen, manager);
         let g = self.ge(screen);
         g.primary_surface = Some(primary);
         g.texture = NULL;
         g.render_target = None;
         g.secondary_surface = Some(secondary);
-        g.window = window as H;
+        g.window = Some(window);
         g.is_screen_activated = true;
         secondary.shared().reference(); // the record's
         self.target_secondary(screen);
@@ -384,8 +371,7 @@ impl EeDx7Rasterizer {
             let secondary_surface = secondary_surface.expect("an activated screen's secondary surface");
             secondary = Some(objects::surface_gx(secondary_surface));
             (width, height) = objects::surface_size(secondary_surface);
-            // SAFETY: the activated screen's live window
-            origin = unsafe { objects::window_origin(window) };
+            origin = objects::window_origin(window.expect("an activated screen's window"));
         }
         raster::show_scene(&mut RawGx, &mut RawHost, full_screen, primary, secondary, width, height, origin, || {
             objects::surface_flip(primary_surface, wait)
@@ -393,13 +379,17 @@ impl EeDx7Rasterizer {
     }
 }
 
-/// `ActivateScreen`'s host: the rasterizer in its activation.
-struct Activation<'a>(&'a mut EeDx7Rasterizer);
+/// `ActivateScreen`'s host: the rasterizer in its activation (`ActivateScreen`'s screen, texture manager and window).
+struct Activation<'a> {
+    rasterizer: &'a mut EeDx7Rasterizer,
+    screen: u32,
+    manager: ManagerShell,
+    window: WindowShell,
+}
 
 impl Activation<'_> {
     fn screen(&mut self) -> ScreenShell {
-        let screen = self.0.activation.0;
-        self.0.ge(screen).screen
+        self.rasterizer.ge(self.screen).screen
     }
 }
 
@@ -430,12 +420,12 @@ impl RasterHost for Activation<'_> {
         surface.shared().release();
     }
     fn activate_the_screen(&mut self, _primary: SurfaceShell, secondary: Option<SurfaceShell>) -> i32 {
-        let screen = self.0.activation.0;
         // the game always activates with a back buffer or an offscreen target
-        self.0.activate_the_screen(screen, secondary.expect("a secondary surface"))
+        self.rasterizer.activate_the_screen(self.screen, secondary.expect("a secondary surface"))
     }
     fn commit_activation(&mut self, primary: SurfaceShell, secondary: Option<SurfaceShell>) {
-        self.0.commit_activation(primary, secondary.expect("a secondary surface"));
+        let activation = (self.screen, self.manager, self.window);
+        self.rasterizer.commit_activation(activation, [primary, secondary.expect("a secondary surface")]);
     }
     fn verify(&mut self, ok: bool, line: u32) {
         if !ok {

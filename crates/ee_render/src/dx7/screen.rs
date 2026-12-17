@@ -225,10 +225,12 @@ pub trait ScreenHost: SurfaceHost {
     fn set_current_mode(&mut self, index: u32);
 
     // the 32-bit probe (calls that go through the class's virtuals)
-    fn create_probe_window(&mut self) -> (i32, H);
-    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32;
-    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32;
-    fn delete_window(&mut self, window: H);
+    /// A `GEWindow`.
+    type Window: Copy;
+    fn create_probe_window(&mut self) -> (i32, Option<Self::Window>);
+    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: Self::Window) -> i32;
+    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: Self::Window) -> i32;
+    fn delete_window(&mut self, window: Self::Window);
     fn dispatch_window_events(&mut self);
     fn mode_count(&mut self) -> u32;
     fn mode(&mut self, index: u32) -> VideoMode;
@@ -470,7 +472,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
     let mut device32 = false;
     let mut texture32 = false;
     let (window_result, window) = screen.create_probe_window();
-    if window_result == K_OK {
+    if let (K_OK, Some(window)) = (window_result, window) {
         if screen.capture_window(gx, host, window) == K_OK {
             let count = screen.mode_count();
             let mut i = 0;
@@ -652,6 +654,7 @@ mod tests {
         fn push_attached(&mut self, _parent: H, _child: H) {}
     }
     impl ScreenHost for Fake {
+        type Window = H;
         fn surface_gx(&mut self, s: H) -> Option<GxSurface> {
             GxSurface::of(s)
         }
@@ -668,15 +671,15 @@ mod tests {
         fn set_current_mode(&mut self, index: u32) {
             self.current = Some(index);
         }
-        fn create_probe_window(&mut self) -> (i32, H) {
+        fn create_probe_window(&mut self) -> (i32, Option<H>) {
             self.log.borrow_mut().push("plat_create_window 16 16 14".to_string());
             if self.window_ok {
                 self.log.borrow_mut().push("plat_cursor 0".to_string());
                 self.log.borrow_mut().push("dispatch_events".to_string());
-                (K_OK, 33 as H)
+                (K_OK, Some(33 as H))
             } else {
                 self.log.borrow_mut().push("native_error 5".to_string());
-                (K_NATIVE, NULL)
+                (K_NATIVE, None)
             }
         }
         fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {

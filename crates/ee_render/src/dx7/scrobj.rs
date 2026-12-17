@@ -136,20 +136,18 @@ impl<D: DxObjects> ScreenHost for Probe<'_, D> {
     fn set_current_mode(&mut self, index: u32) {
         self.screen.current_mode = index as u32;
     }
-    fn create_probe_window(&mut self) -> (i32, H) {
+    type Window = D::Window;
+    fn create_probe_window(&mut self) -> (i32, Option<D::Window>) {
         self.screen.objects.probe_window()
     }
-    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        // SAFETY: the probe window, live until `delete_window`
-        unsafe { self.screen.capture(gx, host, window, false) }
+    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
+        self.screen.capture(gx, host, window, false)
     }
-    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        // SAFETY: as `capture_window`
-        unsafe { self.screen.release(gx, host, window) }
+    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
+        self.screen.release(gx, host, window)
     }
-    fn delete_window(&mut self, window: H) {
-        // SAFETY: `window` is the probe window, not used again
-        unsafe { self.screen.objects.window_delete(window) };
+    fn delete_window(&mut self, window: D::Window) {
+        self.screen.objects.window_delete(window);
     }
     fn dispatch_window_events(&mut self) {
         self.screen.objects.dispatch_events();
@@ -227,11 +225,8 @@ impl<D: DxObjects> EeDx7Screen<D> {
         gx.release_display(self.display());
     }
 
-    /// `Capture`: takes the screen for `window` (a `GEWindow*`), full-screen exclusive or windowed.
-    ///
-    /// # Safety
-    /// `window` is a live window of the screen's objects.
-    pub unsafe fn capture<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H, exclusive: bool) -> i32 {
+    /// `Capture`: takes the screen for `window`, full-screen exclusive or windowed.
+    pub fn capture<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window, exclusive: bool) -> i32 {
         let os = self.objects.window_os(window);
         let mut state = gx.capture_state();
         let (dd, attached) = (self.display(), self.attached_to_desktop);
@@ -241,10 +236,7 @@ impl<D: DxObjects> EeDx7Screen<D> {
     }
 
     /// `Release`: back to the normal cooperative level; uncounts the capture.
-    ///
-    /// # Safety
-    /// As [`Self::capture`].
-    pub unsafe fn release<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
+    pub fn release<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
         let os = self.objects.window_os(window);
         let mut state = gx.capture_state();
         let result = screen::release(gx, host, self.display(), os, &mut state, &mut self.full_screen);

@@ -77,6 +77,7 @@ struct TestObjects;
 impl DxObjects for TestObjects {
     type Surface = H;
     type Screen = H;
+    type Window = H;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: H) -> H {
         let gx = surface_h(gx);
         let id = NEXT.with(|n| {
@@ -117,17 +118,17 @@ impl DxObjects for TestObjects {
     fn push_attached(&self, parent: H, child: H) {
         with(parent, |o| o.attached.push(child));
     }
-    fn probe_window(&self) -> (i32, H) {
+    fn probe_window(&self) -> (i32, Option<H>) {
         if PROBE_FAILS.with(|f| *f.borrow()) {
-            return (K_NATIVE, NULL);
+            return (K_NATIVE, None);
         }
         event("probe window".into());
-        (K_OK, 77 as H)
+        (K_OK, Some(77 as H))
     }
-    unsafe fn window_os(&self, window: H) -> H {
+    fn window_os(&self, window: H) -> H {
         (window as usize + 1000) as H
     }
-    unsafe fn window_delete(&self, window: H) {
+    fn window_delete(&self, window: H) {
         event(format!("delete window {}", window as usize));
     }
     fn dispatch_events(&self) {
@@ -372,12 +373,12 @@ fn capture_and_release_count_and_track_full_screen() {
     state.start(&mut gx, &mut h);
     let before = scrobj::capture_state().captured;
     // SAFETY: the test host's windows are numbers
-    assert_eq!(unsafe { state.capture(&mut gx, &mut h, 5 as H, true) }, K_OK);
+    assert_eq!(state.capture(&mut gx, &mut h, 5 as H, true), K_OK);
     let after = scrobj::capture_state();
     assert_eq!(after.captured, before.wrapping_add(1));
     assert!(state.full_screen);
     // SAFETY: as above
-    assert_eq!(unsafe { state.release(&mut gx, &mut h, 5 as H) }, K_OK);
+    assert_eq!(state.release(&mut gx, &mut h, 5 as H), K_OK);
     assert!(!state.full_screen);
     assert_eq!(scrobj::capture_state().captured, before);
     // the window's platform window (the test host's WindowOs: + 1000) goes to the cooperative level
