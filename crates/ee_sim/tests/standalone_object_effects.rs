@@ -595,6 +595,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         fields.mMaxVelocity = 1.;
         fields.mDomains = 2;
         fields.mIsDeletable = true;
+        fields.mCanPatrol = true;
         let target = SavedUnitId::from_parts(slot, 6).raw();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;

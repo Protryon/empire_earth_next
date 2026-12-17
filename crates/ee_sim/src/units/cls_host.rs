@@ -81,15 +81,7 @@ impl<'w> TransportView<'w> {
     fn from_records(records: &mut super::uu_cases::View<'w>) -> Self {
         use super::uu::PlacementReader;
         let world = records.0;
-        Self {
-            world,
-            manager: if rec::standalone_orders(world) {
-                crate::astar::world_view::search_terrain(world)
-            } else {
-                crate::astar::world_view::RegisteredManager::in_world(world).record()
-            },
-            map: records.map_handle(),
-        }
+        Self { world, manager: rec::order_terrain(world), map: records.map_handle() }
     }
     pub(super) fn class(&self, handle: u64) -> Cls {
         Cls(crate::units::host_fwd::class_fields_in(self.world, handle).unwrap_or_default())

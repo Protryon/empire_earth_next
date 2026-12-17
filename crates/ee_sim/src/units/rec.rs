@@ -286,6 +286,17 @@ pub(crate) fn standalone_orders(world: &crate::World) -> bool {
     WorldView::from_world(world).is_none() && world.map().is_some() && world.shared.clock.standalone_speed().is_some()
 }
 
+/// Transport and scenario queries must use the same continent tables as
+/// the active map. A staged game may have terrain before it publishes a
+/// header, so only select path-manager terrain in standalone orders.
+pub(crate) fn order_terrain(world: &crate::World) -> Option<&crate::astar::cm::EeAStarCmRecord> {
+    if standalone_orders(world) {
+        crate::astar::world_view::search_terrain(world)
+    } else {
+        crate::astar::world_view::RegisteredManager::in_world(world).record()
+    }
+}
+
 /// Keep staged map views usable while the installed map can still differ.
 pub(super) fn order_map(world: &crate::World) -> Option<crate::world::view::MapView<'_>> {
     if let Some(view) = WorldView::from_world(world) {

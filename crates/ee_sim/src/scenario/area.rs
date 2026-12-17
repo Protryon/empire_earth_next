@@ -43,7 +43,7 @@ impl<'a, 'view> Geography<'a, 'view> {
     }
 
     fn manager(&self) -> Option<&crate::astar::cm::EeAStarCmRecord> {
-        self.continents.or_else(|| crate::astar::world_view::RegisteredManager::in_world(self.world).record())
+        self.continents.or_else(|| crate::units::rec::order_terrain(self.world))
     }
     #[cfg(not(test))]
     pub(super) fn has_continents(&self) -> bool {
@@ -196,7 +196,7 @@ impl<'a> AreaCache<'a, 'a> {
         let id = *store.manager(manager)?.lists.list(super::lists::ScenarioElementKind::Areas).get(index)?;
         let fields = &store.element(id)?.as_area()?.mFields;
         if fields.mSelectMode == 1 {
-            crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+            crate::units::rec::order_terrain(world)?;
         }
         Some(Self::new(world, None, id))
     }
