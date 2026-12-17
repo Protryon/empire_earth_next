@@ -344,6 +344,10 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         }
         let linked = setup.stage_links().unwrap();
         for (state, _) in &linked.pending().players {
+            let id = state.staged.player.player;
+            let player = ee_sim::world::PlayerView::from_player(linked.player(id).unwrap());
+            assert_eq!(player.herds_len(), state.herds.len());
+            assert_eq!(player.towns_len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();
@@ -689,6 +693,7 @@ fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
     let mut input = &bytes[..];
     let header = NativeStart::read(&mut input).unwrap();
     assert_eq!(input, &[0xaa, 0x11, 0x22]);
+    assert_eq!((header.area_ids.town, header.area_ids.herd), (19, 8));
     assert_eq!(header.teams, [vec![1, 3], vec![2]]);
     assert_eq!((header.time_of_day, header.population_limit, header.speed), (0.625, 1200, 2.5));
     assert_eq!(header.units, Pending::UnitOrder(vec![7, 5], [vec![5], vec![7], vec![]]));

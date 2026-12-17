@@ -421,6 +421,7 @@ impl SavedSchedule {
 /// with area effects. Unit order, forest timers and AI deadlines stay
 /// staged until the caller has restored their matching roster and map.
 pub struct NativeStart {
+    pub area_ids: super::player_areas::AreaIds,
     pub teams: Vec<Vec<u32>>,
     pub speed: f32,
     pub time_of_day: f32,
@@ -452,6 +453,10 @@ impl NativeStart {
         let time_of_day = f32::from_le_bytes(settings[4..8].try_into().unwrap());
         let population_limit = u32::from_le_bytes(settings[13..17].try_into().unwrap());
         let speed = f32::from_le_bytes(settings[17..21].try_into().unwrap());
+        let area_ids = super::player_areas::AreaIds {
+            town: i32::from_le_bytes(settings[25..29].try_into().unwrap()),
+            herd: u16::from_le_bytes(settings[29..31].try_into().unwrap()),
+        };
         if !speed.is_finite() || speed <= 0. || !time_of_day.is_finite() {
             return Err("invalid world clock");
         }
@@ -461,7 +466,7 @@ impl NativeStart {
         let paths =
             crate::astar::pm::RunningState::read_native(&mut file.0).map_err(|_| "invalid path manager record")?;
         *bytes = file.0;
-        Ok(Self { teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
+        Ok(Self { area_ids, teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
     }
 }
 
