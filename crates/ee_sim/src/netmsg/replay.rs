@@ -172,8 +172,8 @@ impl Cursor {
                     (current, None)
                 };
                 if let Some(pass) = resume {
-                    if let Some(work) = pass.advance(world) {
-                        return Ok(Some((current, Work::Unit(work))));
+                    if let Some(work) = pass.advance(world).and_then(Work::unit) {
+                        return Ok(Some((current, work)));
                     }
                 }
                 let extra = local.fields.get(current.index as usize).copied().unwrap_or_default();
@@ -283,11 +283,19 @@ enum Work {
     Unit(super::UnitWork),
     Cheat(crate::app::cheats::CheatPlan),
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
-    Members(super::unit_walk::Members),
     Group(u64, u64, super::Order),
 }
 
 impl Work {
+    /// Replacement flags, tinting and final JIT toggles already committed
+    /// during admission. Live feedback alone need not split the replay edit.
+    fn unit(work: super::UnitWork) -> Option<Self> {
+        if matches!(&work, super::UnitWork::Members(members) if !members.has_action()) {
+            return None;
+        }
+        Some(Self::Unit(work))
+    }
+
     fn finish(self, store: &WorldStore, message: &mut Message<'_>) -> Option<super::UnitPass> {
         match self {
             Self::Reset(sender) => FastSelection::reset(store, sender),
@@ -296,14 +304,13 @@ impl Work {
                 order.finish(store, |map| map.expect("installed stance").request_redraw())
             }
             Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store),
-            Self::Unit(work) => return work.deliver(store),
+            Self::Unit(work) => return work.deliver(store).0,
             Self::Cheat(mut plan) => while plan.advance(store).is_some() {},
             Self::Grant(seat, choice, grant) => {
                 if let Some(application) = choice.accept(store, seat, grant) {
                     application.finish();
                 }
             }
-            Self::Members(orders) => orders.finish(store),
             Self::Group(player, group, order) => {
                 let mut record = Record::new(message.kind, &mut message.fields);
                 crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
@@ -372,10 +379,10 @@ impl Message<'_> {
             {
                 return apply_player(world, slot, &record, extra)
             }
-            None if super::unit_walk::supported(self.kind) => {
-                return Ok(super::unit_walk::Members::begin(world, slot, &record).map(Work::Members));
-            }
             None => {
+                if let Some(pass) = super::unit_walk::Pass::decode(&record, slot, super::PlacementMap::Active) {
+                    return Ok(super::UnitPass::Members(pass).advance(world).and_then(Work::unit));
+                }
                 if let Some(order) = decode_order(&record, self.kind) {
                     return Ok(order
                         .route(&record)
