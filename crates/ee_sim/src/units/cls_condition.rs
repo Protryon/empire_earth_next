@@ -481,6 +481,7 @@ pub trait TriggerRecords {
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool;
     fn path_ready(&mut self, unit: u64, require_done: bool) -> bool;
     fn state(&mut self, unit: u64, focus: Focus) -> TriggerState;
+    fn move_freely(&mut self, unit: u64) -> bool;
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
     fn goal_target(&mut self, unit: u64, goal: u64) -> u64;
     fn combatant(&mut self, unit: u64) -> Combatant;
@@ -522,6 +523,9 @@ impl TriggerRecords for &crate::World {
 
     fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
         TriggerState::read(self, super::rec::unit_in(self, unit), focus)
+    }
+    fn move_freely(&mut self, unit: u64) -> bool {
+        super::rec::unit_in(self, unit).is_some_and(|u| crate::combat::reads::moves_freely_in(self, u))
     }
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
         rule.read(self, super::rec::unit_in(self, unit))
@@ -566,7 +570,6 @@ pub trait CondHost {
     fn can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn condition_target(&mut self, unit: u64) -> u64;
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32;
-    fn move_freely(&mut self, unit: u64) -> bool;
     fn conversion_cost(&mut self, unit: u64) -> i32;
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
@@ -1244,6 +1247,20 @@ fn read_base<T: TriggerRecords>(
             false
         }
         TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => return idle_or_defenseless(r, u, g),
+        TRIGGER_CAN_I_MOVE_FREELY => {
+            if r.move_freely(u) || r.state(u, Focus::Orders).location_queued {
+                true
+            } else if r.permits(u, OrderRule::Guard) && g.is_some_and(|goal| goal.kind == GOAL_ATTACK_UNIT) {
+                // A guard closes on a live attacker only while that unit
+                // remains the target of the goal we evaluated.
+                let attacker = last_attacker(r);
+                attacker != 0
+                    && g.is_some_and(|goal| r.goal_target(u, goal.obj) == attacker)
+                    && r.combatant(attacker).alive
+            } else {
+                false
+            }
+        }
         TRIGGER_CAN_I_TARGET_ENEMIES => r.permits(u, OrderRule::Target),
         TRIGGER_AMMO_EXHAUSTED => r.unit_snap(u).empty_ammo,
         TRIGGER_RELOADED => r.unit_snap(u).reloaded,
@@ -1331,23 +1348,6 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -
         TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
         TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !b1c,
         TRIGGER_ALWAYS_TRUE => true,
-        TRIGGER_CAN_I_MOVE_FREELY => {
-            h.move_freely(u)
-                || h.assess(|r| {
-                    if r.state(u, Focus::Orders).location_queued {
-                        return true;
-                    }
-                    // A guard closes on a live attacker only when that attacker
-                    // is still the target of the evaluated goal.
-                    if !r.permits(u, OrderRule::Guard) || kind != GOAL_ATTACK_UNIT {
-                        return false;
-                    }
-                    let attacker = r.state(u, Focus::Unit).last_attacker;
-                    attacker != 0
-                        && g.is_some_and(|g| r.goal_target(u, g.obj) == attacker)
-                        && r.combatant(attacker).alive
-                })
-        }
         TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS => {
             if kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND {
                 false

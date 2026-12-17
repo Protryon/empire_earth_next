@@ -22,10 +22,6 @@ pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> 
 
 pub(crate) use crate::combat::reads::side_part_in;
 
-pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    rec::with_world_unit_in(owner, object, |w, _, u| super::retaliation::Behavior::read(w, u).map(|b| b.moves_freely))?
-}
-
 pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];
     crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut p, true);

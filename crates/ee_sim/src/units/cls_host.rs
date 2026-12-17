@@ -445,9 +445,6 @@ impl CondHost for ClsGame<'_> {
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32 {
         crate::units::uc_rest::game::distance_3d(self.owner, unit, point)
     }
-    fn move_freely(&mut self, unit: u64) -> bool {
-        crate::combat::cg_context::moves_freely_for(self.owner, unit).unwrap_or(false)
-    }
     fn conversion_cost(&mut self, unit: u64) -> i32 {
         crate::units::uc_host_fwd::conversion_cost_and_trace(self.owner, unit).0
     }
