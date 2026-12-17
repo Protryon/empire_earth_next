@@ -29,8 +29,8 @@ const TEXTURE_DUMP_HEADER: &[u8] = b"\n\n*********Texture Manager - Current Load
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeSurfaceDescription {
     /// `mType`: 5 texture, 6 texture with a mip chain.
-    pub kind: u32,
-    pub pixel_format: u32,
+    pub kind: SurfaceType,
+    pub pixel_format: PixelFormatId,
     pub surface_volatility: u32,
     pub width: u32,
     pub height: u32,
@@ -48,8 +48,8 @@ pub struct EeGeSurfaceDescription {
 impl From<crate::dx7::api::SurfaceDescription> for EeGeSurfaceDescription {
     fn from(d: crate::dx7::api::SurfaceDescription) -> Self {
         Self {
-            kind: d.mType as u32,
-            pixel_format: d.mPixelFormat as u32,
+            kind: d.mType,
+            pixel_format: d.mPixelFormat,
             surface_volatility: d.mSurfaceVolatility,
             width: d.mWidth,
             height: d.mHeight,
@@ -66,9 +66,8 @@ impl From<crate::dx7::api::SurfaceDescription> for EeGeSurfaceDescription {
 impl From<EeGeSurfaceDescription> for crate::dx7::api::SurfaceDescription {
     fn from(d: EeGeSurfaceDescription) -> Self {
         Self {
-            // the GE builds only textures (5 and 6)
-            mType: SurfaceType::from_u32(d.kind).unwrap_or_default(),
-            mPixelFormat: PixelFormatId::from_u32(d.pixel_format).unwrap_or(PixelFormatId::Unknown),
+            mType: d.kind,
+            mPixelFormat: d.pixel_format,
             mSurfaceVolatility: d.surface_volatility,
             mWidth: d.width,
             mHeight: d.height,
