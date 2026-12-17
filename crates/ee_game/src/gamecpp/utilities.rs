@@ -10,6 +10,7 @@
 
 use std::ffi::{c_void, CStr};
 
+use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::Ge3DPoint;
 
 use super::{pa, ptr, P};
@@ -52,17 +53,16 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(&bytes[..end]).unwrap_or_default()
 }
 
-/// Populates `checksum_handle` (a `*mut *mut ErrorChecksum`) with `gWorld.Checksum` + UI random seed.
-pub(crate) fn world_checksum(checksum_handle: P) {
+/// Adds `gWorld.Checksum` and the UI's random seed to `checksum`.
+pub(crate) fn world_checksum(checksum: &mut ErrorChecksum) {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum_handle);
+        crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum);
         let seed = super::records::user_interface().seed();
-        let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(checksum_handle, 0);
-        super::records::ref_mut(c).add(b"EEWorld", seed);
+        checksum.add(b"EEWorld", seed);
     }
     #[cfg(test)]
-    let _ = checksum_handle;
+    let _ = checksum;
 }
 
 /// The text a report appends after the checksum: `ok`, else whether the errors are listed (verbose) or not.
@@ -77,29 +77,22 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
 }
 
 /// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
-/// world's read lock when asked) and whether it matches, its differences logged in verbose mode.
-pub fn report_load_failure(message: &CStr, lock: bool, checksum: *mut c_void) {
+/// world's read lock when asked) and whether it matches `expected`, its differences logged in verbose mode.
+pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorChecksum>) {
     let mut text = message.to_bytes().to_vec();
-    let expected = checksum as P;
-    if expected != 0 {
-        // SAFETY: live expected checksum (`*mut *mut ErrorChecksum`)
-        let expected_ref = super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(
-            *super::records::at_head_mut::<usize>(expected as usize, 0),
-            0,
-        );
-        let verbose = expected_ref.verbose;
-        let mut state = ee_base::error::checksum::ErrorChecksum::new(verbose);
-        let mut state_ptr: *mut ee_base::error::checksum::ErrorChecksum = &mut state;
+    if let Some(expected) = expected {
+        let verbose = expected.verbose;
+        let mut state = ErrorChecksum::new(verbose);
         if lock {
             super::world_read_lock(true);
         }
-        world_checksum(&mut state_ptr as *mut *mut ee_base::error::checksum::ErrorChecksum as P);
+        world_checksum(&mut state);
         if lock {
             super::world_read_lock(false);
         }
         let total = state.total();
         text.extend_from_slice(format!(" Game state checksum: {total} ").as_bytes());
-        let (ok, errors) = expected_ref.compare(&state);
+        let (ok, errors) = expected.compare(&state);
         text.extend_from_slice(checksum_verdict(ok, verbose));
         if !ok {
             let mut debug = text.clone();
