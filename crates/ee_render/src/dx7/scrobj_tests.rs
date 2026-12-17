@@ -463,13 +463,9 @@ impl scrobj::WindowCalls for WindowLog {
         self.log.push("display".into());
         (800, 600)
     }
-    fn create(&mut self, p: &crate::dx7::screen::WindowParams) -> *mut c_void {
+    fn create(&mut self, p: &crate::dx7::screen::WindowParams) -> Option<GameWindow> {
         self.log.push(format!("create at={} {}x{} {:?}", p.create_at, p.width, p.height, p.options));
-        if self.refuse {
-            core::ptr::null_mut()
-        } else {
-            7 as *mut c_void
-        }
+        GameWindow::from_raw(7).filter(|_| !self.refuse)
     }
     fn failed(&mut self) {
         self.log.push("failed".into());
@@ -477,8 +473,8 @@ impl scrobj::WindowCalls for WindowLog {
     fn shown(&mut self) {
         self.log.push("shown".into());
     }
-    fn new_window(&mut self, window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
-        self.log.push(format!("new {} {width}x{height} {style}", window as usize));
+    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> *mut c_void {
+        self.log.push(format!("new {} {width}x{height} {style}", window.to_raw()));
         9 as *mut c_void
     }
 }
