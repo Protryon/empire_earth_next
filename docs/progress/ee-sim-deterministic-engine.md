@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 159
+## Current implementation through round 161
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -111,28 +111,43 @@ borrow inside the order.
 
 ### First tick after load
 
-Start at [run_after_load](../../crates/ee_game/src/physics.rs) and
-[LoadQueue](../../crates/ee_sim/src/world/load_queue.rs). The two queue
-locks are per session. They protect pending work and are released before
-each task runs. The game currently drives each edit and its resumptions.
-Keep the ordering when giving a standalone session the same ability.
+The [game](../../crates/ee_game/src/physics.rs) and the [standalone
+driver](../../crates/ee_sim/examples/support/physics.rs) both drain
+[LoadQueue::records_for](../../crates/ee_sim/src/world/load_queue.rs)
+before commands. The simulation runs each edit and its resumptions before
+yielding the next host record. The standalone fixture rejects unexpected
+host records and now routes its saved RNG seed through this queue.
 
-1. Detach the restore phase. Complete each edit and its outside work before
-   the next task. Detach resolution only after restoration finishes. A
-   resolution enqueued during restore belongs to this tick. An edit added
-   to an already detached phase waits for the next tick.
-2. Separate the four [record handlers](../../crates/ee_game/src/gamecpp/persist_world.rs).
-   Restore world links against the destination roster, apply terrain to
-   its installed map and reconstruct area gameplay from saved fields.
-   Leave the diagnostic dump path and file writes in the game.
-3. Restore the same save into two fresh sessions at different addresses.
-   Check RNG, clock, path queues, AI, area membership and command order
-   before the first tick and again after advancing. Abandon one load
-   before its first tick and check that the other session is unchanged.
+Restore runs before resolution. Each phase detaches just before it runs.
+A resolution enqueued during restore belongs to this tick. Work added to
+an already detached phase waits for the next tick. Each session still owns
+two locks. They are released before any task runs. The only production
+producer for the resolution phase queues graph repair. Preserve these
+ordering rules and load cancellation when moving to exclusive access.
 
-The [physics fixture](../../crates/ee_sim/examples/support/physics.rs)
-already checks its own archive. That archive does not implement this
-complete match test.
+Terrain is now a simulation edit. Use the published map even if a newer
+staging map exists. Without a published header, use the installed map.
+The multiplayer reader checks destination identity before reading the
+physics block and waits for all eight network counters before arming its
+first-tick seed. The earlier RTS and clock reads may still partially apply
+on a short read. Reset clears a pending seed.
+
+Three [record handlers](../../crates/ee_game/src/gamecpp/persist_world.rs)
+remain. Keep their order relative to deferred simulation edits.
+
+* World records need destination roster, map and continent lookups.
+  Restore tile, region, player and forest order. For active units, reconcile
+  reference counts and release retired units outside the borrow.
+* Active areas need three passes. Restore owner locations and morale where
+  counts match, rebuild affecting lists even on mismatch, then restore active
+  order. Releasing the previous references can reenter the session.
+* Diagnostic dumps stay in the game.
+
+The [map regression](../../crates/ee_sim/tests/standalone_scenario.rs)
+discards one session's restore while another applies it. The full proof
+still requires a portable complete save restored at different addresses.
+Check RNG, clock, path queues, AI, area membership and command order before
+the first tick and again after advancing.
 
 ## Why the boundary matters
 
