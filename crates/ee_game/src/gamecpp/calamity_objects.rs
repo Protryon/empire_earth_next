@@ -397,6 +397,13 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
             }
         }
         Load { class, player } => load_class_media(owner, class, player, true),
+        QuakeCamera { handle, volume, minimum, falloff, shake } => {
+            super::calamity::quake_camera(owner, handle, volume, minimum, falloff, shake);
+        }
+        QuakeSound { handle, volume } => {
+            let sound = klass(class_of(handle)).mSound as P;
+            calamity_class_update_sound(owner, handle, sound, volume, true);
+        }
         PlayAtTarget { handle } => play_at_target(owner, handle, klass(class_of(handle)).mSound as P),
         StartSound { handle } => play_primary(handle, klass(class_of(handle)).mSound as P, None),
         StartAt { handle, at } => play_primary(handle, klass(class_of(handle)).mSound as P, Some((owner, at))),
@@ -944,6 +951,7 @@ mod tests {
             UpdateWarpSounds { handle },
             StartSound { handle },
             PlayAtTarget { handle },
+            QuakeSound { handle, volume: 0.5 },
             StartAt { handle, at: Ge3DPoint::new(4.0, 6.0, 2.0) },
             UpdateSound { handle, secondary: false },
             UpdateSound { handle, secondary: true },

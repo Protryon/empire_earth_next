@@ -832,6 +832,22 @@ pub(crate) fn observe_order(
             }
         }
         CreateVolcano(result) => ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_VOLCANO as i32, result, 0, 0., 0.),
+        CreateStorm(created) => {
+            ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_STORM as i32, i32::from(created), 0, 0., 0.)
+        }
+        Strike(unit) => ee_gamecpp_capture_calamity_event(cap::CAL_W_STRIKE as i32, unit as i32, 0, 0., 0.),
+        UnitsNear(count) => ee_gamecpp_capture_calamity_event(cap::CAL_W_UNITS_NEAR as i32, count as i32, 0, 0., 0.),
+        Immune(unit) => ee_gamecpp_capture_calamity_event(cap::CAL_W_IMMUNE as i32, unit as i32, 0, 0., 0.),
+        TakeHit { unit, damage, player, mode } => {
+            ee_gamecpp_capture_calamity_event(
+                cap::CAL_W_TAKE_HIT as i32,
+                unit as i32,
+                damage,
+                player as f32,
+                mode as f32,
+            );
+        }
+        Cracks => ee_gamecpp_capture_calamity_event(cap::CAL_W_CRACKS as i32, 0, 0, 0., 0.),
         LaunchMeteor => ee_gamecpp_capture_calamity_event(cap::CAL_W_LAUNCH_METEOR as i32, 0, 0, 0., 0.),
         RandomGenerate(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 0, 0, value, 0.),
         RandomRange(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 1, 0, value, 0.),
