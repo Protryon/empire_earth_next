@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `b0597627be`. All counts are static Rust call sites. File paths
+Inventory at `54d3148e29`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -42,35 +42,35 @@ for four direct production edits across the three files.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2986` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
-| `astar/pm.rs:2448` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2965` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2427` | Complete the command, release a walker, or publish queues for nested work |
 | `astar/search_pool.rs:102` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
 | `astar/request.rs:137` | Release requests after capture or restore and apply the post-writer consumer |
 
 **Installed managers have zero unconditional suspensions.** Five production
 calls to `during_callback` remain, down from 27. They handle uninstalled
 managers that have no live queues to publish. Synthetic hosts also use these
-fallbacks. The extra graph start at line 1024 is test-only.
+fallbacks. The extra graph start at line 1023 is test-only.
 
 | Lines in `astar/pm.rs` | Calls | Uninstalled fallback |
 |---|---:|---|
-| 761 | 1 | Release or discard a search |
-| 956, 973 | 2 | Deliver tile and graph results |
-| 1063, 1090 | 2 | Start short and full tile searches |
+| 760 | 1 | Release or discard a search |
+| 955, 972 | 2 | Deliver tile and graph results |
+| 1062, 1089 | 2 | Start short and full tile searches |
 
 Eleven sites can publish the installed queues if work in a World edit
-requires reentry. Each can finish without a suspension. Line 2470
+requires reentry. Each can finish without a suspension. Line 2449
 implements the common suspension used by the fallbacks above.
 
 | Lines in `astar/pm.rs` | Calls | Conditional publication |
 |---|---:|---|
-| 565, 648, 739 | 3 | A final walker release for a node, pool or machine |
-| 963, 981 | 2 | Tile path delivery or a pending graph goal |
-| 1031 | 1 | The first ASGR writer |
-| 1070, 1095 | 2 | Short and full tile starts |
-| 1272 | 1 | Forced or resumed expansion |
-| 1331 | 1 | Bounded walker destruction |
-| 2001 | 1 | Destruction of a waiting group |
+| 564, 647, 738 | 3 | A final walker release for a node, pool or machine |
+| 962, 980 | 2 | Tile path delivery or a pending graph goal |
+| 1030 | 1 | The first ASGR writer |
+| 1069, 1094 | 2 | Short and full tile starts |
+| 1271 | 1 | Forced or resumed expansion |
+| 1330 | 1 | Bounded walker destruction |
+| 1996 | 1 | Destruction of a waiting group |
 
 ## Starting and restoring searches
 
@@ -86,7 +86,7 @@ returning that machine, even if a replacement reused the same handle.
 
 Full starts at `astar/path_search.rs:1086` share grid preparation,
 walker binding, contact footprints and expansion in one edit when capture
-is inactive. Short starts at line 1382 also keep a request without a unit
+is inactive. Short starts at line 1414 also keep a request without a unit
 borrowed through result handling and reset. A live unit needs delivery
 after expansion. An incompatible bounded machine or old walker still goes
 through the release driver. The recording path at `astar/pm_bounded.rs:267`
@@ -106,10 +106,12 @@ World edit. Tile and graph records resolve the walker, machine and request
 together in queue order. The writer runs outside the borrow while
 `PathSave` keeps a reservation so a nested save cannot reuse the queues.
 
-Claiming a saved graph or tile machine now decodes its storage, restores
-the goal and retains the walker in the same edit. Only unbound machines
-are eligible for reuse. Invalid storage returns a handle to retire without
-retaining the walker. Request owners receive their paths in file order.
+`GraphClaim::Saved` and `TileClaim::Saved` resolve unit IDs before
+taking a spare, in the same edit that decodes storage and restores the
+goal. A missing walker, missing goal unit or invalid topology leaves
+the spare queue untouched. A valid walker can retry after a rejected
+graph. Invalid storage returns an unbound handle for retirement.
+Request owners receive their paths in file order.
 Restored searches go to the front in original order before unmatched
 owners are processed in key order. Only destruction on a final group release
 can interrupt this work, including during duplicate registration.
@@ -170,9 +172,10 @@ because the outer release validates the pool epoch before resuming.
    budget after revalidating the installation, pool and current queue.
    Keep ASRN and ASGR outside the borrow and preserve their order relative
    to PMRQ.
-2. **Combine saved bindings and setup.** Resolve saved handles in the edit
-   that decodes each machine. Waiters registered during resolution belong to
-   the next tick. Preserve the original unit release and request binding order.
+2. **Restore queued nodes alongside their machines.** A successful machine
+   claim still precedes a separate edit to retain the node's walker and
+   request. Preserve the order of request releases and waiter notifications,
+   including registrations made by a callback for the next tick.
 3. **Remove the detached host driver** once the last such call is gone. Keep
    the reservation through PMRQ emission and retire its references before
    consuming a reply. Continue sampling the clock after search callbacks and
