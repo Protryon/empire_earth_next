@@ -1019,38 +1019,28 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let named = l.type_of(1) == LUA_TNIL || (l.type_of(1) == LUA_TSTRING && l.str_eq(1, c"gate"));
-    let unit_type = if named && tree(&g).is_some() { world_ops::gate_class(&g) } else { class_arg(l, s, 1) };
-    let tech = s.read(|world, _| {
-        class_at(world, unit_type)
-            .filter(|c| {
-                use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
-                c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0
-            })
-            .map(|c| {
-                let id = c.technology();
-                (id, tree(&g).and_then(|tr| world.tech().tree_get(tr, id as i32)).is_some())
-            })
+    let explicit = (!named || tree(&g).is_none()).then(|| class_arg(l, s, 1));
+    let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
+    let plan = s.scan(|world, st| {
+        use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
+        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
+        let tech = class_at(world, unit_type)
+            .filter(|c| c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0)?
+            .technology();
+        let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech as i32)).is_some();
+        let (x, y) = tile?;
+        let map = order_tiles(world, &g, &[(x, y)])?;
+        st.ids2.clear();
+        let side = known.then(|| host_ops::gate_side(world, me_ptr, map, [x, y]));
+        Some((unit_type, tech, (x, y), side))
     });
-    let Some((tech, known)) = tech.filter(|_| is_int(l, 2) && is_int(l, 3)) else {
+    let Some((unit_type, tech, (x, y), side)) = plan else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
-    let (x, y) = (int_at(l, 2), int_at(l, 3));
-    let Some(map) = s.read(|world, _| {
-        let map = match input.world {
-            Some(view) => view.map()?,
-            None => crate::world::MapView::from_map(crate::units::rec::MapSource::Order.select(world)?),
-        };
-        map.tile(i64::from(x), i64::from(y))?;
-        Some(map.handle())
-    }) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    };
-    if !known {
-        s.with_mut(|st| st.ids2.clear());
+    let Some(side) = side else {
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
-    }
-    let side = host_ops::gate_side(g.world_owner(), me_ptr, s, map, x, y);
+    };
     if side == 0 {
         trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);

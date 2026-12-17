@@ -40,17 +40,13 @@ impl crate::units::player::PlayerMutation for GiveTribute {
     }
 }
 
-pub(super) fn wall_class(g: &Seat<'_>) -> i32 {
-    epoch_class(g, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class)
-}
-
-pub(super) fn gate_class(g: &Seat<'_>) -> i32 {
-    epoch_class(g, PLCE_GATE_CLASS, crate::cp::place_game::ee_cp_gate_class)
-}
-
 /// PLCE's methods (ee/EECPPlaceCapture.h kPlce*)
-const PLCE_GATE_CLASS: u32 = 43;
-const PLCE_WALL_CLASS: u32 = 45;
+#[derive(Clone, Copy)]
+pub(super) enum Fortification {
+    Gate = 43,
+    Wall = 45,
+}
+
 const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
 
 /// A PLCE scope (TEST ONLY), closed when dropped.
@@ -60,15 +56,6 @@ struct Plce<'a> {
 }
 
 impl<'a> Plce<'a> {
-    fn open(
-        owner: &'a dyn GameWorld,
-        recording: &std::sync::Arc<crate::app::capture::Recording>,
-        me: CpHandle,
-        method: u32,
-    ) -> Self {
-        let scope = crate::cp::place_capture::scope_begin_in(owner, recording, me.0, method, false, None);
-        Self { owner, scope: std::cell::RefCell::new(scope) }
-    }
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.scope.borrow_mut().as_mut() {
             s.word(w as u32);
@@ -89,25 +76,43 @@ impl Drop for Plce<'_> {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-fn epoch_class(g: &Seat<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
-    let scope = Plce::open(g.world_owner(), &g.me.player().ai_session().shared.recording, g.me_ptr, method);
+pub(super) fn epoch_class(world: &crate::World, g: &Seat<'_>, kind: Fortification) -> i32 {
     use crate::cp::Selection;
+    let scope = crate::cp::place_capture::placement_in(
+        world,
+        &g.me.player().ai_session().shared.recording,
+        g.me_ptr.0,
+        kind as u32,
+    );
     let epoch = g
         .me_ptr
-        .read_for(g.world_owner(), |world, (player, _)| crate::world::PlayerView::from_player(player).epoch_in(world))
-        .flatten()
+        .select_in(world)
+        .and_then(|(player, _)| crate::world::PlayerView::from_player(player).epoch_in(world))
         .unwrap_or(0);
-    let r = class(epoch);
-    scope.i(i64::from(r));
-    r
+    let class = match kind {
+        Fortification::Gate => crate::cp::placement::gate_class(epoch),
+        Fortification::Wall => crate::cp::placement::wall_class(epoch),
+    };
+    if let Some(mut scope) = scope {
+        scope.word(class as u32);
+        scope.finish_placement(None);
+    }
+    class
 }
 
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
 pub(super) fn place(owner: &dyn GameWorld, me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
-    let (cp, placement) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |_, p| {
-        p.computer().expect("computer player").objects.placement.clone()
+    let (cp, (placement, scope)) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |world, p| {
+        let placement = p.computer().expect("computer player").objects.placement.clone();
+        let scope = crate::cp::place_capture::placement_in(
+            world,
+            &p.ai_session().shared.recording,
+            me.0,
+            PLCE_NEXT_PLACE_SEARCH,
+        );
+        (placement, scope)
     });
-    let scope = Plce::open(owner, &cp.session().shared.recording, me, PLCE_NEXT_PLACE_SEARCH);
+    let scope = Plce { owner, scope: std::cell::RefCell::new(scope) };
     let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
     scope.i(p.unit_type as i64).i(p.mode.capture_id()).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
     scope.i(units.len() as i64);

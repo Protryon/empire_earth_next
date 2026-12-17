@@ -138,6 +138,9 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     memory.build = build
                     local _, invalid = ai.wall(ids, 32, 2, 3, 10, 3)
                     memory.invalid = invalid
+                    local _, off_map = ai.gate("gate", 10, 3)
+                    local _, missing_tech = ai.gate(nil, 2, 3)
+                    memory.epoch_gate = off_map == "bad_argument" and missing_tech == "not_in_epoch"
                     local _, gate = ai.gate(34, 2, 3)
                     memory.gate = gate
                     local blocked = ai.wall_stretches(2, 3, 5, 3)
@@ -1032,7 +1035,7 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         citizen_stats.fields.mScale = 1.;
         let worker_stats = world.register_upgrade(citizen_stats);
         let owner = world.player_mut(me).unwrap();
-        owner.objects.upgrades.resize(35, 0);
+        owner.objects.upgrades.resize(47, 0);
         owner.objects.upgrades[17] = worker_stats;
         owner.objects.upgrades[32] = upgrade;
         owner.rts.mNextUniqueID = 2;
@@ -1042,7 +1045,10 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         owner.rts.mSeesAll = true;
         owner.rts.mSlot = 8;
         let category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
-        for (class, kind, tech) in [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132)] {
+        // The period gate (46) exists in the class table but not the player's technology tree.
+        for (class, kind, tech) in
+            [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132), (46, 0x19, 1133)]
+        {
             let mut row = UnitClass::new();
             row.fields.mCategory = kind;
             row.fields.mUnitType = class;
@@ -1319,6 +1325,7 @@ fn check_wall_order(funded: bool) {
         ("no_path", Value::Bool(true)),
         ("wall", Value::Bool(true)),
         ("build", Value::Str(b"cannot_afford".to_vec())),
+        ("epoch_gate", Value::Bool(true)),
         ("gate", Value::Str(b"cannot_place".to_vec())),
         ("invalid", Value::Str(b"bad_argument".to_vec())),
     ] {
