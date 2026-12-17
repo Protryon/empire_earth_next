@@ -151,3 +151,50 @@ fn sections(bytes: &[u8], version: (u32, u32), tags: &[i32]) -> Result<BTreeMap<
     }
     Ok(decoded)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ee_base::fs::{Chunk, FsWrite, MemoryBuffer};
+
+    const TAGS: [i32; 11] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12];
+
+    fn stream() -> Vec<u8> {
+        let mut file = MemoryBuffer::new(1024, true, 1);
+        for tag in TAGS.into_iter().rev() {
+            let mut chunk = Chunk::new();
+            let body = vec![tag as u8; if tag == 12 { 1024 } else { 4 }];
+            assert_eq!(chunk.begin_save_mut().unwrap().write_bytes(&body).unwrap(), body.len());
+            chunk.finish_save(0, 283, tag);
+            chunk.save_to_file(&mut file).unwrap();
+        }
+        file.contents().to_vec()
+    }
+
+    #[test]
+    fn native_directory_resolves_mixed_payloads_in_file_order() {
+        let data = stream();
+        assert!(compression::is_compressed(&data[16..]));
+        let parts = sections(&data, (0, 283), &TAGS).unwrap();
+        assert_eq!(parts[&12], [12; 1024]);
+        for tag in 1..=8 {
+            assert_eq!(parts[&tag], [tag as u8; 4]);
+        }
+        assert!(sections(&data, (0, 284), &TAGS).is_err());
+        assert!(sections(&data[..data.len() - 1], (0, 283), &TAGS).is_err());
+        assert!(sections(&data, (0, 283), &TAGS[..10]).is_err());
+        let mut trailing = data;
+        trailing.push(0);
+        assert!(sections(&trailing, (0, 283), &TAGS).is_err());
+    }
+
+    #[test]
+    fn native_sections_reject_duplicates_and_impossible_lengths() {
+        let data = stream();
+        for (offset, value) in [(8, 11), (8, 9), (12, 0), (12, i32::MAX), (20, -1), (20, 1023)] {
+            let mut changed = data.clone();
+            changed[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(sections(&changed, (0, 283), &TAGS).is_err());
+        }
+    }
+}
