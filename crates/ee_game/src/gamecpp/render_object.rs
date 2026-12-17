@@ -733,8 +733,9 @@ pub(super) fn apply_lighting_kind(kind: EeGfxLighting) {
 /// user interface's last (left out of the reset).
 pub fn post_render_objects(all: bool) {
     crate::rts::render_objects::post_clear();
-    for k in 0..if all { 6 } else { 5 } {
-        crate::rts::render_objects::post_push(k);
+    let objects = crate::rts::render_objects::RenderObject::ALL;
+    for kind in if all { &objects[..] } else { &objects[..5] } {
+        crate::rts::render_objects::post_push(*kind);
     }
 }
 
@@ -921,15 +922,14 @@ fn fill_frame(camera: &ee_sim::world::camera_targets::CameraTargets, info: &Fram
     }
 }
 
-/// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
+/// A unit's opacity this frame and whether it is drawn translucent (EERenderObject::GetUnitOpacity, the C++'s).
 fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
     candidate: &DrawnUnit,
-    opacity: &mut f32,
-) -> bool {
+) -> ee_render::gfx::fill::UnitOpacity {
     let show_hidden = with_env(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(owner, camera, candidate.unit, candidate.scale, show_hidden, opacity)
+    super::ro_units::unit_opacity(owner, camera, candidate.unit, candidate.scale, show_hidden)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
@@ -954,11 +954,15 @@ fn fill_live(
     let (pool_index, out, map) = if candidate.tree {
         let index = object_count();
         let out = object_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(owner, camera, candidate, &mut fill_object_at(out).opacity)))
+        let seen = unit_opacity(owner, camera, candidate);
+        fill_object_at(out).opacity = seen.opacity;
+        (index, out, i64::from(seen.translucent))
     } else {
         let index = unit_count();
         let out = unit_at(index as usize) as P;
-        (index, out, i64::from(unit_opacity(owner, camera, candidate, &mut list_unit_at(out).head.opacity)))
+        let seen = unit_opacity(owner, camera, candidate);
+        list_unit_at(out).head.opacity = seen.opacity;
+        (index, out, i64::from(seen.translucent))
     };
     if info.ambient {
         if candidate.tree || complex == 0 {

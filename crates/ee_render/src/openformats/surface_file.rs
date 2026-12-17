@@ -38,7 +38,7 @@ pub enum ScreenshotFormat {
 
 /// The surface an image is loaded into or saved from.
 pub(crate) trait SurfTarget {
-    fn format(&self) -> u32;
+    fn format(&self) -> crate::gestate::PixelFormatId;
     fn pixel_depth(&self) -> u32;
     fn pixel_width(&self) -> u32;
     fn pixel_height(&self) -> u32;
@@ -65,8 +65,8 @@ pub(crate) trait SurfFile {
 
 #[cfg(not(test))]
 impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
-    fn format(&self) -> u32 {
-        self.desc.mPixelFormat as u32
+    fn format(&self) -> crate::gestate::PixelFormatId {
+        self.desc.mPixelFormat
     }
     fn pixel_depth(&self) -> u32 {
         self.desc.mPixelDepth

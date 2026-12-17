@@ -48267,3 +48267,13 @@ reset came before the joiner's connection). The reset now empties each slot and 
 - A closure that counted misses through `&mut u32` could not simply capture the counter: other code in the loop
   bumps the same counter. Return `Option` from the lookup, collect the four lookups into an array first, and count
   the `None`s. The order of the increments does not matter for a count.
+
+## One slot enum for a pointer member that is sometimes a saved id (r4-gfx, 2026-12-17)
+
+- The C++ reused a unit pointer member to hold the saved id between `Load` and `RepairPointers`. The port had
+  carried that over as a raw `u64`, an `Option<UnitId>` beside it, a shared "is saved id" flag and a `u64::MAX`
+  sentinel. One `enum { Empty, Saved(u32), Held { handle, id } }` per member replaces them all.
+- To keep the original's edge behaviour, give the enum the original's reads as methods:
+  - `is_set()` is "the member is non-null";
+  - `saved_value()` is "the member read back as a saved id", the pointer's low word for a live unit.
+  `RepairPointers` and `set_end` then match the original exactly, even on paths the game never takes.
