@@ -11,11 +11,7 @@ pub fn reply(op: EeCalamityOp, f: &Facts) -> Option<EeCalamityReply> {
     match op {
         TargetExists => r.ok = f.target.is_some(),
         CasterExists => r.ok = f.caster.is_some(),
-        TargetHitPoints => r.value = f.target?.complex?.hit_points as i32,
-        TargetTinted => r.ok = f.target?.complex?.tinted,
-        CasterHitPoints => r.value = f.caster?.hit_points as i32,
         CasterPower => r.value = f.caster?.complex?.power as i32,
-        TargetComplexAlive => r.ok = f.target.is_some_and(|t| t.complex.is_some_and(|c| c.hit_points > 0)),
         TileExists => r.ok = f.terrain.is_some(),
         TileTerrain | TerrainType => {
             r.ok = f.terrain.is_some();
@@ -37,8 +33,8 @@ pub enum Subject {
 pub fn subject(op: EeCalamityOp) -> Option<Subject> {
     use EeCalamityOp::*;
     Some(match op {
-        TargetExists | TargetHitPoints | TargetTinted | TargetComplexAlive => Subject::Target,
-        CasterExists | CasterHitPoints | CasterPower => Subject::Caster,
+        TargetExists => Subject::Target,
+        CasterExists | CasterPower => Subject::Caster,
         TileExists | TileTerrain | TerrainType => Subject::Tile,
         _ => return None,
     })
@@ -47,15 +43,12 @@ pub fn subject(op: EeCalamityOp) -> Option<Subject> {
 /// A unit's members the replies read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UnitFacts {
-    pub hit_points: i64,
     pub complex: Option<ComplexFacts>,
 }
 
 /// A complex unit's (`mComplexUnit`'s).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ComplexFacts {
-    pub hit_points: i64,
-    pub tinted: bool,
     pub power: i64,
 }
 
@@ -71,12 +64,9 @@ pub struct Facts {
 pub fn read_unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> Option<UnitFacts> {
     let units = world.units();
     let u = units.get(id)?;
-    let complex = u.unit.mComplexUnit.and_then(|cid| units.get(cid)).map(|c| ComplexFacts {
-        hit_points: c.unit.mHitPoints as i64,
-        tinted: c.complex.mIsTinted,
-        power: c.complex.mPower as i64,
-    });
-    Some(UnitFacts { hit_points: u.unit.mHitPoints as i64, complex })
+    let complex =
+        u.unit.mComplexUnit.and_then(|cid| units.get(cid)).map(|c| ComplexFacts { power: c.complex.mPower as i64 });
+    Some(UnitFacts { complex })
 }
 
 /// Reads [`UnitFacts`] for unit handle `h` from `world`'s `Units` arena.
@@ -118,30 +108,13 @@ mod tests {
         assert!(answer(&world, target, &EeCalamityCall::new(Shake)).is_none());
     }
 
-    fn unit(hp: i64, complex: Option<(i64, bool, i64)>) -> Option<UnitFacts> {
-        Some(UnitFacts {
-            hit_points: hp,
-            complex: complex.map(|(h, tinted, power)| ComplexFacts { hit_points: h, tinted, power }),
-        })
-    }
-
-    #[test]
-    fn the_target_replies_read_the_unit_and_its_complex_unit() {
-        let f = Facts { target: unit(0, Some((-3, true, 0))), ..Default::default() };
-        assert!(reply(TargetExists, &f).unwrap().ok);
-        assert_eq!(reply(TargetHitPoints, &f).unwrap().value, -3);
-        assert!(reply(TargetTinted, &f).unwrap().ok);
-        assert!(!reply(TargetComplexAlive, &f).unwrap().ok);
-        let none = Facts::default();
-        assert!(!reply(TargetExists, &none).unwrap().ok);
-        assert_eq!(reply(TargetHitPoints, &none), None, "the C++ reads through a missing target as it did");
-        assert_eq!(reply(TargetTinted, &Facts { target: unit(5, None), ..Default::default() }), None);
-    }
-
     #[test]
     fn the_caster_and_tile_replies() {
-        let f = Facts { caster: unit(40, Some((40, false, 25))), terrain: Some(10), ..Default::default() };
-        assert_eq!(reply(CasterHitPoints, &f).unwrap().value, 40);
+        let f = Facts {
+            caster: Some(UnitFacts { complex: Some(ComplexFacts { power: 25 }) }),
+            terrain: Some(10),
+            ..Default::default()
+        };
         assert_eq!(reply(CasterPower, &f).unwrap().value, 25);
         assert!(reply(CasterExists, &f).unwrap().ok);
         let tile = reply(TileTerrain, &f).unwrap();

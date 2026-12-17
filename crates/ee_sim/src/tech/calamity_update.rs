@@ -1,12 +1,12 @@
 //! The calamity classes' own updates (`src/Empire Earth/Calamities/EECC*.cpp`, every class's `Update`): the timing,
 //! the damage ticks and their arithmetic, which units a tick hits, the camera shake's and the meteors' random
-//! intervals, the phases of the time warp. Every world effect (damage, units,
+//! intervals. Every world effect (damage, units,
 //! graphic effects, sounds, the camera, the contagion helpers, random draws) is a call to the host
 //! ([`CalamityHost`]), which the C++ (`EECalamityUpdate.cpp`) answers on the C++ objects.
 //!
 //! The calamity's numeric members travel as [`EeCalamityState`], a copy the C++ fills before the update and takes
 //! back after it. The C++ copies it into the `EECalamity` before every host call and back after it, so a world step
-//! that reads or writes the calamity (a time warp's `Depart`, a hurricane's storm) sees what the C++ update saw.
+//! that reads or writes the calamity (a hurricane's storm) sees what the C++ update saw.
 //! Every float operation is the C++'s, in its order; `lrintf` is `UMFloatToLong`, `ftol` the C cast, `min`/`max`
 //! the Windows macros' comparisons.
 
@@ -93,24 +93,8 @@ pub enum EeCalamityOp {
     RandomRange = 21,
     /// The volcano's `CreateVolcano` and its two effects: value the last effect's result.
     CreateVolcano = 22,
-    /// The target unit's hit points: value.
-    TargetHitPoints = 23,
-    /// The time warp's departure: the unit tinted, its departure effect and sound.
-    WarpTint = 24,
-    /// The time warp's placed effect where the unit leaves.
-    WarpAwayEffect = 25,
     /// `gEffectManager->DestroyEffect(value)`.
     DestroyEffect = 26,
-    /// The time warp's `Depart`.
-    WarpDepart = 27,
-    /// The time warp's `Return`.
-    WarpReturn = 28,
-    /// The target unit is tinted: ok.
-    TargetTinted = 29,
-    /// The time warp's colour blink.
-    WarpBlink = 30,
-    /// The caster's hit points: value.
-    CasterHitPoints = 31,
     /// The calamity has a caster: ok.
     CasterExists = 32,
     /// A contagion helper for the class's functor at the calamity: value its id.
@@ -182,8 +166,6 @@ pub enum EeCalamityOp {
     KillTarget = 73,
     /// The terrain type of the tile (index, index2): ok when the tile exists, value the type.
     TileTerrain = 78,
-    /// The target unit exists, is complex and alive: ok.
-    TargetComplexAlive = 79,
     /// The class's own start or stop step `index` (its unit's `StartStep`), with (x, y, z) and value.
     ClassStep = 80,
     /// The target unit's address in key (0: none), for the world views' reads (calamity_views.rs).
@@ -243,11 +225,6 @@ pub struct EeCalamityParams {
     pub meteor_maximum_interval: f32,
     /// The volcano's first effect's delay (`mTime1`).
     pub volcano_delay: u32,
-    // the time warp
-    pub warp_depart_time: i32,
-    pub warp_away_time: i32,
-    /// The teleport's hold time.
-    pub teleport_hold_time: i32,
     // the logic bomb
     pub bomb_time2: u32,
     pub bomb_time3: u32,
@@ -420,7 +397,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             }
             time_alive(h, s, p, elapsed, helper)
         }
-        kind::TIME_WARP => time_warp(h, s, p, elapsed),
         kind::AREA_EFFECT => {
             let helper = if s.bool1 { s.int1 } else { -1 };
             let result = time_alive(h, s, p, elapsed, helper);
@@ -647,55 +623,6 @@ fn hurricane<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
     time_alive(h, s, p, elapsed, -1)
 }
 
-/// `EECCTimeWarp::Update`.
-fn time_warp<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityParams, elapsed: f32) -> i32 {
-    let mut result = time_alive(h, s, p, elapsed, -1);
-    if p.flags & EE_CALAMITY_SECONDARY_SOUND != 0 {
-        sound(h, s, 1, -1.0, 15.0, true);
-        sound(h, s, 1, -1.0, 15.0, false);
-    }
-    if call(h, s, EeCalamityOp::TargetHitPoints).value > 0 {
-        let depart = p.warp_depart_time as f32;
-        let away = p.warp_away_time as f32;
-        if s.time_alive - elapsed < depart && s.time_alive >= depart {
-            call(h, s, EeCalamityOp::WarpTint);
-        }
-        if s.time_alive >= away && !s.bool1 {
-            call(h, s, EeCalamityOp::WarpAwayEffect);
-            if s.effect_handle != 0 {
-                let handle = s.effect_handle;
-                h.call(s, &EeCalamityCall { value: handle as i32, ..EeCalamityCall::new(EeCalamityOp::DestroyEffect) });
-                s.effect_handle = 0;
-            }
-            call(h, s, EeCalamityOp::WarpDepart);
-            s.bool1 = true;
-        }
-        if s.time_alive >= p.lifetime - away && !s.bool2 {
-            call(h, s, EeCalamityOp::WarpReturn);
-            s.bool2 = true;
-        }
-        if call(h, s, EeCalamityOp::TargetTinted).ok {
-            s.float1 -= elapsed;
-            if s.float1 <= 0.0 {
-                call(h, s, EeCalamityOp::WarpBlink);
-                if s.time_alive > away * 0.5 {
-                    s.float1 = away * 0.025;
-                } else if s.time_alive > 0.0 {
-                    s.float1 = away * 0.1;
-                } else {
-                    s.float1 = away * 0.1;
-                }
-            }
-        }
-    } else {
-        s.int2 = -1;
-    }
-    if s.int2 == -1 {
-        result = 7;
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -906,51 +833,6 @@ mod tests {
         assert_eq!((s.float1, s.float2), (200.0, 850.0));
         let mut s = EeCalamityState { time_alive: 2990.0, ..Default::default() };
         assert_eq!(update(&mut Host::default(), &mut s, &p, 20.0), 7);
-    }
-
-    #[test]
-    fn time_warp_departs_returns_and_blinks() {
-        let p = EeCalamityParams {
-            class_enum: kind::TIME_WARP,
-            lifetime: 10_000.0,
-            warp_depart_time: 500,
-            warp_away_time: 3000,
-            ..Default::default()
-        };
-        let mut h = Host::default();
-        h.answer(EeCalamityOp::TargetHitPoints, 0, value(10));
-        let mut s = EeCalamityState { time_alive: 490.0, ..Default::default() };
-        update(&mut h, &mut s, &p, 20.0);
-        assert_eq!(h.ops(), vec![EeCalamityOp::TargetHitPoints, EeCalamityOp::WarpTint, EeCalamityOp::TargetTinted]);
-        h.log.clear();
-        h.answer(EeCalamityOp::TargetTinted, 0, ok());
-        let mut s = EeCalamityState { time_alive: 2990.0, float1: 5.0, effect_handle: 9, ..Default::default() };
-        update(&mut h, &mut s, &p, 20.0);
-        assert_eq!(
-            h.ops(),
-            vec![
-                EeCalamityOp::TargetHitPoints,
-                EeCalamityOp::WarpAwayEffect,
-                EeCalamityOp::DestroyEffect,
-                EeCalamityOp::WarpDepart,
-                EeCalamityOp::TargetTinted,
-                EeCalamityOp::WarpBlink
-            ]
-        );
-        assert_eq!(s.effect_handle, 0);
-        assert!(s.bool1);
-        // past half the away time: the fast blink
-        assert_eq!(s.float1, 3000.0 * 0.025);
-        h.log.clear();
-        let mut s = EeCalamityState { time_alive: 6990.0, bool1: true, float1: 50.0, ..Default::default() };
-        update(&mut h, &mut s, &p, 20.0);
-        assert!(h.ops().contains(&EeCalamityOp::WarpReturn));
-        assert_eq!(s.float1, 30.0);
-        // a dead target ends it
-        h.answer(EeCalamityOp::TargetHitPoints, 0, value(0));
-        let mut s = EeCalamityState::default();
-        assert_eq!(update(&mut h, &mut s, &p, 20.0), 7);
-        assert_eq!(s.int2, -1);
     }
 
     #[test]

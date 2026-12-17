@@ -18,15 +18,6 @@ use crate::tech::calamity_update::{
 /// [`EeCalamityParams::flags`]: the morale class counts positive morale (`EECCMorale::mPositive`).
 pub const EE_CALAMITY_POSITIVE: u32 = 32;
 
-/// The unit categories and actions the time warp's stop tests and starts (`ee/EEUnitClassIDs.h`,
-/// `ee/EEUnitAction.h`).
-const CATEGORY_AIRPLANE: i32 = 3;
-const CATEGORY_PLANET_SPACESHIP: i32 = 0x22;
-/// `kActionCircle`.
-pub const ACTION_CIRCLE: i32 = 1008;
-/// `kActionIdle`.
-pub const ACTION_IDLE: i32 = 5000;
-
 /// The `ESVERIFY_AT` lines of the classes' `DestroyContagionHelper` checks (the C++'s assertion texts).
 const VERIFY_FIRE: i32 = 118;
 const VERIFY_PLAGUE: i32 = 86;
@@ -45,10 +36,6 @@ fn step<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, index: i32) -> EeCa
 
 fn step_at<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, index: i32, at: [f32; 3]) -> EeCalamityReply {
     h.call(s, &EeCalamityCall { index, x: at[0], y: at[1], z: at[2], ..EeCalamityCall::new(EeCalamityOp::ClassStep) })
-}
-
-fn step_value<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, index: i32, value: i32) -> EeCalamityReply {
-    h.call(s, &EeCalamityCall { index, value, ..EeCalamityCall::new(EeCalamityOp::ClassStep) })
 }
 
 /// `SetSound(PlayAndReturnReferencedNode(...))` of the class's sound: at its own volume (`at` None), or with the
@@ -194,21 +181,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::TIME_WARP => {
-            if !call(h, s, EeCalamityOp::TargetExists).ok {
-                return false;
-            }
-            if !(call(h, s, EeCalamityOp::TargetHitPoints).value > 0) {
-                s.int2 = -1;
-                return false;
-            }
-            // disabled and halted, the warp's effect above the unit
-            step(h, s, 1);
-            if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
-                s.effect_handle = step(h, s, 2).id;
-            }
-            true
-        }
         _ => false,
     }
 }
@@ -250,22 +222,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
             };
             destroy_helper(h, s, helper, line);
         }
-        kind::TIME_WARP => {
-            if call(h, s, EeCalamityOp::TargetComplexAlive).ok {
-                // the unit back: untinted, its orders cleared, enabled, circling (aircraft) or idle
-                let category = step(h, s, 3).value;
-                let action = if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
-                    ACTION_CIRCLE
-                } else {
-                    ACTION_IDLE
-                };
-                step_value(h, s, 4, action);
-                destroy_effect(h, s);
-            } else {
-                s.int2 = -1;
-            }
-            stop_sounds(h, s, true);
-        }
         _ => {}
     }
 }
@@ -300,10 +256,6 @@ mod tests {
 
     fn ok() -> EeCalamityReply {
         EeCalamityReply { ok: true, ..Default::default() }
-    }
-
-    fn value(v: i32) -> EeCalamityReply {
-        EeCalamityReply { value: v, ..Default::default() }
     }
 
     fn params(class_enum: i32, flags: u32) -> EeCalamityParams {
@@ -427,33 +379,5 @@ mod tests {
         h.answer(Op::TargetExists, 0, ok());
         stop(&mut h, &mut EeCalamityState::default(), &params(kind::VOLCANO, 0));
         assert_eq!(h.ops(), vec![(Op::StopSound, 0), (Op::TargetExists, 0), (Op::KillTarget, 0)]);
-    }
-
-    #[test]
-    fn the_time_warp_returns_aircraft_circling() {
-        let mut h = Host::default();
-        h.answer(Op::TargetComplexAlive, 0, ok());
-        h.answer(Op::ClassStep, 3, value(CATEGORY_PLANET_SPACESHIP));
-        let mut s = EeCalamityState { effect_handle: 4, ..Default::default() };
-        stop(&mut h, &mut s, &params(kind::TIME_WARP, 0));
-        let action = h.log.iter().find(|l| l.0 == Op::ClassStep && l.1 == 4).unwrap();
-        assert_eq!(action.2, ACTION_CIRCLE);
-        assert_eq!(s.effect_handle, 0);
-        let mut h = Host::default();
-        h.answer(Op::TargetComplexAlive, 0, ok());
-        h.answer(Op::ClassStep, 3, value(1));
-        stop(&mut h, &mut s, &params(kind::TIME_WARP, 0));
-        assert_eq!(h.log.iter().find(|l| l.0 == Op::ClassStep && l.1 == 4).unwrap().2, ACTION_IDLE);
-        // a dead target: marked, nothing restored
-        let mut h = Host::default();
-        stop(&mut h, &mut s, &params(kind::TIME_WARP, 0));
-        assert_eq!(s.int2, -1);
-        assert_eq!(h.ops(), vec![(Op::TargetComplexAlive, 0), (Op::StopSound, 0), (Op::StopSound, 1)]);
-        // the start: a dead target marks the calamity and fails
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        let mut s = EeCalamityState::default();
-        assert!(!start(&mut h, &mut s, &params(kind::TIME_WARP, 0)));
-        assert_eq!(s.int2, -1);
     }
 }

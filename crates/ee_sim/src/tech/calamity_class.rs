@@ -961,11 +961,6 @@ pub fn run(fields: &EeCalamityClassFields, media: &EeCalamityClassMedia, phase: 
                 p.meteor_maximum_interval = fields.mMaximumInterval;
             }
             kind::MORALE => p.morale_delay = fields.mEffectDuration as i32,
-            kind::TELEPORT => p.teleport_hold_time = fields.mHoldTime as i32,
-            kind::TIME_WARP => {
-                p.warp_depart_time = fields.mDepartTime as i32;
-                p.warp_away_time = fields.mAwayTime as i32;
-            }
             kind::VOLCANO => p.volcano_delay = media.time1[0],
             _ => {}
         }

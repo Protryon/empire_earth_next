@@ -139,15 +139,12 @@ fn movement_snapshots_keep_placement_range_and_resolved_media_times() {
             fill(&mut fields, &row, &media);
             let class = ClassSnapshot::read(123, &fields);
             assert_eq!((class.range, class.placement_range), (31, 7));
-            let params = run(&fields, &media, Phase::Update { elapsed: 0.0 }).params;
             if kind == kind::TELEPORT {
                 assert_eq!(class.teleport_damage_share, 0.375);
                 assert_eq!(class.teleport_hold_time, hold);
-                assert_eq!(class.teleport_hold_time, params.teleport_hold_time);
             } else {
                 let times = (class.warp_depart_time, class.warp_away_time);
                 assert_eq!(times, (depart, away));
-                assert_eq!(times, (params.warp_depart_time, params.warp_away_time));
             }
         }
     }
