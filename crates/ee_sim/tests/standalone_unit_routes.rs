@@ -146,7 +146,9 @@ fn worker_content(world: &mut World, arrival: bool) {
     if arrival {
         transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint");
     }
-    for name in [b"CheckRange".as_slice(), b"InitialAttackState", b"TurnToFaceHealee"] {
+    for name in
+        [b"CheckRange".as_slice(), b"InitialAttackState", b"TurnToFaceHealee", b"MoveToResource", b"GatherResource"]
+    {
         let action = script::action_id(name);
         script.actions.insert(action, Box::new(script::Action::new(action as u32)));
     }
@@ -712,4 +714,63 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
         assert_eq!(w.units().holders(patient), Some(1));
         assert!(UnitArchive::capture(w).is_err(), "stale healing action on a movement order");
     });
+}
+
+fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            goal_calls,
+            goals::{unit_set_goal_in, QueueEntry},
+            script,
+        },
+    };
+    let store = attack_order(|w| worker_content(w, true));
+    let (worker, resource) = store.inspect(|w| {
+        (w.units().get_by_saved(saved()).unwrap().as_handle(), w.units().get_by_saved(victim_id()).unwrap().as_handle())
+    });
+    let storage = if same_storage { resource } else { 0 };
+    let goal = goal_calls::gather_in(&store, false, resource, storage);
+    unit_set_goal_in(&store, worker, QueueEntry { index: 0, goal }, false);
+    store.update(|w| {
+        let command = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"MoveToResource"));
+        w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
+            Some(ActionHandle::from_u64(command).unwrap());
+    });
+    store
+}
+
+#[test]
+fn gather_order_rebinds_resource_and_storage_as_independent_references() {
+    use ee_sim::{
+        units::{gather, sweep_game::UnitSweepHost, unit_sweep::Order},
+        world::game_hooks::WorldStore,
+    };
+    for same in [false, true] {
+        let source = gather_order(same);
+        let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut world = prepared();
+        add_enemy_seat(&mut world);
+        worker_content(&mut world, true);
+        archive.install(&mut world).unwrap();
+        archive.restore(&mut world).unwrap();
+        let key = world.units().id_by_saved(victim_id()).unwrap();
+        let target = world.units().handle_of(key).unwrap();
+        let unit = world.units().get_by_saved(saved()).unwrap();
+        let actor = unit.as_handle();
+        let goal = unit.complex.mActiveGoal.unwrap();
+        assert_eq!(gather::gather_units_in(&world, goal.to_raw()), (target, if same { target } else { 0 }));
+        assert_eq!(world.units().holders(key), Some(if same { 3 } else { 2 }));
+        assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
+        let restored = WorldStore::new(world);
+        UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]));
+        restored.inspect(|w| {
+            assert!(w.goals().get(goal).is_none());
+            assert_eq!(w.units().holders(key), Some(1));
+        });
+        let mut malformed = bytes;
+        *malformed.last_mut().unwrap() |= 24;
+        assert!(UnitArchive::decode(&malformed).is_err());
+    }
 }

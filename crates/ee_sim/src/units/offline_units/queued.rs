@@ -1,6 +1,6 @@
 //! Owned orders. Each goal belongs to exactly one queue. The current and active
 //! aliases can differ when an automatic waypoint leads the main queue.
-use super::{attacks::Attack, Row, UnitArchive};
+use super::{attacks::Attack, gather::GatherOrder, Row, UnitArchive};
 use crate::combat::{
     goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
     goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
@@ -9,6 +9,7 @@ use crate::combat::{
 use crate::{
     ids::{GoalId, SavedUnitId},
     units::{
+        gather::GOAL_GATHER,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
     },
@@ -22,16 +23,18 @@ use std::collections::{BTreeMap, BTreeSet};
 enum Body {
     Location(EeUnitsLocationGoal),
     Attack(Attack),
+    Gather(GatherOrder),
     Ground(GroundGoal),
     Heal { target: SavedUnitId, location: [u32; 3], elapsed: u32 },
 }
 
 impl Body {
-    fn target(&self) -> Option<SavedUnitId> {
+    fn targets(&self) -> [Option<SavedUnitId>; 2] {
         match self {
-            Self::Location(_) | Self::Ground(_) => None,
-            Self::Heal { target, .. } => Some(*target),
-            Self::Attack(attack) => Some(attack.target),
+            Self::Location(_) | Self::Ground(_) => [None, None],
+            Self::Heal { target, .. } => [Some(*target), None],
+            Self::Attack(attack) => [Some(attack.target), None],
+            Self::Gather(order) => order.links,
         }
     }
 }
@@ -92,7 +95,7 @@ impl QueuedGoals {
         ids: &UnitsById,
         mut extra: BTreeMap<SavedUnitId, (u32, u32)>,
     ) -> std::result::Result<(), &'static str> {
-        for target in self.queues.values().flatten().filter_map(|entry| entry.body.target()) {
+        for target in self.queues.values().flatten().flat_map(|entry| entry.body.targets()).flatten() {
             let (holds, _) = extra.get_mut(&target).ok_or("goal target not retained")?;
             *holds = holds.checked_sub(1).ok_or("missing target reference")?;
         }
@@ -149,6 +152,7 @@ impl QueuedGoals {
                         (GoalKind::AttackUnit(g), GOAL_ATTACK_UNIT) => {
                             Body::Attack(Attack::capture(world, ids, unit_id, *g)?)
                         }
+                        (GoalKind::Gather(g), GOAL_GATHER) => Body::Gather(GatherOrder::capture(world, ids, *g)?),
                         (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
                         (GoalKind::Heal(g), GOAL_HEAL_UNIT) => Body::Heal {
                             target: ids.saved(world, g.target).map_err(|_| "missing patient")?,
@@ -200,8 +204,9 @@ impl QueuedGoals {
             }
             let mut active = false;
             for (position, entry) in entries.iter().enumerate() {
-                if let Some(target) = entry.body.target() {
-                    if target == unit || archive.rows.get(&target).is_none_or(|row| row.idle.is_none()) {
+                for target in entry.body.targets().into_iter().flatten() {
+                    let row = archive.rows.get(&target).ok_or("missing order target")?;
+                    if target == unit || (!matches!(entry.body, Body::Gather(_)) && row.idle.is_none()) {
                         return Err("unsupported goal target");
                     }
                 }
@@ -211,6 +216,10 @@ impl QueuedGoals {
                             return Err("invalid location goal");
                         }
                         goal.auto_waypoint
+                    }
+                    Body::Gather(order) => {
+                        order.validate()?;
+                        false
                     }
                     Body::Attack(Attack { location, .. })
                     | Body::Ground(GroundGoal { target: location })
@@ -242,8 +251,8 @@ impl QueuedGoals {
             self.queues.get(key).is_some_and(|saved| {
                 entries
                     .iter()
-                    .map(|e| (e.base.id, e.base.kind, e.body.target()))
-                    .eq(saved.iter().map(|e| (e.base.id, e.base.kind, e.body.target())))
+                    .map(|e| (e.base.id, e.base.kind, e.body.targets()))
+                    .eq(saved.iter().map(|e| (e.base.id, e.base.kind, e.body.targets())))
             })
         })
     }
@@ -271,6 +280,7 @@ impl QueuedGoals {
                 let state = match entry.body {
                     Body::Location(g) => GoalKind::Location(g),
                     Body::Ground(g) => GoalKind::AttackGround(g),
+                    Body::Gather(order) => GoalKind::Gather(order.bind(world, ids, prior.is_none())),
                     Body::Heal { target, location, elapsed } => {
                         let patient = ids.resolve(target).expect("installed patient");
                         if prior.is_none() {
@@ -337,6 +347,7 @@ impl QueuedGoals {
                         f.write_f32(g.yaw)?;
                         u8::from(g.forced_move) << 3 | u8::from(g.should_face) << 4 | u8::from(g.auto_waypoint) << 5
                     }
+                    Body::Gather(order) => order.write(f)?,
                     Body::Ground(g) => {
                         for v in g.target {
                             f.write_u32(v)?;
@@ -408,6 +419,10 @@ impl QueuedGoals {
                             }),
                             flags,
                         )
+                    }
+                    GOAL_GATHER => {
+                        let (order, flags) = GatherOrder::read(f)?;
+                        (Body::Gather(order), flags)
                     }
                     GOAL_ATTACK_GROUND => {
                         let target = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
