@@ -188,7 +188,8 @@ mod tests {
         use crate::world::{game_hooks::WorldStore, heads::CalamityHead};
         let owner = WorldStore::new(crate::World::new());
         let class = quake();
-        let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
+        let stream = ee_base::random::RandomStream::default();
+        let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links, &stream);
         let mut pulse = Pulse::Begin { elapsed: 201., open_cracks: true };
         owner.update(|world| {
             assert!(matches!(pulse.advance(world, &mut step), PulseResult::OpenCracks));

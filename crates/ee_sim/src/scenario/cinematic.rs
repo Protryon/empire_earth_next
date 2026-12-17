@@ -51,14 +51,23 @@ impl<'a, 'view> Transition<'a, 'view> {
 
     fn finish_messages(&mut self, elapsed: i32) {
         drop_messages(&mut self.manager().messages, true);
-        if let Some(view) = self.view {
-            for i in 0..view.num_players() as usize {
-                if let Some(player) = view.player(i) {
-                    crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, player.handle());
+        // A live publication can be a subset of the installed arena.
+        // Standalone sessions have no publication and use all occupied slots.
+        use crate::ids::PlayerId;
+        let slots = self.view.map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+        for slot in 0..slots {
+            let handle = match self.view {
+                Some(view) => view.player(slot).map(|player| player.handle()),
+                None => {
+                    PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.as_handle())
                 }
+            };
+            if let Some(handle) = handle {
+                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle);
             }
         }
         self.manager().fields.mCinematicStartTime = 0.;
+        self.letterbox(false);
     }
 }
 
@@ -146,10 +155,7 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
     let elapsed = ftol(elapsed);
     h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(100)));
     h.transition(|state| state.delay_and_hide(elapsed));
-    h.transition(|state| {
-        state.finish_messages(elapsed);
-        state.letterbox(false);
-    });
+    h.transition(|state| state.finish_messages(elapsed));
     h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
     h.restore_camera();
 }
@@ -162,11 +168,6 @@ pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) 
     state.world.cinematic_cue(CinematicCue::AudioLatency(100));
     state.delay_and_hide(elapsed);
     state.finish_messages(elapsed);
-    let players: Vec<_> = state.world.players().map(|(_, p)| p.as_handle()).collect();
-    for handle in players {
-        crate::units::player_rest::WonderChange::Delay(elapsed).update(state.world, handle);
-    }
-    state.letterbox(false);
     state.manager().fields.mIsEndingCinematic = true;
     #[cfg(not(test))]
     if state.manager().speed_before_cinematic.is_some() {

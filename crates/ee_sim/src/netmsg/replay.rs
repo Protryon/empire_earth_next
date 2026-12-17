@@ -354,7 +354,7 @@ impl Message<'_> {
         let slot = self.slot;
         let record = Record::new(self.kind, &mut self.fields);
         match accepted_edit(slot, &record, self.list, || false) {
-            Some(AcceptedEdit::Speed(speed)) => speed.apply(&world.shared.clock, rules.ticks_per_second, None),
+            Some(AcceptedEdit::Speed(speed)) => speed.apply_in(world, rules.ticks_per_second),
             Some(AcceptedEdit::Replant(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
             Some(AcceptedEdit::Unload(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
             Some(AcceptedEdit::Selection(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),

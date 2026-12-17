@@ -12,6 +12,7 @@ use crate::ids::PlayerId;
 use crate::units::player_lists::StormTowns;
 use crate::world::{game_hooks::GameWorld, WorldView};
 use ee_base::random::RandomStream;
+#[cfg(test)]
 use std::sync::Arc;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,13 +48,13 @@ struct RouteInputs<'a> {
 }
 
 enum Request<'a> {
-    Endpoints(&'a Arc<RandomStream>),
-    Spawn(&'a Arc<RandomStream>),
+    Endpoints(&'a RandomStream),
+    Spawn(&'a RandomStream),
     Existing(StormRoute),
 }
 
 impl Request<'_> {
-    fn random(&self) -> &Arc<RandomStream> {
+    fn random(&self) -> &RandomStream {
         match self {
             Self::Endpoints(random) | Self::Spawn(random) => random,
             Self::Existing(_) => unreachable!("an existing route never samples endpoints"),
@@ -173,14 +174,14 @@ pub struct PendingStorm<'a> {
 
 #[cfg(not(test))]
 impl<'a> PendingStorm<'a> {
-    pub fn prepare(owner: &'a dyn GameWorld, kind: super::StormKind, random: &Arc<RandomStream>) -> Self {
+    pub fn prepare(owner: &'a dyn GameWorld, kind: super::StormKind, random: &RandomStream) -> Self {
         Self::create(owner, kind, random, None)
     }
 
     fn create(
         owner: &'a dyn GameWorld,
         kind: super::StormKind,
-        random: &Arc<RandomStream>,
+        random: &RandomStream,
         inputs: Option<RouteInputs<'_>>,
     ) -> Self {
         let climate = (kind as i32).into();
@@ -224,7 +225,7 @@ impl super::StormState {
 impl StormRoute {
     /// Draw the slot before resolving the player and finish the destination
     /// before selecting a water or snow origin.
-    pub fn choose(owner: &dyn GameWorld, climate: Precipitation, random: &Arc<RandomStream>) -> Self {
+    pub fn choose(owner: &dyn GameWorld, climate: Precipitation, random: &RandomStream) -> Self {
         Self::plan(owner, climate, Request::Endpoints(random), None).route
     }
 
@@ -237,7 +238,7 @@ impl StormRoute {
     pub fn choose_standalone(
         owner: &dyn GameWorld,
         climate: Precipitation,
-        random: &Arc<RandomStream>,
+        random: &RandomStream,
         last_slot: PlayerId,
         terrain: &EeAStarCmRecord,
     ) -> Self {
@@ -262,6 +263,7 @@ impl StormRoute {
             },
         };
         let mut goal = None;
+        let mut point_random = None;
         loop {
             let draw = owner.inspect(|world| {
                 let draw = choice.prepare(world, inputs, climate, &mut goal);
@@ -272,16 +274,20 @@ impl StormRoute {
                         return Draw::Ready(RoutePlan::read(world, Self { start, goal }));
                     }
                 }
+                if matches!(&draw, Draw::Point(point) if point.starts_point()) {
+                    point_random = Some(world.shared.random.clone());
+                }
                 draw
             });
             choice = match draw {
                 Draw::Ready(plan) => return plan,
                 Draw::Slot(count) => Choice::Town(request.random().generate_int(1, count - 1) as usize),
                 Draw::Town(towns) => Choice::Destination(towns.draw(request.random())),
-                Draw::Point(point) => match point.draw() {
+                Draw::Point(point) => match point.draw(point_random.as_deref().unwrap_or_else(|| request.random())) {
                     Continue(next) => Choice::Sample(next),
                     Break(None) => Choice::Fallback,
                     Break(Some(p)) => {
+                        point_random = None;
                         let position = [p.mX, p.mY];
                         if let Some(goal) = goal {
                             let route = Self { start: position, goal };
@@ -298,7 +304,7 @@ impl StormRoute {
                                 let random = request.random();
                                 let region =
                                     if random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
-                                Choice::Sample(AreaSample::terrain(region, random))
+                                Choice::Sample(AreaSample::terrain(region))
                             }
                             Precipitation::Other => Choice::Fallback,
                         }

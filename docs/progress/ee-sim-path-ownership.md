@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `bcd76eb7fe`. All counts are static Rust call sites. File paths
+Inventory at `4da7eca3ad`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -42,23 +42,40 @@ for ownership of machine storage.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2726` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
-| `astar/pm.rs:2188` | Complete the command, release a walker, or publish queues for nested work |
-| `astar/search_pool.rs:75` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
+| `astar/pm.rs:2845` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2307` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/search_pool.rs:79` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
 
-There are 15 places that suspend queues for nested work, down from 27.
-Fourteen use `during_callback`. Expansion at line 1050 suspends directly
-so its result can update the next step budget while reclaiming the queues.
-Three other sites publish queues conditionally for a destructor. These
-cover a node holder at line 556, machine and node retirement at line 662,
-and bounded search retirement at line 1089.
+Ten production sites suspend queues for nested work, down from 27.
+Nine use `during_callback`. The fixture at line 961 is test-only.
+Expansion at line 1152 suspends directly so its result can update the
+next step budget while reclaiming the queues. Four other sites publish
+queues conditionally. These cover a node holder at line 574, machine
+and node retirement at line 715, the first ASGR writer at line 968 and
+bounded search retirement at line 1191.
 
 | Lines | Calls | Action |
 |---|---:|---|
-| 386, 411, 1050 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
-| 698, 706 | 2 | Release on an uninstalled manager or discard storage after a callback |
-| 884–1001 | 6 | Start, run or apply a new graph, short or full tile path |
-| 1741, 1799, 1825, 1834 | 4 | Load tile or graph and notify matched or unmatched request owners |
+| 400, 1152 | 2 | Retire invalidated expansion or run a queued tile or graph search |
+| 732, 740 | 2 | Release on an uninstalled manager or discard storage after a callback |
+| 918, 927 | 2 | Deliver a tile path or insert unit goals along a graph route |
+| 1079, 1103 | 2 | Start a short or full tile path |
+| 1930, 1942 | 2 | Notify matched or unmatched request owners |
+
+## Starting and restoring searches
+
+A fresh graph binds its endpoints, checks the latest request history and
+runs its initial expansion together after cancellation. Only an active
+ASGR writer causes publication. The writer sees the live queues without
+the machine. The edit reclaiming the queues checks the installation before
+returning that machine, even if a replacement reused the same handle.
+
+Claiming a saved graph or tile machine now decodes its storage, restores
+the goal and retains the walker in the same edit. Only unbound machines
+are eligible for reuse. Invalid storage returns a handle to retire without
+retaining the walker. Request owners still receive their callbacks in file
+order. Restored searches go to the front in original order before unmatched
+owners are notified. An empty waiting list never yields.
 
 ## Queued expansion
 
@@ -68,8 +85,10 @@ rotate there. If the pass ends without a callback, the queues remain
 installed and reserved when that edit returns. Graph and tile passes have
 separate 32-step budgets. The final search can overshoot the threshold.
 
-When a quiet search completes, `QueuePass` carries the spent budget and
-the completed node into delivery. The driver pins the node and applies
+A completed quiet group route with no walkers updates the request, retires
+the machine and recycles its node in the scheduling edit. If a unit must
+receive a path or a saved graph has a separate goal walker, `QueuePass`
+carries the spent budget and the completed node into delivery. The driver pins the node and applies
 its result without expanding it again. Fresh tile setup, ASRN and ASGR
 still use the detached driver. During the writer, the live queues are
 available for reentry but the active machine is absent. After a writer
@@ -94,11 +113,10 @@ retire already-released spares with the first batch of request references.
    with the remaining budget after revalidating the installation, pool and
    current queue. Keep ASRN and ASGR outside the borrow and preserve their
    order relative to PMRQ.
-2. **Convert starts and load notifications.** Keep request IDs, machine
-   allocation and bindings in the opening edit. Yield only to an actual search,
-   writer or owner notification. Resolve saved owners in file order, prepend
-   restored searches in original order, then resolve unmatched owners. Waiters
-   registered during resolution belong to the next tick.
+2. **Combine admission and setup.** Allocate the group machine in the
+   opening edit when no cancellation must precede its launch. Resolve saved
+   handles in the edit that decodes each machine. Waiters registered during
+   resolution belong to the next tick.
 3. **Remove the detached host driver** once the last such call is gone. Keep
    the reservation through PMRQ emission and retire its references before
    consuming a reply. Continue sampling the clock after search callbacks and
@@ -113,4 +131,4 @@ and loads, panic recovery, and reinstall between sector output and completion.
 Compare PMRQ and sector capture streams and save/load against the previous tip.
 
 Recount with `rg -n '\.lock\(|\.update\(|\.inspect\(' crates/ee_sim/src/astar/{pm,pm_land,search_pool}.rs`
-and `rg -n 'during_callback\(|guard\.0\.suspend\(' crates/ee_sim/src/astar/pm.rs`.
+and `rg -n 'during_callback\(|guard\.0\.suspend\(|publish\(host\.session\(' crates/ee_sim/src/astar/pm.rs`.

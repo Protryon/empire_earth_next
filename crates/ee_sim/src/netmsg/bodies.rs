@@ -1218,18 +1218,18 @@ impl GameSpeed {
         (record.message_type == t::GAME_SPEED).then(|| Self(record.f32(1)))
     }
 
-    pub fn apply(
+    pub(super) fn apply_in(self, world: &mut crate::World, ticks_per_second: u32) {
+        world.shared.clock.set_standalone_rate(ticks_per_second, self.0);
+    }
+
+    pub fn apply_live(
         self,
         clock: &crate::units::physics_save::SessionClock,
         ticks_per_second: u32,
-        published: Option<&mut crate::records::EeRtsWorldFields>,
+        header: &mut crate::records::EeRtsWorldFields,
     ) {
-        if let Some(header) = published {
-            header.mGameSpeed = self.0;
-            clock.set_rate(ticks_per_second, self.0);
-        } else {
-            clock.set_standalone_rate(ticks_per_second, self.0);
-        }
+        header.mGameSpeed = self.0;
+        clock.set_rate(ticks_per_second, self.0);
     }
 }
 
@@ -2164,7 +2164,7 @@ mod tests {
     fn speed_message_updates_header_and_matches_standalone_clock_at_the_supplied_rate() {
         let mut host = Script::default();
         let live = crate::units::physics_save::SessionClock::default();
-        let offline = crate::units::physics_save::SessionClock::default();
+        let mut world = crate::World::new();
         let mut header = crate::records::EeRtsWorldFields::default();
         let kind = t::GAME_SPEED;
         for speed in [1.5f32, 0.875] {
@@ -2172,8 +2172,9 @@ mod tests {
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[]) else {
                 panic!("expected speed command")
             };
-            input.apply(&live, 23, Some(&mut header));
-            GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply(&offline, 23, None);
+            input.apply_live(&live, 23, &mut header);
+            GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
+            let offline = &world.shared.clock;
             assert_eq!(header.mGameSpeed, speed);
             assert_eq!(live.standalone_speed(), None);
             assert_eq!(offline.standalone_speed(), Some(speed));

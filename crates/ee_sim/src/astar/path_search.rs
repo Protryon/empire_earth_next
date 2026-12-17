@@ -620,23 +620,19 @@ impl PathSearch {
         true
     }
 
-    /// A saved search back (`EELoadPathMachine`) for `unit`; false when its storage does not load.
-    fn load_storage(
-        &mut self,
-        world: &mut dyn TileWorld,
-        s: &EePathSavedMachine,
-        lists: &EePathSavedLists,
-        unit: u64,
-    ) -> bool {
-        let Some(loaded) = Storage::from_bytes(self.st.kind, &lists.storage) else {
-            return false;
-        };
-        self.restore_machine(s, loaded);
-        // as Run does at a search's start
-        let world_map = world.map_info().0;
-        self.attach(world, world_map);
-        self.release_walker(world, unit);
-        true
+    /// A compatible spare retains its current view. Fresh machines need
+    /// the installed map sampled when the saved walker was resolved.
+    fn attach_restored_map(&mut self, world: &crate::World, map: u64) {
+        if self.search_view.is_none() {
+            self.goal_map = map;
+            self.search_view = Some(EeAStarWorldView {
+                map,
+                quiet: false,
+                notes: Notes::new(world.shared.recording.clone()),
+                ..Default::default()
+            });
+        }
+        debug_assert_eq!(self.goal_map, map);
     }
 
     fn restore_machine(&mut self, s: &EePathSavedMachine, loaded: Storage) {
@@ -709,13 +705,7 @@ impl PathSearch {
         }
         let mut search = Self::new(false, 1, map.as_handle());
         search.restore_machine(m, storage);
-        search.goal_map = map.as_handle();
-        search.search_view = Some(EeAStarWorldView {
-            map: search.goal_map,
-            quiet: false,
-            notes: Notes::new(world.shared.recording.clone()),
-            ..Default::default()
-        });
+        search.attach_restored_map(world, map.as_handle());
         search.goal_mut().unit = unit;
         search.load_goal(m, &saved.lists);
         Some(search)
@@ -988,11 +978,19 @@ impl TileSpec {
     }
 }
 
+pub struct TileLoad<'a> {
+    pub unit: u64,
+    pub saved: &'a EePathSavedMachine,
+    pub lists: &'a EePathSavedLists,
+}
+
 pub trait TileMachines {
-    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec) -> u64;
+    /// Invalid storage returns the handle for retirement without ever
+    /// retaining a walker.
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec, load: Option<TileLoad<'_>>) -> (u64, bool);
     #[cfg(test)]
     fn new_tile(&mut self, spec: TileSpec) -> u64 {
-        self.claim_tile(None, spec)
+        self.claim_tile(None, spec, None).0
     }
     fn delete_tile(&mut self, h: u64);
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64);
@@ -1002,10 +1000,9 @@ pub trait TileMachines {
     fn start_tile(&mut self, h: u64, args: TileStart) -> bool;
     fn save_tile(&mut self, node: &super::pm::Node, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists)
         -> bool;
-    fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool;
 }
 impl<T: TileWorld> TileMachines for T {
-    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec) -> u64 {
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec, load: Option<TileLoad<'_>>) -> (u64, bool) {
         let mut stale_view = None;
         let h = PathSearch::phase(
             self.session(),
@@ -1023,7 +1020,17 @@ impl<T: TileWorld> TileMachines for T {
             },
             |world, h, mut machine| {
                 spec.apply(world, &mut machine);
-                (Some(machine), h)
+                let loaded = load.is_none_or(|input| {
+                    let Some(storage) = Storage::from_bytes(machine.st.kind, &input.lists.storage) else {
+                        return false;
+                    };
+                    machine.restore_machine(input.saved, storage);
+                    machine.attach_restored_map(world, spec.map);
+                    machine.bind_walker(self, world, input.unit);
+                    machine.load_goal(input.saved, input.lists);
+                    true
+                });
+                (Some(machine), (h, loaded))
             },
         )
         .expect("fresh or pooled tile search");
@@ -1101,17 +1108,6 @@ impl<T: TileWorld> TileMachines for T {
         configure(self.session(), Some(node.path_machine), |world, s| {
             super::pm_host::resolve(world, node.unit) != 0 && s.save(out, lists)
         })
-    }
-    fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool {
-        let (_, mut search) = take_search(self.session(), Some(h)).expect("live path search handle");
-        let loaded = search.load_storage(self, saved, lists, unit);
-        search.publish(self.session(), Some(h), |world, s| {
-            if loaded {
-                s.bind_walker(self, world, unit);
-                s.load_goal(saved, lists);
-            }
-        });
-        loaded
     }
 }
 
@@ -1680,7 +1676,7 @@ mod tests {
         fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) });
         fake.grow_tile_limit(h);
         fake.release_tile(h, true);
-        assert_eq!(fake.claim_tile(Some(h), TileSpec { kind: 9, ..spec }), h);
+        assert_eq!(fake.claim_tile(Some(h), TileSpec { kind: 9, ..spec }, None), (h, true));
         configure(fake.session(), Some(h), |_, s| {
             assert_eq!((s.machine_type, s.goal().rev_limit), (9, -1));
             s.goal_mut().rev_limit = STEP_BUDGET as i32 - 1;
@@ -1691,7 +1687,7 @@ mod tests {
             assert_eq!((s.machine_type, s.goal().rev_limit), (9, STEP_BUDGET as i32));
         });
         fake.release_tile(h, true);
-        let fresh = fake.claim_tile(Some(h), TileSpec { map: 0x6000, kind: 7 });
+        let fresh = fake.claim_tile(Some(h), TileSpec { map: 0x6000, kind: 7 }, None).0;
         assert_ne!(h, fresh);
         fake.session().inspect(|world| {
             assert!(world.tile_searches.machines.get(h).is_none());
@@ -1784,8 +1780,15 @@ mod tests {
         let mut rec = EePathSavedMachine::default();
         let mut lists = EePathSavedLists::default();
         assert!(s.save(&mut rec, &mut lists));
-        let h = fake.new_tile(TileSpec { map: 0x5000, kind: 1 });
-        assert!(fake.load_tile(h, 0x901, &rec, &lists));
+        let spec = TileSpec { map: 0x5000, kind: 1 };
+        let bad = TileLoad { unit: 0x901, saved: &rec, lists: &EePathSavedLists::default() };
+        let (failed, loaded) = fake.claim_tile(None, spec, Some(bad));
+        assert!(!loaded);
+        assert_eq!(*fake.refs.borrow(), [(true, 0x900)]);
+        fake.delete_tile(failed);
+        let input = TileLoad { unit: 0x901, saved: &rec, lists: &lists };
+        let (h, loaded) = fake.claim_tile(None, spec, Some(input));
+        assert!(loaded);
         let (_, t) = take_search(fake.session(), Some(h)).unwrap();
         let mut rec2 = EePathSavedMachine::default();
         let mut lists2 = EePathSavedLists::default();

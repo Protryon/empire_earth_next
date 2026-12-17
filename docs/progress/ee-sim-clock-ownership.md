@@ -19,7 +19,7 @@ the same number go to different queues.
 |---|---|---|
 | Stop `0x402` | Game `screens/ui_game.rs::stop_physics`, the Return to Editor posts in `screens/game_calls*.rs`, and `gamecpp/startup.rs::stop_physics_timer` | Stop and clear the timer, clear worker counters, then acknowledge |
 | Stop and reset `0x403` | Handler and tests only in the audited tree | Same stop sequence with the default rate delivered before acknowledgement and no timer restart |
-| Start `0x404` | Game `screens/ui_game.rs::start_game` and `gamecpp/server.rs::start_physics` | Restart the saved wall timer, clear worker debt, start the timer and publish running |
+| Start `0x404` | Game `screens/ui_game.rs::start_game` and `gamecpp/server.rs::start_physics` | Submit the wall-time sample, clear worker debt, start the timer and publish running |
 
 The running-to-stopped release store now follows timer shutdown, event
 reset, any required timing update and the worker debt clear. An acquire
@@ -45,6 +45,34 @@ The client can also enter the wait through
 response. Adding a blocking frame acquisition to `restart_timer` would
 make those callers depend on the frame owner. A test covering only a
 local UI stop cannot establish that this is safe.
+
+**Restart input at `e4a74c36d0` plus this change.** The game now samples
+wall time and submits it to the receiving physics object's `TimerRestart`
+before acknowledging start. This takes neither a frame guard nor a
+clock lock. One atomic slot stores the latest sample, including zero
+and `u32::MAX`. Starts before a consumer overwrite the same two saved
+timestamps, so the last sample suffices. Timing averages, tick debt,
+randomness and the simulation's game clock are unaffected by submission.
+
+Only tick accounting and the legacy physics transfer consume these
+timestamps in the live game. Their first timing snapshot takes the
+pending sample under the same clock guard as the saved fields. This
+also covers a save with no tick debt. A load uses the effective snapshot
+as its initial record after checking session identity. The legacy load
+commits even a partial record on error, superseding starts during its
+RTS read. Init discards older input before resetting the match. A start
+submitted after either discard is the next independent input. The
+standalone EECL format has no worker and needs no pending input field.
+
+**Retired physics command at `034d263ec5` plus this change.** The
+`0x50c` handler only wrote `mLD4` and `mBE7`. A repository-wide search for
+`0x50c`, `0x050c`, decimal `1292`, both field names and the physics
+post/handler names found no live sender or gameplay reader. Tracing
+`O::ThreadPost`, `ee_physics_post`, `msg_direct::physics_post`, screen
+forwarders and direct worker-thread posts confirmed their inputs.
+The matching music-volume ID and editor output belong to UI controls.
+Keep both saved fields in EECL v1. The standalone clock restore test
+round-trips non-default values for both.
 
 **Remaining cutover work.** The UI editor and startup stop polls precede
 their explicit world replacement locks. Keep those waits outside the

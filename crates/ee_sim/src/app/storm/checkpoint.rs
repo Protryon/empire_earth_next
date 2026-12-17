@@ -362,7 +362,7 @@ enum Routes {
 
 fn validate_queue(world: &crate::World, continuation: Option<Continuation>) -> Result<Vec<Search>> {
     let searches = if let Some(block) = continuation {
-        if super::terrain::routing_hash(world) != Some(block.terrain) {
+        if route_inputs(world, &block.searches) != Some(block.terrain) {
             return Err(Error::Failed);
         }
         block.searches
@@ -398,6 +398,11 @@ fn cancel(store: &WorldStore, records: Vec<StormRecord>, restored: BTreeMap<u32,
 enum Search {
     Weather { effect: u32, passes: i32 },
     External(External),
+}
+
+fn route_inputs(world: &crate::World, searches: &[Search]) -> Option<u64> {
+    let plain_path = searches.iter().any(|search| matches!(search, Search::External(route) if route.pending()));
+    super::terrain::routing_hash(world, plain_path)
 }
 
 struct Continuation {
@@ -468,7 +473,7 @@ impl Continuation {
         if searches.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Self { terrain: super::terrain::routing_hash(world).ok_or(Error::Failed)?, searches }))
+        Ok(Some(Self { terrain: route_inputs(world, &searches).ok_or(Error::Failed)?, searches }))
     }
 
     fn write(self, file: &mut MemoryBuffer) -> Result<()> {

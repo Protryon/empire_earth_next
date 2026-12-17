@@ -213,7 +213,7 @@ impl Network<'_> {
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             Some(AcceptedEdit::Daylight(input)) => crate::physics::post_daylight(input),
-            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(world(), input),
+            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(self.shared, world(), input),
             Some(AcceptedEdit::Cheat(input)) => {
                 if let Some(plan) = self.owner.inspect(Location::caller(), |world| input.resolve(world, false)) {
                     super::cheats::apply(self.owner, plan, &self.shared.recording);
