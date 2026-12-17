@@ -26,10 +26,24 @@ enum Edit {
     AddSaved(u8),
     ClearSaved(u8),
     CreateSaved(u8),
+    Recall { index: u8, center_camera: bool },
     Patrol(u32),
 }
 
+/// Presentation information for a recalled group. Membership and formation
+/// are applied by the same input whether or not anyone observes this request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedRecall {
+    pub slot: u8,
+    pub center_camera: bool,
+}
+
 impl AcceptedSelection {
+    pub fn recall(&self) -> Option<SavedRecall> {
+        let Edit::Recall { center_camera, .. } = self.edit else { return None };
+        Some(SavedRecall { slot: self.slot, center_camera })
+    }
+
     /// The communications replay flag is distinct from the local player's
     /// temporary selection scope. Only toggles run twice during replay.
     pub fn decode(
@@ -63,6 +77,7 @@ impl AcceptedSelection {
             }
             t::SAVED_GROUP_ADD_SELECTION => Edit::AddSaved(record.u8(1)),
             t::SAVED_GROUP_CLEAR => Edit::ClearSaved(record.u8(1)),
+            t::SAVED_GROUP_SELECT => Edit::Recall { index: record.u8(1), center_camera: record.bool(2) },
             t::SAVED_GROUP_CREATE => Edit::CreateSaved(record.u8(1)),
             t::SELECT_PATROL_GROUP => Edit::Patrol(record.u32(1)),
             _ => return None,
@@ -77,8 +92,12 @@ impl AcceptedSelection {
         match self.edit {
             Edit::ToggleOne(id) | Edit::AddOne(id) => selection.unit = accepted::linked_unit(world, id)?,
             Edit::CreateSaved(_) if View(world).group_count(active) == 0 => return None,
-            Edit::CreateSaved(index) | Edit::ClearSaved(index) | Edit::AddSaved(index) => {
+            Edit::CreateSaved(index) | Edit::ClearSaved(index) | Edit::AddSaved(index) | Edit::Recall { index, .. } => {
                 selection.saved = p.objects.mGroups.get(index as usize)?.raw() as u64;
+                if matches!(self.edit, Edit::Recall { .. }) {
+                    world.groups().get_raw(selection.saved)?;
+                    world.groups().get_raw(active)?;
+                }
                 if matches!(self.edit, Edit::ClearSaved(_)) && View(world).group_count(selection.saved) == 0 {
                     return None;
                 }
@@ -166,6 +185,7 @@ impl AcceptedSelection {
                 }
             }
             Edit::ClearSaved(index) => player_body::clear_saved_group(&mut groups, player, i32::from(index)),
+            Edit::Recall { .. } => group_obj::select_saved_group(&mut groups, active as G, saved as G, true),
             Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G),
             Edit::Patrol(_) => {
                 for point in points {
