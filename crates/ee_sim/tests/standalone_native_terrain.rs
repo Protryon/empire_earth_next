@@ -748,9 +748,20 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             categories,
         }
     });
-    for path in std::env::split_paths(&paths) {
+    for (index, path) in std::env::split_paths(&paths).enumerate() {
         eprintln!("Checking native mesh and route from {}", path.display());
-        replay(&std::fs::read(path).unwrap(), catalog.as_ref());
+        let bytes = std::fs::read(path).unwrap();
+        replay(&bytes, catalog.as_ref());
+        if let Some(db) = catalog.as_ref().filter(|_| index == 0) {
+            // The same repaired state cannot be handed off against an
+            // inconsistent checksum, even when every section decodes.
+            let mut altered = world_save::NativeChunks::read(&bytes).unwrap();
+            altered.checksum.add_value(1);
+            assert_eq!(
+                altered.prepare(db.world(), &db.objects, &db.tech, &db.engines, true).err(),
+                Some("native save checksum mismatch")
+            );
+        }
     }
 }
 
