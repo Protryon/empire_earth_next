@@ -118,13 +118,17 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 20 then
+                    local _, why = ai.dropoff({0x01000001}, 0x01000002)
+                    memory.unload_order = why
+                end
                 if memory.width == 18 then
                     local _, why = ai.gather(ids, 7)
                     memory.harvest_order = why
                 end
                 if memory.width == 16 then
                     local site, dist, x, y = ai.drop_site(2, 2, "food")
-                    memory.storage = site == 0x01000002 and dist == 5 and x == 5 and y == 6 and ai.drop_site(2, 2) == nil
+                    memory.storage = site == 0x01000002 and dist == 9 and x == 9 and y == 9 and ai.drop_site(2, 2) == nil
                     memory.gathering = ai.gatherers()[7] or 0
                 end
                 if memory.width == 14 then
@@ -1307,20 +1311,16 @@ fn installed_gather_orders_require_explored_registered_resources() {
     }
 }
 
-#[test]
-fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food() {
+fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
     use ee_sim::{
-        ids::{ClassId, GoalId, TilePos},
+        ids::{ClassId, TilePos},
         units::{
-            goal_calls,
             kinds::EE_OBJECT_COMPLEX_UNIT,
             player::{refs_of, with_ref},
         },
         world::{Unit, UnitClass},
     };
-    let (store, player, worker) = citizen_session(16, false);
-    let (resource, granary) = store.update(|world| {
-        let resource = install_resource(world);
+    let granary = store.update(|world| {
         let class = ClassId::new(52);
         let mut row = UnitClass::new();
         row.fields.mUnitType = 52;
@@ -1332,17 +1332,59 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mUnitID = 0x0100_0002;
         unit.rts.mIsValid = true;
-        unit.rts.mTile = Some(TilePos::new(4, 5));
-        unit.rts.mTileX = 4;
-        unit.rts.mTileY = 5;
+        unit.rts.mTile = Some(TilePos::new(8, 8));
+        unit.rts.mTileX = 8;
+        unit.rts.mTileY = 8;
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
-        unit.complex.mIsBuilt = true;
+        unit.complex.mIsBuilt = built;
         let (key, granary) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-        (resource, granary)
+        granary
     });
-    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), granary, true));
+    with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, granary, true));
+    granary
+}
+
+#[test]
+fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
+    use ee_sim::units::{gather, group_obj};
+    for built in [false, true] {
+        let (store, player, worker) = citizen_session(20, false);
+        let granary = add_granary(&store, player, built);
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(501);
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        let reason = if built { "none" } else { "bad_argument" };
+        assert!(
+            values.contains(&(OwnedKey::Str(b"unload_order".to_vec()), Value::Str(reason.as_bytes().to_vec()))),
+            "{values:?}"
+        );
+        store.inspect(|world| {
+            let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            let mut groups = groups.pending.iter().chain(&groups.running);
+            if built {
+                let group = *groups.next().expect("dropoff order");
+                assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+                let goal = group_obj::goal_of(world, group);
+                assert_eq!(gather::gather_units_in(world, goal), (0, granary));
+            }
+            assert_eq!(groups.next(), None);
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food() {
+    use ee_sim::{ids::GoalId, units::goal_calls};
+    let (store, player, worker) = citizen_session(16, false);
+    let resource = store.update(install_resource);
+    let granary = add_granary(&store, player, true);
     let goal = goal_calls::gather_in(store.as_ref(), false, resource, granary);
     store.update(|world| {
         world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = GoalId::from_raw(goal)
