@@ -6,13 +6,13 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 222
+## Current implementation through round 226
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
-| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, patrol routes and wider terrain. Test full retail saves independently. |
+| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, town patrols and wider terrain. Test full retail saves independently. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
 
@@ -116,7 +116,13 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 222
+### Standalone restoration through round 226
+
+Point patrols now resume the registered GetNextPatrolPoint (8020) action
+on the current patrol goal and advance to PrepareToMove (8000). Validate
+the script hash and land physics before resuming. Keep town references,
+empty routes and unsupported script frames out of accepted archives until
+they have continuation tests.
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
