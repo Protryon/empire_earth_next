@@ -1,10 +1,11 @@
-//! One game window. Only the event loop owns the OS window. The render thread
-//! reads its client extent and native handles without waiting on the UI pump.
+//! One game window. The event loop owns the OS window. The render thread reads
+//! its client extent without waiting on the UI pump, and borrows the window
+//! and its native handles ([`SurfaceWindow`]) for its swap chain.
 
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
@@ -57,7 +58,10 @@ pub struct GameWindow(NonZeroUsize);
 struct Snapshot {
     id: NonZeroUsize,
     size: PhysicalSize<u32>,
+    /// The window's handles, read on the event thread (none in the simulation).
     native: Option<NativeWindow>,
+    /// The OS window (none in the simulation); weak, so the snapshot never keeps it open.
+    window: Weak<Window>,
     fullscreen: bool,
     fixed: bool,
     restore_x11_topmost: bool,
@@ -86,13 +90,6 @@ pub(super) fn resized(size: PhysicalSize<u32>) {
 
 fn simulated() -> bool {
     crate::plat_core::sim::sim_display_size().is_some()
-}
-
-/// The handles of a live window, read on the event thread (Win32 and AppKit allow access there only).
-fn read_native(window: &Window) -> Option<NativeWindow> {
-    let display = window.display_handle().ok()?.as_raw();
-    let handle = window.window_handle().ok()?.as_raw();
-    NativeWindow::from_raw(display, handle)
 }
 
 #[cfg(not(windows))]
@@ -207,6 +204,7 @@ impl GameWindow {
                 id,
                 size: size.to_physical(1.0),
                 native: None,
+                window: Weak::new(),
                 fullscreen: options.fullscreen,
                 fixed: false,
                 restore_x11_topmost: false,
@@ -232,6 +230,7 @@ impl GameWindow {
                 id,
                 size: window.inner_size(),
                 native,
+                window: Arc::downgrade(&window),
                 fullscreen: options.fullscreen,
                 fixed: false,
                 restore_x11_topmost: options.topmost && native.is_some_and(|handle| handle.kind() == NativeKind::X11),
@@ -369,9 +368,9 @@ impl GameWindow {
         });
     }
 
-    /// The client area in physical pixels.
+    /// The client area in physical pixels (0 x 0 for a stale handle).
     pub fn client_size(self) -> (i32, i32) {
-        let size = snapshot().as_ref().map(|info| info.size).unwrap_or_default();
+        let size = snapshot().as_ref().filter(|info| info.id == self.0).map(|info| info.size).unwrap_or_default();
         (size.width as i32, size.height as i32)
     }
 
@@ -385,10 +384,35 @@ impl GameWindow {
         display_size(false, true)
     }
 
-    /// The renderer borrows these handles for the lifetime of the window.
-    pub fn native(self) -> Option<NativeWindow> {
-        snapshot().as_ref().and_then(|info| info.native)
+    /// The window for a graphics surface (None for a stale handle or the simulation's window). The surface keeps
+    /// the OS window open while it holds it: drop it before [`destroy`](Self::destroy) for the window to close then.
+    pub fn surface_window(self) -> Option<SurfaceWindow> {
+        let snapshot = snapshot();
+        let info = snapshot.as_ref().filter(|info| info.id == self.0)?;
+        Some(SurfaceWindow { native: info.native?, _window: info.window.upgrade()? })
     }
+}
+
+/// The game window as a graphics surface's target: its native handles (read on the event thread: Win32 and AppKit
+/// give them out there only), valid while this value lives, for it holds the window open.
+#[derive(Clone)]
+pub struct SurfaceWindow {
+    native: NativeWindow,
+    _window: Arc<Window>,
+}
+
+impl SurfaceWindow {
+    /// The window's handles; they stay valid while this value lives.
+    pub fn native(&self) -> NativeWindow {
+        self.native
+    }
+}
+
+/// The handles of a live window, read on the event thread (Win32 and AppKit allow access there only).
+fn read_native(window: &Window) -> Option<NativeWindow> {
+    let display = window.display_handle().ok()?.as_raw();
+    let handle = window.window_handle().ok()?.as_raw();
+    NativeWindow::from_raw(display, handle)
 }
 
 #[cfg(test)]
@@ -454,6 +478,9 @@ mod tests {
         assert_ne!(next, window);
         window.destroy();
         assert_eq!(GameWindow::current(), Some(next));
+        // ... nor answer for it.
+        assert_eq!((window.client_size(), next.client_size()), ((0, 0), (640, 480)));
+        assert!(window.surface_window().is_none());
         next.destroy();
         assert!(GameWindow::current().is_none());
         SIM_MODE.set(0);

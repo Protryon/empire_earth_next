@@ -25,8 +25,6 @@ use super::P;
 const KESE_OK: i64 = 0;
 /// float.h `_PC_53`: the FPU's 53-bit precision.
 const PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
-/// `kPixelFormatZPrefer16`.
-const PIXEL_FORMAT_Z_PREFER_16: u32 = ee_render::gestate::PixelFormatId::ZPrefer16 as u32;
 /// The start-up's game view (in 1600 x 1200 layout units; .rdata 0x442090..0x4420a8) and the water ripple.
 const START_VIEW: GeRectangle = GeRectangle { bottom: 1085.0, left: 0.0, right: 1600.0, top: 35.0 };
 const START_WATER_RIPPLE: [f32; 3] = [3.1415927, 0.025, 0.05];
@@ -367,7 +365,7 @@ pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::Camer
         true,
     );
     super::app_direct_ops::window_resize(640, 480);
-    let r = super::app_direct_ops::rast_activate_screen(false, PIXEL_FORMAT_Z_PREFER_16);
+    let r = super::app_direct_ops::rast_activate_screen(false, ee_render::gestate::PixelFormatId::ZPrefer16);
     verify(r == KESE_OK, 1346);
     set_game_view(camera, START_VIEW);
     render_states(screen(), true);
@@ -802,8 +800,12 @@ pub fn ee_gamecpp_startup_change_screen(
         true,
     );
     super::app_direct_ops::window_resize(width as u32, height as u32);
-    let format = if (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) == 16 { 12 } else { 13 };
-    let r = super::app_direct_ops::rast_activate_screen(full_screen, format as u32);
+    let format = if (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) == 16 {
+        ee_render::gestate::PixelFormatId::ZPrefer16
+    } else {
+        ee_render::gestate::PixelFormatId::ZPrefer32
+    };
+    let r = super::app_direct_ops::rast_activate_screen(full_screen, format);
     verify(r == KESE_OK, 3004);
     if crate::gamecpp::globals::have!(gGraphics) {
         #[cfg(not(test))]
@@ -1653,7 +1655,7 @@ mod tests {
             mHeight: 768,
             mRefreshRate: 60,
             mBitCount: 32,
-            mPixelFormat: 0,
+            mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
         });
         assert_eq!(line, "!::EESetVideoMode: Video mode changed to 1024x768x32 at 60Hz.\n");
     }

@@ -14,6 +14,7 @@ use crate::dx7::api::Gx;
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
 use crate::ge::texobj_tex::{StageSetting, TextureStage};
+use crate::gestate::{PixelFormatId, SurfaceType};
 use crate::openformats::find::FindError;
 use crate::renderer::texture_files::{texture_stem, TexturePack};
 
@@ -48,8 +49,8 @@ pub struct EeGeSurfaceDescription {
 impl From<crate::dx7::api::SurfaceDescription> for EeGeSurfaceDescription {
     fn from(d: crate::dx7::api::SurfaceDescription) -> Self {
         Self {
-            kind: d.mType,
-            pixel_format: d.mPixelFormat,
+            kind: d.mType as u32,
+            pixel_format: d.mPixelFormat as u32,
             surface_volatility: d.mSurfaceVolatility,
             width: d.mWidth,
             height: d.mHeight,
@@ -66,8 +67,9 @@ impl From<crate::dx7::api::SurfaceDescription> for EeGeSurfaceDescription {
 impl From<EeGeSurfaceDescription> for crate::dx7::api::SurfaceDescription {
     fn from(d: EeGeSurfaceDescription) -> Self {
         Self {
-            mType: d.kind,
-            mPixelFormat: d.pixel_format,
+            // the GE builds only textures (5 and 6)
+            mType: SurfaceType::from_u32(d.kind).unwrap_or_default(),
+            mPixelFormat: PixelFormatId::from_u32(d.pixel_format).unwrap_or(PixelFormatId::Unknown),
             mSurfaceVolatility: d.surface_volatility,
             mWidth: d.width,
             mHeight: d.height,

@@ -2779,6 +2779,114 @@ Census over the lane's files, round 3's tip -> this round:
     so ownership there needs more than a field-type change: a type-erased slot, its accessors, and a downcast.
     The effect manager could own it instead, but the map makes its regions before the game's manager exists.
 
+### R4, lane r4-gx round 5: GX's window as a GameWindow, the swap chain over the window (2026-12-16, branch `r4-gx`)
+
+Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged on the way, last at `3fc06734fc`.
+
+- **A surface's logical members: dropped at the last merge.** This round moved them from `cppobj::CppSurface` into
+  `EeDx7Surface`. r4-dx7's round 3 then replaced `Objects` with the `DxObjects` trait, whose `surface_logical` reads
+  the shell on purpose (a method holding the surface mutably may ask). The merge takes r4-dx7's `surfobj.rs`,
+  `scrobj_replay.rs` and `scrobj_tests.rs` and origin's `cppobj.rs` whole, so the logical members stay in the shell.
+- **GX keeps the game window as ee_base's `GameWindow`:**
+  - the display object's and the primary surface's `window`;
+  - `set_cooperative_level` in the `Gx` trait, the gx ffi, DX7 `capture`/`release` and `DxObjects::window_os`;
+  - `CreateAWindow`'s `WindowCalls`;
+  - the presenter's swap-chain key;
+  - ee_game's POSIX smoke test.
+
+  The recorder and replay traces print the same numbers.
+
+  The number form is left only where ge's `GEWindow` constructor (`game_hosts.rs`) takes it, and in
+  `smallobj::GameWindow::window`.
+- **The swap chain holds its window.**
+  - ee_base's `GameWindow::surface_window` gives a `SurfaceWindow`: ee_base's typed `NativeWindow` (from
+    `f8d86ee96a`), read on the event thread when the window is made, together with the winit window's `Arc`. The
+    snapshot keeps only a `Weak`.
+  - The presenter keeps the `SurfaceWindow` in the swap chain beside the surface it made from those handles, so the
+    window cannot close under its swap chain. Before, that rested on the game releasing the primary first.
+  - The first version gave wgpu the window itself for its safe `create_surface`. That failed on Windows: winit
+    hands out a Win32 window's handles only on the event thread, and the graphics thread got none, so nothing was
+    presented (render_compare: "the window capture is blank"). The handles are read on the event thread again, and
+    `create_surface_unsafe` stays.
+  - `GameWindow::client_size` and `surface_window` answer for that window only: 0 x 0 and `None` for a stale
+    handle.
+- **Census items in `gx/` and `renderer/`:**
+  - `Surface` and `System` are `Send` without the two `unsafe impl`s now that no raw window pointer is in them.
+  - Lock answers `LockedMemory` instead of a `GxSurfaceDesc` with `lpSurface`, so `GxSurfaceDesc` has no pointer and
+    derives `Default`.
+  - The test-only `PlatFontTarget` is gone.
+  - The `EE_GX_STDERR` redirect is ee_base's `plat_core::message::redirect_stderr`, over a std `File`. The
+    `CreateFileA`/`open` externs and their C types are gone, and the unused `system_version` is dropped.
+- **Counts** (`origin/rust` `46818febdb`, the render batch -> tip):
+  - `ee_render`: unsafe blocks 80 -> 78, `unsafe impl` 2 -> 0, extern blocks 1 -> 0, the word `unsafe` 156 -> 152;
+    raw-pointer fns 41 -> 29, C types 163 -> 138, untyped fns 113 -> 112, int dispatch 65 -> 64.
+  - `ee_base`: unchanged (unsafe 39; the redirect's block is offset by `GetVersion`'s).
+- **Checks** (tip `241bb10073`; per the owner's lane rule, the Rust gate and the ratchet only):
+  - `rust_build.py gate` PASS through the shared gate queue (`build/r5-gate10.log`). Earlier attempts died of
+    rustc out-of-memory and `STATUS_STACK_BUFFER_OVERRUN` under six lanes' load: load, not the code.
+  - `unsafe_census.py --ratchet origin/rust` PASS.
+  - Before the last two merges, tip `a7d8be366a` also passed both game builds (0/0), oracle seed 2 (identical,
+    7,879 lines) and `gates.sh` (tour; ai-game time-cap, `alive_computers [2, 3]`; lan-game; `build/r5-gates.log`).
+  - render_compare `core` on `a7d8be366a`: `stone-home-mid` 74.66% (a camera framing difference) and `revealed`
+    "no frame presented" with GX read-back timeouts. A control run of r4-ge's exe on `revealed` under the same load
+    did not reach the main menu. Left for the coordinator's batch run.
+- **Remaining:**
+  - The attached surfaces are counted `GESurface` shells reached through `DxObjects` handles. Single ownership
+    there needs the counted shell (`cppobj::CppCounted`, r4-ge's) to become a Rust `Rc`, so that a surface can hold
+    its children directly.
+  - The screen's `ScreenRef::surface` is the same boundary.
+  - In ge (r4-ge's): `smallobj::GameWindow::window` (a `*mut c_void` holding the number), its `Platform` taking
+    `usize`, the `GEWindow` holder `Box<*mut GameWindow>` (`game_hosts.rs`, `probe_new_window`, `WindowDelete`),
+    and `EeDx7NewWindowFn`'s `*mut c_void` window, which could all be `GameWindow` and a plain `Box`.
+  - The statics in `gx/` and `renderer/` are the renderer's one system (`SYSTEM`), the display settings, the device
+    lock and the `log` crate's logger, all `OnceLock`/`Mutex`/`AtomicBool`, with no `static mut`.
+
+### R4, lane r4-gx round 6: typed GX backend calls, and step (a) of the graphics system without a global (2026-12-17, branch `r4-gx`)
+
+Base: the round 5 tip merged with batch 4 (`render-batch` `412e6e31f0`), at `f9ba1400bf`.
+
+- **The blit sampler is a `BlitFilter`.**
+  - Every sampler GX makes is a blit's: clamped to the edge, one level, by point or linearly.
+  - The packed `GXSamplerKey` `u32` (Direct3D's address, filter and MIP states), its C++ golden
+    (`golden_samplers.txt`) and the `GXT*` constants are replaced by `keys::BlitFilter`. It keys the samplers and
+    the bind groups, and makes its own `wgpu::SamplerDescriptor`, unchanged from the key's.
+  - GX's copy of the texture filtering setting only reached that key, where a blit's missing MIP levels made it a
+    no-op. It is gone, with ee_game's `preferences.rs` call that set it. The 3D passes read the preference directly
+    (`TerrainSampler::for_settings`).
+- **The backend's sizes and kinds are typed.**
+  - `create_texture` takes a `TextureDesc`: a `TexSize` and a `TextureKind` (colour with its MIP levels, or
+    depth). It replaces width, height, levels and an `is_z` flag.
+  - `upload_level`, `read_texture` and `BlitDraw` carry a `TexSize`.
+  - A depth texture is made with one level. The game's one Z surface (the dx7 screen's Z buffer) asks for none.
+- **The display object's mode is a `DisplayMode`.** It describes itself for `EnumDisplayModes`/`GetDisplayMode`, and
+  `dd_set_display_mode` takes it.
+- **The CPU blit works over a `PixelLayout`.**
+  - A surface's pitch, size and format are its `PixelLayout`, which finds and reads a pixel.
+  - `cpu_blt` takes a `CpuTarget` beside the source's `CpuView`, without `too_many_arguments`.
+  - The C++ `CPUBlt` golden is unchanged.
+- **Step (a) of "Design note: the graphics system without a global"** (r4-dx7's note; the owner decides (b) to (d)):
+  - `System` holds the renderer, the display and the presenter as plain fields behind a `parking_lot::Mutex`. The
+    `RefCell`s and the `ReentrantMutex` are gone.
+  - `present`, `draw_into_frame`, `device_begin_scene` and a primary's release borrow the fields they need from the
+    one guard.
+  - The lock was re-entered in one place: the test capture hook read the frame back through `gx::ffi::read_frame`,
+    which locked again inside a present. The hook now gets a `PresentedFrame` that reads itself back with the display
+    the present holds (`Gx::read_frame`). ee_game's fixture calls `frame.read()`.
+  - The other renderer closures were checked: the `scene`/`with_live`/`media` closures, the model loads and the iced
+    overlay touch only the renderer or wgpu. A nesting across fields was all the old lock allowed: a nested borrow of
+    the same field already panicked on its `RefCell`.
+  - Locking twice on one thread now panics with a message instead of deadlocking.
+- **Counts** (ee_render, `render-batch` `412e6e31f0` -> `f9ba1400bf`, the GX slice):
+  - unsafe blocks 45 -> 43, `unsafe impl` 2 -> 0, extern blocks 1 -> 0, the word `unsafe` 54 -> 50;
+  - untyped fns 110 -> 95, int dispatch 64 -> 63, raw-pointer fns 23 -> 11, C types 98 -> 73.
+- **Where the rest lies:**
+  - No int dispatch is left in `gx/` or `renderer/`: the crate's are r4-gfx's effects.
+  - `gx/` has no C type but a comment's. The rest are ge's, gfx's and dx7's. The renderer's terrain keeps
+    `c_long`/`c_ulong` on purpose (the original's `unsigned long` quirks).
+  - The 8 untyped fns left in `gx/` are natural APIs: a rectangle's and a pixel format's constructors,
+    `write_pixel(x, y, pixel)`, the stats line and a test helper.
+- **Checks:** per slice, the Rust gate through the shared queue and the ratchet (`build/r6-gate*.log`).
+
 ### R4 lane r4-ge, round 5: Rust names, no stray `repr(C)`, typed handles for files, windows, rasterizers and the checksum (2026-12-17)
 
 Base: round 4 (c94584dc4b), merged with origin/rust and with r4-dx7's rounds 5 and 6 (3f1b748135, 2b03b93ede).

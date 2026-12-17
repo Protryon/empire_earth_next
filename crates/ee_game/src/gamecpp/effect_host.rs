@@ -53,9 +53,6 @@ const FX_GOAL_UNLOAD_TRANSPORT: i64 = 8;
 const FX_GOAL_LOAD_GARRISON: i64 = 12;
 /// `kTechEpochAtomicWW2`.
 const FX_EPOCH_ATOMIC_WW2: i64 = 10;
-/// `kPixelFormatA8R8G8B8`, `kSurfaceSystemMemory`.
-const FX_PIXEL_FORMAT_A8R8G8B8: u32 = ee_render::gestate::PixelFormatId::A8R8G8B8 as u32;
-const FX_SURFACE_SYSTEM_MEMORY: u32 = ee_render::gestate::SurfaceType::SystemMemory as u32;
 
 // ---- reads
 
@@ -276,11 +273,11 @@ pub fn ee_gamecpp_fx_volcano_build(
         mHeight: 19,
         mIs3DRenderable: false,
         mIsTransparencyEnabled: false,
-        mPixelFormat: FX_PIXEL_FORMAT_A8R8G8B8,
+        mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
         mSurfaceVolatility: 0,
         m14: 0,
         mMipLevelCount: 0,
-        mType: FX_SURFACE_SYSTEM_MEMORY,
+        mType: ee_render::gestate::SurfaceType::SystemMemory,
         mPixelDepth: 32,
         mNoAlpha: false,
     };

@@ -66,7 +66,7 @@ pub(crate) trait SurfFile {
 #[cfg(not(test))]
 impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
     fn format(&self) -> u32 {
-        self.desc.mPixelFormat
+        self.desc.mPixelFormat as u32
     }
     fn pixel_depth(&self) -> u32 {
         self.desc.mPixelDepth
