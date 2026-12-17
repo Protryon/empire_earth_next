@@ -51,6 +51,5 @@ pub const GXDEVCAPS_HWRASTERIZATION: u32 = 0x0008_0000;
 pub const GXCLEAR_TARGET: u32 = 1;
 pub const GXCLEAR_ZBUFFER: u32 = 2;
 
-
 /// `GXIID_Direct3D7`.
 pub const GXIID_DIRECT3D7: u32 = 1;
