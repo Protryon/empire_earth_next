@@ -29,9 +29,8 @@ use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_render::gfx::volcano::VolcanoTerrain;
 use ee_sim::units::uu_ffi::can_stand_on_in;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
-use super::{position, ptr, set_position, P};
+use super::{position, set_position, P};
 
 // ---- the constants the C++ cases name (static_assert'd in EEEffectHost.cpp)
 
@@ -63,23 +62,7 @@ fn head(ask: &EeGfxEffectAsk) -> std::cell::RefMut<'_, EeGfxEffectHead> {
 
 use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, unit_id_in, with_unit_in, with_unit_mut_in};
 
-use super::records::{complex_of_in, unit_class_in, unit_player_in};
-
-fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
-    crate::gamecpp::records::uc(uc)
-}
-
-/// `GetPosition` of a unit.
-fn unit_position(u: P) -> Ge3DPoint {
-    let mut at = Ge3DPoint::default();
-    crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
-    at
-}
-
-/// A complex unit's physical model's location.
-fn cx_location(cx: P) -> GeTransformation {
-    crate::gamecpp::gameops_direct::cx_location(cx)
-}
+use super::records::unit_player_in;
 
 /// `gWorld.mMap->GetTile(UMFloor(x), UMFloor(y))`.
 fn tile_under(x: f32, y: f32) -> P {
@@ -199,8 +182,11 @@ impl ee_render::gfx::farm::FarmTerrain for FarmWorldTerrain {
 /// The frame's sound at the unit, kept as the effect's (EEE3DDisease::Step and SetSound, 0xec6bd).
 pub fn ee_gamecpp_fx_animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool) {
     let e = ask;
-    let cx = complex_of_in(ask.owner, head(e).unit as P);
-    let at = position(&cx_location(cx));
+    let source = super::records::UnitKey::Handle(head(e).unit as P);
+    let at = read_unit_in(ask.owner, source, |world, unit| {
+        Some(position(&world.units().get(unit.unit.mComplexUnit?)?.physical_model.location))
+    })
+    .expect("live disease effect unit");
     let (object, sound) = {
         let effect = head(e);
         (effect.graphic_object as P, effect.sound)
@@ -211,15 +197,28 @@ pub fn ee_gamecpp_fx_animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: 
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
 pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk) -> Option<(Ge3DPoint, Ge3DPoint)> {
-    let cx = complex_of_in(ask.owner, head(ask).unit as P);
-    let class = unit_class_in(ask.owner, cx);
-    if class_fields(class).mCategory != FX_CATEGORY_GATE {
-        return None;
-    }
-    let [a, b] = ask.owner.inspect(|world| {
-        [0, 4].map(|index| ee_sim::units::ucn_noted::ee_units_ucn_gate_part(world, class as u64, cx as u64, index) as P)
-    });
-    Some((unit_position(a), unit_position(b)))
+    let source = head(ask).unit;
+    gate_posts(ask.owner, source)
+}
+
+fn gate_posts(owner: &dyn GameWorld, source: u64) -> Option<(Ge3DPoint, Ge3DPoint)> {
+    read_unit_in(owner, super::records::UnitKey::Handle(source as P), |world, unit| {
+        let gate = world.units().get(unit.unit.mComplexUnit?)?;
+        let class = world.class(gate.unit.mUnitClass?)?;
+        if class.fields.mCategory != FX_CATEGORY_GATE {
+            return None;
+        }
+        // Record both gate-part queries in the original order before reading
+        // either position. Never retain a part address across a callback.
+        let posts = [0, 4].map(|index| {
+            ee_sim::units::ucn_noted::ee_units_ucn_gate_part(world, class.as_handle(), gate.as_handle(), index)
+        });
+        let [left, right] = posts.map(|post| {
+            let [x, y, z] = ee_sim::units::unit_geom::position_of_in(world, post);
+            Ge3DPoint { x, y, z }
+        });
+        Some((left, right))
+    })
 }
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
@@ -565,29 +564,36 @@ pub fn ee_gamecpp_fx_damaged_tick(
         tick.has_unit = true;
         // Follow a placed part to its carrier before sampling damage and animation.
         // Resolve graphics and alliances after the arena borrow ends.
-        let (unit, animation, cloaked_owner) =
+        let (model, animation, cloaked_owner) =
             read_unit_in(owner, super::records::UnitKey::Handle(target), |world, u| {
                 let units = world.units();
-                let (handle, damaged) = if u.rts.mTileNode.is_some() {
+                let damaged = if u.rts.mTileNode.is_some() {
                     let id = unit_id_in(units, target as u64)?;
-                    let (handle, outer) = outer_part_with_id_in(units, id, target);
-                    (handle, units.get(outer)?)
+                    let (_, outer) = outer_part_with_id_in(units, id, target);
+                    units.get(outer)?
                 } else {
-                    (target, u)
+                    u
                 };
                 tick.hit_points = damaged.unit.mHitPoints;
-                let stats = ee_sim::ids::StatsHandle::opt_raw(damaged.unit.mStats);
-                tick.max_hit_points = world.upgrade(stats as u64)?.fields.mMaxHitPoints;
+                let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(damaged.unit.mStats))?;
+                tick.max_hit_points = stats.fields.mMaxHitPoints;
+                let model = if damaged.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                    && damaged.complex.mIsFoundation
+                {
+                    let class = damaged.unit.mUnitClass.and_then(|id| world.class(id));
+                    ee_sim::units::uu_body::foundation_graphic(world, damaged.rts.mPlayer, class)
+                } else {
+                    stats.links.mModel
+                };
                 if damaged.rts.mTileNode.is_none() {
-                    return Some((handle, 0, None));
+                    return Some((model.raw(), 0, None));
                 }
                 let complex = units.get(damaged.unit.mComplexUnit?)?;
                 let owner = (complex.complex.mIsCloakable && complex.complex.mIsCloaked)
                     .then(|| complex.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P));
-                Some((handle, complex.complex.mAnimation, owner))
+                Some((model.raw(), complex.complex.mAnimation, owner))
             })
             .expect("live damaged unit");
-        let model = crate::gamecpp::gameops_direct::unit_model_in(owner, unit);
         let kind = token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind as i64;
         let list = ee_render::gfx::effect_reads::Gobj(model)
             .tag_points(animation as usize, kind as i32)
@@ -806,6 +812,32 @@ pub fn ee_gamecpp_fx_memory_file_data(file: ee_base::fs::FileHandle) -> Vec<u8> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wall_reads_both_gate_posts_in_its_issuing_world() {
+        let cell = crate::sim_world::WorldCell::isolated();
+        let owner: &dyn GameWorld = &cell;
+        let source = owner.update(|world| {
+            let id = ee_sim::ids::ClassId::new(1);
+            let mut class = ee_sim::world::UnitClass::new();
+            class.fields.mCategory = FX_CATEGORY_GATE;
+            world.unit_classes_mut().insert(id, class);
+            let links = [1, 2, 3, 4, 5].map(|x| {
+                let mut unit = Box::new(ee_sim::world::Unit::new(true));
+                unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                unit.unit.mUnitClass = Some(id);
+                set_position(&mut unit.physical_model.location, x as f32, 8., 2.);
+                world.units_mut().insert(unit, false)
+            });
+            for pair in links.windows(2) {
+                world.units_mut().get_mut(pair[0].0).unwrap().complex.mNextPart = Some(pair[1].0);
+                world.units_mut().get_mut(pair[1].0).unwrap().complex.mPreviousPart = Some(pair[0].0);
+            }
+            world.units_mut().get_mut(links[1].0).unwrap().unit.mComplexUnit = Some(links[0].0);
+            links[1].1
+        });
+        assert_eq!(gate_posts(owner, source), Some((Ge3DPoint::new(4., 8., 2.), Ge3DPoint::new(5., 8., 2.))));
+    }
 
     #[test]
     fn the_surface_description_is_the_cpp_one() {
