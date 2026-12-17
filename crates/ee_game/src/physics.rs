@@ -1014,8 +1014,8 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         sys::check_store(frame.owner, 0, Some(ticks));
     }
     session.restore_loaded_seed();
-    for record in session.fixups.records_for(frame.owner) {
-        crate::gamecpp::persist_world::restore_record(frame.owner, record);
+    for ee_sim::world::game_hooks::RestoreRecord::Dump(path) in session.fixups.records_for(frame.owner) {
+        crate::sim_driver::dump::dump_state(&path);
     }
     report_statistics(frame);
     let r = p;

@@ -8,13 +8,13 @@ use crate::tech::{
 };
 #[cfg(not(test))]
 use crate::units::world_save::SavedSchedule;
+use crate::units::world_save::{Pending, StepRestore, WorldPause};
 use crate::{astar::pm, cp::save::PlayerRestore};
 use std::sync::Mutex;
 
-/// Records awaiting the destination owner's map, technology or file services.
-/// Never retain the source owner, open files or host closures in a save queue.
+/// An ordered diagnostic request for the host. Gameplay restoration
+/// completes inside the receiving simulation.
 pub enum RestoreRecord {
-    World(crate::units::world_save::Pending),
     Dump(String),
 }
 
@@ -26,6 +26,8 @@ pub(crate) enum WorldFixup {
         seed: u32,
     },
     Areas(Box<AreaRestore>),
+    World(Pending),
+    Steps(Box<StepRestore>),
     Terrain(Vec<i32>),
     Technologies(Vec<Vec<i32>>),
     Player(PlayerRestore),
@@ -64,6 +66,7 @@ pub(crate) enum WorldFixup {
 pub(crate) enum OutsideWorld {
     Areas(Box<AreaRestore>, AreaLinks),
     LostAreas(u64),
+    World(WorldPause),
     Searches(Box<pm::SavedSearches>),
     #[cfg(not(test))]
     Warning(&'static str),
@@ -88,6 +91,7 @@ impl OutsideWorld {
                 "EEAEManager: {} saved area effects are not the loaded ones\n",
                 count as u32
             )),
+            Self::World(pause) => return pause.finish(owner).map(WorldFixup::Steps),
             Self::Searches(searches) => searches.resolve(owner),
             #[cfg(not(test))]
             Self::Warning(text) => ee_base::error::debug_out(text.as_bytes()),
@@ -133,13 +137,10 @@ impl WorldFixup {
                 }
                 return (restore.lost != 0).then_some(OutsideWorld::LostAreas(restore.lost));
             }
+            Self::World(pending) => return pending.apply(world).map(OutsideWorld::World),
+            Self::Steps(steps) => return steps.advance(world, String::new()).map(OutsideWorld::World),
             Self::Terrain(types) => {
-                // A live load may have installed a second map while the published one
-                // still owns this restore. Only standalone sessions lack that header.
-                let map = match crate::world::WorldView::from_world(world) {
-                    Some(view) => view.rts().get().mMap as u64,
-                    None => world.map().map_or(0, |map| map.as_handle()),
-                };
+                let map = crate::units::world_save::restore_map(world);
                 crate::units::world_save::restore_terrain(world, map, &types);
             }
             Self::Technologies(lists) => restore_technologies(world, &lists),
@@ -254,6 +255,12 @@ impl LoadQueue {
 
     pub fn restore(&self, record: RestoreRecord) {
         self.pending().restore.push(RestoreTask::Record(record));
+    }
+
+    /// Preserve the original position of each running-state block among
+    /// other repairs, including callbacks that release a unit.
+    pub fn restore_world(&self, pending: Pending) {
+        self.queue(WorldFixup::World(pending));
     }
 
     /// Apply the simulation's own clock and generator together on the first tick.
