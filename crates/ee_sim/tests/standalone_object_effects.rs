@@ -1317,7 +1317,15 @@ fn loaded_creation_distinguishes_none_off_map_and_an_empty_placement_search() {
             for &saved in created {
                 let u = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
                 assert_eq!((u.rts.mTileX, u.rts.mTileY), (-10000, -10000));
-                assert!(u.rts.mTile.is_none() && u.rts.mTileNode.is_none());
+                assert!(u.rts.mTile.is_none());
+                // Linked RTS units keep a chain node even without a map tile.
+                assert!(u.rts.mTileNode.is_some() && u.tile_node.is_some());
+                let map = world.map().unwrap();
+                for x in 0..map.size() {
+                    for y in 0..map.size() {
+                        assert!(!map.tile(x, y).unwrap().has_unit(u.as_handle()));
+                    }
+                }
             }
         });
     }
