@@ -1414,20 +1414,59 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         w.initialize_player_groups(owner());
         let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
         transport.fields.mWeight = 2;
+        transport.fields.mIsInactive = false;
         transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
         transport.fields.mDomains = EE_MOVEMENT_LAND;
         transport.links.mPhysicsModel =
             PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
     }
-    let (mut world, [inner, _, _]) = loaded_fortress();
-    let outer_id = SavedUnitId::from_parts(owner(), 9);
-    let inner_id = SavedUnitId::new(world.units().get(inner).unwrap().rts.mUnitID);
-    let outer = append_boarding_unit(&mut world, inner, outer_id, ClassId::new(19));
-    world.units_mut().get_mut(outer).unwrap().complex.mCargoRoom = 8;
+    use ee_sim::units::player::{refs_of, with_ref};
+    let mut world = prepared();
+    boarding_content(&mut world, false);
     configure(&mut world);
-    let [carrier, rider] = [outer, inner].map(|id| world.units().handle_of(id).unwrap());
+    let tree = world.tech_mut().new_tree();
+    let player = world.player_mut(owner()).unwrap();
+    player.objects.mTechnologies = Some(tree);
+    player.lists.get_or_insert_with(Default::default);
+    let epoch = world.tech_mut().prepare_epoch(tree, 0);
+    let citizen = world.tech_mut().prepare_node(epoch);
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().index_database_node(epoch, 0, citizen);
+    let inner_id = SavedUnitId::from_parts(owner(), 8);
+    let outer_id = SavedUnitId::from_parts(owner(), 9);
     let source = WorldStore::new(world);
-    assert_eq!(load_cargo(&mut Game::for_owner(&source), carrier, rider, false, false), 0);
+    let refs = refs_of(&source, source.inspect(|w| w.player_handle(owner()))).unwrap();
+    let [carrier, rider, passenger, other] =
+        [outer_id, inner_id, saved(), SavedUnitId::from_parts(owner(), 7)].map(|id| {
+            let (key, handle) = source.update(|world| {
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mPlayer = Some(owner());
+                unit.rts.mUnitID = id.raw();
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mIsValid = true;
+                unit.rts.mTileX = 14;
+                unit.rts.mTileY = 23;
+                let transport = id == outer_id || id == inner_id;
+                unit.unit.mUnitClass = Some(ClassId::new(if transport { 19 } else { 18 }));
+                unit.unit.mHitPoints = 100;
+                unit.complex.mCargoRoom = if transport { 8 } else { 0 };
+                let (key, h) = world.units_mut().insert(unit, false);
+                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                (key, h)
+            });
+            with_ref(&refs, |p| p.add_unit(&source, handle, true));
+            source.update(|w| {
+                w.units_mut().release_holder(key).unwrap();
+            });
+            handle
+        });
+    ee_sim::app::active::update_active_units(&source);
+    let mut game = Game::for_owner(&source);
+    for (a, b) in [(rider, other), (rider, passenger), (carrier, rider)] {
+        assert_eq!(load_cargo(&mut game, a, b, false, false), 0);
+    }
+    ee_sim::app::active::update_active_units(&source);
     let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = prepared();
@@ -1439,7 +1478,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     let [outer, inner, first] = [outer_id, inner_id, saved()].map(|id| dest.units().id_by_saved(id).unwrap());
     let [a, b, c] = [outer, inner, first].map(|id| dest.units().handle_of(id).unwrap());
     assert_ne!(b, rider);
-    assert_eq!(dest.units().holders(outer), Some(2));
+    assert_eq!(dest.units().holders(outer), Some(4));
     assert_eq!(dest.units().holders(inner), Some(5));
     let store = WorldStore::new(dest);
     let mut game = Game::for_owner(&store);
@@ -1454,7 +1493,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     release_cargo(&mut game, a, b);
     set_location_xy(&mut game, b, 17., 25., true);
     store.inspect(|w| {
-        assert_eq!(w.units().holders(outer), Some(1));
+        assert_eq!(w.units().holders(outer), Some(3));
         assert_eq!(w.units().get(outer).unwrap().complex.mCargoRoom, 8);
         assert_eq!(w.units().holders(inner), Some(3));
         let unit = w.units().get(inner).unwrap();
