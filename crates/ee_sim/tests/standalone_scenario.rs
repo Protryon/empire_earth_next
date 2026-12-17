@@ -629,8 +629,8 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
         assert!(ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).is_none());
     });
     assert_eq!(input.evaluate(&session, 0), unavailable);
-    session.shared().clock.set_standalone_rate(2, 1.);
     session.update(|w| {
+        w.set_standalone_rate(2, 1.);
         let cache = ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).unwrap();
         assert!(cache.contains_tile((0, 0)));
         assert!(!cache.contains_tile((1, 1)));
@@ -843,7 +843,7 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     use ee_sim::units::game_over::OfflineVictory;
     use std::sync::Arc;
     let mut world = World::new();
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12_345, ..world.shared.clock.saved() });
     world.shared.random.set_seed(17);
     let local = PlayerId::new(1).unwrap();

@@ -28,7 +28,7 @@ impl Session {
             world.set_player(PlayerId::new(id).unwrap(), player);
         }
         world.shared.random.set_seed(73);
-        world.shared.clock.set_standalone_rate(16, 1.);
+        world.set_standalone_rate(16, 1.);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 900, ..world.shared.clock.saved() });
         let store = world.scenario_mut();
         let manager = store.new_manager();

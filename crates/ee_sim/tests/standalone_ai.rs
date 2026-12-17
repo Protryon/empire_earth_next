@@ -291,13 +291,13 @@ fn session_with_micro(
         ..Default::default()
     };
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&units)));
-    let store = Arc::new(WorldStore::new(world));
     if publication.is_some() {
-        store.shared().clock.set_rate(2, 1.);
-        store.shared().clock.publish();
+        world.set_physics_rate(2, 1.);
+        world.shared.clock.publish();
     } else {
-        store.shared().clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
     }
+    let store = Arc::new(WorldStore::new(world));
     next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
@@ -1268,7 +1268,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
     }
     world.install_map(map);
     graph::install(&mut world, 12);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let id = ClassId::new(1);
     let mut class = UnitClass::new();
     class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane as u32;
@@ -2858,7 +2858,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
             Roster { seats: vec![human, ai], teams: vec![] }
         };
         roster.install(&mut world).unwrap();
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         world.shared.clock.publish();
         Arc::new(WorldStore::new(world))
     }
@@ -3267,8 +3267,10 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         })
     };
     for (store, handle) in [(&live, actor), (&resumed, copy)] {
-        store.update(|world| prepare_walker(world, handle));
-        store.shared().clock.set_standalone_rate(10, 1.);
+        store.update(|world| {
+            prepare_walker(world, handle);
+            world.set_standalone_rate(10, 1.);
+        });
         store.shared().random.set_seed(37);
     }
     let (mut a, mut b) = (ReplyReplay::default(), ReplyReplay::default());
@@ -3320,9 +3322,9 @@ fn installed_citizen_walks_after_a_scripted_move() {
         .install(world)
         .unwrap();
         prepare_walker(world, worker);
+        world.set_standalone_rate(10, 1.);
     });
     let clock = &store.shared().clock;
-    clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
     let mut changes = Vec::new();
     let mut idle = None;
@@ -3643,8 +3645,8 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = drive;
         place_actor(world, worker, [7, 8]);
         place_actor(world, carrier, [8, 8]);
+        world.set_standalone_rate(10, 1.);
     });
-    store.shared().clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
     let mut loaded = None;
     let mut commands = Vec::new();
@@ -3710,7 +3712,7 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
         world.units_mut().get_by_handle_mut(worker).unwrap().complex.mSight = 1.;
     });
     ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true);
-    store.shared().clock.set_standalone_rate(10, 1.);
+    store.update(|world| world.set_standalone_rate(10, 1.));
     let mut replies = ReplyReplay::default();
     let mut active = Vec::new();
     let mut commands = Vec::new();
@@ -3796,8 +3798,8 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
         row.mBlocksTile = true;
         place_actor(world, worker, [7, 8]);
         place_actor(world, building, [8, 8]);
+        world.set_standalone_rate(10, 1.);
     });
-    store.shared().clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
     play(&store, 1, &mut replies);
     let goal = store.inspect(|world| {

@@ -86,7 +86,7 @@ fn install_roster(roster: Roster) -> Arc<WorldStore> {
     let mut modules = LuaModules::default();
     modules.insert(r"ai\probe.lua".into(), Some(SCRIPT.to_vec()));
     world.ai_session().configure_modules(modules);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     Arc::new(WorldStore::new(world))
 }
 

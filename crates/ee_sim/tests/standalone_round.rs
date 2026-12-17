@@ -175,7 +175,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         player.kind.mKind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, player);
         world.initialize_player_groups(seat);
-        world.shared.clock.set_standalone_rate(2, speed);
+        world.set_standalone_rate(2, speed);
         world
     };
     let mut world = roster(1.);
@@ -301,7 +301,7 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
         p.rts.mPlayerID = 1;
         p.kind.mKind = EeUnitsPlayerKindTag::Human;
         world.set_player(seat, p);
-        world.shared.clock.set_standalone_rate(2, speed);
+        world.set_standalone_rate(2, speed);
         world
     };
     let mut source = roster(1.);
