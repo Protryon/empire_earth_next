@@ -134,3 +134,90 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
         assert!(nodes.iter().all(|&n| world.tech().fields(n).mIsAllowed));
     });
 }
+
+fn training_ground(world: &mut World) {
+    use ee_sim::{
+        astar::{
+            cm::{EeAStarCmRecord, EeAStarCmTable},
+            pm,
+        },
+        units::player_econ::PopulationRules,
+        world::{Map, UnitClassUpgrade},
+    };
+    let slot = PlayerId::new(1).unwrap();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 16;
+    map.terrain.create_flat_mesh(8, 8);
+    map.reserve_tiles(256);
+    map.reset_grid(256);
+    for y in 0..16 {
+        for x in 0..16 {
+            let (tile, _) = map.take_next_tile(2.).unwrap();
+            map.set_grid_slot(x, y, Some(tile));
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+        }
+    }
+    world.install_map(map);
+    let mut grid = EeAStarCmRecord::new();
+    grid.width = 16;
+    grid.height = 16;
+    grid.continent_ids = Some(vec![1; 256].into());
+    let continent = world.areas_mut().alloc(EeAStarCmTable::Continents).1;
+    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, continent];
+    pm::install_standalone(world, grid);
+    world.population_rules =
+        Some(PopulationRules { player_limit: 30, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
+    world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields.mTileSize = 2;
+    let mut class = UnitClass::new();
+    let f = &mut class.fields;
+    f.mUnitType = 31;
+    f.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+    f.mTileSize = 1;
+    f.mIsComplex = 1;
+    f.mHitPoints = 70;
+    f.mDomains = ee_sim::units::group::EE_MOVEMENT_LAND;
+    f.mTerrainTypes[0] = true;
+    f.mInnerCollisionSphere = 0.25;
+    f.mIsDeletable = true;
+    f.mTechnology = 1130;
+    world.unit_classes_mut().insert(ClassId::new(31), class);
+    for (id, hp) in [(31, 70), (52, 100)] {
+        let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(id)));
+        upgrade.fields.mMaxHitPoints = hp;
+        upgrade.fields.mCostScale = 1.;
+        upgrade.fields.mBuildTimeScale = 1.;
+        upgrade.fields.mScale = 1.;
+        upgrade.fields.mTerrainMask = 1;
+        let handle = world.register_upgrade(upgrade);
+        let owner = world.player_mut(slot).unwrap();
+        owner.objects.upgrades.resize(53, 0);
+        owner.objects.upgrades[id as usize] = handle;
+    }
+    let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
+    let node = world.tech().tree_get(tree, 1130).unwrap();
+    let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+    data.mUnitClass = 31;
+    data.mMakesUnit = true;
+    data.mBuildTime = 1;
+    world.player_mut(slot).unwrap().lists = Some(Box::default());
+}
+
+#[test]
+fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() {
+    use ee_sim::units::{uc_produce::FindPlacement, uu_ffi::find_placement_of_in};
+    let slot = PlayerId::new(1).unwrap();
+    let (mut world, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
+    training_ground(&mut world);
+    let class = world.unit_classes().handle_at(31).unwrap();
+    let store = WorldStore::new(world);
+    let request =
+        FindPlacement { point: [0.; 3], unit: 0, class, x: 7, y: 6, size: 2, rings: 1, flags: [false; 4], target: 0 };
+    let mut matrix = [[0.; 4]; 4];
+    assert!(!find_placement_of_in(&store, &request, &mut matrix));
+    store.shared().clock.set_standalone_rate(10, 1.);
+    assert!(find_placement_of_in(&store, &request, &mut matrix));
+    let [x, y] = [matrix[0][3] as i32, matrix[1][3] as i32];
+    assert!((6..=9).contains(&x) && (5..=8).contains(&y));
+    store.update(|world| world.unit_classes_mut().get_mut(ClassId::new(31)).unwrap().fields.mTerrainTypes[0] = false);
+    assert!(!find_placement_of_in(&store, &request, &mut matrix));
+}
