@@ -50,6 +50,8 @@ pub(in crate::tech) struct World {
     clear_media_on_trigger: Option<TechNodeId>,
     grant_on_research: Option<TechNodeId>,
     obsolete_on_trigger: Option<TechNodeId>,
+    grant_after_verify: Option<TechNodeId>,
+    replace_after_availability: Option<TechNodeId>,
     store_reads: std::cell::Cell<usize>,
     reads: usize,
     local: bool,
@@ -77,6 +79,8 @@ impl World {
             clear_media_on_trigger: None,
             grant_on_research: None,
             obsolete_on_trigger: None,
+            grant_after_verify: None,
+            replace_after_availability: None,
             store_reads: Default::default(),
             reads: 0,
             local: false,
@@ -154,6 +158,10 @@ impl TreeRecords for World {
         self.t()
     }
     fn verify_failed(&mut self, line: i32) {
+        if let Some(node) = self.grant_after_verify.take() {
+            self.with_tree_mut(|tree| tree.mStartEpoch = 2);
+            self.update_node(node, |f| f.mIsResearched = true);
+        }
         self.log.push(format!("verify {line}"))
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
@@ -187,7 +195,10 @@ impl TechHost for World {
         epoch_add_sol(self, self.t(), e)
     }
     fn update_availability(&mut self, e: TechNodeId) {
-        epoch_update_availability(self, self.t(), e)
+        epoch_update_availability(self, self.t(), e);
+        if let Some(next) = self.replace_after_availability.take() {
+            self.with_tree_mut(|tree| tree.epochs_mut()[1] = next);
+        }
     }
     fn walk_begin(&mut self) {
         self.log.push("begin".into())
@@ -584,6 +595,50 @@ fn saving_keeps_selected_ids_but_rereads_flags_after_file_callbacks() {
     let header: Vec<_> = w.file.iter().take(7).copied().collect();
     assert_eq!(header, [3, 1, 1, 1000, 0, 0, 0]);
     assert!(!w.rec(1000).f.mIsResearched);
+}
+
+#[test]
+fn save_filter_keeps_the_original_start_and_reads_remaining_flags_after_verification() {
+    let mut w = game();
+    let tree = w.t();
+    w.rec(1000).d.mID = 99999;
+    w.grant_after_verify = Some(w.find(1001));
+    assert_eq!(tree_save(&mut w, tree), OK);
+    assert_eq!(w.logged("verify"), ["verify 1319"]);
+    let header: Vec<_> = w.file.iter().take(10).copied().collect();
+    assert_eq!(header, [3, 1, 1, 1001, 1, 0, 0, 0, 2, 2]);
+}
+
+#[test]
+fn restored_counters_follow_the_epoch_installed_by_the_previous_availability_event() {
+    let mut w = game();
+    let tree = w.t();
+    let replacement = make(1, [0; 4], true);
+    w.replace_after_availability = Some(replacement);
+    tree_apply_saved_state(&mut w, tree, false, false);
+    assert!(!w.rec(1).f.mIsCountingSOL);
+    assert!(w.node_fields(replacement).mIsCountingSOL);
+    assert!(w.rec(0).f.mIsCountingSOL);
+    assert!(w.rec(2).f.mIsCountingSOL);
+    assert_eq!(w.log.last().unwrap(), "ui 1");
+}
+
+#[test]
+fn saved_research_skips_unknown_ids_and_preserves_duplicate_order() {
+    let mut w = game();
+    let tree = w.t();
+    w.with_tree_mut(|fields| {
+        fields.mSaved = Some(Box::new(EeTechTreeSaved {
+            obsolete: vec![998, 1000, 999],
+            researched: vec![997, 1001, 1001, 996],
+            ..Default::default()
+        }))
+    });
+    tree_apply_saved_research(&mut w, tree);
+    assert!(w.rec(1000).f.mIsObsolete);
+    assert!(w.rec(1001).f.mIsResearched);
+    assert_eq!(w.logged("research "), ["research 1001", "research 1001"]);
+    assert_eq!(w.logged("trigger "), ["trigger 1006 1000", "trigger 1006 1001"]);
 }
 
 #[test]
