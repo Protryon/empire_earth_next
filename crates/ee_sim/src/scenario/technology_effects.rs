@@ -115,9 +115,10 @@ impl ComputerEffect<'_> {
     fn apply(
         self,
         mut edit: super::world_views::ScenarioEdit<'_, '_>,
-        players: &[i32],
+        players: &mut std::slice::Iter<'_, i32>,
         source: Option<ScenarioElementId>,
-    ) {
+        options: Option<&crate::app::options_fields::EeAppOptionsFields>,
+    ) -> Option<super::world_views::AttackPlan> {
         for &player in players {
             let Some(handle) = edit.computer_target(player) else { continue };
             match self {
@@ -132,7 +133,9 @@ impl ComputerEffect<'_> {
                         if let Some(change) = variable_edit(write) {
                             change.store(&mut edit, player);
                         } else {
-                            edit.schedule_attack(player as usize);
+                            // The interval call ends the frequency update. The
+                            // next player sees the result of this player's draw.
+                            return Some(edit.schedule_attack(handle, options));
                         }
                     }
                     if deferred {
@@ -141,6 +144,7 @@ impl ComputerEffect<'_> {
                 }
             }
         }
+        None
     }
 }
 
@@ -319,7 +323,16 @@ mod live {
 
         fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            self.scene.edit(|edit| effect.apply(edit, players, source));
+            let mut players = players.iter();
+            let mut pending: Option<(crate::scenario::world_views::AttackPlan, i32)> = None;
+            while let Some(plan) = self.scene.edit(|mut edit| {
+                if let Some((plan, minutes)) = pending.take() {
+                    plan.commit(&mut edit, minutes)
+                }
+                effect.apply(edit, &mut players, source, self.scene.inputs.game_options)
+            }) {
+                pending = Some(plan.draw());
+            }
         }
     }
 }

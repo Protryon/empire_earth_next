@@ -374,6 +374,25 @@ fn value(v: V, e: &EeScenarioEffectFields) -> (i32, f32) {
     }
 }
 
+#[cfg(not(test))]
+pub(super) fn supported_variable(
+    e: &EeScenarioEffectFields,
+    options: Option<&crate::app::options_fields::EeAppOptionsFields>,
+) -> bool {
+    let (writes, _) = plan(e.mAIAttribute as i32);
+    !writes.is_empty()
+        && writes.iter().all(|&(kind, field, _)| {
+            kind != EE_SCENARIO_AI_KIND_CALL
+                || field != EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW
+                || options.is_some_and(|o| {
+                    o.mEpochEnd
+                        .checked_sub(o.mEpochStart)
+                        .and_then(|span| span.checked_add(1))
+                        .is_some_and(|span| span > 0)
+                })
+        })
+}
+
 /// `EESMEffect::SetAIVariable`'s stores for the effect's behaviour (`mAIAttribute`) into `out`, in order; returns
 /// whether the effect is kept for a saved game (`AddV134Effect` once per computer player it applies to).
 pub fn ai_variable(e: &EeScenarioEffectFields, out: &mut Vec<EeScenarioAiWrite>) -> bool {
@@ -741,6 +760,19 @@ mod tests {
             out.clear();
             assert!(!ai_variable(&effect(b, 1, 2, 3.0), &mut out));
             assert!(out.is_empty(), "{b}");
+        }
+    }
+
+    #[test]
+    fn a_next_attack_draw_always_finishes_the_current_player() {
+        for behaviour in 0..256 {
+            let (writes, deferred) = plan(behaviour);
+            for (index, &(kind, field, _)) in writes.iter().enumerate() {
+                if kind == EE_SCENARIO_AI_KIND_CALL && field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
+                    assert_eq!(index + 1, writes.len());
+                    assert!(!deferred);
+                }
+            }
         }
     }
 
