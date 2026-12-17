@@ -21,6 +21,7 @@ struct Mock {
     free_checks: usize,
     lines: Vec<(u64, [i32; 2])>,
     moved: Vec<(u64, [f32; 3])>,
+    attack_after_move: bool,
     coords: [i32; 2],
     queued: u64,
     targets: BTreeMap<u64, u64>,
@@ -117,27 +118,49 @@ impl Production for Mock {
         self.buildings.push((created, goal));
         self.orders.push(72);
     }
-    fn can_garrison(&mut self, _: u64) -> bool {
-        true
+    fn next_order(&mut self, producer: u64, slot: (usize, usize), created: u64) -> Option<Inheritance> {
+        let goal = self.queued_goal_at(producer, slot)?;
+        Some(if self.goal_suits(goal, created) {
+            match self.goal_type(goal) {
+                GOAL_BUILD_REPAIR => Inheritance::Build(41),
+                GOAL_LOAD_GARRISON => Inheritance::Board(goal),
+                _ => Inheritance::Copy(goal),
+            }
+        } else {
+            Inheritance::Move(goal)
+        })
     }
-    fn load_container(&mut self, goal: u64) -> u64 {
-        assert_eq!(goal, 71);
-        42
+    fn add_to_load(&mut self, queued: u64, created: u64) {
+        assert_eq!(queued, 71);
+        self.garrison.push((42, created))
     }
-    fn add_to_load(&mut self, container: u64, created: u64) {
-        self.garrison.push((container, created))
+    fn copy_order(&mut self, queued: u64, created: u64) -> u64 {
+        let goal = self.clone_goal(queued);
+        if matches!(self.goal_type(goal), crate::units::load::GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON) {
+            self.garrison.push((goal, created));
+        }
+        goal
     }
-    fn add_created(&mut self, goal: u64, created: u64) {
-        self.garrison.push((goal, created))
+    fn adjust_order(&mut self, created: u64, goal: u64, seed: Option<[f32; 3]>) -> Adjustment {
+        match (self.goal_type(goal), seed) {
+            (GOAL_LOCATION, Some(mut point)) => {
+                self.read_goal_location(goal, &mut point);
+                Adjustment::Place(point)
+            }
+            (GOAL_ATTACK_UNIT, _) => {
+                let target = self.attack_unit_target(goal);
+                self.gather.push((created, target, goal));
+                Adjustment::Gather(82)
+            }
+            _ => Adjustment::Keep,
+        }
     }
-    fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
-        let target = self.attack_unit_target(attack);
-        self.gather.push((created, target, attack));
-        Some(82)
-    }
-    fn goal_action(&mut self, goal: u64) -> u32 {
-        assert_eq!(goal, 1);
-        11
+    fn initial_action(&mut self, created: u64) -> Option<u32> {
+        let goal = self.current_goal(created);
+        (goal != 0).then(|| {
+            assert_eq!(goal, 1);
+            11
+        })
     }
     fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute> {
         let (population, limit) = (self.population, self.limit.wrapping_add(1));
@@ -188,6 +211,9 @@ impl Production for Mock {
     }
     fn set_goal_location(&mut self, goal: u64, at: [f32; 3]) {
         self.moved.push((goal, at));
+        if self.attack_after_move {
+            self.goal_kinds.insert(goal, GOAL_ATTACK_UNIT);
+        }
     }
 }
 impl UcHost for Mock {
@@ -336,7 +362,7 @@ fn the_queued_goals_are_handed_on() {
     h.current = 1;
     h.standable.extend([(1, 0), (3, 0)]);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
-    assert_eq!(h.buildings, [(9, 71)]);
+    assert_eq!(h.buildings, [(9, 41)]);
     assert_eq!(h.reads, 3);
     assert_eq!(h.lines, [(9, [5, 6])]);
     let moved = h.finds.last().unwrap();
@@ -349,6 +375,19 @@ fn the_queued_goals_are_handed_on() {
 }
 
 #[test]
+fn placement_can_change_the_order_before_the_attack_check() {
+    let mut h = base().with_first_goal(70).with_goal_kind(80, GOAL_LOCATION).with_target(80, 50);
+    h.orders.push(72);
+    h.attack_after_move = true;
+    h.standable.extend([(1, 0), (3, 0)]);
+    assert!(produce_unit(&mut h, 100, 1, 40, false));
+    assert_eq!(h.moved, [(80, [7., 0., 0.])]);
+    assert_eq!(h.gather, [(9, 50, 80)]);
+    assert_eq!(h.handed, [(9, 82)]);
+    assert_eq!(h.edits, [(9, UnitEdit::GatherBehavior)]);
+}
+
+#[test]
 fn a_citizens_attack_becomes_gathering() {
     let mut h = base().with_first_goal(70).with_goal_kind(81, 2).with_target(81, 50);
     h.orders.push(71);
@@ -356,6 +395,32 @@ fn a_citizens_attack_becomes_gathering() {
     assert_eq!(h.gather, [(9, 50, 81)]);
     assert_eq!(h.handed, [(9, 82)]);
     assert_eq!(h.edits, [(9, UnitEdit::GatherBehavior)]);
+}
+
+#[test]
+fn suitable_order_uses_the_current_class_and_goal_generation() {
+    use crate::{
+        ids::ClassId,
+        world::{GoalKind, Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let class = ClassId::new(1);
+    let mut product = UnitClass::new();
+    product.fields.mCanGarrison = true;
+    world.unit_classes_mut().insert(class, product);
+    let mut unit = Box::new(Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    let (id, created) = world.units_mut().insert(unit, true);
+    let queued = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
+    let raw = queued.to_raw();
+    world.goals_mut().set_kind_state(raw, GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_GARRISON).into()));
+    assert_eq!(Inheritance::suitable(&world, raw, created), Inheritance::Board(raw));
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    assert_eq!(Inheritance::suitable(&world, raw, created), Inheritance::Skip);
+    world.goals_mut().remove(queued);
+    let build = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
+    assert_eq!(Inheritance::suitable(&world, raw, created), Inheritance::Copy(raw));
+    assert_eq!(Inheritance::suitable(&world, build, created), Inheritance::Build(0));
 }
 
 #[test]
