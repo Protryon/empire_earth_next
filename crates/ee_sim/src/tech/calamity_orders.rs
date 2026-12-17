@@ -4,6 +4,56 @@
 use super::{calamity_class::Phase, calamity_update::kind};
 use crate::units::rec;
 
+/// SightOffHere can move the caster or change its complex unit. Keep the
+/// original caster generation, but sample the part, sight and tile again.
+pub(super) fn change_sight(owner: &dyn crate::world::game_hooks::GameWorld, caster: u64, bonus: f32, starting: bool) {
+    #[cfg(not(test))]
+    use crate::units::sight_host::PreparedSight;
+    use crate::units::{
+        step::{StepUnit, UnitStep},
+        unit_queries::UnitQueries,
+    };
+
+    let source = UnitQueries { unit: caster, class: 0 };
+    #[cfg(not(test))]
+    let mut prepared = None;
+    let Some(key) = source.inspect_link_for(owner, |world, unit| {
+        let unit = unit?;
+        if !starting && unit.unit.mHitPoints <= 0 {
+            return None;
+        }
+        #[cfg(not(test))]
+        {
+            let part = world.units().handle_of_opt(unit.unit.mComplexUnit);
+            prepared = PreparedSight::complex(world, part, None);
+        }
+        world.units().id_of_handle(caster)
+    }) else {
+        return;
+    };
+    #[cfg(not(test))]
+    if let Some((sight, tile)) = prepared.take() {
+        sight.run(owner, tile, false);
+    }
+
+    UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
+        let units = step.world.units_mut();
+        let part = units.get(key).and_then(|u| u.unit.mComplexUnit);
+        let Some(unit) = part.and_then(|id| units.get_mut(id)) else { return };
+        let sight = &mut unit.complex.mSight;
+        *sight = if starting { *sight + bonus } else { *sight - bonus };
+        #[cfg(not(test))]
+        {
+            let handle = unit.as_handle();
+            prepared = PreparedSight::complex(step.world, handle, None);
+        }
+    });
+    #[cfg(not(test))]
+    if let Some((sight, tile)) = prepared {
+        sight.run(owner, tile, true);
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum OrderPhase {
     Attack,
@@ -172,6 +222,31 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass};
+
+    #[test]
+    fn sight_changes_the_complex_part_but_only_checks_caster_health_on_stop() {
+        let mut world = crate::World::new();
+        let (parent, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(parent).unwrap().complex.mSight = 6.25;
+        let mut caster = Box::new(Unit::new(false));
+        caster.unit.mComplexUnit = Some(parent);
+        caster.unit.mHitPoints = 0;
+        let (part, handle) = world.units_mut().insert(caster, false);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let sight = || owner.0.lock().unwrap().units().get(parent).unwrap().complex.mSight;
+        change_sight(&owner, handle, 1.5, true);
+        assert_eq!(sight(), 7.75);
+        owner.0.lock().unwrap().units_mut().get_mut(parent).unwrap().unit.mHitPoints = 1;
+        change_sight(&owner, handle, 1.5, false);
+        assert_eq!(sight(), 7.75);
+        {
+            let mut world = owner.0.lock().unwrap();
+            world.units_mut().get_mut(parent).unwrap().unit.mHitPoints = 0;
+            world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 1;
+        }
+        change_sight(&owner, handle, 1.5, false);
+        assert_eq!(sight(), 6.25);
+    }
 
     #[test]
     fn order_phases_only_replace_the_actionable_pass() {
