@@ -25,6 +25,10 @@ use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
 use std::fmt::Write as _;
 
+#[path = "native_header.rs"]
+mod native_header;
+pub use native_header::NativeHeader;
+
 #[path = "native_roster.rs"]
 mod native_roster;
 pub use native_roster::{NativeRoster, NativeSeats};
