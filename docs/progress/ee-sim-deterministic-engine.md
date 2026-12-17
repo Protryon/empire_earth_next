@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 143
+## Current implementation through round 151
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -46,19 +46,25 @@ piece is the ability to complete the same work from saved state and inputs.
   checks deadlines alone. The [game adapter](../../crates/ee_game/src/gamecpp/weather.rs)
   still reconstructs saved footprints from the legacy effects chunk.
   Cover that restore path in a standalone match.
-* **AI and civilizations.** The map seed is stored on World at startup.
-  Supply the same script data and accepted replies offline. The [civilization adapter](../../crates/ee_game/src/screens/civ_whole_ffi.rs)
-  still uses game services to apply an AI request. Keep file discovery
-  outside and apply the approved content through the same simulation path.
-* **Scenarios and results.** The [scenario host](../../crates/ee_game/src/gamecpp/scenario_host.rs)
-  drives the round, ending checks and replay of pending effects after
-  media preparation. Supply difficulty and advance those steps offline.
-  VictoryCheck already evaluates standings. Complete departures and final
-  state without a UI handler driving the next step.
-* **Orders and replay.** Convert incoming packets into ordered tick inputs,
-  including selection, speed and player removal. Move first-tick repairs
-  and pending work behind a portable save and restore interface. Compare
-  an entire restored match with uninterrupted play at each tick.
+* **AI and civilizations.** The [offline turn](../../crates/ee_sim/src/units/tick_ai.rs)
+  uses a supplied script catalog, resolved civilization choices and replies
+  for this tick. The Lua binding holds a weak reference to the owning store.
+  Capture the same catalog and file outcomes at the match boundary. Test a
+  complete scripted turn with a saved VM and pending reply after restore.
+* **Scenarios and results.** The [simulation runner](../../crates/ee_sim/src/scenario/entry.rs)
+  applies pending effects and advances the round. Supply difficulty,
+  speed, step duration and logical dialog completions. The offline path
+  omits UI and camera work, advances weather toggles and resolves results.
+  Validate player departures against both replay and network sessions.
+* **Orders and replay.** [Tick batches](../../crates/ee_sim/src/netmsg/batch.rs)
+  carry clock inputs and order selection, logging and execution. Eight
+  command kinds share a typed execution path. Complete fast selection,
+  group membership, departures and remaining message bodies. Keep
+  checksum negotiation and packet storage in the network layer.
+* **Restoration.** Move first-tick repairs and pending work behind a
+  portable save interface. Compare an entire restored match with
+  uninterrupted play at each tick. Include commands, selection IDs,
+  weather, AI state, scenario triggers and active spell references.
 
 ## Why the boundary matters
 

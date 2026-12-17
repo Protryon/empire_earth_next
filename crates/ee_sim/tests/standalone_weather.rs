@@ -213,7 +213,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     for time in [500, 1000, 1500, 2000, 2500] {
         let tick = TickDriver::begin(&session.store, time).unwrap();
         let (resources, _) = tick.civilization(CivilizationInputs::default());
-        let manager = WeatherManager::Enabled { manager: 3, schedule };
+        let manager = WeatherManager::Installed { manager: 3, schedule };
         let (storms, weather) = resources.after_civilization().weather(0., yaw, Some(manager));
         yaw = weather.yaw;
         draws.generate(); // Tick random.
