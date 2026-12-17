@@ -503,7 +503,11 @@ mod game {
             model.assets.graphics.top_point(model.handle)
         }
         fn box_top(&mut self, model: Self::Model) -> [f32; 3] {
-            model.box_top(model.animation, model.frame)
+            model
+                .assets
+                .graphics
+                .lookup(model.handle as usize)
+                .map_or([0.; 3], |row| row.box_top(model.animation, model.frame))
         }
         fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32) -> u64 {
             let shape = read_records_in(self.0, |view| {
