@@ -1502,3 +1502,29 @@ fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action()
         assert_eq!(next.result, 7);
     });
 }
+
+#[test]
+fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
+    use crate::tech::calamity_update::kind;
+    let mut world = crate::World::new();
+    let db = world.shared.environment.calamities.clone();
+    let rng = world.shared.random.clone();
+    let sight = ClassSnapshot { handle: 12, kind: kind::LINE_OF_SIGHT, lifetime: 100., ..Default::default() };
+    let storm = ClassSnapshot { handle: 13, kind: kind::HURRICANE, ..sight };
+    db.replace_classes(vec![Some(sight), Some(storm)]);
+    let [_, expected, _] = [sight, storm, sight].map(|class| {
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = class.handle as usize;
+        world.active_casts.activate_order(head, &class).0
+    });
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    let mut tick = CalamityTick::begin(&db, 3.);
+    let Some(unit_tick::Next::Outside((handle, kind, fields, _), Some(random))) = tick.sweep(&owner) else {
+        panic!("expected the hurricane before the second sight cast");
+    };
+    assert_eq!((tick.slot, handle, kind, fields.mTimeAlive), (1, expected, kind::HURRICANE, 0.));
+    assert!(std::sync::Arc::ptr_eq(&rng, &random));
+    let state = owner.0.lock().unwrap();
+    assert_eq!(state.1, 1);
+    assert_eq!([0, 1, 2].map(|i| state.0.active_casts.order(i).unwrap().2.mTimeAlive), [3., 0., 0.]);
+}
