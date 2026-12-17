@@ -284,19 +284,20 @@ impl Prepared {
     }
 
     pub(crate) fn install(self, world: &mut World) {
-        let slot = world.path_manager.as_ref().unwrap().slot.clone();
-        let mut guard = slot.lock().unwrap();
+        let (units, searches, installed) = world.land_restore_parts();
+        let mut guard = installed.queues_mut();
         let m = guard.as_mut().unwrap();
         m.record = self.record;
         for (mut node, machine) in self.searches {
             let key = self.routes[&node.unit].key;
             // Both the queue node and its machine own the walker.
-            world.units_mut().add_holder(key);
-            world.units_mut().add_holder(key);
-            node.path_machine = world.tile_searches.insert(machine);
+            units.add_holder(key);
+            units.add_holder(key);
+            node.path_machine = searches.insert(machine);
             m.paths.push_back(m.nodes.len() as u32);
             m.nodes.push(node);
         }
+        drop(guard);
         for route in self.routes.into_values() {
             let u = world.units_mut().get_mut(route.key).unwrap();
             u.complex.mNumPathRequests = route.count;

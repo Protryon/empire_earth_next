@@ -1606,7 +1606,7 @@ impl PathHost for PathServices<'_> {
 /// slot, returning them temporarily when the host can call the manager back.
 type ManagerSlot = Mutex<Option<PathManager>>;
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct Installed {
     pub(super) terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
     slot: Arc<ManagerSlot>,
@@ -1615,6 +1615,17 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
+    /// A caller with exclusive access can stage records in place. The
+    /// queues are absent during a detached operation on this installation.
+    fn queues_mut(&mut self) -> std::sync::MutexGuard<'_, Option<PathManager>> {
+        self.slot.lock().unwrap()
+    }
+
+    fn checkout(&mut self) -> Option<Running> {
+        let manager = self.queues_mut().take()?;
+        Some(Running { slot: self.slot.clone(), manager })
+    }
+
     /// Future group replies use the manager's next ID as their map key.
     /// Restored handles may be different, but they must never reuse an
     /// outstanding saved key.
@@ -1624,8 +1635,8 @@ impl Installed {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn restore_request_cursor(&self, next: i32) -> bool {
-        let mut slot = self.slot.lock().unwrap();
+    pub(crate) fn restore_request_cursor(&mut self, next: i32) -> bool {
+        let mut slot = self.queues_mut();
         let Some(manager) = slot.as_mut() else {
             return false;
         };
@@ -1801,19 +1812,20 @@ pub(crate) struct SavedSearches {
     graphs: Option<GraphRestore>,
 }
 
-pub(crate) fn apply_saved_running(world: &crate::World) {
-    if let Some(installed) = &world.path_manager {
-        if let Some(manager) = installed.slot.lock().unwrap().as_mut() {
+pub(crate) fn apply_saved_running(world: &mut crate::World) {
+    if let Some(installed) = &mut world.path_manager {
+        if let Some(manager) = installed.queues_mut().as_mut() {
             manager.apply_running();
         }
     }
 }
 
 impl SavedSearches {
-    pub(crate) fn take(world: &crate::World) -> Option<Box<Self>> {
-        let Installed { slot, closest_tile, recording, .. } = world.path_manager.clone()?;
-        let manager = slot.lock().unwrap().take()?;
-        let running = Running { slot, manager };
+    pub(crate) fn take(world: &mut crate::World) -> Option<Box<Self>> {
+        let installed = world.path_manager.as_mut()?;
+        let running = installed.checkout()?;
+        let closest_tile = installed.closest_tile;
+        let recording = installed.recording.clone();
         Some(Box::new(Self { running, closest_tile, recording, graphs: None }))
     }
 
@@ -2189,12 +2201,15 @@ pub(super) fn prepare_path_with_input<'a, I, T>(
         let (host, running) = match retained {
             Some((host, running)) => (host, Some(running)),
             None => {
-                let Some(Installed { slot, closest_tile, recording, .. }) = world.path_manager.clone() else {
+                let Some(installed) = world.path_manager.as_mut() else {
                     return (input, None);
                 };
-                let host = PathServices { owner, closest_tile, recording };
-                let manager = slot.lock().unwrap().take();
-                (host, manager.map(|manager| Running { slot, manager }))
+                let host = PathServices {
+                    owner,
+                    closest_tile: installed.closest_tile,
+                    recording: installed.recording.clone(),
+                };
+                (host, installed.checkout())
             }
         };
         let queues = running.map(|mut running| {
@@ -2537,8 +2552,8 @@ impl LoadedPaths {
     /// Stage searches and their repair in the same destination edit. No
     /// file I/O, callbacks or path request resolution while holding the slot.
     pub fn install(self, world: &mut crate::World) -> i32 {
-        let Some(installed) = &world.path_manager else { return -1 };
-        let mut slot = installed.slot.lock().unwrap();
+        let Some(installed) = &mut world.path_manager else { return -1 };
+        let mut slot = installed.queues_mut();
         let Some(manager) = slot.as_mut() else { return -1 };
         self.stage(manager, &mut world.fixups);
         0

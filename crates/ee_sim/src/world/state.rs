@@ -878,6 +878,13 @@ impl World {
         &self.units
     }
 
+    /// Restore walker references, machines and queue nodes in saved order.
+    pub(crate) fn land_restore_parts(
+        &mut self,
+    ) -> (&mut Units, &mut crate::astar::path_search::Searches, &mut crate::astar::pm::Installed) {
+        (&mut self.units, &mut self.tile_searches, self.path_manager.as_mut().expect("validated land manager"))
+    }
+
     /// Apply area coverage without borrowing unrelated world state.
     pub(crate) fn effects_and_units(&mut self) -> (&mut crate::tech::area_records::AreaEffects, &mut Units) {
         (&mut self.area_effects, &mut self.units)
