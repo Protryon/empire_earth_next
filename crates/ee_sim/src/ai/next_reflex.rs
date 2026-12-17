@@ -91,6 +91,8 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
     type Output = Option<Response<'t>>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let Self { g, citizen, attacker, militia } = self;
+        let settings = g.session.switches_for(world.data().clone());
+        let militia = settings.militia_on(u64::from(g.id())) && militia;
         let foe = g.player_in(world, u64::from(attacker))?;
         let citizen = UnitView::of_handle_in(g.t, world, citizen)?;
         if militia {
@@ -101,7 +103,7 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
             }
             return militia_in(world, g, &citizen, &mut enemies).map(Response::Militia);
         }
-        if !g.human_controller(&foe) && !experiment(&g.session, g.id(), c"flee") {
+        if !g.human_controller(&foe) && !settings.experiment(u64::from(g.id()), "flee") {
             return None;
         }
         let (cx, cy) = xy(&citizen);
@@ -244,7 +246,7 @@ fn militia_in<'t>(
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
     let mut defending = Scan::new(g.t, &g.me);
     let mut tower = None;
-    let count_towers = g.session.switches().militia_towers_on(u64::from(g.id()));
+    let count_towers = g.session.switches_for(world.data().clone()).militia_towers_on(u64::from(g.id()));
     let (fight, home) = (attacking, &mut defending)
         .read_in(world, |world, (enemies, own)| {
             for u in enemies {
@@ -454,8 +456,7 @@ pub(crate) fn ee_ai_next_note_danger(
     if attacker == 0 || attacker as u64 >= g.players() {
         return;
     }
-    let mobilize = g.session.switches().militia_on(u64::from(g.id())) && militia_enabled;
-    let (raider, mut near) = match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: mobilize }) {
+    let (raider, mut near) = match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: militia_enabled }) {
         None => return,
         Some(Response::Militia(plan)) => return militia(cp, &g, plan),
         Some(Response::Defend { raider, near }) => (raider, near),

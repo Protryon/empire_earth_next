@@ -107,7 +107,7 @@ pub(crate) fn recipient<'a, R>(
     inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
 ) -> Option<Recipient<'a, R>> {
     let (player, selected) = target.read_for(owner, |world, (handle, computer)| {
-        let selected = computer.map(|p| (controller(p).expect("registered computer player"), inputs(world, p)));
+        let selected = computer.map(|p| (controller(world, p).expect("registered computer player"), inputs(world, p)));
         (handle, selected)
     })?;
     let computer = selected.map(|(mut ctx, values)| {
@@ -141,14 +141,15 @@ fn try_context_in<R>(
     inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
 ) -> Option<(EeCpPlaceCtx, R)> {
     let (mut ctx, facts) =
-        super::Owner::Player(player).read_for(owner, |world, p| Some((controller(p)?, inputs(world, p))))??;
+        super::Owner::Player(player).read_for(owner, |world, p| Some((controller(world, p)?, inputs(world, p))))??;
     ctx.capture = ctx.session.shared.recording.active();
     Some((ctx, facts))
 }
 
-fn controller(player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
+fn controller(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
     player.computer()?;
     Some(EeCpPlaceCtx {
+        data: world.data().clone(),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
@@ -468,7 +469,7 @@ fn computer_limit(
     if fields.mPopulationCap != 0 || fields.mActive {
         return Break(fields.mPopulationCap);
     }
-    Continue(controller(player).expect("registered computer player"))
+    Continue(controller(world, player).expect("registered computer player"))
 }
 
 /// Population available for production, including a computer player's cap.
@@ -680,7 +681,7 @@ pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
 /// the first edit, before any callbacks can replace it.
 pub(crate) fn computer_context(world: &crate::World, player: u64) -> Option<EeCpPlaceCtx> {
     let (_, computer) = pk::Recipient::Player(player).select_in(world)?;
-    Some(controller(computer?).expect("registered computer player"))
+    Some(controller(world, computer?).expect("registered computer player"))
 }
 
 pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, mut ctx: EeCpPlaceCtx, unit: u64) {
@@ -799,7 +800,7 @@ impl SwapNotifications {
             else {
                 return false;
             };
-            let computer = computer.map(|p| controller(p).expect("registered computer player"));
+            let computer = computer.map(|p| controller(world, p).expect("registered computer player"));
             if let Some(ctx) = &computer {
                 self.scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::UNITS_SWAPPED);
                 if let Some(note) = self.scope.as_mut() {
@@ -855,7 +856,7 @@ impl DamageTaken {
             crate::units::player_body::record_damage(world, player, hit.0 as usize, amount);
             return None;
         };
-        let ctx = controller(computer).expect("registered computer player");
+        let ctx = controller(world, computer).expect("registered computer player");
         let view = LiveUnit(unit.into()).select_in(world);
         let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
         let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::DAMAGE_TAKEN);
@@ -1314,7 +1315,7 @@ impl EpochReached {
     pub(crate) fn begin(world: &mut crate::World, player: u64, epoch: i32) -> Option<Self> {
         let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
         let tree = selected.objects.mTechnologies;
-        let ctx = controller(selected).expect("registered computer player");
+        let ctx = controller(world, selected).expect("registered computer player");
         let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::EPOCH_REACHED);
         if let Some(s) = &mut scope {
             s.word(epoch as u32);
@@ -1440,7 +1441,7 @@ impl ScheduledPlayer {
         let p = world.player_by_handle(player).expect("registered player");
         let fields = &p.computer().expect("computer player").fields;
         fields.mActive.then(|| Self {
-            ctx: controller(p).expect("computer player"),
+            ctx: controller(world, p).expect("computer player"),
             starting: !fields.mIsStarted,
             observer: p.rts.mObserverMode,
         })

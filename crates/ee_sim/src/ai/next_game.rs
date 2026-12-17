@@ -1676,7 +1676,9 @@ impl<'t> Strategy<'t> {
                 self.priced = true;
             }
             Continue(Step::TraceEvents) => {
-                if v.time as u32 % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
+                if v.time as u32 % 60000 < 1000
+                    && g.session.switches_for(cp.ctx.data.clone()).experiment(u64::from(g.id()), "sitetrace")
+                {
                     trace_sites(g, v);
                 }
                 trace_events(&g.session, me, v);

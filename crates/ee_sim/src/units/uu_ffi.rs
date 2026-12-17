@@ -1107,7 +1107,7 @@ fn deposit_trace(
     let enabled = crate::units::player::with_player_in(world, player, |pl| {
         pl.is_computer()
             && crate::ai::personality::trace_on(pl.ai_session())
-            && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
+            && pl.ai_session().switches_for(world.data().clone()).experiment(u64::from(pl.raw_id()), "deposits")
     })
     .unwrap_or(false);
     if !enabled {
