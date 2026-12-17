@@ -221,7 +221,8 @@ impl OfflineRound {
     /// Preserve the victory rules and trigger timing alongside the game's
     /// manager payload. The destination assigns a fresh manager ID.
     pub fn checkpoint(&self, world: &mut World) -> Result<Vec<u8>, &'static str> {
-        if !self.time_of_day.is_finite() || !self.speed.is_finite() {
+        let speed = self.current_speed(world);
+        if !self.time_of_day.is_finite() || !speed.is_finite() {
             return Err("nonfinite round timing");
         }
         let victory = self.victory;
@@ -249,14 +250,14 @@ impl OfflineRound {
         out.extend(victory.wonders.to_le_bytes());
         out.extend(self.difficulty.to_le_bytes());
         out.extend(self.time_of_day.to_le_bytes());
-        out.extend(self.speed.to_le_bytes());
+        out.extend(speed.to_le_bytes());
         if header != ROUND {
             for word in dialog {
                 out.extend(word.to_le_bytes());
             }
         }
         if let Some((previous, start, ending)) = timing {
-            if !victory.cinematic || self.speed <= 0. || !previous.is_finite() || previous <= 0. || !start.is_finite() {
+            if !victory.cinematic || speed <= 0. || !previous.is_finite() || previous <= 0. || !start.is_finite() {
                 return Err("invalid cinematic timing");
             }
             out.extend(previous.to_le_bytes());

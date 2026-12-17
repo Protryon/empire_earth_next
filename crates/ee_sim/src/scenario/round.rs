@@ -123,6 +123,17 @@ pub(crate) fn end_cinematic(
 }
 
 impl OfflineRound {
+    /// Immediate effects receive the victory state and clock, while a
+    /// scheduled effect can also update this round's speed directly.
+    pub(crate) fn current_speed(&self, world: &crate::World) -> f32 {
+        if self.victory.cinematic
+            && world.scenario().manager(self.victory.manager).is_some_and(|m| m.speed_before_cinematic.is_some())
+        {
+            return world.shared.clock.standalone_speed().unwrap_or(self.speed);
+        }
+        self.speed
+    }
+
     /// A paused session consumes the completion but waits to show another
     /// message. Ignore stale IDs, including messages from a replaced manager.
     pub fn complete_dialog(&self, world: &mut crate::World, dialog: DialogId, paused: bool) -> bool {
@@ -170,6 +181,7 @@ impl OfflineRound {
                     world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
                 }
                 let (_, schedule) = state.get_or_insert_with(|| {
+                    self.speed = self.current_speed(world);
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });
                 loop {

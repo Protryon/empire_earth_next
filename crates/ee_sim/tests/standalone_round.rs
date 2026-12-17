@@ -244,6 +244,13 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
             round.checkpoint(world).unwrap()
         })
     };
+    // An immediate request changes the session clock without a mutable
+    // round. Reload and the next scheduler scan must both see that change.
+    let change = restored.inspect(|world| world.scenario().manager(manager).unwrap().lists.list(Effects)[3]);
+    ee_sim::scenario::effect::apply_offline(&restored, &mut copy.victory, change, true, &mut copy.time_of_day).unwrap();
+    let immediate = restored.update(|world| copy.checkpoint(world).unwrap());
+    let mut snapshot = roster(0.2);
+    assert_eq!(OfflineRound::restore(&mut snapshot, &immediate).unwrap().speed, 0.2);
     let pending = step(&owner, &mut round);
     assert_eq!(step(&restored, &mut copy), pending);
     let mut resumed = roster(0.2);
