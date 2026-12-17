@@ -1057,7 +1057,7 @@ pub mod game {
             );
         }
         fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups::for_owner(self.0), p);
+            crate::units::selection::refresh_upgrades(self.0, p);
         }
     }
 

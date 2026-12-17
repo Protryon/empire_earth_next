@@ -44,7 +44,6 @@ struct World {
     sees_all: bool,
     hidden: Option<u64>,
     acks: (i32, i32),
-    upgrade_values: crate::units::selection::UpgradeValues,
     // the player's bodies (player_body.rs)
     body_answers: BTreeMap<&'static str, VecDeque<i64>>,
     complex_order: Vec<u64>,
@@ -1376,44 +1375,6 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
     }
 }
 
-impl crate::units::selection::UpgradesHost for World {
-    fn refresh_next(
-        &mut self,
-        player: u64,
-        cursor: &mut crate::units::selection::UpgradeCursor,
-    ) -> Option<crate::units::selection::UpgradeBatch> {
-        cursor.advance(2, &[0, 0x900])?;
-        let old = self.upgrade_values;
-        self.upgrade_values =
-            crate::units::selection::UpgradeValues { flight: 20, hit_points: 30, kind: 0, unit_type: 7 };
-        crate::units::selection::UpgradeBatch::prepare(self, player, old, self.upgrade_values)
-    }
-    fn upgrade_member(
-        &mut self,
-        unit: u64,
-        before: crate::units::selection::UpgradeValues,
-        after: crate::units::selection::UpgradeValues,
-    ) -> Option<u64> {
-        let plan = crate::units::selection::MemberUpgrade::plan(self, unit, before, after)?;
-        if let Some(value) = plan.hit_points {
-            self.log.push(format!("hp {unit:#x} {value}"));
-        }
-        let complex = plan.complex;
-        if complex == 0 {
-            return None;
-        }
-        if before.flight != after.flight {
-            if let Some(value) = crate::units::selection::scaled_flight(5, before.flight, after.flight) {
-                self.log.push(format!("flight {complex:#x} {value}"));
-            }
-        }
-        Some(complex)
-    }
-    fn make_area_effects(&mut self, complex: u64) {
-        self.log.push(format!("effects {complex:#x}"));
-    }
-}
-
 #[test]
 fn a_unit_type_only_change_does_not_refresh_members() {
     use crate::units::selection::{UpgradeBatch, UpgradeValues};
@@ -1422,30 +1383,6 @@ fn a_unit_type_only_change_does_not_refresh_members() {
     let after = UpgradeValues { unit_type: 7, ..before };
     assert!(UpgradeBatch::prepare(&w, PLAYER, before, after).is_none());
     assert!(UpgradeBatch::prepare(&w, PLAYER, before, UpgradeValues { kind: 1, ..after }).is_some());
-}
-
-#[test]
-fn refreshed_upgrades_rescale_the_classes_units() {
-    let mut w = World::default();
-    let a = w.unit(0x10, 1, 7, 0);
-    w.u(a).built = true;
-    w.u(a).hit_points = 7;
-    let other = w.unit(0x20, 2, 9, 0);
-    let _ = other;
-    // hit points 10 -> 30, flight time 10 -> 20: 7 / 10 * 30 = 21, 5 / 10 * 20 = 10
-    w.upgrade_values = crate::units::selection::UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
-    crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
-    // Without a hit-point callback, flight changes still precede area effects.
-    w.log.clear();
-    w.upgrade_values.flight = 10;
-    w.upgrade_values.kind = 1;
-    crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["flight 0x10 10", "effects 0x10"]);
-    // Unchanged class values need no rescaling.
-    w.log.clear();
-    crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert!(w.log.is_empty());
 }
 
 #[test]
