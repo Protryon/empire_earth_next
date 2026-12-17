@@ -18,6 +18,7 @@ use ee_base::{
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
 
 const TRANSPORT: u32 = EEUnitCategory::kUnitCategoryLandTransport as u32;
+const LAND: u32 = EEUnitCategory::kUnitCategoryLand as u32;
 const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -82,12 +83,12 @@ impl Contact {
 // Units created by a scenario have motion fields before starting a
 // movement command. Path points have no movement script at all.
 fn unscripted(kind: u32, category: u32) -> bool {
-    kind == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || category == EEUnitCategory::kUnitCategoryLand as u32
+    kind == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || category == LAND
 }
 
 fn supports(class: &UnitClass) -> bool {
     super::flight::supports(class)
-        || matches!(class.fields.mCategory, CITIZEN | TRANSPORT)
+        || matches!(class.fields.mCategory, CITIZEN | TRANSPORT | LAND)
             && class.fields.mIsComplex == 1
             && class.fields.mDomains & EE_MOVEMENT_LAND != 0
             && pm::model_kind_of_raw(class.links.mPhysicsModel.raw()) == Some(pm::Kind::Land as i32)
@@ -165,13 +166,13 @@ impl Worker {
     }
 
     pub(super) fn accepts_class(&self, unit_type: u32, category: u32) -> bool {
-        if unscripted(unit_type, category) {
+        if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
             return !self.citizen && self.command.is_none();
         }
         use EEUnitActionID::*;
         match category {
             CITIZEN => self.command.is_none_or(|(kind, _)| kind != kActionUnloadTransport as u32),
-            TRANSPORT => {
+            LAND | TRANSPORT => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
                         [
@@ -179,7 +180,7 @@ impl Worker {
                             kActionAdvance,
                             kActionPrepareToMove,
                             kActionGetNextMoveWaypoint,
-                            kActionUnloadTransport,
+                            if category == LAND { kActionGetNextPatrolPoint } else { kActionUnloadTransport },
                         ]
                         .into_iter()
                         .any(|id| id as u32 == kind)
@@ -201,6 +202,9 @@ impl Worker {
         let Some((kind, _)) = self.command else {
             return true;
         };
+        if kind == kActionGetNextPatrolPoint as u32 {
+            return goal == Some(crate::units::rust_goal::GOAL_PATROL);
+        }
         if kind == kActionFindUnexploredArea as u32 {
             return goal == Some(crate::units::rust_goal::GOAL_EXPLORE);
         }
@@ -268,6 +272,7 @@ impl Worker {
             kActionAdvance,
             kActionPrepareToMove,
             kActionGetNextMoveWaypoint,
+            kActionGetNextPatrolPoint,
             kActionUnloadTransport,
             kActionFindUnexploredArea,
             kActionAttackLocation,
@@ -498,4 +503,17 @@ impl Worker {
         worker.validate()?;
         Ok(worker)
     }
+}
+
+#[test]
+fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
+    use EEUnitActionID::kActionGetNextPatrolPoint;
+    let worker = Worker { command: Some((kActionGetNextPatrolPoint as u32, 1)), ..Default::default() };
+    assert!(worker.validate().is_ok());
+    assert!(worker.accepts_class(31, LAND));
+    assert!(!worker.accepts_class(31, TRANSPORT));
+    assert!(!worker.accepts_class(crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32, LAND));
+    assert!(!worker.accepts_goal(None));
+    assert!(!worker.accepts_goal(Some(crate::units::rust_goal::GOAL_EXPLORE)));
+    assert!(worker.accepts_goal(Some(crate::units::rust_goal::GOAL_PATROL)));
 }
