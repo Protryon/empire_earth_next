@@ -65,3 +65,75 @@ fn malformed_pool_layouts_fail_before_installation() {
     }
     assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
 }
+
+#[test]
+fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
+    use ee_sim::{
+        ids::{ClassId, PlayerId, SavedUnitId},
+        units::{
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player_objects::UnitPtrHandle,
+            tick_driver::offline::{Roster, Seat},
+        },
+        world::UnitClass,
+    };
+    let seats = [1, 2].map(|n| PlayerId::new(n).unwrap());
+    let ids = seats.map(|p| SavedUnitId::from_parts(p, 7));
+    let class = ClassId::new(12);
+    let ready = || {
+        let mut world = World::new();
+        Roster { seats: seats.map(Seat::human).into(), teams: vec![] }.install(&mut world).unwrap();
+        let mut data = UnitClass::new();
+        data.fields.mUnitType = 12;
+        data.fields.mIsComplex = 1;
+        world.unit_classes_mut().insert(class, data);
+        world
+    };
+    let mut source = ready();
+    assert!(source.units_mut().set_pool_size(1, 1));
+    // The higher ID owns the only reusable slot. The lower ID overflows
+    // and is allocated first during installation.
+    for i in [1, 0] {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mPlayer = Some(seats[i]);
+        unit.rts.mUnitID = ids[i].raw();
+        unit.rts.mIsValid = true;
+        unit.unit.mUnitClass = Some(class);
+        unit.unit.mHitPoints = 40;
+        let (key, handle) = source.units_mut().insert(unit, true);
+        source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        source.units_mut().register_saved_id(ids[i], key);
+        let owner = source.player_mut(seats[i]).unwrap();
+        owner.rts.mUnitCount = 1;
+        owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        owner.objects.mLastUnit = owner.objects.mFirstUnit;
+        owner.buckets[7].first = handle as usize;
+        owner.buckets[7].count = 1;
+    }
+    assert!(UnitArchive::capture_player(&source, seats[0]).is_err());
+    let bytes = UnitArchive::capture_roster(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    // Encoded owners are sorted, each followed by a flat slot number or
+    // u32::MAX. Neither aliasing slot zero nor losing its owner is valid.
+    for (back, slot) in [(12, 0u32), (4, u32::MAX)] {
+        let mut bad = bytes.clone();
+        let offset = bad.len() - back;
+        bad[offset..offset + 4].copy_from_slice(&slot.to_le_bytes());
+        assert!(UnitArchive::decode(&bad).is_err());
+    }
+    let mut dest = ready();
+    archive.install(&mut dest).unwrap();
+    assert_eq!(UnitArchive::capture_roster(&dest).unwrap().encode().unwrap(), bytes);
+    for world in [&mut source, &mut dest] {
+        let units = world.units_mut();
+        assert_eq!(units.pooled_handles().len(), 2);
+        for (id, x) in [(ids[1], 88.), (ids[0], 99.)] {
+            let key = units.id_by_saved(id).unwrap();
+            units.get_mut(key).unwrap().complex.mInitialContactLocation.x = x;
+            units.remove(key).unwrap();
+        }
+        let (key, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(key).unwrap().complex.mInitialContactLocation.x, 88.);
+    }
+}
