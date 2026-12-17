@@ -171,7 +171,12 @@ use crate::{
     World,
 };
 
-pub(super) const ROUND: &[u8] = b"EERN\x01";
+const ROUND: &[u8] = b"EERN\x01";
+const ROUND_DIALOG: &[u8] = b"EERN\x02";
+
+pub(super) fn has_round_header(bytes: &[u8]) -> bool {
+    bytes.starts_with(ROUND) || bytes.starts_with(ROUND_DIALOG)
+}
 
 impl OfflineRound {
     /// Preserve the victory rules and trigger timing alongside the game's
@@ -181,7 +186,8 @@ impl OfflineRound {
             return Err("nonfinite round timing");
         }
         let victory = self.victory;
-        let mut out = ROUND.to_vec();
+        let dialog = world.scenario().dialog_checkpoint(victory.manager).ok_or("invalid round manager")?;
+        let mut out = if dialog == [0, 0] { ROUND } else { ROUND_DIALOG }.to_vec();
         out.extend([
             victory.enabled as u8,
             victory.cinematic as u8,
@@ -192,6 +198,11 @@ impl OfflineRound {
         out.extend(self.difficulty.to_le_bytes());
         out.extend(self.time_of_day.to_le_bytes());
         out.extend(self.speed.to_le_bytes());
+        if dialog != [0, 0] {
+            for word in dialog {
+                out.extend(word.to_le_bytes());
+            }
+        }
         let manager = manager_save_bytes(world.scenario_mut(), victory.manager).map_err(|_| "invalid round manager")?;
         put_bytes(&mut out, &manager)?;
         Ok(out)
@@ -200,7 +211,11 @@ impl OfflineRound {
     /// Install into a world with its roster already restored. Validate the
     /// complete header before allocating a new manager or any child entries.
     pub fn restore(world: &mut World, bytes: &[u8]) -> Result<Self, &'static str> {
-        let mut input = Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?);
+        let (mut input, has_dialog) = if let Some(body) = bytes.strip_prefix(ROUND_DIALOG) {
+            (Reader(body), true)
+        } else {
+            (Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?), false)
+        };
         let [enabled, cinematic, scenario, slot] = input.read()?;
         let local = if slot == u8::MAX {
             None
@@ -211,6 +226,8 @@ impl OfflineRound {
         let difficulty = i32::from_le_bytes(input.read()?);
         let time_of_day = f32::from_le_bytes(input.read()?);
         let speed = f32::from_le_bytes(input.read()?);
+        let dialog =
+            if has_dialog { [u64::from_le_bytes(input.read()?), u64::from_le_bytes(input.read()?)] } else { [0, 0] };
         let payload = input.bytes()?;
         if !input.0.is_empty() || (enabled | cinematic | scenario) > 1 || !time_of_day.is_finite() || !speed.is_finite()
         {
@@ -218,6 +235,10 @@ impl OfflineRound {
         }
         let manager = manager_load_bytes(world.scenario_mut(), payload, LoadSource::SavedGame)
             .map_err(|_| "invalid round manager")?;
+        if !world.scenario_mut().install_dialog_checkpoint(manager, dialog) {
+            world.scenario_mut().remove_manager(manager);
+            return Err("invalid round dialog sequence");
+        }
         let victory = OfflineVictory {
             manager,
             enabled: enabled != 0,

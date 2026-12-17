@@ -481,6 +481,32 @@ pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usiz
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DialogId(pub(super) u64);
 
+// The retail manager archive stores queued messages, but the displayed
+// message has already left the queue. Keep its logical receipt separately.
+#[cfg(not(test))]
+impl super::store::ScenarioStore {
+    pub(crate) fn dialog_checkpoint(&self, manager: crate::ids::ScenarioManagerId) -> Option<[u64; 2]> {
+        let active = self.manager(manager)?.fields.mShowingDialog.map_or(0, |id| id.0);
+        Some([self.dialog_serial, active])
+    }
+
+    pub(crate) fn install_dialog_checkpoint(
+        &mut self,
+        manager: crate::ids::ScenarioManagerId,
+        [serial, active]: [u64; 2],
+    ) -> bool {
+        // Reusing a serial in a running session could acknowledge a different
+        // message. A restore always starts with a fresh dialog sequence.
+        if self.dialog_serial != 0 || active > serial || serial == u64::MAX {
+            return false;
+        }
+        let Some(m) = self.manager_mut(manager) else { return false };
+        m.fields.mShowingDialog = (active != 0).then_some(DialogId(active));
+        self.dialog_serial = serial;
+        true
+    }
+}
+
 impl DialogId {
     /// Accept once, before the pause check. A paused game leaves the next
     /// message queued until a later round can present it.

@@ -102,7 +102,7 @@ impl<'a> MatchArchive<'a> {
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
-        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !round.starts_with(checkpoint::ROUND)) {
+        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !checkpoint::has_round_header(round)) {
             return Err("invalid match section");
         }
         let roster = Roster::decode(roster)?;
