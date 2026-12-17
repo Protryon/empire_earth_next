@@ -71,7 +71,11 @@ fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
 #[test]
 fn destination_capture_uses_group_membership_after_reachability_returns() {
     let mut h = Mock { join_on_reach: true, ..Default::default() };
-    let unit = h.session().update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).1);
+    let unit = h.session().update(|world| {
+        let mut actor = Box::new(crate::world::Unit::new(true));
+        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(actor, true).1
+    });
     ground_create(h.session(), GOAL, [4., 5., 0.]);
     let (out, capture) = ground_destination(&mut h, GOAL, unit);
     assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: true, .. } if point == out));
