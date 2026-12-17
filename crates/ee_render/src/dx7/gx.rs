@@ -11,8 +11,8 @@ use crate::renderer::system::System;
 
 use ee_base::plat_core::time::sleep;
 
-// ---- the DX7 layer's `H` for a GX object: its typed id as a number (`dx7::api::H` is still the plug-in's
-// untyped slot; these are its only conversions)
+// ---- the DX7 layer's typed ids of GX objects (`GxSurface`, `GxDisplay`, `GxDevice`) and GX's own ids: the only
+// conversions between them
 
 /// GX's id of a plug-in surface, and back.
 fn id(s: GxSurface) -> SurfaceId {
