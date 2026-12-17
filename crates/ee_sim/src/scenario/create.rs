@@ -61,6 +61,27 @@ fn creates(f: &EeScenarioObjectFields, count: usize) -> bool {
     !f.mIsSelectOnMap && (count == 0 || f.mIsDynamic)
 }
 
+/// Both the cached tiles and a refresh after a draw must be safe for
+/// ground projection. A partial restore can have a grid without its mesh.
+#[cfg(not(test))]
+fn installed_rectangle(map: &crate::world::Map, area: &super::elements::EESMArea) -> bool {
+    use crate::world::unit_arrays::VecMember;
+    let a = &area.mFields;
+    if a.is_unset() || a.is_off_map() || a.mSelectMode != 0 || map.terrain.tile_row_count() == 0 {
+        return false;
+    }
+    let rect = &a.mRect;
+    if ![rect.mLeft, rect.mTop, rect.mRight, rect.mBottom].into_iter().all(|v| (0.0..=map.size() as f32).contains(&v)) {
+        return false;
+    }
+    let valid = |x: i32, y: i32| {
+        map.tile(i64::from(x), i64::from(y)).is_none() || map.terrain.is_valid_tile(x as u32, y as u32)
+    };
+    area.mTiles.as_slice().iter().all(|p| valid(p.mX, p.mY))
+        && (super::ftol(rect.mLeft)..=super::ftol(rect.mRight))
+            .all(|x| (super::ftol(rect.mTop)..=super::ftol(rect.mBottom)).all(|y| valid(x, y)))
+}
+
 /// The count draw precedes placement. Validate the full construction path
 /// before consuming it, including the owner's upgrade and roster tables.
 /// Restrict the installed path to new land units inside a rectangle. Copies,
@@ -87,8 +108,7 @@ pub(super) fn installed_area_creation(
     }
     let Some(map) = world.map() else { return false };
     let Some(area) = lists.area(f.mArea as usize) else { return false };
-    let a = &area.mFields;
-    if a.is_unset() || a.is_off_map() || a.mSelectMode != 0 || map.terrain.tile_row_count() == 0 {
+    if !installed_rectangle(map, area) {
         return false;
     }
     let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };

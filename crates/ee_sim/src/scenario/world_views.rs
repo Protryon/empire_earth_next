@@ -938,6 +938,15 @@ impl<'a> ScenarioRecords<'a> {
         super::event::EventTargets::new(self.world)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn wall_owner(&self, slot: i32, class: u64) -> Option<u64> {
+        if self.offline.is_none() && self.view.is_none() {
+            return None;
+        }
+        let owner = roster_player(self.world, self.view, slot)?.handle();
+        self.creation().is_wall(owner, class).then_some(owner)
+    }
+
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
         super::placement_effects::CreationView::new(self.world)
     }
