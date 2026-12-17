@@ -1,5 +1,5 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
-//! supplies class definitions, the human unit layout and AI script.
+//! supplies class definitions, external fire targets and the AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
@@ -31,7 +31,7 @@ impl Match {
     }
 }
 use ee_sim::{
-    ids::PlayerId,
+    ids::{PlayerId, SavedUnitId},
     scenario::{
         lists::ScenarioElementKind::{Conditions, Effects, Triggers},
         round::OfflineRound,
@@ -59,7 +59,23 @@ pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) 
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
         if let Some(archive) = &saved {
+            let units = UnitArchive::capture_roster(world).map_err(io::Error::other)?;
+            if archive.units.as_ref() != Some(&units) {
+                return Err(io::Error::other("unit state changed on fresh installation"));
+            }
             return archive.restore_round(world).map_err(io::Error::other)?.ok_or(io::ErrorKind::InvalidData.into());
+        }
+        // The arena allocation and player roster each held a reference.
+        // Leave only the roster and any live step-list references, exactly
+        // as the child gets from fresh installation.
+        for raw in super::physics::AMBIENT {
+            let key = world
+                .units()
+                .id_by_saved(SavedUnitId::new(raw))
+                .ok_or_else(|| io::Error::other("missing registered actor"))?;
+            if world.units_mut().release_holder(key).is_none_or(|n| n == 0) {
+                return Err(io::Error::other("missing ambient roster hold"));
+            }
         }
         let id = PlayerId::new(1).unwrap();
         let mut first = Seat::human(id);
@@ -145,8 +161,7 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         time_of_day: driver.time_of_day,
         yaw: driver.yaw,
     };
-    let sections =
-        MatchSections { terrain: true, units: MatchUnits::Player(opponent()), round: Some(&state.round), ai: true };
+    let sections = MatchSections { terrain: true, units: MatchUnits::Roster, round: Some(&state.round), ai: true };
     MatchArchive::save(&driver.store, &server, sections).map_err(io::Error::other)
 }
 
@@ -164,8 +179,8 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
     driver.store.inspect(|world| {
         let roster = Roster::capture(world).expect("installed seats");
         block("roster", &roster.encode().expect("player ledger"));
-        let units = UnitArchive::capture_player(world, opponent()).expect("ordinary opponent units");
-        block("units", &units.encode().expect("ordinary unit state"));
+        let units = UnitArchive::capture_roster(world).expect("both player unit lists");
+        block("units", &units.encode().expect("roster unit state"));
     });
     state.opponent.observe(|word| sample("AI", word));
     state.climate.observe(&driver.store, |word| sample("weather", word));

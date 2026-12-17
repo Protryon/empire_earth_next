@@ -64,28 +64,16 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     } else {
         let mut state =
             ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
-        let units = state.units.as_ref().ok_or_else(invalid)?;
-        let opponent = ee_sim::ids::PlayerId::new(2).unwrap();
-        if units.player() != Some(opponent) {
+        // Only collision settings, fixture deadlines, reservations and
+        // fire presentation remain in the auxiliary stream.
+        if length != 12 || state.units.as_ref().is_none_or(|units| units.player().is_some()) {
             return Err(invalid());
         }
-        let driver = Driver::new(1);
-        driver.store.shared().clock.retire();
         // Install every target identity before restoring live casts and shots.
-        driver
-            .store
-            .update(|world| {
-                state.roster.install_with_human(world, ee_sim::ids::PlayerId::new(1).unwrap())?;
-                state.install_terrain_and_units(world)?;
-                if world.player(opponent).is_none_or(|seat| seat.rts.mUnitCount != 1) {
-                    return Err("expected the replay opponent's unit");
-                }
-                Ok::<_, &'static str>(())
-            })
-            .map_err(io::Error::other)?;
+        let driver = Driver::build(0, 0, Some(&mut state)).map_err(io::Error::other)?;
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
         let server = state.restore_turn(&driver.store, Some(weather)).map_err(io::Error::other)?;
-        let driver = driver.restore_state(archive);
+        let driver = driver.restore_state(archive, Some(&server));
         let round = match_replay::setup(&driver, Some((state, server)))?;
         (driver, Some(round))
     };
@@ -168,7 +156,7 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
             let mut snapshot = Vec::new();
             let archive = if let Some(state) = &round {
                 snapshot = match_replay::save(&reference, state)?;
-                reference.checkpoint_state(&frame, Archive { words: Default::default(), seed: 0 })
+                reference.checkpoint_state(&frame, None)
             } else {
                 reference.checkpoint(&frame)
             };
@@ -197,4 +185,25 @@ fn truncated_input_and_unknown_version_are_rejected() {
     assert!(run(&bytes[..bytes.len() - 1], io::sink()).is_err());
     bytes[7] += 1;
     assert!(run(bytes.as_slice(), io::sink()).is_err());
+}
+
+#[test]
+fn fresh_rosters_resume_at_the_tick_nine_reactivation() {
+    let mut reference = Driver::with_ticks(123, match_replay::END);
+    let mut state = match_replay::setup(&reference, None).unwrap();
+    for tick in 1..8 {
+        reference.step_round(false, inputs(tick), Some(state.inputs()), None);
+    }
+    let frame = reference.step_round(false, inputs(8), Some(state.inputs()), None);
+    let snapshot = match_replay::save(&reference, &state).unwrap();
+    let request = encode(reference.checkpoint_state(&frame, None), 8, 9, &snapshot);
+    let mut actual = Vec::new();
+    run(request.as_slice(), &mut actual).unwrap();
+
+    let frame = reference.step_round(false, inputs(9), Some(state.inputs()), None);
+    let mut expected = Vec::new();
+    frame_words(&frame, |word| expected.extend(word.to_le_bytes()));
+    match_replay::observe(&reference, &state, |_, word| expected.extend(word.to_le_bytes()));
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
 }
