@@ -583,7 +583,7 @@ fn install_path_point(world: &mut World, slot: PlayerId) {
 }
 
 fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId, action: u32) {
-    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    s.owner.update(|world| world.set_standalone_rate(2, 1.));
     let rejected = |s: &mut Session| {
         assert_eq!(
             apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
@@ -741,8 +741,8 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         world::{UnitClass, UnitClassUpgrade},
     };
     let (mut s, effect, carrier) = prepare_task(5, 3);
-    s.owner.shared().clock.set_standalone_rate(2, 1.);
     s.owner.update(|world| {
+        world.set_standalone_rate(2, 1.);
         let mover = world.units_mut().get_mut(s.key).unwrap();
         mover.rts.mTile = Some(TilePos::new(3, 2));
         mover.rts.mTileX = 3;
@@ -800,8 +800,8 @@ fn unload_orders_distinguish_connected_land_from_forced_movement() {
     };
     for connected in [true, false] {
         let (mut s, effect, cargo) = prepare_task(6, 4);
-        s.owner.shared().clock.set_standalone_rate(2, 1.);
         s.owner.update(|world| {
+            world.set_standalone_rate(2, 1.);
             let mover = world.units_mut().get_mut(s.key).unwrap();
             mover.rts.mTile = Some(TilePos::new(3, 2));
             mover.rts.mTileX = 3;
@@ -902,8 +902,8 @@ fn instant_facing_uses_the_installed_mesh_without_allocating_a_goal() {
     use ee_sim::{ids::ClassId, unit_ids::EEUnitCategory::kUnitCategorySubmergedNaval};
     let mut s = Session::new();
     let stats = install_upgrades(&s);
-    s.owner.shared().clock.set_standalone_rate(2, 1.);
     s.owner.update(|world| {
+        world.set_standalone_rate(2, 1.);
         world.upgrade_mut(stats).unwrap().fields.mMaxAngularVelocity = 1.;
         let class = world.class_mut(ClassId::new(3)).unwrap();
         class.fields.mCategory = kUnitCategorySubmergedNaval as u32;
@@ -1140,8 +1140,8 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
         let mut s = Session::new();
         let effect = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
         let class_id = ClassId::new(id);
-        s.owner.shared().clock.set_standalone_rate(2, 1.);
         s.owner.update(|world| {
+            world.set_standalone_rate(2, 1.);
             install_square_map(world, 8);
             let mut class = UnitClass::new();
             let c = &mut class.fields;
@@ -1578,8 +1578,8 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     } else {
         EEUnitMovementFlag::kMovementLand
     };
-    s.owner.shared().clock.set_standalone_rate(2, 1.);
     let area = s.owner.update(|world| {
+        world.set_standalone_rate(2, 1.);
         install_square_map(world, if span == 4 { 16 } else { 8 });
         let mut class = UnitClass::new();
         let c = &mut class.fields;
@@ -2566,9 +2566,9 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         });
         let shared = s.owner.shared();
         let db = &shared.environment.calamities;
-        shared.clock.set_standalone_rate(2, 1.);
-        shared.random.set_seed(37);
         s.owner.update(|world| {
+            world.set_standalone_rate(2, 1.);
+            world.shared.random.set_seed(37);
             install_task_map(world);
             let class = ClassId::new(1);
             let mut fields = UnitClass::new();
@@ -2683,7 +2683,7 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
         Err(EffectError::Unsupported { kind: 5, action: 4 })
     );
     verify(false);
-    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    s.owner.update(|world| world.set_standalone_rate(2, 1.));
     apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
     assert!(s.round.victory.cinematic);
     verify(true);
@@ -2966,7 +2966,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         let mut seat = Seat::human(slot);
         seat.next_unit = 10;
         Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
-        dest.shared.clock.set_standalone_rate(2, 1.);
+        dest.set_standalone_rate(2, 1.);
         install_task_map(&mut dest);
         install_path_point(&mut dest, slot);
         let mut unit_class = UnitClass::new();
@@ -2991,9 +2991,11 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
 
     for store in [&s.owner, &restored] {
         // PrepareToMove requests the path immediately on the action change.
-        store.shared().clock.set_standalone_rate(10, 1.);
-        store.shared().random.set_seed(37);
-        store.update(install_patrol_graph);
+        store.update(|world| {
+            world.set_standalone_rate(10, 1.);
+            world.shared.random.set_seed(37);
+            install_patrol_graph(world);
+        });
         let (member, actor, [_, second, _]) = store.inspect(inspect);
         assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
         invoke_in(store, member, GoalAction::Step, (actor, 0));

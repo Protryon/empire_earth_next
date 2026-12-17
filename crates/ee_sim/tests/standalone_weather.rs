@@ -24,7 +24,7 @@ impl Session {
     fn new() -> Self {
         let mut world = World::new();
         climate::install_map(&mut world);
-        world.shared.clock.set_standalone_rate(3, 1.5);
+        world.set_standalone_rate(3, 1.5);
         Self { store: WorldStore::new(world) }
     }
 
@@ -349,7 +349,7 @@ fn deadlines_follow_the_explicit_rate_of_each_standalone_session() {
     for scene in [&first, &other] {
         scene.store.update(|world| world.storms.install_manager(1));
     }
-    first.store.shared().clock.set_rate(4, 2.);
+    first.store.update(|world| world.set_physics_rate(4, 2.));
     for (scene, expected) in [(&first, 200), (&other, 150)] {
         let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
         scene.advance(1, 0, &mut schedule);
@@ -519,7 +519,7 @@ mod offline_weather {
     impl Replay {
         fn start() -> Self {
             let replay = Self::start_at(0., 100);
-            replay.store.shared().clock.set_standalone_rate(3, 1.5);
+            replay.store.update(|world| world.set_standalone_rate(3, 1.5));
             replay
         }
 
@@ -567,7 +567,7 @@ mod offline_weather {
             target.random.set_seed(self.store.shared().random.seed());
             let climate = Climate::install(&store, Some(&bytes)).unwrap();
             if saved.mTickTime == 500. {
-                target.clock.set_standalone_rate(3, 1.5);
+                store.update(|world| world.set_standalone_rate(3, 1.5));
             }
             assert_eq!(target.clock.saved(), saved);
             assert_eq!(target.random.seed(), self.store.shared().random.seed());
@@ -1094,8 +1094,8 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     let roster = Roster { seats: vec![seat], teams: vec![] };
     live.update(|world| roster.install(world)).unwrap();
     let session = live.shared();
-    session.clock.set_standalone_rate(1, 1.);
     live.update(|world| {
+        world.set_standalone_rate(1, 1.);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 96, ..world.shared.clock.saved() })
     });
     session.random.set_seed(27);

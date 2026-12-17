@@ -42,7 +42,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
     w.install_map(map);
     let center = [3., 3., 10.];
     assert!(units_near_in(&w, center, 2.5).is_empty());
-    w.shared.clock.set_standalone_rate(2, 1.);
+    w.set_standalone_rate(2, 1.);
     assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary]);
 }
 
@@ -290,9 +290,10 @@ impl Match {
             map.init_unit_regions(1, 1);
             map.unit_regions_mut().unwrap().add(0, 0, handle);
             world.install_map(map);
-            (target, world.scenario_mut().new_manager())
+            let manager = world.scenario_mut().new_manager();
+            world.set_standalone_rate(2, 1.);
+            (target, manager)
         });
-        store.shared().clock.set_standalone_rate(2, 1.);
         let victory =
             OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: None, wonders: 0 };
         let round = ee_sim::scenario::round::OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
