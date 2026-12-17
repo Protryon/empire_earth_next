@@ -119,47 +119,69 @@ impl Civilization {
     }
 }
 
-pub trait UpgradeRequest {
-    fn can_buy(&mut self) -> bool;
-    fn purchased(&mut self) -> bool;
-    fn accepts_custom(&mut self) -> bool;
-    fn details(&self) -> (&[u8], u32, &[EeTechCivUpgrade]);
-    fn can_afford_all(&mut self) -> bool;
-    fn grant(&mut self, name_id: i32);
-    fn refuse(&mut self);
+/// The current game's options decide whether a premade file is mandatory.
+/// Budget checks use the lobby options, which may differ in the editor.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RequestOptions {
+    pub allow_custom: bool,
+    pub scenario: bool,
 }
 
-/// `EECBRequestUpgrades` validated against the supplied civilization catalog.
-pub fn request_upgrades_in(h: &mut impl UpgradeRequest, tables: &civ::CivTables) -> bool {
-    let allowed = !h.can_buy() || !h.purchased();
-    let mut name_id = 0;
-    let valid = h.accepts_custom() || {
-        let (text, characters, upgrades) = h.details();
-        let file = text.split(|&b| b == 0).next().unwrap_or_default();
-        let (matches, id) = tables.match_file(file, text, characters, upgrades);
-        name_id = id;
-        matches
-    };
-    if allowed && valid && h.can_afford_all() {
-        h.grant(name_id);
-        true
-    } else {
-        h.refuse();
-        false
+#[derive(Clone, Copy, Debug)]
+pub struct RequestRules {
+    pub game: Option<RequestOptions>,
+    pub editor: bool,
+    pub lobby_custom: bool,
+}
+
+/// The original network string and ordered upgrades. Validate the entire
+/// choice against one roster, catalog and purchase history. The caller
+/// sends the approval (including the localized name ID) or refusal chat
+/// after releasing the borrow. Only a later approval spends the points.
+pub struct UpgradeRequest<'a> {
+    pub name: &'a [u8],
+    pub upgrades: &'a [EeTechCivUpgrade],
+}
+
+impl UpgradeRequest<'_> {
+    pub fn validate(
+        self,
+        world: &crate::World,
+        requester: u64,
+        local: u64,
+        rules: RequestRules,
+    ) -> Result<i32, crate::units::player_objects::CivRefusal> {
+        let refuse = || crate::units::player_objects::CivRefusal::snapshot(world, requester, local);
+        let player = world.player_by_handle(requester).ok_or_else(refuse)?;
+        let game = rules.game.unwrap_or_default();
+        let unrestricted = rules.editor || game.scenario;
+        if rules.game.is_some() && !unrestricted && player.saved.mCivUpgradesPurchased {
+            return Err(refuse());
+        }
+        let tables = world.tech().civ_tables();
+        let name_id = if unrestricted || game.allow_custom {
+            0
+        } else {
+            let file = self.name.split(|&b| b == 0).next().unwrap_or_default();
+            let characters = ee_base::plat_core::utf8::char_len(self.name) as u32;
+            let (matches, id) = tables.match_file(file, self.name, characters, self.upgrades);
+            if !matches {
+                return Err(refuse());
+            }
+            id
+        };
+        let allow_custom = crate::world::WorldView::from_world(world)
+            .map_or(rules.lobby_custom, |view| view.lobby_options().get().mAllowCustomCivs);
+        let civ = &player.civilization;
+        if !super::civilization::ee_tech_civ_can_afford_all(
+            tables,
+            civ.mPurchasedUpgrades.as_slice(),
+            self.upgrades,
+            civ.mAvailablePoints,
+            allow_custom,
+        ) {
+            return Err(refuse());
+        }
+        Ok(name_id)
     }
-}
-
-/// `EECBRequestUpgrades` validated against `owner`'s civilization catalog after releasing its borrow.
-pub fn request_upgrades_for(owner: &dyn crate::world::game_hooks::GameWorld, h: &mut impl UpgradeRequest) -> bool {
-    let tables = civ::catalog_in(owner);
-    request_upgrades_in(h, &tables)
-}
-
-/// `EECBRequestUpgrades`: a player's request granted when allowed (one purchase when the options limit it), valid
-/// (a premade civilization unless custom ones are allowed, a scenario or the editor) and affordable; otherwise
-/// refused. The host's name is the requested civilization's (the premade test reads it as the file's too).
-#[cfg(test)]
-pub fn request_upgrades(h: &mut impl UpgradeRequest) -> bool {
-    let tables = civ::catalog();
-    request_upgrades_in(h, &tables)
 }
