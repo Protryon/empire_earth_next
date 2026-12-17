@@ -621,7 +621,7 @@ pub fn msg_world_act(
         WorldCommand::RecordFrames { slow } => {
             // slow or normal playback
             md::graphics_post_flag_5b(slow);
-            md::physics_set_slow_playback(slow);
+            md::physics_set_slow_playback(shared, slow);
             if let Some(client) = super::net::global().client {
                 if slow {
                     client.set_slow_playback().ok();
