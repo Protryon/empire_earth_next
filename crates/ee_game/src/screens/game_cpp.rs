@@ -2081,7 +2081,6 @@ shims! {
     AreaCpp: AreaSource for AreaFfi<'_>;
     fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
-    fn civh_next_unit(unit: usize) -> usize = civ_direct::civh_next_unit;
     fn aeh_set_contains(t: usize, set: i32) -> bool = civ_direct::aeh_set_contains;
     fn aeh_tech_kind(player: i32, t: usize) -> i64 = civ_direct::aeh_tech_kind;
     fn aeh_relation(player: i32, other: i32) -> i32 = civ_direct::aeh_relation;
