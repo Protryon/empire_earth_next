@@ -865,7 +865,7 @@ fn cancelling_still_releases_the_request_when_the_manager_is_missing_or_busy() {
 
 #[test]
 fn completion_returns_the_position_before_any_detour_or_snap() {
-    use crate::astar::pm_host::PathUnits;
+    use crate::astar::path_search::{Bounded, TileResult, TileWalker};
     let owner: &dyn GameWorld = &TestOwner::default();
     let (id, handle) = owner.update(|world| {
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -876,13 +876,18 @@ fn completion_returns_the_position_before_any_detour_or_snap() {
         world.units_mut().insert(unit, false)
     });
     let mut services = test_services(owner);
-    assert_eq!(services.path_done(handle).tile, (17, 21));
+    let machine = services.prepare_bounded(17);
+    let Some(TileResult::Failed { position, .. }) = services.tile_result(machine, TileWalker::Short(handle)) else {
+        panic!("unrun search must fail")
+    };
+    assert_eq!(position.tile, (17, 21));
     owner.update(|world| {
         let unit = world.units_mut().remove(id).unwrap().unit;
         assert!(unit.complex.mIsPathDone);
         assert!(unit.complex.mBoundedPathTiles.is_empty());
     });
-    assert_eq!(services.path_done(handle).tile, (0, 0));
+    assert!(services.tile_result(machine, TileWalker::Held(17)).is_none());
+    services.free_bounded();
 }
 
 #[test]
@@ -1190,7 +1195,10 @@ impl crate::astar::path_search::Bounded for Fake {
         self.calls += 1;
         self.short_runs += 1;
     }
-    fn short_result(&mut self, _: u64) -> (bool, Tile) {
+    fn short_result(&mut self, _: u64, unit: u64) -> (bool, Tile) {
+        if unit != 0 {
+            self.unit_ops += 1;
+        }
         self.calls += 1;
         (self.short_done, (0, 0))
     }
@@ -1213,13 +1221,26 @@ impl crate::astar::path_search::Bounded for Fake {
         self.calls += 1;
         Vec::new()
     }
-    fn tile_points(&mut self, _: u64) -> Vec<EePathPoint> {
+    fn tile_result(
+        &mut self,
+        _: u64,
+        walker: crate::astar::path_search::TileWalker,
+    ) -> Option<crate::astar::path_search::TileResult> {
+        use crate::astar::{
+            path_search::{TileResult, TileWalker},
+            pm_host::PathUnits,
+        };
         self.calls += 1;
-        Vec::new()
-    }
-    fn tile_flags(&mut self, _: u64) -> (bool, bool) {
-        self.calls += 1;
-        (self.short_done, self.short_done)
+        let unit = match walker {
+            TileWalker::Short(unit) => unit,
+            TileWalker::Held(EE_PATH_NO_UNIT) => 0,
+            TileWalker::Held(id) => self.held_unit(id),
+        };
+        if unit == 0 {
+            return None;
+        }
+        self.unit_ops += 1;
+        Some(TileResult::Failed { unit, points: Vec::new(), position: self.path_position(unit, None) })
     }
 }
 
@@ -1293,7 +1314,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
             self.unit_ops += 1;
         }
         if matches!(delivery, PathDelivery::Found(_)) {
-            self.path_done(unit);
+            self.unit_ops += 1;
         }
         if !matches!(delivery, PathDelivery::Detour { .. }) {
             self.calls += 1;
@@ -1342,10 +1363,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
             })
         };
         Some(UnitStart { unit, from, raw_to: to, endpoints, search })
-    }
-    fn path_done(&mut self, unit: u64) -> crate::astar::pm_host::PathPosition {
-        self.unit_ops += 1;
-        self.path_position(unit, None)
     }
 }
 impl crate::astar::path_search::TileMachines for Fake {
@@ -1399,7 +1416,7 @@ impl crate::astar::path_search::TileMachines for Fake {
         m.max_revs = max_revs.unwrap_or_else(|| crate::astar::path_splice::path_revs(10, true, true)).into();
         self.run_tile(h, false).0
     }
-    fn save_tile(&mut self, _: u64, _: &mut EePathSavedMachine, _: &mut EePathSavedLists) -> bool {
+    fn save_tile(&mut self, _: &Node, _: &mut EePathSavedMachine, _: &mut EePathSavedLists) -> bool {
         self.calls += 1;
         false
     }
