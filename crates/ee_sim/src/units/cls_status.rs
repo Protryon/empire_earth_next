@@ -400,6 +400,33 @@ pub(crate) struct DamageRoll {
     delta: f32,
 }
 
+pub(crate) struct Recoil {
+    key: crate::ids::UnitId,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
+impl Recoil {
+    pub(crate) fn prepare(world: &crate::World, victim: &crate::world::Unit) -> Option<Self> {
+        if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
+            return None;
+        }
+        let key = victim.unit.mComplexUnit?;
+        let unit = world.units().get(key)?;
+        (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
+            .then(|| Self { key, random: world.shared.random.clone() })
+    }
+
+    pub(crate) fn draw(self) -> DamageRoll {
+        let (min, max) = if self.random.generate() < 0.5 {
+            (DamageRoll::MIN, DamageRoll::MAX)
+        } else {
+            (-DamageRoll::MAX, -DamageRoll::MIN)
+        };
+        let delta = self.random.generate() * (max - min) + min;
+        DamageRoll { key: self.key, delta }
+    }
+}
+
 impl DamageRoll {
     const MIN: f32 = 0.05;
     const MAX: f32 = 0.2;
@@ -407,18 +434,8 @@ impl DamageRoll {
         owner: &dyn crate::world::game_hooks::GameWorld,
         victim: impl Into<super::rec::UnitKey>,
     ) -> Option<Self> {
-        let (key, random) = super::rec::with_world_unit_in(owner, victim, |world, _, victim| {
-            if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
-                return None;
-            }
-            let key = victim.unit.mComplexUnit?;
-            let unit = world.units().get(key)?;
-            (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
-                .then(|| (key, world.shared.random.clone()))
-        })??;
-        let (min, max) = if random.generate() < 0.5 { (Self::MIN, Self::MAX) } else { (-Self::MAX, -Self::MIN) };
-        let delta = random.generate() * (max - min) + min;
-        Some(Self { key, delta })
+        let recoil = super::rec::with_world_unit_in(owner, victim, |world, _, unit| Recoil::prepare(world, unit))??;
+        Some(recoil.draw())
     }
     #[cfg(not(test))]
     pub(crate) fn apply_in(self, world: &mut crate::World) {
