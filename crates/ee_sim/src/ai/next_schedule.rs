@@ -59,6 +59,7 @@ enum Work {
 #[derive(Default)]
 struct Micro {
     scan: crate::ai::units_bind::MicroScan,
+    installed: bool,
     pending: Option<MicroDeadline>,
     returned: Option<(CpHandle, LuaHost)>,
     error: Option<MicroError>,
@@ -90,7 +91,7 @@ impl Micro {
                 return Some(Work::Run(cp, lua));
             }
         }
-        while let Some(deadline) = self.scan.next(w, time as i32) {
+        while let Some(deadline) = self.scan.next(w, time as i32, self.installed) {
             let state = live(w, deadline.player);
             match state.apply(|s| micro_vm(s, deadline.due)) {
                 MicroVm::Wait => continue,
@@ -186,7 +187,12 @@ impl Tick {
             let Some(cp) = player.computer() else { continue };
             let scheduled = schedule.players.contains(&player.as_handle());
             let micro = cp.fields.mActive && cp.objects.mUnitsState.is_some() && !cp.objects.mNextState.is_null();
-            if scheduled || micro {
+            // A restored micro script can run against installed slots before
+            // roster publication. Strategy still needs the game options.
+            if micro && view.is_none() && (slot.index() == 0 || player.rts.mPlayerID as usize != slot.index()) {
+                return Err("AI replay computer slot mismatch");
+            }
+            if scheduled || (micro && view.is_some()) {
                 let published =
                     view.filter(|v| slot.index() < v.num_players() as usize).and_then(|v| v.player(slot.index()));
                 if published.is_none_or(|p| p.handle() != player.as_handle()) {
@@ -209,14 +215,15 @@ impl Tick {
         self.trace.as_deref().map(str::as_bytes)
     }
 
-    pub fn start<'a>(self, delivery: Option<crate::ai::llm::Delivery>) -> Run<'a> {
+    pub fn start<'a>(self, delivery: Option<crate::ai::llm::Delivery>, scripts: ScriptInputs<'a>) -> Run<'a> {
+        let installed = matches!(scripts.source, VmSource::Standalone(_)) && scripts.world.view().is_none();
         let response = delivery.and_then(|input| self.input_tick.consume(input, &self.session.shared.recording));
         Run {
             tick: self,
             pending: None,
             player: CpHandle::default(),
             profiling: false,
-            phase: Phase::Micro(Micro { response, ..Default::default() }),
+            phase: Phase::Micro(Micro { response, installed, ..Default::default() }),
         }
     }
 }

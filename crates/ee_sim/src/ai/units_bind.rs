@@ -199,8 +199,21 @@ impl<'t> BindingWorld<'t> {
         self.world.and_then(|w| w.map())
     }
 
-    pub(super) fn time(self) -> i32 {
-        self.world.map_or(0, |w| w.game_time() as i32)
+    fn time(self, l: LuaCtx<'_>) -> i32 {
+        match self.world {
+            Some(view) => view.game_time() as i32,
+            None if l.standalone() => crate::ai::lua_host::session(l).shared.clock.saved().mGameTime,
+            None => 0,
+        }
+    }
+
+    // Replay admission checked the installed computer and the VM's player
+    // binding. No RTS header is needed to read that player's own records.
+    fn actor(self, l: LuaCtx<'_>) -> Option<PlayerView<'t>> {
+        if self.world.is_none() && !l.standalone() {
+            return None;
+        }
+        self.player_view()
     }
 
     pub(super) fn player_view(self) -> Option<PlayerView<'t>> {
@@ -241,7 +254,7 @@ impl<'t> Game<'t> {
 
     /// `EEPlayer::IsAlly`: itself, or no war declared on it
     pub(super) fn is_ally(&self, other: &PlayerView<'_>) -> bool {
-        other.handle() == self.me.handle() || self.me.enemy(other.id() as usize) == 0
+        allied(&self.me, other)
     }
 
     fn on_map(u: &UnitView<'_>) -> bool {
@@ -470,14 +483,22 @@ fn centi(v: f32) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The state's work for the game
 
+fn allied(me: &PlayerView<'_>, other: &PlayerView<'_>) -> bool {
+    other.handle() == me.handle() || me.enemy(other.id() as usize) == 0
+}
+
 fn tile_seen(me: &PlayerView<'_>, tile: &TileView<'_>) -> bool {
     tile.visibility(me.id() as usize) > 1 || me.sees_all()
 }
 
+fn installed_player(world: &crate::World, slot: usize) -> Option<PlayerView<'_>> {
+    PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?)
+}
+
 /// `EECPUnitsRemember`: what the player sees of its enemies (every game second)
-fn remember(world: &crate::World, view: &WorldView<'_>, me: &PlayerView<'_>, s: &mut UnitsState, now: i32, n: u64) {
+fn remember(world: &crate::World, me: &PlayerView<'_>, s: &mut UnitsState, now: i32, n: u64) {
     for p in 1..n {
-        let Some(other) = view.player_in(world, p as usize) else { continue };
+        let Some(other) = installed_player(world, p as usize) else { continue };
         if other.handle() == me.handle() || me.enemy(other.id() as usize) == 0 {
             continue;
         }
@@ -508,25 +529,25 @@ fn remember(world: &crate::World, view: &WorldView<'_>, me: &PlayerView<'_>, s: 
 }
 
 /// Check the runtime ID bucket in the same World used for the visibility pass.
-fn forget(world: &crate::World, view: &WorldView<'_>, me: &PlayerView<'_>, s: &mut UnitsState, now: i32) {
-    let map = view.map();
+fn forget(
+    world: &crate::World,
+    map: Option<crate::world::MapView<'_>>,
+    me: &PlayerView<'_>,
+    s: &mut UnitsState,
+    now: i32,
+) {
     s.forget(world, now, |x, y| {
         x >= 0 && y >= 0 && map.and_then(|m| m.tile(x as i64, y as i64)).is_some_and(|t| tile_seen(me, &t))
     });
 }
 
 /// The player `p`'s upgrade of class `t`'s attack (rounded) and floored range, if it has one
-fn upgrade_attack_range(
-    world: &crate::World,
-    view: &WorldView<'_>,
-    r: &Remembered,
-    players: u64,
-) -> Option<(i32, i32)> {
+fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<(i32, i32)> {
     world.unit_classes().handle_at(usize::try_from(r.unit_type).ok()?)?;
     if r.player <= 0 || r.player as u64 >= players {
         return None;
     }
-    let owner = view.player_in(world, r.player as usize)?;
+    let owner = installed_player(world, r.player as usize)?;
     let h = *owner.player().objects.upgrades.get(r.unit_type as usize)?;
     let st = StatsView::from_world_handle(world, h)?;
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
@@ -536,7 +557,7 @@ fn upgrade_attack_range(
 /// hurt, the lost layer, the influence layer
 fn danger_build(
     world: &crate::World,
-    view: &WorldView<'_>,
+    players: u64,
     me: &PlayerView<'_>,
     s: &mut UnitsState,
     size: (i32, i32),
@@ -544,12 +565,11 @@ fn danger_build(
 ) {
     let (w, h) = size;
     s.danger_begin(w, h);
-    let players = view.num_players();
     let memory: Vec<_> = s
         .memory
         .values()
         .filter_map(|r| {
-            let (attack, range) = upgrade_attack_range(world, view, r, players)?;
+            let (attack, range) = upgrade_attack_range(world, r, players)?;
             Some((*r, attack, range))
         })
         .collect();
@@ -607,11 +627,15 @@ pub(super) struct MicroScan {
 }
 
 impl MicroScan {
-    pub(super) fn next(&mut self, world: &mut crate::World, now: i32) -> Option<MicroDeadline> {
+    pub(super) fn next(&mut self, world: &mut crate::World, now: i32, installed: bool) -> Option<MicroDeadline> {
         let slots = self.slots.get_or_insert_with(|| {
             // Sample both dimensions and the roster on the first seat.
             self.size = host_ops::map_size(world, true);
-            let count = WorldView::from_world(world).map_or(0, |view| view.num_players());
+            let count = if installed {
+                crate::ids::PlayerId::MAX_SLOTS as u64
+            } else {
+                WorldView::from_world(world).map_or(0, |view| view.num_players())
+            };
             1..count.min(64) as u8
         });
         loop {
@@ -621,16 +645,17 @@ impl MicroScan {
             if now >= state.memory_next {
                 state.memory_next = now + 1000;
                 key.scan(world, |world, state| {
-                    if let (Some(view), Some(player)) =
-                        (WorldView::from_world(world), PlayerView::from_world_handle(world, me.0))
-                    {
-                        let players = view.num_players().min(64);
-                        let time = view.game_time() as i32;
-                        remember(world, &view, &player, state, time, players);
-                        forget(world, &view, &player, state, time);
-                        let size = if view.map().is_some() { self.size } else { (0, 0) };
-                        danger_build(world, &view, &player, state, size, time);
-                    }
+                    let Some(player) = PlayerView::from_world_handle(world, me.0) else { return };
+                    let (players, time, map) = if installed {
+                        (crate::ids::PlayerId::MAX_SLOTS as u64, now, crate::world::MapView::from_world(world))
+                    } else {
+                        let Some(view) = WorldView::from_world(world) else { return };
+                        (view.num_players().min(64), view.game_time() as i32, view.map())
+                    };
+                    remember(world, &player, state, time, players);
+                    forget(world, map, &player, state, time);
+                    let size = if map.is_some() { self.size } else { (0, 0) };
+                    danger_build(world, players, &player, state, size, time);
                 });
             }
             if let Some((deadline, due)) = micro_step(micro, now) {
@@ -843,34 +868,48 @@ macro_rules! game {
     };
 }
 
+// Preserve the original uncharged Open when a binding has no player.
+macro_rules! actor {
+    ($l:expr, $input:ident, $me:ident) => {
+        let Some($me) = $input.actor($l) else {
+            StateRef::of($l, $input.player);
+            $l.push_nil();
+            return 1;
+        };
+    };
+}
+
 /// `ai.me()`
 fn lua_me(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let Some(g) = input.game() else {
-        l.push_integer(0);
-        return 1;
-    };
-    l.push_integer(g.me.id() as i64);
+    l.push_integer(input.actor(l).map_or(0, |me| i64::from(me.id())));
     1
 }
 
 /// `ai.time()`
 fn lua_time(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    l.push_integer(input.time() as i64);
+    l.push_integer(input.time(l) as i64);
     1
 }
 
 /// `ai.players()`
 fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g);
+    actor!(l, input, me);
     let s = StateRef::charged(l, input.player, COST_CALL + 16 * COST_RECORD / 10);
     l.new_table();
     let mut n: i64 = 0;
     use crate::app::teams_ffi::Allies;
     const N: usize = crate::world::view::EE_WORLD_PLAYER_SLOTS;
     let (players, present, allies, alive) = s.read(|world, _| {
-        let count = g.world.num_players().min(N as u64) as usize;
-        let players: [_; N] =
-            std::array::from_fn(|slot| if (1..count).contains(&slot) { g.world.player(slot) } else { None });
+        let count = input.world.map_or(N, |view| view.num_players().min(N as u64) as usize);
+        let players: [_; N] = std::array::from_fn(|slot| {
+            if !(1..count).contains(&slot) {
+                return None;
+            }
+            match input.world {
+                Some(view) => view.player(slot),
+                None => PlayerView::of(input.token, installed_player(world, slot)?.handle()),
+            }
+        });
         let present = players.map(|p| p.is_some());
         let allies = players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(world, p.id(), &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));
@@ -879,13 +918,13 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     for ((player, list), alive) in players.into_iter().zip(allies).zip(alive) {
         let (Some(other), Some(mut page)) = (player, list) else { continue };
         let oid = other.id() as i32;
-        let mine = other.handle() == g.me.handle();
+        let mine = other.handle() == me.handle();
         l.new_table();
         set_int(l, c"id", oid);
         set_bool(l, c"me", mine);
-        set_bool(l, c"ally", !mine && g.is_ally(&other));
-        set_bool(l, c"enemy", !g.is_ally(&other));
-        set_bool(l, c"hostile", !mine && other.enemy(g.me.id() as usize) != 0);
+        set_bool(l, c"ally", !mine && allied(&me, &other));
+        set_bool(l, c"enemy", !allied(&me, &other));
+        set_bool(l, c"hostile", !mine && other.enemy(me.id() as usize) != 0);
         l.new_table();
         let mut na = 0;
         loop {
@@ -921,7 +960,10 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, input.player, COST_CALL);
     l.new_table();
-    let (w, h) = s.read(|world, _| host_ops::map_size(world, input.map().is_some()));
+    let (w, h) = s.read(|world, _| {
+        let has_map = input.map().is_some() || (input.world.is_none() && l.standalone() && world.map().is_some());
+        host_ops::map_size(world, has_map)
+    });
     set_int(l, c"width", w);
     set_int(l, c"height", h);
     1
@@ -929,12 +971,13 @@ fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.units(filter)`
 fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
+    actor!(l, input, me);
+    let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut tested: i64 = 0;
     let len = s.scan(|world, st| {
         st.sorted.clear();
-        for u in g.me.units_in(world) {
+        for u in me.units_in(world) {
             tested += 1;
             let Some(c) = u.complex_unit_in(world) else { continue };
             let class = u.class_in(world);
@@ -973,19 +1016,24 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.seen(filter)`
 fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
+    actor!(l, input, me);
+    let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut tested: i64 = 0;
-    let players = g.world.num_players().min(64);
-    let gaia = g.gaia();
+    let players = input.world.map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |view| view.num_players().min(64));
     let len = s.scan(|world, st| {
+        let gaia = match input.world {
+            Some(view) => view.player(0),
+            None => installed_player(world, 0),
+        }
+        .map_or(0, |player| player.handle());
         st.sorted.clear();
         for p in 1..players {
-            let Some(other) = g.world.player_in(world, p as usize) else { continue };
-            if other.handle() == g.me.handle() || (f.player >= 0 && p as i32 != f.player) {
+            let Some(other) = installed_player(world, p as usize) else { continue };
+            if other.handle() == me.handle() || (f.player >= 0 && p as i32 != f.player) {
                 continue;
             }
-            if f.enemy >= 0 && (!g.is_ally(&other)) as c_int != f.enemy {
+            if f.enemy >= 0 && (!allied(&me, &other)) as c_int != f.enemy {
                 continue;
             }
             for u in other.units_in(world) {
@@ -996,10 +1044,10 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     continue;
                 }
                 let shared = u.player_in(world).is_some_and(|owner| {
-                    owner.handle() == g.me.handle() || (owner.handle() != gaia && g.is_ally(&owner))
+                    owner.handle() == me.handle() || (owner.handle() != gaia && allied(&me, &owner))
                 });
                 let tile = (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
-                if !shared && !tile.is_some_and(|t| g.tile_seen(&t)) {
+                if !shared && !tile.is_some_and(|t| tile_seen(&me, &t)) {
                     continue;
                 }
                 let Some(key) = passes(&u, &f, class, || tile.is_some()) else { continue };
@@ -1247,7 +1295,8 @@ fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.memory(filter)`: the enemy memory
 fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, _g, s);
+    actor!(l, input, _me);
+    let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut since: i32 = 0;
     opt_int(l, 1, c"since", &mut since);
@@ -1553,7 +1602,7 @@ fn lua_mark(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         y: int_at(l, 2),
         r: r as i32,
         value: v.clamp(0, 30000),
-        until: input.time() + ms as i32,
+        until: input.time(l) + ms as i32,
     };
     s.with_mut(|st| st.mark(m));
     l.push_boolean(true);
@@ -1584,7 +1633,7 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
     s.scan(|world, st| {
         if st.danger_w <= 0 {
             let size = host_ops::map_size(world, true);
-            danger_build(world, &g.world, &g.me, st, size, now);
+            danger_build(world, g.world.num_players(), &g.me, st, size, now);
         }
     });
     Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
