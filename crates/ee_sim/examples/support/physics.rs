@@ -293,7 +293,7 @@ impl Driver {
         // Restore the active list before the fixture queues its own edits.
         // Otherwise the repair overwrites the tick-nine activation.
         let server_step = restored && round.is_some();
-        assert!(shared.fixups.records_for(self.store.as_ref()).next().is_none(), "unexpected host restore record");
+        assert!(shared.restore_before_input(self.store.as_ref()).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         let n = shared.clock.saved().mNumTicksDone + 1;

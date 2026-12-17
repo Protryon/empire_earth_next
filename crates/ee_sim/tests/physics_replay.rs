@@ -602,6 +602,7 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     let store = &driver.store;
     let shared = store.shared();
     shared.clock.retire();
+    shared.set_loaded_seed(Some(1234));
     shared.fixups.restore_tick(40, 234);
     shared.fixups.restore(RestoreRecord::Dump("unused".into()));
     let mut server = Server::default();
@@ -616,6 +617,15 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     assert!(step.tick.unwrap().is_none());
     assert_eq!(shared.random.seed(), 234);
     assert_eq!(shared.clock.saved().mCurrentTick, 40);
+    // A stale multiplayer seed must not overwrite the later tick repair.
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 234);
+    shared.set_loaded_seed(Some(345));
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 345);
+    shared.random.set_seed(456);
+    assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 456);
     let first = server.step(store, Some(batch(2)), Turn::default());
     assert!(first.tick.unwrap().is_some());
     assert!(first.skipped_dumps.is_empty());
