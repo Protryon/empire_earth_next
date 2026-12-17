@@ -75,9 +75,13 @@ pub fn compare(value: u32, op: u32, target: u32) -> bool {
 /// `EEAIRandomShuffle` (Dinkum's `random_shuffle` with the AI's generator): element k swaps with a draw of
 /// `GetRandom(0, k)` for k from 1, the first element left alone.
 pub fn shuffle<H: Host, T>(host: &mut H, values: &mut [T]) {
+    shuffle_with(values, |low, high| host.read(ScenarioRead::Random(low, high)) as i32)
+}
+
+fn shuffle_with<T>(values: &mut [T], mut draw: impl FnMut(i32, i32) -> i32) {
     for at in 1..values.len() {
         // the generator's `max(n - 1, 0)` of n = at + 1
-        let pick = host.read(ScenarioRead::Random(0, at as i32)) as usize;
+        let pick = draw(0, at as i32) as usize;
         values.swap(at, pick);
     }
 }
@@ -97,48 +101,59 @@ pub fn choose_player_recorded<H: Host>(host: &mut H, kind: i32, single: bool, li
 /// (-1 for none or a group).
 pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool) -> (i32, Vec<i32>) {
     let count = host.read(ScenarioRead::NumPlayers) as u32;
-    let mut result = -1i32;
-    let mut players = Vec::new();
-    match kind {
-        0 => {
-            result = 0;
-            players.push(0);
-        }
-        1..=4 => {
-            let op = if kind == 1 || kind == 3 { ScenarioRead::PlayerHuman } else { ScenarioRead::PlayerComputer };
-            for i in 1..count {
-                if host.read(op(i as i32)) != 0 {
-                    players.push(i as i32);
+    let choices = PlayerChoice::read(kind, count, |slot, human| {
+        let op = if human { ScenarioRead::PlayerHuman(slot) } else { ScenarioRead::PlayerComputer(slot) };
+        host.read(op) != 0
+    });
+    choices.resolve(single, |low, high| host.read(ScenarioRead::Random(low, high)) as i32)
+}
+
+/// Resolve all roster queries before a random draw can reenter that roster.
+pub(super) struct PlayerChoice {
+    kind: i32,
+    count: u32,
+    players: Vec<i32>,
+}
+
+impl PlayerChoice {
+    pub(super) fn read(kind: i32, count: u32, mut matches: impl FnMut(i32, bool) -> bool) -> Self {
+        let mut players = Vec::new();
+        match kind {
+            0 => players.push(0),
+            1..=4 => {
+                for i in 1..count {
+                    if matches(i as i32, kind == 1 || kind == 3) {
+                        players.push(i as i32);
+                    }
                 }
             }
-            if !players.is_empty() && (kind == 1 || kind == 2) {
-                shuffle(host, &mut players);
-                result = players[0];
-                if single {
-                    players = vec![result];
+            5 | 6 => players.extend((u32::from(kind == 6)..count).map(|slot| slot as i32)),
+            _ => {
+                let slot = kind.wrapping_sub(6);
+                if slot < count as i32 {
+                    players.push(slot);
                 }
             }
         }
-        5 | 6 => {
-            let first = if kind == 5 { 0 } else { 1 };
-            for i in first..count {
-                players.push(i as i32);
-            }
-            result = host.read(ScenarioRead::Random(first as i32, count.wrapping_sub(1) as i32)) as i32;
-            if single {
-                players = vec![result];
-            }
-        }
-        _ => {
-            result = kind.wrapping_sub(6);
-            if result < count as i32 {
-                players.push(result);
-            } else {
-                result = -1;
-            }
-        }
+        Self { kind, count, players }
     }
-    (result, players)
+
+    pub(super) fn resolve(self, single: bool, mut draw: impl FnMut(i32, i32) -> i32) -> (i32, Vec<i32>) {
+        let Self { kind, count, mut players } = self;
+        let result = match kind {
+            1 | 2 if !players.is_empty() => {
+                shuffle_with(&mut players, draw);
+                players[0]
+            }
+            1..=4 => return (-1, players),
+            5 | 6 => draw(i32::from(kind == 6), count.wrapping_sub(1) as i32),
+            _ => return (players.first().copied().unwrap_or(-1), players),
+        };
+        if single {
+            players = vec![result];
+        }
+        (result, players)
+    }
 }
 
 /// `EESMCondition::GetPlayerValue`: a player's value for a condition (a resource, a random one, population,

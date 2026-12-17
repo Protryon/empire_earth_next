@@ -839,7 +839,7 @@ impl ScenarioEdit<'_, '_> {
         let slot = i64::from(slot);
         match change {
             Change::Population { bonus, pending_player, amount } => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.fields.mShareBonus = bonus;
                 }
                 let (store, manager) = self.current().expect("live manager");
@@ -852,31 +852,40 @@ impl ScenarioEdit<'_, '_> {
             Change::StatisticSet(index, value) => series(handle, index).set_in(self.world, value),
             Change::Tribute { index, series: stat, delta, value } => {
                 series(handle, stat).raise_in(self.world, delta);
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.saved.mTributes[index] = value;
                 }
             }
             Change::Resource(index, value) => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.saved.mResourceCaps[index] = value;
                 }
             }
             Change::Variable(index, value) => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.saved.mScenarioVariables[index] = value;
                 }
             }
             Change::MiningLimit(value) => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.fields.mMiningLimit = value;
                 }
             }
             Change::Difficulty(value) => {
-                if let Some(cp) = self.player(slot).and_then(|p| p.computer.as_deref_mut()) {
+                if let Some(cp) = self.attribute_player(slot).and_then(|p| p.computer.as_deref_mut()) {
                     cp.fields.mDifficulty = value;
                 }
             }
         }
+    }
+
+    /// A standalone attribute edit targets the installed seat. A retained
+    /// live view must never fall back to it during a staged replacement.
+    fn attribute_player(&mut self, slot: i64) -> Option<&mut crate::world::Player> {
+        if self.view.is_some() {
+            return self.player(slot);
+        }
+        self.world.player_mut(crate::ids::PlayerId::from_index(usize::try_from(slot).ok()?)?)
     }
 
     pub(super) fn change_technology(
