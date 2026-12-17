@@ -17,6 +17,33 @@ use crate::scenario::technology_effects::ComputerEffect;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::CastTarget;
 
+#[path = "offline_effect.rs"]
+mod offline;
+pub use offline::{apply_offline, apply_offline_with_inputs, EffectError};
+
+fn trigger_changes(state: u32) -> &'static [super::effect_types::TriggerChange] {
+    use super::effect_types::TriggerChange::*;
+    match state {
+        0 => &[ResetTimer, SetOn(true)],
+        1 => &[SetOn(false)],
+        2 => &[SetFired(true)],
+        3 => &[SetFired(false)],
+        _ => &[],
+    }
+}
+
+fn requested_attribute(e: &EeScenarioEffectFields) -> SetAttribute {
+    SetAttribute {
+        attribute: e.mPlayerAttribute,
+        mode: e.mPlayerAttributeMode as i32,
+        amount: e.mPlayerAttributeAmount as i32,
+    }
+}
+
+fn daylight_hour(e: &EeScenarioEffectFields) -> f32 {
+    (e.mDaylightHour.wrapping_add(18) % 24) as f32 * HOUR_FRACTION
+}
+
 /// One read of an effect target. Release the World borrow before an
 /// action, then fetch the unit again if that action may have changed it.
 #[derive(Default, Clone, Copy)]
@@ -247,19 +274,8 @@ pub(super) fn execute<H: EffectHost>(h: &mut H, action: &Action, cinematic: bool
         },
         2 => player_effect(h, e),
         3 => {
-            use crate::scenario::effect_types::TriggerChange::*;
-            let mut set = |change| {
+            for &change in trigger_changes(e.mTriggerState) {
                 h.change_trigger(e.mTrigger, change);
-            };
-            match e.mTriggerState {
-                0 => {
-                    set(ResetTimer);
-                    set(SetOn(true));
-                }
-                1 => set(SetOn(false)),
-                2 => set(SetFired(true)),
-                3 => set(SetFired(false)),
-                _ => {}
             }
         }
         5 => game_effect(h, e),
@@ -321,14 +337,7 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     h.fade_screen(false);
                 }
             }
-            4 => h.set_player_attribute(
-                p,
-                SetAttribute {
-                    attribute: e.mPlayerAttribute,
-                    mode: e.mPlayerAttributeMode as i32,
-                    amount: e.mPlayerAttributeAmount as i32,
-                },
-            ),
+            4 => h.set_player_attribute(p, requested_attribute(e)),
             5 => {
                 if exists(h) {
                     use super::technology_effects::TechnologyChange;
@@ -417,8 +426,7 @@ const HOUR_FRACTION: f32 = 1.0 / 24.0;
 fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     match e.mGameAction {
         0 => {
-            let hour = (e.mDaylightHour.wrapping_add(18) % 24) as f32;
-            h.set_time_of_day(hour * HOUR_FRACTION);
+            h.set_time_of_day(daylight_hour(e));
         }
         1 => {
             h.set_time_of_day_running(e.mCycleTime > 0);

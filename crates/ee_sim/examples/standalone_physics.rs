@@ -5,6 +5,8 @@
 //! ignition are scripted. The player ledger and spread tests decide outcomes.
 //! The fixture saves the production clock plus its own scenario state. This
 //! covers the shared phases only. Full matches require more gameplay systems.
+#[path = "support/match_replay.rs"]
+mod match_replay;
 #[path = "support/physics.rs"]
 mod physics;
 #[path = "support/process.rs"]
@@ -245,7 +247,9 @@ fn main() -> std::io::Result<()> {
     }
     let checkpoints = [24, 1027, 3072];
     let (trace, events, checksum) = replay(4096, &checkpoints);
-    process::verify(4096, &checkpoints)?;
+    process::verify(4096, &checkpoints, false)?;
+    process::verify(40, &[8, 12, 24], true)?;
+    println!("standalone scenario PASS | two seats | delayed effects | fresh process to victory");
     println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | presentation immediate/delayed/off | lockstep {checksum:08x} | trace {trace:016x} | fresh process PASS");
     Ok(())
 }

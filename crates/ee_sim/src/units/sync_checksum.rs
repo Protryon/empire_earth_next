@@ -4,6 +4,16 @@
 
 use crate::World;
 
+pub const MAP_FLAG: u32 = 4;
+
+/// The caller supplies the number of processed input messages from its own replay stream.
+/// Only a map diagnostic advances state, by one 64 x 64 window.
+pub fn compute(world: &mut World, flags: u32, processed: u32) -> u32 {
+    let parts = ChecksumParts::read(world, flags, processed);
+    let map = if parts.includes_map() { crate::app::map::compute_checksum(world) as u32 } else { 0 };
+    parts.finish_in(world, map)
+}
+
 pub struct ChecksumParts {
     sum: u32,
     flags: u32,
@@ -20,28 +30,41 @@ impl ChecksumParts {
             sum = sum.wrapping_add(super::cu_life::diagnostic_checksum(world, unit, flags));
             handle = unit.tile_node.map_or(0, |link| link.next as u64);
         }
+        // Once published, the RTS slots take priority over staged players.
+        // A standalone world can instead own the complete roster directly.
+        let view = crate::world::WorldView::from_world(world);
         if flags & (0x200 | 0x40) != 0 {
-            if let Some(view) = crate::world::WorldView::from_world(world) {
-                let players = view.published_players().map(|p| p.handle());
-                sum = sum.wrapping_add(super::group_obj::PlayerGroups::sync_checksum(world, players, flags));
-            }
+            use super::group_obj::PlayerGroups;
+            let groups = match view {
+                Some(view) => PlayerGroups::sync_checksum(world, view.published_players().map(|p| p.handle()), flags),
+                None => PlayerGroups::sync_checksum(world, world.players().map(|(_, p)| p.as_handle()), flags),
+            };
+            sum = sum.wrapping_add(groups);
         }
+        let ai = if view.is_some() { crate::ai::checksum(world) } else { crate::ai::installed_checksum(world) };
         sum = sum
             .wrapping_add(world.shared.clock.saved().mCurrentTick)
             .wrapping_add(world.shared.random.seed())
             .wrapping_add(processed)
-            .wrapping_add(crate::ai::checksum(world));
+            .wrapping_add(ai);
         Self { sum, flags }
     }
 
     pub fn includes_map(&self) -> bool {
-        self.flags & 4 != 0
+        self.flags & MAP_FLAG != 0
     }
     pub fn includes_continents(&self) -> bool {
         self.flags & 0x100 != 0
     }
     pub fn includes_calamities(&self) -> bool {
         self.flags & 0x10 != 0
+    }
+    pub fn finish_in(self, world: &World, map: u32) -> u32 {
+        let continents =
+            if self.includes_continents() { crate::astar::world_view::continent_checksum(world) } else { 0 };
+        let calamities =
+            if self.includes_calamities() { world.shared.environment.calamities.sync_checksum() as u32 } else { 0 };
+        self.finish(map, continents, calamities)
     }
     pub fn finish(self, map: u32, continents: u32, calamities: u32) -> u32 {
         self.sum.wrapping_add(map).wrapping_add(continents).wrapping_add(calamities)
@@ -64,6 +87,29 @@ mod tests {
         other.shared.random.generate();
         assert_eq!(check(), 11);
         assert_eq!(world.shared.random.seed(), u32::MAX);
+    }
+
+    #[test]
+    fn standalone_checks_include_installed_player_caps_until_publication() {
+        let mut world = World::new();
+        let mut p = Box::new(crate::world::Player::new());
+        p.rts.mPlayerID = 1;
+        p.saved.mResourceCaps[6] = 5;
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 19;
+        let handle = world.units_mut().insert(unit, true).1;
+        let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
+        p.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(active.to_raw() as usize);
+        world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
+        world.shared.random.set_seed(9);
+        assert_eq!(compute(&mut world, 0, 3), 22);
+        assert_eq!(compute(&mut world, 0x200, 3), 41);
+        let published = crate::world::view_tests::FakeWorld::default();
+        crate::world::game_hooks::GameSession::publish(
+            &mut world,
+            crate::world::WorldView::fixture(&published).fixture_records(),
+        );
+        assert_eq!(compute(&mut world, 0x200, 3), 12);
     }
 
     #[test]

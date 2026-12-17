@@ -35,6 +35,10 @@ pub fn checksum(world: &crate::World) -> u32 {
     sync_state_in(world, view.published_players().map(|p| p.handle()), None)
 }
 
+pub(crate) fn installed_checksum(world: &crate::World) -> u32 {
+    sync_state_in(world, world.players().map(|(_, player)| player.as_handle()), None)
+}
+
 pub(super) fn sync_state_in(
     w: &crate::World,
     players: impl Iterator<Item = u64>,

@@ -16,6 +16,8 @@ use std::sync::Arc;
 #[cfg(not(test))]
 #[path = "tick_ai.rs"]
 pub mod ai;
+#[path = "tick_offline.rs"]
+pub mod offline;
 
 /// An admitted tick with the active lists ready for civilization, resource
 /// and weather work. Idle and terminal clocks do not admit the active lists.

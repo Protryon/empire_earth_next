@@ -163,7 +163,7 @@ const MOVE_SEA: u8 = 4;
 const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
-fn exec(g: &Game<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
+fn exec(g: &Seat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
     let m = message(id, mode, values);
     case_ops::exec(g, s, &m, None);
 }
@@ -904,7 +904,7 @@ const LUA_TNONE: i32 = -1;
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let state = StateRef::charged(l, me_ptr, COST_CALL);
-    let player = input.game().map_or(0, |g| g.me.id() as i32);
+    let player = input.actor(l).map_or(0, |me| me.id() as i32);
     let kind = l.type_of(1);
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
         let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
@@ -1043,7 +1043,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     result(l, OK, 1, 0)
 }
 
-fn resource_of(g: &Game<'_>, k: i32) -> i32 {
+fn resource_of(g: &Seat<'_>, k: i32) -> i32 {
     g.me.player().saved.mResourceCaps[k as usize]
 }
 
@@ -1126,7 +1126,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     s.with_mut(|st| st.ids2.clear());
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let mut resource: i32 = -1;
     if l.type_of(1) == LUA_TSTRING {
         resource = match l.to_cstr(1).map_or(&b""[..], CStr::to_bytes) {

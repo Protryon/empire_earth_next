@@ -259,11 +259,13 @@ impl PlayerMutation for ClientConfig {
     }
 }
 
+#[path = "reply_checkpoint.rs"]
+mod reply_checkpoint;
+
 /// Continuation of a standalone AI replay after the current turn. The driver
 /// retains the unread reply tape separately and restores the game clock,
 /// roster and per-player save blocks before the next turn. This is not a
 /// game save format. No credentials, endpoint or network client are saved.
-#[cfg(not(test))]
 pub struct ReplyCheckpoint {
     slot: ReplySlot,
     request_seq: u64,

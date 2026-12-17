@@ -314,10 +314,7 @@ pub fn set_player_game_result(player: P, state: i32) {
 
 pub(crate) fn set_result_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, state: i32) {
     use ee_sim::units::player_rest::ResultChange;
-    let mut change = ResultChange::Request { player, state };
-    while let Some(message) = owner.update(|world| change.advance(world)) {
-        change = message.post();
-    }
+    ResultChange::Request { player, state }.apply(owner);
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
@@ -875,7 +872,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;
     wf(w).mVictoryEnabled = state_options(st).mVictory;
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);
-    super::app_direct::set_game_speed(w, sf(st).mGameSpeed);
+    super::app_direct::set_game_speed(w, ee_sim::netmsg::bodies::GameSpeed(sf(st).mGameSpeed));
     let observer = prts(super::records::world_current_player(w)).mObserverMode;
     crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
