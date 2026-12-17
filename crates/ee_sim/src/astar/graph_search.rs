@@ -321,6 +321,27 @@ impl GraphSearch {
         &mut self.goal
     }
 
+    fn grow_limit(&mut self) {
+        if (self.goal.rev_limit as u32) < STEP_BUDGET as u32 {
+            self.goal.rev_limit += 1;
+        }
+    }
+
+    pub(super) fn resume_queued(world: &mut crate::World, h: u64) -> Option<(bool, i64)> {
+        Self::advance_queue(
+            world,
+            h,
+            |search| CaptureRun::quiet(&search.notes),
+            |world, search, mut cap| {
+                let running = search.expand(world, &mut cap);
+                if running {
+                    search.grow_limit();
+                }
+                (running, i64::from(search.m.steps))
+            },
+        )
+    }
+
     /// Only an actual destructor needs the detached reset driver.
     pub(super) fn retire(world: &mut crate::World, h: u64, keep: bool) -> bool {
         let Some(search) = world.graph_searches.get(h) else { return true };
@@ -814,12 +835,7 @@ impl<T: GraphWorld> GraphMachines for T {
         .unwrap_or_default()
     }
     fn grow_graph_limit(&mut self, h: u64) {
-        configure(self.session(), h, |_, s| {
-            let current = s.goal.rev_limit;
-            if (current as u32) < STEP_BUDGET as u32 {
-                s.goal.rev_limit = current + 1;
-            }
-        });
+        configure(self.session(), h, |_, s| s.grow_limit());
     }
     fn reset_graph(&mut self, h: u64) {
         reset_search(self, h, |_, _, _| ());
@@ -1190,6 +1206,40 @@ mod tests {
         assert_eq!(point(&mut world, &mut route), [31.5, 9.5, 0.]);
         assert!(matches!(route.next(&mut world), Some(RouteAction::PrepareMove)));
         assert!(route.next(&mut world).is_none());
+    }
+
+    #[test]
+    fn borrowed_graph_resume_matches_detached_growth_then_yields_to_capture() {
+        let mut row = Row { owner: Default::default(), n: 64 };
+        row.session().update(|world| install_row(world, 64));
+        let first = row.new_graph(1, 66);
+        let second = row.new_graph(1, 66);
+        let mut flags = [false; 17];
+        flags[1] = true;
+        let request = crate::astar::request::new(row.session(), 9, 2, [1, 0], [64, 0], &flags);
+        for h in [first, second] {
+            row.start_graph(
+                h,
+                GraphStart {
+                    target: GraphTarget { unit: 0, request },
+                    modifier: None,
+                    tiles: [(1, 0), (64, 0)],
+                    player: 2,
+                    unlimited: false,
+                },
+                200,
+            );
+            assert!(row.run_graph(h, GraphRun::Start(200)).0);
+        }
+        let expected = row.run_graph(first, GraphRun::Resume);
+        assert!(expected.0);
+        row.grow_graph_limit(first);
+        assert_eq!(row.session().update(|w| GraphSearch::resume_queued(w, second)), Some(expected));
+        assert_eq!(graph_search_info(row.session(), first), graph_search_info(row.session(), second));
+        row.session().inspect(|w| w.shared.recording.clone()).attach(std::io::sink(), &[]).unwrap();
+        assert!(row.session().update(|w| GraphSearch::resume_queued(w, second)).is_none());
+        assert_eq!(graph_search_info(row.session(), first), graph_search_info(row.session(), second));
+        crate::astar::request::dereference(row.session(), request);
     }
 
     #[test]

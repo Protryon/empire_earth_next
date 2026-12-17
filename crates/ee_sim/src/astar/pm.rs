@@ -416,24 +416,56 @@ impl Expansion {
     }
 }
 
-/// A pass yields one machine at a time. A nested operation may change the
-/// next node. Only the spent budget survives between iterations.
+/// A pass spends one budget even if it switches from uninterrupted
+/// expansion to a writer or delivery. The last search may overshoot.
+#[derive(Default)]
 struct QueuePass {
-    queue: Queue,
     spent: i64,
+    delivery: Option<Expansion>,
 }
+
 impl QueuePass {
-    fn next(&self, m: &mut PathManager) -> Option<Expansion> {
+    fn next(&self, queue: Queue, m: &mut PathManager) -> Option<Expansion> {
         if self.spent >= STEP_BUDGET {
             return None;
         }
-        let node = *self.queue.entries(m).front()?;
-        Expansion::prepare(m, self.queue, node, false)
+        let node = *queue.entries(m).front()?;
+        Expansion::prepare(m, queue, node, false)
     }
 
-    fn run(queue: Queue, m: &mut PathManager, host: &mut dyn PathHost) -> bool {
-        let mut pass = Self { queue, spent: 0 };
-        while let Some(action) = pass.next(m) {
+    /// No output or user code can run here. When a writer is active,
+    /// leave its machine untouched for expansion with published queues.
+    fn advance(&mut self, queue: Queue, world: &mut crate::World, m: &mut PathManager) {
+        while let Some(action) = self.next(queue, m) {
+            let answer = match queue {
+                Queue::Graph => super::graph_search::GraphSearch::resume_queued(world, action.machine),
+                Queue::Tile => super::path_search::PathSearch::resume_queued(world, action.machine),
+            };
+            let Some((running, steps)) = answer else { break };
+            self.spent = self.spent.wrapping_add(steps);
+            if !running {
+                self.delivery = Some(action);
+                break;
+            }
+            let node = m.node_mut(action.node);
+            node.passes = node.passes.wrapping_add(1);
+            queue.entries(m).rotate_left(1);
+        }
+    }
+
+    fn run(self, queue: Queue, m: &mut PathManager, host: &mut dyn PathHost) -> bool {
+        let mut pass = self;
+        if let Some(action) = pass.delivery.take() {
+            // Apply even if this search crossed the budget. Keep the node
+            // pinned until all synchronous callbacks have returned.
+            m.active.push((action.pool, action.node));
+            let guard = ActiveSearch(m);
+            action.resume(guard.0, host, false);
+            if guard.0.pool != action.pool || guard.0.retired() {
+                return false;
+            }
+        }
+        while let Some(action) = pass.next(queue, m) {
             let (steps, _) = m.expand(host, action);
             pass.spent = pass.spent.wrapping_add(steps);
             if m.pool != action.pool || m.retired() {
@@ -2060,12 +2092,25 @@ struct Detached<'a> {
 }
 
 impl<'a> Detached<'a> {
-    fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld, resume: Option<&Running>) -> Option<Self> {
+    fn begin(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        resume: Option<&Running>,
+        work: Option<&mut Work>,
+    ) -> Option<Self> {
         let std::ops::ControlFlow::Continue(((), prepared)) = open_path(
             owner,
             resume,
             |_| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(()),
-            |world, running, _, _| running.take(world),
+            |world, running, _, _| {
+                if let Some(work) = work {
+                    running.edit(world, |world, m| match work {
+                        Work::Graphs(pass) => pass.advance(Queue::Graph, world, m),
+                        Work::Tiles(_, pass) => pass.advance(Queue::Tile, world, m),
+                        _ => {}
+                    })?;
+                }
+                running.take(world)
+            },
         );
         let (host, running, manager) = prepared?.into_manager()?;
         Some(Self { host, running, manager })
@@ -2180,7 +2225,7 @@ pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
 ) -> Option<R> {
-    Detached::begin(owner, None)?.run(body)
+    Detached::begin(owner, None, None)?.run(body)
 }
 
 /// A first-tick path operation takes the manager while the world is
@@ -2206,7 +2251,7 @@ impl SavedSearches {
     }
 
     pub(crate) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let Some(action) = Detached::begin(owner, Some(&self.running)) else {
+        let Some(action) = Detached::begin(owner, Some(&self.running), None) else {
             return;
         };
         action.run(|m, host| match self.graphs {
@@ -2256,8 +2301,8 @@ pub struct PathUpdate<'a> {
 }
 
 enum Work {
-    Graphs,
-    Tiles(u32),
+    Graphs(QueuePass),
+    Tiles(u32, QueuePass),
     Stranded { unit: u64, remaining: std::vec::IntoIter<i32> },
     Rebuild(u32),
 }
@@ -2280,7 +2325,7 @@ impl Work {
         if m.auto_paths.is_empty() {
             Self::tiles(m, time)
         } else {
-            Some(Self::Graphs)
+            Some(Self::Graphs(QueuePass::default()))
         }
     }
 
@@ -2288,7 +2333,7 @@ impl Work {
         if m.paths.is_empty() {
             Self::regions(m, time)
         } else {
-            Some(Self::Tiles(time))
+            Some(Self::Tiles(time, QueuePass::default()))
         }
     }
 
@@ -2303,14 +2348,14 @@ impl Work {
     fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> std::ops::ControlFlow<PathEdit, Option<Resume>> {
         use std::ops::ControlFlow::{Break, Continue};
         Continue(match self {
-            Self::Graphs => {
-                if !QueuePass::run(Queue::Graph, m, host) {
+            Self::Graphs(pass) => {
+                if !pass.run(Queue::Graph, m, host) {
                     return Continue(None);
                 }
                 (!m.paths.is_empty() || Self::can_repair(m)).then_some(Resume::AfterGraphs)
             }
-            Self::Tiles(time) => {
-                if !QueuePass::run(Queue::Tile, m, host) {
+            Self::Tiles(time, pass) => {
+                if !pass.run(Queue::Tile, m, host) {
                     return Continue(None);
                 }
                 let (history, regions) = m.record.due(time);
@@ -2516,8 +2561,8 @@ impl<'a> PathUpdate<'a> {
             self.scope = None;
             return None;
         }
-        while let Some(work) = self.work.take() {
-            let action = Detached::begin(self.owner, Some(&self.running))?;
+        while let Some(mut work) = self.work.take() {
+            let action = Detached::begin(self.owner, Some(&self.running), Some(&mut work))?;
             let result = action.run_then(
                 |m, host| work.run(m, host),
                 |world, m, action| {
