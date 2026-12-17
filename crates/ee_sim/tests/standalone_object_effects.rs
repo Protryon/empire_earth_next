@@ -539,14 +539,18 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
 }
 
 fn install_task_map(world: &mut World) {
+    install_square_map(world, 8);
+}
+
+fn install_square_map(world: &mut World, size: usize) {
     use ee_sim::world::Map;
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 8;
-    map.terrain.create_flat_mesh(4, 4);
-    map.reserve_tiles(64);
-    map.reset_grid(64);
-    for y in 0..8 {
-        for x in 0..8 {
+    map.rts.mSize = size as i32;
+    map.terrain.create_flat_mesh(size as i32 / 2, size as i32 / 2);
+    map.reserve_tiles(size * size);
+    map.reset_grid(size * size);
+    for y in 0..size {
+        for x in 0..size {
             let (index, _) = map.take_next_tile(2.).unwrap();
             map.set_grid_slot(x, y, Some(index));
         }
@@ -1038,6 +1042,13 @@ fn space_placement_registers_campaign_ships_transports_and_planet_fighters() {
     assert_created_unit(758, kUnitCategoryPlanetSpaceship);
 }
 
+#[test]
+fn campaign_buildings_complete_and_occupy_the_whole_footprint() {
+    for id in [34, 35, 36, 54, 62, 63, 64, 69, 245, 462, 830] {
+        assert_created_unit(id, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding);
+    }
+}
+
 fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> Session {
     create_unit_in(Session::new(), id, category)
 }
@@ -1052,7 +1063,26 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     };
     let slot = PlayerId::new(1).unwrap();
     let class_id = ClassId::new(id);
-    let marker = category == EEUnitCategory::kUnitCategoryBuilding;
+    let building = category == EEUnitCategory::kUnitCategoryBuilding;
+    let marker = building && matches!(id, 237 | 476 | 477);
+    let structure = building && !marker;
+    // dbobjects class, footprint, technology, and full health.
+    let (span, tech, hp) = match id {
+        34 => (2, 1071, 1500),
+        35 => (2, 1025, 4000),
+        36 => (2, 2023, 2000),
+        54 => (2, 2054, 1250),
+        62 => (2, 3101, 1000),
+        63 => (2, 4033, 1250),
+        64 => (2, 3014, 1250),
+        69 => (2, 13029, 6000),
+        245 => (4, 3104, 3500),
+        462 => (1, 4063, 1750),
+        830 => (1, 100_000, 500),
+        _ => (1, 0, 70),
+    };
+    let (left, top) = if span == 4 { (5, 6) } else { (3, 4) };
+    let vital = structure && !matches!(id, 62 | 462 | 830);
     let ship = matches!(category, EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalTransport);
     let plane = category == EEUnitCategory::kUnitCategoryAirplane;
     let air = plane
@@ -1068,10 +1098,12 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         758 => 3,
         _ => 0,
     };
-    let terrain = if ship {
+    let terrain = if ship || id == 36 {
         ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize
     } else if space {
         ee_sim::game_ids::EETerrainType::kTerrainSpace as usize
+    } else if structure {
+        3
     } else {
         0
     };
@@ -1086,18 +1118,50 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     };
     s.owner.shared().clock.set_standalone_rate(2, 1.);
     let area = s.owner.update(|world| {
-        install_task_map(world);
+        install_square_map(world, if span == 4 { 16 } else { 8 });
         let mut class = UnitClass::new();
         let c = &mut class.fields;
         c.mUnitType = u32::from(id);
         c.mCategory = category as u32;
-        c.mTileSize = 1;
+        c.mTileSize = span;
         c.mIsComplex = 1;
         c.mIsDeletable = true;
         if marker {
             c.mFamily = ee_sim::unit_ids::EEUnitFamily::kUnitFamilyAmbient as u32;
             c.mIsDecoration = matches!(id, 476 | 477);
             c.mBlocksTile = id == 237;
+        } else if structure {
+            use ee_sim::unit_ids::EEUnitFamily::*;
+            c.mIsTower = id == 462;
+            c.mFamily = if c.mIsTower { kUnitFamilyTowers } else { kUnitFamilyBuilding } as u32;
+            c.mDomains = if c.mIsTower { EEUnitMovementFlag::kMovementLand as u8 } else { 0 };
+            c.mIsLandBuildingClass = true;
+            c.mBlocksTile = true;
+            c.mIsCollidable = true;
+            c.mIsVital = vital;
+            c.mTechnology = tech;
+            if id == 245 {
+                c.mWonderBonus = 6;
+                c.mWonderUnitSet = 54;
+            }
+            let map = world.map_mut().unwrap();
+            for x in left..left + span {
+                for y in top..top + span {
+                    let tile = map.tile_mut(i64::from(x), i64::from(y)).unwrap();
+                    tile.set_terrain_type(terrain as i32);
+                    if id == 36 {
+                        tile.set_height(-2.);
+                        map.terrain.set_is_water(x as u32, y as u32, true);
+                    }
+                }
+            }
+            if id == 36 {
+                for x in left..=left + span {
+                    for y in top..=top + span {
+                        map.terrain.set_z(x as u32, y as u32, -2.);
+                    }
+                }
+            }
         } else if air || space {
             c.mDomains = domain as u8;
             c.mCruiseAltitude = if space && !fighter { 0.4 } else { 2. };
@@ -1140,8 +1204,8 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             _ => 0,
         };
         c.mTerrainTypes[terrain] = true;
-        c.mBuildsOnElevation = true;
-        c.mHitPoints = 70;
+        c.mBuildsOnElevation = !structure || matches!(id, 36 | 462 | 830);
+        c.mHitPoints = hp;
         world.unit_classes_mut().insert(class_id, class);
         world.initialize_player_groups(slot);
         let player = world.player_mut(slot).unwrap();
@@ -1151,11 +1215,11 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         let area = store.new_element(Areas);
         store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
         let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
-        region.set_anchor(3, 4);
-        region.mRect.mLeft = 3.;
-        region.mRect.mRight = 3.;
-        region.mRect.mTop = 4.;
-        region.mRect.mBottom = 4.;
+        region.set_anchor(left, top);
+        region.mRect.mLeft = left as f32;
+        region.mRect.mRight = (left + span - 1) as f32;
+        region.mRect.mTop = top as f32;
+        region.mRect.mBottom = (top + span - 1) as f32;
         let obj = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
         obj.mUnits.items.clear();
         let f = &mut obj.mFields;
@@ -1177,11 +1241,11 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         assert_eq!(world.shared.random.seed(), 37);
         assert_eq!(world.unit_count(), 1);
         let mut stats = UnitClassUpgrade::new(Some(class_id));
-        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mMaxHitPoints = hp;
         if plane || fighter {
             stats.fields.mFlightTime = 125;
         }
-        if ship || air || space {
+        if ship || air || space || structure {
             stats.fields.mTerrainMask = 1 << terrain;
         }
         stats.fields.mScale = 1.;
@@ -1211,8 +1275,46 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
     s.owner.update(|world| {
         assert_eq!(world.shared.random.seed(), 37);
-        world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect.mLeft = 3.;
+        world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect.mLeft = left as f32;
     });
+    if structure && tech != 100_000 {
+        assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+        s.owner.update(|world| {
+            let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
+            let epoch = world.tech().tree_fields(tree).epochs()[0];
+            let node = world.tech_mut().prepare_node(epoch);
+            let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+            fields.mID = tech;
+            fields.mKind = if id == 245 { 4 } else { 1 };
+            world.tech_mut().index_database_node(epoch, 0, node);
+        });
+    }
+    if id == 245 {
+        use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
+        assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+        s.owner.update(|world| {
+            let mut sets = vec![DbUnitSet::default(); 55];
+            sets[54].mID = 54;
+            ReplaceSets(&sets).apply_in(world);
+            world.shared.clock.update(|clock| clock.mGameTime = 12345);
+        });
+    }
+    if span == 2 {
+        // (5,6) is valid, but the allocated grid extends past the mesh
+        // at its far corner. Reject before shuffling placement candidates.
+        s.owner.update(|world| {
+            let rect = &mut world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect;
+            rect.mRight = 5.;
+            rect.mBottom = 6.;
+        });
+        assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), 37);
+            let rect = &mut world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect;
+            rect.mRight = 4.;
+            rect.mBottom = 5.;
+        });
+    }
     if plane || fighter {
         assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
         s.owner.update(|world| {
@@ -1247,8 +1349,30 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
         let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
         assert_eq!(unit.unit.mUnitClass, Some(class_id));
-        if marker {
+        if building {
             assert_eq!(unit.complex.mRegenerationTimer, 1000);
+        }
+        if structure {
+            assert!(unit.complex.mIsBuilt);
+            assert_eq!(player.saved.mNumVitalBuildings, i32::from(vital));
+            let map = world.map().unwrap();
+            for x in left..left + span {
+                for y in top..top + span {
+                    let tile = map.tile(i64::from(x), i64::from(y)).unwrap();
+                    assert!(tile.has_unit(unit.as_handle()));
+                    if span > 1 {
+                        assert_eq!(tile.height(), if id == 36 { -2. } else { 0. });
+                    }
+                }
+            }
+            if id == 36 {
+                assert_eq!(unit.physical_model.location.m[2][3], 0.);
+            }
+            if id == 245 {
+                assert_eq!(unit.complex.mCloaked, 12345);
+                assert!(player.fields.mHealsUnits);
+                assert!(player.objects.mHealedUnitSet.is_some());
+            }
         }
         if matches!(
             category,
@@ -1283,8 +1407,8 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             assert_eq!(pose[2][3], 0.);
         }
         assert_eq!(unit.rts.mPlayer, Some(slot));
-        assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
-        assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
+        assert_eq!(unit.rts.mTile, Some(TilePos::new(left as u16, top as u16)));
+        assert!(world.map().unwrap().tile(i64::from(left), i64::from(top)).unwrap().has_unit(unit.as_handle()));
     });
     let lock = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 7, mStance: 2, ..Default::default() });
     apply(&mut s, lock).unwrap();
