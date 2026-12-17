@@ -957,7 +957,7 @@ fn weather_and_land_publish_together_without_graph_requests() {
     use ee_sim::astar::pm::{call, PathCall, PathReply};
 
     let (source, walker) = land_session();
-    source.store.shared().environment.install_manager(1);
+    source.store.update(|world| world.storms.install_manager(1));
     queue_land(&source.store, walker);
     let schedule = StormSchedule::default();
     let bytes = schedule.checkpoint_with_routes(&source.store, 1, &[]).unwrap();
@@ -971,7 +971,7 @@ fn weather_and_land_publish_together_without_graph_requests() {
     assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(Some((54, 32))));
 
     let (occupied, other) = land_session();
-    occupied.store.shared().environment.install_manager(3);
+    occupied.store.update(|world| world.storms.install_manager(3));
     assert!(StormSchedule::restore_checkpoint(&occupied.store, 2, schedule.max_storms, &bytes).is_err());
     assert_eq!(call(&occupied.store, PathCall::PathGoal { unit: other }), PathReply::Goal(None));
 }
@@ -985,7 +985,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     };
     let (a, first) = land_session();
     let (b, second) = land_session();
-    a.store.shared().environment.install_manager(1);
+    a.store.update(|world| world.storms.install_manager(1));
     let schedule = StormSchedule::default();
     assert_eq!(schedule.checkpoint(&a.store, 1).unwrap(), schedule.checkpoint_with_routes(&a.store, 1, &[]).unwrap());
     let graph = pm::call(
