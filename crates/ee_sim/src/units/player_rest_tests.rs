@@ -4,14 +4,9 @@ enum Call {
     ContinentId,
     TownContinent,
     TownClosest,
-    GoalQueues,
-    ClearGoalQueue,
     ClassStats,
     StatsMediaCount,
     ButtonLoads,
-    RemoveFromTile,
-    RemoveFromRegion,
-    InfluenceRemove,
     SetManagerContains,
     Waypoints,
     NextWaypoint,
@@ -36,7 +31,6 @@ struct World {
 
     continent: u16,
     town_continents: Vec<(u64, u16)>,
-    goal_queues: u32,
     stats: Vec<u64>,
     media: Vec<(u64, i32)>,
     waypoint_unit: Option<u64>,
@@ -46,8 +40,6 @@ struct World {
 
     calls: Vec<(Call, u64, i64, i64)>,
     refs: Vec<(char, u64)>,
-    complex: bool,
-    on_tile: bool,
     rect_units: Vec<u64>,
     ring: Vec<[i32; 2]>,
 }
@@ -59,9 +51,6 @@ impl World {
 
     fn observe(&mut self, op: Call, a: u64, b: i64, c: i64) {
         self.calls.push((op, a, b, c));
-    }
-    fn ops(&self) -> Vec<Call> {
-        self.calls.iter().map(|c| c.0).collect()
     }
 }
 
@@ -78,20 +67,6 @@ impl ReloadHost for World {
     }
     fn refresh_upgrades(&mut self, _: u64) {
         self.refs.push(('u', 0));
-    }
-}
-
-impl UnitRemoval for World {
-    fn remove_from_tile(&mut self, unit: u64) {
-        self.observe(RemoveFromTile, unit, 0, 0);
-    }
-    fn remove_from_region_if_placed(&mut self, unit: u64) {
-        if !self.on_tile {
-            return;
-        }
-        self.observe(RemoveFromRegion, unit, 0, 0);
-        let (x, y) = self.tile(unit);
-        self.observe(InfluenceRemove, unit, x as i64, y as i64);
     }
 }
 
@@ -161,19 +136,6 @@ impl TownSearch for World {
             self.calls.push((TownClosest, town, x as i64, y as i64));
             Some(self.closest.iter().find(|(id, _)| *id == town).unwrap().1)
         })
-    }
-}
-
-impl RemovedUnitOrders for World {
-    fn goal_queues(&mut self, unit: u64) -> u32 {
-        self.observe(GoalQueues, unit, 0, 0);
-        self.goal_queues
-    }
-    fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
-        self.observe(ClearGoalQueue, unit, queue as i64, 0);
-    }
-    fn is_complex(&mut self, _: u64) -> bool {
-        self.complex
     }
 }
 
@@ -258,13 +220,6 @@ fn restore_removes_only_the_first_matching_ally_from_each_retained_player() {
     assert_eq!(allies(players[0]), &[4, 5]);
     assert_eq!(allies(players[1]), &[4, 5]);
     assert_eq!(allies(players[2]), &[4, 5, 5]);
-}
-
-#[test]
-fn removed_unit_clears_its_goal_queues() {
-    let mut w = World { complex: true, goal_queues: 2, ..Default::default() };
-    unit_removed(&mut w, 9);
-    assert_eq!(w.calls.iter().filter(|c| c.0 == ClearGoalQueue).count(), 2);
 }
 
 #[test]
@@ -381,16 +336,6 @@ fn editor_resources_are_set_before_the_player_is_installed() {
     pl.saved.mResourceCaps = [1, 2, 3, 4, 5, 6, 7];
     set_all_resources(&mut world, player, 7);
     assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps, [1, 2, 7, 7, 7, 7, 7]);
-}
-
-#[test]
-fn removing_a_unit_leaves_its_region_only_on_a_tile() {
-    let mut w = World::default();
-    removing_unit(&mut w, 9);
-    assert_eq!(w.ops(), vec![RemoveFromTile]);
-    let mut w = World { on_tile: true, ..Default::default() };
-    removing_unit(&mut w, 9);
-    assert_eq!(w.calls.last(), Some(&(InfluenceRemove, 9, 3, 4)));
 }
 
 #[test]

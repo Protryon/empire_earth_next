@@ -62,12 +62,6 @@ pub trait TownSearch {
     fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
 }
 
-pub trait RemovedUnitOrders {
-    fn is_complex(&mut self, unit: u64) -> bool;
-    fn goal_queues(&mut self, unit: u64) -> u32;
-    fn clear_goal_queue(&mut self, unit: u64, queue: u32);
-}
-
 /// Test runs may keep the idle local player in the game. The driver reads
 /// the count after the match, even if the player records have been retired.
 #[derive(Debug, Default)]
@@ -171,18 +165,6 @@ pub fn checksum(world: &crate::World, player: u64, out: &mut ErrorChecksum) -> P
         .map(|tree| world.tech().tree_checksum(tree))
         .unwrap_or_default();
     PlayerChecksum { tree, sum: sum.wrapping_add(saved.mPopulationCount as u32) }
-}
-
-/// `UnitRemoved(unit)`: a complex unit's goal queues cleared.
-pub fn unit_removed<H: RemovedUnitOrders + ?Sized>(h: &mut H, unit: u64) {
-    if unit == 0 || !h.is_complex(unit) {
-        return;
-    }
-    let mut i = 0;
-    while i < h.goal_queues(unit) {
-        h.clear_goal_queue(unit, i);
-        i += 1;
-    }
 }
 
 /// Remove the first matching ally for each player retained by the load.
@@ -464,17 +446,6 @@ impl WonderChange {
 /// `SetAllResources(value)`: resources 2..6.
 pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
     world.player_by_handle_mut(player).expect("resource owner").saved.mResourceCaps[2..7].fill(value);
-}
-
-pub trait UnitRemoval {
-    fn remove_from_tile(&mut self, unit: u64);
-    fn remove_from_region_if_placed(&mut self, unit: u64);
-}
-
-/// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
-pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
-    h.remove_from_tile(unit);
-    h.remove_from_region_if_placed(unit);
 }
 
 /// Silent results are stored immediately. Keep an owned name across
@@ -1092,28 +1063,6 @@ pub mod game {
 
     pub struct Game<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
-    pub(in crate::units) struct RemoveUnit<'a>(pub(in crate::units) &'a dyn crate::world::game_hooks::GameWorld);
-
-    impl UnitRemoval for RemoveUnit<'_> {
-        fn remove_from_tile(&mut self, unit: u64) {
-            crate::units::uck_dispatch::game::remove_from_tiles(self.0, unit);
-        }
-        fn remove_from_region_if_placed(&mut self, unit: u64) {
-            let Some(class) = rec::with_unit_and_class_in(self.0, unit, |_, unit, class| {
-                unit.rts.mTileNode.map(|_| class.map_or(0, crate::world::UnitClass::as_handle))
-            })
-            .flatten() else {
-                return;
-            };
-            crate::units::uck_dispatch::game::region_membership(
-                self.0,
-                class,
-                unit,
-                crate::cp::influence::InfluenceChange::Remove,
-            );
-        }
-    }
-
     impl FootprintRecords for crate::World {
         fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]> {
             crate::units::waypoints::advance_outside(rec::unit_mut_in(self, unit)?, bounds)
@@ -1248,25 +1197,6 @@ pub mod game {
         fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
             use crate::units::player::PlayerQuery;
             NearestTown { point, continent }.query_in(self.0, player)
-        }
-    }
-
-    impl RemovedUnitOrders for RemoveUnit<'_> {
-        fn goal_queues(&mut self, unit: u64) -> u32 {
-            crate::units::goals::queue_count(self.0, unit) as u32
-        }
-        fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
-            crate::units::cu_misc::clear_goal_queue(
-                &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
-                i64::from(queue),
-            );
-        }
-        fn is_complex(&mut self, u: u64) -> bool {
-            crate::units::rec::with_unit_in(self.0, u, |v| {
-                v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            })
-            .unwrap_or(false)
         }
     }
 

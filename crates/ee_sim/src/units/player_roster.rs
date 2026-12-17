@@ -187,7 +187,7 @@ enum Action {
     Killing { id: UnitId, unit: LifecycleUnit, next: Option<UnitId> },
     Next(usize),
     Removing { unit: u64, id: SavedUnitId, index: usize, sight: bool },
-    Removed { unit: u64, index: usize },
+    ClearQueue { unit: u64, index: usize, queue: u32 },
     Release { unit: LifecycleUnit, index: usize },
     FinalizeKilled { release: FinalRelease, index: usize },
     RemovalsDone,
@@ -259,6 +259,22 @@ impl Action {
         Self::Done
     }
 
+    /// UnitRemoved checks the object kind once, but callbacks can change the
+    /// queue count. Re-read it on every step. Invalidation uses the final kind.
+    fn after_removal(w: &mut World, player: u64, (unit, index): (u64, usize), queue: u32) -> Self {
+        let row = w.units().get_by_handle(unit);
+        if row.is_some_and(|u| {
+            (queue != 0 || u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+                && queue < u.goal_queues().len() as u32
+        }) {
+            return Self::ClearQueue { unit, index, queue };
+        }
+        let count = &mut w.player_by_handle_mut(player).unwrap().rts.mUnitCount;
+        *count = count.wrapping_sub(1);
+        let unit = LifecycleUnit::read(unit, w.units().get_by_handle(unit));
+        Self::Release { unit, index: index + 1 }
+    }
+
     fn advance(self, w: &mut World, player: u64) -> Self {
         match self {
             Self::Pending(cursor) | Self::PendingAdded { cursor, .. } => Self::pending(w, player, cursor),
@@ -304,15 +320,9 @@ impl Action {
             Self::Removing { unit, id, index, .. } => {
                 remove(w, player, unit, id);
                 w.with_unit_store_ctx(|s, _| s.remove_stored_unit(unit));
-                Self::Removed { unit, index }
+                Self::after_removal(w, player, (unit, index), 0)
             }
-            Self::Removed { unit, index } => {
-                let count = &mut w.player_by_handle_mut(player).unwrap().rts.mUnitCount;
-                *count = count.wrapping_sub(1);
-                // The removal callback may have changed the object kind.
-                let unit = LifecycleUnit::read(unit, w.units().get_by_handle(unit));
-                Self::Release { unit, index: index + 1 }
-            }
+            Self::ClearQueue { unit, index, queue } => Self::after_removal(w, player, (unit, index), queue + 1),
             Self::RemovalsDone => {
                 w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[Killed].clear();
                 Self::Done
@@ -356,22 +366,37 @@ impl Action {
     }
 }
 
+enum WalkMode {
+    Additions,
+    Removals,
+    KillAll,
+}
+
 /// Resolve the next slot only after callbacks for the previous player have
 /// returned. The recipient stays pinned throughout that player's walk.
 pub(crate) struct RosterWalk {
     slots: std::ops::Range<usize>,
-    removals: bool,
+    mode: WalkMode,
     current: Option<(u64, Action)>,
     groups: Option<Box<super::group_obj::GroupRemovals>>,
 }
 
 impl RosterWalk {
     pub(crate) fn additions(players: usize) -> Self {
-        Self { slots: 0..players, removals: false, current: None, groups: None }
+        Self { slots: 0..players, mode: WalkMode::Additions, current: None, groups: None }
     }
 
     pub(crate) fn removals(players: usize) -> Self {
-        Self { removals: true, ..Self::additions(players) }
+        Self { mode: WalkMode::Removals, ..Self::additions(players) }
+    }
+
+    fn single(player: u64, action: Action) -> Self {
+        let mode = match action {
+            Action::BeginKills => WalkMode::KillAll,
+            Action::Next(_) => WalkMode::Removals,
+            _ => WalkMode::Additions,
+        };
+        Self { mode, current: Some((player, action)), ..Self::additions(0) }
     }
 
     /// An empty slot or a finished list needs no delivery. A sight,
@@ -384,7 +409,7 @@ impl RosterWalk {
                     let Some(player) = self.slots.find_map(|slot| crate::app::active::player_at(world, slot)) else {
                         return false;
                     };
-                    let action = if self.removals {
+                    let action = if matches!(self.mode, WalkMode::Removals) {
                         Action::Next(0)
                     } else {
                         Action::Pending(PendingCursor::new(PendingPass::Add { release: true }, false))
@@ -399,7 +424,13 @@ impl RosterWalk {
                 }
                 self.groups = None;
             }
-            let next = action.advance(world, player);
+            let release_pending = matches!(self.mode, WalkMode::KillAll) && matches!(action, Action::RemovalsDone);
+            let mut next = action.advance(world, player);
+            if release_pending {
+                // KillAll also drains unregistered units after group callbacks
+                // and after the killed list has been cleared.
+                next = Action::pending(world, player, PendingCursor::new(PendingPass::Release, false));
+            }
             if matches!(next, Action::RemovalsDone) {
                 self.groups = super::group_obj::GroupRemovals::begin(world, player);
                 self.current = Some((player, next));
@@ -426,7 +457,6 @@ pub(super) fn add_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: 
 #[cfg(not(test))]
 pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     change_roster(owner, player, Action::BeginKills);
-    super::player_units::release_pending_units(owner, player);
 }
 
 #[cfg(not(test))]
@@ -436,14 +466,14 @@ pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, play
 
 #[cfg(not(test))]
 fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, action: Action) {
-    let walk = RosterWalk { slots: 0..0, removals: false, current: Some((player, action)), groups: None };
+    let walk = RosterWalk::single(player, action);
     crate::app::active::drain_roster(owner, walk);
 }
 
 #[cfg(not(test))]
 impl RosterWalk {
     pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        use super::{player_rest, unit_calls::game};
+        use super::{uck_dispatch::game as tiles, unit_calls::game};
         let (player, mut action) = self.current.take().expect("pending roster notification");
         match action {
             Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => game::sight_here_in(owner, unit, true),
@@ -464,10 +494,16 @@ impl RosterWalk {
                 if sight {
                     game::sight_here_in(owner, unit, false);
                 }
-                player_rest::removing_unit(&mut player_rest::game::RemoveUnit(owner), unit);
+                if let Some(class) = tiles::remove_from_tiles(owner, unit) {
+                    tiles::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Remove);
+                }
             }
-            Action::Removed { unit, .. } => {
-                player_rest::unit_removed(&mut player_rest::game::RemoveUnit(owner), unit);
+            Action::ClearQueue { unit, queue, .. } => {
+                super::cu_misc::clear_goal_queue(
+                    &mut super::cu_body::game::Game::for_owner(owner),
+                    unit,
+                    i64::from(queue),
+                );
             }
             Action::Release { unit, .. } => unit.invalidate(owner),
             Action::FinalizeKilled { release, index } => {
@@ -609,6 +645,27 @@ mod tests {
     }
 
     #[test]
+    fn only_kill_all_drains_pending_holders_after_group_cleanup() {
+        use super::super::player_lists::PlayerList;
+        let mut world = World::new();
+        let mut pl = Box::new(crate::world::Player::new());
+        pl.lists = Some(Box::default());
+        pl.group_lists = Some(Default::default());
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit);
+        let player = world.register_unplaced_player(pl);
+        assert!(!RosterWalk::single(player, Next(0)).advance(&mut world));
+        let mut walk = RosterWalk::single(player, BeginKills);
+        assert!(walk.advance(&mut world));
+        let Some((_, PendingRelease { cursor, release })) = walk.current.take() else { panic!("last pending unit") };
+        assert_eq!(release.unit, unit);
+        world.units_mut().remove(key);
+        walk.current = Some((player, Pending(cursor)));
+        assert!(!walk.advance(&mut world));
+        assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
+    }
+
+    #[test]
     fn kill_all_captures_next_before_callback_and_queues_each_unit_once() {
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());
@@ -672,6 +729,32 @@ mod tests {
     }
 
     #[test]
+    fn queue_cleanup_rechecks_length_and_defers_the_count_until_invalidation() {
+        let mut w = World::new();
+        let mut pl = Box::new(crate::world::Player::new());
+        pl.rts.mUnitCount = 2;
+        let p = w.register_unplaced_player(pl);
+        let mut record = Box::new(crate::world::Unit::new(true));
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.push_goal_queue(1);
+        let (key, unit) = w.units_mut().insert(record, true);
+        let mut action = Action::after_removal(&mut w, p, (unit, 4), 0);
+        assert_eq!(action, ClearQueue { unit, index: 4, queue: 0 });
+        let row = w.units_mut().get_mut(key).unwrap();
+        row.push_goal_queue(2);
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        action = action.advance(&mut w, p);
+        assert_eq!(action, ClearQueue { unit, index: 4, queue: 1 });
+        assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 2);
+        action = action.advance(&mut w, p);
+        let simple = LifecycleUnit::read(unit, None);
+        assert_eq!(action, Release { unit: simple, index: 5 });
+        assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 1);
+        // A simple object at the beginning skips even populated queues.
+        assert_eq!(Action::after_removal(&mut w, p, (unit, 5), 0), Release { unit: simple, index: 6 });
+    }
+
+    #[test]
     fn ids_buckets_and_the_owner_list() {
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());
@@ -713,11 +796,9 @@ mod tests {
             action = action.advance(&mut w, p);
             assert_eq!(action, Removing { unit, id: SavedUnitId::new(id), index, sight: false });
             action = action.advance(&mut w, p);
-            assert_eq!(action, Removed { unit, index });
             assert_eq!(w.unit_store.object_of(id), None);
             assert!(!w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
-            assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 3 - index as u32);
-            action = action.advance(&mut w, p);
+            assert_eq!(w.player_by_handle(p).unwrap().rts.mUnitCount, 2 - index as u32);
             assert_eq!(
                 action,
                 Release { unit: LifecycleUnit::read(unit, w.units().get_by_handle(unit)), index: index + 1 }

@@ -543,7 +543,7 @@ pub(super) fn link_footprint(
     map: u64,
     tiles: &mut impl Iterator<Item = Tile>,
     add: bool,
-) -> bool {
+) -> Option<super::cu_records::FinalRelease> {
     for [x, y] in tiles {
         let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
         let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
@@ -551,14 +551,12 @@ pub(super) fn link_footprint(
             tile.add_unit_raw(step.handle);
             step.retain();
         } else if tile.remove_unit_raw(step.handle) {
-            // A count of zero leaves the final holder in place for
-            // release_unit_ref_in to dispatch after this borrow.
-            if step.key.and_then(|id| step.world.units_mut().release_holder(id)) == Some(0) {
-                return true;
+            if let Some(last) = super::cu_records::FinalRelease::take(step.world, step.handle) {
+                return Some(last);
             }
         }
     }
-    false
+    None
 }
 
 /// Keep a snapshot of the current tile only. Moving or killing an occupant
