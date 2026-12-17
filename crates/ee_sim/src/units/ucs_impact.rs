@@ -83,7 +83,7 @@ impl ImpactHost for Terrain<'_> {
     fn ground(&mut self, p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample {
         let same_tile = goal.is_some_and(|[x, y]| {
             let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
-            ImpactSite::published(self.world, self.unit).is_some_and(|site| site.same_tile(tx, ty))
+            ImpactSite::for_order(self.world, self.unit).is_some_and(|site| site.same_tile(tx, ty))
         });
         GroundSample { height: crate::terrain::ground::project_in(self.world, 0, p)[2], same_tile }
     }
@@ -164,7 +164,7 @@ impl ImpactRequest {
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
                 input.position = super::unit_geom::position_of_in(world, unit);
             } else {
-                input = ImpactSite::published(world, unit).expect("a live unit").projectile();
+                input = ImpactSite::for_order(world, unit).expect("a live unit").projectile();
                 input.kind = EE_COMBAT_IMPACT_PROJECTILE_GROUND;
             }
             input.bomb = i32::from(world.unit_classes().by_handle(class).is_some_and(|c| c.fields.mCategory == 11));
@@ -243,7 +243,7 @@ pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64,
 }
 
 /// Ground queries must use the published map, which can lag behind
-/// installation. The unit's own position still uses its active tile.
+/// installation. Standalone orders instead use their installed terrain.
 struct ImpactSite<'a> {
     unit: crate::world::UnitView<'a>,
     motion: &'a crate::world::unit_fields::EeUnitsComplexUnitFields,
@@ -251,9 +251,8 @@ struct ImpactSite<'a> {
 }
 
 impl<'a> ImpactSite<'a> {
-    fn published(world: &'a crate::World, unit: u64) -> Option<Self> {
-        let published =
-            crate::world::WorldView::from_world(world).and_then(|view| view.map()).map_or(0, |map| map.handle());
+    fn for_order(world: &'a crate::World, unit: u64) -> Option<Self> {
+        let published = rec::order_map(world).map_or(0, |map| map.handle());
         Self::new(world, unit, published)
     }
 

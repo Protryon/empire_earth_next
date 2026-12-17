@@ -42,14 +42,7 @@ impl ImpactEffect {
             }
             Self::Death { graphic, at: [x, y, z], project } => {
                 // Project against the published map, which can differ from the map under construction.
-                let height = if project {
-                    let map = WorldView::from_world(world)
-                        .and_then(|view| world.map_by_handle(view.rts().get().mMap as usize as u64))
-                        .expect("terrain map");
-                    crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
-                } else {
-                    z
-                };
+                let height = if project { crate::terrain::ground::project_in(world, 0, [x, y, z])[2] } else { z };
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
                     graphic_effect: graphic,
@@ -363,10 +356,11 @@ impl Shot<'_> {
             }) {
                 crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.unit);
             }
-            let elapsed = match WorldView::from_world(w).map_or(0, |world| world.tick_ms() as i32) {
-                0 => 1,
-                t => t,
+            let clock = match WorldView::from_world(w) {
+                Some(view) => view.physics(),
+                None => w.shared.clock.standalone_snapshot(),
             };
+            let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });
             let (time, cloak) = timer.changes(flight, elapsed);
             let unit = w.units_mut().get_mut(id)?;
             if let Some(time) = time {
@@ -649,6 +643,25 @@ mod tests {
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.mStats = None);
         shot.begin_impact(None);
         owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCurrentPhysicsAction, 2));
+    }
+
+    #[test]
+    fn projectile_and_missile_timers_use_only_a_published_or_standalone_clock() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        let shared = owner.inspect(|w| w.shared.clone());
+        shared.clock.set_rate(16, 1.);
+        // Live load has a clock but has not published an RTS header.
+        assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
+        assert_eq!(shot.flight().flight_time, 16);
+        shared.clock.set_standalone_rate(20, 1.);
+        assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
+        assert_eq!(shot.flight().flight_time, 66);
+        assert!(shot.finish_motion(FlightTimer::Missile).is_none());
+        assert_eq!((shot.flight().flight_time, shot.flight().cloak), (16, 0));
+        assert!(shot.finish_motion(FlightTimer::Torpedo).is_some());
+        assert_eq!(shot.flight().flight_time, 0);
     }
 
     #[test]
