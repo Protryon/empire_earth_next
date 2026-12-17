@@ -64,6 +64,8 @@ struct Native {
 struct Catalog {
     objects: world_save::NativeCatalog,
     tech: world_save::NativeTechnologies,
+    events: Vec<u8>,
+    effects: Vec<u8>,
     engines: Vec<manifest::Entry>,
     data: Arc<SimulationData>,
     families: Vec<u8>,
@@ -78,6 +80,9 @@ impl Catalog {
         use ee_sim::tech::civ::CivDatabase;
         let mut world =
             self.objects.build_world(&self.tech, self.data.clone(), &self.families, &self.sets, &self.scripts).unwrap();
+        ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
+            .unwrap()
+            .install_in(world.tech_mut());
         let price = &self.data.rules.civ_builder.powers_cost;
         let cost = if price.world_row < 0 {
             price.long
@@ -558,6 +563,8 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
         )
         .unwrap();
+        let events = compile(b"dbevents");
+        let effects = compile(b"dbeffects");
         let families = compile(b"dbfamily");
         let sets = compile(b"dbunitset");
         let powers = compile(b"dbcivpowers");
@@ -588,7 +595,19 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             objects.build_world(&tech, data.clone(), &families, &bad, &scripts).err(),
             Some("cyclic native unit set")
         );
-        Catalog { objects, tech, engines: manifest.entries, data, families, sets, scripts, powers, categories }
+        Catalog {
+            objects,
+            tech,
+            events,
+            effects,
+            engines: manifest.entries,
+            data,
+            families,
+            sets,
+            scripts,
+            powers,
+            categories,
+        }
     });
     for path in std::env::split_paths(&paths) {
         eprintln!("Checking native mesh and route from {}", path.display());
