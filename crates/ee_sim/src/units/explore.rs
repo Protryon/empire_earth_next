@@ -590,7 +590,7 @@ mod tests {
         let (_, handle) = w.units_mut().insert(unit, false);
 
         assert_eq!(area_bounds(&w, handle), None);
-        w.shared.clock.set_standalone_rate(2, 1.);
+        w.set_standalone_rate(2, 1.);
         assert_eq!(w.continent_of(handle), 1);
         assert_eq!(w.continent_at(1, 1), 8);
         assert_eq!(View(&w).path_area([1, 1]), 1);

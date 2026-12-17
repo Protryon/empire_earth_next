@@ -818,7 +818,7 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
     let published = WorldView::from_world(world);
     let installed = published.is_none() && world.ai_schedule.installed;
     let current = if installed {
-        world.shared.clock.saved().mCurrentTick
+        world.saved_physics().mCurrentTick
     } else {
         published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32)
     };

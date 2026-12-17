@@ -579,7 +579,7 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     let mut observer = Player::new();
     observer.rts.mObserverMode = true;
     let (resources, notice) =
-        tick.civilization(CivilizationInputs { server: true, local: Some(&observer), ..Default::default() });
+        tick.civilization(CivilizationInputs { server: true, ..Default::default() }.with_local(Some(&observer)));
     assert!(!notice.blink);
     assert_eq!(notice.notice, Some(CivNotice::Warning));
     assert!(shared.clock.saved().mResourceTimerPending);
@@ -846,4 +846,72 @@ fn weak_script_access_cannot_consume_a_physics_tick() {
     assert_eq!(shared.clock.saved(), before);
     assert_eq!(shared.random.seed(), seed);
     assert!(TickDriver::begin(driver.store.as_ref(), 42).is_some());
+}
+
+#[test]
+fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
+    use std::sync::Arc;
+
+    for replace in [false, true] {
+        let store = Arc::new(WorldStore::default());
+        let shared = store.shared();
+        store.update(|world| {
+            world.set_physics_rate(2, 1.);
+            world.admit_live_batch(1);
+        });
+        let during_draw = Arc::downgrade(&store);
+        shared.random.set_trace(Some(Arc::new(move |_, _| {
+            during_draw.upgrade().unwrap().update(|world| {
+                let mut saved = world.shared.clock.saved();
+                assert_eq!((saved.mGameTime, saved.mTicksToProcess), (500, 1));
+                if replace {
+                    *world = World::new();
+                    world.admit_live_batch(7);
+                } else {
+                    saved.mTicksToProcess = 4;
+                    saved.mTickStartTime = 12;
+                    world.install_legacy_physics(saved);
+                }
+            });
+        })));
+        let tick = TickDriver::begin(store.as_ref(), 14);
+        shared.random.set_trace(None);
+        let saved = store.inspect(|world| world.shared.clock.saved());
+        if replace {
+            assert!(tick.is_none());
+            assert_eq!((saved.mGameTime, saved.mTicksToProcess), (0, 7));
+            assert_eq!(shared.clock.saved().mTicksToProcess, 1);
+        } else {
+            assert_eq!(tick.unwrap().clock_ms(), 500.);
+            assert_eq!((saved.mPreviousTickStartTime, saved.mTickStartTime, saved.mTicksToProcess), (12, 14, 3));
+        }
+    }
+}
+
+#[test]
+fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
+    let store = WorldStore::default();
+    store.update(|world| {
+        world.set_standalone_rate(2, 1.);
+        world.admit_live_batch(1);
+        world.storms.install_manager(1);
+    });
+    let tick = TickDriver::begin(&store, 10).unwrap();
+    let weather = tick.civilization(CivilizationInputs::default()).0.after_civilization();
+    let original = store.shared().random.seed();
+    store.update(|world| {
+        *world = World::new();
+        world.storms.install_manager(1);
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTimeOfDayRuns: true,
+            ..world.shared.clock.saved()
+        });
+    });
+    let before = store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed()));
+    let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+    let (storms, sample) = weather.weather(0.1, 0.25, Some(manager));
+    assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
+    assert!(storms.advance_storms().1.is_none());
+    assert_eq!(store.shared().random.seed(), original);
+    assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed())), before);
 }

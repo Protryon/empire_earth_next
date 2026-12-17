@@ -262,12 +262,13 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         }
         // Most hits settle in the first post-damage borrow. Only a live,
         // moving space unit needs a break for the two recoil draws.
+        let installed = owner.tick_session().map(|s| s.random.as_ref());
         let mut roll = None;
         let (sample, idle) = loop {
             let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
                 if let Some(strike) = &strike {
                     if let Err(recoil) = strike.settle(step.world, step.key, roll.take()) {
-                        return Err((recoil, step.world.shared.random.clone()));
+                        return Err((recoil, installed.is_none().then(|| step.world.shared.random.clone())));
                     }
                 }
                 let sample = ActionSample::read(step.world, unit, target);
@@ -277,7 +278,10 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             });
             match result {
                 Ok(done) => break done,
-                Err((recoil, random)) => roll = Some(recoil.sample(random.generate(), random.generate())),
+                Err((recoil, pinned)) => {
+                    let random = installed.or(pinned.as_deref()).expect("recoil stream");
+                    roll = Some(recoil.sample(random.generate(), random.generate()));
+                }
             }
         };
         if let Some(sample) = sample {

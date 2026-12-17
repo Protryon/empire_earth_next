@@ -835,7 +835,7 @@ impl TimedEffect {
                 let previous = speed
                     .as_deref()
                     .copied()
-                    .or_else(|| world.shared.clock.standalone_speed())
+                    .or_else(|| world.standalone_speed())
                     .filter(|s| s.is_finite() && *s > 0.)
                     .ok_or(unsupported)?;
                 let next = super::cinematic_speed(&e);

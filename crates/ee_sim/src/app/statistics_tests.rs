@@ -194,7 +194,10 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     let mut arena = crate::World::new();
     let random = arena.shared.random.clone();
     random.set_seed(27);
-    arena.shared.clock.update(|time| time.mGameTime = 10_000);
+    arena.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 10_000,
+        ..arena.shared.clock.saved()
+    });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
         player.rts.mPlayerID = id;

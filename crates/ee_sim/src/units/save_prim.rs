@@ -56,6 +56,28 @@ pub trait SaveIo {
 /// Only commit the resulting values once the enclosing record is complete.
 pub(crate) struct NativeFields<'a>(pub &'a [u8]);
 
+impl<'a> NativeFields<'a> {
+    pub(crate) fn number(&mut self) -> Result<u32, &'static str> {
+        self.take().map(u32::from_le_bytes).ok_or("truncated native field")
+    }
+    pub(crate) fn flag(&mut self) -> Result<bool, &'static str> {
+        match self.take() {
+            Some([0]) => Ok(false),
+            Some([1]) => Ok(true),
+            _ => Err("invalid saved flag"),
+        }
+    }
+    pub(crate) fn text(&mut self) -> Result<&'a [u8], &'static str> {
+        let len = self.number()? as usize;
+        let (value, tail) = self.0.split_at_checked(len).ok_or("truncated native string")?;
+        if value.last() != Some(&0) {
+            return Err("unterminated native string");
+        }
+        self.0 = tail;
+        Ok(&value[..len - 1])
+    }
+}
+
 impl NativeFields<'_> {
     pub(crate) fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
         let (field, rest) = self.0.split_first_chunk()?;
@@ -110,9 +132,32 @@ impl SaveIo for crate::units::player_save::SaveCtx {
 
 /// Byte runs used by improvement levels and town areas.
 pub trait FilePrims {
+    /// In-memory readers can reject oversized runs before allocating them.
+    fn remaining_bytes(&self) -> Option<usize> {
+        None
+    }
+
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32;
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32;
 }
+impl FilePrims for NativeFields<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+
+    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
+        let Some((bytes, rest)) = self.0.split_at_checked(data.len()) else { return 1 };
+        data.copy_from_slice(bytes);
+        self.0 = rest;
+        *read = bytes.len() as u32;
+        0
+    }
+
+    fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {
+        1
+    }
+}
+
 impl FilePrims for crate::units::player_save::SaveCtx {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
         match self.file().read_text(data) {

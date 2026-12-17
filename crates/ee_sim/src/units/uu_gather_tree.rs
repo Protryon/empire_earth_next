@@ -301,7 +301,7 @@ mod tests {
         crate::astar::pm::install_standalone(&mut w, cm);
 
         assert_eq!(View(&w).forest_id([1, 1]), 0);
-        w.shared.clock.set_standalone_rate(2, 1.);
+        w.set_standalone_rate(2, 1.);
         let mut view = View(&w);
         let id = view.forest_id([1, 1]);
         assert_eq!(id, 1);

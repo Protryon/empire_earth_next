@@ -217,11 +217,16 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership {
         use std::ops::ControlFlow::{Break, Continue};
-        match self
-            .roster(|r| r.plan_member(kind, unit, pending).map_continue(|tie| (tie, r.world.shared.random.clone())))
-        {
+        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        match self.roster(|r| {
+            r.plan_member(kind, unit, pending)
+                .map_continue(|tie| (tie, installed.is_none().then(|| r.world.shared.random.clone())))
+        }) {
             Break(choice) => choice,
-            Continue((tie, random)) => tie.choose(|hi| random.generate_int(0, hi)),
+            Continue((tie, pinned)) => {
+                let random = installed.or(pinned.as_deref()).expect("area membership stream");
+                tie.choose(|hi| random.generate_int(0, hi))
+            }
         }
     }
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {

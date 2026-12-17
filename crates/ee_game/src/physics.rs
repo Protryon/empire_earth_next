@@ -982,7 +982,7 @@ pub(crate) fn post_daylight(command: DaylightCommand) {
 fn apply_daylight(p: P, command: DaylightCommand) {
     // Commit before waiting for the writer. A concurrent scenario may
     // restart the cycle before we project the snapped hour.
-    if let Some(hour) = object(p).shared.clock.apply_daylight(&[command]) {
+    if let Some(hour) = object(p).shared.clock.deliver_daylight(command) {
         gc::world_write_lock(true);
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, hour);
         gc::world_write_lock(false);
@@ -1103,8 +1103,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
             server: gc::net::present() && gc::net::global().is_server(),
             scenario_editor: crate::screens::ui_objects::in_scenario_editor(),
             scenario_game: options().mIsScenarioGame,
-            local: view.current_player().map(|p| p.player()),
+            ..Default::default()
         }
+        .with_local(view.current_player().map(|p| p.player()))
     } else {
         CivilizationInputs::default()
     };
@@ -1686,7 +1687,7 @@ mod tests {
         assert_eq!((snapshot.mTickStartTime, snapshot.mPreviousTickStartTime), (-1, -1));
         assert!(!input.pending());
         store.update(|world| world.admit_live_batch(1));
-        assert!(PhysicsTick::begin(&physics.shared, 13).is_some());
+        assert!(store.update(|world| PhysicsTick::begin(world, 13)).is_some());
         store.update(|world| world.finish_physics_tick(15));
         let after = sample();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime, after.mTickGapSum), (13, -1, 14));

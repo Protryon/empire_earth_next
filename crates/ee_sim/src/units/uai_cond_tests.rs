@@ -366,18 +366,21 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
     world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
     // The original melee attack expires below 2501. A fresh no-goal wait
     // would require at least 3000, even on the lowest draw.
-    let owner = std::sync::Arc::new(TestOwner(std::sync::Mutex::new(world)));
+    let owner = std::sync::Arc::new(crate::world::game_hooks::WorldStore::new(world));
     let observer = owner.clone();
+    let before = std::sync::Arc::strong_count(&stream);
     stream.set_trace(Some(std::sync::Arc::new(move |stream, _| {
         stream.set_trace(None);
-        let mut world = observer.0.try_lock().expect("draw outside the world borrow");
-        let u = world.units_mut().get_mut(id).unwrap();
-        u.complex.mCollisionResolutionCount = 2600.;
-        u.complex.mActiveGoal = None;
+        observer.update(|world| {
+            assert_eq!(std::sync::Arc::strong_count(&world.shared.random), before);
+            let u = world.units_mut().get_mut(id).unwrap();
+            u.complex.mCollisionResolutionCount = 2600.;
+            u.complex.mActiveGoal = None;
+        });
     })));
     assert!(obstacle(owner.as_ref(), unit));
     assert_eq!(stream.seed(), ee_base::random::URandom::new(7).next_in_series());
-    assert_eq!(owner.0.lock().unwrap().units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
+    assert_eq!(owner.inspect(|w| w.units().get(id).unwrap().complex.mCollisionResolutionCount), 0.);
 }
 
 #[test]

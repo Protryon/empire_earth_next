@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `3cadbb1fe9`. All counts are static Rust call sites. File paths
+Inventory at `475e293ea1`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -42,28 +42,34 @@ for ownership of machine storage.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2967` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
-| `astar/pm.rs:2429` | Complete the command, release a walker, or publish queues for nested work |
-| `astar/search_pool.rs:79` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
+| `astar/pm.rs:3016` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2478` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/search_pool.rs:102` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
 
-Five production sites call `during_callback`, down from 27. Two suspend
-installed queues. The three uninstalled fallback paths have no live queues
-to publish. The extra call at line 1017 is test-only.
+**Installed managers have zero unconditional suspensions.** Five production
+calls to `during_callback` remain, down from 27. They handle uninstalled
+managers that have no live queues to publish. Synthetic hosts also use these
+fallbacks. The extra graph start at line 1017 is test-only.
 
-| Lines | Calls | Action |
+| Lines in `astar/pm.rs` | Calls | Uninstalled fallback |
 |---|---:|---|
-| 754 | 1 | Release or discard a search outside an installation |
-| 949 | 1 | Deliver a tile path outside an installation |
-| 966 | 1 | Deliver a graph route outside an installation |
-| 1135, 1159 | 2 | Start a short or full tile path |
+| 754 | 1 | Release or discard a search |
+| 949, 966 | 2 | Deliver tile and graph results |
+| 1056, 1082 | 2 | Start short and full tile searches |
 
-Eight sites publish only when a World edit encounters work requiring
-reentry. These cover a node holder at line 589, machine and node retirement
-at line 732, tile delivery at line 956, graph delivery at line 974,
-the first ASGR writer at line 1024, forced or resumed expansion at line
-1215, bounded search retirement at line 1274 and destruction of a waiting
-group at line 1979. The call at line 2451 implements the common suspension
-operation above.
+Ten sites can publish the installed queues if work in a World edit
+requires reentry. Each can finish without a suspension. Line 2500
+implements the common suspension used by the fallbacks above.
+
+| Lines in `astar/pm.rs` | Calls | Conditional publication |
+|---|---:|---|
+| 589, 732 | 2 | A final walker release for a node or machine |
+| 956, 974 | 2 | Tile path delivery or a pending graph goal |
+| 1024 | 1 | The first ASGR writer |
+| 1061, 1087 | 2 | Short and full tile starts |
+| 1264 | 1 | Forced or resumed expansion |
+| 1323 | 1 | Bounded walker destruction |
+| 2028 | 1 | Destruction of a waiting group |
 
 ## Starting and restoring searches
 
@@ -76,6 +82,23 @@ runs its initial expansion together after cancellation. Only an active
 ASGR writer causes publication. The writer sees the live queues without
 the machine. The edit reclaiming the queues checks the installation before
 returning that machine, even if a replacement reused the same handle.
+
+Full starts at `astar/path_search.rs:1080` share grid preparation,
+walker binding, contact footprints and expansion in one edit when capture
+is inactive. Short starts at line 1380 also keep a request without a unit
+borrowed through result handling and reset. A live unit needs delivery
+after expansion. An incompatible bounded machine or old walker still goes
+through the release driver. The recording path at `astar/pm_bounded.rs:267`
+preserves PMSP before ASRN and the unit footprint records in between.
+
+`ArenaOrigin` checks the original installation before restoring storage
+in `astar/search_pool.rs:138`. Reset and clear preserve the installation
+but remove its bounded slot, so outstanding short callbacks also observe
+a weak reference to a lazily allocated, data-free token at
+`astar/path_search.rs:817`. A reset during PMSP releases the goal's
+walker. A reset during ASRN finds the machine detached, so the returning
+callback discards that machine first. In both cases the implicit node
+holder is released last, leaving a nested bounded replacement untouched.
 
 Claiming a saved graph or tile machine now decodes its storage, restores
 the goal and retains the walker in the same edit. Only unbound machines
@@ -99,8 +122,8 @@ receive a path or a saved graph has a separate goal walker, `QueuePass`
 carries the spent budget and the completed node into delivery. The driver
 pins the node and applies its result without expanding it again. A forced
 completion or a search after delivery can expand in a single edit. Quiet
-group completions retire in that same edit. Fresh tile setup, ASRN and ASGR
-still use the detached driver. During the writer, the live queues are
+group completions retire in that same edit. Restored tiles that still need
+setup and ASRN or ASGR writers use the detached driver. During the writer, the live queues are
 available for reentry but the active machine is absent. After a writer
 returns, the manager checks the installation, pool, queued node and machine
 handle before growing the limit. This avoids a second machine edit. A reset
@@ -135,8 +158,9 @@ retire already-released spares with the first batch of request references.
 
 1. **Batch quiet expansions after delivery.** The resumed pass borrows
    once per expansion. Continue the borrowed loop with the remaining
-   budget after revalidating the installation, pool and current queue. Keep ASRN and ASGR outside the borrow and preserve their
-   order relative to PMRQ.
+   budget after revalidating the installation, pool and current queue.
+   Keep ASRN and ASGR outside the borrow and preserve their order relative
+   to PMRQ.
 2. **Combine saved bindings and setup.** Resolve saved handles in the edit
    that decodes each machine. Waiters registered during resolution belong to
    the next tick. Preserve the original unit release and request binding order.

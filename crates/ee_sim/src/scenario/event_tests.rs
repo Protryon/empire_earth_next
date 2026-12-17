@@ -490,7 +490,7 @@ fn only_a_standalone_tree_linked_in_both_directions_can_supply_an_event_actor_by
     world.set_player(slot, player);
     let actor = |w: &crate::World| EventActor::from_tree(w, tree, None).player;
     assert_eq!(actor(&world), 0);
-    world.shared.clock.set_standalone_rate(16, 1.);
+    world.set_standalone_rate(16, 1.);
     assert_eq!(actor(&world), world.player_handle(slot));
     world.player_mut(slot).unwrap().objects.mTechnologies = None;
     assert_eq!(actor(&world), 0);

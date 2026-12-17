@@ -537,7 +537,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
         });
         world.set_player(player, ai);
         assert_eq!(crate::astar::pm_host::stranded_unit(world, ids[0]), 0);
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         keys
     });
     let mut tick = PathUpdate::begin(owner).unwrap();
@@ -646,13 +646,17 @@ fn quiet_group_request_finishes_in_the_admitting_edit() {
 }
 
 fn movement_map(world: &mut crate::World) -> u64 {
+    movement_grid(world, 8)
+}
+
+fn movement_grid(world: &mut crate::World, size: usize) -> u64 {
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 8;
+    map.rts.mSize = size as _;
     map.rts.mU19561C = 8;
-    map.reserve_tiles(64);
-    map.reset_grid(64);
-    for x in 0..8 {
-        for y in 0..8 {
+    map.reserve_tiles(size * size);
+    map.reset_grid(size * size);
+    for x in 0..size {
+        for y in 0..size {
             let (id, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, y, Some(id));
         }
@@ -723,6 +727,103 @@ fn short_search_keeps_pmsp_before_asrn_and_abandons_a_replacement() {
 }
 
 #[test]
+fn captured_short_search_in_a_reset_pool_continues_with_a_full_route() {
+    use crate::astar::search_note::TAG_TILE_RUN;
+    #[derive(Clone, Default)]
+    struct Runs(Arc<Mutex<Vec<i32>>>);
+    impl std::io::Write for Runs {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if u32::from_le_bytes(bytes[..4].try_into().unwrap()) == TAG_TILE_RUN {
+                self.0.lock().unwrap().push(i32::from_le_bytes(bytes[8..12].try_into().unwrap()));
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let (unit, recording) = owner.update(|world| {
+        movement_grid(world, 32);
+        world.set_standalone_rate(2, 1.);
+        let mut terrain = crate::astar::cm::EeAStarCmRecord::new();
+        terrain.width = 32;
+        terrain.height = 32;
+        terrain.continent_ids = Some(vec![1; 32 * 32].into());
+        install_standalone(world, terrain);
+        let class = crate::ids::ClassId::new(1);
+        let mut land = crate::world::UnitClass::new();
+        land.fields.mTerrainTypes[0] = true;
+        world.unit_classes_mut().insert(class, land);
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.mUnitID = 17;
+        row.unit.mUnitClass = Some(class);
+        let (_, unit) = world.units_mut().insert(row, false);
+        world.unit_ids.register(17, unit as usize);
+        (unit, world.shared.recording.clone())
+    });
+    let runs = Runs::default();
+    recording.attach(runs.clone(), &[]).unwrap();
+    with_manager(owner, |m, host| {
+        m.reset(host);
+        assert_ne!(m.pool, 0);
+        // The short budget cannot span the route. Publishing its capture
+        // must not make this already-reset pool appear newly retired.
+        m.request_unit_path(host, unit, (3, 6), (26, 29), false, -1, false, None, false);
+    })
+    .unwrap();
+    assert_eq!(*runs.0.lock().unwrap(), [4, 1]);
+}
+
+#[test]
+fn short_reset_drops_only_the_old_walker_and_preserves_a_nested_bounded_slot() {
+    use crate::astar::path_search::{bounded_handle, tile_info_in, Bounded, ShortPath};
+    use crate::astar::search_note::TAG_TILE_RUN;
+    struct Reset {
+        owner: Weak<TestOwner>,
+        tag: u32,
+    }
+    impl std::io::Write for Reset {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.tag == u32::from_le_bytes(bytes[..4].try_into().unwrap()) {
+                let owner = self.owner.upgrade().unwrap();
+                with_manager(owner.as_ref(), |m, host| {
+                    m.reset(host);
+                    assert_eq!(host.prepare_bounded(19), 2);
+                })
+                .unwrap();
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    for tag in [0x5053_4d50, TAG_TILE_RUN] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let (map, id, unit, recording) = owner.update(|world| {
+            let map = movement_map(world);
+            let mut row = Box::new(crate::world::Unit::new(true));
+            row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (id, unit) = world.units_mut().insert(row, false);
+            (map, id, unit, world.shared.recording.clone())
+        });
+        recording.attach(Reset { owner: Arc::downgrade(&cell), tag }, &[]).unwrap();
+        let request = ShortPath { unit, spec: TileSpec { map, kind: 1 }, tiles: [(1, 3), (6, 3)], queued: 0 };
+        assert_eq!(with_manager(owner, |m, host| m.launch_short(host, request)), Some(None));
+        assert_eq!(bounded_handle(owner), 2);
+        owner.inspect(|world| {
+            assert_eq!(tile_info_in(world, 1, false).machine_type, 0);
+            assert_eq!(tile_info_in(world, 2, false).machine_type, 4);
+            assert_eq!(world.units().holders(id), Some(1));
+        });
+    }
+}
+
+#[test]
 fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery() {
     use crate::astar::path_search::{ShortPath, ShortStep};
     let cell = install_for_test();
@@ -747,34 +848,57 @@ fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery()
     });
 }
 
+struct TileWriter {
+    owner: Weak<TestOwner>,
+    replace: bool,
+}
+impl std::io::Write for TileWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use crate::astar::path_search::{tile_info_in, PathSearch};
+        use crate::astar::search_note::TAG_TILE_RUN;
+        assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_TILE_RUN);
+        let owner = self.owner.upgrade().unwrap();
+        let mut world = owner.0.try_lock().expect("ASRN outside World");
+        assert!(world.path_manager.as_ref().unwrap().queues().is_some());
+        assert_eq!(tile_info_in(&world, 1, false).machine_type, 0);
+        if self.replace {
+            world.path_manager = None;
+            install(&mut world);
+            world.tile_searches = Default::default();
+            assert_eq!(world.tile_searches.insert(PathSearch::new(false, 77, 0)), 1);
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn bounded_readers_skip_a_replacement_after_asrn() {
+    use crate::astar::{path_search::tile_info_in, pm_bounded};
+    for with_margin in [true, false] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let map = owner.update(movement_map);
+        let recording = owner.inspect(|world| world.shared.recording.clone());
+        recording.attach(TileWriter { owner: Arc::downgrade(&cell), replace: true }, &[]).unwrap();
+        let mut host = test_services(owner);
+        if with_margin {
+            let result = pm_bounded::find_bounded_path(&mut host, 0, map, 1, (1, 3), (6, 3), 6);
+            assert_eq!(result, (false, Vec::new()));
+        } else {
+            let mut path = Vec::new();
+            pm_bounded::find_path(&mut host, 0, map, (1, 3), (6, 3), [0; 4], &mut path, 1, 6, None, None);
+            assert!(path.is_empty());
+        }
+        assert_eq!(owner.inspect(|world| tile_info_in(world, 1, false).machine_type), 77);
+    }
+}
+
 #[test]
 fn first_tile_run_matches_capture_and_keeps_a_replacement_machine() {
-    use crate::astar::path_search::{tile_info_in, PathSearch, TileMachines};
-    use crate::astar::search_note::TAG_TILE_RUN;
-    struct Writer {
-        owner: Weak<TestOwner>,
-        replace: bool,
-    }
-    impl std::io::Write for Writer {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_TILE_RUN);
-            let owner = self.owner.upgrade().unwrap();
-            let mut world = owner.0.try_lock().expect("ASRN outside World");
-            assert!(world.path_manager.as_ref().unwrap().queues().is_some());
-            assert_eq!(tile_info_in(&world, 1, false).machine_type, 0);
-            if self.replace {
-                world.path_manager = None;
-                install(&mut world);
-                world.tile_searches = Default::default();
-                assert_eq!(world.tile_searches.insert(PathSearch::new(false, 77, 0)), 1);
-            }
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
+    use crate::astar::path_search::{tile_info_in, TileMachines};
     let mut quiet = None;
     for (capture, replace) in [(false, false), (true, false), (true, true)] {
         let cell = install_for_test();
@@ -782,7 +906,7 @@ fn first_tile_run_matches_capture_and_keeps_a_replacement_machine() {
         let map = owner.update(movement_map);
         if capture {
             let recording = owner.inspect(|w| w.shared.recording.clone());
-            recording.attach(Writer { owner: Arc::downgrade(&cell), replace }, &[]).unwrap();
+            recording.attach(TileWriter { owner: Arc::downgrade(&cell), replace }, &[]).unwrap();
         }
         let result = with_manager(owner, |m, host| {
             let machine = host.new_tile(TileSpec { map, kind: 1 });
@@ -2302,9 +2426,10 @@ impl crate::astar::path_search::Bounded for Fake {
             BoundedBudget::Find { .. } => 0,
         }
     }
-    fn run_bounded(&mut self, _: Option<EePathBounds>) {
+    fn run_bounded(&mut self, _: Option<EePathBounds>) -> bool {
         self.calls += 1;
         self.short_runs += 1;
+        true
     }
     fn short_result(&mut self, _: u64, unit: u64) -> (bool, Tile) {
         if unit != 0 {
@@ -2604,19 +2729,28 @@ impl crate::astar::graph_search::GraphMachines for Fake {
 
 #[test]
 fn offline_region_deadlines_follow_the_admitted_clock_only() {
-    let world = crate::World::new();
-    let staged = crate::World::new();
-    for w in [&world, &staged] {
-        w.shared.clock.update(|s| s.mGameTime = 42_000);
+    let mut world = crate::World::new();
+    let mut staged = crate::World::new();
+    for w in [&mut world, &mut staged] {
+        w.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 42_000,
+            ..w.shared.clock.saved()
+        });
     }
-    staged.shared.clock.set_rate(4, 1.5);
-    world.shared.clock.set_standalone_rate(4, 1.5);
+    staged.set_physics_rate(4, 1.5);
+    world.set_standalone_rate(4, 1.5);
     let mut manager = PathManager::default();
     manager.set_region_updates(PathClock::read(&world), true, false);
     assert_eq!(manager.next_region_time, 57_000);
-    world.shared.clock.update(|s| s.mGameTime = 56_999);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 56_999,
+        ..world.shared.clock.saved()
+    });
     assert!(Work::first(&manager, PathClock::read(&world).time).is_none());
-    world.shared.clock.update(|s| s.mGameTime = 57_000);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 57_000,
+        ..world.shared.clock.saved()
+    });
     assert!(matches!(Work::first(&manager, PathClock::read(&world).time), Some(Work::Rebuild(57_000))));
     assert_eq!(PathClock::read(&staged).time, 0);
 }

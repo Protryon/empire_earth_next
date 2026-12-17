@@ -2198,7 +2198,7 @@ mod tests {
         use crate::world::{Map, Unit, UnitClass};
         use std::ops::ControlFlow;
         let mut world = crate::World::new();
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = 2;
         map.rts.mU19561C = 2;

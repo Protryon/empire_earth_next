@@ -95,10 +95,12 @@ impl Server {
         }
         // Only commands left by the previous step apply here. A snap
         // sets the hour even if a later toggle restarts daylight.
-        if let Some(hour) = clock.apply_daylight(&self.cursor.pending_daylight) {
-            self.time_of_day = hour;
+        if !self.cursor.pending_daylight.is_empty() {
+            if let Some(hour) = store.update(|world| world.apply_daylight(&self.cursor.pending_daylight)) {
+                self.time_of_day = hour;
+            }
+            self.cursor.pending_daylight.clear();
         }
-        self.cursor.pending_daylight.clear();
         if let Some(input) = batch {
             let rules = Rules {
                 ticks_per_second: input.ticks_per_second,

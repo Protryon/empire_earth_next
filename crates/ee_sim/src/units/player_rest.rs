@@ -1209,7 +1209,7 @@ mod clearance {
             }
         }
         world.install_map(map);
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let step = &mut crate::units::step::UnitStep::new(&mut world, building, false);
         let mut pass = BuildingClearance::default();
         let movement = pass.advance(step).unwrap();

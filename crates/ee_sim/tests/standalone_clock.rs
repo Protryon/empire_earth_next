@@ -44,7 +44,7 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     assert_eq!(image[image.len() - 8], 1);
     for (shift_due, game_started) in [(true, true), (false, false)] {
         let tick = |world: &mut World| {
-            assert!(PhysicsTick::begin(&world.shared, 3).is_some());
+            assert!(PhysicsTick::begin(world, 3).is_some());
             let mut saved = world.physics_snapshot(None);
             assert_eq!(saved.shift_check_due(), shift_due);
             assert_eq!(saved.area_check_due(), !shift_due);
@@ -57,7 +57,7 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
         assert_eq!(restored[image.len() - 8], 0);
         assert_eq!(restored, live.checkpoint_clock().unwrap());
     }
-    assert!(PhysicsTick::begin(&other.shared, 0).is_none());
+    assert!(PhysicsTick::begin(&mut other, 0).is_none());
     live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mGameOver: true,
         ..live.shared.clock.saved()

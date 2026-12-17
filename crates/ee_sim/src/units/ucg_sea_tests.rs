@@ -177,7 +177,7 @@ fn each_wheel_updates() {
     unit.complex.mWheels =
         [1.0, 2.0, 0.0, 1.0].map(|radius| EeUnitsWheel { radius, angle: 1.0, ..Default::default() }).to_vec();
     let (id, handle) = w.units_mut().insert(unit, false);
-    w.shared.clock.update(|tick| tick.mTickSeconds = 0.5);
+    w.set_physics_rate(2, 1.);
     w.shared.clock.publish();
     let mut h = Mock::default();
     update_wheels(&mut h, handle);
@@ -231,7 +231,7 @@ fn sea_animal_paths_use_the_installed_seabed_without_extra_draws() {
         }
     }
     world.install_map(map);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut random = ee_base::random::URandom::new(23);
     world.shared.random.set_seed(random.seed);
     let mut path = [[2.5, 3.5, 0.], [4.5, 3.5, 0.]];

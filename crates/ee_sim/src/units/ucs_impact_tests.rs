@@ -107,11 +107,11 @@ fn impact_distinguishes_missing_publication_from_two_off_map_tiles() {
     u.rts.mTileY = 0;
     u.rts.mTile = None;
     let (id, handle) = world.units_mut().insert(Box::new(u), true);
-    world.shared.clock.set_rate(16, 1.);
+    world.set_physics_rate(16, 1.);
     let unpublished = ImpactSite::for_order(&world, handle).unwrap();
     assert!(!unpublished.same_tile(-1, -1));
     assert_eq!(unpublished.projectile().tile_present, 0);
-    world.shared.clock.set_standalone_rate(16, 1.);
+    world.set_standalone_rate(16, 1.);
     let site = ImpactSite::for_order(&world, handle).unwrap();
     assert!(site.same_tile(-1, -1));
     assert!(!site.same_tile(0, 0));

@@ -25,6 +25,26 @@ use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
 use std::fmt::Write as _;
 
+#[path = "native_header.rs"]
+mod native_header;
+pub use native_header::NativeHeader;
+
+#[path = "native_complex.rs"]
+mod native_complex;
+pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
+
+#[path = "native_player.rs"]
+mod native_player;
+pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
+
+#[path = "native_technology.rs"]
+mod native_technology;
+pub use native_technology::{NativeResearch, NativeTechnologies};
+
+#[path = "native_roster.rs"]
+mod native_roster;
+pub use native_roster::{NativeRoster, NativeSeats};
+
 const OK: i32 = 0;
 
 /// Feature flags in the order checked by the save and restore passes.
@@ -427,6 +447,21 @@ fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
 /// `LoadGhosts`: the record layout depends on the version of the save.
 fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds: bool) -> i32 {
     let has_scale = h.has(SaveFeature::GhostScale);
+    match read_ghosts(h, has_resources, has_kinds, has_scale) {
+        Ok(records) => {
+            h.install_ghosts(records);
+            OK
+        }
+        Err(code) => code,
+    }
+}
+
+fn read_ghosts(
+    h: &mut (impl SaveIo + ?Sized),
+    has_resources: bool,
+    has_kinds: bool,
+    has_scale: bool,
+) -> Result<Vec<EeUnitsWorldGhost>, i32> {
     let mut records = Vec::new();
     let mut count: u32 = 0;
     let mut result = h.read_ulong(&mut count);
@@ -479,9 +514,10 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
         i += 1;
     }
     if result == OK {
-        h.install_ghosts(records);
+        Ok(records)
+    } else {
+        Err(result)
     }
-    result
 }
 
 /// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part while the ones before it

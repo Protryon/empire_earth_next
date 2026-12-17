@@ -131,7 +131,7 @@ impl OfflineRound {
         if self.victory.cinematic
             && world.scenario().manager(self.victory.manager).is_some_and(|m| m.speed_before_cinematic.is_some())
         {
-            return world.shared.clock.standalone_speed().unwrap_or(self.speed);
+            return world.standalone_speed().unwrap_or(self.speed);
         }
         self.speed
     }
@@ -188,7 +188,7 @@ impl OfflineRound {
                 let (_, schedule) = state.get_or_insert_with(|| {
                     world.bind_offline_round(Some(self.victory));
                     self.speed = self.current_speed(world);
-                    (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
+                    (self.victory.before(world), Schedule::offline(self.speed, world.saved_physics().mTickSeconds))
                 });
                 loop {
                     if let Some(active) = effect.take() {
@@ -899,10 +899,10 @@ mod tests {
         assert!(!world.take_autosave(input(true, None)));
         world.scenario_mut().manager_mut(id).unwrap().fields.mShowingDialog = Some(DialogId(1));
         assert!(!world.take_autosave(input(false, Some(id))));
-        assert_eq!(world.shared.clock.saved().mAutoSaveClock, 30);
+        assert_eq!(world.saved_physics().mAutoSaveClock, 30);
         assert!(DialogId(1).complete(&mut world, id));
         assert!(world.take_autosave(input(false, Some(id))));
-        assert_eq!(world.shared.clock.saved().mAutoSaveClock, 0);
+        assert_eq!(world.saved_physics().mAutoSaveClock, 0);
         assert!(!world.take_autosave(input(false, Some(id))));
     }
 

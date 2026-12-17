@@ -150,7 +150,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         options: Option<&crate::app::options_fields::EeAppOptionsFields>,
     ) -> AttackPlan {
         let (time, options) = if self.offline.is_some() {
-            (self.world.shared.clock.saved().mGameTime as u32, *options.expect("validated AI attack timing"))
+            (self.world.saved_physics().mGameTime as u32, *options.expect("validated AI attack timing"))
         } else {
             // The game retains the original clock view, but samples the
             // currently published options even during roster replacement.

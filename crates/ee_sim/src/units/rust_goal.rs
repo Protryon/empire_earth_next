@@ -1020,11 +1020,14 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn scan_rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::RingOutcome {
-        let Some((rings, recording, random)) = read_unit_for(self.owner, unit, |w, u| {
-            Some((search.rings_in(w, u)?, w.shared.recording.clone(), w.shared.random.clone()))
+        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let Some((rings, recording, pinned)) = read_unit_for(self.owner, unit, |w, u| {
+            let rings = search.rings_in(w, u)?;
+            Some((rings, w.shared.recording.clone(), installed.is_none().then(|| w.shared.random.clone())))
         }) else {
             return super::explore::RingOutcome::Fallback;
         };
+        let random = installed.or(pinned.as_deref()).expect("ring search stream");
         rings.scan(self, unit, search, |_, (x, y), ring| {
             // Capture the ring before shuffling. Later rings retain the initial
             // session even if a path check or draw observer reenters.
@@ -1038,17 +1041,25 @@ impl ExploreHost for OpHost<'_> {
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        let (plan, random) =
-            read_unit_for(self.owner, unit, |w, u| (search.fallback_in(w, u), w.shared.random.clone()));
+        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let (plan, pinned) = read_unit_for(self.owner, unit, |w, u| {
+            (search.fallback_in(w, u), installed.is_none().then(|| w.shared.random.clone()))
+        });
+        let random = installed.or(pinned.as_deref()).expect("exploration stream");
         match plan {
             Fallback::OnMap(choice) => {
                 use crate::cp::Selection;
                 match choice?.choose(|| random.generate()) {
                     std::ops::ControlFlow::Break(result) => result,
                     std::ops::ControlFlow::Continue(area) => {
-                        let (sample, random) =
-                            area.read_for(self.owner, |w, sample| (sample, w.shared.random.clone()))?;
-                        let point = sample.draw(|| random.generate());
+                        // Re-read the area after the choice draw. Its point can
+                        // belong to a replacement session.
+                        let (sample, changed) = area.read_for(self.owner, |w, sample| {
+                            let changed =
+                                (!std::ptr::eq(random, w.shared.random.as_ref())).then(|| w.shared.random.clone());
+                            (sample, changed)
+                        })?;
+                        let point = sample.draw(|| changed.as_deref().unwrap_or(random).generate());
                         Some((point.mX, point.mY))
                     }
                 }
@@ -1271,6 +1282,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
         use super::world::NavalAction;
         use std::ops::ControlFlow::{Break, Continue};
+        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
         let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let kind = crate::world::UnitView::from_world_handle(step.world, resource)
                 .expect("a unit handle")
@@ -1284,15 +1296,16 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             if let Some(action) = NavalAction::immediate(kind, computer) {
                 return Break(action);
             }
-            let random = step.world.shared.random.clone();
+            let pinned = installed.is_none().then(|| step.world.shared.random.clone());
             if let Some(worker) = step.goal_unit() {
                 worker.complex.mCurrentPhysicsAction = 4;
             }
-            Continue(random)
+            Continue(pinned)
         });
         match action {
             Break(done) => done,
-            Continue(random) => {
+            Continue(pinned) => {
+                let random = installed.or(pinned.as_deref()).expect("gathering stream");
                 self.face_target(unit, resource);
                 NavalAction::Wait(random.generate())
             }
@@ -2606,6 +2619,35 @@ mod work_site_tests {
     }
 
     #[test]
+    fn installed_exploration_borrows_the_stream_through_both_draws() {
+        use std::sync::Arc;
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
+        let session = store.shared();
+        let before = Arc::strong_count(&session.random);
+        let weak = Arc::downgrade(&store);
+        session.random.set_seed(27);
+        session.random.set_trace(Some(Arc::new(move |_, _| {
+            let owner = weak.upgrade().unwrap();
+            owner.inspect(|w| {
+                assert!(w.units().get(key).is_some());
+                assert_eq!(Arc::strong_count(&w.shared.random), before);
+            });
+        })));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, store.as_ref());
+        assert_eq!(host.fallback(handle, &mut Default::default()), Some((-2, 0)));
+        session.random.set_trace(None);
+        let mut expected = ee_base::random::URandom::new(27);
+        expected.generate();
+        expected.generate();
+        assert_eq!(session.random.seed(), expected.seed);
+    }
+
+    #[test]
     fn installed_exploration_and_farm_goals_use_order_tiles_only_after_admission() {
         use crate::{
             ids::ClassId,
@@ -2641,7 +2683,7 @@ mod work_site_tests {
         // During loading the map alone cannot supply gameplay records.
         assert!(host.tile_screen(worker, (3, 4), false));
         assert!(!host.at_resource(worker, farm));
-        host.owner.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        host.owner.update(|w| w.set_standalone_rate(10, 1.));
         assert!(!host.tile_screen(worker, (3, 4), false));
         assert!(host.tile_screen(worker, (3, 4), true));
         assert!(host.tile_screen(worker, (3, 3), false));

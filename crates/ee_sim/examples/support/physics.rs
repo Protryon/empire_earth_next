@@ -484,10 +484,12 @@ impl Driver {
         if let Some((_, _, cursor)) = round.as_mut() {
             assert_eq!(cursor.processed as u32, self.processed);
             if restored.is_none() {
-                if let Some(hour) = shared.clock.apply_daylight(&cursor.pending_daylight) {
-                    self.time_of_day = hour;
+                if !cursor.pending_daylight.is_empty() {
+                    if let Some(hour) = self.store.update(|world| world.apply_daylight(&cursor.pending_daylight)) {
+                        self.time_of_day = hour;
+                    }
+                    cursor.pending_daylight.clear();
                 }
-                cursor.pending_daylight.clear();
                 let mut messages = messages_for(n, commands);
                 let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
                 cursor
@@ -594,13 +596,11 @@ impl Driver {
             } else {
                 let start = n * 1000;
                 let driver = TickDriver::begin(owner, start).unwrap();
-                let (resources, civ) = owner.inspect(|world| {
-                    driver.civilization(CivilizationInputs {
-                        server: true,
-                        local: world.player_by_handle(self.player),
-                        ..Default::default()
-                    })
+                let inputs = owner.inspect(|world| {
+                    CivilizationInputs { server: true, ..Default::default() }
+                        .with_local(world.player_by_handle(self.player))
                 });
+                let (resources, civ) = driver.civilization(inputs);
                 let weather_step = resources.after_civilization();
                 let resources_due = weather_step.resources_due;
                 let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);

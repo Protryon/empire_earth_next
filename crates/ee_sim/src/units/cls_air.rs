@@ -947,7 +947,7 @@ mod tests {
         use crate::units::goal_obj::GoalMutation;
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let mut plane = Box::new(crate::world::Unit::new(true));
         plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         plane.complex.mGoalState =
@@ -1104,7 +1104,7 @@ mod tests {
     fn standalone_aircraft_snap_to_the_same_ground_for_routes_and_landing() {
         use crate::units::cls_move::waypoint_height_in;
         let mut world = crate::World::new();
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
         map.rts.mSize = 12;
         map.terrain.create_flat_mesh(6, 6);

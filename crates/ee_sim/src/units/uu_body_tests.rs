@@ -1020,7 +1020,7 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
 
     let profile = TargetProfile { tile: [3, 2], player_id: 1, range: 2., attacks: true, ..Default::default() };
     assert_eq!(profile.search_in(&mut world, None, 1.), None);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let air = TargetProfile { anti_air: true, ..profile };
     assert_eq!(air.search_in(&mut world, None, 1.), Some(TargetSearch::AlongList([3, 2])));
     assert!(world.map().unwrap().standalone_influence.is_none());

@@ -174,7 +174,7 @@ impl Server {
             }
             world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;
             casts.restore(world).map_err(|_| "invalid cast links")?;
-            let phase = world.shared.clock.saved().mAreaEffectsClock.to_bits();
+            let phase = world.saved_physics().mAreaEffectsClock.to_bits();
             let loads = areas.restore(world).map_err(|_| "invalid area links")?;
             Ok((phase, loads))
         })?;

@@ -96,6 +96,8 @@ pub enum DaylightCommand {
 }
 
 impl DaylightCommand {
+    pub(crate) const SNAP_HOUR: f32 = 0.35;
+
     pub fn decode(kind: u8) -> Option<Self> {
         match kind {
             t::TOGGLE_DAY_NIGHT => Some(Self::Toggle),
@@ -115,22 +117,21 @@ impl DaylightCommand {
             }
             Self::Snap => {
                 saved.mTimeOfDayRuns = false;
-                Some(0.35)
+                Some(Self::SNAP_HOUR)
             }
         }
     }
 }
 
-impl crate::units::physics_save::SessionClock {
-    /// Live delivery is synchronous before the frame gate. Replay consumes
-    /// the prior step's commands together. Return the hour of the last snap
-    /// even if a subsequent toggle restarted the cycle.
+impl crate::World {
+    /// Replay consumes the prior step's commands together. Return the
+    /// last snap even if a subsequent toggle restarted the cycle.
     #[must_use]
-    pub fn apply_daylight(&self, commands: &[DaylightCommand]) -> Option<f32> {
+    pub fn apply_daylight(&mut self, commands: &[DaylightCommand]) -> Option<f32> {
         if commands.is_empty() {
             return None;
         }
-        self.update(|saved| {
+        self.update_physics(|saved| {
             let mut hour = None;
             for &command in commands {
                 if let Some(next) = command.apply(saved) {
@@ -2135,8 +2136,14 @@ mod tests {
         let mut replay = crate::World::new();
         let kind = t::EDICT_PROPOSAL;
         for edict in [0x8003u16, 42] {
-            live.simulation_owner().update(|world| world.shared.clock.update(|s| s.mF84 = 3.5));
-            replay.shared.clock.update(|s| s.mF84 = 5.0);
+            live.simulation_owner().update(|world| {
+                let mut saved = world.physics_snapshot(None);
+                saved.mF84 = 3.5;
+                world.install_legacy_physics(saved);
+            });
+            let mut saved = replay.physics_snapshot(None);
+            saved.mF84 = 5.0;
+            replay.install_legacy_physics(saved);
             let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
             run(&mut live, kind, &mut bytes, &[]);
             AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
@@ -2179,7 +2186,7 @@ mod tests {
             };
             assert_eq!(input, expected);
             assert_eq!(clock.saved(), prior);
-            assert_eq!(clock.apply_daylight(&[input]), hour);
+            assert_eq!(clock.deliver_daylight(input), hour);
             assert_eq!(clock.saved().mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
@@ -2191,17 +2198,17 @@ mod tests {
         let mut world = crate::World::new();
         let clock = world.shared.clock.clone();
         clock.publish();
-        clock.update(|saved| {
-            saved.mTimeOfDayStep = 0.007;
-            saved.mTimeOfDayRuns = true;
-        });
-        let hour = clock.apply_daylight(&[Snap]);
+        let mut saved = world.physics_snapshot(None);
+        saved.mTimeOfDayStep = 0.007;
+        saved.mTimeOfDayRuns = true;
+        world.install_legacy_physics(saved);
+        let hour = clock.deliver_daylight(Snap);
         assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
         // Scenario startup can run while the worker waits to project the hour.
         world.set_time_of_day_running(true);
         assert_eq!(hour, Some(0.35));
         assert!(clock.saved().mTimeOfDayRuns);
-        assert_eq!(clock.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
+        assert_eq!(world.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
         assert!(clock.saved().mTimeOfDayRuns);
         assert_eq!(clock.saved().mTimeOfDayStep, 0.007);
     }
@@ -2882,7 +2889,9 @@ mod tests {
         let kind = t::INCREMENT_RALLY_TIMER;
         for now in [17, 27] {
             h.simulation_owner().update(|world| {
-                world.shared.clock.update(|clock| clock.mGameTime = now);
+                let mut saved = world.physics_snapshot(None);
+                saved.mGameTime = now;
+                world.install_legacy_physics(saved);
                 world.shared.clock.publish();
             });
             run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[]);

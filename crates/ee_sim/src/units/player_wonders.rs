@@ -93,7 +93,7 @@ impl Change {
             let time = if self.add {
                 crate::world::WorldView::from_world(world)
                     .map(|v| v.game_time() as u32)
-                    .or_else(|| world.shared.clock.standalone_time_and_speed().map(|(time, _)| time))
+                    .or_else(|| world.standalone_time_and_speed().map(|(time, _)| time))
             } else {
                 Some(0)
             };
@@ -433,7 +433,7 @@ mod tests {
         world.player_mut(owner).unwrap().saved.mEnemies.fill(1);
         let walk = |add| Pending { player, add, walk: Walk::Sight(Enemies::default()), cleanup: None };
         assert!(walk(true).advance(&mut world).is_none());
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let store = WorldStore::new(world);
         let first_pause = store.update(|w| walk(true).advance(w)).unwrap();
         let next = first_pause.resume(&store);

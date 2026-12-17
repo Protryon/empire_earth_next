@@ -114,6 +114,7 @@ pub struct World {
     /// generational manager ID here so nested gameplay sees transitions too.
     pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
+    pub(crate) timing: crate::units::physics_save::ClockState,
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
     pub(crate) llm: crate::ai::llm::Client,
@@ -290,6 +291,7 @@ impl World {
             standalone_options: None,
             standalone_variant: 0,
             standalone_cinematic: None,
+            timing: Default::default(),
             shared,
             published_rts: None,
             ai_session,
@@ -681,7 +683,7 @@ impl World {
     pub(crate) fn game_time_ms(&self) -> u32 {
         match crate::world::WorldView::from_world(self) {
             Some(view) => view.game_time() as u32,
-            None => self.shared.clock.standalone_time_and_speed().map_or(0, |(time, _)| time),
+            None => self.standalone_time_and_speed().map_or(0, |(time, _)| time),
         }
     }
 

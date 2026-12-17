@@ -55,7 +55,7 @@ impl PathClock {
         if let Some(w) = crate::world::WorldView::from_world(world) {
             return Self { time: w.game_time() as u32, speed: w.game_speed(), loading: w.loading_saved_game() };
         }
-        world.shared.clock.standalone_time_and_speed().map_or_else(Self::default, |(time, speed)| Self {
+        world.standalone_time_and_speed().map_or_else(Self::default, |(time, speed)| Self {
             time,
             speed,
             loading: false,
@@ -1065,11 +1065,11 @@ impl PathManager {
                 quiet = Some(result);
                 None
             }
-            ControlFlow::Continue(step) => Some(step),
+            ControlFlow::Continue(step) => Some((step, world.tile_searches.short_lifetime())),
         });
-        let Some(step) = step else { return quiet };
+        let Some((step, lifetime)) = step else { return quiet };
         let result = self.resume_after(host, generation.clone(), saved, |host| {
-            try_short_path(host, request, step, Some(&generation))
+            try_short_path(host, request, step, Some((&generation, &lifetime)))
         });
         if self.retired() || self.pool != pool {
             None

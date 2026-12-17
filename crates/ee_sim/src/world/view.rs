@@ -362,14 +362,14 @@ fn publication_keeps_its_world_identity_and_reads_live_fields_on_each_callback()
 #[test]
 fn retained_header_does_not_extend_the_clock_lifetime() {
     let header = super::view_tests::FakeWorld::default();
-    let session = super::game_hooks::SharedWorld::default();
-    let clock = std::sync::Arc::downgrade(&session.clock);
-    session.clock.update(|s| s.mGameTime = 83);
-    let publication = PublishedWorld::new(WorldView::fixture(&header).records, &session);
+    let mut session = crate::World::new();
+    let clock = std::sync::Arc::downgrade(&session.shared.clock);
+    session.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 83, ..session.shared.clock.saved() });
+    let publication = PublishedWorld::new(WorldView::fixture(&header).records, &session.shared);
     let token = WorldRead::records_only(&publication);
     let view = token.view().unwrap();
     assert!(view.physics().is_none());
-    session.clock.publish();
+    session.shared.clock.publish();
     assert_eq!(view.game_time(), 83);
     drop(session);
     assert!(clock.upgrade().is_none());
@@ -388,29 +388,26 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     let publication = WorldPublication::from_world(&owner);
     let token = publication.clone().read();
     let view = token.view().unwrap();
-    clock.update(|s| s.mGameTime = 35);
+    owner.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 35, ..owner.shared.clock.saved() });
     assert!(view.physics().is_none());
     assert_eq!(view.game_time(), 0);
     clock.publish();
     assert_eq!(view.game_time(), 35);
     let frozen = view.physics().unwrap();
-    let replacement = super::game_hooks::SharedWorld::default();
-    let other = PublishedWorld::new(WorldView::fixture(&other).records, &replacement);
-    replacement.clock.update(|s| s.mGameTime = 17);
-    replacement.clock.publish();
+    let mut replacement = crate::World::new();
+    let other = PublishedWorld::new(WorldView::fixture(&other).records, &replacement.shared);
+    replacement.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 17, ..replacement.shared.clock.saved() });
+    replacement.shared.clock.publish();
     assert!(view.observes_clock(&clock));
     owner.set_time_of_day_running(true);
     assert!(view.physics().unwrap().mTimeOfDayRuns);
-    assert!(!view.observes_clock(&replacement.clock));
+    assert!(!view.observes_clock(&replacement.shared.clock));
     owner.published_rts = Some(other);
-    clock.update(|s| {
-        s.mGameTime = 89;
-        s.mTickTimeMs = 12;
-    });
+    owner.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 89, mTickTimeMs: 12, ..clock.saved() });
     assert_eq!(view.tick_ms(), 12);
     assert_eq!(frozen.mGameTime, 35);
     assert_eq!(publication.read().view().unwrap().game_time(), 89);
-    clock.retire();
+    owner.retire_clock();
     assert!(view.physics().is_none());
     assert_eq!(WorldView::from_world(&owner).unwrap().game_time(), 17);
 }
@@ -1731,13 +1728,13 @@ impl crate::World {
     /// Unlike game_time_ms, these follow the simulation's own running
     /// clock even when a different header is visible during a load.
     pub(crate) fn simulation_time_ms(&self) -> u32 {
-        self.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32)
+        self.simulation_clock().map_or(0, |p| p.mGameTime as u32)
     }
 
     /// Installed maps and rosters may substitute for published records
     /// only in an explicit standalone match, never during staged loading.
     pub(crate) fn standalone_match(&self) -> bool {
-        self.published_rts.is_none() && self.shared.clock.standalone_speed().is_some()
+        self.published_rts.is_none() && self.standalone_speed().is_some()
     }
 
     /// Live games always follow their published state, even during setup.
@@ -1745,7 +1742,7 @@ impl crate::World {
     pub(crate) fn unit_clock(&self) -> Option<EeUnitsPhysicsSaved> {
         match WorldView::from_world(self) {
             Some(view) => view.physics(),
-            None => self.shared.clock.standalone_snapshot(),
+            None => self.standalone_physics(),
         }
     }
 
