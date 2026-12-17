@@ -48,10 +48,19 @@ impl SessionClock {
     }
 }
 
+impl crate::World {
+    /// A fresh match cancels the prior multiplayer seed and resets its
+    /// timer as one destination edit. No old repair can reseed the new game.
+    pub fn reset_physics(&mut self, start: i32, previous: i32) {
+        self.set_loaded_seed(None);
+        self.shared.clock.update(|saved| saved.reset_match(start, previous));
+    }
+}
+
 impl EeUnitsPhysicsSaved {
     /// Match initialization preserves the host autosave accumulator.
     /// The two wall-time samples can straddle a counter wrap.
-    pub fn reset_match(&mut self, start: i32, previous: i32) {
+    fn reset_match(&mut self, start: i32, previous: i32) {
         *self = Self {
             mTickStartTime: start,
             mPreviousTickStartTime: previous,
@@ -307,7 +316,7 @@ mod tests {
     use super::*;
     #[test]
     fn physics_reset_preserves_only_autosave_and_uses_both_clock_samples() {
-        let mut saved = EeUnitsPhysicsSaved {
+        let saved = EeUnitsPhysicsSaved {
             mGameClock: 2001.125,
             mTicksToProcess: 3,
             mGameOver: true,
@@ -316,9 +325,14 @@ mod tests {
             mTickRandom: 99,
             ..Default::default()
         };
-        saved.reset_match(i32::MAX, i32::MIN);
+        let mut world = crate::World::new();
+        world.set_loaded_seed(Some(77));
+        world.shared.clock.update(|clock| *clock = saved);
+        world.reset_physics(i32::MAX, i32::MIN);
+        world.restore_loaded_seed();
+        assert_eq!(world.shared.random.seed(), 1);
         assert_eq!(
-            saved,
+            world.shared.clock.saved(),
             EeUnitsPhysicsSaved {
                 mTickStartTime: i32::MAX,
                 mPreviousTickStartTime: i32::MIN,
