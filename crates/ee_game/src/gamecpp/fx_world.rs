@@ -15,8 +15,8 @@ use std::ffi::c_void;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_obj::{
-    register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
-    EeGfxEffectTick, EeGfxEffectWorld,
+    register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectTick,
+    EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
 use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
@@ -93,13 +93,12 @@ fn media_unload(o: u64) {
 fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame
 }
-fn regions() -> *mut EeGfxEffectRegions {
+fn regions() -> usize {
     let map = super::map::world_map();
     if map == 0 {
-        return std::ptr::null_mut();
+        return 0;
     }
-    // SAFETY: the live map's record
-    crate::rts::map::map(map).effect_regions_handle() as *mut EeGfxEffectRegions
+    crate::rts::map::map(map).effect_regions_handle()
 }
 fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();

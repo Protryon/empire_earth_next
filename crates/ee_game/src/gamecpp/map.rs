@@ -215,9 +215,7 @@ pub(crate) fn world_ground_point(at: &Ge3DPoint) -> Ge3DPoint {
 
 /// The map's effect regions freed (`ee_gfx_effect_regions_free(mEffectRegions)`; the pointer is set again after).
 fn free_effect_regions(m: P) {
-    let ptr = map_mut(m).effect_regions_handle() as *mut ee_render::gfx::effect_obj::EeGfxEffectRegions;
-    // SAFETY: the map owns these effect regions and replaces the handle after release.
-    unsafe { ee_gfx_effect_regions_free(ptr) };
+    ee_gfx_effect_regions_free(map_mut(m).effect_regions_handle());
 }
 
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
@@ -235,7 +233,7 @@ fn make_regions(m: P) {
     let size = rts(m).mSize;
     free_unit_regions(m);
     free_effect_regions(m);
-    let effect_reg = ee_gfx_effect_regions_new(ceil_unsigned(size as f32 / 10.0) as u32, 10) as usize;
+    let effect_reg = ee_gfx_effect_regions_new(ceil_unsigned(size as f32 / 10.0) as u32, 10);
     let map = map_mut(m);
     map.init_unit_regions(ceil_unsigned(size as f32 / 3.0) as u32, 3);
     map.set_effect_regions_handle(effect_reg);

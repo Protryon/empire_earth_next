@@ -4,7 +4,7 @@
 //! queues. The effects' world is one registration per test binary, so the tests share it behind a lock.
 
 use ee_base::fs::FileHandle;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, Once};
 
 use super::*;
@@ -14,7 +14,7 @@ use crate::gfx::geffect_table::TestEffect;
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TILES: Mutex<i32> = Mutex::new(1);
-static REGIONS: AtomicPtr<EeGfxEffectRegions> = AtomicPtr::new(std::ptr::null_mut());
+static REGIONS: AtomicUsize = AtomicUsize::new(0);
 
 fn log(s: String) {
     LOG.lock().unwrap().push(s);
@@ -88,7 +88,7 @@ fn sound_object_unload(id: u32) {
 fn loading() -> bool {
     false
 }
-fn regions() -> *mut EeGfxEffectRegions {
+fn regions() -> usize {
     REGIONS.load(Ordering::Relaxed)
 }
 fn tile_seen(x: i64, y: i64) -> i32 {
@@ -207,8 +207,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     take();
     *TILES.lock().unwrap() = 1;
     let old = REGIONS.swap(ee_gfx_effect_regions_new(4, 10), Ordering::Relaxed);
-    // SAFETY: the last test's regions
-    unsafe { ee_gfx_effect_regions_free(old) };
+    ee_gfx_effect_regions_free(old);
     let o = Box::<FGobj>::default();
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
