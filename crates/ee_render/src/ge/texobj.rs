@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
 use crate::ge::texobj_tex::{StageSetting, TextureStage};
-use crate::renderer::texture_files::{texture_stem, with_pack};
+use crate::renderer::texture_files::{texture_stem, TexturePack};
 
 /// The original's buffer for a made texture's name (`char theName[64]`).
 const MADE_NAME_CAPACITY: usize = 64;
@@ -206,6 +206,8 @@ pub struct EeGeTextureManager<H: ManagerHost> {
     screen: usize,
     /// `mMemoryFootprint`: the cached textures' `GetAllocatedSize`s.
     footprint: u32,
+    /// The texture pack (`GETextureManager`'s statics `sTexturePackDirectory` and the rest).
+    pack: TexturePack,
 }
 
 /// The name the game's glue knows the manager by: the manager over the game's host.
@@ -388,11 +390,22 @@ fn status(code: i32) -> Result<(), i32> {
 }
 
 impl<H: ManagerHost> EeGeTextureManager<H> {
-    /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made.
-    pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>) -> Box<Self> {
+    /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made,
+    /// loading through `pack`.
+    pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>, pack: TexturePack) -> Box<Self> {
         let path = path.cloned();
         let lock = host.lock_create();
-        Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: 0, footprint: 0 })
+        Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: 0, footprint: 0, pack })
+    }
+
+    /// The texture pack the loads use.
+    pub fn pack(&self) -> &TexturePack {
+        &self.pack
+    }
+
+    /// `SetTexturePack`: the texture pack the next loads use.
+    pub fn pack_mut(&mut self) -> &mut TexturePack {
+        &mut self.pack
     }
 
     /// Whether the cache holds a texture loaded as `name` (`LoadTexture` would return it, not load it).
@@ -404,7 +417,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     /// original's when the pack's are gone).
     fn find_cached(&self, name: &[u8], from_pack: bool) -> Result<H::File, i32> {
         if from_pack {
-            if let Some(packed) = with_pack(|k| k.pack_name(name)) {
+            if let Some(packed) = self.pack.pack_name(name) {
                 if let Ok(file) = self.host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)) {
                     return Ok(file);
                 }
@@ -417,7 +430,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     fn set_pack_sizes(&self, tex: usize, mips: i32) {
         self.host.set_texture_pack(tex, true, mips);
         let drop = self.host.texture_facts(tex).drop;
-        let (new_drop, shift) = with_pack(|k| k.pack_sizes(drop, mips));
+        let (new_drop, shift) = self.pack.pack_sizes(drop, mips);
         self.host.set_texture_drop(tex, new_drop);
         self.host.set_texture_logical_shift(tex, shift);
     }
@@ -506,7 +519,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             let mut file = None;
             let mut from_pack = false;
             if t.use_texture_pack {
-                if let Some(packed) = with_pack(|k| k.enabled_pack_name(&stem)) {
+                if let Some(packed) = self.pack.enabled_pack_name(&stem) {
                     file = host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)).ok();
                     from_pack = file.is_some();
                 }
@@ -519,7 +532,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                 surface_description_for(t, &mut description);
                 let made = host.texture_new(self.owner);
                 let (pack_drop, drop, mipmaps) =
-                    with_pack(|k| k.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack));
+                    self.pack.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack);
                 if self.load_texture(made, &file, &mut description, mipmaps, drop, t.frame_format) == OK {
                     if from_pack {
                         self.set_pack_sizes(made, pack_drop);
