@@ -847,3 +847,43 @@ fn weak_script_access_cannot_consume_a_physics_tick() {
     assert_eq!(shared.random.seed(), seed);
     assert!(TickDriver::begin(driver.store.as_ref(), 42).is_some());
 }
+
+#[test]
+fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
+    use std::sync::Arc;
+
+    for replace in [false, true] {
+        let store = Arc::new(WorldStore::default());
+        let shared = store.shared();
+        store.update(|world| {
+            world.set_physics_rate(2, 1.);
+            world.admit_live_batch(1);
+        });
+        let during_draw = Arc::downgrade(&store);
+        shared.random.set_trace(Some(Arc::new(move |_, _| {
+            during_draw.upgrade().unwrap().update(|world| {
+                let mut saved = world.shared.clock.saved();
+                assert_eq!((saved.mGameTime, saved.mTicksToProcess), (500, 1));
+                if replace {
+                    *world = World::new();
+                    world.admit_live_batch(7);
+                } else {
+                    saved.mTicksToProcess = 4;
+                    saved.mTickStartTime = 12;
+                    world.install_legacy_physics(saved);
+                }
+            });
+        })));
+        let tick = TickDriver::begin(store.as_ref(), 14);
+        shared.random.set_trace(None);
+        let saved = store.inspect(|world| world.shared.clock.saved());
+        if replace {
+            assert!(tick.is_none());
+            assert_eq!((saved.mGameTime, saved.mTicksToProcess), (0, 7));
+            assert_eq!(shared.clock.saved().mTicksToProcess, 1);
+        } else {
+            assert_eq!(tick.unwrap().clock_ms(), 500.);
+            assert_eq!((saved.mPreviousTickStartTime, saved.mTickStartTime, saved.mTicksToProcess), (12, 14, 3));
+        }
+    }
+}
