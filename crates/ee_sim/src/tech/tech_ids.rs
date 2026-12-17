@@ -42,7 +42,12 @@ impl EpochCatalog {
     }
 
     fn labels(&self) -> EpochTitles {
-        EpochTitles { count: self.count, titles: self.titles.clone(), random: IDS_RANDOM_EPOCH }
+        EpochTitles {
+            count: self.count,
+            titles: self.titles.clone(),
+            first: IDS_EPOCH_NAME_FIRST,
+            random: IDS_RANDOM_EPOCH,
+        }
     }
 }
 
@@ -52,13 +57,20 @@ impl EpochCatalog {
 pub struct EpochTitles {
     pub count: i32,
     titles: Arc<Vec<i32>>,
+    first: i32,
     random: i32,
 }
 
 impl EpochTitles {
+    /// A contiguous string table with the random label at the end. Out-of-range
+    /// saved selections still use the table's own base when looking up labels.
+    pub fn sequential(count: i32, first: i32) -> Self {
+        Self { count, titles: Arc::default(), first, random: first.wrapping_add(count) }
+    }
+
     /// Localized title IDs followed by the separate random choice.
     pub fn from_ids(titles: Vec<i32>, random: i32) -> Self {
-        Self { count: titles.len() as i32, titles: Arc::new(titles), random }
+        Self { count: titles.len() as i32, titles: Arc::new(titles), first: IDS_EPOCH_NAME_FIRST, random }
     }
 
     pub fn title_id(&self, epoch: i32) -> i32 {
@@ -70,7 +82,7 @@ impl EpochTitles {
         if epoch == self.count {
             return self.random;
         }
-        IDS_EPOCH_NAME_FIRST.wrapping_add(epoch)
+        self.first.wrapping_add(epoch)
     }
 }
 
@@ -273,6 +285,15 @@ mod tests {
         assert_eq!(displayed.title_id(1), 45001);
         assert_eq!(displayed.title_id(3), IDS_RANDOM_EPOCH);
         assert_eq!(store.epoch_title_id(3), IDS_EPOCH_NAME_FIRST + 3);
+    }
+
+    #[test]
+    fn a_negative_epoch_uses_the_catalogs_fallback_base() {
+        let titles = EpochTitles::sequential(6, 600);
+        assert_eq!(titles.title_id(-2), 598);
+        assert_eq!(titles.title_id(6), 606);
+        assert_eq!(titles.title_id(7), 607);
+        assert_eq!(store::TechStore::default().epoch_title_id(-2), 30143);
     }
 
     #[test]
