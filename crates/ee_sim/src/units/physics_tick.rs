@@ -321,6 +321,7 @@ pub struct Weather {
     pub environment_ms: Option<u32>,
 }
 
+#[cfg(not(test))]
 impl Weather {
     pub(super) fn unchanged(yaw: f32) -> Self {
         let (_, wind) = wind(yaw, 0., 0.5);
@@ -347,11 +348,30 @@ impl PhysicsTick {
     }
 }
 
+#[cfg(not(test))]
 impl crate::World {
+    pub(super) fn civilization_timer(&mut self, server: bool, can_buy: bool, pending: bool) -> CivTimer {
+        self.shared.clock.update(|saved| saved.civilization(server, can_buy, can_buy && pending))
+    }
+
+    pub(super) fn resource_timer_due(&mut self, delay_seconds: i32) -> bool {
+        self.shared.clock.update(|saved| saved.resource_timer_due(delay_seconds))
+    }
+
+    pub(super) fn area_check_due(&mut self) -> bool {
+        self.shared.clock.update(EeUnitsPhysicsSaved::area_check_due)
+    }
+
+    pub(super) fn shift_check_due(&mut self) -> bool {
+        self.shared.clock.update(EeUnitsPhysicsSaved::shift_check_due)
+    }
+
     pub(super) fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
         self.shared.clock.update(|saved| saved.prepare_weather(current, deadline))
     }
+}
 
+impl crate::World {
     pub(crate) fn start_physics_tick(&mut self) -> Option<TickStart> {
         self.shared.clock.update(EeUnitsPhysicsSaved::start_tick)
     }

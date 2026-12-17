@@ -2,7 +2,6 @@
 //! runner supply the same explicit owner. Only the outer driver needs it.
 //! Gameplay phases take fresh World borrows around reentrant operations.
 
-use super::physics_save::EeUnitsPhysicsSaved;
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence, storm::StormSchedule};
 use crate::astar::pm::{PathMutation, PathUpdate};
@@ -156,6 +155,18 @@ impl<'a> TickDriver<'a> {
         self.timing.clock_ms
     }
 
+    /// Each preceding notice may retire the arena. A stale timer cannot
+    /// fire on the replacement or consume an interval from its clock.
+    fn timer<R: Default>(&self, check: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.owner.update(|world| {
+            if std::ptr::eq(world.shared.clock.as_ref(), self.clock) {
+                check(world)
+            } else {
+                R::default()
+            }
+        })
+    }
+
     pub fn civilization_pending(&self) -> bool {
         self.clock.saved().mCivTimerRuns
     }
@@ -166,7 +177,7 @@ impl<'a> TickDriver<'a> {
     }
 
     fn civilization_timer(self, server: bool, can_buy: bool, pending: bool) -> (ResourceCheck<'a>, CivTimer) {
-        let timer = self.clock.update(|saved| saved.civilization(server, can_buy, can_buy && pending));
+        let timer = self.timer(|world| world.civilization_timer(server, can_buy, pending));
         (ResourceCheck(self), timer)
     }
 }
@@ -175,7 +186,7 @@ impl<'a> ResourceCheck<'a> {
     pub fn after_civilization(self) -> WeatherStep<'a> {
         let delay =
             self.0.data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default();
-        let resources_due = self.0.clock.update(|saved| saved.resource_timer_due(delay.mLongValue));
+        let resources_due = self.0.timer(|world| world.resource_timer_due(delay.mLongValue));
         WeatherStep { tick: self.0, resources_due }
     }
 }
@@ -191,10 +202,7 @@ impl<'a> WeatherStep<'a> {
     pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
         // Resolve the installed manager and consume daylight together.
         // The wind observer can reenter, so draw after releasing the borrow.
-        let sample = self.tick.owner.update(|world| {
-            if !std::ptr::eq(world.shared.clock.as_ref(), self.tick.clock) {
-                return None;
-            }
+        let sample = self.tick.timer(|world| {
             let deadline = match manager {
                 Some(WeatherManager::Installed { manager, schedule }) => {
                     (world.storms.enabled_manager() == Some(manager)).then_some(schedule.next_step)
@@ -260,7 +268,7 @@ impl<'a> PathStep<'a> {
             }
         }
         // The path guard must be released before an area effect can change a unit.
-        let area_due = tick.clock.update(EeUnitsPhysicsSaved::area_check_due);
+        let area_due = tick.timer(crate::World::area_check_due);
         #[cfg(not(test))]
         if area_due {
             crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS, cinematic);
@@ -271,7 +279,7 @@ impl<'a> PathStep<'a> {
 
 impl<'a> AreaCheck<'a> {
     pub fn after_area(self) -> PlayerUpdate<'a> {
-        let shift_due = self.tick.clock.update(EeUnitsPhysicsSaved::shift_check_due);
+        let shift_due = self.tick.timer(crate::World::shift_check_due);
         PlayerUpdate { shift_due, tick: self.tick }
     }
 }

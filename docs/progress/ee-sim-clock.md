@@ -24,10 +24,11 @@ See [the worker audit](ee-sim-clock-ownership.md) for the lock chains.
    time in one World edit, releases it for the random draw, then consumes
    debt on the same session using the current fields. A draw observer can reenter.
    Idle ticks draw nothing. An owed terminal tick consumes one draw and
-   skips active units. Move the five subsequent shared edits into their
-   receiving phases. Keep civilization before its notice, resources after
-   it, weather before the wind draw, area after paths and shift after area
-   callbacks. Recheck identity after reentry to protect a replacement.
+   skips active units. The five timer checks in the driver now borrow
+   World and verify the receiving clock on every continuation. Count all
+   five calls to the private timer helper when auditing acquisitions.
+   Civilization precedes its notice, resources follow it, weather precedes
+   the wind draw, area follows paths and shift follows area callbacks.
 2. **Keep daylight delivery separate from projection.** Replay applies
    the previous turn's commands after validation and before new input in
    `units/offline_server.rs`. Live game `physics.rs::handle_message`
