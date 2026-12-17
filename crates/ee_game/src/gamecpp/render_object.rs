@@ -1036,7 +1036,7 @@ fn fill_live(
         Filled::Unit { fighting, circle_draw, is_foundation } => {
             info.fighting += fighting;
             if let Some((location, stats)) = circle_draw {
-                draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange, 2);
+                draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange);
             }
             let head = &list_unit_at(out).head;
             let (source2, opacity, animation, transformation) =
@@ -1567,12 +1567,9 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
     }
 }
 
-/// EERenderObject::DrawGroundCircle: a 50-segment ground circle of a radius around a location queued as a 3D line
-/// with the area-effect texture (mode 2 only).
-fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
-    if mode == 1 || mode != 2 {
-        return;
-    }
+/// EERenderObject::DrawGroundCircle in mode 2, its only call's (the priest tower's range): a 50-segment ground circle
+/// of a radius around a location queued as a 3D line with the area-effect texture.
+fn draw_ground_circle(location: &GeTransformation, radius: f32) {
     let texture = super::ro_views::area_effect_texture();
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
     let ground = ee_render::gfx::effect_common::EeGfxParticleGround::terrain();
