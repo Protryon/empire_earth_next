@@ -305,9 +305,11 @@ mod tests {
         world.unit_classes_mut().insert(id, template);
         let (parent, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(parent).unwrap();
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mComplexUnit = Some(parent);
         unit.complex.mPositiveMorale = i32::MAX;
         let mut part = Box::new(Unit::new(false));
+        part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         part.unit.mComplexUnit = Some(parent);
         part.unit.mUnitClass = Some(id);
         let (_, target) = world.units_mut().insert(part, false);
