@@ -39,6 +39,16 @@ fn address<T>(value: &T) -> usize {
     std::ptr::from_ref(value).expose_provenance()
 }
 
+fn install_groups(world: &mut World, seat: &mut Player) {
+    let player = seat.as_handle();
+    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
+    seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    seat.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
+    seat.group_lists = Some(Default::default());
+    seat.lists = Some(Box::default());
+}
+
 fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
     world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
@@ -130,12 +140,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
     let mut seat = Box::new(Player::new_computer());
     let player = seat.as_handle();
     seat.computer_mut().unwrap().fields.mActive = true;
-    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
-    seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
-    seat.group_lists = Some(Default::default());
-    seat.lists = Some(Box::default());
+    install_groups(&mut world, &mut seat);
     seat.rts.mPlayerID = 1;
     let publication = header.map(|header| {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
@@ -661,6 +666,7 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         resource.unit.mResourceAmount = 275;
         let (_, handle) = world.units_mut().insert(resource, false);
         let mut neutral = Box::new(Player::new());
+        install_groups(world, &mut neutral);
         neutral.buckets[7].first = handle as usize;
         neutral.buckets[7].count = 1;
         neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
