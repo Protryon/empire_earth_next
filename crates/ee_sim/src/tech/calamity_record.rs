@@ -451,14 +451,7 @@ impl EeCalamityLinks {
     /// Destruction can reenter a cast. Observe the old link before
     /// destroying its effect and let callers clear it after delivery.
     pub(super) fn retire_effect(&mut self, owner: &dyn GameWorld, capture: bool) {
-        let effect = self.mEffectHandle.mValue;
-        if effect == 0 {
-            return;
-        }
-        if capture {
-            OrderObservation::DestroyEffect(effect).emit(owner);
-        }
-        owner.update(|world| world.destroy_effect(crate::world::effects::EffectHandle(effect)));
+        super::calamity_orders::EffectEnd::Visual(self.mEffectHandle.mValue).finish(owner, capture);
         self.mEffectHandle.mValue = 0;
     }
 
@@ -1387,29 +1380,27 @@ impl Calamities {
             if kind == kind::DROP_OBJECT {
                 let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
                 super::calamity_drop::perform(owner, &links, &class);
-            } else if links.mTargetUnit != 0 {
-                super::calamity_bomb::restore(owner, links.mTargetUnit as u64);
+            }
+            let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue);
+            if kind == kind::LOGIC_BOMB && links.mTargetUnit != 0 {
+                super::calamity_bomb::restore(owner, links.mTargetUnit as u64, end, &self.recording);
+            } else {
+                end.finish(owner, self.recording.active());
             }
             if links.mEffectHandle.mValue != 0 {
-                let mut links = links;
-                links.retire_effect(owner, self.recording.active());
-                self.edit_order(slot, handle, |head| head.links.mEffectHandle = links.mEffectHandle);
+                self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
             }
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::MORALE {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
             if links.mTargetUnit != 0 {
-                let effect = links.mEffectHandle.mValue;
-                if self.recording.active() && effect != 0 {
-                    OrderObservation::DestroyEffect(effect).emit(owner);
+                super::calamity_orders::EffectEnd::Morale {
+                    target: links.mTargetUnit as u64,
+                    positive: class.positive,
+                    applied: fields.mBoolPlaceHolder1,
+                    effect: links.mEffectHandle.mValue,
                 }
-                super::calamity_orders::stop_morale(
-                    owner,
-                    links.mTargetUnit as u64,
-                    class.positive,
-                    fields.mBoolPlaceHolder1,
-                    effect,
-                );
+                .finish(owner, self.recording.active());
                 self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
             }
             OrderMedia::StopSounds { handle }.emit(owner);
