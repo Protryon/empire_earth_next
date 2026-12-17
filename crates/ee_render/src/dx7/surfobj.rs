@@ -123,7 +123,8 @@ impl DxObjects for GameObjects {
     }
     unsafe fn window_os(&self, window: H) -> Option<GameWindow> {
         use crate::ge::cppobj::{Slot, WindowShell};
-        let os = WindowShell::from_handle(window.expose_provenance()).and_then(Slot::get).expect("a window").os_window();
+        let os =
+            WindowShell::from_handle(window.expose_provenance()).and_then(Slot::get).expect("a window").os_window();
         GameWindow::from_raw(os.addr())
     }
     unsafe fn window_delete(&self, window: H) {
