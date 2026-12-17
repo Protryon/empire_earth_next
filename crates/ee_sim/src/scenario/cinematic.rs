@@ -200,20 +200,11 @@ pub(super) fn finish_entry(world: &mut crate::World, manager: ScenarioManagerId)
 }
 
 #[cfg(not(test))]
-pub(super) fn change_speed(world: &crate::World, previous: f32, next: f32) {
-    let clock = &world.shared.clock;
-    let rate = clock.restored_tick_rate(previous);
-    if rate != 0 {
-        clock.set_rate(rate, next);
-    }
-}
-
-#[cfg(not(test))]
 pub(super) fn exit_offline(world: &mut crate::World, id: ScenarioManagerId, speed: &mut f32) {
     world.standalone_cinematic = None;
     if let Some(previous) = world.scenario_mut().manager_mut(id).expect("checked manager").speed_before_cinematic.take()
     {
-        change_speed(world, *speed, previous);
+        world.change_cinematic_speed(*speed, previous);
         *speed = previous;
     }
     present_exit(world);

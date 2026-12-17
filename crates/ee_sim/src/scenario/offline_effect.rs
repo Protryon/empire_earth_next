@@ -644,7 +644,7 @@ impl TimedEffect {
             return Ok(Some(EffectCall(Call::Selection { effect: self, player: player.as_handle(), copy })));
         }
         cinematic::finish_entry(world, manager);
-        cinematic::change_speed(world, pending.previous, pending.speed);
+        world.change_cinematic_speed(pending.previous, pending.speed);
         if let Some(speed) = speed {
             *speed = pending.speed;
         }
@@ -827,7 +827,7 @@ impl TimedEffect {
                 }
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
-            5 if e.mGameAction == 1 => world.shared.clock.update(|clock| clock.mTimeOfDayRuns = e.mCycleTime > 0),
+            5 if e.mGameAction == 1 => world.set_scenario_cycle(e.mCycleTime),
             #[cfg(not(test))]
             5 if e.mGameAction == 4 => {
                 let unsupported = EffectError::Unsupported { kind: 5, action: 4 };
@@ -859,7 +859,7 @@ impl TimedEffect {
                 }
                 // StartCinematic itself is idempotent. The speed instruction
                 // following it still applies on repeated requests.
-                crate::scenario::cinematic::change_speed(world, previous, next);
+                world.change_cinematic_speed(previous, next);
                 if let Some(speed) = speed {
                     *speed = next;
                 }

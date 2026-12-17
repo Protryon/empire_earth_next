@@ -119,17 +119,6 @@ impl DaylightCommand {
             }
         }
     }
-
-    #[cfg(not(test))]
-    pub fn apply_offline(
-        self,
-        clock: &crate::units::physics_save::SessionClock,
-        input: &mut crate::units::tick_driver::offline::Inputs<'_>,
-    ) {
-        if let Some(hour) = clock.update(|saved| self.apply(saved)) {
-            input.time_of_day = hour;
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2119,7 +2108,7 @@ mod tests {
         let mut replay = crate::World::new();
         let kind = t::EDICT_PROPOSAL;
         for edict in [0x8003u16, 42] {
-            live.simulation_owner().inspect(|world| world.shared.clock.update(|s| s.mF84 = 3.5));
+            live.simulation_owner().update(|world| world.shared.clock.update(|s| s.mF84 = 3.5));
             replay.shared.clock.update(|s| s.mF84 = 5.0);
             let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
             run(&mut live, kind, &mut bytes, &[]);

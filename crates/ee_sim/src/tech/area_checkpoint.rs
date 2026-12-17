@@ -271,8 +271,7 @@ impl AreaCheckpoint {
             c.mAreaEffects.items = bind(&links.generated);
             c.mAffectingAreaEffects.items = bind(&links.affecting);
         }
-        world.active_area_effects.items = bind(&self.active);
-        world.shared.clock.update(|c| c.mAreaEffectsClock = self.elapsed_ms);
+        world.restore_area_pass(bind(&self.active), self.elapsed_ms);
         Ok(AreaLoads { records, media })
     }
 }
