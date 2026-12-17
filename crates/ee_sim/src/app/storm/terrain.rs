@@ -122,8 +122,22 @@ pub(super) fn routing_hash(world: &crate::World) -> Option<u64> {
     let mut hash = Fnv::default();
     hash.u32(terrain.width);
     hash.u32(terrain.height);
-    for &id in terrain.sub_sector_ids.as_deref()? {
-        hash.u16(id);
+    if let Some(grid) = &terrain.sub_sector_ids {
+        for &id in grid.iter() {
+            hash.u16(id);
+        }
+    } else {
+        // Finalized native graphs release the direct lookup grid. Hash
+        // the equivalent column-major walk, including zero corner IDs.
+        let map = world.map()?;
+        if terrain.sector_size <= 0 || (terrain.width, terrain.height) != (map.rts.mSize as u32, map.rts.mSize as u32) {
+            return None;
+        }
+        for x in 0..map.rts.mSize {
+            for y in 0..map.rts.mSize {
+                hash.u16(terrain.sub_sector_id_at_in(world, TilePoint { x, y }));
+            }
+        }
     }
     let table = terrain.table(EeAStarCmTable::PathSubSectors);
     if !terrain.valid_free_ids(EeAStarCmFree::SubSectors) {
