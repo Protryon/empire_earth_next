@@ -55,6 +55,10 @@ impl Session {
     }
 
     fn with_class(stock: i32, living: bool, kind: i32) -> Self {
+        Self::class_fixture(stock, living, kind, true)
+    }
+
+    fn class_fixture(stock: i32, living: bool, kind: i32, publish: bool) -> Self {
         let mut world = World::new();
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
@@ -226,17 +230,21 @@ impl Session {
         }
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
-        let publication = PublishedWorld::new(
-            WorldRecords {
-                object: address(header.as_ref()),
-                rts: address(&header.rts),
-                fields: address(&header.fields),
-                game_options: address(&header.options),
-                lobby_options: address(&header.lobby),
-            },
-            &world.shared,
-        );
-        GameSession::publish(&mut world, publication);
+        if publish {
+            let publication = PublishedWorld::new(
+                WorldRecords {
+                    object: address(header.as_ref()),
+                    rts: address(&header.rts),
+                    fields: address(&header.fields),
+                    game_options: address(&header.options),
+                    lobby_options: address(&header.lobby),
+                },
+                &world.shared,
+            );
+            GameSession::publish(&mut world, publication);
+        } else {
+            world.shared.clock.set_standalone_rate(20, 1.);
+        }
         world.set_player(seat, player);
         let classes = header.spells.iter().map(|row| Some(ClassSnapshot::read(address(row) as u64, row))).collect();
         world.shared.environment.calamities.replace_classes(classes);
@@ -1425,13 +1433,11 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
     session.check_disaster(HURRICANE, false, 0);
 }
 
-#[test]
-fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
+fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
     use ee_sim::unit_ids::EEUnitTypeID;
-    use ee_sim::units::player_lists::PlayerList;
     use ee_sim::world::UnitClassUpgrade;
 
-    let session = Session::with_class(0, true, HURRICANE);
+    let session = Session::class_fixture(0, true, HURRICANE, publish);
     let id = ClassId::new(session._header.spells[0].mUnitClassIndex as u16);
     let seat = PlayerId::new(1).unwrap();
     let unit_type = EEUnitTypeID::kUnitTypeHurricane as u32;
@@ -1453,6 +1459,14 @@ fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
         player.group_lists = Some(Default::default());
         player.rts.mNextUniqueID = 4;
     });
+    (session, id)
+}
+
+#[test]
+fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
+    use ee_sim::units::player_lists::PlayerList;
+    let (session, id) = hurricane_fixture(true);
+    let seat = PlayerId::new(1).unwrap();
     session.cast_disaster();
     session.check_disaster(HURRICANE, true, 0);
     // Readiness uses the age at the beginning of the update.
@@ -1481,6 +1495,61 @@ fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
         assert_eq!(world.unit_classes().get(id).unwrap().fields.mNumUnits, 1);
         assert_eq!(world.units().holders(storm), Some(3));
     });
+}
+
+#[test]
+fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline() {
+    use ee_sim::tech::calamity_record::CalamityCheckpoint;
+    use ee_sim::units::player_units::add_pending_units;
+    use ee_sim::world::outputs::Output;
+
+    let save = |session: &Session| session.store.inspect(CalamityCheckpoint::capture).unwrap().encode().unwrap();
+    let (live, class) = hurricane_fixture(false);
+    live.cast_disaster();
+    assert!(matches!(live.store.update(World::take_outputs).unwrap().as_slice(), [Output::Effect { .. }]));
+    live.advance_casts(5.);
+    let bytes = save(&live);
+    let (replay, _) = hurricane_fixture(false);
+    replay.store.shared().random.set_seed(live.store.shared().random.seed());
+    let saved = CalamityCheckpoint::decode(&bytes).unwrap();
+    replay.store.update(|world| saved.restore(world)).unwrap();
+    assert_eq!(save(&replay), bytes);
+    assert!(replay.store.update(World::take_outputs).is_none());
+
+    // Neither side has a published world or renderer. Registration assigns
+    // the storm its own saved ID after the cast has already retained it.
+    let seat = PlayerId::new(1).unwrap();
+    let storms = [&live, &replay].map(|session| {
+        session.check_disaster(HURRICANE, true, 0);
+        session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
+        session.advance_casts(1.);
+        let player = session.store.inspect(|world| world.player(seat).unwrap().as_handle());
+        add_pending_units(&session.store, player, false, true);
+        session.store.inspect(|world| {
+            assert_eq!(world.unit_count(), 4);
+            let (key, storm) = world.units().iter().find(|(_, u)| u.unit.mUnitClass == Some(class)).unwrap();
+            assert_eq!(storm.unit.mHitPoints, 70);
+            assert!(storm.complex.mIsBuilt && !storm.complex.mIsDeletable);
+            let at = &storm.physical_model.location;
+            assert_eq!([at.x(), at.y(), at.z()], [6., 7., 2.]);
+            key
+        })
+    });
+    assert_eq!(save(&live), save(&replay));
+    for (elapsed, active) in [(3., true), (1., false), (1., false)] {
+        let state = [(&live, storms[0]), (&replay, storms[1])].map(|(session, key)| {
+            session.advance_casts(elapsed);
+            session.store.inspect(|world| {
+                assert_eq!(world.active_casts.is_active(HURRICANE), active);
+                assert_eq!(world.units().holders(session.ids[0]), Some(1 + u32::from(active)));
+                let storm = world.units().get(key).unwrap();
+                assert_eq!(storm.unit.mHitPoints, if active { 70 } else { 0 });
+                (world.unit_count(), world.units().holders(key), world.shared.random.seed())
+            })
+        });
+        assert_eq!(state[0], state[1]);
+        assert_eq!(save(&live), save(&replay));
+    }
 }
 
 #[test]
