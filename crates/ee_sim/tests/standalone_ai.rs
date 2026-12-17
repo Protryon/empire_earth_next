@@ -52,6 +52,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 memory.turns = (memory.turns or 0) + 1
                 memory.observed = view.time
                 memory.end_epoch = view.last_epoch
+                local tuning = ai.tuning()
+                memory.limit = tuning.population_limit
+                memory.dm = tuning.deathmatch
+                memory.tuning_epoch = tuning.epoch_end
                 ai.reflex({danger = view.stock.food > 20, memory_ms = view.population_cap * 1000})
                 ai.mark(view.player, memory.turns, 2, view.stock.food, 5000)
                 if memory.turns == 1 then ai.trade("wood", "buy", 5) end
@@ -497,7 +501,15 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     header.rts.mPlayerPopulationLimit = 30;
     let (live, player, _) = session(Some(&mut header));
     let (restored, other, _) = session(None);
-    restored.update(|world| world.population_rules = Some(POPULATION));
+    restored.update(|world| {
+        world.population_rules = Some(POPULATION);
+        world.standalone_options = Some(header.options);
+    });
+    // A published match must not read staged options.
+    live.update(|world| {
+        world.population_rules = Some(PopulationRules { player_limit: 1, deathmatch: false, ..POPULATION });
+        world.standalone_options = Some(EeAppOptionsFields::default());
+    });
     let slot = PlayerId::new(1).unwrap();
     for store in [&live, &restored] {
         store.update(|world| {
@@ -513,7 +525,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
                 world.tech_mut().prepare_epoch(tree, i);
             }
             world.tech_mut().finish_database(tree, 3);
-            world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 1;
+            world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 2;
             let mut unit = Box::new(Unit::new(false));
             unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_UNIT;
             unit.rts.mPlayer = Some(slot);
@@ -578,6 +590,9 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             panic!("missing strategy memory")
         };
         assert!(values.contains(&(OwnedKey::Str(b"end_epoch".to_vec()), Value::Int(1))));
+        assert!(values.contains(&(OwnedKey::Str(b"limit".to_vec()), Value::Int(31))));
+        assert!(values.contains(&(OwnedKey::Str(b"dm".to_vec()), Value::Bool(true))));
+        assert!(values.contains(&(OwnedKey::Str(b"tuning_epoch".to_vec()), Value::Int(1))));
         assert!(values.contains(&(OwnedKey::Str(b"observed".to_vec()), Value::Int(if tick == 3 { 1500 } else { 500 }))));
     }
     retire(&live, player);

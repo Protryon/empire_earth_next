@@ -236,9 +236,16 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 // ---------------------------------------------------------------------------------------------------------------
 // The construction and destruction
 
+fn lobby_difficulty(world: &crate::World) -> u32 {
+    WorldView::from_world(world).map_or_else(
+        || world.population_rules.map_or(0, |rules| rules.lobby_difficulty),
+        |view| view.lobby_options().get().mDifficulty,
+    )
+}
+
 /// Install the controller in the same edit as its reset and technology-tree binding.
 pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut crate::ai::personality::Warnings) {
-    let difficulty = WorldView::from_world(world).map_or(0, |v| v.lobby_options().get().mDifficulty);
+    let difficulty = lobby_difficulty(world);
     let pl = world.player_by_handle_mut(player).expect("registered player");
     let player_id = pl.raw_id();
     let session = pl.ai_session();
@@ -328,7 +335,16 @@ impl PlayerMutation for RecountPopulation<'_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
         let Self(ctx, rules) = self;
-        let rules = if WorldView::from_world(world).is_none() { rules.or(world.population_rules) } else { rules };
+        let rules = rules.or_else(|| {
+            if WorldView::from_world(world).is_some() {
+                return None;
+            }
+            let mut inputs = world.population_rules?;
+            if let Some(options) = &world.standalone_options {
+                inputs.deathmatch = is_deathmatch(options);
+            }
+            Some(inputs)
+        });
         use super::events as ev;
         let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
         let weights = population_weights(&ctx.session.data());
@@ -531,7 +547,7 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
     if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
         return false;
     }
-    let difficulty = crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
+    let difficulty = lobby_difficulty(world);
     player.ai_session().switches().cheat_on(player.raw_id() as u64, difficulty, ops::CHEAT_EPOCHS as i32)
 }
 
