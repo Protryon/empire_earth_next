@@ -350,8 +350,9 @@ impl TextureHost for Fake {
     fn texture_new(&self, manager: usize) -> usize {
         new_texture(manager)
     }
-    fn texture(&self, texture: usize) -> *mut EeGeTexture {
-        tex(texture)
+    fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
+        // SAFETY: a live texture of the fake world, distinct from the caller's
+        unsafe { &mut *tex(texture) }
     }
     fn texture_reference_count(&self, texture: usize) -> u32 {
         with(|w| w.objects[&texture].refs)
@@ -414,7 +415,7 @@ fn state_line(t: usize) -> String {
     let mut l = format!(
         "tex {} r{refs} m{managed} st[{} {} {} {} {} {} {} {}] c({} {}) ft{} d{data:x} uv{} ff{format} f{frame_no} fc{count} fpr{per_row} ml{mips} drop{drop} {compressed}{promoted}{changed}{create} pack{}/{} sur{} scr{screen} fr{}",
         name(t),
-        name(stage.texture as usize),
+        name(stage.texture),
         stage.color_mode,
         stage.alpha_mode,
         stage.texture_addressing_mode,
@@ -453,7 +454,7 @@ fn state_line(t: usize) -> String {
     }
     if frames.is_some() {
         let first = view(t, |x| x.frame_texture_at(0));
-        l += &format!(" gft{} st{}", name(first), name(stage.texture as usize));
+        l += &format!(" gft{} st{}", name(first), name(stage.texture));
     }
     l
 }
@@ -540,7 +541,7 @@ fn act(line: &str) {
         "SetStageTexture" => {
             emit(line.to_string());
             let other = if f[3] == "0" { 0 } else { object(f[3]) };
-            change(t, |x| x.set_stage_texture(other as *mut c_void));
+            change(t, |x| x.set_stage_texture(other));
         }
         "SetFrame" => {
             emit(line.to_string());
@@ -698,7 +699,7 @@ fn a_new_texture_is_one_frame_with_point_filtering_and_clamped_addressing() {
     let t = new_texture(MANAGER_BASE + 1);
     view(t, |x| {
         let stage = *x.stage();
-        assert_eq!(stage.texture as usize, t);
+        assert_eq!(stage.texture, t);
         assert_eq!((stage.color_mode, stage.alpha_mode), (STAGE_OP_TEXTURE, STAGE_OP_TEXTURE));
         assert_eq!((stage.min_filter_mode, stage.mag_filter_mode, stage.mip_filter_mode), (0, 0, 1));
         assert_eq!(x.frame_texture(), t);
