@@ -1222,7 +1222,14 @@ mod tests {
 
     impl EnumerationHost for Enumerated {
         type Screen = H;
-        fn new_screen<G: Gx>(&mut self, _: &mut G, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H {
+        fn new_screen<G: Gx>(
+            &mut self,
+            _: &mut G,
+            dd: GxDisplay,
+            description: &[u8],
+            attached: bool,
+            primary: bool,
+        ) -> H {
             self.log.borrow_mut().push(format!(
                 "new_screen {} {} {attached} {primary}",
                 dd.get(),
