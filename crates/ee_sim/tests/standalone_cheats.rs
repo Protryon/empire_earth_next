@@ -73,3 +73,28 @@ fn accepted_resources_and_build_mode_are_local_to_one_simulation() {
     assert_eq!(CheatAction::ToggleInstantBuild.apply(&store, 2), None);
     assert_eq!(state(&store), (0, false));
 }
+
+#[test]
+fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
+    use ee_sim::ids::ClassId;
+    use ee_sim::world::UnitClass;
+
+    let store = WorldStore::default();
+    let id = PlayerId::new(1).unwrap();
+    store.update(|world| {
+        let mut player = Box::new(Player::new());
+        for ty in 2..=4 {
+            player.fields.mQueued.entry(ty).1.push(7);
+        }
+        world.unit_classes_mut().insert(ClassId::new(2), UnitClass::new());
+        world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
+        world.set_player(id, player);
+    });
+    assert_eq!(CheatAction::ResearchAll.apply(&store, 1), None);
+    store.inspect(|world| {
+        let queue = &world.player(id).unwrap().fields.mQueued;
+        assert_eq!(queue.first_improvement(2), 0x10);
+        assert_eq!(queue.first_improvement(3), 7);
+        assert_eq!(queue.first_improvement(4), 0x10);
+    });
+}
