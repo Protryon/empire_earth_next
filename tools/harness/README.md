@@ -186,7 +186,7 @@ offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>
 python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join]
 ```
 
-- The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the WON lobby's name,
+- The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name,
   port and adapter dialogs, Help), both set their LAN names, the host hosts, the joiner finds the game in the LAN
   list (or, `--direct-join`, adds `127.0.0.1` on the Direct Connect tab and joins by it) and joins, the joiner
   readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
@@ -200,11 +200,12 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
   page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game.
 - The lobby's page and its own dialogs (the LAN name, port and adapter dialogs): the `lobby shown <0/1> screen <n>
-  lan <0/1> login <0/1> modal <0/1>` and `wonstate subview <page> dialog <kind>` lines. The screens' keys are the LAN
-  screen's (`lan_*`), the dialogs' (`won_dc_*`, `won_error_back`, `won_file_*`) and the staging screen's (`ws_*`).
+  lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN
+  screen's (`lan_*`), the dialogs' (`lobby_dc_*`, `lobby_error_back`, `lobby_file_*`) and the staging screen's (`ws_*`).
 - `--lobby-only` (with `--password-join`, optionally `--launch-holds`): the run stops after the lobby's and the
   staging room's captures (with `--launch-holds`: the loading screens and the pause menu of a launched game held at
-  one tick) for `iced_compare.py --exercise won`.
+  one tick) for `iced_compare.py --exercise won` (the exercise keeps its name: the frozen references are filed
+  under it).
 
 ## The Internet game gate (`internet_game.py`)
 
@@ -246,10 +247,10 @@ wired; `internet_game.py` already drives these names):
   launched <n> away <n>` from the lobby client's model (`parse_lobbynet`): signed in, in a room, room chat lines
   received, games in the list, humans in this player's staging, of them ready, the launch events received, the
   room's members the server shows in a game (staging or playing);
-- `iclick`/`itype` on these iced keys (all on the WON screens): `won_tab_internet`, `won_login_username`,
-  `won_login_password`, `won_login_submit`, `won_chat_input`, `won_chat_send`, `won_tab_game`, `won_game_refresh`,
-  `won_game_host`, the create-game dialog's `won_create_name` / `won_create_ok`, a game list row `won_game_<i>`,
-  `won_game_join`, the joiner's `ws_ready` (the host has none: the server waits only for the others) and the
+- `iclick`/`itype` on these iced keys (all on the lobby screens): `lobby_tab_internet`, `lobby_login_username`,
+  `lobby_login_password`, `lobby_login_submit`, `lobby_chat_input`, `lobby_chat_send`, `lobby_tab_game`,
+  `lobby_game_refresh`, `lobby_game_host`, the create-game dialog's `lobby_create_name` / `lobby_create_ok`, a game list row `lobby_game_<i>`,
+  `lobby_game_join`, the joiner's `ws_ready` (the host has none: the server waits only for the others) and the
   host's `ws_launch`;
 - after the sign-in, the client joins a room by itself (the default room) so `room` becomes 1, as the original's
   lobby did;

@@ -450,7 +450,7 @@ pub const EE_SCREENS_GA_S_POLL_STOP: i64 = 5;
 
 // the screens', the lobby's and the network's
 /// `gWonNet` (if any): the game list cleared, the room rejoined.
-pub const EE_SCREENS_GA_N_WON_REJOIN: i64 = 4;
+pub const EE_SCREENS_GA_N_LOBBY_REJOIN: i64 = 4;
 /// `gUIManager->Pop()`.
 pub const EE_SCREENS_GA_N_POP: i64 = 5;
 /// The string i1 shown in a message box (i2 set: closing it restarts the client).
@@ -974,7 +974,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
 
     /// `EEABootClientFromCanceledGame`: back to the WON room, the form left, the reason shown.
     fn boot(&mut self) {
-        self.net(EE_SCREENS_GA_N_WON_REJOIN, &[]);
+        self.net(EE_SCREENS_GA_N_LOBBY_REJOIN, &[]);
         let r = self.get();
         if !r.mNoPop {
             self.net(EE_SCREENS_GA_N_POP, &[]);
@@ -1995,7 +1995,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
                 if self.net(EE_SCREENS_GA_N_PUBLISHED, &[]) == 0 {
                     self.net(EE_SCREENS_GA_N_SHOW_STRING, &[EE_SCREENS_GA_IDS_GAME_NAME_EXISTS, 1]);
                     self.net(EE_SCREENS_GA_N_DELETE_COMMS, &[]);
-                    self.net(EE_SCREENS_GA_N_WON_REJOIN, &[]);
+                    self.net(EE_SCREENS_GA_N_LOBBY_REJOIN, &[]);
                 } else if mode != 4 {
                     self.net(EE_SCREENS_GA_N_REMEMBER_HOST, &[]);
                 }

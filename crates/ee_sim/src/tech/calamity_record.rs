@@ -7,6 +7,10 @@
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+#[path = "calamity_checkpoint.rs"]
+mod checkpoint;
+pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
+
 /// An active calamity's plain members (`EECalamity` derives from it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityFields {
@@ -942,23 +946,31 @@ impl ClassSnapshot {
     }
 }
 
-impl Calamities {
-    /// The compatibility save and capture readers need a stable address.
-    /// They never own this record, including when restoring a saved order.
-    pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
-        assert!(class.is_simulation_order());
-        debug_assert!(class.owns_media() || class.assets().next().is_none());
-        assert_eq!(head.links.mClass as u64, class.handle);
+impl ActiveRecord {
+    fn new(mut head: Box<CalamityHead>, class: &ClassSnapshot, _media_loaded: bool) -> Self {
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
-        let mut active = self.active.write().unwrap();
-        let slot = active.len() as u32;
-        active.push(ActiveRecord {
+        Self {
             handle,
             kind: class.kind,
             owned: head,
             #[cfg(not(test))]
-            media: class.owns_media(),
-        });
+            media: _media_loaded && class.owns_media(),
+        }
+    }
+}
+
+impl Calamities {
+    /// The compatibility save and capture readers need a stable address.
+    /// They never own this record, including when restoring a saved order.
+    pub fn activate_order(&self, head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
+        assert!(class.is_simulation_order());
+        debug_assert!(class.owns_media() || class.assets().next().is_none());
+        assert_eq!(head.links.mClass as u64, class.handle);
+        let record = ActiveRecord::new(head, class, true);
+        let handle = record.handle;
+        let mut active = self.active.write().unwrap();
+        let slot = active.len() as u32;
+        active.push(record);
         (handle, slot)
     }
 

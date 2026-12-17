@@ -139,6 +139,18 @@ impl<'w> RecordRead<'w> {
 }
 
 impl WorldPublication {
+    /// Compare a retained script publication without dereferencing its old addresses.
+    #[cfg(not(test))]
+    pub(crate) fn matches_world(&self, world: &crate::World) -> bool {
+        match (&self.records, &world.published_rts) {
+            (Some(old), Some(current)) => {
+                old.records == current.records && std::sync::Arc::ptr_eq(&old.clock, &current.clock)
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
         let records = player.and_then(|p| p.player().published_rts.clone());
         Self { records, _thread: PhantomData }
@@ -1467,7 +1479,7 @@ impl<'t> PlayerView<'t> {
 
 /// Stable records of a single live game. The owner supplies all addresses
 /// together at startup and keeps the records alive across game resets.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorldRecords {
     pub object: usize,
     pub rts: usize,
@@ -1636,16 +1648,6 @@ impl<'t> WorldView<'t> {
     /// `mClearing`
     pub fn clearing(&self) -> bool {
         self.fields().get().mClearing
-    }
-    /// Read the manager installed on this world while the view is live.
-    pub fn weather_enabled(&self) -> bool {
-        use super::heads::EnvironmentManagerHead;
-        let manager = self.fields().get().mEnvironmentManager;
-        if manager.is_null() {
-            return false;
-        }
-        let offset = core::mem::offset_of!(EnvironmentManagerHead, fields);
-        Record::<crate::records::EeEnvironmentFields>::at(manager as usize, offset as u64).get().mIsEnabled
     }
     /// Take a fresh copy so callbacks cannot retain the clock lock.
     pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {

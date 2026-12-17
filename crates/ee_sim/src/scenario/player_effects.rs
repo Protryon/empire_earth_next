@@ -42,9 +42,10 @@ fn apply_trigger(fields: &mut EeScenarioTriggerFields, change: TriggerChange) {
     }
 }
 
-fn finish_player(player: i32, won: bool, set_result: impl FnOnce(i32), remove: impl FnOnce(bool, u32)) {
-    set_result(if won { 1 } else { 2 });
-    remove(won, player as u32);
+fn finish_player(player: i32, won: bool, commit: impl FnOnce(i32) -> Option<u64>, notify: impl FnOnce(u64, u32)) {
+    if let Some(handle) = commit(if won { 1 } else { 2 }) {
+        notify(handle, player as u32);
+    }
 }
 
 fn award_points(
@@ -67,12 +68,6 @@ fn award_points(
 fn is_current(view: WorldView<'_>, player: i32) -> bool {
     // The old comparison is by identity, including when both slots are empty.
     view.player(player as u32 as usize).map(|p| p.handle()) == view.current_player().map(|p| p.handle())
-}
-
-fn ambient_weather(has_environment: bool, enabled: bool, apply: impl FnOnce(bool)) {
-    if has_environment {
-        apply(enabled);
-    }
 }
 
 /// Rotate the original light vectors in order, retaining the game's
@@ -134,11 +129,20 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             won,
             |state| {
                 let mut posted = None;
-                while let Some(message) = self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
-                    posted = Some(message.post());
+                loop {
+                    match self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
+                        std::ops::ControlFlow::Continue(message) => posted = Some(message.post()),
+                        std::ops::ControlFlow::Break(departed) => break departed,
+                    }
                 }
             },
-            |won, slot| G::remove_player(self.scene.owner(), self.scene.view.expect("active scenario"), won, slot),
+            |handle, slot| {
+                G::mark_options_out(slot);
+                super::cinematic::end_cinematic(&mut self.scene.round::<G>());
+                if self.scene.view.and_then(|view| view.current_player()).is_some_and(|p| p.handle() == handle) {
+                    G::local_player_out();
+                }
+            },
         );
     }
 
@@ -225,8 +229,10 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_ambient_weather(&mut self, enabled: bool) {
-        let has_environment = self.scene.view.is_some_and(|view| !view.fields().get().mEnvironmentManager.is_null());
-        ambient_weather(has_environment, enabled, G::enable_environment);
+        let session = self.scene.session();
+        if let Some(change) = session.shared.environment.set_weather(session.owner, enabled) {
+            G::project_weather(change);
+        }
     }
 }
 
@@ -296,15 +302,19 @@ mod tests {
             finish_player(
                 7,
                 won,
-                |value| result.set(Some(value)),
-                |victory, player| {
+                |value| {
+                    result.set(Some(value));
+                    Some(23)
+                },
+                |handle, player| {
                     assert_eq!(result.get(), Some(expected));
-                    assert_eq!((victory, player), (won, 7));
+                    assert_eq!((handle, player), (23, 7));
                     removed.set(true);
                 },
             );
             assert!(removed.get());
         }
+        finish_player(7, false, |_| None, |_, _| panic!("guarded loss notified the game"));
     }
 
     #[test]
@@ -388,16 +398,5 @@ mod tests {
         apply_trigger(&mut fields, TriggerChange::SetFired(false));
         expected.mHasFired = false;
         assert_eq!(fields, expected);
-    }
-
-    #[test]
-    fn weather_needs_an_environment_manager() {
-        for enabled in [true, false] {
-            let mut setting = None;
-            ambient_weather(false, enabled, |v| setting = Some(v));
-            assert_eq!(setting, None);
-            ambient_weather(true, enabled, |v| setting = Some(v));
-            assert_eq!(setting, Some(enabled));
-        }
     }
 }

@@ -231,7 +231,7 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
     if !recording.active() || m == 0 {
         return;
     }
-    ee_gamecpp_env_set_enabled(m as *mut c_void, true);
+    set_weather(world, m, true);
     let env = owner(m).expect("live weather manager");
     for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
         let route = StormRoute::choose(world, kind.into(), &env.random);
@@ -288,7 +288,7 @@ pub(crate) fn owner(m: P) -> Option<Arc<Environment>> {
 /// A staged manager contributes no snow until installed.
 pub(super) fn install_manager(manager: P) {
     if let Some(env) = owner(manager) {
-        env.install_manager(manager);
+        env.install_manager_with_weather(manager, ef(manager).mIsEnabled);
     }
 }
 
@@ -447,18 +447,20 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
     r as i32
 }
 
-/// `SetEnabled`: off deletes every storm and unloads the rain and snow effects, on loads them.
-pub fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
-    let m = manager as P;
-    let on = &mut ef(m).mIsEnabled;
-    if *on == enabled {
-        return;
+pub(super) fn set_weather(world: &dyn ee_sim::world::game_hooks::GameWorld, manager: P, enabled: bool) {
+    let env = owner(manager).expect("live weather manager");
+    if let Some(change) = env.set_weather(world, enabled) {
+        assert_eq!(change.manager, manager);
+        project_weather(change);
     }
-    *on = enabled;
-    if !enabled {
-        ee_gamecpp_env_delete_storms(manager);
+}
+
+pub(super) fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
+    ef(change.manager).mIsEnabled = change.enabled;
+    for handle in change.removed {
+        StormVisual::release(handle);
     }
-    crate::preload_media::effect_batch([EFFECT_RAIN, EFFECT_SNOW], enabled);
+    crate::preload_media::effect_batch([EFFECT_RAIN, EFFECT_SNOW], change.enabled);
 }
 
 /// `DeleteStorms`: every storm released and deleted, the list emptied (and freed: the manager's destructor calls

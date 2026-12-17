@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 143
+## Current implementation through round 159
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -36,8 +36,9 @@ piece is the ability to complete the same work from saved state and inputs.
 * **Spells and area effects.** The shared driver now runs all six
   [area manager passes](../../crates/ee_sim/src/tech/area_manager.rs).
   Templates load from explicit records. The game resolves optional media
-  and records the result. Cover successful disaster unit creation and
-  compare restored orders with uninterrupted play without a media consumer.
+  and records the result. The hurricane test covers successful creation and reuse. Compare the
+  full placement and retirement sequence after restore with uninterrupted
+  play, including with no media consumer.
 * **Weather.** The shared driver samples the deadline with daylight and
   yaw. After the caller publishes those values, the driver advances due
   storms and wind before pathfinding. Callers carry the returned schedule
@@ -45,20 +46,93 @@ piece is the ability to complete the same work from saved state and inputs.
   runs an enabled manager without a renderer. The synthetic physics replay
   checks deadlines alone. The [game adapter](../../crates/ee_game/src/gamecpp/weather.rs)
   still reconstructs saved footprints from the legacy effects chunk.
-  Cover that restore path in a standalone match.
-* **AI and civilizations.** The map seed is stored on World at startup.
-  Supply the same script data and accepted replies offline. The [civilization adapter](../../crates/ee_game/src/screens/civ_whole_ffi.rs)
-  still uses game services to apply an AI request. Keep file discovery
-  outside and apply the approved content through the same simulation path.
-* **Scenarios and results.** The [scenario host](../../crates/ee_game/src/gamecpp/scenario_host.rs)
-  drives the round, ending checks and replay of pending effects after
-  media preparation. Supply difficulty and advance those steps offline.
-  VictoryCheck already evaluates standings. Complete departures and final
-  state without a UI handler driving the next step.
-* **Orders and replay.** Convert incoming packets into ordered tick inputs,
-  including selection, speed and player removal. Move first-tick repairs
-  and pending work behind a portable save and restore interface. Compare
-  an entire restored match with uninterrupted play at each tick.
+  Cover that restore path in a standalone match. Existing storms can
+  advance on an installed map with an explicit standalone clock rate.
+  Standalone route choice uses the installed roster, last player slot
+  and borrowed continent data. Path requests and footprints still need
+  the game path manager.
+* **AI and civilizations.** The [offline turn](../../crates/ee_sim/src/units/tick_ai.rs)
+  uses a supplied script catalog, resolved civilization choices and replies
+  for this tick. The Lua binding holds a weak reference to the owning store.
+  Capture the same catalog and file outcomes at the match boundary. Test a
+  longer sequence beyond the [scripted restore test](../../crates/ee_sim/tests/standalone_ai.rs).
+  Replay validates the turn, catalog, roster and Lua session before it
+  consumes a reply.
+* **Scenarios and results.** The [simulation runner](../../crates/ee_sim/src/scenario/entry.rs)
+  applies pending effects and advances the round. Supply difficulty,
+  speed, step duration and logical dialog completions. The offline path
+  omits UI and camera work, advances weather toggles and resolves results.
+  The same player transition handles live and standalone departures.
+  [Area queries](../../crates/ee_sim/tests/standalone_scenario.rs) can
+  use the installed roster, terrain and clock directly. Full trigger and
+  result execution still uses the published world header. Keep transport
+  admission and local options mirrors outside the engine.
+* **Orders and replay.** [Tick batches](../../crates/ee_sim/src/netmsg/batch.rs)
+  carry clock inputs and order selection, logging and execution. Several
+  commands share a typed execution path. [Selection edits](../../crates/ee_sim/src/netmsg/membership.rs)
+  include saved-group recall. The same replay sequence handles stale IDs
+  and group changes during callbacks. The simulation also resolves
+  [diplomatic stance](../../crates/ee_sim/src/netmsg/stance.rs),
+  [direct unload](../../crates/ee_sim/src/netmsg/unload.rs) and
+  [improvements](../../crates/ee_sim/src/netmsg/improvement.rs) when the
+  record executes. Unit commands now execute inside the simulation. AI and
+  network deletions share refund order. Group orders and gate construction
+  now use the simulation dispatcher directly. Keep checksum negotiation
+  and packet storage in the network layer.
+* **Restoration.** Move first-tick repairs and pending work behind a
+  portable save interface. Compare an entire restored match with
+  uninterrupted play at each tick. Include commands, selection IDs,
+  weather, AI state, scenario triggers and active spell references.
+  The [spell checkpoint](ee-sim-calamity-boundary.md) resolves class slots,
+  unit links and contagion membership without loading any media.
+
+### Command ownership after round 159
+
+The [network bodies](../../crates/ee_sim/src/netmsg/bodies.rs) still ask the
+[game adapter](../../crates/ee_game/src/gamecpp/msg_host.rs) for some inputs.
+These are static enum variant counts. One variant can serve multiple records.
+
+| Route | Round 157 | Round 159 | Responsibility |
+| --- | ---: | ---: | --- |
+| UnitCommand through the game | 12 | 0 | All 14 current variants run in simulation. |
+| Order through the game | 23 | 0 | All 24 current variants run in simulation, including gates. |
+| GameMessage | 11 | 8 | Civilization exchanges, loading, migration and flares. |
+| PlayerCommand | 9 | 6 | Cheats, removal, acknowledgement, shift mode, minimap and JIT UI. |
+| WorldCommand | 23 | 22 | Includes speed, cinematic, voting, session and display actions. |
+
+Use the accepted civilization data and logical departure as recorded inputs.
+The game can own packet exchange, chat and loading. Audit cheat outcomes,
+placement with free camera, sender resolution, speed changes and cinematic
+completion before relying on a headless replay. Keep the two log positions
+and the path and created-class values written back to the executing record.
+The test adapter observes order dispatch with a script. Production uses
+the simulation directly. Moving the dispatch does not remove every owner
+borrow inside the order.
+
+### First tick after load
+
+Start at [run_after_load](../../crates/ee_game/src/physics.rs) and
+[LoadQueue](../../crates/ee_sim/src/world/load_queue.rs). The two queue
+locks are per session. They protect pending work and are released before
+each task runs. The game currently drives each edit and its resumptions.
+Keep the ordering when giving a standalone session the same ability.
+
+1. Detach the restore phase. Complete each edit and its outside work before
+   the next task. Detach resolution only after restoration finishes. A
+   resolution enqueued during restore belongs to this tick. An edit added
+   to an already detached phase waits for the next tick.
+2. Separate the four [record handlers](../../crates/ee_game/src/gamecpp/persist_world.rs).
+   Restore world links against the destination roster, apply terrain to
+   its installed map and reconstruct area gameplay from saved fields.
+   Leave the diagnostic dump path and file writes in the game.
+3. Restore the same save into two fresh sessions at different addresses.
+   Check RNG, clock, path queues, AI, area membership and command order
+   before the first tick and again after advancing. Abandon one load
+   before its first tick and check that the other session is unchanged.
+
+The [physics fixture](../../crates/ee_sim/examples/support/physics.rs)
+already checks its own archive. That archive does not implement this
+complete match test.
 
 ## Why the boundary matters
 
@@ -219,11 +293,9 @@ not load a campaign or run an entire network match. The integrated game
 remains necessary to check those paths. For a new phase, test both the
 phase in isolation and the same ordering in this fixture.
 
-In round 128 the shared driver reads session services and pinned rules from
-the same world. It sequences civilization work, weather and AI decisions.
-StormState owns movement and lifetime, but gamecpp/weather.rs still stores
-that state and restores geometry from a legacy visual record. Deleting the
-StormHost methods alone does not establish independence at load time.
+In round 128 the shared driver began reading session services and pinned
+rules from the same world. Round 144 moved live storm state to the
+simulation. A legacy save can still supply geometry from a visual record.
 Check missing visual effects as well as ordinary save repair.
 
 Keep three acceptance checks separate.

@@ -1,0 +1,140 @@
+use super::*;
+use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum, calamity_update::kind};
+use crate::world::{game_hooks::WorldStore, Unit};
+
+fn insert(world: &mut World, id: u32) -> (UnitId, u64) {
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mUnitID = id;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    (key, handle)
+}
+
+fn classes(base: u64) -> [ClassSnapshot; 2] {
+    [
+        ClassSnapshot { handle: base, kind: kind::HURRICANE, ..Default::default() },
+        ClassSnapshot {
+            handle: base + 1,
+            kind: kind::LEPROSY,
+            functor: Some(Default::default()),
+            functor_handle: base + 2,
+            class_flags: 8,
+            ..Default::default()
+        },
+    ]
+}
+
+fn setup(base: u64) -> World {
+    let world = World::new();
+    let [storm, infection] = classes(base);
+    world.shared.environment.calamities.replace_classes(vec![None, Some(storm), Some(infection)]);
+    world
+}
+
+fn source() -> WorldStore {
+    let mut world = setup(100);
+    let [storm, infection] = classes(100);
+    let db = world.shared.environment.calamities.clone();
+    let (caster_key, caster) = insert(&mut world, 71);
+    let (target_key, target) = insert(&mut world, u32::MAX);
+    let mut head = Box::new(CalamityHead::empty());
+    head.links.mClass = storm.handle as usize;
+    head.links.mTargetUnit = target as usize;
+    head.fields.mHasTargetUnit = true;
+    head.fields.mTimeAlive = 900.;
+    head.fields.mIntPlaceHolder1 = -55;
+    head.links.mSound = 777;
+    head.links.mSecondarySound = 888;
+    head.links.mEffectHandle.mValue = 91;
+    head.links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
+    head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 7, mY: 11 };
+    head.tail.mEffectGeneration.push(49);
+    world.units_mut().add_holder(target_key).unwrap();
+    db.activate_order(head, &storm);
+    assert_eq!(CalamityCheckpoint::capture(&world), Err(Error::UnregisteredUnit));
+    world.units_mut().get_mut(target_key).unwrap().rts.mUnitID = 82;
+    let mut head = Box::new(CalamityHead::empty());
+    head.links.mClass = infection.handle as usize;
+    head.fields.mIntPlaceHolder1 = 12;
+    head.links.mCasterUnit = caster as usize;
+    head.fields.mOriginatingUnitID = 71;
+    world.units_mut().add_holder(caster_key).unwrap();
+    let (cast, _) = db.activate_order(head, &infection);
+    world.contagions.next_id = 17;
+    let fields = EeContagionHelperFields { mHelperID: 12, mTimeSinceLastSpread: 18., mTimeSinceLastUpdate: 67. };
+    for key in [target_key, caster_key, target_key] {
+        world.units_mut().add_holder(key).unwrap();
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.complex.mCalamityFlags = 8;
+    }
+    world.contagions.stage_helper(fields, &infection, cast as u64, vec![target, caster, target]);
+    WorldStore::new(world)
+}
+
+#[test]
+fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
+    let src = source();
+    let checkpoint = src.inspect(CalamityCheckpoint::capture).unwrap();
+    let storm = &checkpoint.orders[0];
+    assert_eq!(storm.fields.mTargetUnitID, u32::MAX);
+    assert_eq!(storm.target, Some(SavedUnitId::new(82)));
+    let mut dest = setup(500);
+    let (target_key, target) = insert(&mut dest, 82);
+    let (caster_key, caster) = insert(&mut dest, 71);
+    dest.units_mut().mark_dying(target_key);
+    let dst = WorldStore::new(dest);
+    dst.update(|world| checkpoint.restore(world)).unwrap();
+    assert_eq!(dst.inspect(CalamityCheckpoint::capture).unwrap(), checkpoint);
+    let source_db = src.shared().environment.calamities.clone();
+    let (source_handle, _, before, old_links) = source_db.order(0).unwrap();
+    dst.inspect(|world| {
+        let db = &world.shared.environment.calamities;
+        let (handle, _, fields, links) = db.order(0).unwrap();
+        assert_ne!(handle, source_handle);
+        assert_eq!(links.mClass, 500);
+        assert_ne!(links.mTargetUnit, old_links.mTargetUnit);
+        assert_eq!(links.mTargetUnit, target as usize);
+        assert_eq!((links.mSound, links.mSecondarySound, links.mEffectHandle.mValue), (0, 0, 0));
+        assert_eq!(checksum(&fields, [3., 4., 5.], [7, 11]), checksum(&before, [3., 4., 5.], [7, 11]));
+        let (second, _, _, links) = db.order(1).unwrap();
+        assert_eq!(links.mClass, 501);
+        assert_eq!(links.mCasterUnit, caster as usize);
+        let helper = world.contagions.helper(12).unwrap();
+        assert_eq!(helper.calamity, second as u64);
+        assert_eq!(helper.functor, 502);
+        assert_eq!(helper.units, [target, caster, target]);
+        assert_eq!(world.units().holders(caster_key), Some(3));
+        assert_eq!(world.units().holders(target_key), Some(4));
+        assert_eq!(world.units().get(target_key).unwrap().complex.mCalamityFlags, 8);
+    });
+    assert_eq!(dst.update(|w| checkpoint.restore(w)), Err(Error::DestinationOccupied));
+    assert!(dst.update(World::take_outputs).is_none());
+}
+
+#[test]
+fn failing_the_last_link_preserves_the_destination_and_every_holder() {
+    let mut checkpoint = source().inspect(CalamityCheckpoint::capture).unwrap();
+    let mut world = setup(500);
+    world.contagions.next_id = 9;
+    let (caster, _) = insert(&mut world, 71);
+    let (target, _) = insert(&mut world, 82);
+    let absent = SavedUnitId::new(83);
+    checkpoint.helpers[0].units.push(absent);
+    assert_eq!(checkpoint.restore(&mut world), Err(Error::MissingUnit(absent)));
+    insert(&mut world, 83);
+    insert(&mut world, 83);
+    assert_eq!(checkpoint.restore(&mut world), Err(Error::AmbiguousUnit(absent)));
+    checkpoint.helpers[0].units.pop();
+    checkpoint.helpers[0].order = 0;
+    assert_eq!(checkpoint.restore(&mut world), Err(Error::InvalidHelper(12)));
+    checkpoint.helpers[0].order = 1;
+    checkpoint.orders[1].class_index = 0;
+    assert_eq!(checkpoint.restore(&mut world), Err(Error::MissingClass));
+    assert_eq!(world.contagions.next_id, 9);
+    assert_eq!(world.contagions.helpers().len(), 0);
+    assert_eq!(world.shared.environment.calamities.active_count(), 0);
+    for key in [target, caster] {
+        assert_eq!(world.units().holders(key), Some(1));
+        assert_eq!(world.units().get(key).unwrap().complex.mCalamityFlags, 0);
+    }
+}

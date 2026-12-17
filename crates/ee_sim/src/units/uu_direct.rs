@@ -226,5 +226,5 @@ pub fn place_on_tile(owner: &dyn GameWorld, unit: u64, class: u64, [x, y]: Tile)
 
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.
 pub fn clear_site(owner: &dyn GameWorld, unit: u64) {
-    game!(ffi::clear_site(owner, unit))
+    game!(ffi::step_aside_in(owner, super::uu_world::ClearanceSite::Current { unit }))
 }

@@ -140,11 +140,11 @@ fn the_campaign_backdrop() {
 fn the_lobby() {
     // WON's rejoin: closes unless the room says no
     let mut f = Fake::default();
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_WON_REJOIN, 0, 0, 0), Some(1));
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0), Some(1));
     let mut f = Fake::default();
-    f.answer("won_net", &[1]).answer("won_rejoin_room", &[0]);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_WON_REJOIN, 0, 0, 0), Some(0));
-    assert_eq!(f.calls(), "won_net()\nwon_clear_game_list()\nwon_rejoin_room(true)");
+    f.answer("lobby_net", &[1]).answer("lobby_rejoin_room", &[0]);
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0), Some(0));
+    assert_eq!(f.calls(), "lobby_net()\nlobby_clear_game_list()\nlobby_rejoin_room(true)");
     // the generator's line, bit 31 for none
     let mut f = Fake::default();
     f.out("find_generator", 0x8000_0005u32 as i64);
@@ -157,26 +157,26 @@ fn the_lobby() {
 #[test]
 fn the_lobby_start_and_boot() {
     let mut f = Fake::default();
-    f.answer("won_net", &[1]).answer("won_info_flags", &[7]);
+    f.answer("lobby_net", &[1]).answer("lobby_info_flags", &[7]);
     run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0);
     assert_eq!(
         f.calls(),
-        "won_info_reset()\nlobby_start_time_now()\nserver_allow_new_players(false)\nserver_set_game_state(2)\n\
-         server_set_load_responses(false)\nwon_net()\nwon_info_load()\nwon_info_flags()\nwon_info_set_flags(6)\n\
-         won_info_set_players(5)\nwon_info_set_humans(3)\nwon_info_store()\nserver_stop_ping()\nserver_reset_xfer()\n\
+        "lobby_info_reset()\nlobby_start_time_now()\nserver_allow_new_players(false)\nserver_set_game_state(2)\n\
+         server_set_load_responses(false)\nlobby_net()\nlobby_info_load()\nlobby_info_flags()\nlobby_info_set_flags(6)\n\
+         lobby_info_set_players(5)\nlobby_info_set_humans(3)\nlobby_info_store()\nserver_stop_ping()\nserver_reset_xfer()\n\
          server_set_load_state(true)\nserver_allow_new_players(false)"
     );
     // a computer slot's boot (4): both counts down (wrapping, as the unsigned chars)
     let mut f = Fake::default();
-    f.answer("server_dynamic", &[50]).answer("won_info_humans", &[0]).answer("won_info_players", &[2]);
+    f.answer("server_dynamic", &[50]).answer("lobby_info_humans", &[0]).answer("lobby_info_players", &[2]);
     let mut p = crate::screens::lobby_form::LobbyPlayer::default();
     p.r.kind = 4;
     super::boot_refuse(&mut f, &p);
     assert_eq!(
         f.calls(),
         format!(
-            "server_dynamic()\nwon_info_reset()\nwon_net()\nwon_info_humans()\nwon_info_set_humans(255)\n\
-         won_info_players()\nwon_info_set_players(1)\nserver_refuse_boot(50, {p:?})\nwon_net()"
+            "server_dynamic()\nlobby_info_reset()\nlobby_net()\nlobby_info_humans()\nlobby_info_set_humans(255)\n\
+         lobby_info_players()\nlobby_info_set_players(1)\nserver_refuse_boot(50, {p:?})\nlobby_net()"
         )
     );
 }
