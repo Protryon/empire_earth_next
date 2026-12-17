@@ -122,27 +122,50 @@ fn announce_wonder(world: &mut crate::World, outer: u64, target: u64, node: u64)
     player != current || clock != 0
 }
 
-/// Only the outer part starts the foundation. Hit-point callbacks may
-/// have changed its technology. Yield before checking media if a wonder
-/// announcement or its clock needs to reach the output sink first.
-fn load_media(owner: &dyn GameWorld, unit: u64, target: u64, mut foundation: Option<u64>) {
+/// Each part is resolved after the preceding model and sight callbacks.
+/// Wonder output and selection posts must run before checking media, so
+/// resume on the same part but reread its class and player afterward.
+fn load_media(owner: &dyn GameWorld, part: u64, foundation: Option<(u64, u64)>) -> Option<u64> {
+    enum Preparation {
+        Ready(u64),
+        AfterWonder(u64),
+        Selected(u64, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    }
+
     let child = foundation.is_none();
-    loop {
-        let ready = UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
-            if foundation.take().is_some_and(|node| announce_wonder(world, unit, target, node)) {
-                return false;
-            }
+    let mut resume = None;
+    let unit = loop {
+        let prepared = owner.update(|world| {
+            let (unit, target) = if let Some(site) = resume {
+                site
+            } else if let Some((target, node)) = foundation {
+                if announce_wonder(world, part, target, node) {
+                    return Some(Preparation::AfterWonder(target));
+                }
+                (part, target)
+            } else {
+                let next = rec::unit_in(world, part)?.complex.mNextPart?;
+                let unit = world.units().handle_of(next)?;
+                if let Some(ui) = super::eu_body::set_points_in(world, unit, 2) {
+                    return Some(Preparation::Selected(unit, ui));
+                }
+                (unit, unit)
+            };
             let kind =
                 rec::unit_and_class_in(world, target).and_then(|(_, c)| c).map_or(0, |c| c.fields.mUnitType as i32);
             let player = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
             super::player_rest::media_check(world, player, kind, false);
-            true
-        });
-        if ready {
-            break;
+            Some(Preparation::Ready(unit))
+        })?;
+        match prepared {
+            Preparation::Ready(unit) => break unit,
+            Preparation::AfterWonder(target) => resume = Some((part, target)),
+            Preparation::Selected(unit, ui) => {
+                super::host_fwd::post_424(&ui);
+                resume = Some((unit, unit));
+            }
         }
-    }
+    };
     super::unit_calls::game::load_media(owner, unit, false);
     // Model callbacks may have replaced the class. The preload only posts
     // a message, so a child can prepare its sight from this same record.
@@ -155,18 +178,14 @@ fn load_media(owner: &dyn GameWorld, unit: u64, target: u64, mut foundation: Opt
     if let Some((prepared, point)) = sight {
         prepared.run(owner, point, true);
     }
+    Some(unit)
 }
 
 pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u64), node: u64) {
-    load_media(owner, outer, target, Some(node));
+    let _ = load_media(owner, outer, Some((target, node)));
     let mut part = outer;
     let mut game = super::cu_body::game::Game::for_owner(owner);
-    while let Some(next) =
-        rec::with_world_unit_in(owner, part, |world, _, u| world.units().handle_of_opt(u.complex.mNextPart))
-            .filter(|&h| h != 0)
-    {
-        super::eu_body::game::set_hit_points_in(owner, next, 2);
-        load_media(owner, next, next, None);
+    while let Some(next) = load_media(owner, part, None) {
         super::cu_small::show_finished_part(&mut game, next);
         part = next;
     }
