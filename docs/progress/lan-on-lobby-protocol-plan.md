@@ -45,7 +45,7 @@ the Internet ones. Only these differ:
 Why this design rather than a new peer protocol: it keeps one staging model, one client, one set of screens and one
 set of tests. The staging rules are already in memory and free of the database (`ee_lobby_server/src/games/store.rs`).
 
-## Decisions for the owner
+## The owner's decisions (2026-12-17: all five accepted)
 
 1. **Drop the CD-key peer auth** (recommended): it cannot work without WON, and nothing else depends on it.
 2. **No accounts on LAN** (recommended): a LAN name, as today; the pocket lobby's session token is valid only for
