@@ -870,7 +870,7 @@ impl FillHost for GameFill<'_> {
     }
     fn morale(&mut self, unit: u64) -> Option<u32> {
         let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
-        let records = &self.0.shared.areas;
+        let records = &self.0.area_effects;
         list.items().iter().find_map(|&effect| {
             let snapshot = records.snapshot(effect.raw());
             RO_AE_MORALE.contains(&i64::from(snapshot.template.mKind)).then(|| snapshot.strength_in(self.0))
