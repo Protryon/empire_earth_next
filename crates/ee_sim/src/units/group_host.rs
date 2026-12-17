@@ -119,7 +119,7 @@ mod live {
             // and liveness at delivery time.
             let handle = if crate::units::rec::standalone_orders(self) {
                 let slot = crate::ids::SavedUnitId::new(id).player()?;
-                self.player_unit(self.player_handle(slot), id)
+                self.player_unit(self.player(slot)?.as_handle(), id)
             } else {
                 self.member_by_id(id)
             };
