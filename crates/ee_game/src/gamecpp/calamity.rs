@@ -1340,15 +1340,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             );
             set_target(r.owner, c, 0);
         }
-        C::CasterSightOff => {
-            ee_sim::units::unit_calls::game::sight_here_in(r.owner, complex(caster(c)) as u64, false);
-        }
-        C::CasterSight => out.x = cf(complex(caster(c))).mSight,
-        C::CasterSightOn => {
-            let cx = complex(caster(c));
-            crate::gamecpp::gameops_direct::cx_set_sight(cx, &[], &[call.x]);
-            ee_sim::units::unit_calls::game::sight_here_in(r.owner, cx as u64, true);
-        }
         C::TargetProtected => {
             out.ok = crate::gamecpp::gameops_direct::cx_is_protected(complex(target(c)), &[], &[]) != 0
         }

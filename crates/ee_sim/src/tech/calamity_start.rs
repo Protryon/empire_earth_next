@@ -83,14 +83,6 @@ fn destroy_helper<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, helper: i
     h.call(s, &EeCalamityCall { index: helper, value: line, ..EeCalamityCall::new(EeCalamityOp::DestroyHelper) });
 }
 
-/// The sight change of the line of sight (`SightOffHere`, `SetSight(GetSight() + delta)`, `SightOnHere`).
-fn caster_sight<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, bonus: f32, add: bool) {
-    call(h, s, EeCalamityOp::CasterSightOff);
-    let sight = call(h, s, EeCalamityOp::CasterSight).x;
-    let sight = if add { sight + bonus } else { sight - bonus };
-    h.call(s, &EeCalamityCall { x: sight, ..EeCalamityCall::new(EeCalamityOp::CasterSightOn) });
-}
-
 /// One calamity's start: the class's `Start(calamity)`; whether it started (one that did not is deleted).
 pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityParams) -> bool {
     let has = |f: u32| p.flags & f != 0;
@@ -222,13 +214,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::LINE_OF_SIGHT => {
-            if !call(h, s, EeCalamityOp::CasterExists).ok {
-                return false;
-            }
-            caster_sight(h, s, p.sight_bonus, true);
-            true
-        }
         kind::LOGIC_BOMB => {
             if call(h, s, EeCalamityOp::TargetExists).ok && call(h, s, EeCalamityOp::TargetProtected).ok {
                 return false;
@@ -330,12 +315,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
             }
             destroy_effect(h, s);
             stop_sounds(h, s, true);
-        }
-        kind::LINE_OF_SIGHT => {
-            if !call(h, s, EeCalamityOp::CasterExists).ok || !(call(h, s, EeCalamityOp::CasterHitPoints).value > 0) {
-                return;
-            }
-            caster_sight(h, s, p.sight_bonus, false);
         }
         kind::LOGIC_BOMB => {
             if call(h, s, EeCalamityOp::TargetExists).ok {
@@ -581,25 +560,6 @@ mod tests {
         let mut s = EeCalamityState::default();
         assert!(!start(&mut h, &mut s, &params(kind::TIME_WARP, 0)));
         assert_eq!(s.int2, -1);
-    }
-
-    #[test]
-    fn the_line_of_sight_adds_and_takes_back_its_bonus() {
-        let p = EeCalamityParams { sight_bonus: 3.0, ..params(kind::LINE_OF_SIGHT, 0) };
-        let mut h = Host::default();
-        assert!(!start(&mut h, &mut EeCalamityState::default(), &p));
-        h.answer(Op::CasterExists, 0, ok());
-        h.answer(Op::CasterSight, 0, EeCalamityReply { x: 8.0, ..Default::default() });
-        assert!(start(&mut h, &mut EeCalamityState::default(), &p));
-        assert_eq!(h.log.last().unwrap().3, 11.0);
-        // a dead caster keeps it
-        h.log.clear();
-        stop(&mut h, &mut EeCalamityState::default(), &p);
-        assert_eq!(h.ops(), vec![(Op::CasterExists, 0), (Op::CasterHitPoints, 0)]);
-        h.answer(Op::CasterHitPoints, 0, value(1));
-        h.log.clear();
-        stop(&mut h, &mut EeCalamityState::default(), &p);
-        assert_eq!(h.log.last().unwrap().3, 5.0);
     }
 
     #[test]
