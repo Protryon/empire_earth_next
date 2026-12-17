@@ -65,6 +65,21 @@ fn the_get_modes_and_their_tests() {
 }
 
 #[test]
+fn line_of_sight_snapshot_matches_start_and_stop_parameters() {
+    let mut row = data(kind::LINE_OF_SIGHT);
+    row.mFloatParam1 = 3.75;
+    let media = EeCalamityClassMedia::default();
+    let mut fields = EeCalamityClassFields::default();
+    initialize_base(&mut fields, &row);
+    fill(&mut fields, &row, &media);
+    let snapshot = ClassSnapshot::read(123, &fields);
+    assert_eq!(snapshot.sight_bonus, row.mFloatParam1);
+    for phase in [Phase::Start, Phase::Stop] {
+        assert_eq!(snapshot.sight_bonus, run(&fields, &media, phase).params.sight_bonus);
+    }
+}
+
+#[test]
 fn the_earthquake_fill() {
     let mut d = data(kind::EARTHQUAKE);
     d.mFloatParam1 = 0.25;

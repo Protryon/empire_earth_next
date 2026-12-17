@@ -249,6 +249,7 @@ pub struct ClassSnapshot {
     pub unit_set: u32,
     pub unit_class: i32,
     pub radii: [f32; 2],
+    pub sight_bonus: f32,
     pub effects: [u64; 4],
     pub sounds: [u64; 2],
 }
@@ -280,6 +281,7 @@ impl ClassSnapshot {
             unit_set: fields.mUnitSet,
             unit_class: fields.mUnitClassIndex,
             radii: [fields.mMinimumRadius, fields.mMaximumRadius],
+            sight_bonus: fields.mSightBonus,
             effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4]
                 .map(|p| p as u64),
             sounds: [fields.mSound as u64, fields.mSecondarySound as u64],
