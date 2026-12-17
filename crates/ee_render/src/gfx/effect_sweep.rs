@@ -291,14 +291,14 @@ fn sweep_case(
     let mut bytes = Vec::new();
     if let Some(made) = made {
         let first = (w.memory_file)();
-        made.save(token, &first, w.save_major, w.save_minor);
-        let copy = obj::EffectId::new_loaded(obj::effect_units(made), kind as u32);
+        made.save(token, &first, w.save_version);
+        let copy = obj::EffectId::new_loaded(obj::effect_units(made), crate::gfx::effect_kinds::EffectKind(kind));
         let second = (w.memory_file)();
         if let Some(copy) = copy {
             (w.memory_file_rewind)(first.context);
-            load = copy.load(token, &first, w.save_major, w.save_minor);
+            load = copy.load(token, &first, w.save_version);
             repair = copy.repair(token);
-            copy.save(token, &second, w.save_major, w.save_minor);
+            copy.save(token, &second, w.save_version);
             copy.release_resources();
         }
         for (i, f) in [&first, &second].into_iter().enumerate() {

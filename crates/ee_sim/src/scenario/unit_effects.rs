@@ -931,7 +931,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
 
     let state = super::run_state::EeScenarioRunState::default();
     let mut scan = CastScan::Object { object: 0, index: 0, mode: MemberTarget::Unit };
-    let mut cast = || owner.update(|world| scan.step(world, &state, CalamityIndex(1)));
+    let mut cast = || owner.update(|world| scan.step(world, &state, CalamityIndex(1), None));
     assert!(matches!(cast(), Some(CastStep::Skip)));
     assert!(matches!(cast(), Some(CastStep::Skip)));
     let root = owner.update(|world| {

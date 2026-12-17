@@ -82,9 +82,11 @@ impl Server {
             if clock.saved().mTicksToProcess != 0 {
                 return Err(ServerError::OutstandingTicks);
             }
-            if input.header.inputs as usize != input.messages.len() {
+            if !replay::valid_counts(input.header, input.messages.len(), turn.message_fields.len()) {
                 return Err(ServerError::Input(replay::Error::Count));
             }
+        } else if !turn.message_fields.is_empty() {
+            return Err(ServerError::Input(replay::Error::Count));
         }
         if turn.dialog.is_some() && (batch.is_none() || turn.round.is_none()) {
             return Err(ServerError::MissingDialogContext);

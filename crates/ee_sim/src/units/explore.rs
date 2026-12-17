@@ -14,6 +14,7 @@ use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
+mod checkpoint;
 
 /// `kActionFindUnexploredArea`; the triggers the goal answers
 const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;

@@ -8,6 +8,7 @@
 //! Step, Load, Save and the set-up's placing are simulation-side (the drops' random draws come from the effects'
 //! generator: RUST_PLAN 2.1); the models, the queue and the draws are the renderer's.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -42,7 +43,7 @@ pub const EE_GFX_RAIN_FADE_TIME: f32 = 6500.0;
 pub const EE_GFX_RAIN_FADE_SHARE: f32 = 0.4;
 
 /// Whether `kind` is a weather storm's.
-pub fn is_weather(kind: i32) -> bool {
+pub fn is_weather(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_RAIN || kind == EE_GFX_EFFECT_KIND_SNOW
 }
 

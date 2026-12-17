@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
@@ -145,9 +146,9 @@ fn vortex_spins_ages_and_fades() {
     assert_eq!(x.calls.last().unwrap(), "opacity 1");
     // a load copies the graphic's orbitals; the draw poses them
     let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0, &mut h);
+    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VORTEX);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!((back.orbit.count, back.sprite.age, back.sprite.angle), (2, r.sprite.age, r.sprite.angle));
     let mut x = LogRaster::default();
     // SAFETY: as above

@@ -260,8 +260,11 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     drop(session.graphics.replace(rows, |_| {}));
     let g = TestEffect::new(&table, Default::default(), object);
     let e = EffectId::new(&MockUnits);
-    assert_eq!((fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)), (1, 0, -1));
-    e.attach(token, 0x77, g.id(), 0x24, true);
+    assert_eq!(
+        (fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)),
+        (1, EffectKind(0), -1)
+    );
+    e.attach(token, 0x77, g.id(), EffectKind(0x24), true);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(g);
@@ -270,7 +273,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert!(table.read(handle, |_| ()).is_some());
     assert_eq!(
         (fx(e, |o| o.record.kind), fx(e, |o| o.record.keeps_unit), fx(e, |o| o.head.is_2d)),
-        (0x24, true, false)
+        (EffectKind(0x24), true, false)
     );
     e.reference();
     // SAFETY: a live effect, two references
@@ -318,7 +321,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
 fn an_effect_joins_and_leaves_the_region_under_it() {
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
-    e.begin(0x24);
+    e.begin(EffectKind(0x24));
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 15.0;
     t.m[1][3] = 27.0;
@@ -405,7 +408,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let token = EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: &session };
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
-    e.begin(0x24);
+    e.begin(EffectKind(0x24));
     fx(e, |o| o.record.local_only = true);
     fx(e, |o| o.record.player = 1);
     assert_eq!(base_queue(token, e, false), 10, "a different viewer");
@@ -642,7 +645,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     take();
     let f = file();
     // SAFETY: a live effect; the test's file
-    assert_eq!(e.save(token, &f, 0, 0x100), 0);
+    assert_eq!(e.save(token, &f, SaveVersion::minor(0x100)), 0);
     // Restore by the saved slot, not the prior live row's address.
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
@@ -654,9 +657,9 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let restored = token.session.graphic_effects.get(42);
     assert_ne!(restored, 0);
     assert_ne!(restored, g.0);
-    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
+    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION).unwrap();
     // SAFETY: the copy; the test's file
-    assert_eq!(copy.load(token, &f, 0, 0x100), 0);
+    assert_eq!(copy.load(token, &f, SaveVersion::minor(0x100)), 0);
     let (len, at) = with_bytes(f.context, |b| (b.data.len(), b.at));
     assert!(len != 0 && at == len, "every byte read back");
     assert_eq!(fx(copy, |o| o.record.handle), 12);
@@ -688,7 +691,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     let e = EffectId::new(&MockUnits);
     let f = EffectId::new(&MockUnits);
     for x in [e, f] {
-        x.begin(0x24);
+        x.begin(EffectKind(0x24));
     }
     queue_push(token, 1, 0x300, e);
     queue_push(token, 1, 0x100, f);

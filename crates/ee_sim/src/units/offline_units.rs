@@ -1,10 +1,10 @@
 //! Mutable properties of ordinary, ambient and idle complex units in an installed match.
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle or running a supported ambient or land citizen action.
+//! classed and idle or running a supported ambient, land citizen or land transport action.
 //! Completed routes and owned queue timers are portable.
 //! Full archives support movement, attack-ground, attack-unit, healing, gathering,
-//! build/repair and pre-boarding transport and garrison orders.
+//! build/repair, boarding and transport unload orders.
 //! Complete rosters also preserve single-level cargo and off-map passenger records.
 //! Local, network and hot-key groups preserve selection order and formation sharing.
 //! Group checkpoints preserve running and pending orders, reservations and
@@ -98,6 +98,7 @@ const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
 const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
+const DETACHED_FROM_AI: u8 = 64;
 // Optional tail of a complex record. Space units accumulate recoil after
 // each eligible shot. Preserve all existing zero-roll encodings.
 const WITH_ROLL: u8 = 4;
@@ -409,8 +410,11 @@ impl UnitArchive {
             }) {
                 return Err("unfinished worker path request");
             }
-            if row.idle.as_ref().is_some_and(|cx| cx.worker.is_some())
-                && b.class.as_ref().is_none_or(|class| class.category != worker::CITIZEN)
+            if row
+                .idle
+                .as_ref()
+                .and_then(|cx| cx.worker.as_deref())
+                .is_some_and(|movement| b.class.as_ref().is_none_or(|class| !movement.accepts_class(class.category)))
             {
                 return Err("wrong movement class");
             }
@@ -652,6 +656,7 @@ impl UnitArchive {
                         | u8::from(row.binding.stored) << 1
                         | roll
                         | construction
+                        | if row.idle.as_ref().is_some_and(|idle| idle.detached) { DETACHED_FROM_AI } else { 0 }
                         | row.resources.flags(),
                 )
                 .map_err(|_| "cannot write unit kind")?;
@@ -713,15 +718,17 @@ impl UnitArchive {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
                 let has_roll = flags & WITH_ROLL != 0;
                 let has_construction = flags & WITH_CONSTRUCTION != 0;
-                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION) != 0
-                    || ((has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                let detached = flags & DETACHED_FROM_AI != 0;
+                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION | DETACHED_FROM_AI) != 0
+                    || ((detached || has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
                 {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle =
-                        Some(Idle::read(&mut file, has_roll, has_construction).map_err(|_| "invalid idle unit")?);
+                    row.idle = Some(
+                        Idle::read(&mut file, has_roll, has_construction, detached).map_err(|_| "invalid idle unit")?,
+                    );
                     row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
                 }
             }

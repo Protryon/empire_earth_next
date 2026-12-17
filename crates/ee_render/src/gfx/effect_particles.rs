@@ -15,6 +15,8 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
@@ -37,12 +39,12 @@ const OK: i32 = 0;
 const ENDED: i32 = 7;
 
 /// The particle emitter (`EEE3DParticleEmitter`).
-pub const EE_GFX_EFFECT_KIND_EMITTER: i32 = 0x3a;
+pub const EE_GFX_EFFECT_KIND_EMITTER: EffectKind = EffectKind(0x3a);
 /// The marching line (`EEE3DMarchingLine`).
-pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: i32 = 0x2d;
+pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: EffectKind = EffectKind(0x2d);
 
 /// Whether `kind` is one of this module's.
-pub fn is_particle(kind: i32) -> bool {
+pub fn is_particle(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_PARTICLE_3D
         || kind == EE_GFX_EFFECT_KIND_EMITTER
         || kind == EE_GFX_EFFECT_KIND_MARCHING_LINE
@@ -446,8 +448,7 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     match r.kind {
@@ -458,7 +459,7 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
             }
             h.load_media();
             let mut loaded = false;
-            let res = load_particle(r, f, major, minor, &mut loaded);
+            let res = load_particle(r, f, version, &mut loaded);
             if loaded {
                 let t = r.transformation;
                 r.particle.draw_position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };

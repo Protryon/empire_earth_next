@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
@@ -119,7 +120,7 @@ fn run(
     x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
 }
 
-fn record(kind: i32) -> Box<EeGfxEffectRecord> {
+fn record(kind: EffectKind) -> Box<EeGfxEffectRecord> {
     Box::new(EeGfxEffectRecord::new(kind))
 }
 
@@ -332,20 +333,20 @@ fn the_goal_saves_its_time_left_after_the_icon() {
     r.icon.follow_unit = true;
     r.icon.time_left = 90_000;
     let mut f = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!(f.items, [2.5f32.to_bits(), 1, 90_000]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_GOAL);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!((back.icon.age, back.icon.follow_unit, back.icon.time_left), (2.5, true, 90_000));
     // the base's error stops both
     let mut none = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut none, 0, 0, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut none, SaveVersion::default(), &mut h), 3);
     assert!(none.items.is_empty());
     // the icon writes no time left
     let mut icon = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
     icon.icon.follow_unit = true;
     let mut f = Words::default();
-    effect3d_file(EeGfxEffect3DOp::Save, 0, &mut icon, &mut f, 0, 0, &mut h);
+    effect3d_file(EeGfxEffect3DOp::Save, 0, &mut icon, &mut f, SaveVersion::default(), &mut h);
     assert_eq!(f.items.len(), 2);
     assert!(h.calls.is_empty());
 }

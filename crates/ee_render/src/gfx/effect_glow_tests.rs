@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::{Host, Mem};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::LogRaster;
 
 #[test]
@@ -145,9 +146,9 @@ fn the_file_holds_the_age() {
     r.glow.age = 1234.5;
     let mut h = Host::default();
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHT_GLOW);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!(back.glow.age, 1234.5);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 3);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 3);
 }

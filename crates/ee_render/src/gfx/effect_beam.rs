@@ -4,6 +4,7 @@
 //! turns on, placing the linked effect half way. On `EEE3DRust` like `effect_rising.rs`; its state is the shot
 //! part's (`effect_shot.rs`: the line, the draw location, the scale, and the beam's end, middle and flags).
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
@@ -16,7 +17,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// The citizen beam.
-pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: i32 = 0x33;
+pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: EffectKind = EffectKind(0x33);
 
 /// `kErrorOK`.
 const OK: i32 = 0;

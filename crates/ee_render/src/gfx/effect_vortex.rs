@@ -3,6 +3,7 @@
 //! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
 //! original's never set).
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -15,7 +16,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
 
 /// `kEffect2DVortex`.
-pub const EE_GFX_EFFECT_KIND_VORTEX: i32 = 0x31;
+pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
 
 /// The record's orbitals (made on first use).
 ///

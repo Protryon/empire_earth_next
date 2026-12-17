@@ -3089,3 +3089,13 @@ graphics thread, so they get `&mut Graphics` from `render`. They are not blocker
 - What remains: mostly the effects' `kind: i32` class codes, which `effect_obj` and the effect records share, and
   the file functions' `major`/`minor` version pairs, called from `effect_obj`'s file ops. Both are for a later
   round, after the `&mut System` slices.
+- Round 5, second tip:
+  - Effect kinds: `EffectKind`, a newtype in `effect_kinds.rs`.
+    - The record's `kind`, the kind constants, the manager host's `kind`/`new_loaded` and the constructors use it.
+    - `is_2d` and `loadable` are methods; `graphic()` gives ee_sim's `GraphicKind`.
+    - effect_2d's literal arms are `is_parts` / `is_trail`.
+    - It is not an enum: a modded graphic effect row may carry a kind outside the stock ones.
+  - The effects' and manager's Load/Save take one ordered `SaveVersion { major, minor }`.
+    - The original's tests are comparisons: `major > 0 || minor >= n` is `version >= SaveVersion::minor(n)`.
+    - ee_game's `fx_world` and `persistent` build it at the boundary.
+  - ee_render, round 5 in all: untyped_fns 89 to 69, int_dispatch 62 to 24.

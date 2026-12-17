@@ -123,6 +123,18 @@ pub(crate) fn end_cinematic(
 }
 
 impl OfflineRound {
+    /// Immediate effects receive the victory state and clock, while a
+    /// scheduled effect can also update this round's speed directly.
+    #[cfg(not(test))]
+    pub(crate) fn current_speed(&self, world: &crate::World) -> f32 {
+        if self.victory.cinematic
+            && world.scenario().manager(self.victory.manager).is_some_and(|m| m.speed_before_cinematic.is_some())
+        {
+            return world.shared.clock.standalone_speed().unwrap_or(self.speed);
+        }
+        self.speed
+    }
+
     /// A paused session consumes the completion but waits to show another
     /// message. Ignore stale IDs, including messages from a replaced manager.
     pub fn complete_dialog(&self, world: &mut crate::World, dialog: DialogId, paused: bool) -> bool {
@@ -170,9 +182,9 @@ impl OfflineRound {
                     world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
                 }
                 let (_, schedule) = state.get_or_insert_with(|| {
+                    self.speed = self.current_speed(world);
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });
-                let source = Roster::Installed { cinematic: self.victory.cinematic };
                 loop {
                     if let Some(active) = effect.take() {
                         let selected = active.id;
@@ -181,7 +193,7 @@ impl OfflineRound {
                             &mut self.victory,
                             &mut self.time_of_day,
                             inputs,
-                            Some((self.difficulty, self.speed)),
+                            Some((self.difficulty, &mut self.speed)),
                         ) {
                             Err(error) => {
                                 let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
@@ -199,6 +211,7 @@ impl OfflineRound {
                         }
                         check = None;
                     }
+                    let source = Roster::Installed { cinematic: self.victory.cinematic };
                     match schedule.cursor.select(world, source, id, schedule.tick_ms, schedule.speed) {
                         Selection::Due(Due::Trigger(index)) => {
                             let trigger = OfflineTrigger {
@@ -220,7 +233,7 @@ impl OfflineRound {
                         Selection::Finished(exit) => {
                             if exit {
                                 self.victory.cinematic = false;
-                                super::cinematic::present_exit(world);
+                                super::cinematic::exit_offline(world, id, &mut self.speed);
                             }
                             let (before, _) = state.take().expect("one result phase");
                             return Ok(Break(self.victory.resolve(world, before)));
@@ -488,6 +501,7 @@ impl super::store::ScenarioStore {
         &mut self,
         payload: &[u8],
         [serial, active]: [u64; 2],
+        timer_flags: Option<&[u8]>,
     ) -> Result<crate::ids::ScenarioManagerId, &'static str> {
         // Reusing a serial in a running session could acknowledge a different
         // message. Reject a conflicting sequence before allocating any slots.
@@ -496,7 +510,17 @@ impl super::store::ScenarioStore {
         }
         let manager = super::stream::manager_load_bytes(self, payload, crate::save_versions::LoadSource::SavedGame)
             .map_err(|_| "invalid round manager")?;
-        self.manager_mut(manager).expect("restored manager").fields.mShowingDialog = DialogId::from_serial(active);
+        let state = self.manager_mut(manager).expect("restored manager");
+        if let Some(flags) = timer_flags {
+            if flags.len() != state.timed.entries.len() {
+                self.remove_manager(manager);
+                return Err("invalid round timer count");
+            }
+            for (entry, &flag) in state.timed.entries.iter_mut().zip(flags) {
+                entry.mHasRun = flag != 0;
+            }
+        }
+        state.fields.mShowingDialog = DialogId::from_serial(active);
         self.dialog_serial = serial;
         Ok(manager)
     }

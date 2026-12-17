@@ -1,6 +1,6 @@
-//! Land citizen movement and the opening commands of combat and healing orders. The installed
-//! class owns the physics model and linked script. Linked goals, group links
-//! and pending path operations still fail the complex-field round trip.
+//! Land citizen and transport movement. The installed class owns the
+//! physics model and linked script. Orders and group links are validated
+//! separately against the unit roster.
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
@@ -17,7 +17,8 @@ use ee_base::{
 };
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
 
-pub(super) const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+const TRANSPORT: u32 = EEUnitCategory::kUnitCategoryLandTransport as u32;
+const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Worker {
@@ -79,7 +80,7 @@ impl Contact {
 }
 
 fn supports(class: &UnitClass) -> bool {
-    class.fields.mCategory == CITIZEN
+    matches!(class.fields.mCategory, CITIZEN | TRANSPORT)
         && class.fields.mIsComplex == 1
         && class.fields.mDomains & EE_MOVEMENT_LAND != 0
         && pm::model_kind_of_raw(class.links.mPhysicsModel.raw()) == Some(pm::Kind::Land as i32)
@@ -154,6 +155,28 @@ impl Worker {
         Ok(Some(Box::new(value)))
     }
 
+    pub(super) fn accepts_class(&self, category: u32) -> bool {
+        use EEUnitActionID::*;
+        match category {
+            CITIZEN => self.command.is_none_or(|(kind, _)| kind != kActionUnloadTransport as u32),
+            TRANSPORT => {
+                !self.citizen
+                    && self.command.is_none_or(|(kind, _)| {
+                        [
+                            kActionIdle,
+                            kActionAdvance,
+                            kActionPrepareToMove,
+                            kActionGetNextMoveWaypoint,
+                            kActionUnloadTransport,
+                        ]
+                        .into_iter()
+                        .any(|id| id as u32 == kind)
+                    })
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn accepts_goal(&self, goal: Option<u8>) -> bool {
         use crate::combat::{
             goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
@@ -163,6 +186,12 @@ impl Worker {
         let Some((kind, _)) = self.command else {
             return true;
         };
+        if kind == kActionFindUnexploredArea as u32 {
+            return goal == Some(crate::units::rust_goal::GOAL_EXPLORE);
+        }
+        if kind == kActionUnloadTransport as u32 {
+            return goal == Some(crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT);
+        }
         if [kActionRepairBuilding, kActionMoveToRepairSite, kActionWaitForBuildSiteToClear]
             .map(|a| a as u32)
             .contains(&kind)
@@ -218,6 +247,8 @@ impl Worker {
             kActionAdvance,
             kActionPrepareToMove,
             kActionGetNextMoveWaypoint,
+            kActionUnloadTransport,
+            kActionFindUnexploredArea,
             kActionInitialAttackState,
             kActionCheckRange,
             kActionTurnToFaceHealee,

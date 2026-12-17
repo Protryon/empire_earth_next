@@ -166,7 +166,7 @@ fn initialize_created(w: &mut crate::World, unit: u64) -> Option<Aircraft> {
         set_initial_power(w, unit);
         return None;
     }
-    let size = crate::world::WorldView::from_world(w).and_then(|v| v.map()).map_or(0., |map| map.size() as f32);
+    let size = crate::units::rec::MapSource::Order.select(w).map_or(0., |map| map.size() as f32);
     let Some((handle, cid)) = views::complex_of_id_in(w, uid) else {
         return Some(Aircraft { size, transform: None, handle: 0 });
     };

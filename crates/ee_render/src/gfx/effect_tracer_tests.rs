@@ -270,19 +270,19 @@ fn load_and_save_through_the_host() {
     let mut h = Host::default();
     let mut f = Mem::default();
     // the save stops at the base's error
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut f, 0, 0x10c, &mut h), 4);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), 4);
     assert!(f.items.is_empty() && h.calls.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!((f.items[0], f.items[1], f.items.len()), (42, 0.5f32.to_bits(), 10));
     // the load ignores the base's result; its target id goes to the host
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     let mut h = Host::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut f, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(h.calls, ["media", "saved 42"]);
     assert_eq!((back.tracer.age, back.tracer.weapon_tag_point), (0.5, 2));
     // the media's error stops it: no id, the weapon tag point 0
     let mut h = Host { media: 6, ..Default::default() };
     f.at = 0;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, 0, 0x10c, &mut h), 6);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, SaveVersion::minor(0x10c), &mut h), 6);
     assert_eq!((h.calls.len(), back.tracer.weapon_tag_point, f.at), (1, 0, 0));
 }

@@ -6,6 +6,7 @@
 //! Simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random numbers
 //! are drawn in the original's order and count; the same f32 operations in order.
 
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 
 use ee_base::math::types::Ge3DPoint;
@@ -139,7 +140,7 @@ fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint) -> Option<usize
 }
 
 /// `kEffect2DBattlefieldAmbient`.
-const BATTLEFIELD_DECAL: i32 = 0x32;
+const BATTLEFIELD_DECAL: EffectKind = crate::gfx::effect_decal::EE_GFX_EFFECT_KIND_DECAL;
 
 /// `EEPlaceImpactDecal` (0xde374) after its tests (ambient effects on, the class's shell hole effect `effect`): up to
 /// int parameter 2 decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
@@ -314,7 +315,7 @@ mod tests {
         let mut r = EeGfxEffectRecord::new(BATTLEFIELD_DECAL);
         r.ambient.center = Ge3DPoint { x: 10.01, y: 20.0, z: 0.0 };
         r.ambient.age = 0.5;
-        h.decals.push(EeGfxEffectRecord::new(3));
+        h.decals.push(EeGfxEffectRecord::new(EffectKind(3)));
         h.decals.push(r);
         impact(&mut h, id(1), &Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
         assert!(h.placed.is_empty());

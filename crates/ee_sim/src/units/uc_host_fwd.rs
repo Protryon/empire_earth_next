@@ -6,7 +6,6 @@
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::combat::captured::FormulaTrace;
-use crate::unit_ids::EEUnitGoalKind as K;
 
 pub(super) fn erupt_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, position: [f32; 3]) {
     crate::units::goals::CombatOrder::Ground { point: position, flag: false }.assign(owner, unit);
@@ -14,19 +13,7 @@ pub(super) fn erupt_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`
 pub(super) fn new_unload(owner: &dyn crate::world::game_hooks::GameWorld, transport: u64, [x, y]: [i32; 2]) -> u64 {
-    crate::units::goal_spec::make_in(
-        owner,
-        &crate::units::goal_spec::GoalPlan {
-            kind: K::kGoalUnloadTransport as u8,
-            arg: false,
-            op: crate::units::rust_goal::GoalAction::NewUnload,
-            a: transport,
-            b: 0,
-            i: [i64::from(x), i64::from(y), 0, 0],
-            f: [0.0; 4],
-            group_movement: None,
-        },
-    )
+    crate::units::goal_calls::unload_in(owner, false, transport, [x, y])
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)

@@ -453,6 +453,65 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     start.finish(&db);
 }
 
+#[test]
+fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
+    use crate::{
+        ids::{PlayerId, UnitId},
+        tech::calamity_update::kind,
+        units::{
+            audio::SoundRecord,
+            upgrade_media::{Request, UpgradeRequest},
+        },
+        world::{
+            game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+            outputs::Output,
+            Player, Unit,
+        },
+    };
+    struct Session {
+        store: WorldStore,
+        caster: UnitId,
+        events: std::sync::Mutex<Vec<Output>>,
+    }
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if matches!(output, Output::SoundMedia { .. }) {
+                    self.store
+                        .update(|world| world.units_mut().get_mut(self.caster).unwrap().rts.mPlayer = PlayerId::new(2));
+                }
+                self.events.lock().unwrap().push(output);
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let first = PlayerId::new(1).unwrap();
+    world.set_player(first, Box::new(Player::new()));
+    world.set_player(PlayerId::new(2).unwrap(), Box::new(Player::new()));
+    let player = world.player_handle(first);
+    let (caster, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    world.units_mut().get_mut(caster).unwrap().rts.mPlayer = Some(first);
+    let sample = Arc::new(SoundRecord::new(Default::default()));
+    world.shared.sounds.replace([(7, Arc::downgrade(&sample), b"rain.wav".as_slice())].into_iter());
+    let owner = Session { store: WorldStore::new(world), caster, events: Default::default() };
+    let class = ClassSnapshot { kind: kind::HURRICANE, unit_class: 4, sounds: [7, 0], ..Default::default() };
+    class.unload_assets(&owner, handle);
+    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), player);
+    assert_eq!(
+        owner.events.into_inner().unwrap(),
+        [
+            Output::SoundMedia { handle: 7, load: false },
+            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::Unload)),
+            Output::UpgradeMedia(UpgradeRequest::slot(player, 4, Request::UnloadButtons))
+        ]
+    );
+}
+
 struct CountEdits(std::sync::Mutex<(crate::World, usize)>);
 impl GameWorld for CountEdits {
     fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {

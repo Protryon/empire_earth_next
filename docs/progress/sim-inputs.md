@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 201. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 204. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,17 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 201
+## Match inputs through round 204
+
+* EERS version 3 preserves player modifiers separately from technology
+  definitions. Do not apply a saved technology bonus twice on installation.
+  Seats without modifiers retain their previous encoding.
+* EERN version 4 preserves consumed timer flags across pending cinematic
+  exit. Only use the extra section when a consumed timer is still present.
+  Restore exploration progress and booked unload tiles before the next
+  order runs. A fresh search could choose another destination.
+* Each supplied message field must identify a command in the admitted
+  batch. Reject additional fields before consuming daylight or tick debt.
 
 * Save the outstanding dialog ID and sequence with the scenario manager.
   Record a completion with its pause bit before the batch. Keep the ID

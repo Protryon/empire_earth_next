@@ -1212,3 +1212,105 @@ fn cargo_rejects_stale_links_and_incompatible_content_before_install() {
     assert_eq!(dest.player(owner()).unwrap().rts.mUnitCount, 0);
     assert!(dest.units().get_by_saved(saved()).is_none());
 }
+
+#[test]
+fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating_the_search() {
+    use ee_sim::{
+        ids::ActionHandle,
+        unit_ids::EEUnitCategory,
+        units::{
+            goal_calls, goal_obj,
+            goals::{clear_queue_in, unit_set_goal_in, QueueEntry},
+            group::EE_MOVEMENT_LAND,
+            pm,
+            rust_goal::{EeUnitsGoalIo, GoalAction},
+            script,
+        },
+        world::{game_hooks::WorldStore, unit_class_fields::PhysicsModelHandle},
+    };
+    const CLASS: ClassId = ClassId::new(19);
+    fn configure(w: &mut World) {
+        let mut script = Box::<script::Script>::default();
+        let action = script::action_id(b"UnloadTransport");
+        script.actions.insert(action, Box::new(script::Action::new(action as u32)));
+        script::link(&mut script);
+        let installed = script.install(w, b"transport");
+        let carrier = w.unit_classes_mut().get_mut(CLASS).unwrap();
+        carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        carrier.fields.mUnloadRange = 3.5;
+        carrier.fields.mDomains = EE_MOVEMENT_LAND;
+        carrier.links.mAIScript = installed;
+        carrier.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    }
+    let (mut world, [carrier, _, _]) = loaded_fortress();
+    configure(&mut world);
+    // Only the issuing session has a map. A new tile search during
+    // restore would leave the two staging points at their zero defaults.
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let mut map = Box::new(ee_sim::world::Map::new(1.));
+    map.rts.mSize = 32;
+    map.reserve_tiles(2);
+    map.reset_grid(32 * 32);
+    for (x, y) in [(14, 23), (17, 24)] {
+        let (tile, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(x, y, Some(tile));
+    }
+    world.install_map(map);
+    let mut terrain = ee_sim::astar::cm::EeAStarCmRecord::new();
+    terrain.width = 32;
+    terrain.height = 32;
+    terrain.continent_ids = Some(vec![1; 32 * 32].into());
+    ee_sim::astar::pm::install_standalone(&mut world, terrain);
+    let row = world.units_mut().get_mut(carrier).unwrap();
+    grow_unit_goal_queues(row, 1);
+    let handle = row.as_handle();
+    let id = SavedUnitId::new(row.rts.mUnitID);
+    let source = WorldStore::new(world);
+    let goal = goal_calls::unload_in(&source, true, handle, [17, 24]);
+    unit_set_goal_in(&source, handle, QueueEntry { goal, index: 0 }, false);
+    let expected = goal_obj::invoke_in(&source, goal, GoalAction::Checksum, (0, 0));
+    let bytes = source.update(|w| {
+        let command = script::class_action(w, w.class(CLASS).unwrap(), script::action_id(b"UnloadTransport"));
+        let cx = &mut w.units_mut().get_mut(carrier).unwrap().complex;
+        cx.mCommand = Some(ActionHandle::from_u64(command).unwrap());
+        assert_eq!(w.units().holders(carrier), Some(4));
+        UnitArchive::capture(w).unwrap().encode().unwrap()
+    });
+    // On connected land the carrier and first passenger use the same tile.
+    let pattern = [id.raw(), 17, 24, 17, 24, 17, 24, 12.25f32.to_bits()].map(u32::to_le_bytes).concat();
+    let at = bytes.windows(pattern.len()).position(|window| window == pattern).unwrap();
+    let mut invalid = bytes.clone();
+    invalid[at..at + 4].copy_from_slice(&saved().raw().to_le_bytes());
+    assert_eq!(UnitArchive::decode(&invalid).unwrap_err(), "invalid unload order");
+    let mut invalid = bytes.clone();
+    invalid[at + 28..at + 32].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert_eq!(UnitArchive::decode(&invalid).unwrap_err(), "invalid unload order");
+
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    boarding_content(&mut dest, false);
+    configure(&mut dest);
+    archive.install(&mut dest).unwrap();
+    let key = dest.units().id_by_saved(id).unwrap();
+    let installed = dest.units().handle_of(key).unwrap();
+    assert_ne!(installed, handle);
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let cx = &dest.units().get(key).unwrap().complex;
+        assert_eq!(script::registered_command(&dest, cx.mCommand), Some(script::action_id(b"UnloadTransport") as u32));
+        assert_eq!(dest.units().holders(key), Some(4));
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let resumed = dest.units().get(key).unwrap().complex.mGoalState.unwrap().to_raw();
+    let store = WorldStore::new(dest);
+    let mut io = EeUnitsGoalIo::default();
+    assert_eq!(goal_obj::invoke_io_in(&store, resumed, GoalAction::UnloadFields, (0, 0), &mut io) as u64, installed);
+    assert_eq!(&io.i[..2], &[17, 24]);
+    assert_eq!(goal_obj::invoke_in(&store, resumed, GoalAction::Checksum, (0, 0)), expected);
+    clear_queue_in(&store, installed, 0);
+    store.inspect(|w| {
+        assert!(w.goals().is_empty());
+        assert_eq!(w.units().holders(key), Some(3));
+        assert_eq!(w.units().get(key).unwrap().complex.mCargo.len(), 2);
+    });
+}

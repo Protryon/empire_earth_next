@@ -5,6 +5,8 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the C++ host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -21,13 +23,13 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DImpact` .. the kinds of this file.
-pub const EE_GFX_EFFECT_KIND_IMPACT: i32 = 6;
-pub const EE_GFX_EFFECT_KIND_IMPACT_BLOOD: i32 = 7;
-pub const EE_GFX_EFFECT_KIND_LIGHTNING: i32 = 8;
-pub const EE_GFX_EFFECT_KIND_MUZZLE_FLASH: i32 = 9;
-pub const EE_GFX_EFFECT_KIND_PLASMA_PULSE: i32 = 0xa;
-pub const EE_GFX_EFFECT_KIND_FIRE_TRAIL: i32 = 0xe;
-pub const EE_GFX_EFFECT_KIND_PULSE_WAVE: i32 = 0x2f;
+pub const EE_GFX_EFFECT_KIND_IMPACT: EffectKind = EffectKind(6);
+pub const EE_GFX_EFFECT_KIND_IMPACT_BLOOD: EffectKind = EffectKind(7);
+pub const EE_GFX_EFFECT_KIND_LIGHTNING: EffectKind = EffectKind(8);
+pub const EE_GFX_EFFECT_KIND_MUZZLE_FLASH: EffectKind = EffectKind(9);
+pub const EE_GFX_EFFECT_KIND_PLASMA_PULSE: EffectKind = EffectKind(0xa);
+pub const EE_GFX_EFFECT_KIND_FIRE_TRAIL: EffectKind = EffectKind(0xe);
+pub const EE_GFX_EFFECT_KIND_PULSE_WAVE: EffectKind = EffectKind(0x2f);
 
 /// The fire trail's rise per ms (0x43fc38).
 const FIRE_TRAIL_RISE: f32 = 0.000_200_000_01;
@@ -151,14 +153,13 @@ pub fn sprite<H: Effect2DHost>(
     }
 }
 
-/// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `major`/`minor` the file's
+/// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `version` the file's
 /// version.
 pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     let kind = r.kind;
@@ -182,7 +183,7 @@ pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
                     return res;
                 }
                 res = f.read_f32(&mut s.life);
-                if res == OK && (major > 0 || minor >= 0xf5) {
+                if res == OK && version >= SaveVersion::minor(0xf5) {
                     res = f.read_u32(&mut s.tag_index);
                 } else {
                     s.tag_index = 0;
