@@ -1876,12 +1876,8 @@ impl BuildHost for OpHost<'_> {
                 .is_some_and(|p| owner.handle() == p.handle() || p.enemy(owner.id() as usize) == 0)
         })
     }
-    fn foundation_started(&mut self, site: (u64, u64), node: u64) {
-        #[cfg(not(test))]
-        super::goal_view::foundation_started(self.owner, site, node);
-        #[cfg(test)]
-        let _ = (site, node);
-    }
+    #[cfg(test)]
+    fn foundation_started(&mut self, _site: (u64, u64), _node: u64) {}
     fn goal_arg(&mut self, goal: u64) -> bool {
         goal_obj::GoalOrder::read_for(self.owner, goal).base.is_some_and(|base| base.b1c)
     }
