@@ -226,18 +226,6 @@ impl SessionClock {
         self.read_state(|state| self.published_time.game_ms().is_some().then_some(state.saved))
     }
 
-    /// Tick consumers can also run in a standalone match. Keep the
-    /// public snapshot tied to publication for the game and renderer.
-    pub(crate) fn simulation_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.read_state(|state| state.simulation_snapshot(self.published_time.game_ms().is_some()))
-    }
-
-    /// Unlike simulation_snapshot, this cannot expose a staged game clock
-    /// before its RTS header has been installed.
-    pub(crate) fn standalone_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.read_state(|state| state.standalone_speed.map(|_| state.saved))
-    }
-
     pub(crate) fn standalone_speed(&self) -> Option<f32> {
         self.standalone_time_and_speed().map(|(_, speed)| speed)
     }
@@ -599,7 +587,7 @@ mod tests {
                     assert_eq!(live.deliver_daylight(command), replay.apply_daylight(&[command]));
                     let expected = replay.physics_snapshot(None);
                     assert_eq!(live.snapshot(), Some(expected));
-                    assert_eq!(live.simulation_snapshot(), Some(expected));
+                    assert_eq!(source.simulation_clock(), Some(expected));
                     assert_eq!(live.saved(), expected);
                 }
                 assert_eq!(source.update_physics(|saved| *saved), replay.physics_snapshot(None));
@@ -634,7 +622,7 @@ mod tests {
         let clock = world.shared.clock.clone();
         assert_eq!(clock.deliver_daylight(Toggle), None);
         assert_eq!(clock.snapshot(), None);
-        assert!(clock.standalone_snapshot().unwrap().mTimeOfDayRuns);
+        assert!(world.standalone_physics().unwrap().mTimeOfDayRuns);
         let image = world.checkpoint_clock().unwrap();
         let mut restored = crate::World::new();
         restored.restore_clock(&image).unwrap();
@@ -710,7 +698,7 @@ mod tests {
         world.update_physics(|saved| saved.mCurrentTick = u32::MAX);
         let header = crate::netmsg::batch::TickHeader { inputs: 0, ticks: 3, speed_divisor: 2 };
         world.admit_replay_batch(header, 16);
-        let saved = world.shared.clock.standalone_snapshot().unwrap();
+        let saved = world.standalone_physics().unwrap();
         assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (2, 3));
         assert_eq!(saved.mTickTime, 31.25);
         assert_eq!(world.shared.clock.standalone_speed(), Some(0.5));
@@ -721,7 +709,7 @@ mod tests {
         let mut world = crate::World::new();
         let clock = world.shared.clock.clone();
         world.set_physics_rate(16, 1.0);
-        assert!(clock.simulation_snapshot().is_none());
+        assert!(world.simulation_clock().is_none());
         world.set_time_of_day_running(true);
         assert!(!clock.saved().mTimeOfDayRuns);
         clock.publish();
@@ -731,12 +719,12 @@ mod tests {
         world.set_time_of_day_running(false);
         assert!(clock.saved().mTimeOfDayRuns);
         assert!(clock.snapshot().is_none());
-        assert!(clock.simulation_snapshot().is_none());
+        assert!(world.simulation_clock().is_none());
         world.set_standalone_rate(2, 1.0);
-        assert_eq!(clock.simulation_snapshot().unwrap().mTickTimeMs, 500);
+        assert_eq!(world.simulation_clock().unwrap().mTickTimeMs, 500);
         assert!(clock.snapshot().is_none());
         world.set_time_of_day_running(false);
-        assert!(clock.standalone_snapshot().unwrap().mTimeOfDayRuns);
+        assert!(world.standalone_physics().unwrap().mTimeOfDayRuns);
     }
 
     #[test]
@@ -753,12 +741,12 @@ mod tests {
         world.update_physics(|clock| clock.mTimeOfDayStep = -0.125);
         world.set_scenario_cycle(1);
         world.change_cinematic_speed(1.5, 0.5);
-        let saved = world.shared.clock.standalone_snapshot().unwrap();
+        let saved = world.standalone_physics().unwrap();
         assert_eq!(world.shared.clock.standalone_speed(), Some(0.5));
         assert_eq!(saved.mTicksPerGameSecond, 32.);
         assert!(saved.mTimeOfDayRuns);
         world.set_scenario_cycle(0);
-        let saved = world.shared.clock.standalone_snapshot().unwrap();
+        let saved = world.standalone_physics().unwrap();
         assert!(!saved.mTimeOfDayRuns);
         assert_eq!(saved.mTimeOfDayStep, -0.125);
     }
