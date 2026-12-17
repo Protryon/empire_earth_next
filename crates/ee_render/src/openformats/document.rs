@@ -626,8 +626,8 @@ fn fixup(d: &mut Data) -> R<()> {
     Ok(())
 }
 
-/// A .gltf's JSON or a .glb (by its magic) -> the records, every reference in range. A glTF 1 file is refused.
-pub(crate) fn parse(data: &[u8]) -> R<Data<'_>> {
+/// Split the GLB container without loading buffers or copying its JSON.
+pub(super) fn chunks(data: &[u8]) -> R<(&[u8], Option<&[u8]>)> {
     let (json, bin) = if data.starts_with(b"glTF") {
         // (the crate subtracts the header's size from the length it reads)
         if data.len() < 12 || u32::from_le_bytes([data[8], data[9], data[10], data[11]]) < 12 {
@@ -646,6 +646,12 @@ pub(crate) fn parse(data: &[u8]) -> R<Data<'_>> {
     } else {
         (data, None)
     };
+    Ok((json, bin))
+}
+
+/// A .gltf's JSON or a .glb (by its magic) -> the records, every reference in range. A glTF 1 file is refused.
+pub(crate) fn parse(data: &[u8]) -> R<Data<'_>> {
+    let (json, bin) = chunks(data)?;
     let root = gj::Root::from_slice(json).map_err(|_| ())?;
     if root.asset.version.trim().parse::<f32>().is_ok_and(|v| v < 2.0) {
         return Err(());
