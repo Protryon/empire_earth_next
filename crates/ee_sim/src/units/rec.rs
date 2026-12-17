@@ -197,8 +197,9 @@ pub(crate) fn stats_view<'t>(t: &'t RecordRead<'t>, stats: u64) -> Option<crate:
     }
 }
 
-/// Raw handles can refer to an editor map. Coordinate queries use the
-/// published RTS map, while a unit's stored tile uses the active map.
+/// Raw handles can refer to an editor map. Coordinate queries use the order
+/// map, with a published RTS header taking precedence over standalone terrain.
+/// A unit's stored tile uses the active map.
 #[derive(Clone, Copy)]
 pub(super) enum TileSource {
     Handle(u64),
@@ -515,6 +516,16 @@ mod terrain_tests {
         assert!(b.inspect(|w| src.in_world(w).is_none()));
         assert_eq!(a.inspect(|w| src.unit_handles_in(w)), Some(vec![]));
         assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
+        let occupant = a.update(|world| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (_, handle) = world.units_mut().insert(unit, true);
+            world.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(handle);
+            handle
+        });
+        b.update(|world| world.shared.clock.set_standalone_rate(10, 1.));
+        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![occupant]));
+        assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
         let source = MapSource::Installed(map);
         assert!(source.read(b, |_, _| ()).is_none());
         assert!(b.update(|w| source.select_mut(w).is_none()));
