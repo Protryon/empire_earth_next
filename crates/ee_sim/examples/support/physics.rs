@@ -68,6 +68,9 @@ pub(super) struct Frame {
     pub(super) clock: EeUnitsPhysicsSaved,
     pub(super) civ: CivTimer,
     pub(super) weather: Weather,
+    pub(super) time_of_day: f32,
+    pub(super) next_environment: u32,
+    pub(super) last_effect: u32,
     pub(super) heal_ms: f32,
     pub(super) resources_due: bool,
     pub(super) area_due: bool,
@@ -148,7 +151,10 @@ impl Driver {
             unit.rts.mPlayer = Some(slot);
             unit.unit.mUnitClass = Some(ambient_id);
             unit.complex.mCommand = Some(command);
-            unit.complex.mRottingAwayTime = DECAY_MS[i];
+            // Keep one timer active throughout long runs. The other reaches
+            // zero while the fixture is still adding and removing effects.
+            unit.complex.mRottingAwayTime =
+                if i == 1 { DECAY_MS[i].max(i32::try_from(ticks * 1000).unwrap()) } else { DECAY_MS[i] };
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             handle
@@ -286,6 +292,9 @@ impl Driver {
             clock: shared.clock.saved(),
             civ,
             weather,
+            time_of_day: self.time_of_day,
+            next_environment: self.next_environment,
+            last_effect: self.effects.last_handle(),
             heal_ms: world.player_by_handle(self.player).unwrap().saved.mHealTimer,
             resources_due,
             area_due,
@@ -304,11 +313,8 @@ impl Driver {
     }
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
-        let mut archive = Archive { seed: frame.seed, words: VecDeque::new() };
-        assert_eq!(physics_save::save(&mut archive, &frame.clock), 0);
-        // Fixture-specific payload. The production clock codec above omits
-        // shift polling debt, so checkpoint at a complete polling interval.
-        assert_eq!(frame.clock.mShiftModeClock, 0.);
+        assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
+        let mut archive = Archive::clock(frame);
         assert_eq!(frame.order.len(), self.ambient.len());
         for &id in &frame.order {
             archive.write_ulong(id);
@@ -316,12 +322,12 @@ impl Driver {
         for timer in frame.timers {
             archive.write_long(timer);
         }
-        archive.write_float(self.time_of_day);
-        archive.write_float(self.yaw);
-        archive.write_ulong(self.next_environment);
+        archive.write_float(frame.time_of_day);
+        archive.write_float(frame.weather.yaw);
+        archive.write_ulong(frame.next_environment);
         archive.write_float(frame.heal_ms);
         archive.write_long(frame.stock);
-        archive.write_ulong(self.effects.last_handle());
+        archive.write_ulong(frame.last_effect);
         for (hp, deletable, handle) in frame.passengers {
             archive.write_long(hp);
             archive.write_bool(deletable);
@@ -334,6 +340,8 @@ impl Driver {
         let mut driver = Self::new(1);
         let mut clock = EeUnitsPhysicsSaved::default();
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
+        archive.read_float(&mut clock.mShiftModeClock);
+        archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().random.set_seed(archive.seed);
         // Both ambient units are active at this checkpoint. Transfer
@@ -373,8 +381,20 @@ impl Driver {
 
 /// In-memory primitive stream for the production physics codec.
 pub(super) struct Archive {
-    words: VecDeque<u32>,
+    pub(super) words: VecDeque<u32>,
     seed: u32,
+}
+
+impl Archive {
+    pub(super) fn clock(frame: &Frame) -> Self {
+        let mut archive = Self { seed: frame.seed, words: VecDeque::new() };
+        assert_eq!(physics_save::save(&mut archive, &frame.clock), 0);
+        // Fixture extension only. The game's codec omits shift polling debt
+        // and the current tick's draw. Allow checkpoints between polls.
+        archive.write_float(frame.clock.mShiftModeClock);
+        archive.write_long(frame.clock.mTickRandom);
+        archive
+    }
 }
 
 impl PhysicsSave for Archive {
