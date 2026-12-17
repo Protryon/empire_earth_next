@@ -2789,16 +2789,47 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     use ee_sim::{
         ids::ClassId,
         scenario::lists::ScenarioElementKind::Areas,
-        unit_ids::EEUnitCategory,
+        unit_ids::{
+            EEUnitActionID::{kActionGetNextPatrolPoint, kActionPrepareToMove},
+            EEUnitCategory,
+        },
         units::{
+            cu_body::{game::Game, start_action},
             goal_obj::invoke_in,
             patrol,
             player_lists::PlayerList,
+            pm,
             rust_goal::GoalAction,
+            script,
             tick_driver::offline::{Roster, Seat, UnitArchive},
         },
         world::{UnitClass, UnitClassUpgrade},
     };
+    fn install_script(w: &mut World, class: ClassId) {
+        use ee_sim::world::unit_class_fields::PhysicsModelHandle;
+        let mut movement = Box::<script::Script>::default();
+        for (name, event, next) in [
+            (b"PrepareToMove".as_slice(), b"MovePreparationComplete".as_slice(), b"Advance".as_slice()),
+            (b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextPatrolPoint"),
+        ] {
+            let id = script::action_id(name);
+            let mut action = script::Action::new(id as u32);
+            action.triggers.push(script::Trigger {
+                conditions: vec![i64::from(script::trigger_id(event))],
+                any_of: true,
+                true_id: script::action_id(next),
+                ..Default::default()
+            });
+            movement.actions.insert(id, Box::new(action));
+        }
+        let point = kActionGetNextPatrolPoint as i32;
+        movement.actions.insert(point, Box::new(script::Action::new(point as u32)));
+        script::link(&mut movement);
+        let installed = movement.install(w, b"scenario patrol");
+        let links = &mut w.class_mut(class).unwrap().links;
+        links.mAIScript = installed;
+        links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    }
     let slot = PlayerId::new(1).unwrap();
     let mover = SavedUnitId::from_parts(slot, 6);
     let class = ClassId::new(31);
@@ -2808,6 +2839,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         w.player_mut(slot).unwrap().buckets[5] = Default::default();
         w.units_mut().remove(s.key).unwrap();
         install_path_point(w, slot);
+        install_script(w, class);
         let fields = &mut w.class_mut(class).unwrap().fields;
         fields.mCanPatrol = true;
         fields.mMaxVelocity = 1.;
@@ -2869,11 +2901,20 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
             })
             .collect();
         assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2)]);
-        (member, unit.as_handle(), points[0])
+        (member, unit.as_handle(), points[0], points[1])
     };
-    let (member, actor, first) = s.owner.inspect(inspect);
+    let (member, actor, first, _) = s.owner.inspect(inspect);
     invoke_in(&s.owner, member, GoalAction::Start, (actor, 0));
     assert_eq!(invoke_in(&s.owner, member, GoalAction::PatrolTarget, (0, 0)) as u64, first);
+    let command = |w: &World| {
+        let handle = w.units().get_by_saved(mover).unwrap().complex.mCommand;
+        script::registered_command(w, handle)
+    };
+    assert_eq!(s.owner.inspect(command), Some(kActionPrepareToMove as u32));
+    // On arrival at the first point the patrol step reads the active script
+    // command to decide whether to advance. Save before that step runs.
+    start_action(&mut Game::for_owner(&s.owner), actor, kActionGetNextPatrolPoint as i64);
+    assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint as u32));
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     // Locate the member's serialized goal from its live fields. Keep the
     // route valid but substitute the mover, a real unit outside the route.
@@ -2910,14 +2951,25 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     let mut unit_class = UnitClass::new();
     unit_class.fields = model;
     dest.unit_classes_mut().insert(class, unit_class);
+    install_script(&mut dest, class);
     let mut upgrade = UnitClassUpgrade::new(Some(class));
     upgrade.fields = stats;
     let upgrade = dest.register_upgrade(upgrade);
     dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = upgrade;
     archive.install(&mut dest).unwrap();
     let restored = WorldStore::new(dest);
-    let (member, _, target) = restored.inspect(inspect);
+    let (member, _, target, _) = restored.inspect(inspect);
     assert_ne!(target, first);
     assert_eq!(invoke_in(&restored, member, GoalAction::PatrolTarget, (0, 0)) as u64, target);
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
+
+    for store in [&s.owner, &restored] {
+        let (member, actor, _, second) = store.inspect(inspect);
+        assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
+        invoke_in(store, member, GoalAction::Step, (actor, 0));
+        assert_eq!(invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64, second);
+        assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
+    }
+    let capture = |w: &World| UnitArchive::capture(w).unwrap().encode().unwrap();
+    assert_eq!(s.owner.inspect(capture), restored.inspect(capture));
 }
