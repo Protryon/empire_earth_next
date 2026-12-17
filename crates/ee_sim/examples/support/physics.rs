@@ -229,6 +229,15 @@ impl Driver {
     }
 
     pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
+        self.step_round(connected, commands, None)
+    }
+
+    pub(super) fn step_round(
+        &mut self,
+        connected: bool,
+        commands: &[CollisionCommand],
+        round: Option<&mut ee_sim::scenario::round::OfflineRound>,
+    ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
         let shared = self.store.shared();
@@ -349,8 +358,14 @@ impl Driver {
         let log = calamities.after_calamities();
         let (completion, ai) = log.after_log(false, &(self.processed as i32));
         assert!(ai.is_none(), "fixture has no computer seats");
+        let mut time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+        if let Some(round) = round {
+            round.time_of_day = time_of_day;
+            round.run(owner).expect("offline scenario");
+            time_of_day = round.time_of_day;
+        }
         completion.finish(start + 9);
-        self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+        self.time_of_day = time_of_day;
         self.yaw = weather.yaw;
         if let Some(time) = weather.environment_ms {
             self.next_environment = time + 7000;
