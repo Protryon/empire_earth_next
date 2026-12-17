@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `3e62790f34`. All counts are static Rust call sites. File paths
+Inventory at `8e21f48e84`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -16,7 +16,7 @@ reservation token. The installation can observe that reservation through a
 weak reference, so abandoning a tick or load releases its claim even inside
 an existing World edit. Neither token carries manager data.
 `Running::edit` borrows the manager and remaining World together.
-`Running::run_then` detaches the queues during host work and explicitly
+`Detached::run_then` detaches the queues during host work and explicitly
 restores them on success or unwind. No reservation destructor borrows World.
 
 - The five synchronous answers in `QueueOp` run in the opening edit. Captured
@@ -36,25 +36,29 @@ restores them on success or unwind. No reservation destructor borrows World.
 
 ## Remaining World access
 
-Removing the slot introduced four direct World edits. Count them explicitly
-alongside the opening edit. The files contain five direct owner sites total.
+The first slot-free implementation had five direct World edits. The opening
+edit now detaches only when necessary. Queue return and callback publication
+share one generation check and one World edit. Three direct sites remain.
 
-| File and lines | Calls | Purpose |
-|---|---:|---|
-| `astar/pm.rs:1934,1936` | 2 | Detach queues for host execution, then restore and apply the completion |
-| `astar/pm.rs:1954,1967` | 2 | Publish queues for nested work, then reclaim them and restore the reservation |
-| `astar/pm.rs:2431` | 1 | Resolve inputs and prepare the operation |
+| File and line | Purpose |
+|---|---|
+| `astar/pm.rs:2534` | Resolve inputs, prepare the operation and detach queues for immediate work |
+| `astar/pm.rs:2028` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2068` | Reclaim queues and restore the reservation after a callback |
 
-The two publication edits still serve 27 calls to `during_callback` in
-`astar/pm.rs`. Each may run many times per tick.
+There are 20 calls to `during_callback` in `astar/pm.rs`, down from 27. A
+separate conditional publication at line 456 releases a node's walker under
+the same borrow that resolved its ID. Only a final release yields the queues
+to a destructor. Incompatible spares retire during machine selection. Reset
+and clear batch already-released spares with the first request retirement.
 
 | Lines | Calls | Action |
 |---|---:|---|
-| 291, 317, 884 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
-| 409, 491–550 | 11 | Release walker, reset or retire pooled machines |
-| 726–847 | 7 | Start, run or apply a new graph, short or full tile path |
-| 909, 922 | 2 | Free bounded machine on reset or clear |
-| 1548, 1606, 1632, 1641 | 4 | Load tile or graph and notify matched or unmatched request owners |
+| 320, 346, 919 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
+| 562–585 | 4 | Release or delete graph and tile machines |
+| 761–882 | 7 | Start, run or apply a new graph, short or full tile path |
+| 944, 956 | 2 | Free bounded machine on reset or clear |
+| 1581, 1639, 1665, 1674 | 4 | Load tile or graph and notify matched or unmatched request owners |
 
 ## Next steps
 
