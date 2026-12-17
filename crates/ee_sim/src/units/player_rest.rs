@@ -601,7 +601,7 @@ fn restore_epochs(
 /// Only these operations can reenter the simulation during editor reload.
 trait ReloadHost {
     fn copy_database(&mut self, tree: crate::ids::TechTreeId);
-    fn refresh_upgrades(&mut self, player: u64);
+    fn deliver_upgrade(&mut self, action: super::selection::UpgradeAction);
     fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool);
     fn unload_player_class(&mut self, player: u64, class: i32);
 }
@@ -610,6 +610,7 @@ trait ReloadHost {
 enum ReloadStep {
     Capture,
     Bind,
+    Refresh,
     Load,
 }
 
@@ -627,6 +628,8 @@ pub struct TechTreeReload {
     skip_research: bool,
     file: MemoryFile,
     step: ReloadStep,
+    refresh: super::selection::UpgradeRefresh,
+    upgrade: Option<super::selection::UpgradeAction>,
     epoch_range: (i32, i32),
     media: Vec<i32>,
 }
@@ -646,6 +649,8 @@ impl TechTreeReload {
             media: Vec::new(),
             file: MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1)),
             step: ReloadStep::Capture,
+            refresh: Default::default(),
+            upgrade: None,
         }
     }
 
@@ -681,7 +686,7 @@ impl TechTreeReload {
                     return ReloadWork::Copy(tree);
                 }
             }
-            ReloadStep::Bind => {}
+            ReloadStep::Bind | ReloadStep::Refresh => {}
             ReloadStep::Load => {
                 let _ = self.file.state_mut().set_position(0, 0);
                 if let Some(tree) = active_tree(world, self.player) {
@@ -699,7 +704,12 @@ impl TechTreeReload {
                 return ReloadWork::Apply(restored);
             }
         }
-        super::player_body::finish_editor_reset(world, self.player);
+        // Bind and start the first upgrade in this edit. Subsequent media,
+        // panel and effect callbacks resume the cursor without rebinding.
+        if !matches!(self.step, ReloadStep::Refresh) {
+            super::player_body::finish_editor_reset(world, self.player);
+        }
+        self.upgrade = self.refresh.advance(world, self.player);
         ReloadWork::Refresh
     }
 
@@ -715,9 +725,12 @@ impl TechTreeReload {
                 ReloadStep::Bind
             }
             ReloadWork::Refresh => {
-                host.refresh_upgrades(self.player);
-                self.step = ReloadStep::Load;
-                return ReloadProgress::RefreshPurchased;
+                let Some(action) = self.upgrade.take() else {
+                    self.step = ReloadStep::Load;
+                    return ReloadProgress::RefreshPurchased;
+                };
+                host.deliver_upgrade(action);
+                ReloadStep::Refresh
             }
             ReloadWork::Apply(tree) => {
                 if let Some(tree) = tree {
@@ -1049,8 +1062,8 @@ pub mod game {
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
             );
         }
-        fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::selection::refresh_upgrades(self.0, p);
+        fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction) {
+            action.deliver(self.0);
         }
     }
 

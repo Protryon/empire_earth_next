@@ -446,9 +446,6 @@ mod live {
                 crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
             })
         }
-        fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-            self.inspect(|world, _| crate::units::ffi::Selection::Pick(player).read(world, ids)).finish()
-        }
     }
 
     /// `kGoalLocation`
