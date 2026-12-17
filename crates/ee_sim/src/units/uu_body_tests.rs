@@ -114,24 +114,17 @@ impl ConstructionHost for Mock {
         self.shuffled.push(upgrades.to_vec());
         upgrades.reverse();
     }
-    fn acquisition(&mut self, kind: Acquisition) -> (u32, Acquired) {
+    fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
         self.acquired.push(kind);
-        (
-            match kind {
-                Acquisition::Power { .. } => 77,
-                Acquisition::Upgrade(u) => u,
-            },
-            Acquired::Power(42),
-        )
-    }
-    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: Acquired) {
+        let upgrade = match kind {
+            Acquisition::Power { .. } => 77,
+            Acquisition::Upgrade(u) => u,
+        };
+        self.grants.push((grant.player, upgrade, self.log.len()));
         self.restored.push((grant.player, grant.points, self.log.len()));
         if self.local == grant.player {
-            self.announcements.push((grant.source, name));
+            self.announcements.push((grant.source, Acquired::Power(42)));
         }
-    }
-    fn grant(&mut self, player: u64, upgrade: u32) {
-        self.grants.push((player, upgrade, self.log.len()));
     }
     fn copy_from(&mut self, new: u64, source: u64) {
         self.copied.push((new, source));
@@ -1017,8 +1010,17 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
         grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).unwrap();
     assert_eq!((colour[0], name), (0.25, b"after".to_vec()));
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), 0).is_none());
+    let (ready, acquired) = grant.prepare(&mut world, Acquisition::Upgrade(1));
+    assert!(ready.is_some());
+    assert_eq!(acquired, Acquired::Unknown);
+    let civ = &mut world.player_mut(owner).unwrap().civilization;
+    assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
+    // A nested effect can change the budget and remove the source owner.
+    civ.mUnchanged = true;
+    civ.mAvailablePoints = 19;
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
-    grant.restore(&mut world);
+    grant.restore(&mut world, true);
+    assert!(!world.player(owner).unwrap().civilization.mUnchanged);
     assert_eq!(world.player(owner).unwrap().civilization.mAvailablePoints, 42);
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).is_none());
 }
