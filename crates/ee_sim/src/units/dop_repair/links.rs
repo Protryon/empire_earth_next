@@ -240,7 +240,15 @@ impl Resource {
             Self::Last => refs.last_resource,
         };
         if saved != u32::MAX && ee_unit(world, saved).is_none() {
-            return Err("missing native resource");
+            // The save can still contain a worker's reference to an exhausted
+            // resource no longer on its owner's list. Like the game, drop
+            // that link without creating a ghost or acquiring a holder.
+            // Unknown owners, future IDs and wrong-kind entries remain errors.
+            let resource = crate::ids::SavedUnitId::new(saved);
+            let owner = resource.player().and_then(|id| world.player(id)).ok_or("missing native resource owner")?;
+            if resource.sequence() >= owner.rts.mNextUniqueID || saved_unit(world, saved).is_some() {
+                return Err("missing native resource");
+            }
         }
         let handle = unit.as_handle();
         self.apply(world, handle);
@@ -466,6 +474,13 @@ mod tests {
         refs.last_resource = 99;
         let (id, _) = world.units_mut().insert(worker, false);
         assert!(Resource::Last.stage(&mut world, id).is_err());
+        let mut gaia = Box::new(crate::world::Player::new());
+        gaia.rts.mNextUniqueID = 99;
+        world.set_player(crate::ids::PlayerId::new(0).unwrap(), gaia);
+        assert!(Resource::Last.stage(&mut world, id).is_err());
+        world.units_mut().get_mut(id).unwrap().pending_load_refs_mut().last_resource = 98;
+        Resource::Last.stage(&mut world, id).unwrap();
+        assert!(world.units().get(id).unwrap().complex.mLastResource.is_none());
         world.units_mut().get_mut(id).unwrap().pending_load_refs_mut().last_resource = 0;
         Resource::Gathered.stage(&mut world, id).unwrap();
         stage_owner_and_mine(&mut world, id).unwrap();
