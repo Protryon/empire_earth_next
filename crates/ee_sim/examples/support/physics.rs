@@ -420,15 +420,15 @@ impl Driver {
         if fresh {
             shared.random.set_seed(seed);
             shared.clock.set_rate(1, 1.0);
-            shared.clock.update(|s| {
-                s.mGameClock = 238_000.;
-                s.mTicksToProcess = ticks;
-                s.mCivTimerRuns = true;
-                s.mTimeOfDayRuns = true;
-                s.mTimeOfDayStep = -0.002;
-                s.mResourceTimerPending = true;
-            });
-            shared.clock.publish();
+            let mut s = shared.clock.saved();
+            s.mGameClock = 238_000.;
+            s.mTicksToProcess = ticks;
+            s.mCivTimerRuns = true;
+            s.mTimeOfDayRuns = true;
+            s.mTimeOfDayStep = -0.002;
+            s.mResourceTimerPending = true;
+            world.install_legacy_physics(s);
+            world.shared.clock.publish();
         }
         let store = WorldStore::new(world);
         if fresh {
@@ -785,8 +785,10 @@ impl Driver {
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
-        driver.store.shared().clock.update(|s| *s = clock);
-        driver.store.update(|world| world.fixups.restore_tick(clock.mCurrentTick, archive.seed));
+        driver.store.update(|world| {
+            world.install_legacy_physics(clock);
+            world.fixups.restore_tick(clock.mCurrentTick, archive.seed);
+        });
         driver.restore_state(archive)
     }
 
