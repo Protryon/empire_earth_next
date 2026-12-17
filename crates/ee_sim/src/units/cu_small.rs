@@ -184,32 +184,90 @@ impl Destruction {
         }
     }
 
-    fn run(
+    fn run(self, #[cfg(test)] h: &mut (impl CuHost + ?Sized), #[cfg(test)] unit: u64, lifecycle: &mut UnitLifecycle) {
+        type NoProjection = fn(&crate::world::unit::Units, &crate::world::unit::Unit);
+        let _ = ReleaseStep::<NoProjection>::Destroy(self).drive(
+            #[cfg(test)]
+            h,
+            #[cfg(test)]
+            unit,
+            lifecycle,
+        );
+    }
+}
+
+/// A direct release can retire a simple unit in the edit that drops the
+/// holder. Deferred link releases still start destruction at their call site.
+enum ReleaseStep<F> {
+    Holder { unit: u64, generation: Option<UnitId>, inspect: F },
+    Destroy(Destruction),
+}
+
+impl<F> ReleaseStep<F> {
+    fn advance<R>(
+        self,
+        world: &mut crate::World,
+        order: &mut Option<ReleaseOrder>,
+    ) -> std::ops::ControlFlow<Option<R>, Boundary>
+    where
+        F: FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+    {
+        use super::cu_records::Release;
+        use std::ops::ControlFlow::{Break, Continue};
+        let next = match self {
+            Self::Destroy(next) => next,
+            Self::Holder { unit, generation, inspect } => {
+                let step = super::step::UnitStep::for_tick(world, unit);
+                if generation.is_some_and(|key| step.key != Some(key)) {
+                    return Break(None);
+                }
+                match step.release(inspect) {
+                    None => return Break(None),
+                    Some(Release::Retained(snapshot)) => return Break(Some(snapshot)),
+                    Some(Release::Complex(model)) => {
+                        return Continue(Boundary::Model(NodeTarget::Complex(model.key), model))
+                    }
+                    Some(Release::Simple) => Destruction::Node(NodeTarget::Simple(unit), NodeEdit::Begin),
+                }
+            }
+        };
+        next.advance(world, order).map_or(Break(None), Continue)
+    }
+
+    fn drive<R>(
         mut self,
         #[cfg(test)] h: &mut (impl CuHost + ?Sized),
         #[cfg(test)] unit: u64,
         lifecycle: &mut UnitLifecycle,
-    ) {
-        let mut order = matches!(self, Self::Pool).then(ReleaseOrder::default);
-        while let Some(work) = lifecycle.records(|world| self.advance(world, &mut order)) {
-            self = match work {
+    ) -> Option<R>
+    where
+        F: FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+    {
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut order = matches!(self, Self::Destroy(Destruction::Pool)).then(ReleaseOrder::default);
+        loop {
+            let work = match lifecycle.records(|world| self.advance(world, &mut order)) {
+                Break(snapshot) => return snapshot,
+                Continue(work) => work,
+            };
+            self = Self::Destroy(match work {
                 Boundary::Model(target, model) => {
                     #[cfg(not(test))]
                     let edit = NodeEdit::clear(model);
                     #[cfg(test)]
                     let edit = NodeEdit::Cleared(model, ModelPlacement::cleared());
-                    Self::Node(target, edit)
+                    Destruction::Node(target, edit)
                 }
                 Boundary::Verify(target, key) => {
                     super::eu_more::verify_invalid_node();
-                    Self::Node(target, NodeEdit::Verified(key))
+                    Destruction::Node(target, NodeEdit::Verified(key))
                 }
                 Boundary::Parts(id, effects, Detached::Effects(items)) => {
                     #[cfg(not(test))]
                     items.release(lifecycle.owner);
                     #[cfg(test)]
                     assert!(items.items.is_empty(), "a fixture with live effects needs an effect manager");
-                    Self::Parts { id, effects, placement: None }
+                    Destruction::Parts { id, effects, placement: None }
                 }
                 Boundary::Parts(id, effects, Detached::Model(model, models)) => {
                     #[cfg(not(test))]
@@ -220,7 +278,7 @@ impl Destruction {
                         h.clear_model(unit);
                         ModelPlacement::cleared()
                     };
-                    Self::Parts { id, effects, placement: Some(empty) }
+                    Destruction::Parts { id, effects, placement: Some(empty) }
                 }
                 Boundary::Parts(id, _, Detached::Queues(queues)) => {
                     // Each goal can release other units. Keep the actor
@@ -231,18 +289,18 @@ impl Destruction {
                     }
                     #[cfg(test)]
                     assert!(queues.into_iter().all(|q| q.is_empty()), "live goal destruction requires a world owner");
-                    Self::Base(Retirement::Begin(id))
+                    Destruction::Base(Retirement::Begin(id))
                 }
                 Boundary::Parts(_, _, Detached::Base(base)) | Boundary::Base(base) => {
                     if let Some(retry) = base.finish() {
-                        Self::Base(retry)
+                        Destruction::Base(retry)
                     } else if order.is_some() {
-                        Self::Pool
+                        Destruction::Pool
                     } else {
-                        return;
+                        return None;
                     }
                 }
-            }
+            });
         }
     }
 }
@@ -437,6 +495,14 @@ pub mod game {
     use super::*;
 
     use crate::world::game_hooks::GameWorld;
+    pub(in crate::units) fn release_checked<R>(
+        owner: &dyn GameWorld,
+        unit: u64,
+        generation: Option<UnitId>,
+        inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+    ) -> Option<R> {
+        ReleaseStep::Holder { unit, generation, inspect }.drive(&mut super::super::eu_more::Game::for_owner(owner))
+    }
     pub fn release_pool(owner: &dyn GameWorld) {
         Destruction::Pool.run(&mut super::super::eu_more::Game::for_owner(owner));
     }
@@ -521,6 +587,29 @@ mod tests {
 
     fn ops(r: &Rec) -> Vec<Trace> {
         r.log.iter().map(|e| e.0).collect()
+    }
+
+    #[test]
+    fn direct_release_projects_only_survivors_and_retires_simple_nodes_before_yielding() {
+        use std::ops::ControlFlow::{Break, Continue};
+        fn project(_: &crate::world::unit::Units, actor: &crate::world::unit::Unit) -> u32 {
+            actor.reference_count
+        }
+        let mut world = crate::World::new();
+        let (old, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let reused = world.units_mut().remove(old).unwrap().unit;
+        let (key, again) = world.units_mut().insert(reused, false);
+        assert_eq!(again, unit);
+        assert_eq!(world.units_mut().add_holder(key), Some(2));
+        let release = |id| ReleaseStep::Holder { unit, generation: Some(id), inspect: project };
+        assert!(matches!(release(old).advance(&mut world, &mut None), Break(None)));
+        assert_eq!(world.units().holders(key), Some(2));
+        assert!(matches!(release(key).advance(&mut world, &mut None), Break(Some(1))));
+        let Continue(Boundary::Base(base)) = release(key).advance(&mut world, &mut None) else {
+            panic!("the final holder must detach the simple node before yielding");
+        };
+        assert!(!world.units().contains(key));
+        assert!(base.finish().is_none());
     }
 
     #[test]
