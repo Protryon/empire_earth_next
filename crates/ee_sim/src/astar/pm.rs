@@ -962,10 +962,21 @@ impl PathManager {
     /// Only unit paths can insert goals and reenter. A group request can
     /// be completed in the same borrow that releases its search.
     fn finish_graph(&mut self, host: &mut dyn PathHost, machine: u64, target: GraphTarget) -> MachineEnd {
-        if target.unit == 0 && self.live_generation(host).is_some() {
+        let Some(generation) = self.live_generation(host) else {
+            self.during_callback(host, |host| host.apply_graph(machine, target));
+            return MachineEnd::Release(Queue::Graph);
+        };
+        if target.unit == 0 {
             return MachineEnd::FinishRequest(target.request);
         }
-        self.during_callback(host, |host| host.apply_graph(machine, target));
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let delivery = self.publish(host.session(), destination, |world, _| {
+            super::graph_search::GraphDelivery::prepare(world, machine, target)
+        });
+        if let Some((delivery, action)) = delivery {
+            self.resume_after(host, generation, saved, |host| delivery.run(host.session(), action));
+        }
         MachineEnd::Release(Queue::Graph)
     }
 
@@ -2099,6 +2110,10 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
+    pub(super) fn generation(&self) -> Weak<()> {
+        Arc::downgrade(&self.generation)
+    }
+
     fn queues(&self) -> Option<&PathManager> {
         if self.reserved.strong_count() != 0 {
             return None;
