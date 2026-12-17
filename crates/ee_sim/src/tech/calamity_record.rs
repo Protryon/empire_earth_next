@@ -378,8 +378,7 @@ impl CastAdmission {
             }
             (_, Some(CastLaunch::Bomb(launch))) => {
                 if let Some(launch) = launch {
-                    let at = launch.finish(owner);
-                    OrderMedia::StartAt { handle, at }.emit(owner);
+                    OrderMedia::StartAt { handle, at: launch.at }.emit(owner);
                     true
                 } else {
                     false
@@ -726,6 +725,26 @@ enum CastLaunch {
     Conscript(super::calamity_orders::PreparedOrder),
 }
 
+impl CastLaunch {
+    /// The observer sees the frozen launch point before the effect manager
+    /// checks the live units and assigns the next effect handle.
+    fn observation(&self) -> Option<Ge3DPoint> {
+        match self {
+            Self::Bomb(Some(bomb)) => bomb.observation(),
+            Self::Infection(super::calamity_disease_fx::Launch::Area(area)) => area.observation(),
+            _ => None,
+        }
+    }
+
+    fn after_point(&mut self, world: &mut crate::World) {
+        match self {
+            Self::Bomb(Some(bomb)) => bomb.after_point(world),
+            Self::Infection(super::calamity_disease_fx::Launch::Area(area)) => area.after_point(world),
+            _ => unreachable!("only a pending point resumes launch"),
+        }
+    }
+}
+
 #[must_use]
 struct PreparedCast<'a> {
     class: &'a ClassSnapshot,
@@ -771,6 +790,7 @@ impl<'a> CastBinding<'a> {
             Target(CastMedia<'a>),
             Infected(PreparedCast<'a>, ActiveHelper),
             Launch(PreparedCast<'a>),
+            AfterPoint(PreparedCast<'a>),
         }
         let player = match &self {
             Self::New(start) => Some(start.order.player),
@@ -806,6 +826,10 @@ impl<'a> CastBinding<'a> {
                         cast.head.fields.mIntPlaceHolder1 = active.finish(&mut world.contagions);
                         cast
                     }
+                    Bind::AfterPoint(mut cast) => {
+                        cast.launch.as_mut().expect("point launch").after_point(world);
+                        return Some((shared, None, Break(cast)));
+                    }
                     Bind::Launch(mut cast) => {
                         cast.prepare_launch(world, owner, capture);
                         return Some((shared, None, Break(cast)));
@@ -838,7 +862,13 @@ impl<'a> CastBinding<'a> {
                 class.change_assets(owner, &shared, player, action);
             }
             phase = match next {
-                Break(ready) => return Some((shared.environment.calamities.clone(), ready)),
+                Break(ready) => {
+                    let Some(at) = ready.launch.as_ref().and_then(CastLaunch::observation) else {
+                        return Some((shared.environment.calamities.clone(), ready));
+                    };
+                    OrderObservation::StartPoint(at).emit(owner);
+                    Bind::AfterPoint(ready)
+                }
                 Continue(next) => next,
             };
             let capture = shared.environment.calamities.recording.active();

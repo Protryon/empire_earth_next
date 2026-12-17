@@ -1,9 +1,6 @@
 //! Logic bomb effects use the cast location for launch and marking, but
 //! follow the target's complex unit when the disable delay expires.
-use super::{
-    calamity_class::ClassSnapshot,
-    calamity_record::{EeCalamityLinks, OrderObservation},
-};
+use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::{
     ids::StatsHandle,
     units::{
@@ -36,8 +33,8 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
 /// Launch and mark never retain a handle. Let the effect manager assign it
 /// after setup so a child created during setup still precedes its parent.
 pub(super) struct Launch {
-    at: Ge3DPoint,
-    observed: Option<(u64, EffectRequest<'static>)>,
+    pub(super) at: Ge3DPoint,
+    observed: Option<EffectRequest<'static>>,
 }
 
 impl Launch {
@@ -58,7 +55,7 @@ impl Launch {
         let place = EffectPlace::UnitToPoint { unit, at, goal_index: 0 };
         let request = EffectRequest { graphic_effect, place };
         let observed = if world.shared.recording.active() {
-            Some((unit, request))
+            Some(request)
         } else {
             world.emit_effect(request);
             None
@@ -66,13 +63,12 @@ impl Launch {
         Some(Self { at, observed })
     }
 
-    pub(super) fn finish(self, owner: &dyn GameWorld) -> Ge3DPoint {
-        // The capture is synchronous and must be visible before effect creation.
-        if let Some((unit, request)) = self.observed {
-            OrderObservation::StartPoint(self.at).emit(owner);
-            UnitStep::for_owner(owner, unit, |step| step.world.emit_effect(request));
-        }
-        self.at
+    pub(super) fn observation(&self) -> Option<Ge3DPoint> {
+        self.observed.as_ref().map(|_| self.at)
+    }
+
+    pub(super) fn after_point(&mut self, world: &mut World) {
+        world.emit_effect(self.observed.take().expect("observed bomb launch"));
     }
 }
 
@@ -124,7 +120,9 @@ mod tests {
     };
 
     fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<Ge3DPoint> {
-        owner.update(|world| Launch::prepare(world, links, class)).map(|launch| launch.finish(owner))
+        let launch = owner.update(|world| Launch::prepare(world, links, class))?;
+        assert!(launch.observation().is_none());
+        Some(launch.at)
     }
 
     #[test]

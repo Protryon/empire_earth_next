@@ -1032,3 +1032,70 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
         assert!(matches!(cast.launch, Some(CastLaunch::Bomb(None))));
     });
 }
+
+#[test]
+fn bomb_preserves_the_launch_point_across_reentrant_capture() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::{
+        effects::EffectPlace,
+        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+    };
+    struct Session(WorldStore, crate::ids::UnitId, std::sync::Mutex<Vec<&'static str>>);
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                let event = match output {
+                    Output::ObserveOrder(OrderObservation::Begin { .. }) => "begin",
+                    Output::ObserveOrder(OrderObservation::StartPoint(at)) => {
+                        assert_eq!(at.x, 7.);
+                        self.0.update(|world| world.units_mut().get_mut(self.1).unwrap().rts.mTileX = 42);
+                        "point"
+                    }
+                    Output::Effect { request, .. } => {
+                        assert!(matches!(request.place,EffectPlace::UnitToPoint{at,..} if at.x==7.));
+                        "effect"
+                    }
+                    _ => continue,
+                };
+                self.2.lock().unwrap().push(event);
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mComplexUnit = Some(key);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mHitPoints = 10;
+    unit.rts.mTileX = 7;
+    let graphic = world
+        .shared
+        .graphic_effects
+        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, 0)
+        as u64;
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot {
+        kind: kind::LOGIC_BOMB,
+        handle: 1,
+        effects: [graphic, 0, 0, 0],
+        ..Default::default()
+    })]);
+    let start = CalamityStart {
+        order: CastOrder { class: 0, caster: 1, player: 7, target: CastTarget::Unit(1) },
+        classes: db.classes.read().unwrap().clone().unwrap(),
+        cast: Some(ResolvedCast { caster: Some(key), player: 7, target: Destination::Unit(key) }),
+    };
+    recorded_on("bomb point", db.recording.clone(), |_| {
+        let owner = Session(WorldStore::new(world), key, Default::default());
+        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert!(matches!(cast.launch, Some(CastLaunch::Bomb(Some(_)))));
+        assert_eq!(*owner.2.lock().unwrap(), ["begin", "point", "effect"]);
+    });
+}
