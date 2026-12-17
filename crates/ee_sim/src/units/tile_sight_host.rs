@@ -6,6 +6,7 @@ use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::rec::MapSource;
+use crate::units::sight::{Footprint, Recipients};
 use crate::units::tile_sight::{self, Change, MapPass, Sweep, SweepView};
 use crate::world::game_hooks::GameWorld;
 use crate::world::{PlayerView, WorldRead};
@@ -74,6 +75,23 @@ impl OwnedGame<'_> {
         self.apply(tiles, Some(SweepView::new(player)));
     }
 
+    /// A headless match has no displayed map. Resolve its tiles and
+    /// sparse player slots inside the edits that change visibility.
+    pub(super) fn installed_footprint(&self, area: Footprint, recipients: Recipients) {
+        let on = area.on;
+        let edits = move |recipient| area.tiles().map(move |at| Visibility::Installed { recipient, at, on });
+        match recipients {
+            Recipients::Sharer { player, .. } => self.apply(edits(InstalledRecipient::Sharer(player)), None),
+            Recipients::Owner { player, .. } => self.apply(edits(InstalledRecipient::Owner(player)), None),
+            Recipients::Everyone => {
+                let slots = (1..crate::ids::PlayerId::MAX_SLOTS)
+                    .filter_map(crate::ids::PlayerId::from_index)
+                    .map(InstalledRecipient::Slot);
+                self.apply(slots.flat_map(edits), None);
+            }
+        }
+    }
+
     fn single(&self, edit: Visibility) {
         self.apply(std::iter::once(edit), None);
     }
@@ -98,7 +116,14 @@ struct VisibilityBatch<I> {
 impl<'a, I: Iterator<Item = Visibility>> RecordUpdate<Option<crate::world::WorldView<'a>>> for &mut VisibilityBatch<I> {
     type Output = Option<Notification>;
     fn apply(self, world: &mut crate::World, view: Option<crate::world::WorldView<'a>>) -> Self::Output {
+        // Recheck admission only when returning from an image callback.
+        let mut installed = None;
         while let Some(edit) = &mut self.pending {
+            if matches!(edit, Visibility::Installed { .. })
+                && !*installed.get_or_insert_with(|| super::rec::standalone_orders(world))
+            {
+                return None;
+            }
             let event = edit.advance(world, view, self.viewer.as_mut());
             if matches!(
                 event,
@@ -114,7 +139,15 @@ impl<'a, I: Iterator<Item = Visibility>> RecordUpdate<Option<crate::world::World
     }
 }
 
+#[derive(Clone, Copy)]
+enum InstalledRecipient {
+    Sharer(u64),
+    Owner(u64),
+    Slot(crate::ids::PlayerId),
+}
+
 enum Visibility {
+    Installed { recipient: InstalledRecipient, at: [i32; 2], on: bool },
     Terrain { source: MapSource, at: [i32; 2], on: bool },
     Tile(Change),
 }
@@ -128,13 +161,24 @@ impl Visibility {
         view: Option<crate::world::WorldView<'_>>,
         viewer: Option<&mut SweepView>,
     ) -> Option<Notification> {
-        let change = match self {
-            Self::Terrain { source, at, on } => {
-                terrain_sight(world, *source, *at, *on);
-                return None;
-            }
-            Self::Tile(change) => change,
-        };
+        // Resolve each tile once. A doppelganger callback can replace
+        // the map or a later slot but must resume this same tile.
+        if let Self::Installed { recipient, at, on } = *self {
+            let change = match recipient {
+                InstalledRecipient::Sharer(player) => {
+                    let tile = tile_sight::tile_at(world, None, at);
+                    Change::count_only(on, tile, player)
+                }
+                InstalledRecipient::Owner(player) => Change::player(on, true, player, None, at),
+                InstalledRecipient::Slot(slot) => Change::player(on, true, world.player(slot)?.as_handle(), None, at),
+            };
+            *self = Self::Tile(change);
+        }
+        if let Self::Terrain { source, at, on } = *self {
+            terrain_sight(world, source, at, on);
+            return None;
+        }
+        let Self::Tile(change) = self else { unreachable!("resolved visibility edit") };
         let display = viewer.is_some_and(|v| v.visible(world, view));
         while !change.done() {
             let Some((tile, player)) = change.advance(world, view) else { break };
@@ -436,6 +480,37 @@ mod tests {
         world.remove_map(game);
         terrain_sight(&mut world, MapSource::Active(0), [4, 3], false);
         assert_eq!(world.map_by_handle(editor).unwrap().terrain.tile(4, 3).reference_count, 2);
+    }
+
+    #[test]
+    fn installed_footprints_count_sharers_and_share_wonders_across_sparse_slots() {
+        let (owner, a) = build_sight_world(150);
+        let session = &owner as &dyn GameWorld;
+        let area = Footprint { origin: [0, 0], size: 2, on: true };
+        let sharer = Recipients::Sharer { player: a.player, visible: false };
+        let apply = |footprint, who| with_player_in(session, a.player, |g| g.installed_footprint(footprint, who));
+        let seen = |slot| dm_body::game::Game::for_owner(session).read(|world| world.visibility(a.tile, slot));
+        apply(area, sharer);
+        assert_eq!(seen(1), 0, "an unpublished staged map has no footprint");
+        session.update(|world| {
+            world.shared.clock.set_standalone_rate(2, 1.);
+            let mut other = Box::new(Player::new());
+            other.rts.mPlayerID = 4;
+            world.set_player(PlayerId::new(4).unwrap(), other);
+            world.map_mut().unwrap().tile_by_array_index_mut(0).unwrap().resize_visibility(3);
+        });
+        apply(area, sharer);
+        assert_eq!(seen(1), 2);
+        assert_eq!(session.inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x18)), 0);
+        let writes = owner.1.load(Ordering::Relaxed);
+        apply(area, Recipients::Everyone);
+        assert_eq!(owner.1.load(Ordering::Relaxed), writes + 1, "one edit without image callbacks");
+        assert_eq!([seen(1), seen(2), seen(4)], [3, 0, 2]);
+        assert_eq!(session.inspect(|w| w.player(PlayerId::new(4).unwrap()).unwrap().stats_store.last(0x18)), 1);
+        apply(Footprint { on: false, ..area }, sharer);
+        assert_eq!(seen(1), 2);
+        apply(area, Recipients::Owner { player: a.player, visible: false });
+        assert_eq!([seen(1), seen(4)], [3, 2]);
     }
 
     #[test]
