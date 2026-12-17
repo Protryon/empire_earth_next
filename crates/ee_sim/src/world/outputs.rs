@@ -161,6 +161,7 @@ impl MediaRequest {
         Self(Output::ScenarioDisplay(text.to_vec()))
     }
 
+    #[cfg(not(test))]
     pub(crate) fn scenario_fade(visible: bool, duration_ms: u32) -> Self {
         Self(Output::ScenarioFade { visible, duration_ms })
     }
