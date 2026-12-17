@@ -1242,6 +1242,38 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
 }
 
 #[test]
+fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
+    let script = r#"
+        local first = ai.wall_route(2, 2, 3, 5, 3)
+        local refused = ai.wall_route(3, 2, 3, 5, 3)
+        memory.kept = first ~= nil and refused == nil and ai.wall_route_result(first) ~= false
+        local second = ai.wall_route(2, 5, 3, 2, 3)
+        local third = ai.wall_route(2, 2, 3, 5, 3)
+        memory.replaced = second ~= nil and third ~= nil and third ~= second
+            and ai.wall_route_result(second) == false and ai.wall_route_result(third) ~= false
+    "#;
+    let (store, player, _) = citizen_with_micro(12, true, Some(script));
+    store.update(|world| {
+        let slot = PlayerId::new(2).unwrap();
+        let mut enemy = Box::new(Player::new());
+        enemy.rts.mPlayerID = 2;
+        enemy.lists = Some(Box::default());
+        world.set_player(slot, enemy);
+        world.initialize_player_groups(slot);
+        graph::install(world, 12);
+    });
+    play(&store, 1, &mut ReplyReplay::default());
+    let saved = script_save(&store, player);
+    let state = next_save::decode(&saved.strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for key in ["kept", "replaced"] {
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Bool(true))), "{values:?}");
+    }
+    retire(&store, player);
+}
+
+#[test]
 fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
     check_wall_order(false);
 }
