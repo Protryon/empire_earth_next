@@ -2138,11 +2138,26 @@ pub(super) fn prepare_path<'a, T>(
     retained: Option<(PathServices<'a>, Running)>,
     prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>) -> T,
 ) -> Option<Prepared<'a, T>> {
+    prepare_path_with_input(owner, retained, |_| (), prepare).1
+}
+
+/// Resolve bounded search inputs in the same world as the opening queue
+/// snapshot. The caller still needs the inputs if the manager is absent or
+/// its queues are in use by an outer operation.
+pub(super) fn prepare_path_with_input<'a, I, T>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    retained: Option<(PathServices<'a>, Running)>,
+    read: impl FnOnce(&crate::World) -> I,
+    prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>) -> T,
+) -> (I, Option<Prepared<'a, T>>) {
     owner.update(|world| {
+        let input = read(world);
         let (host, running) = match retained {
             Some((host, running)) => (host, Some(running)),
             None => {
-                let Installed { slot, closest_tile, recording, .. } = world.path_manager.clone()?;
+                let Some(Installed { slot, closest_tile, recording, .. }) = world.path_manager.clone() else {
+                    return (input, None);
+                };
                 let host = PathServices { owner, closest_tile, recording };
                 let manager = slot.lock().unwrap().take();
                 (host, manager.map(|manager| Running { slot, manager }))
@@ -2152,7 +2167,7 @@ pub(super) fn prepare_path<'a, T>(
             let inputs = prepare(world, &mut running.manager, &host);
             (running, inputs)
         });
-        Some(Prepared { host, queues })
+        (input, Some(Prepared { host, queues }))
     })
 }
 
