@@ -53,7 +53,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], yes: &[u8], no: &[u8]| {
         let id = script::action_id(from);
-        let mut action = script::Action::new(id as u32);
+        let action = script.actions.entry(id).or_insert_with(|| Box::new(script::Action::new(id as u32)));
         action.triggers.push(script::Trigger {
             conditions: vec![i64::from(script::trigger_id(event))],
             any_of: true,
@@ -61,15 +61,17 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
             false_id: script::action_id(no),
             ..Default::default()
         });
-        script.actions.insert(id, Box::new(action));
     };
+    let battle = world.player(slot).unwrap().saved.mEnemies[2] != 0;
+    if battle {
+        // A group attack on a point starts at PrepareToMove. The guard
+        // is already in range, so take that branch before advancing.
+        transition(b"PrepareToMove", b"GoalIsAttackLocation", b"AttackLocation", b"");
+        transition(b"InitialAttackState", b"AlwaysTrue", b"AttackEnemyUnit", b"");
+    }
     transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
     transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
     transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
-    let battle = world.player(slot).unwrap().saved.mEnemies[2] != 0;
-    if battle {
-        transition(b"InitialAttackState", b"GoalIsAttackLocation", b"AttackLocation", b"AttackEnemyUnit");
-    }
     script::link(&mut script);
     let mut class = UnitClass::new();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
