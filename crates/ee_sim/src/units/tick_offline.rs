@@ -42,6 +42,20 @@ pub struct Outcome {
     pub result: Option<i64>,
 }
 
+impl Outcome {
+    /// Carry the previous deadline across disabled and not-yet-due ticks.
+    /// A sweep can only publish to the manager that supplied its schedule.
+    /// Scenario or load work may have selected another manager since then.
+    pub fn next_weather(&self, previous: WeatherManager) -> WeatherManager {
+        match (previous, self.storms.as_ref()) {
+            (WeatherManager::Installed { manager, .. }, Some(update)) if manager == update.manager => {
+                WeatherManager::Installed { manager, schedule: update.schedule }
+            }
+            _ => previous,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Capture(Divergence),
@@ -51,7 +65,7 @@ pub enum Error {
 }
 
 /// The session clock admits at most one tick. The caller carries daylight,
-/// yaw and any changed storm schedule into the next tick. An error stops the
+/// yaw and [the storm schedule](Outcome::next_weather) into the next tick. An error stops the
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {

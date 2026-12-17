@@ -52,6 +52,7 @@ pub struct WeatherStep<'a> {
 
 /// The session admits only its enabled manager. The synthetic clock replay
 /// checks deadlines alone, without admitting storm work or extra draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WeatherManager {
     Installed { manager: usize, schedule: StormSchedule },
     ClockOnly { deadline: u32 },
