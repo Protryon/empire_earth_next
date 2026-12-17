@@ -182,15 +182,12 @@ pub use game::{class_terrain_flags, game_accessible, game_find_spot};
 mod game {
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
+    use crate::units::{rec, uu_cases::View as Map};
     use crate::world::game_hooks::GameWorld;
 
     struct World<'t> {
         owner: &'t dyn crate::world::game_hooks::GameWorld,
     }
-
-    use crate::units::rec;
-
-    use crate::units::uu_cases::View as Map;
 
     impl SpotMap for Map<'_> {
         fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
