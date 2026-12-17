@@ -131,11 +131,13 @@ extraction. The sample fingerprint is
 It is SHA-256 over the concatenated binary SHA-256 digests of the files in
 sorted relative path order. The following script counts from the repository
 root with the same parser as the scenario harness. Review the selector rules
-against the executor whenever coverage changes.
+against the executor whenever coverage changes. The separate candidate
+counts use the original object and area index offsets and the unit table.
 
 ```python
 from collections import Counter
 from pathlib import Path
+import csv
 import sys
 
 sys.path.insert(0, "tools/harness")
@@ -163,6 +165,40 @@ def gap(e):
         return ("calamity", "graphic", "cinematic")[e["mGameAction"] - 2]
     return "recognized"
 
+with open("data/db/dbobjects.csv") as table:
+    classes = {int(row["row"]): row for row in csv.DictReader(line for line in table if not line.startswith("#"))}
+
+def candidates(sm, linked):
+    for e in linked:
+        action = gap(e)
+        if action not in ("create", "owner") or not 1 <= e["mObject"] <= len(sm["objects"]):
+            continue
+        obj = sm["objects"][e["mObject"] - 1]
+        stored = obj["mIsSelectOnMap"] or (obj["mUnits"] and not obj["mIsDynamic"])
+        if action == "owner":
+            if stored and e["mNewOwner"] >= 7:
+                yield "stored transfer"
+            continue
+        if stored or not obj["mClass"] or obj["mOwner"] < 7 or obj["mMinCount"] > obj["mMaxCount"]:
+            continue
+        if obj["mInAreaCheck"] != 1 or obj["mParent"] or obj["mNearCheck"] or obj["mHasAttributeCheck"]:
+            continue
+        area = obj["mArea"] - 2
+        if not 0 <= area < len(sm["areas"]):
+            continue
+        region = sm["areas"][area]
+        if region["mSelectMode"] or min(region["ax"], region["ay"]) < 0:
+            continue
+        yield "rectangle"
+        row = classes.get(obj["mClass"], {})
+        category = row.get("mCategory")
+        allowed = category in ("5", "6", "13", "23") or (category == "2" and row["mFamily"] == "ambient")
+        if allowed and row["mTileSize"] == "1":
+            yield "create"
+            yield "category " + category
+
+eligible = Counter()
+scenarios = Counter()
 counts = Counter()
 files = Counter()
 root = Path("build/scenario_check/scenarios")
@@ -175,8 +211,12 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         definitions = sm["effects"]
         refs = {i for t in sm["triggers"] for _, _, i in t["effs"] if i}
         linked = [definitions[i - 1] for i in refs]
+        selected = Counter(candidates(sm, linked))
+        eligible.update(selected)
+        scenarios.update(selected.keys())
         files.update(set(map(gap, linked)))
         for label, records in (("defined", definitions), ("linked", linked)):
             counts.update((label, e["mType"], gap(e)) for e in records)
 print(sorted(counts.items()), files)
+print(eligible, scenarios)
 ```
