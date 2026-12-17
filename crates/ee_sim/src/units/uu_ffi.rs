@@ -1182,7 +1182,7 @@ fn deposit_trace(
     let unit = target.unit();
     let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
     let store = crate::units::rec::unit_in(world, container);
-    let now = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
+    let now = world.simulation_time_ms() as i32;
 
     let b_id = unit.map_or(0, |u| u.rts.mUnitID);
     let b_cls = class.map_or(0, |c| c.fields.mUnitType);

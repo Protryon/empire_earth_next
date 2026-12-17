@@ -936,7 +936,7 @@ pub(crate) fn go_fanatic(
         return None;
     }
     let rule = world.data.entry(EEWorldConstant::kWorldFanaticism as u32);
-    let time = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
+    let time = world.simulation_time_ms();
     let record = world.units_mut().get_mut(key)?;
     record.complex.mCloaked = time.wrapping_add(rule.mLongValue as u32);
     let points = ((1.0 - rule.mFloatValue) * record.unit.mHitPoints as f32) as i32;
