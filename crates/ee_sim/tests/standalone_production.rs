@@ -39,6 +39,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
         node
     });
     world.tech_mut().finish_database(tree, 1);
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
     world.player_mut(PlayerId::new(1).unwrap()).unwrap().objects.mTechnologies = Some(tree);
     (world, nodes)
 }
@@ -199,6 +200,8 @@ fn training_ground(world: &mut World) {
     data.mUnitClass = 31;
     data.mMakesUnit = true;
     data.mBuildTime = 1;
+    let research = world.tech().tree_get(tree, 1131).unwrap();
+    world.tech_mut().node_data_mut(research).unwrap().fields.mBuildTime = 1;
     world.player_mut(slot).unwrap().lists = Some(Box::default());
 }
 
@@ -222,19 +225,14 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
     assert!(!find_placement_of_in(&store, &request, &mut matrix));
 }
 
-#[test]
-fn an_installed_training_order_spawns_after_restore_without_another_charge() {
+fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
     use ee_sim::{
         ids::StatsHandle,
-        units::{
-            player::{refs_of, with_ref},
-            tick_driver::offline::{advance, Inputs},
-        },
+        units::player::{refs_of, with_ref},
     };
     use std::sync::Arc;
     let slot = PlayerId::new(1).unwrap();
     let id = SavedUnitId::from_parts(slot, 7);
-    let trained = SavedUnitId::from_parts(slot, 8);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     training_ground(&mut source);
     let player = source.player_handle(slot);
@@ -260,11 +258,49 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     store.shared().clock.set_standalone_rate(10, 1.);
     with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), handle, true));
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
+    (store, handle)
+}
+
+fn production_step(session: &std::sync::Arc<WorldStore>) {
+    use ee_sim::units::tick_driver::offline::{advance, Inputs};
+    session.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    assert!(advance(session, Inputs::default()).unwrap().is_some());
+}
+
+#[test]
+fn research_completion_starts_the_following_paid_order_on_the_same_tick() {
+    let (store, handle) = training_session();
+    let mut host = Game::for_owner(store.as_ref());
+    queue_research(&mut host, handle, 1131, false);
+    start_production(&mut host, handle);
+    queue_research(&mut host, handle, 1130, false);
+    production_step(&store);
+    store.inspect(|world| {
+        let slot = PlayerId::new(1).unwrap();
+        let seat = world.player(slot).unwrap();
+        let node = world.tech().tree_get(seat.objects.mTechnologies.unwrap(), 1131).unwrap();
+        assert!(world.tech().fields(node).mIsResearched);
+        assert_eq!(seat.saved.mResourceCaps[3], 8);
+        let cx = &world.units().get_by_handle(handle).unwrap().complex;
+        assert_eq!(cx.mCurrentResearch, 1130);
+        assert_eq!(cx.mProductionTime, 1);
+        assert!(cx.mBuildQueue.is_empty());
+        assert_eq!(seat.rts.mNextUniqueID, 8);
+    });
+}
+
+#[test]
+fn an_installed_training_order_spawns_after_restore_without_another_charge() {
+    use std::sync::Arc;
+    let slot = PlayerId::new(1).unwrap();
+    let id = SavedUnitId::from_parts(slot, 7);
+    let trained = SavedUnitId::from_parts(slot, 8);
+    let (store, handle) = training_session();
     let mut host = Game::for_owner(store.as_ref());
     queue_research(&mut host, handle, 1130, false);
     start_production(&mut host, handle);
     let (stock, bytes) = store.inspect(|world| {
-        let cx = &world.units().get(key).unwrap().complex;
+        let cx = &world.units().get_by_handle(handle).unwrap().complex;
         assert_eq!(cx.mCurrentResearch, 1130);
         assert_eq!(cx.mProductionTime, 1);
         assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[3], 13);
@@ -276,8 +312,7 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     let restored = Arc::new(WorldStore::new(dest));
     restored.shared().clock.set_standalone_rate(10, 1.);
     let points = [store, restored].map(|session| {
-        session.shared().clock.update(|clock| clock.mTicksToProcess = 1);
-        assert!(advance(&session, Inputs::default()).unwrap().is_some());
+        production_step(&session);
         session.inspect(|world| {
             let building = &world.units().get_by_saved(id).unwrap().complex;
             assert_eq!(building.mProductionTime, 0);
