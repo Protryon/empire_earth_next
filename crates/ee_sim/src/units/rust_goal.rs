@@ -61,6 +61,45 @@ impl Held {
 #[cfg(test)]
 pub(super) const TEST_GOAL_OWNER: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
 
+/// Changes to a goal that share the unit's destination reservation.
+/// All tile selection and nearby-target callbacks have finished by this point.
+pub(super) enum Destination {
+    GroupOnly,
+    Build { goal: u64, state: super::build::Build },
+    Gather(u64),
+    Load(u64),
+    Explore { goal: u64, state: super::explore::Explore, target: u64 },
+}
+
+impl Destination {
+    pub(super) fn reserve(self, host: &mut dyn GoalHost, unit: u64, point: [f32; 3]) {
+        super::step::UnitStep::for_owner(host.world_owner(), unit, |mut step| {
+            let (goal, edit) = match self {
+                Self::GroupOnly => {
+                    step.reserve_destination(point);
+                    return;
+                }
+                Self::Build { goal, state } => (goal, GoalUpdate::Build(state)),
+                Self::Gather(goal) => (goal, GoalUpdate::Gather(super::gather::Edit::Destination(point))),
+                Self::Load(goal) => (goal, GoalUpdate::Manifest(super::load::Edit::Destination(point))),
+                Self::Explore { goal, state, target } => {
+                    // Exploration announces its claim before publishing the finished search.
+                    if target != 0 {
+                        step.notice_foreign(target);
+                    }
+                    let world = step.reserve_destination(point);
+                    GoalUpdate::Explore { state, reset_attempts: true }.apply_in(world.goals_mut(), goal);
+                    return;
+                }
+            };
+            edit.apply_in(step.world.goals_mut(), goal);
+            step.reserve_destination(point);
+        });
+        #[cfg(test)]
+        host.tell_group(unit, point);
+    }
+}
+
 /// The host calls every goal class makes (the FFI adapter; the tests' mocks).
 pub trait GoalHost {
     /// Session that owns all reads, mutations, and callbacks for this goal.
@@ -92,8 +131,9 @@ pub trait GoalHost {
     /// a unit's `GetPosition`; the map's `GetTileLocation(x, y)`
     fn unit_position(&mut self, unit: u64) -> [f32; 3];
     fn tile_location(&mut self, x: i64, y: i64) -> [f32; 3];
-    /// the unit's active group's `TellGroup(unit, point)` when it has one
-    fn tell_group(&mut self, unit: u64, point: [f32; 3]);
+    /// Test recorder for destination announcements.
+    #[cfg(test)]
+    fn tell_group(&mut self, _unit: u64, _point: [f32; 3]) {}
     /// the unit's `SetCurrentPhysicsAction(a)`, `SetAnimation(a, -1, 0)`, `DropPath()`
     fn set_physics_action(&mut self, unit: u64, action: i64);
     fn set_animation(&mut self, unit: u64, animation: i64);
@@ -687,9 +727,6 @@ impl GoalHost for OpHost<'_> {
             .flatten()
             .unwrap_or_default()
     }
-    fn tell_group(&mut self, unit: u64, point: [f32; 3]) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| step.reserve_destination(point));
-    }
     fn set_physics_action(&mut self, unit: u64, action: i64) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
             if let Some(unit) = step.goal_unit() {
@@ -980,8 +1017,17 @@ impl CalamityHost for OpHost<'_> {
 }
 
 impl ExploreHost for OpHost<'_> {
-    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore) {
-        GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
+    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore, claim: Option<u64>) {
+        if let Some(unit) = claim {
+            #[cfg(not(test))]
+            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
+            #[cfg(test)]
+            let target = 0;
+            let (x, y) = state.tile();
+            Destination::Explore { goal, state, target }.reserve(self, unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0]);
+        } else {
+            GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
+        }
     }
     fn rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<super::explore::RingSearch> {
         read_unit_for(self.owner, unit, |w, u| search.rings_in(w, u))
@@ -1070,19 +1116,6 @@ impl ExploreHost for OpHost<'_> {
     }
     fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
         random.generate_int(low, high)
-    }
-    fn notice_foreign(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
-            if target != 0 {
-                super::step::UnitStep::for_owner(self.owner, unit, |mut step| step.notice_foreign(target));
-            }
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
     }
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<super::explore::Explore> {
         let (mut search, player) =
