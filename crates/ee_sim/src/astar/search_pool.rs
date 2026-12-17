@@ -39,6 +39,10 @@ impl<M> Pool<M> {
         self.machines.get_mut(&h)
     }
 
+    pub(super) fn restore(&mut self, h: u64, machine: M) {
+        self.machines.insert(h, machine);
+    }
+
     pub(super) fn take(&mut self, h: u64) -> Option<(u64, M)> {
         self.machines.remove(&h).map(|machine| (h, machine))
     }
@@ -60,7 +64,7 @@ pub(super) trait Machine: Sized {
         let capture = ready(pool.get(handle)?)?;
         let (_, mut machine) = pool.take(handle)?;
         let result = run(world, &mut machine, capture);
-        Self::pool(world).machines.insert(handle, machine);
+        Self::pool(world).restore(handle, machine);
         Some(result)
     }
 
@@ -76,7 +80,7 @@ pub(super) trait Machine: Sized {
             let (h, machine) = start(world)?;
             let (machine, result) = edit(world, h, machine);
             if let Some(machine) = machine {
-                Self::pool(world).machines.insert(h, machine);
+                Self::pool(world).restore(h, machine);
             }
             Some(result)
         })

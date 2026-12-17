@@ -944,6 +944,50 @@ impl PathManager {
         true
     }
 
+    /// Cancellation precedes this edit and can change history, endpoints
+    /// or the installation itself. Publish only for an actual trace.
+    fn launch_graph(
+        &mut self,
+        host: &mut dyn PathHost,
+        machine: u64,
+        start: GraphStart,
+        revs: i64,
+    ) -> Option<((i32, i32), bool)> {
+        use super::graph_search::{FirstRun, GraphSearch};
+        #[cfg(test)]
+        if host.uses_fixture_units() {
+            let ([_, to], budget) = host.start_graph(machine, start, revs);
+            let limit = budget.limit(to, &self.record);
+            let running = self.during_callback(host, |host| host.run_graph(machine, GraphRun::Start(limit))).0;
+            return Some((to, running));
+        }
+        let generation = self.installation.clone()?;
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let mut answer = None;
+        let trace = self.publish(host.session(), destination, |world, m| {
+            let FirstRun { to, running, trace } = GraphSearch::launch(world, machine, start, revs, &m.record)?;
+            answer = Some((to, running));
+            trace
+        });
+        if let Some(trace) = trace {
+            let result = catch_unwind(AssertUnwindSafe(|| trace.emit()));
+            let (after, panic) = match result {
+                Ok(search) => (Some(AfterWriter::Graph { machine, search }), None),
+                Err(panic) => (None, Some(panic)),
+            };
+            self.reclaim(host, generation, saved, after);
+            if let Some(panic) = panic {
+                resume_unwind(panic);
+            }
+        }
+        if self.retired() {
+            None
+        } else {
+            answer
+        }
+    }
+
     /// `StartGraphPath`: queued while it runs (true), else applied and freed at once (false).
     fn start_graph_path(&mut self, host: &mut dyn PathHost, start: GraphStart, spec: GraphSpec, revs: i64) -> bool {
         let GraphTarget { unit, request } = start.target;
@@ -951,9 +995,7 @@ impl PathManager {
         if unit != 0 {
             self.cancel_auto_paths(host, unit);
         }
-        let ([_, to], budget) = host.start_graph(machine, start, revs);
-        let limit = budget.limit(to, &self.record);
-        let started = self.during_callback(host, |host| host.run_graph(machine, GraphRun::Start(limit))).0;
+        let Some((to, started)) = self.launch_graph(host, machine, start, revs) else { return false };
         if started {
             let n = self.new_node(host, request, unit);
             let node = self.node_mut(n);
@@ -1112,7 +1154,7 @@ impl PathManager {
             let growth = (!action.complete && matches!(result, Ok((true, _)))).then_some(action);
             #[cfg(test)]
             let growth = growth.filter(|_| !host.uses_fixture_units());
-            guard.0.reclaim(host, generation, saved, growth);
+            guard.0.reclaim(host, generation, saved, growth.map(AfterWriter::Grow));
             resumed(result)
         } else {
             action.run(host)
@@ -2166,11 +2208,16 @@ impl Running {
     }
 }
 
+enum AfterWriter {
+    Grow(Expansion),
+    Graph { machine: u64, search: Box<super::graph_search::GraphSearch> },
+}
+
 #[derive(Clone, Copy)]
 enum Claim<'a> {
     New,
     Resume(&'a Running),
-    Reclaim { running: &'a Running, growth: Option<Expansion> },
+    Reclaim(&'a Running),
 }
 
 /// Only immediate actions take the queues past the opening edit. The tick
@@ -2182,15 +2229,21 @@ struct Detached<'a> {
 }
 
 impl<'a> Detached<'a> {
-    fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld, claim: Claim<'_>) -> Option<Self> {
+    fn begin(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        claim: Claim<'_>,
+        after: Option<AfterWriter>,
+    ) -> Option<Self> {
         let std::ops::ControlFlow::Continue(((), prepared)) = open_path(
             owner,
             claim,
             |_| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(()),
             |world, running, _, _| {
                 let mut manager = running.take(world)?;
-                if let Claim::Reclaim { growth: Some(action), .. } = claim {
-                    action.grow_after_run(world, &mut manager);
+                match after {
+                    Some(AfterWriter::Grow(action)) => action.grow_after_run(world, &mut manager),
+                    Some(AfterWriter::Graph { machine, search }) => world.graph_searches.restore(machine, *search),
+                    None => {}
                 }
                 Some(manager)
             },
@@ -2296,9 +2349,9 @@ impl PathManager {
 
     /// Reopen the caller's own reservation only after nested work finishes.
     /// A replaced manager leaves the old operation retired.
-    fn reclaim(&mut self, host: &dyn PathHost, generation: Weak<()>, saved: Weak<()>, growth: Option<Expansion>) {
+    fn reclaim(&mut self, host: &dyn PathHost, generation: Weak<()>, saved: Weak<()>, after: Option<AfterWriter>) {
         let running = Running { generation, token: saved.upgrade().expect("live path reservation") };
-        if let Some(action) = Detached::begin(host.session(), Claim::Reclaim { running: &running, growth }) {
+        if let Some(action) = Detached::begin(host.session(), Claim::Reclaim(&running), after) {
             *self = action.manager;
         } else {
             self.installation = Some(running.generation);
@@ -2311,7 +2364,7 @@ pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
 ) -> Option<R> {
-    Detached::begin(owner, Claim::New)?.run(body)
+    Detached::begin(owner, Claim::New, None)?.run(body)
 }
 
 /// A first-tick path operation takes the manager while the world is
@@ -2337,7 +2390,7 @@ impl SavedSearches {
     }
 
     pub(crate) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let Some(action) = Detached::begin(owner, Claim::Resume(&self.running)) else {
+        let Some(action) = Detached::begin(owner, Claim::Resume(&self.running), None) else {
             return;
         };
         action.run(|m, host| match self.graphs {
@@ -2798,7 +2851,7 @@ fn open_path<'a, B, I, T>(
         let reservation = match claim {
             Claim::New => installed.reserve(),
             Claim::Resume(previous) => previous.owns(installed).then(|| previous.clone()),
-            Claim::Reclaim { running, .. } => running.same_installation(installed).then(|| {
+            Claim::Reclaim(running) => running.same_installation(installed).then(|| {
                 assert!(installed.manager.is_some(), "nested path operation returned its queues");
                 installed.reserved = Arc::downgrade(&running.token);
                 running.clone()
