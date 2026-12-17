@@ -4,7 +4,7 @@ Static trace of `3a2b559f78` for the [deterministic engine plan](ee-sim-determin
 
 Paths below start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Line numbers in the dispatch column refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L638) at the audited revision. These are code paths, with no runtime comparison or claim of observed checksum drift.
 
-## Changes to recheck in round 129
+## Changes in rounds 129 and 130
 
 The tables below describe the original audit revision. The following changes
 affect what a standalone runner must still supply.
@@ -26,8 +26,19 @@ affect what a standalone runner must still supply.
   Verify both an absent visual and an invalid original archive. Only the
   latter should fail restoration.
 * `fbf43f5f1a` keys AI response delivery by tick and request. Playback still
-  needs the same recorded input stream. The HUD dialog and farm replant paths
-  below remain open.
+  needs the same recorded input stream.
+* `dcbd57e039` replaces a bare dialog completion with a logical
+  `DialogId`. The presenter keeps its own UI queue key. The manager accepts
+  the matching completion once, before checking pause. A replay still needs
+  the accepted input tick. A HUD timeout must not become an unrecorded
+  gameplay decision.
+* `b730f30e84` separates `ProposeReplant` from `AcceptedReplant`.
+  A proposal can leave over the live transport. Only an accepted entry
+  applies the order, at its original position after fast selection. The
+  high bits of a saved ID matter. Two accepted entries for the same farm
+  remain two commands. The first read resolves the target and captures
+  selection length. The second read site resumes iteration after callbacks
+  that may change the remaining members.
 
 ## Delivery and reentry
 
