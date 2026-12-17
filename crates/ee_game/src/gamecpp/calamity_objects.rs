@@ -110,27 +110,33 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
     if c == 0 {
         return;
     }
-    use ee_sim::tech::calamity_record::{media_player, Destruction, Release};
+    use ee_sim::tech::calamity_record::{Destruction, Release};
     let mut destruction = Destruction::default();
     while let Some(step) = destruction.advance(cal(c), super::records::cal_links(c)) {
         match step {
-            Release::StopSounds => {
-                calamity_stop_sound(c, false);
-                calamity_stop_sound(c, true);
-            }
-            Release::Media { class, caster } => {
-                let player = session.inspect(|world| media_player(world, caster));
-                unload_class_media(session, class, player as P);
-            }
+            Release::StopSounds => stop_sounds(c),
+            Release::Media { class, caster } => unload_cast_media(session, class, caster),
             Release::Unit(unit) => ee_sim::units::cu_fwd_view::release_unit_ref_in(session, unit),
-            Release::ReleaseSounds => {
-                calamity_release_sound(c, false);
-                calamity_release_sound(c, true);
-            }
+            Release::ReleaseSounds => release_sounds(c),
         }
     }
     // Created by CalamityHead::publish or PreparedCast::publish, deleted once.
     drop(super::take_boxed::<ee_sim::world::heads::CalamityHead>(c));
+}
+
+fn stop_sounds(handle: P) {
+    calamity_stop_sound(handle, false);
+    calamity_stop_sound(handle, true);
+}
+
+fn release_sounds(handle: P) {
+    calamity_release_sound(handle, false);
+    calamity_release_sound(handle, true);
+}
+
+fn unload_cast_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, class: P, caster: u64) {
+    let player = owner.inspect(|world| ee_sim::tech::calamity_record::media_player(world, caster));
+    unload_class_media(owner, class, player as P);
 }
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
@@ -379,6 +385,35 @@ impl ClassResources {
             drop(class);
         }
         count
+    }
+}
+
+/// Native orders retain their class and record until each synchronous media
+/// request returns. Only the game's presentation code owns the sound nodes.
+pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim::tech::calamity_record::OrderMedia) {
+    use ee_sim::tech::calamity_record::OrderMedia::*;
+    match request {
+        Load { class, player } => load_class_media(owner, class, player, true),
+        StartSound { handle } => play_primary(handle, klass(class_of(handle)).mSound as P),
+        UpdateSound { handle, secondary } => {
+            let class = klass(class_of(handle));
+            let sound = (if secondary { class.mSecondarySound } else { class.mSound }) as P;
+            if sound != 0 {
+                // Morale uses the secondary sample's volume after the delay,
+                // but both phases adjust the primary node.
+                calamity_class_update_sound(handle, sound, -1.0, 15.0, true);
+            }
+        }
+        PlaySecondary { handle } => {
+            let sound = klass(class_of(handle)).mSecondarySound as P;
+            if sound != 0 {
+                let volume = super::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
+                super::gameops_direct::so_play(sound, &[], &[volume, 0.0, 1.0]);
+            }
+        }
+        StopSounds { handle } => stop_sounds(handle),
+        ReleaseSounds { handle } => release_sounds(handle),
+        Unload { class, caster } => unload_cast_media(owner, class, caster),
     }
 }
 
@@ -747,22 +782,28 @@ pub fn calamity_class_update_sound(c: P, sound: P, volume: f32, _falloff: f32, p
     crate::gamecpp::gameops_direct::so_set_params(node, &[], &[vol, pan, pitch]);
 }
 
+/// Transfer the sound manager's node reference to the calamity, stopping any prior node.
+fn play_primary(handle: P, sound: P) {
+    let node = if sound == 0 {
+        0
+    } else {
+        let volume = super::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
+        super::gameops_direct::so_play_node(sound, &[], &[volume, 0.0, 1.0]) as P
+    };
+    calamity_set_sound(handle, node, false);
+    let retained = *sound_slot(handle, false);
+    if retained != 0 {
+        super::gameops_direct::node_dereference(retained, &[], &[]);
+    }
+}
+
 /// `PlaySound`: the earthquake's, hurricane's and volcano's looping main sound, the meteor storm's once at the
 /// target (ee_tech calamity_class.rs sound_mode); nothing for the others.
 pub fn calamity_class_play_sound(kl: P, c: P) {
     let mode = cc::sound_mode(klass(kl).mClassEnum as i32);
     let sound = klass(kl).mSound as P;
     if mode == cc::Playback::Node {
-        let node = crate::gamecpp::gameops_direct::so_play_node(
-            sound,
-            &[],
-            &[crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32, 0.0, 1.0],
-        ) as P;
-        calamity_set_sound(c, node, false);
-        let n = super::records::cal_links(c).mSound;
-        if n != 0 {
-            crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
-        }
+        play_primary(c, sound);
     } else if mode == cc::Playback::AtTarget {
         let at = target_location(c);
         let (mut vol, mut pan, mut pitch) = (0f32, 0f32, 0f32);
@@ -843,6 +884,32 @@ mod tests {
         db.destroy_orders(&owner);
         assert_eq!(db.active_count(), 0);
         assert_eq!(owner.calamity_classes.unload(db), 1);
+    }
+
+    #[test]
+    fn morale_without_samples_never_requests_audio_or_releases_a_missing_node() {
+        use ee_sim::tech::calamity_record::OrderMedia::*;
+        let owner = crate::sim_world::WorldCell::isolated();
+        let mut fields = Box::<EeCalamityClassFields>::default();
+        fields.mClassEnum = 13;
+        let class = std::ptr::from_mut(fields.as_mut()).expose_provenance();
+        let mut record = ee_sim::world::heads::CalamityHead::empty();
+        record.links.mClass = class;
+        let handle = std::ptr::from_mut(&mut record).expose_provenance();
+        for request in [
+            Load { class, player: 0 },
+            StartSound { handle },
+            UpdateSound { handle, secondary: false },
+            UpdateSound { handle, secondary: true },
+            PlaySecondary { handle },
+            StopSounds { handle },
+            Unload { class, caster: 0 },
+            ReleaseSounds { handle },
+        ] {
+            present_order(&owner, request);
+            assert_eq!(*sound_slot(handle, false), 0);
+            assert_eq!(*sound_slot(handle, true), 0);
+        }
     }
 
     #[test]
