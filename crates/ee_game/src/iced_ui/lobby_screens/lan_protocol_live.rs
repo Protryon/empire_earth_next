@@ -19,8 +19,8 @@ use ee_net::runtime::NetHandle;
 use super::super::{lan_lobby, lobby_dialogs, lobby_staging as ws};
 use super::lan::{map_type_text, starting_epoch_text, LiveLanLobbyHost};
 use super::lan_backend::LanBackend;
-use super::lan_backend::LanSession as _;
-use super::lan_protocol::{direct_rows, found_rows, DialogCommand, LanCommand, LanLobby};
+use super::lan_protocol::{direct_rows, found_rows, LanCommand, LanLobby};
+use super::protocol_live::{carry_out_dialog, carry_out_staging};
 
 /// How long after a failed bind the discovery browser is tried again.
 const BROWSER_RETRY: Duration = Duration::from_secs(5);
@@ -138,26 +138,6 @@ pub(super) fn leave_game(game: &ee_lobby_api::Id) -> bool {
     .unwrap_or(false)
 }
 
-/// The saved games in `Data\Saved Games` (`*.ees`), by file name.
-fn saved_games() -> Vec<String> {
-    use ee_base::plat_sys::game_file::{self, ATTR_DIRECTORY};
-    let Ok(entries) = game_file::find(b"Data\\Saved Games\\*.ees") else { return Vec::new() };
-    entries
-        .into_iter()
-        .filter(|entry| entry.attributes & ATTR_DIRECTORY == 0)
-        .filter_map(|entry| String::from_utf8(entry.name).ok())
-        .filter(|name| name.len() > 4 && name.is_char_boundary(name.len() - 4))
-        .filter(|name| name[name.len() - 4..].eq_ignore_ascii_case(".ees") && !name.contains(['/', '\\']))
-        .collect()
-}
-
-/// A LAN screen command the live host carries out.
-fn carry_out(l: &mut Live, command: LanCommand) {
-    if command == LanCommand::ListSavedGames {
-        l.lobby.show_saved_games(saved_games());
-    }
-}
-
 /// The three options the browser's columns show, as the staging screen's options.
 fn columns(options: &ee_net::lobby::discovery::BrowserOptions) -> (String, String) {
     use ee_lobby_api::game::GameMode;
@@ -228,7 +208,6 @@ pub(in super::super) fn dispatch(action: lan_lobby::Action) {
                 let _ = browser.refresh();
             }
         }
-        carry_out(l, command.clone());
         command
     });
     if let Some(LanCommand::Forward(action)) = command {
@@ -251,7 +230,7 @@ pub(in super::super) fn staging_snapshot(
 pub(in super::super) fn staging_action(action: ws::Action) {
     with(|l| {
         let command = l.lobby.staging_action(action);
-        carry_out(l, command);
+        carry_out_staging(l.lobby.lobby(), command);
     });
 }
 
@@ -262,13 +241,8 @@ pub(in super::super) fn dialogs_snapshot() -> Option<lobby_dialogs::Snapshot> {
 
 pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action) {
     with(|l| {
-        if let DialogCommand::ShareSavedGame(name) = l.lobby.dialogs_action(action) {
-            let path = format!("Data\\Saved Games\\{name}");
-            match ee_base::plat_sys::game_file::read(path.as_bytes()) {
-                Ok(bytes) => l.lobby.lobby().backend_mut().share_saved_game(&name, bytes),
-                Err(error) => eprintln!("lan: the saved game {name}: {error}"),
-            }
-        }
+        let command = l.lobby.dialogs_action(action);
+        carry_out_dialog(l.lobby.lobby(), command);
     });
 }
 
