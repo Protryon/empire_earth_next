@@ -257,3 +257,52 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     assert_eq!(shared.clock.saved().mNumTicksDone, 5);
     assert!(session.store.update(World::take_outputs).is_none());
 }
+
+#[test]
+fn disabling_weather_retires_only_installed_storms_and_blocks_scheduling() {
+    let scene = Session::new();
+    let shared = scene.store.shared();
+    let env = &shared.environment;
+    assert!(env.set_weather(&scene.store, true).is_none());
+    env.install_manager(1);
+    for (manager, handle) in [(1, 11), (1, 12), (2, 21)] {
+        let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+        snow.area.set(StormRect::at([2, 3]));
+        env.add_state(manager, handle, snow);
+    }
+    assert!(env.in_snow([2, 3]));
+    let change = env.set_weather(&scene.store, false).unwrap();
+    assert_eq!(change.manager, 1);
+    assert!(!change.enabled);
+    assert_eq!(change.removed, [12, 11]);
+    assert!(!env.in_snow([2, 3]));
+    assert_eq!(env.storm_handles(2), [21]);
+    assert!(env.set_weather(&scene.store, false).is_none());
+    let mut schedule = StormSchedule { interval: 100, max_storms: 1, ..Default::default() };
+    shared.random.set_seed(17);
+    assert!(scene.advance(1, 50, &mut schedule).is_empty());
+    assert_eq!(shared.random.seed(), 17);
+    assert_eq!(schedule.next_step, 0);
+    let change = env.set_weather(&scene.store, true).unwrap();
+    assert!(change.enabled && change.removed.is_empty());
+    assert_eq!(env.enabled_manager(), Some(1));
+    env.install_manager_with_weather(2, false);
+    assert_eq!(env.enabled_manager(), None);
+    env.uninstall_manager(1);
+    assert_eq!(env.set_weather(&scene.store, true).unwrap().manager, 2);
+    assert!(env.in_snow([2, 3]));
+}
+
+#[test]
+fn weather_uses_only_the_manager_installed_on_each_world() {
+    let rain = Session::new();
+    let dry = Session::new();
+    let a = rain.store.shared();
+    let b = dry.store.shared();
+    assert_eq!(a.environment.enabled_manager(), None);
+    a.environment.install_manager(1);
+    b.environment.install_manager(1);
+    b.environment.set_weather(&dry.store, false).unwrap();
+    assert_eq!(a.environment.enabled_manager(), Some(1));
+    assert_eq!(b.environment.enabled_manager(), None);
+}

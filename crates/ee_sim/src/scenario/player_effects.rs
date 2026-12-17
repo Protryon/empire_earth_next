@@ -69,12 +69,6 @@ fn is_current(view: WorldView<'_>, player: i32) -> bool {
     view.player(player as u32 as usize).map(|p| p.handle()) == view.current_player().map(|p| p.handle())
 }
 
-fn ambient_weather(has_environment: bool, enabled: bool, apply: impl FnOnce(bool)) {
-    if has_environment {
-        apply(enabled);
-    }
-}
-
 /// Rotate the original light vectors in order, retaining the game's
 /// single-precision constants at each step.
 fn daylight(hour: f32) -> (ee_base::math::types::GeVector, ee_base::math::types::GeVector) {
@@ -225,8 +219,10 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_ambient_weather(&mut self, enabled: bool) {
-        let has_environment = self.scene.view.is_some_and(|view| !view.fields().get().mEnvironmentManager.is_null());
-        ambient_weather(has_environment, enabled, G::enable_environment);
+        let session = self.scene.session();
+        if let Some(change) = session.shared.environment.set_weather(session.owner, enabled) {
+            G::project_weather(change);
+        }
     }
 }
 
@@ -388,16 +384,5 @@ mod tests {
         apply_trigger(&mut fields, TriggerChange::SetFired(false));
         expected.mHasFired = false;
         assert_eq!(fields, expected);
-    }
-
-    #[test]
-    fn weather_needs_an_environment_manager() {
-        for enabled in [true, false] {
-            let mut setting = None;
-            ambient_weather(false, enabled, |v| setting = Some(v));
-            assert_eq!(setting, None);
-            ambient_weather(true, enabled, |v| setting = Some(v));
-            assert_eq!(setting, Some(enabled));
-        }
     }
 }

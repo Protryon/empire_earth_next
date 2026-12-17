@@ -43,7 +43,7 @@ impl ScenarioServices for Offline {
     }
 
     fn redraw_minimap() {}
-    fn enable_environment(_: bool) {}
+    fn project_weather(_: crate::world::environment::WeatherProjection) {}
     fn start_camera_path() {}
     fn move_camera(_: [usize; 2], _: [Ge3DPoint; 2], _: [bool; 2], _: f32, _: f32) {}
     fn camera_offset() -> Ge3DPoint {
