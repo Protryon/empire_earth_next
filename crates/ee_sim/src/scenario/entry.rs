@@ -146,16 +146,8 @@ pub mod game {
         pub shared: &'w crate::world::game_hooks::SharedWorld,
     }
 
-    /// Engine-owned state and presentation for one scenario execution.
-    pub trait ScenarioGame:
-        crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
-    {
-    }
-
-    impl<T> ScenarioGame for T where
-        T: crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
-    {
-    }
+    /// The remaining game bindings only project scripted graphic effects.
+    pub use crate::scenario::effect_bindings::EffectBindings as ScenarioGame;
 
     impl<'w> v::ScenarioContext<'w> {
         pub(crate) fn round<G>(self) -> EeScenarioRoundHost<'w, G> {

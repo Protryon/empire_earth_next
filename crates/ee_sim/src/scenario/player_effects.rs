@@ -157,19 +157,20 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
 
     fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {
         let ids = [player as u32, other as u32];
-        if self.scene.offline.is_some() {
-            if let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance)) {
-                order.apply_with_redraw(self.scene.owner(), G::redraw_minimap);
-            }
-            return;
-        }
-        let (players, map) = self
-            .scene
-            .view
-            .map(|view| (ids.map(|id| view.player(id as usize).map_or(0, |p| p.handle())), view.map().is_some()))
-            .unwrap_or_default();
-        crate::units::player_diplomacy::WorldStance { ids, players, stance, map }
-            .apply_with_redraw(self.scene.owner(), G::redraw_minimap);
+        use crate::world::outputs::{MediaRequest, ScenarioNotice};
+        let order = if self.scene.offline.is_some() {
+            let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance)) else { return };
+            order
+        } else {
+            let (players, map) = self
+                .scene
+                .view
+                .map(|view| (ids.map(|id| view.player(id as usize).map_or(0, |p| p.handle())), view.map().is_some()))
+                .unwrap_or_default();
+            crate::units::player_diplomacy::WorldStance { ids, players, stance, map }
+        };
+        let owner = self.scene.owner();
+        order.apply_with_redraw(owner, || MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).submit(owner));
     }
 
     fn fade_screen(&mut self, visible: bool) {
@@ -177,14 +178,10 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_sees_all(&mut self, player: i32, enabled: bool) {
-        self.scene.edit(|mut edit| {
-            if let Some(p) = edit.player(player.into()) {
-                p.rts.mSeesAll = enabled;
-            }
+        self.scene.edit(|edit| {
+            let local = self.scene.view.is_some_and(|view| is_current(view, player));
+            edit.visibility(player, enabled, local);
         });
-        if self.scene.view.is_some_and(|view| is_current(view, player)) {
-            G::redraw_minimap();
-        }
     }
 
     fn award_civ_points(&mut self, player: i32, points: u32) {
@@ -223,7 +220,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     fn set_ambient_weather(&mut self, enabled: bool) {
         let session = self.scene.session();
         if let Some(change) = session.shared.environment.set_weather(session.owner, enabled) {
-            G::project_weather(change);
+            crate::world::outputs::MediaRequest::scenario_weather(change).submit(session.owner);
         }
     }
 }

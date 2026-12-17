@@ -672,9 +672,9 @@ impl TimedEffect {
                     }
                 }
                 PlayerAction::Visibility(enabled) => {
-                    if let Some(p) = world.player_mut(slot) {
-                        p.rts.mSeesAll = enabled;
-                    }
+                    let mut edit = ScenarioEdit::new(world, None);
+                    edit.offline = Some(trigger);
+                    edit.visibility(i32::from(slot.raw()), enabled, victory.local == Some(slot));
                 }
             }
         }

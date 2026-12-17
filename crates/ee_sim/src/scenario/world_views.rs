@@ -360,6 +360,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         scan.advance(&mut ObjectMembers { edit: self, id }, resume)
     }
 
+    pub(super) fn visibility(mut self, player: i32, enabled: bool, local: bool) {
+        if let Some(p) = self.player(player.into()) {
+            p.rts.mSeesAll = enabled;
+        } else if self.offline.is_some() {
+            return;
+        }
+        if local {
+            use crate::world::outputs::{MediaRequest, ScenarioNotice};
+            MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).queue(self.world);
+        }
+    }
+
     pub(super) fn award_points(mut self, slot: i32, amount: u32) {
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
         if let Some(player) = self.player(slot.into()) {

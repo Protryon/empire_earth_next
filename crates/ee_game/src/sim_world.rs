@@ -699,7 +699,10 @@ impl WorldCell {
                 | Output::ScenarioCamera(_)
                 | Output::ScenarioEffectTrace(_)
                 | Output::Cinematic(_)
+                | Output::ScenarioWeather(_)
                 | Output::ScenarioNotice(_) => {}
+                #[cfg(not(test))]
+                Output::ScenarioWeather(change) => crate::gamecpp::weather::project_weather(change),
                 #[cfg(not(test))]
                 Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice),
                 #[cfg(not(test))]

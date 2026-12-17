@@ -2,18 +2,13 @@
 //! Effects still resolve graphic definitions because placement can evaluate
 //! objects and draw from the simulation random stream.
 
-use crate::scenario::effect_bindings::{EffectBindings, ScenarioServices};
+use crate::scenario::effect_bindings::EffectBindings;
 use crate::world::graphic_effects::GraphicEffects;
 use ee_base::math::types::Ge3DPoint;
 use std::sync::Arc;
 
 /// Standalone playback needs the simulation data and published world only.
 pub struct Offline;
-
-impl ScenarioServices for Offline {
-    fn redraw_minimap() {}
-    fn project_weather(_: crate::world::environment::WeatherProjection) {}
-}
 
 impl EffectBindings for Offline {
     fn load_graphic(table: &Arc<GraphicEffects>, index: u32) -> Option<(usize, Arc<GraphicEffects>)> {

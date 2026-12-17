@@ -303,7 +303,7 @@ pub(super) fn set_weather(world: &dyn ee_sim::world::game_hooks::GameWorld, mana
     }
 }
 
-pub(super) fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
+pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
     ef(change.manager).mIsEnabled = change.enabled;
     for handle in change.removed {
         StormVisual::release(handle);

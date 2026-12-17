@@ -1,16 +1,8 @@
-//! Game services used by the active scenario run.
-impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_host::Game {
-    fn redraw_minimap() {
-        super::minimap::redraw_if_installed();
-    }
-    fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
-        super::weather::project_weather(change);
-    }
-}
-
+//! Game-side consumers of scenario notifications.
 pub(crate) fn present_notice(notice: ee_sim::world::outputs::ScenarioNotice) {
     use ee_sim::world::outputs::ScenarioNotice;
     match notice {
+        ScenarioNotice::RedrawMinimap => super::minimap::redraw_if_installed(),
         ScenarioNotice::SeatOut(slot) => super::world::mark_options_out(slot),
         ScenarioNotice::LocalPlayerOut => super::world::local_player_out(),
         ScenarioNotice::PrepareBriefing => {
