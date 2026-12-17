@@ -62,8 +62,6 @@ pub struct EeGameTerrainMembers {
     /// The lead string: the texture file, numbered _1 .. _n.
     pub mTextureName: UString,
     pub mColor: GeColor,
-    /// Reserved for the original terrain record layout. The editor owns its decoded thumbnails.
-    pub mPreviewTexture: *mut c_void,
     /// The renderer's textures, `[mColumns * row + column]` (mRows * mColumns; empty while unloaded).
     pub mTextures: Vec<Option<AnimatedTextureId>>,
     /// The textures numbered over the table.
@@ -285,9 +283,7 @@ pub(super) fn terrain_set_texture_set_id(t: P, id: i32) {
 }
 
 pub(crate) fn terrain_color_at(i: u32) -> [f32; 3] {
-    let entry = terrain_colors().at(i as usize) as *const EeGameTerrainColor;
-    // SAFETY: live terrain color entry in the table
-    let c = super::records::at_head_mut::<EeGameTerrainColor>(entry as P, 0).mColor;
+    let c = super::records::at_head_mut::<EeGameTerrainColor>(terrain_colors().at(i as usize) as P, 0).mColor;
     [c.red, c.green, c.blue]
 }
 
@@ -367,7 +363,6 @@ fn terrain_new() -> P {
             mName: new_string(),
             mTextureName: new_string(),
             mColor: GeColor { red: 1.0, green: 1.0, blue: 1.0 },
-            mPreviewTexture: std::ptr::null_mut(),
             mTextures: Vec::new(),
             mFirstTexture: 0,
             mTextureSetID: 0,
@@ -490,8 +485,7 @@ fn attach(t: P, set: &mut TerrainTextureSet) {
 
 /// EETerrainTable::Load(GETerrainMesh&) (`load`) and Unload(GETerrainMesh&): the first reference loads the textures
 /// and attaches them to the map's terrain's texture set (`render`'s); the last detaches and releases them.
-pub fn terrain_mesh(terrain: *mut c_void, render: &mut TerrainRender, load: bool) {
-    let t = terrain as P;
+pub fn terrain_mesh(t: P, render: &mut TerrainRender, load: bool) {
     if t == 0 {
         return;
     }
@@ -500,7 +494,7 @@ pub fn terrain_mesh(terrain: *mut c_void, render: &mut TerrainRender, load: bool
     let id = TextureSetId(terrain_obj(t).members.mTextureSetID as u32);
     if load {
         let load_step = || {
-            terrain_textures(t as *mut c_void);
+            terrain_textures(t);
             Ok::<(), std::convert::Infallible>(())
         };
         let after = || {
@@ -529,8 +523,7 @@ pub fn terrain_mesh(terrain: *mut c_void, render: &mut TerrainRender, load: bool
 }
 
 /// EETerrainTable::AttachTextures: the loaded textures (columns mirrored) into a texture set, once any load is done.
-pub fn terrain_attach(terrain: *mut c_void, texture_set: &mut TerrainTextureSet) {
-    let t = terrain as P;
+pub fn terrain_attach(t: P, texture_set: &mut TerrainTextureSet) {
     let lock = TablesLock;
     let usage = &terrain_obj(t).usage;
     let attach_step = || {
@@ -544,7 +537,7 @@ pub fn terrain_attach(terrain: *mut c_void, texture_set: &mut TerrainTextureSet)
 /// EETerrainTable::LoadTexture: one terrain texture (the renderer's, R4.5b step 5 part 2) with its terrain stage
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
-pub fn terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextureId> {
+pub fn terrain_texture(terrain: P, name: &str) -> Option<AnimatedTextureId> {
     let mip = if super::global_objects::with_settings(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
     let load = EeGfxTextureLoad {
         pixel_depth: pixel_depth(),
@@ -552,7 +545,7 @@ pub fn terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextu
         frame_format: 0,
         volatility: 1,
         use_pack: true,
-        has_alpha: terrain_fields(terrain as P).mHasAlpha,
+        has_alpha: terrain_fields(terrain).mHasAlpha,
         mip_maps: true,
         alpha_mode: StageOperation::Modulate as u32,
         color_mode: StageOperation::Modulate as u32,
@@ -597,12 +590,11 @@ pub(crate) fn terrain_preview_name(t: P) -> Option<String> {
 }
 
 fn load_texture(t: P, n: i32) -> Option<AnimatedTextureId> {
-    terrain_texture(t as *mut c_void, &texture_file(t, n))
+    terrain_texture(t, &texture_file(t, n))
 }
 
 /// EETerrainTable::LoadTextures: every texture of the grid (numbered _n, from the last down).
-pub fn terrain_textures(terrain: *mut c_void) {
-    let t = terrain as P;
+pub fn terrain_textures(t: P) {
     let f = *terrain_fields(t);
     let count = f.mRows.wrapping_mul(f.mColumns) as u32 as usize;
     terrain_obj(t).members.mTextures = (1..=count).rev().map(|n| load_texture(t, n as i32)).collect();
@@ -1041,7 +1033,7 @@ mod tests {
         let m = &terrain_obj(t).members;
         assert_eq!((m.mColor.red, m.mColor.green, m.mColor.blue), (1.0, 1.0, 1.0));
         assert_eq!(m.mName.length(), 0);
-        assert!(m.mTextures.is_empty() && m.mPreviewTexture.is_null() && m.mUnitClasses.is_empty());
+        assert!(m.mTextures.is_empty() && m.mUnitClasses.is_empty());
         copy_name(&mut terrain_obj(t).members.mName, &EeDataName(b"grass".to_vec()));
         assert_eq!(terrain_obj(t).members.mName.bytes(), b"grass");
         copy_name(&mut terrain_obj(t).members.mTextureName, &EeDataName(br"textures\BaseGrass_1.sst".to_vec()));
