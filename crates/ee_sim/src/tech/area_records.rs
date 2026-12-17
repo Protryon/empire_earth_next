@@ -644,7 +644,6 @@ impl AreaRecords {
         Some(effect)
     }
 
-    #[cfg(not(test))]
     pub fn release_template(&self, t: AreaTemplateHandle) {
         self.drop_template(t, |graphic| self.graphic_effects.release(graphic.raw()));
     }
