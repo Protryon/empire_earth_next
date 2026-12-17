@@ -11,6 +11,7 @@ pub fn reply(op: EeCalamityOp, f: &Facts) -> Option<EeCalamityReply> {
     match op {
         TargetExists => r.ok = f.target.is_some(),
         CasterExists => r.ok = f.caster.is_some(),
+        CasterHitPoints => r.value = f.caster?.hit_points,
         CasterPower => r.value = f.caster?.complex?.power as i32,
         TileExists => r.ok = f.terrain.is_some(),
         TileTerrain | TerrainType => {
@@ -34,7 +35,7 @@ pub fn subject(op: EeCalamityOp) -> Option<Subject> {
     use EeCalamityOp::*;
     Some(match op {
         TargetExists => Subject::Target,
-        CasterExists | CasterPower => Subject::Caster,
+        CasterExists | CasterHitPoints | CasterPower => Subject::Caster,
         TileExists | TileTerrain | TerrainType => Subject::Tile,
         _ => return None,
     })
@@ -43,6 +44,7 @@ pub fn subject(op: EeCalamityOp) -> Option<Subject> {
 /// A unit's members the replies read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UnitFacts {
+    pub hit_points: i32,
     pub complex: Option<ComplexFacts>,
 }
 
@@ -66,7 +68,7 @@ pub fn read_unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> Option<U
     let u = units.get(id)?;
     let complex =
         u.unit.mComplexUnit.and_then(|cid| units.get(cid)).map(|c| ComplexFacts { power: c.complex.mPower as i64 });
-    Some(UnitFacts { complex })
+    Some(UnitFacts { hit_points: u.unit.mHitPoints, complex })
 }
 
 /// Reads [`UnitFacts`] for unit handle `h` from `world`'s `Units` arena.
@@ -111,10 +113,11 @@ mod tests {
     #[test]
     fn the_caster_and_tile_replies() {
         let f = Facts {
-            caster: Some(UnitFacts { complex: Some(ComplexFacts { power: 25 }) }),
+            caster: Some(UnitFacts { hit_points: 40, complex: Some(ComplexFacts { power: 25 }) }),
             terrain: Some(10),
             ..Default::default()
         };
+        assert_eq!(reply(CasterHitPoints, &f).unwrap().value, 40);
         assert_eq!(reply(CasterPower, &f).unwrap().value, 25);
         assert!(reply(CasterExists, &f).unwrap().ok);
         let tile = reply(TileTerrain, &f).unwrap();

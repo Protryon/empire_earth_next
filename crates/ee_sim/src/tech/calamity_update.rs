@@ -95,6 +95,8 @@ pub enum EeCalamityOp {
     CreateVolcano = 22,
     /// `gEffectManager->DestroyEffect(value)`.
     DestroyEffect = 26,
+    /// The casting part must be alive at admission.
+    CasterHitPoints = 31,
     /// The calamity has a caster: ok.
     CasterExists = 32,
     /// A contagion helper for the class's functor at the calamity: value its id.
