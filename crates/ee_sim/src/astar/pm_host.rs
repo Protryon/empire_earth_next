@@ -304,8 +304,8 @@ pub(super) fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [Graph
 }
 
 impl GraphWorld for PathServices<'_> {
-    fn reference(&mut self, unit: u64, add: bool) {
-        reference(self.owner, unit, add)
+    fn release_graph_unit(&mut self, unit: u64) {
+        reference(self.owner, unit, false)
     }
 }
 

@@ -374,9 +374,8 @@ impl PathManager {
 
     /// `ReleaseGraphMachine`
     fn release_graph_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
-        let keep = self.spare_graphs.len() < SPARE_GRAPH_MACHINES;
-        self.during_callback(|| host.release_graph(machine, keep));
-        if keep {
+        if self.spare_graphs.len() < SPARE_GRAPH_MACHINES {
+            self.during_callback(|| host.release_graph(machine));
             self.spare_graphs.push_back(machine);
         } else {
             self.during_callback(|| host.delete_graph(machine));
