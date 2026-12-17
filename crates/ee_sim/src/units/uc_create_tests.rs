@@ -7,14 +7,21 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0);
     assert_eq!(made, 70);
     assert_eq!(h.creation_reads, [(0, 1)]);
-    assert_eq!(h.allocations, [(1, 50, Placement::Tile([3, 4]))]);
+    assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [3, 4], initialize: true })]);
     assert_eq!(
         h.notices,
-        [
-            CreationEvent::SimpleCreated(70),
-            CreationEvent::Publish(Publication::Pending { player: 50, unit: 70 }),
-            CreationEvent::Release(70)
-        ]
+        [CreationEvent::Publish(Publication::Pending { player: 50, unit: 70 }), CreationEvent::Release(70)]
+    );
+}
+
+#[test]
+fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive() {
+    let mut h = Mock::default().allocating(70);
+    create_at_point(&mut h, 1, 50, [0.; 3], -10000, -10000, 0, 0.0);
+    assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [-10000, -10000], initialize: false })]);
+    assert_eq!(
+        h.notices,
+        [CreationEvent::Publish(Publication::Pending { player: 50, unit: 70 }), CreationEvent::Release(70),]
     );
 }
 
@@ -63,7 +70,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     m[1][3] = 7.25;
     let mut h = Mock::default().complex(0).allocating(70);
     base_create_unit_at(&mut h, 1, m, 2, true, 0);
-    assert_eq!(h.allocations[0].2, Placement::Tile([-1, 7]));
+    assert_eq!(h.allocations[0].2, Placement::Tile { tile: [-1, 7], initialize: true });
     assert!(!h.notices.iter().any(|e| matches!(
         e,
         CreationEvent::ClassMedia { buttons: false, .. }
