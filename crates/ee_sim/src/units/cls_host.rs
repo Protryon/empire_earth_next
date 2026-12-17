@@ -525,6 +525,5 @@ pub fn ee_units_cls_base_condition(
     event: u32,
 ) -> i32 {
     let mut h = ClsGame::new(owner);
-    let fields = h.assess(|r| cond::TriggerRecords::class_fields(r, class));
-    cond::base(&mut h, class, &fields, unit, event)
+    cond::base(&mut h, class, unit, event)
 }
