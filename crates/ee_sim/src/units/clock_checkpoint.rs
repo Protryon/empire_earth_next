@@ -3,7 +3,7 @@
 //! EECL v1 stores every word little-endian and each flag as zero or one.
 //! Host presentation time and stream observers belong to the receiver.
 use super::{ClockState, EeUnitsPhysicsSaved};
-use crate::world::game_hooks::SharedWorld;
+use crate::World;
 
 const MAGIC: &[u8] = b"EECL\x01";
 
@@ -15,16 +15,16 @@ struct ClockImage {
     jitter: u32,
 }
 
-impl SharedWorld {
+impl World {
     fn checkpoint_state(&self) -> Result<std::sync::MutexGuard<'_, ClockState>, &'static str> {
-        if !self.fixups.is_empty() || self.restorables.at(0).is_some() {
+        if !self.fixups.is_empty() || !self.restorables.is_empty() {
             return Err("pending load repairs");
         }
-        let state = self.clock.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.shared.clock.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.loaded_seed.is_some() {
             return Err("pending load seed");
         }
-        if self.clock.published_time.game_ms().is_some() {
+        if self.shared.clock.published_time.game_ms().is_some() {
             return Err("clock is published");
         }
         Ok(state)
@@ -40,9 +40,9 @@ impl SharedWorld {
         let image = ClockImage {
             saved,
             speed,
-            seed: self.random.seed(),
-            effects: self.effect_random.random_seed(),
-            jitter: self.effect_random.jitter().seed,
+            seed: self.shared.random.seed(),
+            effects: self.shared.effect_random.random_seed(),
+            jitter: self.shared.effect_random.jitter().seed,
         };
         image.validate()?;
         Ok(image.encode())
@@ -50,7 +50,7 @@ impl SharedWorld {
 
     /// Restore after session setup, before any new draws or queued repairs.
     /// Reject the entire image before changing either timing or randomness.
-    pub fn restore_clock(&self, bytes: &[u8]) -> Result<(), &'static str> {
+    pub fn restore_clock(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
         let image = ClockImage::decode(bytes)?;
         image.validate()?;
         {
@@ -58,9 +58,9 @@ impl SharedWorld {
             state.saved = image.saved;
             state.standalone_speed = Some(image.speed);
         }
-        self.random.set_seed(image.seed);
-        self.effect_random.set_random_seed(image.effects);
-        self.effect_random.jitter().seed = image.jitter;
+        self.shared.random.set_seed(image.seed);
+        self.shared.effect_random.set_random_seed(image.effects);
+        self.shared.effect_random.jitter().seed = image.jitter;
         Ok(())
     }
 }

@@ -25,7 +25,6 @@ pub struct SharedWorld {
     /// Diagnostic identity while UpdateUnits is stepping a unit.
     pub stepping_unit: Arc<std::sync::atomic::AtomicU32>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
-    pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
@@ -96,7 +95,6 @@ impl Default for SharedWorld {
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
             areas,
-            restorables: Default::default(),
             ui: Default::default(),
             preload: Default::default(),
             editor: Default::default(),

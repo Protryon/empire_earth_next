@@ -94,6 +94,8 @@ pub struct World {
     /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, addressed by [`DoppelgangerId`].
     /// Freed individually via [`World::remove_doppelganger`] on destroy.
     doppelgangers: Arena<DoppelgangerId, DoppelgangerObj>,
+    /// Staged managers and images in saved chunk order. Keep through handoff.
+    pub restorables: super::restore::Restorables,
     /// Owned `EEGhostUnit` objects, addressed by [`GhostId`].
     /// Freed individually via [`World::remove_ghost`] on destroy.
     ghosts: Arena<GhostId, GhostObj>,
@@ -272,6 +274,7 @@ impl World {
             area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
+            restorables: Default::default(),
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
@@ -345,6 +348,7 @@ impl World {
 
     /// Resets all world state between games.
     pub fn clear(&mut self) {
+        self.abandon_load();
         self.outputs.clear();
         for id in self.voices.drain() {
             use crate::units::audio::{Audio, VoiceAction};

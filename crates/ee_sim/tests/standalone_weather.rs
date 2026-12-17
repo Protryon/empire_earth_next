@@ -751,13 +751,12 @@ fn turn_rejects_a_different_storm_cap_before_changing_the_clock_or_rng() {
     let bytes = server.checkpoint_turn(&live.store).unwrap();
     let target = Session::new();
     install_terrain(&target.store);
-    let shared = target.store.shared();
-    let before = shared.checkpoint_clock().unwrap();
+    let before = target.store.inspect(World::checkpoint_clock).unwrap();
     assert!(Server::restore_turn(&target.store, &bytes, Some((2, 3))).is_err());
     for cut in 1..=4 {
         assert!(Server::restore_turn(&target.store, &bytes[..bytes.len() - cut], Some((2, 0))).is_err());
     }
-    assert_eq!(shared.checkpoint_clock().unwrap(), before);
+    assert_eq!(target.store.inspect(World::checkpoint_clock).unwrap(), before);
     assert!(target.store.inspect(|world| world.storms.enabled_manager()).is_none());
     let restored = Server::restore_turn(&target.store, &bytes, Some((2, 0))).unwrap();
     assert_eq!(restored.checkpoint_turn(&target.store).unwrap(), bytes);

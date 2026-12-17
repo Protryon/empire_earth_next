@@ -129,14 +129,14 @@ fn absent_placement_must_not_advance_clock_or_rng() {
     let target = WorldStore::new(World::new());
     target.shared().clock.set_standalone_rate(2, 1.);
     target.shared().random.set_seed(999);
-    let before = target.shared().checkpoint_clock().unwrap();
+    let before = target.inspect(World::checkpoint_clock).unwrap();
     assert!(archive.restore_turn(&target, None).is_err());
     target.update(|world| {
         archive.roster.install(world).unwrap();
         archive.terrain.take().unwrap().install(world).unwrap();
     });
     assert!(archive.restore_turn(&target, None).is_err());
-    assert_eq!(target.shared().checkpoint_clock().unwrap(), before);
+    assert_eq!(target.inspect(World::checkpoint_clock).unwrap(), before);
     target.update(|world| archive.units.as_ref().unwrap().install(world)).unwrap();
     archive.restore_turn(&target, None).unwrap();
     assert_eq!(target.shared().random.seed(), 544);

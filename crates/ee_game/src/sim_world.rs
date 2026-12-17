@@ -195,6 +195,17 @@ impl WorldCell {
         }
     }
 
+    /// Manager repair runs under the destination's existing game lock.
+    /// Resolve handles there even if the RTS records are not published yet.
+    pub(crate) fn repair_token(&self) -> ee_sim::world::WorldRead<'_> {
+        #[cfg(not(test))]
+        if self.session.get().is_some() {
+            self.check_access(Location::caller());
+            return ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
+        }
+        ee_sim::world::WorldRead::unpublished_for(self)
+    }
+
     #[cfg(not(test))]
     pub(super) fn publish(&self) -> ee_sim::world::game_hooks::GameSession {
         self.session
