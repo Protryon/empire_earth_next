@@ -68,6 +68,7 @@ impl TimerRestart {
         self.0.store(u64::from(now) + 1, Ordering::Release);
     }
 
+    #[cfg(test)]
     fn pending(&self) -> bool {
         self.0.load(Ordering::Acquire) != 0
     }
@@ -76,10 +77,8 @@ impl TimerRestart {
         self.0.store(0, Ordering::Release);
     }
 
-    fn apply(&self, saved: &mut EeUnitsPhysicsSaved) {
-        if let Some(now) = self.0.swap(0, Ordering::AcqRel).checked_sub(1) {
-            saved.restart_timer(now as i32);
-        }
+    fn take(&self) -> Option<i32> {
+        self.0.swap(0, Ordering::AcqRel).checked_sub(1).map(|now| now as i32)
     }
 }
 
@@ -122,26 +121,28 @@ fn lists<'a>(p: P) -> &'a mut Lists {
 }
 
 impl EePhysicsObject {
-    /// Tick, save and partial load are the only consumers of the restart
-    /// timestamps. Take the input under the same guard as the snapshot.
-    fn timing_snapshot(&self) -> EeUnitsPhysicsSaved {
-        let restart = &self.members.restart;
-        if !restart.pending() {
-            return self.shared.clock.saved();
-        }
-        self.shared.clock.update(|saved| {
-            restart.apply(saved);
-            *saved
-        })
+    /// A save and a tick both serialize the input take with the snapshot.
+    /// A load already owns the destination and calls timing_snapshot_in.
+    fn timing_snapshot(&self) -> Result<EeUnitsPhysicsSaved, i32> {
+        self.owner.update(std::panic::Location::caller(), |world| self.timing_snapshot_in(world))
     }
 
-    fn install_loaded_clock(&self, loaded: EeUnitsPhysicsSaved) {
-        self.shared.clock.update(|saved| {
-            // A load commits its copy even on a short read. As before, a
-            // start during RTS I/O is superseded by that commit.
-            self.members.restart.discard();
-            *saved = loaded;
-        });
+    fn timing_snapshot_in(&self, world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
+        if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
+            return Err(ee_base::fs::Error::Failed.code());
+        }
+        Ok(world.physics_snapshot(self.members.restart.take()))
+    }
+
+    fn install_loaded_clock(&self, world: &mut ee_sim::World, loaded: EeUnitsPhysicsSaved) -> Result<(), i32> {
+        if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
+            return Err(ee_base::fs::Error::Failed.code());
+        }
+        // Commit even on a short read. A start during RTS I/O is
+        // superseded by this commit. A later start remains pending.
+        self.members.restart.discard();
+        world.install_legacy_physics(loaded);
+        Ok(())
     }
 
     fn reset_clock(&self, world: &mut ee_sim::World, start: i32, previous: i32) -> bool {
@@ -621,11 +622,9 @@ pub(crate) fn hud_game_clock() -> f32 {
 }
 
 fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
-    if !std::sync::Arc::ptr_eq(&physics.shared, &destination.shared) {
-        return Err(ee_base::fs::Error::Failed.code());
-    }
+    let saved = physics.timing_snapshot_in(destination)?;
     destination.set_loaded_seed(None);
-    Ok(physics.timing_snapshot())
+    Ok(saved)
 }
 
 /// Read the trailing network counters before committing the pending seed.
@@ -660,7 +659,7 @@ pub(crate) fn load_multiplayer(
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
-    object(p).install_loaded_clock(saved);
+    owner.update(std::panic::Location::caller(), |world| object(p).install_loaded_clock(world, saved))?;
     HUD_CLOCK.store(saved.mGameClock);
     if result != 0 {
         return Err(result);
@@ -674,7 +673,10 @@ pub(crate) fn load_multiplayer(
 /// `EEPhysics::Save`: the physics record preceding the network counters.
 pub fn physics_save(p: usize, file: ee_base::fs::FileHandle) -> i32 {
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
-    let saved = object(p).timing_snapshot();
+    let saved = match object(p).timing_snapshot() {
+        Ok(saved) => saved,
+        Err(status) => return status,
+    };
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
@@ -1064,7 +1066,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         crate::sim_driver::dump::dump_state(&path);
     }
     report_statistics(p, frame);
-    let mut saved = object(p).timing_snapshot();
+    let Ok(mut saved) = object(p).timing_snapshot() else { return };
     if saved.mTicksToProcess == 0 {
         drain_input(p, frame);
         serve_load_save_requests(p, frame);
@@ -1657,7 +1659,8 @@ mod tests {
 
     #[test]
     fn start_input_does_not_wait_for_clock_access_and_is_consumed_once() {
-        let physics = EePhysicsObject::default();
+        let mut world = ee_sim::World::new();
+        let physics = EePhysicsObject { shared: world.shared.clone(), ..Default::default() };
         let other = EePhysicsObject::default();
         let input = &physics.members.restart;
         let clock = &physics.shared.clock;
@@ -1675,17 +1678,17 @@ mod tests {
             ack.expect("start must not wait for clock access");
         });
         assert_eq!(clock.saved().mTickStartTime, 17);
-        assert_eq!(other.timing_snapshot().mTickStartTime, 0);
-        let snapshot = physics.timing_snapshot();
+        assert_eq!(other.shared.clock.saved().mTickStartTime, 0);
+        let snapshot = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((snapshot.mTickStartTime, snapshot.mPreviousTickStartTime), (-1, -1));
         assert!(!input.pending());
         clock.update(|saved| saved.mTicksToProcess = 1);
         clock.begin_tick(&physics.shared.random, 13).unwrap();
         clock.finish_tick(15);
-        let after = physics.timing_snapshot();
+        let after = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime, after.mTickGapSum), (13, -1, 14));
         input.submit(0);
-        assert_eq!(physics.timing_snapshot().mTickStartTime, 0);
+        assert_eq!(physics.timing_snapshot_in(&mut world).unwrap().mTickStartTime, 0);
     }
 
     #[test]
@@ -1694,7 +1697,7 @@ mod tests {
         let physics = EePhysicsObject { shared: world.shared.clone(), ..Default::default() };
         let input = &physics.members.restart;
         input.submit(41);
-        let save = physics.timing_snapshot();
+        let save = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((save.mTickStartTime, save.mPreviousTickStartTime, save.mTicksToProcess), (41, 41, 0));
         input.submit(73);
         assert!(begin_load(&physics, &mut ee_sim::World::new()).is_err());
@@ -1703,11 +1706,13 @@ mod tests {
         // The transfer fails after writing just the first timestamp.
         loaded.mTickStartTime = 100;
         input.submit(84);
-        physics.install_loaded_clock(loaded);
-        let after = physics.timing_snapshot();
+        assert!(physics.install_loaded_clock(&mut ee_sim::World::new(), loaded).is_err());
+        assert!(input.pending());
+        physics.install_loaded_clock(&mut world, loaded).unwrap();
+        let after = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime), (100, 73));
         input.submit(93);
-        assert_eq!(physics.timing_snapshot().mTickStartTime, 93);
+        assert_eq!(physics.timing_snapshot_in(&mut world).unwrap().mTickStartTime, 93);
         input.submit(94);
         let mut other = ee_sim::World::new();
         other.set_loaded_seed(Some(17));
@@ -1717,7 +1722,7 @@ mod tests {
         other.restore_loaded_seed();
         assert_eq!(other.shared.random.seed(), 17);
         assert!(physics.reset_clock(&mut world, 111, 112));
-        let reset = physics.timing_snapshot();
+        let reset = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((reset.mTickStartTime, reset.mPreviousTickStartTime), (111, 112));
     }
 

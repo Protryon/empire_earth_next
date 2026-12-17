@@ -338,6 +338,23 @@ impl crate::World {
         let _ = self.shared.clock.update_state(|state| state.change_cinematic_speed(None, previous, next));
     }
 
+    /// A worker start supplies a wall-time sample for diagnostics. Take the
+    /// record and apply the last sample together before tick or transfer.
+    pub fn physics_snapshot(&mut self, restart: Option<i32>) -> EeUnitsPhysicsSaved {
+        let Some(now) = restart else { return self.shared.clock.saved() };
+        self.shared.clock.update(|saved| {
+            saved.restart_timer(now);
+            *saved
+        })
+    }
+
+    /// Legacy multiplayer loading commits the decoded prefix even on a
+    /// short read. The caller still has to validate all eight network
+    /// counters before arming the seed. EECL restoration is transactional.
+    pub fn install_legacy_physics(&mut self, loaded: EeUnitsPhysicsSaved) {
+        self.shared.clock.update(|saved| *saved = loaded);
+    }
+
     /// Arm only after a complete multiplayer record. Starting a replacement
     /// record or reinitializing physics cancels the previous seed.
     pub fn set_loaded_seed(&mut self, seed: Option<u32>) {
@@ -497,6 +514,26 @@ pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> i32 {
 mod tests {
     use super::*;
     use crate::units::save_prim::Primitive;
+    #[test]
+    fn restart_and_legacy_install_preserve_staging_and_publish_only_the_committed_copy() {
+        let mut world = crate::World::new();
+        let staged = world.physics_snapshot(Some(-1));
+        assert_eq!((staged.mTickStartTime, staged.mPreviousTickStartTime), (-1, -1));
+        assert_eq!(world.shared.clock.snapshot(), None);
+        world.shared.clock.publish();
+        let mut prefix = staged;
+        prefix.mGameTime = 271;
+        prefix.mNumTicksDone = 9;
+        prefix.mTickStartTime = 37;
+        assert_eq!(world.shared.clock.snapshot(), Some(staged));
+        world.install_legacy_physics(prefix);
+        assert_eq!(world.shared.clock.snapshot(), Some(prefix));
+        assert_eq!(world.physics_snapshot(None), prefix);
+        let restarted = world.physics_snapshot(Some(0));
+        assert_eq!(restarted, EeUnitsPhysicsSaved { mTickStartTime: 0, mPreviousTickStartTime: 0, ..prefix });
+        assert_eq!(world.shared.clock.snapshot(), Some(restarted));
+    }
+
     #[test]
     fn start_notice_and_live_debt_belong_to_the_receiving_world() {
         let mut world = crate::World::new();
