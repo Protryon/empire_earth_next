@@ -765,7 +765,7 @@ pub fn world_map_rts() -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
 }
 
 /// A copy of a published terrain's record (`EETerrainTable`'s base).
-pub fn terrain_record(t: P) -> ee_data::tables::EeDataTerrainFields {
+pub fn terrain_record(t: super::db_media::TerrainIndex) -> ee_data::tables::EeDataTerrainFields {
     super::db_media::terrain_record(t)
 }
 

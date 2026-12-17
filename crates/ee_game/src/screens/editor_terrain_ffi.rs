@@ -32,7 +32,7 @@ pub fn ee_screens_setn_new(form: *mut c_void, index: &mut u32) -> Arc<TerrainTab
     let mut t = TerrainTab::from_tables(super::editor_setnx::load(), form as usize, model);
     t.mount(index);
     t.load_previews(|table| {
-        let name = crate::gamecpp::db_media::terrain_preview_name(table)?;
+        let name = crate::gamecpp::db_media::terrain_preview_name(super::editor_setnx::table(table))?;
         crate::iced_ui::theme::texture(&name).ok()
     });
     t.load_palette(terrain_entry, colour_ramp);
@@ -45,7 +45,7 @@ fn terrain_entry(table: usize) -> (String, String) {
         ee_base::util::strings::resource_string_for_get(id as u16)
             .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
     };
-    let terrain = crate::gamecpp::records::terrain_record(table);
+    let terrain = crate::gamecpp::records::terrain_record(super::editor_setnx::table(table));
     let Some(name) = resource(terrain.mNameID) else { return Default::default() };
     let index = terrain.mTerrainType as usize;
     let category = ee_data::tables::terrain_type(index).and_then(|t| resource(t.mNameID)).unwrap_or_default();

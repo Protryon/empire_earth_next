@@ -372,8 +372,8 @@ pub struct EeGamecppMxSaveContext {
     file: FileHandle,
     major: u32,
     minor: u32,
-    default: P,
-    terrain: P,
+    default: Option<super::db_media::TerrainIndex>,
+    terrain: Option<super::db_media::TerrainIndex>,
 }
 
 struct MapTransfer {
@@ -388,7 +388,7 @@ fn context(
     major: u32,
     minor: u32,
 ) -> MapTransfer {
-    MapTransfer { owner, ctx: EeGamecppMxSaveContext { map, file, major, minor, default: 0, terrain: 0 } }
+    MapTransfer { owner, ctx: EeGamecppMxSaveContext { map, file, major, minor, default: None, terrain: None } }
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
@@ -473,7 +473,7 @@ impl MapIo for MapTransfer {
     }
     fn select_terrain(&mut self, [x, y]: [i32; 2]) -> Option<i32> {
         let table = super::map::tile_terrain(self.ctx.map, x, y);
-        self.ctx.terrain = table.map_or(0, |(id, _)| id);
+        self.ctx.terrain = table.map(|(id, _)| id);
         table.map(|(_, kind)| kind)
     }
     fn space_tile(&self, [x, y]: [i32; 2]) -> bool {
