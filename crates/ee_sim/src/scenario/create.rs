@@ -185,6 +185,55 @@ fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSour
     }
 }
 
+/// Nature mines and bushes use the simple unit constructor, which copies
+/// the class resource fields before ChangeUnit applies an optional amount.
+/// Trees would additionally need forest membership maintenance.
+#[cfg(not(test))]
+fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: &EeScenarioObjectFields) -> bool {
+    use crate::game_ids::EEResourceType::{kResourceFood, kResourceGold, kResourceStone};
+    const RESOURCE_FAMILY: u32 = 1;
+    const STONE_MINE: u32 = 38;
+    const GOLD_MINE: u32 = 50;
+    let c = &class.fields;
+    let kind = match c.mUnitType {
+        STONE_MINE => kResourceStone,
+        GOLD_MINE => kResourceGold,
+        id if id == crate::unit_ids::EEUnitTypeID::kUnitTypeResForageBush as u32 => kResourceFood,
+        _ => return false,
+    };
+    if f.mOwner != 0
+        || c.mIsComplex != 0
+        || c.mDomains != 0
+        || c.mTileSize != 1
+        || c.mFamily != RESOURCE_FAMILY
+        || c.mIsTree
+        || c.mIsWall
+        || !c.mBlocksTile
+        || c.mResourceType != kind as i32
+        || c.mResourceAmount <= 0
+        || !crate::astar::cm_unit::supports_blocking_buildings(world)
+    {
+        return false;
+    }
+    if f.mHasAttributeCheck != 0
+        && !(c.mUnitType == STONE_MINE
+            && f.mAttribute == super::ids::EE_SCENARIO_SM_UNIT_ATTRIBUTE_STONE as u32
+            && exact_amount(f))
+    {
+        return false;
+    }
+    let Some(id) = crate::ids::PlayerId::from_index(0) else { return false };
+    world.player(id).is_some_and(|p| installed_roster(world, id, p, f.mMaxCount) && installed_class(world, p, class))
+}
+
+#[cfg(not(test))]
+fn exact_amount(f: &EeScenarioObjectFields) -> bool {
+    f.mHasAttributeCheck == 1
+        && !f.mIsAttributePercent
+        && f.mAttributeMin == f.mAttributeMax
+        && f.mAttributeMax <= i32::MAX as u32
+}
+
 /// The count draw precedes placement. Validate the full construction path
 /// before consuming it, including the owner's upgrade and roster tables.
 /// Land units may also use a continent or an existing object as the search region.
@@ -202,17 +251,9 @@ pub(super) fn installed_creation(
     };
 
     let f = &object.mFields;
-    // A placed unit goes through ChangeUnit, even for Range+ (a class
-    // attribute). Keep the amount draw and the live no-op on this unit.
-    let range = f.mHasAttributeCheck == 1
-        && f.mAttribute == super::ids::EE_SCENARIO_SM_UNIT_ATTRIBUTE_RANGE_PLUS as u32
-        && !f.mIsAttributePercent
-        && f.mAttributeMin == f.mAttributeMax
-        && f.mAttributeMax <= i32::MAX as u32;
     if !creates(f, object.mUnits.items.len())
         || f.mParent != 0
         || f.mClass == 0
-        || (f.mHasAttributeCheck != 0 && !range)
         || f.mMinCount > f.mMaxCount
         || !crate::units::rec::standalone_orders(world)
     {
@@ -224,6 +265,22 @@ pub(super) fn installed_creation(
     let area = lists.area(f.mArea as usize);
     let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };
     let c = &class.fields;
+    if c.mUnitType != f.mClass {
+        return false;
+    }
+    if c.mCategory == Category::kUnitCategoryResource as u32 {
+        return f.mInAreaCheck == 1
+            && f.mNearCheck == 0
+            && area.is_some_and(|a| installed_rectangle(map, a))
+            && installed_resource(world, class, f);
+    }
+    // A placed unit goes through ChangeUnit, even for Range+ (a class
+    // attribute). Keep the amount draw and the live no-op on this unit.
+    if f.mHasAttributeCheck != 0
+        && !(f.mAttribute == super::ids::EE_SCENARIO_SM_UNIT_ATTRIBUTE_RANGE_PLUS as u32 && exact_amount(f))
+    {
+        return false;
+    }
     // Flags and flares are stationary ambient buildings. They go through
     // the building initializer, while the land classes use base placement.
     let marker = c.mCategory == Category::kUnitCategoryBuilding as u32
@@ -278,7 +335,7 @@ pub(super) fn installed_creation(
         && (fighter
             || c.mCategory == Category::kUnitCategorySpaceship as u32
             || c.mCategory == Category::kUnitCategorySpaceTransport as u32);
-    if c.mUnitType != f.mClass || c.mIsComplex != 1 {
+    if c.mIsComplex != 1 {
         return false;
     }
     use super::condition::{PlayerChoice, PlayerSelector};
