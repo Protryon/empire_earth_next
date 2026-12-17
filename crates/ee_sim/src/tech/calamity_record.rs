@@ -335,6 +335,7 @@ impl CastAdmission {
             (kind, None) if DISASTERS.contains(&kind) => {
                 let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, db.random.clone());
                 let started = match kind {
+                    kind::EARTHQUAKE => super::calamity_quake::start(&mut step, None),
                     kind::HURRICANE => super::calamity_hurricane::start(&mut step),
                     kind::METEOR_STORM => super::calamity_disaster::start_meteor(&mut step),
                     _ => unreachable!("disaster launch prepared during binding"),
@@ -850,6 +851,11 @@ impl<'a> CastBinding<'a> {
                 // Repair never replays Reset or Start. Live fire and plague
                 // infect the held target before assigning the casting player.
                 let Some(player) = player else { return Some((shared, assets, Break(ready))) };
+                // A location-only quake has no origin to resolve. Finish it
+                // after media delivery, including Begin, without reopening the arena.
+                if ready.class.kind == kind::EARTHQUAKE && ready.head.links.mCasterUnit == 0 {
+                    return Some((shared, assets, Break(ready)));
+                }
                 if INFECTIONS.contains(&ready.class.kind)
                     || matches!(
                         ready.class.kind,
