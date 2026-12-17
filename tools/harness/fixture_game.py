@@ -183,7 +183,7 @@ class Game(fixture_driver.Game):
         root = stage or STAGE
         env = harness_slot.game_env(os.environ, getattr(a, 'slot', None), label)
         for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_SIM_CAPTURE', 'EE_CONFIG',
-                     'EE_DATA_ROOT', 'EE_RENDER_STATS', 'EE_TEST_FAKE_ADAPTER'):
+                     'EE_DATA_ROOT', 'EE_RENDER_STATS'):
             env.pop(name, None)   # only this run's switches
         env.update(getattr(a, 'extra_env', None) or {})   # a driver's own test switches (lan_game.py)
         if getattr(a, 'session', None) and a.session.get('render_stats'):
