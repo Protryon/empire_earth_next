@@ -1320,7 +1320,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let saved = player.objects.mGroups[2].raw() as u64;
         world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
         let store = WorldStore::new(world);
-        let mut load = LoadedPlayerRepair::new(&store, handle, (0, 260), None);
+        let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));
+        let mut load = LoadedPlayerRepair::new(&store, handle, &mut roster);
         let mut blinks = 0;
         loop {
             let step = store.update(|world| load.advance(world));
@@ -1341,6 +1342,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
                 RepairProgress::Done => break,
             }
         }
+        roster.finish(&store);
         assert_eq!(blinks, points);
         store.inspect(|world| {
             let p = world.player_by_handle(handle).unwrap();

@@ -798,6 +798,45 @@ impl RepairRecords for crate::World {
     }
 }
 
+/// Saved computer tasks can refer to towns owned by later seats. From save
+/// 0.260, restore them in seat order after the last town has been rebuilt.
+/// Replacing a controller can destroy it before then, so any replacement
+/// makes the entire roster use the original per-player order.
+#[must_use]
+pub struct RosterRepair {
+    version: (u32, u32),
+    deferred: Option<Vec<(u64, i32)>>,
+}
+
+impl RosterRepair {
+    /// Assign a scenario slot while its player can still be staged.
+    pub fn claim_slot(world: &mut crate::World, player: u64, name: &[u8]) {
+        let seat = world.player_by_handle_mut(player).expect("loaded scenario player");
+        seat.names.mName.assign_bytes(name);
+        if !seat.is_human() {
+            seat.computer_mut().expect("loaded computer player").fields.mReplaceOnLoad = true;
+        }
+    }
+
+    /// Check again after the player's own repair, just before replacing it.
+    pub fn needs_replacement(world: &crate::World, player: u64) -> bool {
+        let seat = world.player_by_handle(player).expect("loaded roster player");
+        !seat.objects.mComputerPlayer.is_null()
+            && seat.computer().expect("linked computer player").fields.mReplaceOnLoad
+    }
+
+    pub fn new(world: &crate::World, version: (u32, u32), players: &[u64]) -> Self {
+        let defer = crate::save_versions::EESaveHasTowns(version.0, version.1)
+            && !players.iter().any(|&player| Self::needs_replacement(world, player));
+        Self { version, deferred: defer.then(Vec::new) }
+    }
+
+    /// A replacement copy or closed player has no subsequent roster pass.
+    pub fn individual(version: (u32, u32)) -> Self {
+        Self { version, deferred: None }
+    }
+}
+
 enum LinkPhase {
     Units(u64),
     Routes(Routes),
@@ -1631,6 +1670,18 @@ pub mod game {
     use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
     use std::ops::ControlFlow::{self, Break, Continue};
 
+    impl RosterRepair {
+        /// Re-resolve the controllers now that every surviving town is installed.
+        pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+            use crate::cp::player_game::{restore_managers, Cp};
+            if let Some(queue) = self.deferred {
+                for (player, result) in queue {
+                    restore_managers(&Cp::in_world(owner, player), self.version, result);
+                }
+            }
+        }
+    }
+
     /// Restore one player's links after reapplying its purchased civilization.
     /// Only presentation leaves the engine. A callback can change the next unit
     /// in the roster, so take a fresh world borrow for each subsequent step.
@@ -1639,7 +1690,7 @@ pub mod game {
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         links: PlayerRepair,
         computer: Option<crate::cp::place_game::EeCpPlaceCtx>,
-        pending: Option<&'a mut crate::cp::player_game::DeferredManagers>,
+        roster: &'a mut RosterRepair,
         events: Option<i32>,
     }
 
@@ -1647,11 +1698,10 @@ pub mod game {
         pub fn new(
             owner: &'a dyn crate::world::game_hooks::GameWorld,
             player: u64,
-            version: (u32, u32),
-            pending: Option<&'a mut crate::cp::player_game::DeferredManagers>,
+            roster: &'a mut RosterRepair,
         ) -> Self {
             let computer = crate::cp::player_game::computer_context(owner, player);
-            Self { owner, links: begin_repair(player, version), computer, pending, events: None }
+            Self { owner, links: begin_repair(player, roster.version), computer, roster, events: None }
         }
 
         pub fn advance(&mut self, world: &mut crate::World) -> RepairStep<'_, 'a> {
@@ -1703,13 +1753,12 @@ pub mod game {
                 RepairCallback::Done => {
                     if let Some(ctx) = load.computer.take() {
                         let result = load.events.expect("group repair precedes manager repair");
-                        crate::cp::player_game::repair_managers_in(
-                            owner,
-                            ctx,
-                            load.links.version,
-                            result,
-                            load.pending.take(),
-                        );
+                        if let Some(queue) = &mut load.roster.deferred {
+                            queue.push((ctx.player, result));
+                        } else {
+                            use crate::cp::player_game::{restore_managers, Cp};
+                            restore_managers(&Cp { owner, ctx }, load.links.version, result);
+                        }
                     }
                     return RepairProgress::Done;
                 }
@@ -2817,6 +2866,46 @@ mod borrowed_player_tests {
         world.player_by_handle_mut(player).unwrap().objects.mLastUnit = UnitPtrHandle::NONE;
         assert_eq!(next_complex_unit(&world, player, 0), 0);
     }
+}
+
+#[test]
+fn scenario_claims_control_the_entire_rosters_manager_timing() {
+    use super::player_kind::EeUnitsPlayerKindTag;
+    use super::player_objects::ComputerPlayerHandle;
+    use crate::wide_text::WideText;
+    use crate::world::Player;
+
+    let mut world = crate::World::new();
+    let mut human = Box::new(Player::new());
+    human.kind.mKind = EeUnitsPlayerKindTag::Human;
+    human.names.mName = WideText::new();
+    let human = world.register_unplaced_player(human);
+    let mut computer = Box::new(Player::new_computer());
+    computer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    computer.names.mName = WideText::new();
+    computer.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(computer.as_handle() as usize);
+    let computer = world.register_unplaced_player(computer);
+    let players = [human, computer];
+
+    RosterRepair::claim_slot(&mut world, human, b"original");
+    assert_eq!(world.player_by_handle(human).unwrap().names.mName.bytes(), b"original");
+    assert!(!RosterRepair::needs_replacement(&world, human));
+    assert!(RosterRepair::new(&world, (0, 259), &players).deferred.is_none());
+    let roster = RosterRepair::new(&world, (0, 260), &players);
+    assert_eq!(roster.version, (0, 260));
+    assert!(roster.deferred.is_some());
+    assert!(RosterRepair::individual((0, 260)).deferred.is_none());
+
+    RosterRepair::claim_slot(&mut world, computer, b"replacement");
+    world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), computer);
+    assert_eq!(world.player_by_handle(computer).unwrap().names.mName.bytes(), b"replacement");
+    assert!(RosterRepair::needs_replacement(&world, computer));
+    assert!(RosterRepair::new(&world, (0, 260), &players).deferred.is_none());
+    assert!(RosterRepair::new(&world, (1, 0), &[human]).deferred.is_some());
+
+    // Replacement is sampled again after restoring the player's managers.
+    world.player_by_handle_mut(computer).unwrap().computer_mut().unwrap().fields.mReplaceOnLoad = false;
+    assert!(!RosterRepair::needs_replacement(&world, computer));
 }
 
 #[test]

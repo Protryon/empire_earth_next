@@ -9,7 +9,6 @@
 // the C++'s own casts and loops, kept as written
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
 
-use crate::gamecpp::{cpf, pobj};
 use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
@@ -188,15 +187,6 @@ fn campaign_file_name(dst: P, opt: P) {
 
 fn campaign_load(l: &Locals, err: P) -> bool {
     super::campaign_load_file(l.campaign.0, l.campaign_file.0, err)
-}
-
-fn set_player_name_from_slot(pl: P, slot: P) {
-    let names = super::records::at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerNames>(
-        ee_sim::units::player_objects::names_of(pl as u64) as P,
-        0,
-    );
-    let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
-    names.mName.assign_bytes(&wstr::bytes(slot + name_off));
 }
 
 /// The campaign's archive added to the data path (`theArchive.SetArchive(file)`, `AddArchive`, `EESetDataPaths`).
@@ -456,12 +446,11 @@ fn create_loaded(
             }
             player_index = k + 1;
             let pl = player_at(st, player_index);
-            if crate::gamecpp::records::player_is_human(owner, pl) {
-                set_player_name_from_slot(pl, l.slot.0);
-            } else {
-                set_player_name_from_slot(pl, l.slot.0);
-                cpf(pobj(pl).mComputerPlayer.raw()).mReplaceOnLoad = true;
-            }
+            let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
+            let name = wstr::bytes(l.slot.0 + name_off);
+            owner.update(std::panic::Location::caller(), |world| {
+                ee_sim::units::player_body::RosterRepair::claim_slot(world, pl as u64, &name);
+            });
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
             super::server_direct::player_name_copy(l.other.0, l.slot.0);

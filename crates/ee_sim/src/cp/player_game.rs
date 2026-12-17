@@ -133,7 +133,7 @@ impl<'a> Cp<'a> {
 }
 
 /// Pointer repair needs a context only for a player using the computer overrides.
-pub fn computer_context(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeCpPlaceCtx> {
+pub(crate) fn computer_context(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeCpPlaceCtx> {
     Cp::controller(owner, player).map(|cp| cp.ctx)
 }
 
@@ -1575,37 +1575,6 @@ pub(crate) fn clear_in(cp: Cp<'_>) {
 // ---------------------------------------------------------------------------------------------------------------
 // RepairPointers and the deferred restores
 
-/// A load's pending computer managers. The pass owns the queue and consumes
-/// it before any of the corresponding players can be released.
-#[derive(Default)]
-pub struct DeferredManagers(Vec<(u64, i32)>);
-
-impl DeferredManagers {
-    pub fn restore_in(self, owner: &dyn crate::world::game_hooks::GameWorld, version: (u32, u32)) {
-        for (player, result) in self.0 {
-            restore_managers(&Cp::in_world(owner, player), version, result);
-        }
-    }
-}
-
-/// A deferred restore resolves the player again once all towns are available.
-pub fn repair_managers_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    ctx: EeCpPlaceCtx,
-    version: (u32, u32),
-    result: i32,
-    deferred: Option<&mut DeferredManagers>,
-) -> i32 {
-    let player = ctx.player;
-    let cp = Cp { owner, ctx };
-    if let Some(queue) = deferred {
-        queue.0.push((player, result));
-        result
-    } else {
-        restore_managers(&cp, version, result)
-    }
-}
-
 /// Publish the restored placement before rebasing the attack timer. Each
 /// centre's restore record then precedes any favourite selection.
 fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, version: (u32, u32)) -> i32 {
@@ -1712,7 +1681,7 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
     pass.result
 }
 
-fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
+pub(crate) fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
     let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };
