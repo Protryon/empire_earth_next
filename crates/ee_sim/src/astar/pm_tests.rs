@@ -52,6 +52,7 @@ pub(in crate::astar) struct Fake {
     short_done: bool,
     load_graph_ok: bool,
     cancel_on: Option<(Event, u64)>,
+    reset_on: Option<(Event, bool)>,
 }
 
 const UNIT: u64 = 0x1000;
@@ -106,6 +107,28 @@ impl Fake {
     }
     fn note(&mut self, event: Event) {
         self.log.push(event);
+        if self.reset_on.is_some_and(|(trigger, _)| trigger == event) {
+            let (_, reinstall) = self.reset_on.take().unwrap();
+            let owner = self.owner.clone();
+            let session: &dyn GameWorld = owner.as_ref();
+            if reinstall {
+                session.update(|world| {
+                    world.path_manager = None;
+                    install(world, unexpected_tile);
+                });
+                // A new arena can hand out exactly the same first machine ID.
+                self.next = 0x100;
+                self.refs.clear();
+            }
+            with_manager(session, |manager, _| {
+                if !reinstall {
+                    manager.reset(self);
+                }
+                let graph = matches!(event, Event::GraphRun | Event::GraphRelease | Event::ApplyGraph);
+                manager.request_unit_path(self, unit(7), (0, 0), (5, 6), true, -1, graph, None, false);
+            })
+            .unwrap();
+        }
         if self.cancel_on.is_some_and(|(trigger, _)| trigger == event) {
             let (_, unit) = self.cancel_on.take().unwrap();
             let owner = self.owner.clone();
@@ -802,6 +825,85 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
         })
         .unwrap();
     }
+}
+
+#[test]
+fn panicking_machine_unpins_the_node_before_the_next_pass() {
+    let owner = install_for_test();
+    let mut host = Fake { owner: owner.clone(), ..Fake::new(3, 32) };
+    let id = with_manager(owner.as_ref(), |m, _| {
+        m.request_unit_path(&mut host, unit(7), (0, 0), (3, 4), true, -1, false, None, false);
+        m.queued()[0].machine
+    })
+    .unwrap();
+    // A missing machine makes the fake host panic in the detached run.
+    let machine = host.machines.remove(&id).unwrap();
+    let result =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_manager(owner.as_ref(), |m, _| host.update(m))));
+    assert!(result.is_err());
+    host.machines.insert(id, machine);
+    with_manager(owner.as_ref(), |m, _| {
+        assert!(m.active.is_empty());
+        assert_eq!(m.queued()[0].passes, 1);
+        host.update(m);
+        assert_eq!(m.queued()[0].passes, 2);
+    })
+    .unwrap();
+}
+
+#[test]
+fn reset_during_expansion_does_not_apply_or_release_the_replacement() {
+    for trigger in [Event::TileRun, Event::GraphRun, Event::ApplyGraph, Event::TileRelease, Event::GraphRelease] {
+        let owner = install_for_test();
+        with_manager(owner.as_ref(), |m, _| {
+            let mut host = Fake { owner: owner.clone(), ..Fake::new(2, 1) };
+            let graph = matches!(trigger, Event::GraphRun | Event::GraphRelease | Event::ApplyGraph);
+            m.request_unit_path(&mut host, unit(7), (0, 0), (3, 4), true, -1, graph, None, false);
+            let old = m.queued()[0].machine;
+            host.reset_on = Some((trigger, false));
+            host.update(m);
+            assert!(host.reset_on.is_none(), "{trigger:?}");
+            assert!(m.active.is_empty());
+            assert_eq!(m.queued().len(), 1);
+            let new = m.queued()[0].machine;
+            assert_ne!(new, old);
+            assert!(host.machines[&old].deleted);
+            assert!(!host.machines[&new].deleted);
+            assert_eq!(m.node(0).passes, 1);
+            assert_eq!(m.node(0).tile, (5, 6));
+            assert_eq!(host.refs[&unit(7)], 1);
+            assert!(m.free.is_empty() && m.spare_paths.is_empty() && m.spare_graphs.is_empty());
+            m.reset(&mut host);
+            assert_eq!(host.refs[&unit(7)], 0);
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn reinstall_during_graph_run_abandons_old_handle_even_when_reused() {
+    let owner = install_for_test();
+    let mut host = Fake { owner: owner.clone(), ..Fake::new(2, 1) };
+    let old = with_manager(owner.as_ref(), |m, _| {
+        m.request_unit_path(&mut host, unit(7), (0, 0), (3, 4), true, -1, true, None, false);
+        let old = m.queued()[0].machine;
+        host.reset_on = Some((Event::GraphRun, true));
+        host.update(m);
+        assert!(m.retired());
+        assert!(m.active.is_empty());
+        old
+    })
+    .unwrap();
+    with_manager(owner.as_ref(), |m, _| {
+        assert!(!m.retired());
+        assert_eq!(m.queued()[0].machine, old);
+        assert_eq!(m.node(0).passes, 1);
+        assert_eq!(host.count(Event::ApplyGraph), 0);
+        assert_eq!(host.count(Event::GraphRelease), 0);
+        assert!(!host.machines[&old].deleted);
+        assert_eq!(host.refs[&unit(7)], 1);
+    })
+    .unwrap();
 }
 
 #[test]
