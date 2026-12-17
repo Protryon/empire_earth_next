@@ -154,12 +154,23 @@ impl PlayerChoice {
         world: &crate::World,
         selector: PlayerSelector,
     ) -> impl Iterator<Item = &crate::world::Player> {
-        let player = move |slot: i32| crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id));
+        Self::installed_slots(world, selector)
+            .into_iter()
+            .filter_map(move |slot| crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id)))
+    }
+    #[cfg(not(test))]
+    pub(super) fn installed_slots(world: &crate::World, selector: PlayerSelector) -> Vec<i32> {
         let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
-        let choice = Self::read(selector, count, |slot, human| {
-            player(slot).is_some_and(|p| if human { p.is_human() } else { p.is_computer() })
-        });
-        choice.players.into_iter().filter_map(player)
+        Self::read(selector, count, |slot, human| {
+            crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
+                if human {
+                    p.is_human()
+                } else {
+                    p.is_computer()
+                }
+            })
+        })
+        .players
     }
     pub(super) fn read(selector: PlayerSelector, count: u32, mut matches: impl FnMut(i32, bool) -> bool) -> Self {
         let mut players = Vec::new();

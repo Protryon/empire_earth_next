@@ -636,14 +636,13 @@ pub(super) fn matching_player_units(
 pub(super) fn matching_parent_units(
     world: &crate::World,
     view: Option<WorldView<'_>>,
-    object: &super::elements::EESMObject,
+    fields: &super::fields::EeScenarioObjectFields,
+    members: &[u32],
     owners: &[i32],
 ) -> Vec<u32> {
-    let filter = super::object::EeScenarioObjectFilter::from(&object.mFields);
+    let filter = super::object::EeScenarioObjectFilter::from(fields);
     let mut catalog = Catalog(world);
-    object
-        .mUnits
-        .items
+    members
         .iter()
         .copied()
         .filter(|&id| {
@@ -1306,6 +1305,35 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a
 }
 
 impl ScenarioRecords<'_> {
+    /// Upper bound on the members of a rebuilt selection. Check the same
+    /// linked lists, class filters and parent ownership as ObjectEdit, but
+    /// leave the owner draws, predicates, shuffle and truncation to Scan.
+    /// supported_object has already checked this chain for cycles.
+    #[cfg(not(test))]
+    pub(super) fn rebuild_candidates(&self, mut index: u32) -> Option<Vec<u32>> {
+        use super::condition::PlayerChoice;
+        let lists = self.current_lists();
+        let mut children = Vec::new();
+        let mut ids = loop {
+            let object = lists.object(index as usize)?;
+            let fields = &object.mFields;
+            if fields.mIsSelectOnMap || (!fields.mIsDynamic && !object.mUnits.items.is_empty()) {
+                break object.mUnits.items.clone();
+            }
+            if fields.mParent == 0 {
+                let owners = PlayerChoice::installed_slots(self.world, (fields.mOwner as i32).into());
+                break matching_player_units(self.world, None, Some(self.offline?.manager), &owners, &fields.into());
+            }
+            children.push(fields);
+            index = fields.mParent;
+        };
+        for fields in children.into_iter().rev() {
+            let owners = PlayerChoice::installed_slots(self.world, (fields.mOwner as i32).into());
+            ids = matching_parent_units(self.world, None, fields, &ids, &owners);
+        }
+        Some(ids)
+    }
+
     /// PickUnitType follows filters in the installed manager but tests
     /// parent presence and resolves map units against the retained view.
     pub(super) fn class_pick(
@@ -1332,7 +1360,11 @@ impl ScenarioRecords<'_> {
 
     fn first_unit_type(&self, object: &super::elements::EESMObject) -> i32 {
         let Some(id) = super::read_compose::first_unit_id(Some(object)) else { return -1 };
-        let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id);
+        let handle = if self.offline.is_some() {
+            self.saved(id).handle
+        } else {
+            crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id)
+        };
         if handle == 0 {
             return -1;
         }
