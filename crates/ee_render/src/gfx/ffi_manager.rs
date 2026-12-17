@@ -123,7 +123,7 @@ pub struct EeGfxEffectManager {
     units: &'static obj::EffectOwner,
     session: Arc<SharedWorld>,
     store: EffectStore,
-    goals: *mut EeGfxGoalMarkers,
+    goals: EeGfxGoalMarkers,
 }
 
 impl EeGfxEffectManager {
@@ -229,9 +229,8 @@ impl ManagerHost for Objects<'_> {
     }
     fn goals_update(&mut self) {
         // SAFETY: the manager's live markers
-        unsafe {
-            crate::gfx::goal_markers::ee_gfx_goals_update(self.token, (*self.m).goals, (*self.m).units, &mworld().goals)
-        }
+        let m = unsafe { &mut *self.m };
+        m.goals.update_in(self.token, m.units, &mworld().goals);
     }
     fn goals_load<F: EffectFile>(&mut self, _file: &mut F) -> i32 {
         0
@@ -358,7 +357,7 @@ pub fn ee_gfx_manager_new(units: &'static obj::EffectOwner, session: Arc<SharedW
         units,
         session,
         store: EffectStore::new(),
-        goals: crate::gfx::goal_markers::ee_gfx_goals_new(),
+        goals: EeGfxGoalMarkers::new(),
     }))
 }
 
@@ -376,10 +375,9 @@ pub unsafe fn ee_gfx_manager_free(world: &WorldRead, m: *mut EeGfxEffectManager)
     let session = session(m);
     let token = EffectScope { world, session: &session };
     // SAFETY: the function's contract
-    unsafe {
-        crate::gfx::goal_markers::ee_gfx_goals_free(token, (*m).goals, (*m).units, &mworld().goals);
-        drop(Box::from_raw(m));
-    }
+    let mut m = unsafe { Box::from_raw(m) };
+    let units = m.units;
+    m.goals.clear_in(token, units, &mworld().goals);
 }
 
 /// The detail test and the living units an entry point's kind needs, then the effect made, set up and registered
