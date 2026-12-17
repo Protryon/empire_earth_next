@@ -162,12 +162,15 @@ fn join(
 /// `FinishPath`: a failed path unless the goal accepted the nearest tile and did not take it. No unit (a request's
 /// search): nothing to apply.
 pub fn finish_path(host: &mut dyn PathHost, machine: u64, walker: TileWalker) {
-    match host.tile_result(machine, walker) {
-        None => (),
-        Some(TileResult::Found { unit, points }) => host.deliver_path(unit, PathDelivery::Found(&points)),
-        Some(TileResult::Failed { unit, points, position }) => {
-            finish_failed_path(host, machine, unit, points, position)
-        }
+    if let Some(result) = host.tile_result(machine, walker) {
+        deliver(host, machine, result);
+    }
+}
+
+pub(super) fn deliver(host: &mut dyn PathHost, machine: u64, result: TileResult) {
+    match result {
+        TileResult::Found { unit, points } => host.deliver_path(unit, PathDelivery::Found(&points)),
+        TileResult::Failed { unit, points, position } => finish_failed_path(host, machine, unit, points, position),
     }
 }
 
