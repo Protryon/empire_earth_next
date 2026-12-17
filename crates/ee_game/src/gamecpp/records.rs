@@ -8,7 +8,6 @@
 use crate::rts::physics::EeRtsPhysicsFields;
 use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use ee_sim::cp::town::EeTownFields;
-use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::heads::{
     CalamityHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead,
 };
@@ -696,13 +695,33 @@ pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
     at_head_mut(physics, 0)
 }
 
-/// Copy the record before any call that can reenter the physics worker.
-pub fn physics_saved(physics: P) -> EeUnitsPhysicsSaved {
-    physics_obj(physics).shared.clock.saved()
+/// Driver, UI and log fields from one read. These callers can run during
+/// setup or shutdown, when a worker exists but its clock is unpublished.
+#[derive(Clone, Copy)]
+pub(crate) struct PhysicsStatus {
+    pub game_ms: i32,
+    pub ticks: u32,
+    pub game_over: bool,
+    pub average_ms: i32,
+    pub game_clock: f32,
 }
 
-pub fn g_physics_saved() -> EeUnitsPhysicsSaved {
-    physics_saved(super::globals::get!(gPhysics) as P)
+impl PhysicsStatus {
+    pub(crate) fn sample(clock: &ee_sim::units::physics_save::SessionClock) -> Self {
+        let saved = clock.saved();
+        Self {
+            game_ms: saved.mGameTime,
+            ticks: saved.mNumTicksDone,
+            game_over: saved.mGameOver,
+            average_ms: saved.mAveragePhysicsUpdateTime,
+            game_clock: saved.mGameClock,
+        }
+    }
+}
+
+pub(crate) fn physics_status() -> Option<PhysicsStatus> {
+    let handle = super::globals::get!(gPhysics) as P;
+    (handle != 0).then(|| PhysicsStatus::sample(&physics_obj(handle).shared.clock))
 }
 
 /// `gPhysics`' `RTSPhysics` record.
@@ -800,6 +819,25 @@ pub fn g_fields<'a>() -> &'a mut ee_sim::records::EeWorldFields {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_status_is_a_single_copy_even_before_header_publication() {
+        let clock = ee_sim::units::physics_save::SessionClock::default();
+        clock.update(|saved| {
+            saved.mGameTime = -25;
+            saved.mGameClock = 12.5;
+            saved.mNumTicksDone = u32::MAX;
+            saved.mAveragePhysicsUpdateTime = 7;
+            saved.mGameOver = true;
+        });
+        assert!(clock.snapshot().is_none());
+        let status = PhysicsStatus::sample(&clock);
+        clock.update(|saved| *saved = Default::default());
+        assert_eq!((status.game_ms, status.game_clock, status.ticks), (-25, 12.5, u32::MAX));
+        assert!(status.game_over);
+        assert_eq!(status.average_ms, 7);
+        assert_eq!(PhysicsStatus::sample(&clock).game_ms, 0);
+    }
 
     #[test]
     fn the_records_are_the_object_plus_the_struct_offsets() {

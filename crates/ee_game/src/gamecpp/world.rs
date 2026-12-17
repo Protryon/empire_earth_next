@@ -642,7 +642,7 @@ pub fn ee_gamecpp_world_remove_player(
             time: if super::globals::get!(gPhysics).is_null() {
                 0
             } else {
-                super::records::g_physics_saved().mGameTime as u32
+                arena.shared.clock.saved().mGameTime as u32
             },
         };
         departure.record(arena, pl as u64, id).then_some(pl)

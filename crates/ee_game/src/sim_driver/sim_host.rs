@@ -132,13 +132,13 @@ pub fn physics() -> EeSimDriverPhysics {
         return Default::default();
     }
     let object = gc::records::physics_obj(handle);
-    let saved = object.shared.clock.saved();
+    let status = gc::records::PhysicsStatus::sample(&object.shared.clock);
     EeSimDriverPhysics {
         present: true,
         timer_running: object.rts.timer_running(),
-        game_over: saved.mGameOver as i64 != 0,
-        game_ms: saved.mGameTime as i32,
-        pt: saved.mNumTicksDone,
+        game_over: status.game_over,
+        game_ms: status.game_ms,
+        pt: status.ticks,
     }
 }
 
@@ -236,11 +236,6 @@ pub(super) const WORLD_CONVERSION_FAITH_COST: u32 = 46;
 pub(super) const WORLD_WONDER_SIGHT_RADIUS: u32 = 74;
 pub(super) const WORLD_TRADE_RATE_STONE_IRON: u32 = 91;
 pub(super) const WORLD_TRADE_RATE_FOOD_WOOD: u32 = 92;
-
-/// gPhysics' saved block (EE-SIM's reads while the physics lives).
-pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-    crate::gamecpp::records::g_physics_saved()
-}
 
 /// `gWorldTable`'s row `id`.
 fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
@@ -579,8 +574,9 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
 fn missile_sweep(
     arena: &dyn ee_sim::world::game_hooks::GameWorld,
     token: &ee_sim::world::WorldRead,
-    recording: &cap::Recording,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
+    let recording = &shared.recording;
     capture_only_list(recording, &[tag(b"CBMA"), tag(b"CBMH"), tag(b"CBGI"), tag(b"CBWI")]);
     recording.exclusive(true);
     let mut roster = MissileRoster::default();
@@ -652,7 +648,7 @@ fn missile_sweep(
                     && crate::gamecpp::records::cx(m).mGoalState.is_some()
                 {
                     h(O::ClassStep, class, &[m as i64]);
-                    let tick = physics_record().mTickTimeMs;
+                    let tick = shared.clock.saved().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = crate::gamecpp::records::cx(m).mFlightTime;
                     if flight != 0 {
@@ -823,7 +819,7 @@ pub(super) fn end_sweep(
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(arena, token, recording);
+        missile_sweep(arena, token, shared);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();
