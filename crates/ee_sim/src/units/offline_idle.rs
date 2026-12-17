@@ -38,6 +38,7 @@ pub(super) struct Idle {
     // Script detachment can target a producer or a unit without a
     // movement model. Workers already store their own AI state.
     ai_state: i32,
+    paused: bool,
     production: i32,
     foundation: bool,
     shift: bool,
@@ -51,6 +52,7 @@ impl Idle {
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
             flight: Flight::capture(world, unit)?,
+            paused: worker.is_none() && cx.mIsAnimationPaused,
             ai_state: if worker.is_none() { cx.mAIState } else { 0 },
             worker,
             last_hp: cx.mLastHitPoints,
@@ -106,6 +108,7 @@ impl Idle {
         let mut fields = EeUnitsComplexUnitFields {
             mCommand: command,
             mAIState: self.ai_state,
+            mIsAnimationPaused: self.paused,
             mRoll: f32::from_bits(self.roll_bits),
             mProductionTime: self.production,
             mIsFoundation: self.foundation,
@@ -188,7 +191,8 @@ impl Idle {
                 u8::from(self.foundation)
                     | u8::from(self.shift) << 1
                     | u8::from(self.jobs.is_some()) << 2
-                    | u8::from(self.ai_state != 0) << 3,
+                    | u8::from(self.ai_state != 0) << 3
+                    | u8::from(self.paused) << 4,
             )?;
             if let Some(jobs) = &self.jobs {
                 jobs.write(file)?;
@@ -201,7 +205,12 @@ impl Idle {
     }
 
     pub(super) fn has_extension(&self) -> bool {
-        self.production != 0 || self.foundation || self.shift || self.jobs.is_some() || self.ai_state != 0
+        self.production != 0
+            || self.foundation
+            || self.shift
+            || self.jobs.is_some()
+            || self.ai_state != 0
+            || self.paused
     }
     pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
         let has_roll = kind & super::WITH_ROLL != 0;
@@ -225,6 +234,7 @@ impl Idle {
         let mut state = Self {
             jobs: None,
             ai_state: 0,
+            paused: false,
             production: 0,
             foundation: false,
             shift: false,
@@ -273,7 +283,8 @@ impl Idle {
                     return Err(Error::Failed);
                 }
             }
-            if bits > 15 || !state.has_extension() {
+            state.paused = bits & 16 != 0;
+            if bits > 31 || (state.paused && state.worker.is_some()) || !state.has_extension() {
                 return Err(Error::Failed);
             }
         }
