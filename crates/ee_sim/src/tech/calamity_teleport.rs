@@ -1,7 +1,7 @@
 //! Teleport gameplay. The original caster owns the two unreserved visuals.
 //! Its current complex unit is the object that leaves and reenters the map.
 
-use super::{calamity_class::ClassSnapshot, calamity_placement, calamity_record::EeCalamityLinks};
+use super::{calamity_class::ClassSnapshot, calamity_placement};
 use crate::units::{
     rec,
     step::{StepUnit, UnitStep},
@@ -11,7 +11,7 @@ use crate::world::{
     game_hooks::GameWorld,
     outputs::MediaRequest,
 };
-use ee_base::math::um::{floor, lrintf};
+use ee_base::math::um::lrintf;
 
 pub(super) fn alive(owner: &dyn GameWorld, caster: u64) -> bool {
     rec::with_unit_in(owner, caster, |unit| unit.unit.mHitPoints > 0).unwrap_or(false)
@@ -90,6 +90,7 @@ fn arrival_health(points: i32, share: f32) -> i32 {
 
 /// Read health only after the group reservation and arrival visual. Both
 /// the effect and the health notification can deliver outputs immediately.
+#[cfg(not(test))]
 fn arrive(
     owner: &dyn GameWorld,
     caster: u64,
@@ -97,7 +98,7 @@ fn arrive(
     (key, unit): (crate::ids::UnitId, u64),
     [x, y]: [f32; 2],
 ) -> bool {
-    let tile = [floor(x) as u32, floor(y) as u32];
+    let tile = [x, y].map(|x| ee_base::math::um::floor(x) as u32);
     let Some(transform) = calamity_placement::find_placement(owner, class, unit, tile) else { return false };
     calamity_placement::set_transformation(owner, unit, &transform);
     UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
@@ -109,19 +110,15 @@ fn arrive(
     }) else {
         return true;
     };
-    #[cfg(not(test))]
     crate::units::eu_body::game::set_hit_points_in(owner, unit, i64::from(points));
-    #[cfg(test)]
-    UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
-        step.world.units_mut().get_mut(key).unwrap().unit.mHitPoints = points;
-    });
     enable(owner, StepUnit::Retained(key));
     true
 }
 
 /// The lifecycle driver checks the caster before playing its arrival sound.
 /// Snapshot the fallback before either placement can change the unit.
-pub(super) fn jump(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) {
+#[cfg(not(test))]
+pub(super) fn jump(owner: &dyn GameWorld, links: &super::calamity_record::EeCalamityLinks, class: &ClassSnapshot) {
     let caster = links.mCasterUnit as u64;
     let Some((origin, departure)) = rec::with_world_unit_in(owner, rec::UnitKey::ComplexOf(caster), |_, key, unit| {
         let point = &unit.complex.mU0DC;
@@ -140,7 +137,6 @@ pub(super) fn jump(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &Class
     if current.is_some_and(|unit| arrive(owner, caster, class, unit, departure)) {
         return;
     }
-    #[cfg(not(test))]
     if let Some(unit) = rec::with_world_unit_in(owner, origin.0, |_, _, unit| unit.as_handle()) {
         crate::units::unit_calls::game::kill_for(owner, unit, true, false, false);
     }

@@ -4,6 +4,7 @@ use crate::{
     units::{player_lists, uc_produce::FindPlacement, unit_queries::UnitQueries},
     world::game_hooks::GameWorld,
 };
+#[cfg(not(test))]
 use ee_base::math::types::GeTransformation;
 
 /// Both spells search from the requested tile, including its center and
@@ -25,6 +26,7 @@ fn search(owner: &dyn GameWorld, class: &ClassSnapshot, unit: u64, [x, y]: [u32;
     })
 }
 
+#[cfg(not(test))]
 pub(super) fn find_placement(
     owner: &dyn GameWorld,
     class: &ClassSnapshot,
@@ -32,24 +34,13 @@ pub(super) fn find_placement(
     tile: [u32; 2],
 ) -> Option<GeTransformation> {
     let request = search(owner, class, unit, tile)?;
-    #[cfg(not(test))]
-    {
-        let mut transform = GeTransformation::IDENTITY;
-        crate::units::uu_ffi::find_placement_of_in(owner, &request, &mut transform.m).then_some(transform)
-    }
-    // The live terrain search and movement hosts are absent in unit test builds.
-    #[cfg(test)]
-    {
-        let _ = request;
-        None
-    }
+    let mut transform = GeTransformation::IDENTITY;
+    crate::units::uu_ffi::find_placement_of_in(owner, &request, &mut transform.m).then_some(transform)
 }
 
+#[cfg(not(test))]
 pub(super) fn set_transformation(owner: &dyn GameWorld, unit: u64, transform: &GeTransformation) {
-    #[cfg(not(test))]
     crate::units::u12a_small::game::set_transformation_of(owner, unit, &transform.m, true);
-    #[cfg(test)]
-    let _ = (owner, unit, transform);
 }
 
 /// Suspending the parts runs selection and action callbacks. Resolve the
