@@ -935,7 +935,6 @@ pub fn invoke_io_in(
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
-    io.list.clear();
     let (_, _, call) = prepare_call(owner, goal, action);
     call.run_in(owner, targets, io, &EeUnitsGoalHost::default())
 }
