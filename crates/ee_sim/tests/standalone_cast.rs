@@ -13,6 +13,7 @@ use ee_sim::World;
 const MORALE: i32 = 13;
 const CONSCRIPTION: i32 = 20;
 const LOGIC_BOMB: i32 = 21;
+const CLOAKING: i32 = 23;
 const LINE_OF_SIGHT: i32 = 25;
 const CASTER: u32 = 0x0100_0001;
 const TARGET: u32 = 0x0100_0002;
@@ -101,6 +102,9 @@ impl Session {
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if kind == CLOAKING {
+            spell.mLifeTime = 10.;
         }
         if kind == LOGIC_BOMB {
             spell.mEffectTime2 = 2;
@@ -205,8 +209,8 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.check(0, true, [1; 3]);
 }
 
-fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
-    use ee_sim::tech::calamity_class::ClassKey;
+fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
+    use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_UNIT};
     use ee_sim::world::heads::CalamityHead;
 
     let db = session.store.shared().environment.calamities.clone();
@@ -218,20 +222,22 @@ fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) 
     head.fields.mTimeAlive = age;
     head.fields.mBoolPlaceHolder1 = flags[0];
     head.fields.mBoolPlaceHolder2 = flags[1];
-    head.fields.mHasTargetUnit = true;
-    head.fields.mTargetUnitID = PART;
+    head.fields.mHasTargetUnit = target_kind(class.kind) == EE_CALAMITY_TARGET_UNIT;
     head.fields.mOriginatingUnitID = CASTER;
     head.fields.mPlayerNumber = 1;
     head.links.mClass = class.handle as usize;
     let [caster, _, part] = session.ids;
-    let [caster, part] = session.store.update(|world| {
-        [caster, part].map(|id| {
+    session.store.update(|world| {
+        let mut retain = |id| {
             world.units_mut().add_holder(id).unwrap();
             world.units().handle_of(id).unwrap() as usize
-        })
+        };
+        head.links.mCasterUnit = retain(caster);
+        if head.fields.mHasTargetUnit {
+            head.fields.mTargetUnitID = PART;
+            head.links.mTargetUnit = retain(part);
+        }
     });
-    head.links.mCasterUnit = caster;
-    head.links.mTargetUnit = part;
     let original = address(head.as_ref());
     assert_eq!(db.activate_order(head, &class), (original, 0));
 }
@@ -240,7 +246,7 @@ fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) 
 fn restored_conscription_releases_repaired_links_without_repeating_start() {
     let session = Session::new(PRICE, true);
     let db = session.store.shared().environment.calamities.clone();
-    restore_part_cast(&session, 0, 0., [false; 2]);
+    restore_cast(&session, 0, 0., [false; 2]);
     session.check(PRICE, false, [2, 1, 2]);
 
     let mut tick = CalamityTick::begin(&db, 16.);
@@ -296,7 +302,7 @@ impl Session {
         session
     }
 
-    fn cast_sight(&self) {
+    fn cast_global(&self) {
         let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Global };
         let admission = self.store.update(|world| order.issue(world));
         assert!(admission.accepted());
@@ -322,7 +328,7 @@ fn sight_bonus_reveals_then_leaves_explored_tiles_at_exact_expiry() {
     let session = Session::with_sight();
     let db = session.store.shared().environment.calamities.clone();
     session.check_sight(0., 0, false);
-    session.cast_sight();
+    session.cast_global();
     session.check_sight(3., 2, true);
     assert!(CalamityTick::begin(&db, 9.).advance(&session.store).is_none());
     session.check_sight(3., 2, true);
@@ -335,7 +341,7 @@ fn sight_teardown_reverses_only_living_casters_and_always_releases_references() 
     for dead in [false, true] {
         let session = Session::with_sight();
         let db = session.store.shared().environment.calamities.clone();
-        session.cast_sight();
+        session.cast_global();
         session.check_sight(3., 2, true);
         if dead {
             // Isolate the Stop health guard from the separate unit death workflow.
@@ -461,7 +467,7 @@ fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
             parent.mNegativeMorale = 1;
         });
         let age = if applied { 4. } else { 2. };
-        restore_part_cast(&session, POSITIVE, age, [applied, false]);
+        restore_cast(&session, POSITIVE, age, [applied, false]);
         session.check_morale([2 + i32::from(applied), 1], 1);
         session.advance_casts(1.);
         session.check_morale([3, 1], 1);
@@ -565,10 +571,106 @@ fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
         // An intervening action has cleared the original disable. Only a
         // pending bomb should apply it on crossing the five-second threshold.
         let age = if fired { 6. } else { 4. };
-        restore_part_cast(&session, 0, age, [true, fired]);
+        restore_cast(&session, 0, age, [true, fired]);
         session.advance_casts(1.);
         session.check_bomb(Some(PART), (!fired).then_some(0x1c));
         session.advance_casts(8. - age);
         session.check_bomb(None, None);
     }
+}
+
+const CLOAK_TEMPLATE: u32 = 0x2e;
+
+impl Session {
+    fn with_cloaking() -> Self {
+        use ee_sim::ids::AreaTemplateHandle;
+        use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING};
+        use ee_sim::world::heads::AreaEffectTemplateHead;
+
+        let session = Self::with_class(0, true, CLOAKING);
+        let areas = &session.store.shared().areas;
+        let template = areas.templates.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectTemplateFields {
+                mKind: EE_AREA_EFFECT_CLOAKING,
+                mRadius: 4.,
+                mShape: 2,
+                mMode: 1,
+                ..Default::default()
+            },
+            links: Default::default(),
+        });
+        let mut templates = vec![None; CLOAK_TEMPLATE as usize + 1];
+        templates[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
+        areas.manager.lock().unwrap().mTemplates = templates;
+        session
+    }
+
+    fn check_cloaking(&self, active: bool) {
+        use ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING;
+
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(db.is_active(CLOAKING), active);
+            let [caster, target, part] = self.ids.map(|id| world.units().get(id).unwrap());
+            assert_eq!(caster.complex.mCloaked, u32::from(active));
+            assert_eq!((target.complex.mCloaked, part.complex.mCloaked), (0, 0));
+
+            // The cast and its generated area each hold a reference to the caster.
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, if active { [3, 1, 1] } else { [1; 3] });
+            let areas = &world.shared.areas;
+            let template = areas.manager.lock().unwrap().mTemplates[CLOAK_TEMPLATE as usize].unwrap();
+            let references = areas.templates.read(template.raw(), |head| head.count.mReferenceCount);
+            assert_eq!(references, 1 + u32::from(active));
+            let generated = caster.complex.mAreaEffects.items();
+            assert_eq!(generated.len(), usize::from(active));
+            if active {
+                let fields = areas.fields(generated[0].raw());
+                assert_eq!(fields.mKind, EE_AREA_EFFECT_CLOAKING);
+                assert_eq!(fields.mTemplate, Some(template));
+                assert_eq!(fields.mUnit.unwrap().raw() as u64, caster.as_handle());
+                assert_eq!(fields.mPlayer, 1);
+            }
+        });
+    }
+}
+
+#[test]
+fn cloaking_owns_its_generated_area_until_expiry_or_teardown() {
+    for teardown in [false, true] {
+        let session = Session::with_cloaking();
+        session.check_cloaking(false);
+        session.cast_global();
+        session.check_cloaking(true);
+        session.advance_casts(9.);
+        session.check_cloaking(true);
+        if teardown {
+            session.store.shared().environment.calamities.destroy_orders(&session.store);
+        } else {
+            session.advance_casts(1.);
+        }
+        session.check_cloaking(false);
+    }
+}
+
+#[test]
+fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
+    use ee_sim::tech::area_records::AreaVariant;
+
+    let session = Session::with_cloaking();
+    // Recreate the unit archive's generated area before transferring the repaired cast.
+    let (caster, variant) = session.store.update(|world| {
+        let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
+        caster.complex.mCloaked = 1;
+        (caster.as_handle(), AreaVariant::capture(world, 0))
+    });
+    session.store.shared().areas.install_generated(&session.store, CLOAK_TEMPLATE, caster, variant).unwrap();
+    restore_cast(&session, 0, 7., [false; 2]);
+    session.check_cloaking(true);
+    session.advance_casts(2.);
+    session.check_cloaking(true);
+    session.advance_casts(1.);
+    session.check_cloaking(false);
 }
