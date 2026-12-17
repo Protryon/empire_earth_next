@@ -53,7 +53,7 @@ pub(super) enum EffectEnd {
 }
 
 impl EffectEnd {
-    pub(super) fn apply(self, world: &mut crate::World) {
+    fn apply(self, world: &mut crate::World) {
         let effect = match self {
             Self::Visual(effect) => effect,
             Self::Morale { target, positive, applied, effect } => {
@@ -73,17 +73,45 @@ impl EffectEnd {
         }
     }
 
-    /// Capture observes the old link and can change the target. Sample the
-    /// complex part only after delivery and commit the link after this returns.
-    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool) {
-        let effect = match self {
-            Self::Visual(0) => return,
-            Self::Visual(effect) | Self::Morale { effect, .. } => effect,
-        };
-        if capture && effect != 0 {
-            super::calamity_record::OrderObservation::DestroyEffect(effect).emit(owner);
+    pub(super) fn retire(self, cast: Option<(usize, usize)>) -> RetiringEffect {
+        match self {
+            Self::Visual(0) => RetiringEffect { pending: None, cast: None },
+            _ => RetiringEffect { pending: Some(self), cast },
         }
-        owner.update(|world| self.apply(world));
+    }
+}
+
+/// Capture can change the target. The active link must still be visible
+/// during both capture and destruction, and cleared before StopSounds.
+pub(super) struct RetiringEffect {
+    pending: Option<EffectEnd>,
+    cast: Option<(usize, usize)>,
+}
+
+impl RetiringEffect {
+    pub(super) fn advance(&mut self, world: &mut crate::World) {
+        if let Some(end) = self.pending.take() {
+            end.apply(world);
+            if world.has_outputs() {
+                return;
+            }
+        }
+        if let Some((slot, handle)) = self.cast.take() {
+            world.active_casts.clear_effect(slot, handle);
+        }
+    }
+
+    pub(super) fn finish(mut self, owner: &dyn GameWorld, capture: bool) {
+        if capture {
+            if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
+                if *effect != 0 {
+                    super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner);
+                }
+            }
+        }
+        while self.pending.is_some() || self.cast.is_some() {
+            owner.update(|world| self.advance(world));
+        }
     }
 }
 
@@ -339,7 +367,7 @@ mod tests {
         let applied = owner.update(|world| apply_morale(world, target, true, opening));
         assert_eq!((opening, applied), (1, 2));
         assert_eq!(count(), i32::MIN);
-        EffectEnd::Morale { target, positive: true, applied: true, effect: applied }.finish(owner, false);
+        EffectEnd::Morale { target, positive: true, applied: true, effect: applied }.retire(None).finish(owner, false);
         assert_eq!(count(), i32::MAX);
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
@@ -382,11 +410,11 @@ mod tests {
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let count = || owner.inspect(|w| w.units().get(id).unwrap().complex.mNegativeMorale);
         assert_eq!(owner.update(|world| apply_morale(world, target, false, 80)), 80);
-        EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }.finish(owner, false);
-        EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }.finish(owner, false);
+        EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }.retire(None).finish(owner, false);
+        EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }.retire(None).finish(owner, false);
         assert_eq!(count(), 1);
         assert_eq!(owner.update(crate::World::take_outputs), None);
-        EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }.finish(owner, false);
+        EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }.retire(None).finish(owner, false);
         assert_eq!(count(), 0);
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(80))]);
     }

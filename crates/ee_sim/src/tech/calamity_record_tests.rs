@@ -1539,3 +1539,22 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     assert_eq!(state.1, 1);
     assert_eq!([0, 1, 2].map(|i| state.0.active_casts.order(i).unwrap().2.mTimeAlive), [3., 0., 0.]);
 }
+
+#[test]
+fn morale_without_a_reserved_effect_releases_its_counter_and_link_in_one_edit() {
+    use crate::tech::{calamity_orders::EffectEnd, calamity_update::kind};
+    let mut world = crate::World::new();
+    let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let unit = world.units_mut().get_mut(id).unwrap();
+    unit.unit.mComplexUnit = Some(id);
+    unit.complex.mPositiveMorale = 1;
+    let handle = activate_fixture(&mut world.active_casts, kind::MORALE, 1);
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    EffectEnd::Morale { target, positive: true, applied: true, effect: 0 }
+        .retire(Some((0, handle)))
+        .finish(&owner, false);
+    let (world, edits) = owner.0.into_inner().unwrap();
+    assert_eq!(edits, 1);
+    assert_eq!(world.units().get(id).unwrap().complex.mPositiveMorale, 0);
+    assert_eq!(world.active_casts.order(0).unwrap().3.mEffectHandle.mValue, 0);
+}
