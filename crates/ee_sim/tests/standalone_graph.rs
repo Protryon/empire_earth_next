@@ -216,3 +216,38 @@ fn recycled_ids_survive_restore_and_misfiled_tiles_reject_the_whole_installation
     assert_eq!(allocator.new_path_area_id(), 3);
     assert_eq!(allocator.new_path_area_id(), 5);
 }
+
+#[test]
+fn full_routes_reject_inconsistent_reverse_corners_and_path_tiles() {
+    let mut source = source_world();
+    let mut record = EeAStarCmRecord::new();
+    let original = regions(COLUMNS, false);
+    let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+    record.finish_region_restore(loaded);
+    pm::install_standalone(&mut source, record);
+    let bytes = TerrainArchive::save(&source).unwrap();
+
+    // Both references resolve, but only one direction now lists a corner.
+    let mut link = Vec::new();
+    words(&mut link, &[1, 2, 1, 2, 0, 0, 0, 0, 2, 1, 1, 1, 1, -1]);
+    let link_start = bytes.windows(link.len()).position(|row| row == link).unwrap();
+    let mut inconsistent = bytes.clone();
+    inconsistent[link_start + 16..link_start + 20].copy_from_slice(&1u32.to_le_bytes());
+
+    // Sub-sector and continent are unchanged. Only the path area moves.
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    area(&mut left, Table::PathAreas, 2, &column(0));
+    area(&mut right, Table::PathAreas, 2, &column(1));
+    let at = bytes.windows(left.len()).position(|row| row == left).unwrap();
+    let mut shifted = bytes.clone();
+    shifted[at..at + left.len()].copy_from_slice(&right);
+
+    let mut target = World::new();
+    for damaged in [inconsistent, shifted] {
+        assert!(TerrainArchive::decode(&damaged).unwrap().install(&mut target).is_err());
+        assert!(target.map().is_none() && target.areas().is_empty());
+    }
+    let restored = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    check_queries(&target, &restored);
+}
