@@ -279,6 +279,47 @@ pub enum Adjustment {
     Keep,
 }
 
+/// Movement callbacks can alter both the class and the position between passes.
+enum SpawnAlignment {
+    Ship,
+    Flight,
+    Done,
+}
+impl SpawnAlignment {
+    fn next_transform(
+        &mut self,
+        world: &crate::World,
+        product: UnitQueries,
+        placement: [[f32; 4]; 4],
+    ) -> Option<[[f32; 4]; 4]> {
+        use ee_base::math::{transform::RotationOrder, types::GeTransformation};
+        loop {
+            let align = match self {
+                Self::Ship => {
+                    *self = Self::Flight;
+                    world
+                        .unit_classes()
+                        .by_handle(product.class)
+                        .is_some_and(|c| i64::from(c.fields.mDomains) & MOVEMENT_SEA != 0)
+                }
+                Self::Flight => {
+                    *self = Self::Done;
+                    world.unit_classes().by_handle_or_pending(product.class).is_some_and(|c| {
+                        crate::units::cls_dispatch::flies_over(c.fields.mCategory as usize, c.fields.mDomains)
+                    })
+                }
+                Self::Done => return None,
+            };
+            if align {
+                let mut transform = crate::units::rec::unit_in(world, product.unit)?.physical_model.location;
+                let yaw = GeTransformation { m: placement }.orientation().yaw;
+                transform.set_orientation(RotationOrder::Ypr, yaw, 0., 0.);
+                return Some(transform.m);
+            }
+        }
+    }
+}
+
 pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn dock_ship_placement(
         &mut self,
@@ -291,10 +332,8 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     ) -> bool;
 
     fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64;
-    fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]);
+    fn finish_placement(&mut self, product: UnitQueries, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]);
     fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite;
-    fn flies_over(&mut self, class: u64) -> bool;
-    fn cloak_at_spawn(&mut self, created: u64);
     fn creation_sound(&mut self, producer: u64, created: u64);
     fn next_order(&mut self, producer: u64, slot: (usize, usize), created: u64) -> Option<Inheritance>;
     fn inherit_build_target(&mut self, created: u64, target: u64);
@@ -358,13 +397,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             return false;
         }
         let created = h.create_for_producer(unit, made, placement);
-        if i64::from(h.class_profile(made).domains) & MOVEMENT_SEA != 0 {
-            h.align_yaw(created, placement, &mut adjusted);
-        }
-        if h.flies_over(made) {
-            h.align_yaw(created, placement, &mut adjusted);
-        }
-        h.cloak_at_spawn(created);
+        h.finish_placement(UnitQueries { unit: created, class: made }, placement, &mut adjusted);
         created
     } else {
         placement[0][3] = -10000.;
@@ -484,28 +517,18 @@ pub(crate) mod game {
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
             crate::units::uck_dispatch::game::produce_at(self.records.owner, unit, class, m)
         }
-        fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
-            use ee_base::math::{transform::RotationOrder, types::GeTransformation};
-            let Some(mut adj) = rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location) else {
-                return;
-            };
-            let yaw = GeTransformation { m: placement }.orientation().yaw;
-            adj.set_orientation(RotationOrder::Ypr, yaw, 0., 0.);
-            *adjusted = adj.m;
-            self.apply_transform(unit, adjusted);
-        }
         fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite {
             self.map_records(|world| ProductionSite::read(world, producer, made))
         }
-        fn flies_over(&mut self, class: u64) -> bool {
-            crate::units::cls_dispatch::class_flies_over(class)
-        }
-        fn cloak_at_spawn(&mut self, created: u64) {
-            crate::units::step::UnitStep::for_owner(self.records.owner, created, |step| {
+        fn finish_placement(&mut self, product: UnitQueries, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
+            let mut alignment = SpawnAlignment::Ship;
+            let created = product.unit;
+            while let Some(transform) = crate::units::step::UnitStep::for_owner(self.records.owner, created, |step| {
                 let world = step.world;
-                let Some(unit) = step.key.and_then(|key| crate::world::UnitView::from_world_id(world, key)) else {
-                    return;
-                };
+                if let Some(transform) = alignment.next_transform(world, product, placement) {
+                    return Some(transform);
+                }
+                let unit = crate::world::UnitView::from_world_id(world, step.key?)?;
                 let (x, y) = unit.tile_xy();
                 let player = unit.player_in(world).map_or(0, |p| p.id());
                 if world
@@ -521,7 +544,11 @@ pub(crate) mod game {
                 {
                     crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
                 }
-            });
+                None
+            }) {
+                *adjusted = transform;
+                self.apply_transform(created, adjusted);
+            }
         }
         fn creation_sound(&mut self, producer: u64, created: u64) {
             use crate::units::audio::{self, Playback};
@@ -591,21 +618,28 @@ pub(crate) mod game {
         }
         fn adjust_order(&mut self, created: u64, goal: u64, seed: Option<[f32; 3]>) -> Adjustment {
             let owner = self.records.owner;
-            let (location, target) = self.map_records(|world| {
+            use crate::units::eu_more::UnitRecords;
+            let (location, gather) = self.records.records(|world| {
                 let order = goal_obj::GoalRecord::in_world(world, goal);
                 match order.base.map(|g| g.kind) {
                     Some(GOAL_LOCATION) => {
                         (seed.map(|point| (point, order.prepare(goal, GoalAction::Location).2)), None)
                     }
-                    Some(GOAL_ATTACK_UNIT) => (None, gather_target(world, created, order)),
+                    Some(GOAL_ATTACK_UNIT) => {
+                        let gather = gather_target(world, created, order).map(|resource| {
+                            goal_obj::GoalSeed::Gather { resource, storage: 0 }
+                                .insert_in(world, true)
+                                .expect("a gather goal accepts absent targets")
+                        });
+                        (None, gather)
+                    }
                     _ => (None, None),
                 }
             });
             if let Some((point, call)) = location {
                 return Adjustment::Place(call.point_for_owner(owner, point));
             }
-            let Some(target) = target else { return Adjustment::Keep };
-            let gather = crate::units::goal_calls::gather_in(owner, true, target, 0);
+            let Some(gather) = gather else { return Adjustment::Keep };
             goal_obj::delete_goal_in(owner, goal);
             Adjustment::Gather(gather)
         }
