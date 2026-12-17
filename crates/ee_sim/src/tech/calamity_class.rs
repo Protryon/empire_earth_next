@@ -250,6 +250,8 @@ pub struct ClassSnapshot {
     pub unit_class: i32,
     pub radii: [f32; 2],
     pub sight_bonus: f32,
+    pub morale_delay: i32,
+    pub positive: bool,
     pub effects: [u64; 4],
     pub sounds: [u64; 2],
 }
@@ -282,6 +284,8 @@ impl ClassSnapshot {
             unit_class: fields.mUnitClassIndex,
             radii: [fields.mMinimumRadius, fields.mMaximumRadius],
             sight_bonus: fields.mSightBonus,
+            morale_delay: fields.mEffectDuration,
+            positive: fields.mPositive,
             effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4]
                 .map(|p| p as u64),
             sounds: [fields.mSound as u64, fields.mSecondarySound as u64],
