@@ -50,17 +50,11 @@ pub fn is_weather(kind: i32) -> bool {
 pub(crate) struct Weather<'a, H: Effect3DHost>(pub(crate) &'a mut H);
 
 impl<H: Effect3DHost> StormHost for Weather<'_, H> {
-    fn on_map(&mut self, x: i32, y: i32) -> bool {
-        self.0.storm_on_map(x, y)
-    }
     fn is_water(&mut self, x: i32, y: i32) -> bool {
         self.0.storm_is_water(x, y)
     }
     fn ground_z(&mut self, x: i32, y: i32) -> f32 {
         self.0.storm_ground_z(x, y)
-    }
-    fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        self.0.storm_step_toward(from, to)
     }
 }
 impl<H: Effect3DHost> effect_storm::RainHost for Weather<'_, H> {

@@ -435,17 +435,11 @@ pub trait Effect3DHost {
         0
     }
     /// the weather storms' map (the tests' hosts that make no storm: no tile is on it)
-    fn storm_on_map(&mut self, _x: i32, _y: i32) -> bool {
-        false
-    }
     fn storm_is_water(&mut self, _x: i32, _y: i32) -> bool {
         false
     }
     fn storm_ground_z(&mut self, _x: i32, _y: i32) -> f32 {
         0.0
-    }
-    fn storm_step_toward(&mut self, from: [i32; 2], _to: [i32; 2]) -> [i32; 2] {
-        from
     }
     fn storm_ripple(&mut self, _x: f32, _y: f32) {}
     fn rain_media(&mut self) {}
@@ -714,17 +708,11 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn smoke_place(&mut self, point: &Ge3DPoint) -> i32 {
         crate::gfx::effect_obj::a_spawn(self.unit.token, self.call, point)
     }
-    fn storm_on_map(&mut self, x: i32, y: i32) -> bool {
-        (self.storm.on_map)(self.storm.context, x, y)
-    }
     fn storm_is_water(&mut self, x: i32, y: i32) -> bool {
         (self.storm.is_water)(self.storm.context, x, y)
     }
     fn storm_ground_z(&mut self, x: i32, y: i32) -> f32 {
         (self.storm.ground_z)(self.storm.context, x, y)
-    }
-    fn storm_step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        (self.storm.step_toward)(self.call.owner, from, to)
     }
     fn storm_ripple(&mut self, x: f32, y: f32) {
         let token = self.unit.token;

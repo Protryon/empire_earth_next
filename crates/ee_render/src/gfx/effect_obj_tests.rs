@@ -146,10 +146,8 @@ fn world_once() {
             unit_graphic: unused(),
             storm: crate::gfx::ffi_effect::EeGfxStormHost {
                 context: std::ptr::null_mut(),
-                on_map: unused(),
                 is_water: unused(),
                 ground_z: unused(),
-                step_toward: unused(),
             },
             answers3d: EeGfxEffectAnswers3D {
                 animation_sound: unused(),

@@ -1,5 +1,5 @@
 //! Storm media, persistence and STRM capture. The simulator chooses the
-//! route, shapes the initial footprint and advances the weather RNG.
+//! route and advances weather, including the authoritative snow bounds.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
@@ -7,11 +7,13 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 use ee_base::math::um;
-use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
+use ee_sim::app::storm::{self as st, EeAppStormFields, StormState};
 use ee_sim::app::storm::{StormRoute, STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW, STORM_UNKNOWN};
 use ee_sim::app::{capture::Recording, capture_record::Payload};
 use ee_sim::records::EeEnvironmentFields;
-use ee_sim::world::environment::{Environment, StormArea, StormRect};
+#[cfg(test)]
+use ee_sim::world::environment::StormArea;
+use ee_sim::world::environment::{Environment, StormRect};
 
 use super::persistent::Pf;
 use super::P;
@@ -28,19 +30,11 @@ const EFFECT_SNOW: i64 = 0xac;
 /// with it). Made by [`new_storm`], freed by [`delete_storm`]; `P` is its address.
 #[derive(Default)]
 pub struct Storm {
-    /// the step's members (ee_sim app storm.rs)
-    fields: EeAppStormFields,
-    /// the route, last tile first (`mPath`)
-    path: Vec<[i32; 2]>,
-    /// the effect's tiles' bounds (`IsInStorm`'s)
-    area: StormArea,
-    route: StormRoute,
+    simulation: StormState,
     /// Live, referenced weather effect. Only assigned after a successful lookup.
     effect: P,
     /// The save's numeric ID owns no effect and may be dropped without repair.
     pending_effect: u32,
-    /// the route request (referenced)
-    request: P,
     /// its environment manager
     manager: P,
 }
@@ -50,15 +44,11 @@ fn sm<'a>(s: P) -> &'a mut Storm {
 }
 
 fn fields<'a>(s: P) -> &'a mut EeAppStormFields {
-    &mut sm(s).fields
+    &mut sm(s).simulation.fields
 }
 
 fn effect<'a>(s: P) -> &'a mut P {
     &mut sm(s).effect
-}
-
-fn request<'a>(s: P) -> &'a mut P {
-    &mut sm(s).request
 }
 
 fn effect_head_record<'a>(eff: P) -> &'a mut EeGfxEffectRecord {
@@ -66,14 +56,8 @@ fn effect_head_record<'a>(eff: P) -> &'a mut EeGfxEffectRecord {
     super::records::at_head_mut(p, 0)
 }
 
-/// `effect->GetCenterPoint()`: the storm effect's centre tile (its record's)
-fn storm_center(effect: P) -> [i32; 2] {
-    let s = &effect_head_record(effect).storm;
-    [s.center_x as i32, s.center_y as i32]
-}
-
 fn area(s: P) -> StormRect {
-    sm(s).area.bounds()
+    sm(s).simulation.area.bounds()
 }
 
 /// The storm's effect's record (its head's first member).
@@ -86,7 +70,6 @@ fn new_storm(storm_type: i32, manager: P) -> P {
     let s = Box::into_raw(Box::new(Storm { manager, ..Storm::default() })) as P;
     *fields(s) = st::new_fields(storm_type);
     *effect(s) = 0;
-    *request(s) = 0;
     s
 }
 
@@ -104,10 +87,6 @@ fn effect_reference(eff: P) {
 fn effect_release(eff: P) {
     // SAFETY: the storm holds a reference to this live effect until release.
     unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_release(eff as *mut EeGfxEffectHead) }
-}
-
-fn effect_tile_count(eff: P) -> u32 {
-    ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count(effect_head_record(eff))
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
@@ -128,7 +107,7 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, s: P) {
     let kind = fields(s).mType;
     let route = StormRoute::choose(world, kind.into(), &env.random);
-    sm(s).route = route;
+    sm(s).simulation.route = route;
     let visited = route.footprint(world, kind.into(), &env.random);
     let graphic = if st::is_rain(kind) {
         env.graphic_effects().get(EFFECT_RAIN as u32)
@@ -145,36 +124,13 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     super::fx_world::ee_gamecpp_fw_weather(eff_mgr, &visited, graphic as *mut c_void, &mut eff_handle);
     *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[eff_handle as i64], &[]) as usize;
     effect_reference(*effect(s));
-    effect_bounds(s);
     effect_record(s).storm.sustained = true;
-    storm_request_route(world, s);
-    fields(s).mState = 2;
-}
-
-/// `IsOver`: no effect, or finished.
-fn storm_is_over(s: P) -> bool {
-    *effect(s) == 0 || fields(s).mState == 6
-}
-
-fn cancel_request(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
-    let r = *request(s);
-    if r != 0 {
-        ee_sim::astar::request::cancel_and_release(world, r as u64);
-        *request(s) = 0;
-    }
-}
-
-/// `RequestRoute`: the old request cancelled, a route requested with the kind's planner.
-fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
-    cancel_request(world, s);
-    let route = sm(s).route;
-    let kind = fields(s).mType;
-    *request(s) = route.request(world, kind.into()) as P;
+    sm(s).simulation.begin(world, visited);
 }
 
 /// `Release`: the route request cancelled, the effect ended and released.
 fn storm_release(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
-    cancel_request(world, s);
+    sm(s).simulation.cancel(world);
     if *effect(s) == 0 {
         return;
     }
@@ -191,10 +147,10 @@ fn storm_load(s: P, f: Pf) -> i32 {
     if r != 0 {
         return 0;
     }
-    sm(s).path.resize(count as usize, [0, 0]);
+    sm(s).simulation.path.resize(count as usize, [0, 0]);
     for i in 0..count as usize {
         if r == 0 {
-            r = point_io(&mut sm(s).path[i], f, false);
+            r = point_io(&mut sm(s).simulation.path[i], f, false);
         }
     }
     if r != 0 {
@@ -202,10 +158,10 @@ fn storm_load(s: P, f: Pf) -> i32 {
     }
     let mut bounds = area(s);
     rect_io(&mut bounds, f, false);
-    point_io(&mut sm(s).route.start, f, false);
-    point_io(&mut sm(s).route.goal, f, false);
+    point_io(&mut sm(s).simulation.route.start, f, false);
+    point_io(&mut sm(s).simulation.route.goal, f, false);
     rect_io(&mut bounds, f, false);
-    sm(s).area.set(bounds);
+    sm(s).simulation.area.set(bounds);
     let mut buf = [0u8; 4];
     r = super::cpp_file_read_bytes(f.0, &mut buf) as i64;
     sm(s).pending_effect = u32::from_ne_bytes(buf);
@@ -227,42 +183,40 @@ fn storm_load(s: P, f: Pf) -> i32 {
 /// `Restore` (RepairPointers): the effect from its saved handle (9 when it is gone), an empty route's effect not
 /// sustained, the name again; a routing storm routes again (state 8).
 fn storm_restore(s: P) -> i32 {
-    let mut result = 0;
     let handle = std::mem::take(&mut sm(s).pending_effect);
     *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-    if *effect(s) != 0 {
-        effect_reference(*effect(s));
-    } else {
-        *effect(s) = 0;
-        result = 9;
+    if *effect(s) == 0 {
+        return 9;
     }
-    if sm(s).path.is_empty() && *effect(s) != 0 {
-        effect_record(s).storm.sustained = false;
+    effect_reference(*effect(s));
+    let record = effect_record(s);
+    // Old saves have the storm's ordered tile list only in the effect section.
+    let center = [record.storm.center_x, record.storm.center_y];
+    sm(s).simulation.restore(center, ee_render::gfx::ffi_effect::storm_tiles(record));
+    if sm(s).simulation.path.is_empty() {
+        record.storm.sustained = false;
     }
-    if fields(s).mState == 2 {
-        fields(s).mState = 8;
-    }
-    result
+    0
 }
 
 /// `Save`: as `Load`; always 0.
 fn storm_save(s: P, f: Pf) -> i32 {
-    let count = sm(s).path.len() as u32;
+    let count = sm(s).simulation.path.len() as u32;
     let mut r = f.write_ulong(count);
     if r != 0 {
         return 0;
     }
     for i in 0..count as usize {
         if r == 0 {
-            r = point_io(&mut sm(s).path[i], f, true);
+            r = point_io(&mut sm(s).simulation.path[i], f, true);
         }
     }
     if r != 0 {
         return 0;
     }
     rect_io(&mut area(s), f, true);
-    point_io(&mut sm(s).route.start, f, true);
-    point_io(&mut sm(s).route.goal, f, true);
+    point_io(&mut sm(s).simulation.route.start, f, true);
+    point_io(&mut sm(s).simulation.route.goal, f, true);
     rect_io(&mut area(s), f, true);
     let handle = effect_record(s).handle;
     let k = *fields(s);
@@ -280,95 +234,35 @@ fn storm_save(s: P, f: Pf) -> i32 {
     0
 }
 
-/// The step's host (ee_sim app storm.rs): each fact one case.
-struct Host<'a> {
-    storm: P,
-    world: &'a dyn ee_sim::world::game_hooks::GameWorld,
-}
-
-impl StormHost for Host<'_> {
-    fn take_ready_path(&mut self) -> bool {
-        let handle = *request(self.storm);
-        if handle == 0 {
-            return true;
-        }
-        let Some(mut tiles) = self.world.update(|world| ee_sim::astar::request::take_completed(world, handle as u64))
-        else {
-            return false;
-        };
-        tiles.reverse();
-        let storm = sm(self.storm);
-        storm.path = tiles;
-        storm.request = 0;
-        true
-    }
-    fn request_route(&mut self) {
-        storm_request_route(self.world, self.storm);
-    }
-    fn path_len(&mut self) -> usize {
-        sm(self.storm).path.len()
-    }
-    fn distance_squared(&mut self, goal: bool) -> i32 {
-        // the effect's centre to the goal or the route's next tile (U2DPoint<long>::DistanceToSquared)
-        let c = storm_center(*effect(self.storm));
-        let t = target(self.storm, goal);
-        let (dx, dy) = (c[0].wrapping_sub(t[0]), c[1].wrapping_sub(t[1]));
-        dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
-    }
-    fn pop_path(&mut self) {
-        sm(self.storm).path.pop();
-    }
-    fn move_to(&mut self, goal: bool) {
-        let t = target(self.storm, goal);
-        let mut bounds = area(self.storm);
-        super::ro_views::storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
-        sm(self.storm).area.set(bounds);
-    }
-    fn tile_count(&mut self) -> u32 {
-        effect_tile_count(*effect(self.storm))
-    }
-    fn end_effect(&mut self) {
-        end_effect(self.storm);
-    }
-    fn set_effect_intensity(&mut self, intensity: f32) {
-        if *effect(self.storm) != 0 {
-            effect_record(self.storm).storm.intensity = intensity;
-        }
-    }
-    fn game_speed(&mut self) -> f32 {
-        super::records::g_rts().mGameSpeed
-    }
-    fn reset_color(&mut self) {
-        // `mManager->mC18 = gStormColor` (a default GEColor: white)
-        ef(sm(self.storm).manager).mC18 = ee_base::math::types::GeColor { red: 1.0, green: 1.0, blue: 1.0 };
-    }
-}
-
-/// The goal (`goal`) or the route's next tile (`mPath.back()`).
-fn target(s: P, goal: bool) -> [i32; 2] {
-    let st = sm(s);
-    if goal {
-        st.route.goal
-    } else {
-        *st.path.last().expect("a route")
-    }
-}
-
 /// The effect ended now (its elapsed time its duration).
 fn end_effect(s: P) {
     let r = effect_record(s);
     r.storm.elapsed = r.storm.duration as f32; // the C++'s implicit unsigned -> float
 }
 
-/// The storm's area from its effect's tiles (`storm_bounds`).
-fn effect_bounds(s: P) {
-    let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
-    let mut bounds = area(s);
-    super::ro_views::storm_bounds(record, &mut bounds);
-    sm(s).area.set(bounds);
+/// Mirror the simulator's new geometry for rendering and the legacy effect
+/// archive. No movement decision reads the effect back.
+fn publish_move(s: P) {
+    let handle = *effect(s);
+    if handle == 0 {
+        return;
+    }
+    let state = &sm(s).simulation;
+    let bounds = state.area.bounds();
+    let [x, y] = state.center;
+    let record = effect_head_record(handle);
+    ee_render::gfx::ffi_effect::ee_gfx_storm_new(record, &state.tiles);
+    record.storm.center_x = x;
+    record.storm.center_y = y;
+    record.bounding_radius =
+        (bounds.right.wrapping_sub(bounds.left) / 2).max(bounds.bottom.wrapping_sub(bounds.top) / 2) as f32;
+    let mut t = ee_base::math::types::GeTransformation::IDENTITY;
+    t.m[0][3] = x as f32;
+    t.m[1][3] = y as f32;
+    t.m[2][3] = super::map::world_terrain().z(x as u32, y as u32);
+    ee_render::gfx::effect_obj::ee_gfx_effect_set_transformation(handle as *mut EeGfxEffectHead, t);
 }
 
-/// `Step`: ee_sim app storm.rs's step over the host, then its STRM record (TEST ONLY).
 fn storm_step(
     world: &dyn ee_sim::world::game_hooks::GameWorld,
     s: P,
@@ -376,10 +270,21 @@ fn storm_step(
     env: &Environment,
     recording: &Recording,
 ) {
-    // the record copied in and back, as ee_app_storm_step did (no host operation touches it)
-    let mut k = *fields(s);
-    st::step(&mut k, &mut Host { storm: s, world }, time, &env.random);
-    *fields(s) = k;
+    if sm(s).simulation.move_due(world, time, recording) {
+        publish_move(s);
+    }
+    let output = sm(s).simulation.finish(world, time, &env.random);
+    if output.end_effect && *effect(s) != 0 {
+        end_effect(s);
+    }
+    if output.reset_color {
+        ef(sm(s).manager).mC18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+    }
+    if let Some(value) = output.intensity {
+        if *effect(s) != 0 {
+            effect_record(s).storm.intensity = value;
+        }
+    }
     capture_storm(s, 1, time, recording);
 }
 
@@ -400,21 +305,21 @@ fn capture_storm(s: P, phase: u32, time: u32, recording: &Recording) {
     r.u32(k.mNextMoveTime as u32);
     r.u32(k.mEndTime as u32);
     r.u32(k.mIsSevere as u32);
-    let (start, goal, a) = (sm(s).route.start, sm(s).route.goal, area(s));
+    let (start, goal, a) = (sm(s).simulation.route.start, sm(s).simulation.route.goal, area(s));
     for v in [start[0], start[1], goal[0], goal[1], a.top, a.left, a.bottom, a.right] {
         r.i32(v as i32);
     }
-    r.u32(sm(s).path.len() as u32);
-    for p in sm(s).path.clone() {
+    r.u32(sm(s).simulation.path.len() as u32);
+    for p in sm(s).simulation.path.clone() {
         r.i32(p[0] as i32);
         r.i32(p[1] as i32);
     }
-    r.u32((*request(s) != 0) as u32);
+    r.u32((sm(s).simulation.request != 0) as u32);
     if *effect(s) != 0 {
-        let c = storm_center(*effect(s));
+        let c = sm(s).simulation.center;
         r.i32(c[0] as i32);
         r.i32(c[1] as i32);
-        r.u32(effect_tile_count(*effect(s)));
+        r.u32(sm(s).simulation.tiles.len() as u32);
     } else {
         r.u32(0xffff_ffff);
     }
@@ -434,7 +339,7 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
         storm_begin(world, &env, s);
         capture_storm(s, 0, 0, recording);
         let storm = sm(s);
-        env.add_storm(m, s, &storm.fields, storm.area.clone());
+        env.add_storm(m, s, &storm.simulation.fields, storm.simulation.area.clone());
     }
 }
 
@@ -524,7 +429,7 @@ fn update_storms(
     let mut remaining = storms.len();
     for (i, s) in storms.into_iter().enumerate().rev() {
         storm_step(world, s, time, env, recording);
-        if storm_is_over(s) {
+        if sm(s).simulation.is_over() {
             storm_release(world, s);
             env.remove_storm(m, i);
             remaining -= 1;
@@ -566,7 +471,7 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
             r = storm_load(s, f) as i64;
         }
         let storm = sm(s);
-        env.add_storm(m, s, &storm.fields, storm.area.clone());
+        env.add_storm(m, s, &storm.simulation.fields, storm.simulation.area.clone());
     }
     if r != 0 {
         return r as i32;
