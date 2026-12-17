@@ -19,45 +19,7 @@ pub fn attack_in(
     target: u64,
     convert: bool,
 ) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, arg),
-        GoalAction::NewAttack { convert },
-        (attacker, target),
-        &mut EeUnitsGoalIo::default(),
-    )
-}
-/// The owner change can retire the launcher. Resolve its current complex
-/// link before allocating, so a missing actor consumes no goal ID.
-pub(crate) struct RequiredAttacker<U>(pub U);
-
-impl<U: super::unit_queries::UnitAddress> GoalMutation for RequiredAttacker<U> {
-    type Pending = Option<(u64, u64)>;
-
-    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        let actor = self.0.handle(world);
-        if actor == 0 {
-            return None;
-        }
-        let goal = GoalSeed::Bare(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT).insert_in(world, false)?;
-        Some((goal, actor))
-    }
-}
-
-#[cfg(not(test))]
-impl<U: super::unit_queries::UnitAddress> RequiredAttacker<U> {
-    pub(crate) fn attack(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Option<u64> {
-        let (goal, actor) = self.commit_for(owner)?;
-        initialize_for_owner(
-            owner,
-            goal,
-            crate::combat::goal_dispatch::GOAL_ATTACK_UNIT,
-            GoalAction::NewAttack { convert: false },
-            (actor, target),
-            &mut EeUnitsGoalIo::default(),
-        );
-        Some(goal)
-    }
+    GoalSeed::Attack { attacker, target, convert }.allocate_for(owner, arg).expect("attack accepts absent targets")
 }
 
 pub fn attack_ground_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, point: [f32; 3]) -> u64 {
@@ -135,14 +97,22 @@ pub fn heal_in(
     arg: bool,
     healee: impl super::unit_queries::UnitAddress,
 ) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::rust_goal::GOAL_HEAL_UNIT, arg),
-        GoalAction::NewHeal,
-        (healee, 0),
-        &mut EeUnitsGoalIo::default(),
-    )
+    HealOrder { healee, arg }.commit_for(owner)
 }
+
+struct HealOrder<U> {
+    healee: U,
+    arg: bool,
+}
+
+impl<U: super::unit_queries::UnitAddress> GoalMutation for HealOrder<U> {
+    type Pending = u64;
+
+    fn prepare_in(self, world: &mut crate::World) -> u64 {
+        GoalSeed::Heal(self.healee.handle(world)).insert_in(world, self.arg).expect("heal accepts absent targets")
+    }
+}
+
 pub fn patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, group: u64, target: u64) -> u64 {
     GoalSeed::PatrolRoute { group, target }.allocate_for(owner, arg).expect("a patrol accepts absent targets")
 }

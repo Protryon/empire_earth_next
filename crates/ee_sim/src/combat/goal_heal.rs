@@ -40,8 +40,8 @@ pub struct EeCombatHealGoal {
     pub elapsed: u32,
 }
 
-/// A copy transfers the patient and samples its current position, resetting the timer.
-pub(super) fn clone_in(world: &mut crate::World, goal: u64, target: u64) {
+/// Both fresh and copied orders retain the patient and sample its current position.
+pub(crate) fn create_in(world: &mut crate::World, goal: u64, target: u64) {
     let result = (goal, Patient::New(target)).prepare_in(world);
     debug_assert!(matches!(result, Ok(0)));
 }
