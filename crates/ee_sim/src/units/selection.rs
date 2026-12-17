@@ -12,7 +12,6 @@ use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 pub trait SelectionRecords: GroupRecords {
     fn selection_candidate(&self, unit: u64) -> Option<go::GroupUnit>;
     fn has_doppelganger(&self, player: u64, unit: u64) -> bool;
-    fn viewed_unit(&self, player: u64) -> u64;
     fn sees_all(&self, player: u64) -> bool;
 }
 

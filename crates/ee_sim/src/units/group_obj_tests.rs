@@ -150,6 +150,9 @@ impl GroupRecords for World {
     fn saved_group_at(&self, _player: u64, index: i64) -> u64 {
         self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
     }
+    fn viewed_unit(&self, _player: u64) -> u64 {
+        self.viewed
+    }
     fn selection_pair(&self, _player: u64) -> SelectionPair {
         SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
@@ -253,7 +256,12 @@ impl GroupHost for World {
         }
         self.inspect(|world, records| fill.candidates(world, records))
     }
-    fn install_selection(&mut self, target: G, source: G) {
+    fn transfer_selection(&mut self, source: SelectionSource) -> u64 {
+        let (copy, viewed) = self.inspect(|world, records| source.prepare(world, records));
+        for unit in copy.previous {
+            self.dereference_unit(unit);
+        }
+        let (target, source) = (copy.target, copy.source);
         // This fixture keeps synthetic unit handles in a separate table.
         let copied = self.update_world(|world| {
             install_selection(world, target, source);
@@ -262,6 +270,7 @@ impl GroupHost for World {
         for unit in copied {
             self.reference_unit(unit);
         }
+        viewed
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
@@ -1143,9 +1152,6 @@ impl crate::units::selection::SelectionRecords for World {
     }
     fn has_doppelganger(&self, _player: u64, unit: u64) -> bool {
         self.hidden == Some(unit)
-    }
-    fn viewed_unit(&self, _player: u64) -> u64 {
-        self.viewed
     }
     fn sees_all(&self, _player: u64) -> bool {
         self.sees_all
