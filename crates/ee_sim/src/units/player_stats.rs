@@ -390,7 +390,7 @@ impl super::player::PlayerMutation for Record {
         let state = crate::world::WorldView::from_world(world);
         let flags = RecordContext {
             shutdown: world.shared.shutting_down(),
-            loading: state.as_ref().is_some_and(|v| v.loading_saved_game()),
+            loading: state.as_ref().map_or(world.native_restore, |v| v.loading_saved_game()),
             editor,
             game_screen_active: state.as_ref().is_none_or(|v| v.game_screen_active()),
         }

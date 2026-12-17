@@ -1328,7 +1328,7 @@ impl EpochReached {
         }
         let node = (|| {
             let tree = tree?;
-            let loading = WorldView::from_world(world).is_some_and(|v| v.loading_saved_game());
+            let loading = WorldView::from_world(world).map_or(world.native_restore, |v| v.loading_saved_game());
             let tech = world.tech_mut();
             if !loading {
                 let current = tech.tree_fields(tree).mCurrentEpoch;

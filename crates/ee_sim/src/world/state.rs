@@ -110,6 +110,8 @@ pub struct World {
     pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
     /// Variant-only installations may not know the rest of the match options.
     pub(super) standalone_variant: u32,
+    /// Only true during native save replay without a published game header.
+    pub(crate) native_restore: bool,
     /// The active standalone round owns the cinematic flag. Keep only its
     /// generational manager ID here so nested gameplay sees transitions too.
     pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
@@ -290,6 +292,7 @@ impl World {
             data: shared.data(),
             standalone_options: None,
             standalone_variant: 0,
+            native_restore: false,
             standalone_cinematic: None,
             timing: Default::default(),
             shared,
@@ -384,6 +387,7 @@ impl World {
         }
         self.standalone_options = None;
         self.standalone_variant = 0;
+        self.native_restore = false;
         self.standalone_cinematic = None;
         self.llm.clear();
         self.goals.clear();

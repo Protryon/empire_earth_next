@@ -140,7 +140,7 @@ fn first_sighting(world: &mut World, player: u64) {
     let state = crate::world::WorldView::from_world(world);
     let flags = if world.shared.shutting_down() {
         EE_UNITS_STATS_SHUTDOWN
-    } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
+    } else if state.as_ref().map_or(world.native_restore, |v| v.loading_saved_game()) {
         EE_UNITS_STATS_LOADING
     } else if editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
         EE_UNITS_STATS_EDITOR
