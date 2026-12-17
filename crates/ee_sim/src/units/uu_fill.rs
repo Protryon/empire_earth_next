@@ -229,19 +229,14 @@ impl<M> AttachPose<M> {
 
     pub(crate) fn resolve<H: LfHost<Model = M> + ?Sized>(self, h: &mut H) -> (bool, [f32; 3]) {
         let Self { model, slot, input: mut i, recording } = self;
-        let part = h.part(&model, slot);
-        if part.tag_count.is_some() {
-            i.point_count = part.points.len() as i32;
-        }
+        let frame = h.sound_frame(&model);
+        let part = h.weapon(&model, slot, i.weapon_index as usize, frame);
+        i.point_count = part.count.unwrap_or_default() as i32;
         let mut chain = Vec::new();
-        if i.point_count != 0 {
-            let frame = h.sound_frame(&model);
-            if let Some(&tag) = part.points.get(i.weapon_index as usize) {
-                let data = h.tag_chain(&model, tag, frame);
-                i.point = data.point;
-                chain = data.transforms;
-                i.chain = chain.len() as i32;
-            }
+        if let Some(data) = part.chain.filter(|_| i.point_count != 0) {
+            i.point = data.point;
+            chain = data.transforms;
+            i.chain = chain.len() as i32;
         }
         let out: EeCombatLaunchOut = launch(&i, &chain);
         if let Some(mut r) = recording.record(TAG_CBAP) {
