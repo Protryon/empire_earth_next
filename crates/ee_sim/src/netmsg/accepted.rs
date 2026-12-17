@@ -25,6 +25,18 @@ pub(super) fn sender(world: &World, slot: u8) -> Option<&Player> {
     world.players().find(|(id, p)| id.raw() != 0 && p.rts.mSlot == slot).map(|(_, p)| p)
 }
 
+/// Resolve a saved unit at execution time. Staged published slots take
+/// precedence over the installed roster during load.
+pub(super) fn linked_unit(world: &World, id: u32) -> Option<u64> {
+    if WorldView::from_world(world).is_some() {
+        use super::Simulation;
+        let handle = super::View(world).unit_by_id(id);
+        return (handle != 0).then_some(handle);
+    }
+    let player = world.player(crate::ids::SavedUnitId::new(id).player()?)?.as_handle();
+    crate::units::player_units::UnitQuery::ById { player, id }.resolve(world).filter(|&handle| handle != 0)
+}
+
 /// Only commands already admitted by the transport and fast-selection checks.
 /// No backing message, player pointer or group handle survives decoding.
 #[must_use]

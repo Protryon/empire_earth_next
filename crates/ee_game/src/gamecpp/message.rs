@@ -969,27 +969,6 @@ pub fn msg_sound(cue: MessageSound) {
     }
 }
 
-/// EE_NETMSG_OP_SELECT_LIST: the ids added to and removed from (0), added to (1) or made (2) the player's selection.
-pub fn msg_select_list(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: SelectionList, ids: &[i32]) {
-    let mut groups = gh::GameGroups::for_owner(owner);
-    match how {
-        SelectionList::Toggle => selection::add_units(&mut groups, pl as u64, ids, true),
-        SelectionList::Add => selection::add_units(&mut groups, pl as u64, ids, false),
-        SelectionList::Replace => selection::select_units(&mut groups, pl as u64, ids),
-    }
-}
-
-/// The network message uses a signed ID for removal and an unsigned ID for addition.
-pub fn msg_select(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: SingleSelection, id: i64) {
-    let mut groups = gh::GameGroups::for_owner(owner);
-    match how {
-        SingleSelection::Remove => selection::remove_unit_from_selected(&mut groups, pl as u64, id as i32 as i64),
-        SingleSelection::Add => selection::add_unit_to_selected(&mut groups, pl as u64, id as u32 as i64, true),
-        SingleSelection::Replace => selection::select_unit(&mut groups, pl as u64, id as u32 as i64, true, true),
-        SingleSelection::Clear => unselect_all(owner, pl),
-    }
-}
-
 /// EEPlayer::SetGameResult.
 fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, state: i64) {
     // SAFETY: the live player
@@ -1156,21 +1135,6 @@ pub fn msg_player_act(
                 recording,
             );
         }
-        PlayerCommand::ClearSaved { index } => {
-            // SAFETY: the live player (EEPlayer::ClearSavedGroup)
-            ee_sim::units::player_body::clear_saved_group(
-                &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-                pl as u64,
-                index as u8 as i32,
-            );
-        }
-        PlayerCommand::AssignSaved { index } => {
-            group_obj::assign(
-                &mut gh::GameGroups::for_owner(owner),
-                group(md::saved_group(pl, index)),
-                group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
-            );
-        }
         PlayerCommand::Acknowledge { unit } => {
             selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64);
         }
@@ -1184,27 +1148,6 @@ pub fn msg_player_act(
                 let (ty, index) = (category as u32, item as i32);
                 let queued = refs.economy(|e| e.queued(ty, index)) != 0;
                 refs.economy(|e| e.remove_queued(owner, ty, index, queued));
-            }
-        }
-        PlayerCommand::PatrolGroup { unit_id } => {
-            let unit = crate::gamecpp::gameops_direct::un_cast_complex(
-                crate::gamecpp::gameops_direct::world_unit(0, &[unit_id], &[]) as usize,
-                &[],
-                &[],
-            ) as usize;
-            if unit != 0 {
-                use super::records::{read_unit_in, UnitKey};
-                // Selection can change the group. Visit the original points in order.
-                let points = read_unit_in(owner, UnitKey::Handle(unit), |world, unit| {
-                    Some(world.patrol_groups().get_raw(unit.complex.mPatrolGroup?.to_raw())?.points().to_vec())
-                })
-                .unwrap_or_default();
-                let mut groups = gh::GameGroups::for_owner(owner);
-                for point in points {
-                    if !selection::try_select_unit(&mut groups, pl as u64, point, true) {
-                        break;
-                    }
-                }
             }
         }
     }

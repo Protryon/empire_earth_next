@@ -27,19 +27,6 @@ pub enum GameMessage {
     StartLoading,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectionList {
-    Toggle,
-    Add,
-    Replace,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SingleSelection {
-    Remove,
-    Add,
-    Replace,
-    Clear,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitCommand {
     Halt,
     GoFanatic,
@@ -60,14 +47,11 @@ pub enum PlayerCommand {
     RedrawMinimap,
     IncrementEpic,
     Cheat { code: i64, arg: i64 },
-    ClearSaved { index: i64 },
-    AssignSaved { index: i64 },
     Acknowledge { unit: u64 },
     LockCiv,
     Remove,
     RemoveImprovement { category: i64, item: i64 },
     UpdateJit,
-    PatrolGroup { unit_id: i64 },
 }
 /// A gate is built for the player named in the record, independently of
 /// the sender's network slot. Both AI and network commands use this layout.
@@ -336,16 +320,11 @@ pub trait MsgHost {
     fn player(&mut self, index: i64) -> u64;
     fn current(&mut self) -> u64;
     fn group(&mut self, player: u64) -> u64;
-    fn saved_group(&mut self, player: u64, index: i64) -> u64;
-    fn group_add(&mut self, handle: u64, unit: u64);
-    fn group_clear(&mut self, handle: u64);
     fn kill(&mut self, unit: u64);
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
-    fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]);
-    fn select(&mut self, player: u64, how: SingleSelection, id: i64);
     fn disband(&mut self, player: u64, unit: u64, fraction: f32);
     fn refund(&mut self, quote: DeleteRefund);
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
@@ -450,13 +429,12 @@ pub fn box_ids(list: &[u8]) -> Vec<i32> {
     ids
 }
 
-/// One body's context: the host, the message, its originating slot, its record, its list.
+/// One body's context: the host, the message, its originating slot, and its record.
 struct Body<'h, 'r, H: MsgHost + ?Sized> {
     h: &'h mut H,
     message: u64,
     slot: u8,
     m: Record<'r>,
-    list: &'r [u8],
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
@@ -491,14 +469,6 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
         self.h.order(player, group, order)
     }
 
-    /// The selection toggles' passes (twice while a selection is replayed), recorded.
-    fn passes(&mut self) -> u32 {
-        let executing = self.h.executing_selection() as u8;
-        let passes = decide::ee_netmsg_selection_passes(executing);
-        self.decision(DecisionKind::SelectionPasses, &[executing as i64, passes as i64]);
-        passes
-    }
-
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
     fn local_playback(&mut self) -> bool {
         if !self.h.is_playback() {
@@ -526,133 +496,28 @@ pub fn execute<'r>(
     message_type: u8,
     slot: u8,
     record: &'r mut [u8],
-    list: &'r [u8],
+    list: &[u8],
 ) -> Option<AcceptedEdit<'r>> {
-    let mut b = Body { h, message, slot, m: Record::new(message_type, record), list };
+    let mut b = Body { h, message, slot, m: Record::new(message_type, record) };
     if message_type == t::REPLANT_FARMS {
         return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, b.m.u32(1))));
     }
-    if selection(&mut b, message_type) || orders(&mut b, message_type) || units_bodies(&mut b, message_type) {
+    if let Some(mut input) = AcceptedSelection::from_record(slot, &b.m, list) {
+        if input.toggles() {
+            input.executing_selection = b.h.executing_selection();
+        }
+        return Some(AcceptedEdit::Selection(input));
+    }
+    if orders(&mut b, message_type) || units_bodies(&mut b, message_type) {
         return None;
     }
     let order = players(&mut b, message_type)?;
     Some(AcceptedEdit::Player(PlayerEdit { order, record: b.m }))
 }
 
-/// The selection's messages.
-fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
-    match message_type {
-        // EEMSelectUnits (0x4c606b), EEMAddUnitsToSelectedGroup (0x4bb44b): the box selection's units
-        t::SELECT_UNITS | t::ADD_UNITS_TO_SELECTED_GROUP => {
-            let p = b.sender();
-            let ids = box_ids(b.list);
-            b.h.select_list(
-                p,
-                if message_type == t::SELECT_UNITS { SelectionList::Replace } else { SelectionList::Add },
-                &ids,
-            );
-        }
-        // EEMAddAndRemoveUnitsFromSelectedGroup (0x4badd0): toggles them (twice while a selection is replayed)
-        t::ADD_AND_REMOVE_UNITS_FROM_SELECTED_GROUP => {
-            let p = b.sender();
-            let ids = box_ids(b.list);
-            for _ in 0..b.passes() {
-                b.h.select_list(p, SelectionList::Toggle, &ids);
-            }
-        }
-        // EEMAddUnitToSelectedGroup (0x4bb2a2): toggles one unit (twice while a selection is replayed)
-        t::ADD_UNIT_TO_SELECTED_GROUP => {
-            let p = b.sender();
-            let id = b.m.u32(1) as i64;
-            let u = b.h.inspect(|v| v.unit_by_id(id as u32));
-            if u != 0 {
-                for _ in 0..b.passes() {
-                    let g = b.group(p);
-                    let holds = b.h.inspect(|v| {
-                        let c = v.complex(u);
-                        v.group_contains(g, c)
-                    });
-                    b.h.select(p, if holds { SingleSelection::Remove } else { SingleSelection::Add }, id);
-                }
-            }
-        }
-        // EEMAlwaysAddUnitToSelectedGroup (0x4bb479): adds the unit if it still exists (never removes it)
-        t::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP => {
-            let p = b.sender();
-            let id = b.m.u32(1) as i64;
-            if b.h.inspect(|v| v.unit_by_id(id as u32)) != 0 {
-                b.h.select(p, SingleSelection::Add, id);
-            }
-        }
-        // EEMRemoveUnitFromSelectedGroup (0x4c3d36), EEMSelectUnit (0x4c5c80), EEMUnselectAllUnits (0x4c889e)
-        t::REMOVE_UNIT_FROM_SELECTED_GROUP | t::SELECT_UNIT | t::UNSELECT_ALL_UNITS => {
-            let p = b.sender();
-            let (which, id) = match message_type {
-                t::REMOVE_UNIT_FROM_SELECTED_GROUP => (SingleSelection::Remove, b.m.i32(1) as i64),
-                t::SELECT_UNIT => (SingleSelection::Replace, b.m.u32(1) as i64),
-                _ => (SingleSelection::Clear, 0),
-            };
-            b.h.select(p, which, id);
-        }
-        // EEMSelectTheseUnits (0x4c5aaa): the selection replaced by the listed units that still exist
-        t::SELECT_THESE_UNITS => {
-            let p = b.sender();
-            let g = b.group(p);
-            b.h.group_clear(g);
-            let ids: Vec<i32> = b.list.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c)).collect();
-            for id in ids {
-                // a listed unit may have died between sending and executing (it used to be read through NULL)
-                let complex = b.h.inspect(|v| {
-                    let u = v.unit_by_id(id as u32);
-                    (u != 0).then(|| v.complex(u))
-                });
-                if let Some(c) = complex {
-                    b.h.group_add(g, c);
-                }
-            }
-        }
-        // EEMSavedGroupAddSelection (0x4c4fd1): the saved group's units the selection lacks
-        t::SAVED_GROUP_ADD_SELECTION => {
-            let p = b.sender();
-            let saved = b.h.saved_group(p, b.m.u8(1) as i64);
-            let active = b.group(p);
-            b.each_selected(
-                saved,
-                true,
-                |v, u| u != 0 && !v.group_contains(active, u),
-                |b, u, missing| {
-                    if missing {
-                        b.h.group_add(active, u);
-                    }
-                },
-            );
-        }
-        // EEMSavedGroupClear (0x4c5117): a saved group with units emptied
-        t::SAVED_GROUP_CLEAR => {
-            let p = b.sender();
-            let k = b.m.u8(1) as i64;
-            let saved = b.h.saved_group(p, k);
-            if saved != 0 && b.count(saved) > 0 {
-                b.h.player_command(p, PlayerCommand::ClearSaved { index: k });
-            }
-        }
-        // EEMSavedGroupCreate (0x4c522e): the selection saved (when anything is selected)
-        t::SAVED_GROUP_CREATE => {
-            let p = b.sender();
-            let g = b.group(p);
-            if b.count(g) > 0 {
-                b.h.player_command(p, PlayerCommand::AssignSaved { index: b.m.u8(1) as i64 });
-            }
-        }
-        // EEMSelectPatrolGroup (0x4c587f)
-        t::SELECT_PATROL_GROUP => {
-            let p = b.sender();
-            b.h.player_command(p, PlayerCommand::PatrolGroup { unit_id: b.m.i32(1) as i64 });
-        }
-        _ => return false,
-    }
-    true
-}
+#[path = "membership.rs"]
+mod membership;
+pub use membership::AcceptedSelection;
 
 /// Decode only the command payload. The caller chooses the player and selection,
 /// and decides whether any execution results belong in the original record.
@@ -1387,6 +1252,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
 pub enum AcceptedEdit<'r> {
     Player(PlayerEdit<'r>),
     Replant(AcceptedReplant),
+    Selection(AcceptedSelection),
 }
 
 #[path = "replant.rs"]
@@ -2021,8 +1887,6 @@ mod tests {
         answers: Vec<(Question, i64)>,
         reads: Vec<Question>,
         world: Vec<WorldCommand>,
-        selected: Vec<(u64, SelectionList, Vec<i32>)>,
-        single: Vec<SingleSelection>,
         orders: Vec<(u64, u64, Order)>,
         options: Vec<(i64, i64)>,
         disbands: Vec<(u64, u64, f32)>,
@@ -2213,11 +2077,6 @@ mod tests {
         fn group(&mut self, _player: u64) -> u64 {
             self.answer(Question::Group) as u64
         }
-        fn saved_group(&mut self, _player: u64, _index: i64) -> u64 {
-            0
-        }
-        fn group_add(&mut self, _handle: u64, _unit: u64) {}
-        fn group_clear(&mut self, _handle: u64) {}
         fn kill(&mut self, unit: u64) {
             self.killed.push(unit);
         }
@@ -2230,12 +2089,6 @@ mod tests {
             self.sounds.push(sound);
         }
         fn game_message(&mut self, _message: u64, _body: GameMessage) {}
-        fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]) {
-            self.selected.push((player, how, ids.to_vec()));
-        }
-        fn select(&mut self, _player: u64, how: SingleSelection, _id: i64) {
-            self.single.push(how);
-        }
         fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
             self.disbands.push((player, unit, fraction));
         }
@@ -2930,10 +2783,15 @@ mod tests {
     fn the_box_selection_decodes_its_ids() {
         let mut buffer = [0u8; 256];
         let n = units::compress(&[0x0102_0304, 0x0102_0305], 9, &mut buffer);
-        let mut h = Script::default().on(Question::Sender, 0x50);
+        let mut h = Script::default();
         let mut r = record(t::SELECT_UNITS, &[(1, &[n])]);
-        assert!(execute(&mut h, 1, t::SELECT_UNITS, 0, &mut r, &buffer[..n as usize]).is_none());
-        assert_eq!(h.selected[0], (0x50, SelectionList::Replace, vec![0x0902_0304, 0x0902_0305]));
+        let list = &buffer[..n as usize];
+        let expected = AcceptedSelection::decode(0, t::SELECT_UNITS, &mut r, list, false).unwrap();
+        let Some(AcceptedEdit::Selection(input)) = execute(&mut h, 1, t::SELECT_UNITS, 0, &mut r, list) else {
+            panic!("selection input")
+        };
+        assert_eq!(input, expected);
+        assert!(h.reads.is_empty());
         assert_eq!(box_ids(&buffer[..n as usize]), [0x0902_0304, 0x0902_0305]);
         // an empty list reads nothing past its end
         assert!(box_ids(&[]).len() <= 0x100);
@@ -2957,7 +2815,7 @@ mod tests {
         // a 3-tile class around (10, 10): tiles 9..=12 asked, the last row and column not counted
         let mut h = Script::default().on(Question::Class(ClassField::TileSize), 3).on(Question::CanPlace, 1);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
-        let mut b = Body { h: &mut h, message: 0, slot: 0, m: Record::new(t::PACK_UNPACK, &mut r), list: &[] };
+        let mut b = Body { h: &mut h, message: 0, slot: 0, m: Record::new(t::PACK_UNPACK, &mut r) };
         let mut check = Footprint::new(b.h, 0x90, [10, 10]);
         assert!(can_unpack(&mut b, 0x50, &mut check));
         let tiles = &h.tiles;
@@ -2974,7 +2832,7 @@ mod tests {
                 .on(Question::At(1), 20)
                 .on(Question::Unit(UnitField::HitPoints), 15);
             let mut record = [0; EE_NETMSG_RECORD_BYTES];
-            let mut b = Body { h: &mut h, message: 0, slot: 0, m: Record::new(t::DISBAND, &mut record), list: &[] };
+            let mut b = Body { h: &mut h, message: 0, slot: 0, m: Record::new(t::DISBAND, &mut record) };
             let mut visited = Vec::new();
             b.each_selected(
                 1,

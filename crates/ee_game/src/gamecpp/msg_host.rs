@@ -104,22 +104,6 @@ impl MsgHost for Network<'_> {
     fn group(&mut self, player: u64) -> u64 {
         pobj(player as P).mActiveGroup.raw() as u64
     }
-    fn saved_group(&mut self, player: u64, index: i64) -> u64 {
-        super::msg_direct::saved_group(player as P, index) as u64
-    }
-    fn group_add(&mut self, handle: u64, unit: u64) {
-        ee_sim::units::group_obj::add(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(self.owner),
-            group(handle as P),
-            unit,
-        );
-    }
-    fn group_clear(&mut self, handle: u64) {
-        ee_sim::units::group_obj::clear(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(self.owner),
-            group(handle as P),
-        );
-    }
     fn kill(&mut self, unit: u64) {
         crate::gamecpp::gameops_direct::un_kill(unit as P, &[1, 0, 0], &[]);
     }
@@ -131,12 +115,6 @@ impl MsgHost for Network<'_> {
     }
     fn game_message(&mut self, message: u64, body: GameMessage) {
         msg_body(self.owner, body, message as P, self.shared);
-    }
-    fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]) {
-        msg_select_list(self.owner, player as P, how, ids);
-    }
-    fn select(&mut self, player: u64, how: SingleSelection, id: i64) {
-        msg_select(self.owner, player as P, how, id);
     }
     fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
         msg_disband(self.owner, player as P, unit as P, fraction, self.shared);
@@ -259,6 +237,7 @@ impl Network<'_> {
                 }
             }
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Selection(input)) => input.apply(self.owner),
             None => {}
         }
     }
