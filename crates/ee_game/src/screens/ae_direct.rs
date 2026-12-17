@@ -109,20 +109,6 @@ pub(crate) fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: Effe
     edit_list(owner, list, EeAreaEffectList::clear);
 }
 
-pub(crate) fn ael_keep_strongest(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize) {
-    let list = EffectList(unit, UnitEffectList::Affecting);
-    let cell = owner.expect("area effect pass requires world owner");
-    let (kept, previous) =
-        cell.inspect(std::panic::Location::caller(), |world| records.strongest_in(world, unit as u64));
-    for effect in &kept.items {
-        records.effects.retain(effect.raw());
-    }
-    for effect in previous {
-        effect_dereference(owner, records, effect);
-    }
-    edit_list(owner, list, |list| *list = kept);
-}
-
 pub(crate) fn aes_own_count(owner: Option<&WorldCell>, unit: usize) -> usize {
     ael_count(owner, EffectList(unit, UnitEffectList::Generated))
 }
@@ -216,81 +202,8 @@ pub(crate) fn aeh_repairable(owner: Option<&WorldCell>, t: usize) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn aeh_set_hit_points(owner: Option<&WorldCell>, t: usize, v: i32) {
-    ee_sim::units::eu_body::game::set_hit_points_in(
-        owner.expect("area effect hit points require world owner"),
-        t as u64,
-        i64::from(v),
-    );
-}
-
 pub(crate) fn aes_world_unit(id: u64) -> usize {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as u32 as i64], &[]) as usize
-}
-
-/// The pass may unlink a unit or recycle its slot. Remember its generation
-/// and only read the next link once the callback has finished.
-fn pass_step(
-    world: &ee_sim::World,
-    id: ee_sim::ids::UnitId,
-    unit: &ee_sim::world::unit::Unit,
-) -> (ee_sim::ids::UnitId, usize) {
-    let complex = unit.unit.mComplexUnit.and_then(|part| world.units().handle_of(part)).unwrap_or(0);
-    (id, complex as usize)
-}
-
-pub(crate) fn aem_for_each(owner: Option<&WorldCell>, records: &AreaRecords, pass: u32, arg: usize, elapsed: f32) {
-    let world_owner = owner.expect("area effect pass requires world owner");
-    let players = super::civ_direct::aec_num_players();
-    for i in 1..players {
-        let player = super::civ_direct::aec_player(i);
-        let Some(first) = world_owner.inspect(std::panic::Location::caller(), |world| {
-            ee_sim::units::player::with_player_in(world, player as u64, |p| p.objects.mFirstUnit.raw())
-        }) else {
-            continue;
-        };
-        let mut step = read_unit_in(world_owner, UnitKey::Handle(first), |world, unit| {
-            Some(pass_step(world, world.units().id_of_handle(unit.as_handle())?, unit))
-        });
-        while let Some((id, complex)) = step {
-            if complex != 0 {
-                area_effect_obj::pass(&mut AreaFfi { owner, records }, pass, arg, elapsed, complex);
-            }
-            step = read_unit_in(world_owner, UnitKey::Id(id), |world, unit| {
-                let next = unit.rts.mNext?;
-                Some(pass_step(world, next, world.units().get(next)?))
-            });
-        }
-    }
-}
-
-pub(crate) fn aem_apply_area_effects(owner: Option<&WorldCell>, unit: usize) {
-    ee_sim::units::cu_world::apply_area_effects(owner.expect("applying generated area effects"), unit as u64);
-}
-
-pub(crate) fn aem_remove_affecting(owner: Option<&WorldCell>, unit: usize) {
-    ee_sim::units::cu_world::remove_affecting_area_effects(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner.expect("removing affecting area effects")),
-        unit as u64,
-    );
-}
-
-/// `unit->UpdateAreaEffects((unsigned long)elapsed)`: its own effects moved to its 2D location and recounted.
-pub(crate) fn aem_update_area_effects(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize, elapsed: f32) {
-    let world_owner = owner.expect("area effect update requires world owner");
-    let at = read_unit_in(world_owner, UnitKey::Handle(unit), |_, u| {
-        let m = u.physical_model.location.m;
-        Some([m[0][3], m[1][3]])
-    })
-    .unwrap_or_default();
-    let value = (elapsed as u32) as f32;
-    crate::screens::area_effect_lists::move_and_update(
-        &mut AreaFfi { owner, records },
-        EffectList(unit, UnitEffectList::Generated),
-        at[0],
-        at[1],
-        value,
-    );
 }
 
 pub(crate) fn aeh_continent(owner: Option<&WorldCell>, x: i32, y: i32) -> i32 {
