@@ -6,7 +6,7 @@ use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use ee_sim::units::player_objects::SelectedGroupHandle;
+use ee_sim::units::player_objects::{GroupHandle, SelectedGroupHandle};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Group, GroupKind, Player, Unit, UnitClass};
 use ee_sim::World;
@@ -45,6 +45,19 @@ struct Session {
     removed: Option<Removal>,
 }
 
+fn install_groups(world: &mut World, player: &mut Player) {
+    let owner = player.as_handle();
+    let mut group = |kind| {
+        let group = Group { player: owner, kind, references: 1, ..Default::default() };
+        world.groups_mut().alloc(group).to_raw() as usize
+    };
+    player.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    player.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
+    player.group_lists = Some(Default::default());
+    player.lists = Some(Box::default());
+}
+
 impl Session {
     fn new() -> Self {
         let mut world = World::new();
@@ -52,21 +65,14 @@ impl Session {
         player.rts.mPlayerID = 1;
         player.rts.mSlot = 1;
         player.saved.mResourceCaps[WOOD] = 5;
-        let owner = player.as_handle();
-        let mut group = || {
-            let group = Group { player: owner, kind: GroupKind::Selected, references: 1, ..Default::default() };
-            SelectedGroupHandle::from_raw(world.groups_mut().alloc(group).to_raw() as usize)
-        };
-        player.objects.mActiveGroup = group();
-        player.objects.mSelectedGroup = group();
-        player.group_lists = Some(Default::default());
-        player.lists = Some(Box::default());
+        install_groups(&mut world, &mut player);
         player.fields.mJITManufacturing = true;
         world.set_player(PlayerId::new(1).unwrap(), player);
         let mut peer = Box::new(Player::new());
         peer.rts.mPlayerID = 2;
         peer.rts.mSlot = 2;
         peer.rts.mObserverMode = false;
+        install_groups(&mut world, &mut peer);
         world.set_player(PlayerId::new(2).unwrap(), peer);
         Self { store: WorldStore::new(world), last_selection: 0, counted: 0, removed: None }
     }
