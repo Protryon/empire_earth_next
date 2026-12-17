@@ -133,21 +133,19 @@ pub fn construct<C: WorldRecord>(
 ) {
     let lock = new_lock();
     verify(lock.is_ok());
-    c.edit_record(world, |r| construct_record(r, lock.ok()));
-}
-
-/// The constructed record: the lock (kept as it was when its creation failed), the rest reset.
-fn construct_record(r: &mut EeRtsWorldFields, lock: Option<*mut c_void>) {
-    if let Some(lock) = lock {
-        r.mLock = lock.cast();
-    }
-    r.mPlayers = [core::ptr::null_mut(); PLAYERS];
-    r.mGameSpeed = 1.0;
-    r.mCameraYaw = 0.0;
-    r.mMap = core::ptr::null_mut();
-    r.mCameraPitch = 0.0;
-    r.mNumPlayers = 0;
-    r.mPopulationLimit = 800;
+    // the lock kept as it was when its creation failed; the rest reset
+    c.edit_record(world, |r| {
+        if let Ok(lock) = lock {
+            r.mLock = lock.cast();
+        }
+        r.mPlayers = [core::ptr::null_mut(); PLAYERS];
+        r.mGameSpeed = 1.0;
+        r.mCameraYaw = 0.0;
+        r.mMap = core::ptr::null_mut();
+        r.mCameraPitch = 0.0;
+        r.mNumPlayers = 0;
+        r.mPopulationLimit = 800;
+    });
 }
 
 /// `RTSWorld::~RTSWorld`: the lock, then the map.
@@ -545,15 +543,17 @@ mod tests {
     #[test]
     fn construction_and_teardown_borrow_the_record_once_at_a_time() {
         let mut c = host(Box::default());
-        construct(&mut c, 1, &mut || Ok(0x40 as *mut c_void), &mut |ok| assert!(ok));
+        construct(&mut c, 1, &mut || Ok(0x40 as *mut _), &mut |ok| assert!(ok));
         let r = **c.w.borrow();
         assert_eq!((r.mLock as usize, r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (0x40, 1.0, 0, 800));
         assert!(r.mMap.is_null() && r.mPlayers.iter().all(|p| p.is_null()));
-        c.w.borrow_mut().mMap = 0x72 as *mut _;
-        let mut freed = 0;
+        let mut freed = 1;
         destruct(&mut c, 1, &mut |lock| freed = lock as usize);
-        assert_eq!(freed, 0x40);
-        assert!(c.c.calls().contains("map_delete(114)"));
+        assert_eq!((freed, c.c.count("map_delete")), (0x40, 0));
+        let mut built = host(world());
+        destruct(&mut built, 1, &mut |lock| freed = lock as usize);
+        assert_eq!(freed, 0);
+        assert!(built.c.calls().contains("map_delete(112)"));
         let mut failed = host(Box::default());
         let mut verified = None;
         construct(&mut failed, 1, &mut || Err(1), &mut |ok| verified = Some(ok));
