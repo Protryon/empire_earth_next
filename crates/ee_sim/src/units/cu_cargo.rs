@@ -659,11 +659,7 @@ impl ProductionQueue {
                     },
                 };
                 let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
-                if let Some((producer, class)) = super::rec::unit_and_class_in(world, unit) {
-                    let player = super::rec::player_handle_in(world, producer.rts.mPlayer);
-                    let kind = class.map_or(0, |c| c.fields.mUnitType as i32);
-                    super::player_econ::game::refund_in(world, player, super::tech_cases::nd(node), kind, 1.0);
-                }
+                super::cu_body::refund_order(world, unit, node, 1.);
                 if matches!(refund, RefundTarget::Current(_)) {
                     break Outcome::StopResearch(unit);
                 }
