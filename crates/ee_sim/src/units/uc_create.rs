@@ -539,9 +539,24 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     unit
 }
 
+/// Resolve the robotic farm upgrade in the session that owns the placement.
+pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
+    let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
+    let researched = || {
+        let tree = world.player_by_handle(player)?.objects.mTechnologies?;
+        let node = world.tech().tree_get(tree, robotic)?;
+        Some(world.tech().fields(node).mIsResearched)
+    };
+    match researched() {
+        Some(true) => 0x33a,
+        Some(false) => 0x2a,
+        None => 0,
+    }
+}
+
 /// Read the dispatch class and original plot before production checks can
 /// change the player's upgrades or move the unit.
-struct FarmPlot {
+pub(crate) struct FarmPlot {
     kind: u32,
     class: u64,
     center: [i32; 2],
@@ -551,6 +566,10 @@ struct FarmPlot {
 }
 
 impl FarmPlot {
+    pub(crate) fn resolve(world: &crate::World, unit: u64, player: u64) -> Option<Self> {
+        Self::read(world, (unit, player), farm_type_in(world, player))
+    }
+
     fn read(world: &crate::World, (unit, player): (u64, u64), kind: u32) -> Option<Self> {
         let class = super::rec::ClassRef::at(kind as usize)?.resolve(world)?;
         let center = super::rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
@@ -576,27 +595,17 @@ pub trait FarmHost: UcCreateRust + PlacementHost {
 
 /// `ReplantFarm(unit, player)`: the player's farms planted on the free plots of the 3x3 grid around the unit, each
 /// with one hit point (a wall farm's pieces turned to their places).
-pub fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
-    #[cfg(not(test))]
-    let (farm_type, farm_class, center, size, player_id) = {
-        let Some(plot) = h.map_records(|world| {
-            FarmPlot::read(world, (unit, player), super::uc_host_fwd::farm_type_in(world, player))
-        }) else {
-            return;
-        };
-        if !super::player_kind::can_produce(h.action_owner(), player, (plot.technology, 0x20, 1), false, 3, None) {
-            return;
-        }
-        (plot.kind, plot.class, plot.center, plot.size, plot.owner)
-    };
-    #[cfg(test)]
-    let (farm_type, farm_class, center, size, player_id) = {
-        let kind = h.farm_type(player);
-        let (class, farm) = h.class_by_type(kind);
-        let center = h.tile_coords(unit);
-        let Some(id) = h.farm_owner(player, class) else { return };
-        (kind, class, center, farm.tile_size, id)
-    };
+#[cfg(test)]
+fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
+    let kind = h.farm_type(player);
+    let (class, farm) = h.class_by_type(kind);
+    let center = h.tile_coords(unit);
+    let Some(owner) = h.farm_owner(player, class) else { return };
+    plant_grid(h, player, FarmPlot { kind, class, center, size: farm.tile_size, owner, technology: 0 });
+}
+
+fn plant_grid<H: FarmHost + ?Sized>(h: &mut H, player: u64, plot: FarmPlot) {
+    let FarmPlot { kind: farm_type, class: farm_class, center, size, owner: player_id, .. } = plot;
     let [center_x, center_y] = center.map(i64::from);
     let size = i64::from(size);
     let offset: i64 = match size {
@@ -1157,8 +1166,10 @@ pub mod game {
             crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2])
         }
     }
-    pub fn replant(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, player: u64) {
-        replant_farm(&mut Game::for_owner(owner), unit, player);
+    pub(crate) fn replant(owner: &dyn crate::world::game_hooks::GameWorld, plot: FarmPlot, player: u64) {
+        if crate::units::player_kind::can_produce(owner, player, (plot.technology, 0x20, 1), false, 3, None) {
+            plant_grid(&mut Game::for_owner(owner), player, plot);
+        }
     }
 }
 
