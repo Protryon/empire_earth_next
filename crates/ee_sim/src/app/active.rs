@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use crate::units::order::UpdateOrder;
+use crate::world::outputs::UnitSwap;
 
 /// Unit lists tracked by the tick and persisted in save order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -200,7 +201,7 @@ pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
 #[derive(Default)]
 struct SwapCursor {
     index: usize,
-    pending: Option<crate::world::outputs::UnitSwap>,
+    pending: Option<UnitSwap>,
     releases: Option<std::array::IntoIter<u64, 2>>,
 }
 
@@ -576,22 +577,23 @@ impl ActiveReset {
     }
 }
 
-impl<'a> Lists<'a> {
-    /// Both references must survive notification and release callbacks.
-    /// If a swap names the same generation twice it needs both holders.
-    pub(crate) fn queue_swap(&self, old: u64, new: u64) {
-        self.with_lists(|lists, _, roster| {
-            if let Some(roster) = roster {
-                for handle in [old, new] {
-                    if let Some(key) = roster.units.id_of_handle(handle) {
-                        roster.units.add_holder(key);
-                    }
-                }
-            }
-            lists.swaps.push([old as usize, new as usize]);
-        });
+impl crate::World {
+    /// Hold both generations until every swap recipient has been notified.
+    /// A repeated generation owns two references. Reject a stale pair
+    /// before either count changes.
+    pub fn queue_unit_swap(&mut self, pair: UnitSwap) -> bool {
+        let Some([old, new]) = pair.handles(self) else {
+            return false;
+        };
+        for id in [pair.old, pair.new] {
+            self.units_mut().add_holder(id).expect("resolved swap generation");
+        }
+        self.active_lists.swaps.push([old as usize, new as usize]);
+        true
     }
+}
 
+impl<'a> Lists<'a> {
     /// The registry, pending lists and update order belong to the same World.
     fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
@@ -896,16 +898,14 @@ mod swap_tests {
     fn a_queued_swap_retains_every_occurrence_in_the_same_arena() {
         let mut w = crate::World::new();
         let (key, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let w = RefCell::new(&mut w);
-        let lists = Lists::InWorld(&w);
-        lists.queue_swap(handle, handle);
-        assert_eq!(w.borrow().units().holders(key), Some(3));
-        w.borrow_mut().set_player(crate::ids::PlayerId::new(3).unwrap(), Box::default());
-        let (limit, batch) = swap_notifications(&w.borrow());
+        assert!(w.queue_unit_swap(UnitSwap { old: key, new: key }));
+        assert_eq!(w.units().holders(key), Some(3));
+        w.set_player(crate::ids::PlayerId::new(3).unwrap(), Box::default());
+        let (limit, batch) = swap_notifications(&w);
         assert_eq!(limit, 4);
         assert_eq!(batch, [[handle as usize; 2]]);
         let mut cursor = SwapCursor::default();
-        let mut world = w.borrow_mut();
+        let mut world = w;
         assert!(matches!(cursor.advance(&mut world), SwapStep::Camera));
         let SwapStep::Release(handles) = cursor.advance(&mut world) else { panic!("release") };
         assert_eq!(handles, [handle; 2]);
@@ -944,15 +944,13 @@ mod swap_tests {
         let mut world = crate::World::new();
         let ids = [0; 4].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
         let [a, b, c, d] = ids.map(|(_, handle)| handle);
-        let w = RefCell::new(&mut world);
-        let lists = Lists::InWorld(&w);
-        lists.queue_swap(a, b);
-        let (_, batch) = swap_notifications(&w.borrow());
-        lists.queue_swap(b, c);
+        let [first, second, third, fourth] = ids.map(|(key, _)| key);
+        assert!(world.queue_unit_swap(UnitSwap { old: first, new: second }));
+        let (_, batch) = swap_notifications(&world);
+        assert!(world.queue_unit_swap(UnitSwap { old: second, new: third }));
         assert_eq!(batch, [[a as usize, b as usize]]);
         let mut cursor = SwapCursor::default();
         for expected in [[a, b], [b, c], [c, d]] {
-            let mut world = w.borrow_mut();
             assert!(matches!(cursor.advance(&mut world), SwapStep::Camera));
             assert!(matches!(&world.take_outputs().unwrap()[..], [Output::SwapCamera(_)]));
             let SwapStep::Release(handles) = cursor.advance(&mut world) else { panic!("release") };
@@ -963,15 +961,14 @@ mod swap_tests {
                 world.units_mut().release_holder(key);
             }
             assert!(!world.active_lists.swaps.is_empty());
-            drop(world);
             if handles[1] == c {
-                lists.queue_swap(c, d);
+                assert!(world.queue_unit_swap(UnitSwap { old: third, new: fourth }));
             }
         }
-        assert!(matches!(cursor.advance(&mut w.borrow_mut()), SwapStep::Done));
-        assert!(w.borrow().active_lists.swaps.is_empty());
+        assert!(matches!(cursor.advance(&mut world), SwapStep::Done));
+        assert!(world.active_lists.swaps.is_empty());
         for (key, _) in ids {
-            assert_eq!(w.borrow().units().holders(key), Some(1));
+            assert_eq!(world.units().holders(key), Some(1));
         }
     }
 }

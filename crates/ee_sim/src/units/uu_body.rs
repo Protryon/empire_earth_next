@@ -1803,8 +1803,11 @@ pub mod game {
             self.records(|world| {
                 let old = Placement::read(world, unit).complex;
                 let first_part = Placement::read(world, old).previous == 0;
-                let cell = std::cell::RefCell::new(world);
-                crate::app::active::Lists::InWorld(&cell).queue_swap(old, new);
+                let pair = crate::world::outputs::UnitSwap {
+                    old: world.units().id_of_handle(old).expect("original unit"),
+                    new: world.units().id_of_handle(new).expect("replacement unit"),
+                };
+                assert!(world.queue_unit_swap(pair));
                 (old, first_part)
             })
         }
