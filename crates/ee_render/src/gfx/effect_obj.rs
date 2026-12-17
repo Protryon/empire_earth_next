@@ -604,6 +604,7 @@ fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead) {
 fn leave_region(e: EffectId, fx: &mut Effect) {
     let (x, y) = fx.record.display_region();
     fx.record.particle_view = None;
+    fx.record.marching.lists = None;
     if x != -1 && y != -1 {
         regions_remove(x as i64, y as i64, e);
     }
@@ -818,11 +819,7 @@ pub(crate) fn move_to_region(e: EffectId, r: &mut EeGfxEffectRecord, x: f32, y: 
         return;
     }
     regions_remove(old_x as i64, old_y as i64, e);
-    if let Some(view) = &mut r.particle_view {
-        view.region = (rx, ry);
-    } else {
-        (r.tile_x, r.tile_y) = (rx, ry);
-    }
+    r.set_display_region((rx, ry));
     regions_add(rx as i64, ry as i64, e);
 }
 

@@ -939,3 +939,45 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         }
     }
 }
+
+#[test]
+fn selecting_a_moving_area_effect_changes_only_its_display_region() {
+    use crate::gfx::effect_2d_mock::{Host, Mem};
+    use crate::gfx::raster::LogRaster;
+    let (_lock, _g, _o) = setup();
+    for selected in [false, true] {
+        let e = EffectId::new(&MockUnits);
+        fx(e, |fx| fx.record.kind = effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
+        e.set_position(Ge3DPoint { x: 11.0, y: 12.0, z: 0.0 });
+        let mut h = Host { owner: true, selected, ..Default::default() };
+        h.location.m[0][3] = 25.0;
+        h.location.m[1][3] = 35.0;
+        let mut x = LogRaster::default();
+        let g = EeGfxGraphicFacts { unit_hit_points: 1, int_param2: 90, tick_time: 125.0, ..Default::default() };
+        fx(e, |fx| {
+            let r = &mut fx.record;
+            let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {
+                let mut f = Mem::default();
+                let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
+                assert_eq!(effect_state::save_base(r, &mut f, 42, 2), 0);
+                assert_eq!(effect_state::save_2d(r, &mut f, &mut parts), 0);
+                assert_eq!(effect_2d::effect2d_file(EeGfxEffect3DOp::Save, r, &mut f, 0, 0, h), 0);
+                f.items
+            };
+            let create = EeGfxEffect3DOp::Create;
+            x.drawn(create.draws(), |l| effect_2d::effect2d(create, r, &g, &mut h, l));
+            let before = save(r, &mut h);
+            let step = EeGfxEffect3DOp::Step;
+            x.drawn(step.draws(), |l| effect_2d::effect2d(step, r, &g, &mut h, l));
+            if selected {
+                let at = r.display_position(r.position);
+                move_to_region(e, r, at.x, at.y);
+            }
+            assert_eq!(save(r, &mut h), before);
+        });
+        assert_eq!(region(1, 1).contains(&e), !selected);
+        assert_eq!(region(2, 3).contains(&e), selected);
+        e.release();
+        assert!(region(1, 1).is_empty() && region(2, 3).is_empty());
+    }
+}
