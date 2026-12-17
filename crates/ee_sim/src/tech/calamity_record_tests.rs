@@ -1277,6 +1277,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         for _ in 0..2 {
             let completed = CalamityTick::begin(&db, 12.).update_units(&owner).unwrap();
             assert_eq!(completed.handle, handle);
+            assert_eq!(completed.kind, crate::tech::calamity_update::kind::LOGIC_BOMB);
             assert_eq!(completed.result, 0);
             assert!(completed.capture);
             assert_eq!(completed.before + 12., completed.fields.mTimeAlive);
