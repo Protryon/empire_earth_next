@@ -13,6 +13,8 @@ use crate::units::uu_body::Replacement;
 
 #[path = "unit_commands.rs"]
 mod unit_commands;
+#[cfg(not(test))]
+pub(super) use unit_commands::Replaced;
 #[path = "unit_walk.rs"]
 mod unit_walk;
 
@@ -29,7 +31,6 @@ pub enum GameMessage {
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UnitCommand {
-    Refund(DeleteRefund),
     Kill,
     Disband { player: u64, source: DisbandSource, fraction: f32 },
     Halt,
@@ -363,6 +364,8 @@ pub trait MsgHost {
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
     #[cfg(test)]
+    fn refund(&mut self, quote: DeleteRefund);
+    #[cfg(test)]
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
     fn player_command(&mut self, player: u64, command: PlayerCommand);
     fn world_command(&mut self, message: u64, command: WorldCommand);
@@ -478,7 +481,7 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn unit_command(&mut self, unit: u64, command: UnitCommand) {
         #[cfg(not(test))]
-        command.apply(self.owner, unit);
+        let _ = command.apply(self.owner, unit);
         #[cfg(test)]
         self.h.unit_command(unit, command);
     }
@@ -494,9 +497,6 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     }
     fn current(&mut self) -> u64 {
         self.h.current()
-    }
-    fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
-        self.h.decision(kind, values);
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         self.h.chat_text(text, unless_empty);
@@ -1817,6 +1817,7 @@ mod tests {
         commands: Vec<(u64, UnitCommand)>,
         player_commands: Vec<(u64, PlayerCommand)>,
         killed: Vec<u64>,
+        after_kill: Vec<(Question, i64)>,
         quote: Option<DeleteRefund>,
         refunds: Vec<(DeleteRefund, usize)>,
         deletable: Vec<u64>,
@@ -1997,10 +1998,15 @@ mod tests {
             self.sounds.push(sound);
         }
         fn game_message(&mut self, _message: u64, _body: GameMessage) {}
+        fn refund(&mut self, quote: DeleteRefund) {
+            self.refunds.push((quote, self.killed.len()));
+        }
         fn unit_command(&mut self, unit: u64, command: UnitCommand) {
             match command {
-                UnitCommand::Refund(quote) => self.refunds.push((quote, self.killed.len())),
-                UnitCommand::Kill => self.killed.push(unit),
+                UnitCommand::Kill => {
+                    self.killed.push(unit);
+                    self.answers.append(&mut self.after_kill);
+                }
                 UnitCommand::Disband { player, fraction, .. } => self.disbands.push((player, unit, fraction)),
                 _ => self.commands.push((unit, command)),
             }
@@ -2528,6 +2534,16 @@ mod tests {
         assert_eq!(input.resolve(&world), Some(Improvement { buyer, ty: 55, kind: 4, local: true }));
         world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
         assert_eq!(input.resolve(&world), None);
+    }
+
+    #[test]
+    fn deletion_resumes_at_the_next_live_slot_but_keeps_the_initial_count() {
+        let mut h = selected_pair();
+        h.deletable.extend([0x11, 0x22, 0x33, 0x44]);
+        h.after_kill.extend([(Question::Count, 3), (Question::At(1), 0x33), (Question::At(2), 0x44)]);
+        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[]);
+        assert_eq!(h.killed, [0x11, 0x33]);
+        assert_eq!(h.inspections, 2);
     }
 
     #[test]

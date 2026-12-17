@@ -2,45 +2,51 @@
 //! placement, effects and death may re-enter simulation, so each sees fresh state.
 #[cfg(not(test))]
 use super::Replacement;
-use super::{DeleteRefund, UnitCommand, MOVEMENT_SEA};
+use super::MOVEMENT_SEA;
+#[cfg(not(test))]
+use super::{DeleteRefund, UnitCommand};
 #[cfg(not(test))]
 use crate::units::{cu_body::game::Game, cu_cargo, cu_life, cu_small, cu_world, goals, unit_calls};
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 
-/// Credit a deleted building or disbanded unit before the kill callback.
-/// The receipt must precede the effect and releasing the world delivers it.
 #[cfg(not(test))]
-fn refund(owner: &dyn GameWorld, player: u64, source: super::DisbandSource, fraction: f32, disband: Option<u64>) {
-    owner.update(|world| {
-        crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
-        if let Some(unit) = disband {
-            const DISBAND_EMITTER: u32 = 0xbc;
-            let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
-            world.emit_effect(crate::units::host_fwd::unit_request(unit, effect as u64, true));
-        }
-    });
+impl DeleteRefund {
+    pub(in crate::netmsg) fn credit(self, world: &mut crate::World) {
+        crate::units::player_econ::game::refund_in(world, self.player, Some(self.node), 0x20, self.factor);
+    }
 }
 
-impl UnitCommand {
-    /// Selection can change on death. Pay a quoted refund first, while the
-    /// building and its technology are still available.
-    pub(in crate::netmsg) fn deletion(quote: Option<DeleteRefund>) -> impl Iterator<Item = Self> {
-        quote.map(Self::Refund).into_iter().chain([Self::Kill])
-    }
+pub(in crate::netmsg) struct Replaced {
+    unit: u64,
+    packed: bool,
+}
 
+impl Replaced {
+    /// Clearance runs with the successor already installed. Only publish
+    /// the packed flag after movement has finished, before the next member.
     #[cfg(not(test))]
-    pub(in crate::netmsg) fn apply(self, owner: &dyn GameWorld, unit: u64) {
+    pub(in crate::netmsg) fn replace(owner: &dyn GameWorld, request: Replacement, unpack_player: Option<u64>) -> Self {
+        let source = request.unit;
+        let unit = crate::units::uu_body::game::replace_for_owner(owner, request);
+        if let Some(player) = unpack_player {
+            let site = crate::units::uu_world::ClearanceSite::Unpack { source, replacement: unit, player };
+            crate::units::uu_ffi::step_aside_in(owner, site);
+        }
+        Self { unit, packed: unpack_player.is_none() }
+    }
+    pub(in crate::netmsg) fn finish(self, world: &mut crate::World) {
+        world.units_mut().get_by_handle_mut(self.unit).expect("replacement unit").complex.mIsPacked = self.packed;
+    }
+}
+
+#[cfg(not(test))]
+impl UnitCommand {
+    pub(in crate::netmsg) fn apply(self, owner: &dyn GameWorld, unit: u64) -> Option<Replaced> {
         let mut game = Game::for_owner(owner);
         match self {
-            Self::Refund(DeleteRefund { player, node, factor }) => {
-                refund(owner, player, super::DisbandSource { technology: Some(node), kind: 0x20 }, factor, None);
-            }
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false),
-            Self::Disband { player, source, fraction } => {
-                refund(owner, player, source, fraction, Some(unit));
-                unit_calls::game::kill_for(owner, unit, false, false, false);
-            }
+            Self::Disband { .. } => unit_calls::game::kill_for(owner, unit, false, false, false),
             Self::Halt => {
                 cu_life::clear_goals(&mut game, unit, 0);
                 crate::units::cu_body::start_action(
@@ -78,17 +84,11 @@ impl UnitCommand {
             }
             Self::Pack { class, player_id } | Self::Unpack { class, player_id, .. } => {
                 let request = Replacement { unit, class, player: i64::from(player_id as u32) };
-                let new = crate::units::uu_body::game::replace_for_owner(owner, request);
-                if let Self::Unpack { owner: player, .. } = self {
-                    let site = crate::units::uu_world::ClearanceSite::Unpack { source: unit, replacement: new, player };
-                    crate::units::uu_ffi::step_aside_in(owner, site);
-                }
-                owner.update(|world| {
-                    world.units_mut().get_by_handle_mut(new).expect("replacement unit").complex.mIsPacked =
-                        matches!(self, Self::Pack { .. });
-                });
+                let player = if let Self::Unpack { owner: player, .. } = self { Some(player) } else { None };
+                return Some(Replaced::replace(owner, request, player));
             }
         }
+        None
     }
 }
 
@@ -142,6 +142,17 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: u64, mode: i32, grow
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_flag_is_visible_to_the_following_selection_read() {
+        use super::super::{Simulation, View};
+        let mut world = crate::World::new();
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        for packed in [true, false] {
+            Replaced { unit, packed }.finish(&mut world);
+            assert_eq!(View(&world).packed(unit), packed);
+        }
+    }
 
     #[test]
     fn sea_edit_updates_matching_types_even_when_another_player_uses_a_different_class() {
