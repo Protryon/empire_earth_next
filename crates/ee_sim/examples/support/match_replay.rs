@@ -48,21 +48,26 @@ fn opponent() -> PlayerId {
 
 const WORKER: SavedUnitId = SavedUnitId::new(0x0100_0067);
 
-/// Start with a completed route so the original actor crosses several
-/// checkpoints in flight. Replaying a saved turn must never reissue it.
+const DESTINATION: [f32; 3] = [10.5, 9.5, 0.];
+
+/// Issue an independent location goal once. The worker script has to
+/// request its own route, and a restored process must finish that order.
 fn start_walk(driver: &Driver) {
     use ee_sim::{
         ids::{TileNodeHandle, TilePos},
         units::{
-            goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, placement, player, waypoints::EeUnitsWaypoints,
+            goal_calls, goal_obj,
+            goals::{grow_unit_goal_queues, unit_set_goal_in, QueueEntry},
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            location::EeUnitsLocationGoal,
+            placement, player,
+            rust_goal::GoalAction,
         },
         world::Unit,
     };
     let (player, worker) = driver.store.update(|world| {
         let owner = WORKER.player().unwrap();
-        let (class, stats, command) = super::physics::worker_definition(world, owner);
-        let mut route = Box::<EeUnitsWaypoints>::default();
-        route.add([10.5, 9.5, 0.], [10.5, 1.5, 0.]);
+        let (class, stats) = super::physics::worker_definition(world, owner);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(owner);
         unit.rts.mUnitID = WORKER.raw();
@@ -76,10 +81,14 @@ fn start_walk(driver: &Driver) {
         unit.unit.mHitPoints = 50;
         unit.complex.mIsBuilt = true;
         unit.complex.mIsCommandable = true;
-        unit.complex.mCommand = Some(command);
+        unit.complex.mCurrentPhysicsAction = 3;
+        // Action changes release both optional effects. The complex-unit
+        // constructor uses the all-ones sentinel for an absent handle.
+        unit.complex.mHealEffect.mValue = u32::MAX;
+        unit.complex.mConversionEffect.mValue = u32::MAX;
         unit.physical_model.location.m[0][3] = 10.5;
         unit.physical_model.location.m[1][3] = 1.5;
-        unit.waypoints = Some(route);
+        unit.waypoints = Some(Box::default());
         grow_unit_goal_queues(&mut unit, 1);
         let (key, handle) = world.units_mut().insert(unit, false);
         let actor = world.units_mut().get_mut(key).unwrap();
@@ -96,7 +105,15 @@ fn start_walk(driver: &Driver) {
         (world.player_handle(owner), handle)
     });
     let refs = player::refs_of(driver.store.as_ref(), player).unwrap();
-    player::with_ref(&refs, |p| p.add_unit(driver.store.as_ref(), worker, true));
+    let owner = driver.store.as_ref();
+    player::with_ref(&refs, |p| p.add_unit(owner, worker, true));
+    let goal = goal_calls::goal_new_location_in(
+        owner,
+        false,
+        EeUnitsLocationGoal { location: DESTINATION, forced_move: true, ..Default::default() },
+    );
+    unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal }, false);
+    goal_obj::invoke_in(owner, goal, GoalAction::Start, (worker, 0));
 }
 
 fn check_walk(world: &ee_sim::World, tick: u32) {
@@ -107,35 +124,53 @@ fn check_walk(world: &ee_sim::World, tick: u32) {
     assert_eq!(tile.x, 10);
     let y = actor.physical_model.location.m[1][3];
     assert_eq!(tile.y, y.floor() as u16, "worker tile at tick {tick}");
+    let route = actor.waypoints.as_ref().unwrap();
+    let queue = actor.owned_goal_queue(0).unwrap();
     if matches!(tick, 8 | 12 | 24) {
-        assert!(actor.complex.mVelocity > 0. && y > 1.5 && y < 9.5, "worker stalled at tick {tick}, y={y}");
+        let goal = actor.complex.mActiveGoal.expect("active movement goal");
+        assert!(queue.goals.contains(&goal.to_raw()));
+        assert_eq!(ee_sim::units::location::get_in(world, goal.to_raw()).location, DESTINATION);
+        assert_eq!(actor.complex.mNumPathRequests, 1, "worker requested a replacement route at tick {tick}");
+        assert!(actor.complex.mIsPathDone);
+        // A straight one-tile leg takes four ticks. At each checkpoint
+        // the actor still holds the waypoint it has just reached.
+        assert_eq!(route.len(), 9 - tick as usize / 4, "worker route at tick {tick}");
+        assert_eq!(y, 1.5 + tick as f32 * 0.25, "worker progress at tick {tick}");
+        assert_eq!(actor.complex.mVelocity, 0.25);
         assert!(map.tile(10, 1).unwrap().is_units_empty());
     }
     if tick >= 40 {
         assert_eq!(tile.y, 9, "worker destination at tick {tick}");
-        assert!(actor.complex.mHasArrived, "worker arrival at tick {tick}");
+        assert!((y - DESTINATION[1]).abs() < 0.1, "worker arrival at tick {tick}, y={y}");
+        assert!(route.is_empty() && queue.goals.is_empty());
+        assert!(actor.complex.mActiveGoal.is_none());
+        assert_eq!(
+            ee_sim::units::script::registered_command(world, actor.complex.mCommand),
+            Some(ee_sim::unit_ids::EEUnitActionID::kActionIdle as u32)
+        );
+        assert_eq!(actor.complex.mVelocity, 0.);
+        assert_eq!(actor.complex.mCurrentPhysicsAction, 3);
     }
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) -> io::Result<Match> {
-    let (saved, restored) = if let Some((archive, server)) = saved {
-        if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
-        {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        (Some(archive), Some(server))
-    } else {
-        driver.store.shared().clock.retire();
-        (None, None)
-    };
+pub(super) fn resume(
+    driver: Driver,
+    saved: MatchArchive<'_>,
+    fixture: super::Archive,
+    weather: (usize, i32),
+) -> io::Result<(Driver, Match)> {
+    let ai = saved.ai.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+    let opponent = Opponent::install(&driver.store, Some(ai))?;
+    let (server, round) = saved.resume(&driver.store, Some(weather), None).map_err(io::Error::other)?;
+    let round = round.ok_or(io::ErrorKind::InvalidData)?;
+    let driver = driver.restore_state(fixture, Some(&server));
+    let climate = Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? };
+    Ok((driver, Match { round, opponent, climate, cursor: server.cursor }))
+}
+
+pub(super) fn setup(driver: &Driver) -> io::Result<Match> {
+    driver.store.shared().clock.retire();
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
-        if let Some(archive) = &saved {
-            let units = UnitArchive::capture_roster(world).map_err(io::Error::other)?;
-            if archive.units.as_ref() != Some(&units) {
-                return Err(io::Error::other("unit state changed on fresh installation"));
-            }
-            return archive.restore_round(world).map_err(io::Error::other)?.ok_or(io::ErrorKind::InvalidData.into());
-        }
         // The arena allocation and player roster each held a reference.
         // Leave only the roster and any live step-list references, exactly
         // as the child gets from fresh installation.
@@ -215,16 +250,10 @@ pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) 
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
     })?;
     // The opponent validates restored danger layers against this terrain.
-    let (climate, cursor) = if let Some(server) = restored {
-        (Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? }, server.cursor)
-    } else {
-        let climate = Climate::install(&driver.store, None)?;
-        start_walk(driver);
-        (climate, Cursor::default())
-    };
-    let ai = saved.map(|archive| archive.ai.ok_or(io::ErrorKind::InvalidData)).transpose()?;
-    let opponent = Opponent::install(&driver.store, ai)?;
-    Ok(Match { round, opponent, climate, cursor })
+    let climate = Climate::install(&driver.store, None)?;
+    start_walk(driver);
+    let opponent = Opponent::install(&driver.store, None)?;
+    Ok(Match { round, opponent, climate, cursor: Cursor::default() })
 }
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {

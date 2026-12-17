@@ -1422,6 +1422,11 @@ pub(crate) struct Update<'t> {
     strategy_scope: Option<&'static str>,
 }
 
+pub(crate) enum TurnPause {
+    Civilization(&'static [u8]),
+    Activity { saved: &'static str },
+}
+
 impl<'t> Update<'t> {
     pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
         let ScheduledPlayer { mut ctx, starting, observer } = seat;
@@ -1517,9 +1522,8 @@ impl<'t> Update<'t> {
     pub(crate) fn dispatch(
         &mut self,
         action: ops::TurnAction,
-        time: u32,
         scripts: crate::ai::next_game::ScriptInputs<'_>,
-    ) -> Option<&'static [u8]> {
+    ) -> Option<TurnPause> {
         let cp = &self.cp;
         match action {
             ops::TurnAction::InitialRegroup => regroup(cp),
@@ -1528,7 +1532,7 @@ impl<'t> Update<'t> {
                 let scope = cp.scope_in(cp.owner, cpev::CHOOSE_CIVILIZATION);
                 let file = pg::choose_civilization_in(cp, map.epoch, map.waterless, map.space);
                 self.choice = Some(CivilizationChoice { scope, file });
-                return file;
+                return file.map(TurnPause::Civilization);
             }
             ops::TurnAction::Civilization(hash) => {
                 let scope = self.choice.take().expect("pending civilization").scope;
@@ -1541,10 +1545,13 @@ impl<'t> Update<'t> {
                     if !strategy.issue(cp) {
                         return None;
                     }
-                    self.strategy.take().expect("completed strategy").finish(cp.session(), time, scripts);
+                    let saved = self.strategy.take().expect("completed strategy").finish(cp.session(), scripts);
+                    if crate::ai::personality::trace_on(cp.session()) {
+                        return Some(TurnPause::Activity { saved });
+                    }
+                    trace_manager(cp, saved);
                 }
-                self.cursor.finish_engine();
-                trace_manager(cp, self.strategy_scope.take().expect("strategy scope"));
+                self.finish_engine();
             }
             ops::TurnAction::Kill(unit) => {
                 crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false)
@@ -1552,6 +1559,11 @@ impl<'t> Update<'t> {
             ops::TurnAction::Release(unit) => crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit),
         }
         None
+    }
+
+    pub(crate) fn finish_engine(&mut self) {
+        self.cursor.finish_engine();
+        trace_manager(&self.cp, self.strategy_scope.take().expect("strategy scope"));
     }
 
     pub(crate) fn finish(self) {

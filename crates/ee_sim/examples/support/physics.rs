@@ -45,13 +45,27 @@ pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
 /// The match supplies the same citizen script, land model and movement
 /// stats to both processes. Only the parent constructs the worker itself.
-pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, StatsHandle, ActionHandle) {
+pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, StatsHandle) {
     use ee_sim::units::{group::EE_MOVEMENT_LAND, pm};
     use ee_sim::world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade};
     let id = ClassId::new(17);
-    let advance = EEUnitActionID::kActionAdvance as u32;
     let mut script = Box::<script::Script>::default();
-    script.actions.insert(advance as i32, Box::new(script::Action::new(advance)));
+    let mut transition = |from: &[u8], event: &[u8], yes: &[u8], no: &[u8]| {
+        let id = script::action_id(from);
+        let mut action = script::Action::new(id as u32);
+        action.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(event))],
+            any_of: true,
+            true_id: script::action_id(yes),
+            false_id: script::action_id(no),
+            ..Default::default()
+        });
+        script.actions.insert(id, Box::new(action));
+    };
+    transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
+    transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
+    transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
+    script::link(&mut script);
     let mut class = UnitClass::new();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
     class.fields.mIsComplex = 1;
@@ -60,9 +74,9 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.mTileSize = 1;
     class.fields.mTerrainTypes[0] = true;
     class.fields.mMaxVelocity = 0.25;
+    class.fields.mInnerCollisionSphere = 0.25;
     class.links.mAIScript = script.install(world, b"worker");
     class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
-    let command = ActionHandle::from_u64(script::class_action(world, &class, advance as i32)).unwrap();
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.mMaxVelocity = class.fields.mMaxVelocity;
     stats.fields.mAcceleration = 2.;
@@ -77,7 +91,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     let index = usize::from(id.raw());
     upgrades.resize(index + 1, 0);
     upgrades[index] = upgrade;
-    (id, StatsHandle::from_u64(upgrade).unwrap(), command)
+    (id, StatsHandle::from_u64(upgrade).unwrap())
 }
 
 /// Use the same record members and admission sequence as the server.

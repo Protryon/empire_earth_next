@@ -70,11 +70,11 @@ pub enum AttackActivity {
 }
 
 impl AttackActivity {
-    pub(super) fn counts(self, family: u32) -> bool {
+    pub(crate) fn counts(self, family: u32) -> bool {
         self == Self::Restore { live: false } || family != super::goal_attack::FAMILY_ANIMAL
     }
 
-    pub(super) fn apply(self, world: &mut crate::World, actor: u64, target: u64) {
+    pub(crate) fn apply(self, world: &mut crate::World, actor: u64, target: u64) {
         let Some(attacker) = world.units().id_of_handle(actor) else { return };
         let family = world
             .units()

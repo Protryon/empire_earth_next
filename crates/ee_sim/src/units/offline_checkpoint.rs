@@ -3,7 +3,7 @@
 //! Store no object addresses or runtime manager keys in this section.
 use super::{
     sections::{put_bytes, Reader},
-    Server, UnitArchive, WeatherManager, WorldStore,
+    MatchArchive, Server, WeatherManager, WorldStore,
 };
 use crate::{
     app::storm::StormSchedule,
@@ -78,14 +78,14 @@ impl Server {
     /// The cap must match the saved setting. Legacy tag 2 uses the supplied cap.
     /// Discard the destination if any subsystem rejects its saved state.
     pub fn restore_turn(store: &WorldStore, bytes: &[u8], weather: Option<(usize, i32)>) -> Result<Self, &'static str> {
-        Self::restore_turn_with_placement(store, bytes, weather, None)
+        Self::restore_turn_for_match(store, bytes, weather, None)
     }
 
-    pub(super) fn restore_turn_with_placement(
+    pub(super) fn restore_turn_for_match(
         store: &WorldStore,
         bytes: &[u8],
         weather: Option<(usize, i32)>,
-        placed: Option<&UnitArchive>,
+        saved: Option<&MatchArchive<'_>>,
     ) -> Result<Self, &'static str> {
         // V1 callers supplied the settings separately. Keep the installed
         // values for those saves. The sampled period can differ from the
@@ -128,14 +128,9 @@ impl Server {
         if !input.0.is_empty() {
             return Err("invalid weather configuration");
         }
-        let (phase, loads) = store.update(|world| {
-            // A map can already be installed while still missing its unit
-            // identities. Reject it before replacing clock or RNG state.
-            if let Some(units) = placed {
-                let installed = units.recapture(world)?;
-                if &installed != units {
-                    return Err("restore placed units before the server turn");
-                }
+        let (phase, loads) = store.update(|world| -> Result<_, &'static str> {
+            if let Some(archive) = saved {
+                archive.check_installed(world)?;
             }
             world.shared.restore_clock(clock)?;
             if let Some((settings, period)) = collision {

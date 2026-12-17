@@ -2,12 +2,14 @@
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle or running a supported ambient or land movement action. Completed routes and owned queue timers are portable.
-//! Full archives support independently owned location orders. Pending path requests,
-//! linked goal bodies and attached effects remain unsupported.
+//! Full archives support location orders and attack orders between saved complex units.
+//! Pending searches, groups and attached effects remain unsupported.
 
-#[path = "offline_units/locations.rs"]
-mod locations;
-use locations::Locations;
+#[path = "offline_units/attacks.rs"]
+mod attacks;
+#[path = "offline_units/queued.rs"]
+mod queued;
+use queued::QueuedGoals;
 
 #[path = "offline_units/active.rs"]
 mod active;
@@ -61,6 +63,8 @@ const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
 const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
 // EEU6 appends the logical goal counter and queue contents without arena keys.
 const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
+// EEU7 adds per-order kind tags only for rosters with attack orders.
+const ATTACKS: u32 = u32::from_le_bytes(*b"EEU7");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 
@@ -103,7 +107,7 @@ struct Row {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
     activity: Activity,
-    locations: Locations,
+    queued: QueuedGoals,
     placement: Option<Placement>,
     player: Option<PlayerId>,
     roster_only: bool,
@@ -156,6 +160,7 @@ impl UnitArchive {
         }
         let activity = Activity::capture(world, player)?;
         let retained = activity.holders();
+        let mut extra = BTreeMap::new();
         let mut rows = BTreeMap::new();
         let mut placed = std::collections::BTreeSet::new();
         for (key, entry) in world.units().entries() {
@@ -199,14 +204,17 @@ impl UnitArchive {
             let holders = holders + retained.get(&id).copied().unwrap_or_default();
             if entry.life != UnitLife::Live
                 || entry.pooled
-                || entry.holders != holders
-                || u.reference_count != holders
+                || entry.holders < holders
+                || u.reference_count != entry.holders
                 || r.mIsQueuedForDelete
                 || r.mIsEditorSelected
                 || u.pending_load_refs.is_some()
                 || !u.contacts().is_empty()
             {
                 return Err("unsupported unit state");
+            }
+            if entry.holders > holders || u.complex.mNumAttackers != 0 {
+                extra.insert(id, (entry.holders - holders, u.complex.mNumAttackers));
             }
             let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
                 (EE_OBJECT_UNIT, false, None)
@@ -292,9 +300,10 @@ impl UnitArchive {
                 },
             );
         }
-        let locations = Locations::capture(world, ids, &rows, player.is_none())?;
+        let queued = QueuedGoals::capture(world, ids, &rows, player.is_none())?;
+        queued.check_counts(world, ids, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
-        let archive = Self { player, roster_only, rows, placement, activity, locations };
+        let archive = Self { player, roster_only, rows, placement, activity, queued };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -304,7 +313,7 @@ impl UnitArchive {
 
     fn validate(&self) -> Result<(), &'static str> {
         self.activity.validate(self)?;
-        self.locations.validate(self)?;
+        self.queued.validate(self)?;
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
@@ -319,6 +328,13 @@ impl UnitArchive {
                     .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient as u32)
             {
                 return Err("ambient action on wrong unit class");
+            }
+            // count_request records every accepted search, including completed ones.
+            // A pending walker still needs its machine and additional unit holds.
+            if row.idle.as_ref().is_some_and(|cx| {
+                !cx.orders.path_done && cx.worker.as_ref().is_some_and(|worker| worker.path_requests != 0)
+            }) {
+                return Err("unfinished worker path request");
             }
             if row.idle.as_ref().is_some_and(|cx| cx.worker.is_some())
                 && b.class.as_ref().is_none_or(|class| class.category != worker::CITIZEN)
@@ -366,7 +382,7 @@ impl UnitArchive {
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
         let current = Self::capture_scope(world, self.player, &ids, self.roster_only)?;
-        if !self.locations.accepts(&current.locations)
+        if !self.queued.accepts(&current.queued)
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
@@ -381,6 +397,7 @@ impl UnitArchive {
         {
             return Err("unit roster mismatch");
         }
+        self.queued.check_content(world, self, Some(&current.queued))?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
@@ -392,7 +409,7 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         if self.player.is_none() {
-            self.locations.apply(world, &ids);
+            self.queued.apply(world, &ids);
         }
         self.publish_units(world);
         if self.activity != current.activity {
@@ -512,8 +529,9 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
-        if self.locations.present() {
-            file.write_u32(LOCATIONS).map_err(|_| "cannot write goal header")?;
+        if self.queued.present() {
+            file.write_u32(if self.queued.has_attacks() { ATTACKS } else { LOCATIONS })
+                .map_err(|_| "cannot write goal header")?;
         }
         if !self.activity.is_empty() {
             file.write_u32(ACTIVE).map_err(|_| "cannot write active header")?;
@@ -548,8 +566,8 @@ impl UnitArchive {
         if !self.activity.is_empty() {
             self.activity.write(&mut file)?;
         }
-        if self.locations.present() {
-            self.locations.write(&mut file).map_err(|_| "cannot write location goals")?;
+        if self.queued.present() {
+            self.queued.write(&mut file).map_err(|_| "cannot write queued goals")?;
         }
         Ok(file.contents().to_vec())
     }
@@ -557,7 +575,11 @@ impl UnitArchive {
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
-        let header = if first == LOCATIONS { file.read_u32().map_err(|_| "missing goal payload")? } else { first };
+        let header = if matches!(first, LOCATIONS | ATTACKS) {
+            file.read_u32().map_err(|_| "missing goal payload")?
+        } else {
+            first
+        };
         let version =
             if header == ACTIVE { file.read_u32().map_err(|_| "missing active unit payload")? } else { header };
         let (mixed, placed) = match version {
@@ -599,15 +621,15 @@ impl UnitArchive {
             return Err("missing extended unit in mixed archive");
         }
         let activity = if header == ACTIVE { Activity::read(&mut file, rows.len())? } else { Activity::default() };
-        let locations = if first == LOCATIONS {
-            Locations::read(&mut file).map_err(|_| "invalid location goals")?
+        let queued = if matches!(first, LOCATIONS | ATTACKS) {
+            QueuedGoals::read(&mut file, first == ATTACKS).map_err(|_| "invalid queued goals")?
         } else {
-            Locations::default()
+            QueuedGoals::default()
         };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { player, roster_only, rows, placement, activity, locations };
+        let archive = Self { player, roster_only, rows, placement, activity, queued };
         archive.validate()?;
         Ok(archive)
     }

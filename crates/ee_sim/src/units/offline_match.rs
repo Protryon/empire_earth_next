@@ -148,12 +148,41 @@ impl<'a> MatchArchive<'a> {
         units.install(world)
     }
 
+    /// Resume all supplied gameplay sections after installing the roster,
+    /// definitions, terrain, units and script modules. Rebind weather to
+    /// the destination manager. No client settings are read from the save.
+    /// Discard the destination on failure, as earlier sections can commit.
+    pub fn resume(
+        self,
+        store: &WorldStore,
+        weather: Option<(usize, i32)>,
+        client: Option<crate::ai::llm::ClientConfig>,
+    ) -> Result<(Server, Option<OfflineRound>), &'static str> {
+        let server = self.restore_turn(store, weather)?;
+        let round = super::ai_checkpoint::restore_controllers(store, self.round, self.ai, client)?;
+        Ok((server, round))
+    }
+
     pub fn restore_turn(&self, store: &WorldStore, weather: Option<(usize, i32)>) -> Result<Server, &'static str> {
         if self.terrain.is_some() {
             return Err("install terrain before restoring the server turn");
         }
-        let placed = self.units.as_ref().filter(|units| units.placement_dimensions().is_some());
-        Server::restore_turn_with_placement(store, self.turn, weather, placed)
+        Server::restore_turn_for_match(store, self.turn, weather, Some(self))
+    }
+
+    /// A matching map alone cannot identify a match. Check the ledger,
+    /// seat order and all saved units before changing the clock or RNG.
+    /// A seat-only archive leaves other seats' units to the caller.
+    pub(super) fn check_installed(&self, world: &World) -> Result<(), &'static str> {
+        if Roster::capture(world)? != self.roster {
+            return Err("restore the roster before the server turn");
+        }
+        if let Some(units) = &self.units {
+            if &units.recapture(world)? != units {
+                return Err("restore the unit archive before the server turn");
+            }
+        }
+        Ok(())
     }
 
     pub fn restore_round(&self, world: &mut World) -> Result<Option<OfflineRound>, &'static str> {

@@ -5,7 +5,10 @@ use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
     units::{group::EE_MOVEMENT_LAND, hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
-    world::{unit_fields::EeUnitsComplexUnitFields as Fields, Unit, UnitClass},
+    world::{
+        unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsTilePoint},
+        Unit, UnitClass,
+    },
     World,
 };
 use ee_base::{
@@ -32,6 +35,7 @@ pub(super) struct Worker {
     collision_radius: f32,
     collision_time: f32,
     collidable: i32,
+    contact: Option<Contact>,
     facing: u32,
     formation_rank: i32,
     formation_slot: u32,
@@ -42,8 +46,36 @@ pub(super) struct Worker {
     paused: bool,
     citizen: bool,
     moved: bool,
+    // A cleared effect is -1. Zero-initialized actors still run the release
+    // path on their next order, so preserve these two states separately.
+    heal_cleared: bool,
+    conversion_cleared: bool,
+    pub(super) path_requests: i32,
     ai_state: i32,
     variables: Vec<i32>,
+}
+
+// Path requests latch the initial heading and position. Arrival and sidestep
+// checks also read the collision state after the search has completed.
+#[derive(Clone, Debug, PartialEq)]
+struct Contact {
+    location: Ge3DPoint,
+    heading: f32,
+    tile: EeUnitsTilePoint,
+    state: u16,
+}
+
+impl Contact {
+    fn present(&self) -> bool {
+        self.tile != EeUnitsTilePoint::default()
+            || self.state != 0
+            || [self.location.x, self.location.y, self.location.z, self.heading].into_iter().any(|v| v.to_bits() != 0)
+    }
+
+    fn valid(&self) -> bool {
+        self.present()
+            && [self.location.x, self.location.y, self.location.z, self.heading].into_iter().all(f32::is_finite)
+    }
 }
 
 fn supports(class: &UnitClass) -> bool {
@@ -77,7 +109,14 @@ impl Worker {
         } else {
             None
         };
+        let contact = Contact {
+            location: cx.mInitialContactLocation,
+            heading: cx.mInitialContactHeading,
+            tile: cx.mCollisionTile,
+            state: cx.mCollisionState,
+        };
         let value = Self {
+            contact: contact.present().then_some(contact),
             command,
             action: cx.mCurrentPhysicsAction,
             order: cx.mCurrentPhysicsOrder,
@@ -101,7 +140,10 @@ impl Worker {
             next_frame: cx.mNextFrame,
             paused: cx.mIsAnimationPaused,
             citizen: cx.mIsCitizen,
+            heal_cleared: cx.mHealEffect.mValue == u32::MAX,
+            conversion_cleared: cx.mConversionEffect.mValue == u32::MAX,
             moved: u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0,
+            path_requests: cx.mNumPathRequests,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
         };
@@ -116,6 +158,7 @@ impl Worker {
         use EEUnitActionID::*;
         let actions = [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint].map(|a| a as u32);
         if self.command.is_some_and(|(kind, _)| !actions.contains(&kind))
+            || self.contact.as_ref().is_some_and(|c| !c.valid())
             || self.action > 6
             || self.variables.len() > 3
             || ![
@@ -176,6 +219,12 @@ impl Worker {
         cx.mCollisionRadius = self.collision_radius;
         cx.mCollisionResolutionCount = self.collision_time;
         cx.mIsCollidable = self.collidable;
+        if let Some(c) = &self.contact {
+            cx.mInitialContactLocation = c.location;
+            cx.mInitialContactHeading = c.heading;
+            cx.mCollisionTile = c.tile;
+            cx.mCollisionState = c.state;
+        }
         cx.mFacing = self.facing;
         cx.mFormationRank = self.formation_rank;
         cx.mFormationSlot = self.formation_slot;
@@ -185,6 +234,13 @@ impl Worker {
         cx.mNextFrame = self.next_frame;
         cx.mIsAnimationPaused = self.paused;
         cx.mIsCitizen = self.citizen;
+        if self.heal_cleared {
+            cx.mHealEffect.mValue = u32::MAX;
+        }
+        if self.conversion_cleared {
+            cx.mConversionEffect.mValue = u32::MAX;
+        }
+        cx.mNumPathRequests = self.path_requests;
         cx.mAIState = self.ai_state;
         cx.mUnitVariables.clone_from(&self.variables);
     }
@@ -194,12 +250,26 @@ impl Worker {
             u8::from(self.command.is_some())
                 | (u8::from(self.paused) << 1)
                 | (u8::from(self.citizen) << 2)
-                | (u8::from(self.moved) << 3),
+                | (u8::from(self.moved) << 3)
+                | (u8::from(self.contact.is_some()) << 4)
+                | (u8::from(self.heal_cleared) << 5)
+                | (u8::from(self.conversion_cleared) << 6)
+                | (u8::from(self.path_requests != 0) << 7),
         )?;
+        if self.path_requests != 0 {
+            f.write_i32(self.path_requests)?;
+        }
         if let Some((kind, hash)) = self.command {
             f.write_u32(kind)?;
             f.write_u32(hash as u32)?;
             f.write_u32((hash >> 32) as u32)?;
+        }
+        if let Some(c) = &self.contact {
+            point_3d_save(&c.location, f)?;
+            f.write_f32(c.heading)?;
+            f.write_i32(c.tile.mX)?;
+            f.write_i32(c.tile.mY)?;
+            f.write_u16(c.state)?;
         }
         f.write_u32(self.action)?;
         f.write_u32(self.order)?;
@@ -234,9 +304,15 @@ impl Worker {
 
     pub(super) fn read(f: &mut MemoryBuffer) -> Result<Self> {
         let flags = f.read_u8()?;
-        if flags > 15 {
-            return Err(Error::Failed);
-        }
+        let path_requests = if flags & 128 != 0 {
+            let count = f.read_i32()?;
+            if count == 0 {
+                return Err(Error::Failed);
+            }
+            count
+        } else {
+            0
+        };
         let command = if flags & 1 != 0 {
             let kind = f.read_u32()?;
             let hash = u64::from(f.read_u32()?) | (u64::from(f.read_u32()?) << 32);
@@ -244,7 +320,19 @@ impl Worker {
         } else {
             None
         };
+        let contact = if flags & 16 != 0 {
+            Some(Contact {
+                location: point_3d_load(f)?,
+                heading: f.read_f32()?,
+                tile: EeUnitsTilePoint { mX: f.read_i32()?, mY: f.read_i32()? },
+                state: f.read_u16()?,
+            })
+        } else {
+            None
+        };
         let worker = Self {
+            path_requests,
+            contact,
             command,
             action: f.read_u32()?,
             order: f.read_u32()?,
@@ -269,6 +357,8 @@ impl Worker {
             paused: flags & 2 != 0,
             citizen: flags & 4 != 0,
             moved: flags & 8 != 0,
+            heal_cleared: flags & 32 != 0,
+            conversion_cleared: flags & 64 != 0,
             ai_state: f.read_i32()?,
             variables: (0..f.read_u8()?).map(|_| f.read_i32()).collect::<Result<_>>()?,
         };

@@ -51,7 +51,7 @@ pub(super) enum NodeEdit {
 
 impl NodeEdit {
     #[cfg(not(test))]
-    fn clear(model: super::cu_life::PendingModelRelease) -> Self {
+    pub(super) fn clear(model: super::cu_life::PendingModelRelease) -> Self {
         let cleared = model.clear_model();
         Self::Cleared(model, cleared)
     }
@@ -161,39 +161,6 @@ pub mod game {
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64) {
         cu_life::UnitReset::clear(owner, unit);
-    }
-    pub(in crate::units) enum FreeNode {
-        Destructor,
-        LastSimple,
-        LastComplex(cu_life::PendingModelRelease),
-    }
-
-    impl FreeNode {
-        pub(crate) fn run(self, owner: &dyn GameWorld, unit: u64) -> bool {
-            let last = !matches!(self, Self::Destructor);
-            let retire_base = matches!(self, Self::LastSimple);
-            let mut edit = match self {
-                Self::LastComplex(model) => NodeEdit::clear(model),
-                Self::Destructor | Self::LastSimple => NodeEdit::Begin,
-            };
-            loop {
-                let pending =
-                    crate::units::step::UnitStep::for_owner(owner, unit, |step| edit.apply(step, last, retire_base));
-                edit = match pending {
-                    NodeRelease::Model(model) => NodeEdit::clear(model),
-                    NodeRelease::Verify(key) => {
-                        eu_more::verify_invalid_node();
-                        NodeEdit::Verified(key)
-                    }
-                    NodeRelease::Base(base) => {
-                        base.retire(&mut eu_more::Game::for_owner(owner));
-                        return true;
-                    }
-                    NodeRelease::Done => return true,
-                    NodeRelease::Replaced => return false,
-                };
-            }
-        }
     }
     pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64) -> bool {
         rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, other)).unwrap_or(false)

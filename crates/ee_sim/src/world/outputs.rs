@@ -107,7 +107,6 @@ pub enum Output {
     SoundMedia {
         handle: usize,
         load: bool,
-        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     },
     #[cfg(test)]
     Researched(i32),
@@ -163,8 +162,8 @@ impl MediaRequest {
         Self(Output::GraphicMedia(request))
     }
 
-    pub(crate) fn sound(handle: usize, load: bool, upgrade: Option<crate::units::upgrade_media::UpgradeSound>) -> Self {
-        Self(Output::SoundMedia { handle, load, upgrade })
+    pub(crate) fn sound(handle: usize, load: bool) -> Self {
+        Self(Output::SoundMedia { handle, load })
     }
 
     #[track_caller]
@@ -207,13 +206,8 @@ impl crate::World {
         MediaRequest::audio(request).queue(self);
     }
 
-    pub(crate) fn sound_media(
-        &mut self,
-        handle: usize,
-        load: bool,
-        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
-    ) {
-        MediaRequest::sound(handle, load, upgrade).queue(self);
+    pub(crate) fn sound_media(&mut self, handle: usize, load: bool) {
+        MediaRequest::sound(handle, load).queue(self);
     }
 
     pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {

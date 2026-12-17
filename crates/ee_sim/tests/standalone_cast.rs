@@ -1525,6 +1525,29 @@ fn disaster_casts_hold_player_upgrade_references_until_teardown_without_a_sink()
 }
 
 #[test]
+fn disaster_cast_warns_before_the_first_media_reference_only() {
+    let session = Session::with_class(0, true, METEOR_STORM);
+    let slot = session._header.spells[0].mUnitClassIndex as usize;
+    let seat = PlayerId::new(1).unwrap();
+    session.store.update(|world| {
+        world.unit_classes_mut().insert(ClassId::new(slot as u16), UnitClass::new());
+        let stats = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
+        let player = world.player_mut(seat).unwrap();
+        player.objects.upgrades.resize(slot + 1, 0);
+        player.objects.upgrades[slot] = stats;
+        player.lists = Some(Box::default());
+    });
+    for _ in 0..2 {
+        session.cast_disaster();
+        session.store.inspect(|world| {
+            let lists = world.player(seat).unwrap().lists.as_ref().unwrap();
+            assert_eq!(lists.warnings.len(), 1);
+        });
+    }
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+}
+
+#[test]
 fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release() {
     use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicRequest, GraphicTable};
     use ee_sim::tech::calamity_record::OrderMedia;
@@ -1646,7 +1669,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     db.remove_active(0);
     assert!(phase.take_pending().is_none());
     let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
-    let sound = |load| Output::SoundMedia { handle: 10, load, upgrade: None };
+    let sound = |load| Output::SoundMedia { handle: 10, load };
     assert_eq!(counts(), [(1, 1), (0, 0)]);
     assert_eq!(
         *session.seen.lock().unwrap(),

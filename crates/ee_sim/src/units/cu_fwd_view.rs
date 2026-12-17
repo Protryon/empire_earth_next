@@ -9,6 +9,7 @@
 use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
+use crate::units::cu_small::game::release_checked;
 use std::os::raw::c_void;
 
 use crate::units::eu_body::*;
@@ -70,21 +71,6 @@ pub(crate) fn release_and_read_in<R>(
     release_checked(owner, unit, None, inspect)
 }
 
-fn release_checked<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    generation: Option<crate::ids::UnitId>,
-    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
-) -> Option<R> {
-    let release = UnitStep::for_owner(owner, unit, |step| {
-        if generation.is_some_and(|key| step.key != Some(key)) {
-            return None;
-        }
-        step.release(inspect)
-    })?;
-    finish_release(owner, unit, release)
-}
-
 pub(super) fn finish_release<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
@@ -93,16 +79,8 @@ pub(super) fn finish_release<R>(
     use super::cu_records::Release;
     match release {
         Release::Retained(snapshot) => return Some(snapshot),
-        Release::Complex(pending) => {
-            crate::units::cu_small::last_dereference(
-                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                unit,
-                pending,
-            );
-        }
-        Release::Simple => {
-            super::unit_calls::game::FreeNode::LastSimple.run(owner, unit);
-        }
+        Release::Complex(pending) => super::cu_small::game::release_complex(owner, pending),
+        Release::Simple => super::cu_small::game::release_simple(owner, unit),
     }
     None
 }
