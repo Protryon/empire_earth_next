@@ -12,6 +12,15 @@ use crate::units::world_save::{Pending, StepRestore, WorldPause};
 use crate::{astar::pm, cp::save::PlayerRestore};
 use std::sync::Mutex;
 
+impl super::SharedWorld {
+    /// Consume the multiplayer seed before any delayed repair can draw.
+    /// Apply the same order even for an idle turn before a new batch.
+    pub fn restore_before_input<'a>(&'a self, owner: &'a dyn GameWorld) -> impl Iterator<Item = RestoreRecord> + 'a {
+        self.restore_loaded_seed();
+        self.fixups.records_for(owner)
+    }
+}
+
 /// An ordered diagnostic request for the host. Gameplay restoration
 /// completes inside the receiving simulation.
 pub enum RestoreRecord {

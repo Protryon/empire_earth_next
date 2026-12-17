@@ -184,10 +184,7 @@ pub trait ExploreHost: GoalHost {
     }
 
     /// Publish the new search state and reset path attempts before the next action.
-    fn finish_search(&mut self, goal: u64, state: Explore) {
-        put_for(self.world_owner(), goal, state);
-        self.reset_path_attempts(goal);
-    }
+    fn finish_search(&mut self, goal: u64, state: Explore, claim: Option<u64>);
 
     fn rings(&mut self, unit: u64, search: &mut Explore) -> Option<RingSearch>;
     fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback;
@@ -207,8 +204,6 @@ pub trait ExploreHost: GoalHost {
     fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
     /// `gPhysics->GetRandom(low, high)`
     fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32;
-    /// a nearby target (`EEFindNearbyTarget`) noticed by the unit's player
-    fn notice_foreign(&mut self, unit: u64);
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<Explore>;
 }
 
@@ -299,8 +294,6 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
         }
     }
     e.radius = 0;
-    host.notice_foreign(unit);
-    host.tell_group(unit, [e.x as f32 + 0.5, e.y as f32 + 0.5, 0.0]);
     true
 }
 
@@ -310,8 +303,8 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
     let Some(mut e) = host.begin_search(goal, unit) else {
         return;
     };
-    find_next_tile(&mut e, unit, host);
-    host.finish_search(goal, e);
+    let claim = find_next_tile(&mut e, unit, host).then_some(unit);
+    host.finish_search(goal, e, claim);
 }
 
 pub(super) enum ExploreRead {
@@ -384,7 +377,7 @@ impl ExploreRead {
                 let p = host.tile_location(x.into(), y.into());
                 io.f[..3].copy_from_slice(&p);
                 if tell_group {
-                    host.tell_group(unit, p)
+                    super::rust_goal::Destination::GroupOnly.reserve(host, unit, p)
                 }
             }
         }
@@ -548,6 +541,32 @@ mod tests {
     use super::*;
     use crate::units::rust_goal::*;
 
+    #[test]
+    fn partial_search_resets_attempts_but_only_a_completed_search_claims_the_tile() {
+        let mut world = crate::World::new();
+        let group = world.groups_mut().alloc(Default::default());
+        let goal = world.goals_mut().alloc(GOAL_EXPLORE, false, 0).to_raw();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mActiveGroup = Some(group);
+        let (id, handle) = world.units_mut().insert(unit, true);
+        world.units_mut().get_mut(id).unwrap().rts.mUnitID = 42;
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        for (radius, claim) in [(5, None), (0, Some(handle))] {
+            host.world_owner().update(|world| world.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 3);
+            let search = Explore { x: 20, y: 11, radius, ..Default::default() };
+            host.finish_search(goal, search.clone(), claim);
+            host.world_owner().inspect(|world| {
+                let row = world.goals().get_raw(goal).unwrap();
+                assert_eq!(row.path_attempts, 0);
+                assert!(matches!(&row.state, GoalKind::Explore(state) if *state == search));
+                let destinations = &world.groups().get(group).unwrap().destinations;
+                assert_eq!(destinations.get(&42).copied(), claim.map(|_| [20.5, 11.5, 0.0]));
+            });
+        }
+    }
+
     /// A square map of tiles, each with a screen flag, a stand flag, a reachable flag and an area id; a log.
     #[derive(Default)]
     struct World {
@@ -708,8 +727,13 @@ mod tests {
             self.log.push(format!("random {low} {high}"));
             self.draws.remove(0)
         }
-        fn notice_foreign(&mut self, _u: u64) {
-            self.log.push("notice".into());
+        fn finish_search(&mut self, goal: u64, state: Explore, claim: Option<u64>) {
+            if let Some(unit) = claim {
+                self.log.push("notice".into());
+                self.tell_group(unit, [state.x as f32 + 0.5, state.y as f32 + 0.5, 0.0]);
+            }
+            put_for(self.world_owner(), goal, state);
+            self.reset_path_attempts(goal);
         }
         fn begin_search(&mut self, goal: u64, unit: u64) -> Option<Explore> {
             if self.unit_command(unit) != ACTION_FIND_UNEXPLORED_AREA {

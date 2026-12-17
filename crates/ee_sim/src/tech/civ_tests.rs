@@ -450,7 +450,16 @@ impl CivHost for World {
                     }
                 }
                 StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
-                StatStep::Population => population(self, player, apply.mode, value),
+                StatStep::Population(change) => {
+                    self.log.push(Event::Population);
+                    if change.uses_limit() {
+                        self.log.push(Event::Population);
+                    }
+                    self.log.push(Event::ReadBonus);
+                    self.share_bonus = change.bonus(self.share_bonus, self.population);
+                    self.log.push(Event::SetBonus(self.share_bonus));
+                    self.log.push(Event::Population);
+                }
                 StatStep::HighGround => self.high_ground = high_ground(self.high_ground, apply.mode, value),
                 StatStep::Conversion => self.conversion = conversion(self.conversion, apply.mode, value),
             }
@@ -470,22 +479,10 @@ impl CivHost for World {
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
         assert_eq!(player, 1);
-        let value = match change {
-            PlayerChange::MiningLimit(value) => return self.log.push(Event::Mining(value)),
-            PlayerChange::Technology { technology, allow } => {
-                return self.log.push(Event::Allow(i64::from(technology), allow))
-            }
-            PlayerChange::AddShare(add) => self.share_bonus.wrapping_add(add),
-            PlayerChange::ScaleShare { mode, value } => mode_long(self.share_bonus, mode, value),
-        };
-        self.log.push(Event::ReadBonus);
-        self.log.push(Event::SetBonus(value));
-        self.share_bonus = value;
-    }
-    fn population_limit(&mut self, player: i32) -> i32 {
-        assert_eq!(player, 1);
-        self.log.push(Event::Population);
-        self.population
+        match change {
+            PlayerChange::MiningLimit(value) => self.log.push(Event::Mining(value)),
+            PlayerChange::Technology { technology, allow } => self.log.push(Event::Allow(i64::from(technology), allow)),
+        }
     }
     fn research(&mut self, player: i32, tech: i64) {
         assert_eq!(player, 1);

@@ -423,8 +423,8 @@ pub trait PlaceHost {
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
     }
-    /// an `EECPPlaceScope(method, player)` opened (0: none)
-    fn scope_open(&mut self, _method: u32) -> u64 {
+    /// Open a placement scope and record the optional first unit argument (0xfffffffe if missing).
+    fn scope_open(&mut self, _method: u32, _unit: Option<u64>) -> u64 {
         0
     }
     /// whether the scope records
@@ -432,8 +432,6 @@ pub trait PlaceHost {
         false
     }
     fn scope_word(&mut self, _scope: u64, _word: u32) {}
-    /// `U(unit)`: its id (0xfffffffe none)
-    fn scope_unit(&mut self, _scope: u64, _unit: u64) {}
     fn scope_close(&mut self, _scope: u64) {}
 
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {

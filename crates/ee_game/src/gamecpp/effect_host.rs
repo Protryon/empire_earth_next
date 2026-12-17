@@ -838,23 +838,6 @@ pub fn ee_gamecpp_fx_doppelganger(owner: &dyn GameWorld, x: i64, y: i64, unit: u
     })
 }
 
-/// A shooter's weapon point (ee_combat's weapon_point with its CBEW capture): with the tag points at its animation
-/// when `test_list` finds them, else assumed.
-pub fn ee_gamecpp_fx_weapon_point(owner: &dyn GameWorld, unit: u64, site: i32, test_list: bool) -> (Ge3DPoint, bool) {
-    let u = unit as P;
-    let model = crate::gamecpp::gameops_direct::unit_model_in(owner, u);
-    let cx = complex_of_in(owner, u);
-    let (anim, index) =
-        with_unit_in(owner, cx, |unit| (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize));
-    let (has, point) = crate::preload_media::with_graphic(model, |graphic| {
-        let list = graphic.mTags.as_ref().and_then(|tags| tags.weapon(anim));
-        let point = list.and_then(|list| list.points().get(index)).map(|point| (point.model, point.index));
-        (list.is_some_and(|list| !list.is_empty()), point)
-    })
-    .unwrap_or_default();
-    (super::gfxops_direct::weapon_point(owner, cx, site, model, point, !test_list || has), has)
-}
-
 /// The initialized contents before the effects capture rewinds or frees its file.
 pub fn ee_gamecpp_fx_memory_file_data(file: ee_base::fs::FileHandle) -> Vec<u8> {
     super::with_mem_bytes(file, <[u8]>::to_vec)

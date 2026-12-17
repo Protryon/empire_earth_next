@@ -192,13 +192,18 @@ pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation:
         h.load_buttons(unit);
     }
     h.write_record(unit, Change::Field(Field::Foundation(foundation)));
-    if foundation {
-        h.set_foundation_model(unit);
-        return;
+    #[cfg(not(test))]
+    super::host_fwd::ModelSource::load_media(h.world_owner(), unit, foundation);
+    #[cfg(test)]
+    {
+        if foundation {
+            h.set_foundation_model(unit);
+            return;
+        }
+        let Some(model) = h.set_graphic_model(unit) else { return };
+        let parts = h.graphic_components(&model);
+        h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
     }
-    let Some(model) = h.set_graphic_model(unit) else { return };
-    let parts = h.graphic_components(&model);
-    h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
 
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
@@ -448,38 +453,97 @@ impl super::step::UnitStep<'_> {
 /// one waits), the new one referenced and used.
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
     #[cfg(test)]
-    if let Some(waiting) = h.release_gatherer(unit) {
-        finish_release(h, unit, waiting);
+    {
+        if let Some(waiting) = h.release_gatherer(unit) {
+            wake_worker(h, unit, waiting);
+            let old = h.read_record(unit, Query::Gathered) as u64;
+            h.dereference(unit, old);
+            h.write_record(unit, Change::Link(Link::GatheredResource, 0));
+        }
+        if resource != 0 {
+            h.start_gathering(unit, resource);
+        }
     }
     #[cfg(not(test))]
-    release_resource(h, super::step::StepUnit::Handle(unit));
-    if resource != 0 {
-        h.start_gathering(unit, resource);
+    replace_resource(h, super::step::StepUnit::Handle(unit), resource);
+}
+
+impl super::step::UnitStep<'_> {
+    /// Waking a worker can change the resource. Release the current link
+    /// and keep it visible through the previous resource's destructor.
+    pub(super) fn detach_resource(self, resource: u64) -> Option<super::cu_records::FinalRelease> {
+        let old = Query::Gathered.get(self.world, self.handle) as u64;
+        if let Some(last) = super::cu_records::FinalRelease::take(self.world, old) {
+            return Some(last);
+        }
+        self.install_resource(resource);
+        None
+    }
+
+    pub(super) fn install_resource(mut self, resource: u64) {
+        self.change(Change::Link(Link::GatheredResource, 0));
+        if resource != 0 {
+            self.acquire_resource(resource);
+        }
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn release_resource<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit) -> u64 {
-    let owner = h.world_owner();
-    let (unit, search) = super::step::UnitStep::for_owner(owner, source, |step| {
-        (step.handle, super::uu_ffi::ResourceSearch::release(step))
-    });
-    if let Some(search) = search {
-        let waiting = search.map_or(0, |search| search.waiting_worker(owner));
-        finish_release(h, unit, waiting);
+pub(super) fn replace_resource<H: CuHost + ?Sized>(h: &mut H, mut source: super::step::StepUnit, resource: u64) -> u64 {
+    use super::step::{StepUnit, UnitStep};
+    use super::uu_ffi::ResourceSearch;
+    enum Stage {
+        Begin,
+        AfterSearch,
+        AfterRelease,
     }
-    unit
+    enum Pause {
+        Search(ResourceSearch),
+        Release(super::cu_records::FinalRelease),
+    }
+    let mut stage = Stage::Begin;
+    loop {
+        let (unit, pause) = UnitStep::for_owner(h.world_owner(), source, |mut step| {
+            let unit = step.handle;
+            if matches!(stage, Stage::Begin) {
+                match ResourceSearch::release(&mut step) {
+                    None => {
+                        if resource != 0 {
+                            step.acquire_resource(resource);
+                        }
+                        return (unit, None);
+                    }
+                    Some(Some(search)) => return (unit, Some(Pause::Search(search))),
+                    Some(None) => {}
+                }
+            }
+            if matches!(stage, Stage::AfterRelease) {
+                step.install_resource(resource);
+                return (unit, None);
+            }
+            (unit, step.detach_resource(resource).map(Pause::Release))
+        });
+        source = StepUnit::Handle(unit);
+        stage = match pause {
+            None => return unit,
+            Some(Pause::Search(search)) => {
+                let waiting = search.waiting_worker(h.world_owner());
+                wake_worker(h, unit, waiting);
+                Stage::AfterSearch
+            }
+            Some(Pause::Release(last)) => {
+                last.finish(h.world_owner());
+                Stage::AfterRelease
+            }
+        };
+    }
 }
 
-fn finish_release<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
+fn wake_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
     if waiting != 0 {
         h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
         h.unit_action_changed(unit, waiting);
     }
-    // Waking a worker can change the resource before the release.
-    let old = h.read_record(unit, Query::Gathered) as u64;
-    h.dereference(unit, old);
-    h.write_record(unit, Change::Link(Link::GatheredResource, 0));
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research

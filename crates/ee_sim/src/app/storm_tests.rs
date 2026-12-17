@@ -70,33 +70,41 @@ fn the_step_routes_moves_lingers_and_ends() {
     };
     s.fields.mState = 2;
     s.route.goal = [10, 0];
-    let output = s.finish(owner, 0, random);
+    let tick = |storm: &mut StormState, time| {
+        let env = &session.shared.environment;
+        env.add_state(1, 1, std::mem::take(storm));
+        let step = env.step_storms(owner, 1, time, recording, None).pop().unwrap();
+        if !step.expired {
+            env.remove_storm(1, 0);
+        }
+        *storm = step.state.clone();
+        step
+    };
+    let output = tick(&mut s, 0).output;
     assert_eq!(s.fields.mState, 2);
     assert_eq!(s.fields.mTargetIntensity, 0.4);
     assert_eq!(output.intensity, Some(1.0 - 0.02));
     request::set_path(owner, handle, &[(1, 0), (-5, 6)], 2);
-    s.finish(owner, 0, random);
+    tick(&mut s, 0);
     assert_eq!(s.fields.mState, 3);
     assert_eq!(s.request, 0);
     assert_eq!(s.path, [[-5, 6], [1, 0]]);
-    assert!(s.move_due(owner, 10, recording));
+    assert!(tick(&mut s, 10).moved);
     assert_eq!(s.path, [[-5, 6]]);
     assert_eq!(s.tiles, [[0, 0], [1, 1], [0, 3]].repeat(15));
     assert_eq!(s.center, [0, 1]);
     assert_eq!(s.area.bounds(), crate::world::environment::StormRect { left: 0, top: 0, right: 1, bottom: 3 });
     assert!(expected.generate() > 0.25);
-    s.finish(owner, 10, random);
     assert_eq!((s.fields.mState, s.fields.mNextMoveTime), (3, 30010));
-    assert!(!s.move_due(owner, 20, recording));
     s.tiles.truncate(10);
-    s.finish(owner, 20, random);
+    assert!(!tick(&mut s, 20).moved);
     assert_eq!(s.fields.mState, 5);
-    s.finish(owner, 20, random);
+    assert!(!tick(&mut s, 20).moved);
     assert!(s.is_over());
-    assert!(s.finish(owner, 20, random).end_effect);
+    assert!(tick(&mut s, 20).output.end_effect);
     let mut snow = StormState { fields: storm::new_fields(STORM_SNOW), tiles: vec![[0, 0]; 100], ..Default::default() };
     snow.fields.mState = 3;
-    snow.finish(owner, 5, random);
+    tick(&mut snow, 5);
     let stay = expected.generate_range(15000., 45000.);
     assert_eq!((snow.fields.mState, snow.fields.mNextMoveTime), (7, ee_base::math::um::lrintf(stay * 2.) as u32 + 5));
     assert_eq!(random.seed(), expected.seed);
@@ -105,10 +113,10 @@ fn the_step_routes_moves_lingers_and_ends() {
     assert_eq!(snow.fields.mState, 8);
     assert_eq!(snow.center, [5, 5]);
     snow.fields.mEndTime = 0;
-    assert!(!snow.finish(owner, 5, random).reset_color);
+    assert!(!tick(&mut snow, 5).output.reset_color);
     assert_eq!(snow.fields.mState, 5);
     s.fields.mEndTime = 0;
-    assert!(s.finish(owner, 5, random).reset_color);
+    assert!(tick(&mut s, 5).output.reset_color);
 }
 
 #[test]

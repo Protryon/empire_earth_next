@@ -359,9 +359,19 @@ enum ResearchUnload {
 #[derive(Clone, Copy)]
 pub(super) enum ResearchChange {
     Play(i32),
+    Cancel,
+    Replace { technology: i32, new: i32 },
     FinishProduction { technology: Option<i32> },
 }
 
+#[derive(Clone, Copy)]
+enum ResearchStage {
+    Start,
+    Released,
+    Loaded,
+}
+
+#[derive(Default)]
 struct ResearchCommit {
     load: Option<UnitPreload>,
     goal: Option<u64>,
@@ -372,16 +382,20 @@ impl ResearchChange {
     #[cfg(not(test))]
     pub(super) fn run(self, owner: &dyn GameWorld, unit: u64) -> Option<u64> {
         use std::ops::ControlFlow::*;
-        let mut released = false;
+        let mut stage = ResearchStage::Start;
         loop {
-            let next = super::step::UnitStep::for_owner(owner, unit, |step| self.advance(step, released));
-            released = true;
+            let next = super::step::UnitStep::for_owner(owner, unit, |step| self.advance(step, stage));
+            stage = ResearchStage::Released;
             match next {
                 Continue(ResearchUnload::Deferred(post)) => post.post(),
                 Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player),
                 Break(commit) => {
                     if let Some(load) = commit.load {
                         load.post();
+                        if matches!(self, Self::Replace { .. }) {
+                            stage = ResearchStage::Loaded;
+                            continue;
+                        }
                     }
                     if let Some(plan) = commit.completion {
                         plan.finish(owner);
@@ -395,14 +409,24 @@ impl ResearchChange {
     fn advance(
         self,
         mut step: super::step::UnitStep<'_>,
-        released: bool,
+        stage: ResearchStage,
     ) -> std::ops::ControlFlow<ResearchCommit, ResearchUnload> {
         use super::cu_records::{Change, Field};
         use std::ops::ControlFlow::*;
         const NONE: i32 = 100000;
         let unit = step.handle;
-        if !released {
+        if let (ResearchStage::Loaded, Self::Replace { technology, new }) = (stage, self) {
+            step.finish_replacement(technology, new);
+            return Break(ResearchCommit::default());
+        }
+        if matches!(stage, ResearchStage::Start) {
             let previous = Query::Research.get(step.world, unit) as i32;
+            if let Self::Replace { technology, new } = self {
+                if previous != technology {
+                    step.replace_orders(technology, new);
+                    return Break(ResearchCommit::default());
+                }
+            }
             if previous != NONE {
                 let current = step.release_current_hero();
                 if Query::WorldClearing.get(step.world, unit) == 0 {
@@ -422,11 +446,11 @@ impl ResearchChange {
             }
         }
         let next = match self {
-            Self::Play(technology) => technology,
-            Self::FinishProduction { .. } => NONE,
+            Self::Play(technology) | Self::Replace { new: technology, .. } => technology,
+            Self::FinishProduction { .. } | Self::Cancel => NONE,
         };
         step.change(Change::Field(Field::Research(next)));
-        let mut commit = ResearchCommit { load: None, goal: None, completion: None };
+        let mut commit = ResearchCommit::default();
         match self {
             Self::FinishProduction { technology } => {
                 if let Some(producer) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
@@ -435,17 +459,21 @@ impl ResearchChange {
                 }
                 commit.completion = technology.and_then(|tech| Completion::Explicit(tech).plan(step.world, unit));
             }
-            Self::Play(technology) if technology != NONE => {
-                commit.load = Some(UnitPreload::read(step.world, unit, MediaPost::LoadTechnology, technology));
+            Self::Play(_) | Self::Replace { .. } if next != NONE => {
+                commit.load = Some(UnitPreload::read(step.world, unit, MediaPost::LoadTechnology, next));
             }
+            Self::Cancel => {
+                step.change(Change::Field(Field::ProductionTime(0)));
+            }
+            Self::Replace { technology, new } => step.finish_replacement(technology, new),
             Self::Play(_) => {}
         }
         Break(commit)
     }
 }
 
-/// Price and eligibility are separate phases. The affordability callback
-/// uses the producer and node from this read, then allowance is checked live.
+/// Price and eligibility use the same producer, technology and player.
+/// Retain the offer across the payment callback.
 #[derive(Clone, Copy)]
 pub(super) struct ResearchOffer(pub i64);
 
@@ -482,7 +510,8 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
 
 #[cfg(not(test))]
 pub(crate) fn gate_plan(world: &crate::World, index: i32, technology: i32) -> super::ucb_gate::GatePlan {
-    let Product { player, class, .. } = TechnologyClass(technology).query_in(world, Roster::Slot(index as usize));
+    let owner = super::rec::order_player(world, index as usize).map_or(0, |p| p.handle());
+    let Product { player, class, .. } = TechnologyClass(technology).query_in(world, owner);
     // The old fallback reread the same negative class index as usize.
     // It cannot name a slot in the class table.
     let class = class.unwrap_or(0);
@@ -644,7 +673,8 @@ mod slot_tests {
         unit.complex.mCurrentResearch = 42;
         let (key, unit) = world.units_mut().insert(unit, true);
         let change = ResearchChange::Play(43);
-        let Continue(ResearchUnload::Deferred(old)) = change.advance(UnitStep::for_tick(&mut world, unit), false)
+        let Continue(ResearchUnload::Deferred(old)) =
+            change.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Start)
         else {
             panic!("expected deferred unload")
         };
@@ -652,7 +682,8 @@ mod slot_tests {
         assert_eq!((old.player, old.value), (7, 42));
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 42);
         world.player_mut(player).unwrap().rts.mPlayerID = 9;
-        let Break(ResearchCommit { load: Some(load), .. }) = change.advance(UnitStep::for_tick(&mut world, unit), true)
+        let Break(ResearchCommit { load: Some(load), .. }) =
+            change.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Released)
         else {
             panic!("expected load")
         };
@@ -662,11 +693,11 @@ mod slot_tests {
         world.units_mut().get_mut(key).unwrap().complex.mProductionTime = 27;
         let clear = ResearchChange::FinishProduction { technology: Some(43) };
         assert!(matches!(
-            clear.advance(UnitStep::for_tick(&mut world, unit), false),
+            clear.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Start),
             Continue(ResearchUnload::Deferred(_))
         ));
         assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 27);
-        let Break(done) = clear.advance(UnitStep::for_tick(&mut world, unit), true) else {
+        let Break(done) = clear.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Released) else {
             panic!("expected cleared timer")
         };
         assert_eq!(done.goal, Some(0));
@@ -675,9 +706,61 @@ mod slot_tests {
         assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 100000);
         assert!(matches!(
-            ResearchChange::Play(44).advance(UnitStep::for_tick(&mut world, unit), false),
+            ResearchChange::Play(44).advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Start),
             Break(ResearchCommit { load: Some(_), .. })
         ));
+    }
+
+    #[test]
+    fn replacement_observes_queue_edits_during_load_and_does_not_replay_the_effect() {
+        use super::super::{cu_records::production_entry, step::UnitStep};
+        use std::ops::ControlFlow::*;
+        let mut world = crate::World::new();
+        let mut producer = Box::new(crate::world::Unit::new(true));
+        producer.complex.mCurrentResearch = 17;
+        producer.complex.mProductionTime = 51;
+        producer.complex.mBuildQueue.push(production_entry(17, 0));
+        let (key, unit) = world.units_mut().insert(producer, true);
+        let change = ResearchChange::Replace { technology: 17, new: 23 };
+        assert!(matches!(
+            change.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Start),
+            Continue(ResearchUnload::Deferred(_))
+        ));
+        assert!(matches!(
+            change.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Released),
+            Break(ResearchCommit { load: Some(_), .. })
+        ));
+        let producer = &mut world.units_mut().get_mut(key).unwrap().complex;
+        assert_eq!(producer.mCurrentResearch, 23);
+        assert_eq!(producer.mBuildQueue[0].mTechnology, 17);
+        producer.mBuildQueue.push(production_entry(17, 1));
+        producer.mCurrentResearch = 42;
+        assert!(matches!(
+            change.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Loaded),
+            Break(ResearchCommit { load: None, .. })
+        ));
+        let producer = &world.units().get(key).unwrap().complex;
+        assert_eq!(producer.mCurrentResearch, 42);
+        assert_eq!(
+            producer.mBuildQueue.iter().map(|e| (e.mTechnology, e.mFlag)).collect::<Vec<_>>(),
+            [(23, 0), (23, 1)]
+        );
+        let remove = ResearchChange::Replace { technology: 23, new: 100000 };
+        assert!(matches!(remove.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Start), Break(_)));
+        let producer = &world.units().get(key).unwrap().complex;
+        assert!(producer.mBuildQueue.is_empty());
+        assert_eq!(producer.mProductionTime, 51);
+        assert!(matches!(
+            ResearchChange::Cancel.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Start),
+            Continue(_)
+        ));
+        assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 51);
+        assert!(matches!(
+            ResearchChange::Cancel.advance(UnitStep::for_tick(&mut world, unit), ResearchStage::Released),
+            Break(_)
+        ));
+        let producer = &world.units().get(key).unwrap().complex;
+        assert_eq!((producer.mProductionTime, producer.mCurrentResearch), (0, 100000));
     }
 
     #[test]

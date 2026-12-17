@@ -131,12 +131,17 @@ pub fn return_to_airport<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64
 
 /// `EEUnitClass::RouteDockWaypoint(unit)`: drops the path and adds a waypoint at the home carrier's take-off point
 /// (tag point 2; its centre without tags).
+#[cfg(test)]
 pub fn route_dock_waypoint<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
     let carrier = h.home_base(unit);
     let c = h.location(carrier);
     h.drop_path(unit);
-    let target = h.tag(carrier, unit, 2).unwrap_or(at(c.x(), c.y(), 1.0));
+    let target = dock_point(&c, h.tag(carrier, unit, 2));
     add_waypoint_at(h, unit, target.x, target.y, target.z, true);
+}
+
+pub(super) fn dock_point(center: &GeTransformation, tag: Option<Ge3DPoint>) -> Ge3DPoint {
+    tag.unwrap_or(at(center.x(), center.y(), 1.))
 }
 
 /// `EEUnitClass::ApproachCarrier(unit, steep)`: the turn, descent and touch-down onto the home carrier's deck (tag

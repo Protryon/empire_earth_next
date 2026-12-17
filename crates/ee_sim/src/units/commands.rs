@@ -3,7 +3,7 @@
 //! selection after a cast because the command can change membership.
 
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
-use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, Formation, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
 
 /// `kUnitTypeCapitol`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved` (ee/EEUnitClassIDs.h)
 pub const EE_UNIT_TYPE_CAPITOL: i32 = 0x29;
@@ -245,9 +245,7 @@ pub fn build_unit(
     if ids.is_empty() {
         return;
     }
-    let group = host.active_group_new(player);
-    host.group_fill(group, selection, 0, 0);
-    host.pending_push(player, group);
+    let group = host.form_group(player, selection, Formation::Pending).expect("whole selection keeps empty groups");
     host.group_keep_citizens(group);
     host.group_ids(group, &mut ids);
     let Some(&first) = ids.first() else { return };
@@ -321,8 +319,7 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
     let first = ids.first().copied();
     let target = world_complex_unit(host, target_id);
     let (Some(_), Some(target)) = (first, target) else { return };
-    let group = host.active_group_new(player);
-    host.group_fill(group, selection, 0, 0);
+    let group = host.form_group(player, selection, Formation::Whole).expect("whole selection keeps empty groups");
     host.group_keep_citizens(group);
     host.group_ids(group, &mut ids);
     let count = ids.len();
@@ -419,8 +416,7 @@ pub fn cast_calamity(
         if !host.permits_cast(player, request(caster, CastScope::Group)) {
             return;
         }
-        let group = host.active_group_new(player);
-        host.group_fill(group, selection, 0, 0);
+        let group = host.form_group(player, selection, Formation::Whole).expect("whole selection keeps empty groups");
         host.group_split_calamity_casters(group, class, player, technology, target);
         host.group_ids(group, &mut ids);
         if !ids.is_empty() {

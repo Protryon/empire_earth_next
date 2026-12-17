@@ -10,6 +10,13 @@ pub(crate) struct Order {
 }
 
 impl Order {
+    #[cfg(not(test))]
+    pub(crate) fn level_in(self, world: &crate::World, player: u64) -> i32 {
+        let level = Progress(self).read(world, player).map_or(-1, |(level, _)| level);
+        crate::units::player_econ::game::record_level(world, player, self, level);
+        level
+    }
+
     /// Prefer a waiting entry over the running one. Recount after every
     /// removal because the last matching order may now be running.
     pub(crate) fn cancel_next(self, world: &mut crate::World, player: u64) {
@@ -136,7 +143,7 @@ impl PlayerQuery for Charge {
     }
 }
 
-pub(super) struct CheckBuy(pub Order);
+pub(in crate::units) struct CheckBuy(pub Order);
 impl PlayerQuery for CheckBuy {
     type Output = Result<Option<u64>, Rejection>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {

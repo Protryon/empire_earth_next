@@ -31,20 +31,36 @@ impl AcceptedImprovement {
         })
     }
 
-    /// Payment can reenter the computer player. Finish the lookup first
-    /// and publish local rejection feedback only after the decision.
+    /// Quote before payment, with the buyer and the class from the same
+    /// generation. Supply text even remotely for the recorded reason length.
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn GameWorld) {
-        let Some(order) = owner.inspect(|world| self.resolve(world)) else { return };
-        if let Some(reason) = order.purchase(owner) {
-            owner.update(|world| world.improvement_rejected(reason));
+    pub(crate) fn quote(self, world: &crate::World) -> Option<Result<Improvement, Vec<u8>>> {
+        use crate::units::{player::ImprovementOrder, player_econ::game::can_buy_in};
+        let order = self.resolve(world)?;
+        let request = ImprovementOrder { unit_type: order.ty, index: order.kind };
+        let mut reason = ee_base::ustring::UWideString::new();
+        if order.buyer != 0 && can_buy_in(world, order.buyer, request, &mut reason) {
+            Some(Ok(order))
+        } else {
+            order.local.then(|| Err(reason.bytes().to_vec()))
+        }
+    }
+
+    #[cfg(not(test))]
+    pub fn begin(self, world: &mut crate::World) -> Option<Improvement> {
+        match self.quote(world)? {
+            Ok(order) => Some(order),
+            Err(reason) => {
+                world.improvement_rejected(reason);
+                None
+            }
         }
     }
 }
 
 /// The current owner pays, even when no player sent the record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Improvement {
+pub struct Improvement {
     pub(crate) buyer: u64,
     pub(crate) ty: u32,
     pub(crate) kind: i32,
@@ -53,22 +69,11 @@ pub(crate) struct Improvement {
 
 #[cfg(not(test))]
 impl Improvement {
-    pub(crate) fn purchase(self, owner: &dyn GameWorld) -> Option<Vec<u8>> {
-        use crate::units::player::refs_of;
-        use ee_base::ustring::UWideString;
-
-        let Improvement { buyer, ty, kind, local } = self;
-        // Supplying text also preserves the economy trace's reason-length field.
-        // The economy borrows this output only for the duration of can_buy.
-        let mut reason = UWideString::new();
-        let allowed =
-            refs_of(owner, buyer).is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(&mut reason))));
-        if allowed {
-            if let Some(refs) = refs_of(owner, buyer) {
-                refs.economy(|e| e.queue(owner, ty, kind as u32, false));
-            }
-            return None;
+    /// Payment can reenter the computer player. The economy revalidates
+    /// the class and queue during the purchase.
+    pub fn purchase(self, owner: &dyn GameWorld) {
+        if let Some(refs) = crate::units::player::refs_of(owner, self.buyer) {
+            refs.economy(|e| e.queue(owner, self.ty, self.kind as u32, false));
         }
-        local.then(|| reason.bytes().to_vec())
     }
 }

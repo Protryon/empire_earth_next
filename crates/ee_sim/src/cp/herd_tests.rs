@@ -43,6 +43,7 @@ struct World {
     generate: f32,
     prey: Vec<u32>,
     prey_on_release: Option<Vec<u32>>,
+    busy_after_attack: Option<u64>,
     /// the formation's slots (x, y, z, heading)
     slots: Vec<[f32; 4]>,
 }
@@ -130,8 +131,18 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve(&mut self, id: u32) -> u64 {
-        self.lookup(id)
+    fn member(&mut self, id: u32) -> Member {
+        let handle = self.lookup(id);
+        let Some(u) = self.units.get(&handle) else { return Member::default() };
+        Member {
+            handle,
+            tile: EeHerdPoint::new(u.tile_x, u.tile_y),
+            hit_points: u.hit_points,
+            herd: u.herd,
+            growth: u.growth,
+            has_goal: u.has_goal,
+            waypoints: u.waypoints as usize,
+        }
     }
     fn reference(&mut self, u: u64) {
         *self.refs.entry(u).or_default() += 1;
@@ -216,8 +227,8 @@ impl HerdHost for World {
     fn clear_attacker(&mut self, u: u64) {
         self.units.get_mut(&u).unwrap().last_attacker = 0
     }
-    fn held(&mut self, _: u64, _: usize) -> u64 {
-        0
+    fn held(&mut self, _: u64, _: usize) -> (u64, f32) {
+        (0, 0.)
     }
     fn waypoint(&mut self, _: u64, _: usize) -> Ge3DPoint {
         Ge3DPoint::default()
@@ -242,6 +253,9 @@ impl HerdHost for World {
     }
     fn goal_attack(&mut self, u: u64, target: u64) -> bool {
         self.goals.push(Goal::Attack(u, target));
+        if let Some(next) = self.busy_after_attack.take() {
+            self.units.get_mut(&next).unwrap().has_goal = true;
+        }
         true
     }
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, _: MoveGoal) -> bool {
@@ -346,15 +360,15 @@ fn herd_of(w: &mut World, units: &[u64]) -> EeHerdFields {
 
 #[test]
 fn chase_keeps_only_a_live_moving_ship_while_hunt_releases_it() {
-    let mut ship = EeHerdUnit { tile_x: 0, waypoints: 2, hit_points: 10, ..Default::default() };
+    let mut ship = Member { handle: 1, waypoints: 2, hit_points: 10, ..Default::default() };
     assert!(ShipSearch::Chase.keep_target(&ship));
     assert!(!ShipSearch::Hunt.keep_target(&ship));
     ship.waypoints = 1;
     assert!(!ShipSearch::Chase.keep_target(&ship));
     ship.waypoints = 2;
-    ship.tile_x = OFF_MAP;
+    ship.tile.mX = OFF_MAP;
     assert!(!ShipSearch::Chase.keep_target(&ship));
-    ship.tile_x = 1;
+    ship.tile.mX = 1;
     ship.hit_points = 0;
     assert!(!ShipSearch::Chase.keep_target(&ship));
 }
@@ -687,4 +701,18 @@ fn closest_prey_prefers_the_earlier_tie_and_restarts_after_a_missing_member() {
     assert_eq!(closest_prey([(8, 0.), (7, 1.)].into_iter()), 8);
     assert_eq!(closest_prey([(8, 1.), (7, 1.)].into_iter()), 7);
     assert_eq!(closest_prey([(8, 1.), (0, 0.), (7, 9.)].into_iter()), 7);
+}
+
+#[test]
+fn attacking_herd_rechecks_the_next_members_goal_after_each_order() {
+    let mut w = World::new();
+    w.unit(0x100, 11, 10, 10, 40);
+    w.unit(0x200, 12, 20, 10, 40);
+    w.unit(0x900, 50, 15, 10, 80);
+    let mut f = herd_of(&mut w, &[0x100, 0x200]);
+    f.mTarget = 50;
+    f.mState = 3;
+    w.busy_after_attack = Some(0x100);
+    Herd::new(&mut w, &mut f).update(5000);
+    assert_eq!(w.goals, [Goal::Attack(0x200, 0x900)]);
 }

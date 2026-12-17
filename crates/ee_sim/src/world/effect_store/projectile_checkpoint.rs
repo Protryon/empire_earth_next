@@ -1,0 +1,206 @@
+//! Standalone projectile section. All identities are unit save IDs, active
+//! graphic table indices and logical effect handles. Records are newest first.
+use super::*;
+use crate::ids::SavedUnitId;
+use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
+use ee_data::tables::EeDataGraphicEffectFields;
+use std::collections::BTreeSet;
+
+const MAGIC: u32 = u32::from_le_bytes(*b"PRJ1");
+const NONE: u32 = u32::MAX;
+
+struct UnitKeys(BTreeMap<SavedUnitId, Option<UnitId>>);
+
+impl UnitKeys {
+    fn new(units: &Units) -> Self {
+        // Retained dying units need not appear in the active player buckets.
+        let mut ids = BTreeMap::new();
+        for (key, u) in units.iter() {
+            if u.rts.mUnitID != NONE {
+                ids.entry(SavedUnitId::new(u.rts.mUnitID)).and_modify(|slot| *slot = None).or_insert(Some(key));
+            }
+        }
+        Self(ids)
+    }
+    fn resolve(&self, units: &Units, raw: u32) -> Result<UnitId> {
+        let saved = SavedUnitId::new(raw);
+        let id = self.0.get(&saved).copied().flatten().ok_or(Error::Failed)?;
+        let entry = units.entry(id).ok_or(Error::Failed)?;
+        if units.id_by_saved(saved).is_some_and(|key| key != id) || entry.saved_id.is_some_and(|key| key != saved) {
+            return Err(Error::Failed);
+        }
+        Ok(id)
+    }
+    fn save(&self, units: &Units, id: UnitId) -> Result<u32> {
+        let raw = units.get(id).ok_or(Error::Failed)?.rts.mUnitID;
+        if self.resolve(units, raw)? != id {
+            return Err(Error::Failed);
+        }
+        Ok(raw)
+    }
+}
+
+struct Definition {
+    handle: usize,
+    fields: EeDataGraphicEffectFields,
+    linked: u64,
+    signature: [u32; 9],
+}
+
+impl Definition {
+    fn read(table: &GraphicEffects, index: u32) -> Result<Self> {
+        let handle = table.get(index);
+        let (fields, linked) = table.read(handle, |row| (row.fields, row.linked[0])).ok_or(Error::Failed)?;
+        let (child, id) = if linked == 0 {
+            (NONE, NONE)
+        } else {
+            let child = table.index_of(linked);
+            let id = table.fields(child).ok_or(Error::Failed)?.mID;
+            (child, id)
+        };
+        let signature = [
+            fields.mID,
+            fields.mKind as u32,
+            fields.mDuration,
+            u32::from(fields.mFlag1),
+            fields.mParam5.to_bits(),
+            fields.mParam7.to_bits(),
+            child,
+            id,
+            fields.mDetailLevel as u32,
+        ];
+        Ok(Self { handle, fields, linked: linked as u64, signature })
+    }
+}
+
+struct Restored {
+    handle: u32,
+    attachment: UnitId,
+    target: Option<UnitId>,
+    graphic: usize,
+    projectile: Projectile,
+}
+
+impl crate::World {
+    /// Checkpoint after a complete standalone turn, with outputs drained.
+    /// Save the session clock, random stream and unit records separately.
+    pub fn checkpoint_projectiles(&self) -> Result<Vec<u8>> {
+        let session = self.offline_projectiles.as_ref().ok_or(Error::Failed)?;
+        let store = &session.store;
+        let last = store.last_handle();
+        if self.has_outputs()
+            || store.count() != session.holders.len()
+            || store.count() != store.list_len()
+            || store.count() != store.projectiles.len()
+        {
+            return Err(Error::Failed);
+        }
+        let units = self.units();
+        let ids = UnitKeys::new(units);
+        let table = &self.shared.graphic_effects;
+        let mut file = MemoryBuffer::new(256, true, 1);
+        file.write_u32(MAGIC)?;
+        file.write_u32(last)?;
+        file.write_u32(u32::try_from(store.count()).map_err(|_| Error::Failed)?)?;
+        let mut key = store.head();
+        while key != 0 {
+            let &(handle, projectile) = store.projectiles.get(&key).ok_or(Error::Failed)?;
+            let held = session.holders.get(&key).ok_or(Error::Failed)?;
+            if handle == 0 || handle > last || store.find(handle) != key || held.released_once {
+                return Err(Error::Failed);
+            }
+            let index = table.index_of(held.graphic.handle);
+            let definition = Definition::read(table, index)?;
+            file.write_u32(handle)?;
+            file.write_u32(index)?;
+            for word in definition.signature {
+                file.write_u32(word)?;
+            }
+            file.write_u32(ids.save(units, held.attachment)?)?;
+            file.write_u32(held.target.map(|id| ids.save(units, id)).transpose()?.unwrap_or(NONE))?;
+            projectile.write_flight(&mut file, &definition.fields, definition.linked)?;
+            key = store.next(key);
+        }
+        file.write_u32(u32::try_from(store.destroyed_len()).map_err(|_| Error::Failed)?)?;
+        for &handle in &store.destroyed {
+            file.write_u32(handle)?;
+        }
+        Ok(file.contents().to_vec())
+    }
+
+    /// Rebind after loading the unit arena and installing the same graphics
+    /// definitions, before the first server step. The fresh arena must not
+    /// already include these holders. Validate everything before publishing.
+    pub fn restore_projectiles(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.offline_projectiles.is_some() || self.has_outputs() {
+            return Err(Error::AlreadyExists);
+        }
+        let mut file = MemoryBuffer::over(bytes.into(), 256, true);
+        if file.read_u32()? != MAGIC {
+            return Err(Error::Failed);
+        }
+        let last = file.read_u32()?;
+        let current = self.shared.effect_handles.0.load(std::sync::atomic::Ordering::Relaxed);
+        if current != 0 && current != last {
+            return Err(Error::AlreadyExists);
+        }
+        let units = self.units();
+        let ids = UnitKeys::new(units);
+        let table = self.shared.graphic_effects.clone();
+        let mut pending = Vec::new();
+        let mut handles = BTreeSet::new();
+        let mut counts = BTreeMap::new();
+        let mut resolve = |raw| {
+            let key = ids.resolve(units, raw)?;
+            let count = counts.entry(key).or_insert(units.holders(key).ok_or(Error::Failed)?);
+            *count = count.checked_add(1).ok_or(Error::Failed)?;
+            Ok::<_, Error>(key)
+        };
+        for _ in 0..file.read_u32()? {
+            let handle = file.read_u32()?;
+            if handle == 0 || handle > last || !handles.insert(handle) {
+                return Err(Error::Failed);
+            }
+            let definition = Definition::read(&table, file.read_u32()?)?;
+            for word in definition.signature {
+                if file.read_u32()? != word {
+                    return Err(Error::Failed);
+                }
+            }
+            let attachment = resolve(file.read_u32()?)?;
+            let target = match file.read_u32()? {
+                NONE => None,
+                id => Some(resolve(id)?),
+            };
+            let projectile =
+                Projectile::read_flight(&mut file, &definition.fields, definition.linked, attachment, target)?;
+            pending.push(Restored { handle, attachment, target, graphic: definition.handle, projectile });
+        }
+        let mut session = Projectiles::default();
+        for _ in 0..file.read_u32()? {
+            session.store.queue_destroy(file.read_u32()?);
+        }
+        if file.position() as usize != bytes.len() {
+            return Err(Error::Failed);
+        }
+        // Admission prepends, so build the list from its oldest record.
+        for r in pending.into_iter().rev() {
+            self.units_mut().add_holder(r.attachment).expect("validated attachment");
+            table.retain(r.graphic);
+            if let Some(target) = r.target {
+                self.units_mut().add_holder(target).expect("validated target");
+            }
+            let graphic = Graphic { table: table.clone(), handle: r.graphic };
+            session.next += 1;
+            session.holders.insert(
+                session.next,
+                Holders { attachment: r.attachment, target: r.target, graphic, released_once: false },
+            );
+            session.store.admit(session.next, false, r.handle, Some(r.projectile));
+        }
+        session.store.set_last_handle(last);
+        session.store.activate(&self.shared.effect_handles);
+        self.offline_projectiles = Some(Box::new(session));
+        Ok(())
+    }
+}

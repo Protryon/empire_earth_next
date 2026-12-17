@@ -120,18 +120,6 @@ pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Uni
         .is_some_and(|viewer| cloaked_enemy_in(world, unit, viewer.handle()))
 }
 
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-pub(super) struct CloakedFromViewer;
-
-#[cfg(not(test))]
-impl super::cu_records::RecordQuery for CloakedFromViewer {
-    type Value = bool;
-    fn resolve(self, world: &crate::World, unit: u64) -> bool {
-        world.units().get_by_handle(unit).is_some_and(|u| cloaked_from_viewer(world, u))
-    }
-}
-
 /// Return the published slot's lead unit, preserving the distinct
 /// sentinels for an empty slot (-1) and an unresolved live handle (0).
 pub fn current_lead_unit_id(world: &crate::World) -> i64 {

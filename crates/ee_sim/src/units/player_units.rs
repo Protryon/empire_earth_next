@@ -458,6 +458,51 @@ pub(super) fn queue_kill_key(
     Some(())
 }
 
+/// Kill callbacks may change the live list. The reverse walk keeps its
+/// original upper bound and only releases a unit after queueing deletion.
+pub(super) struct StrandedCleanup {
+    player: u64,
+    walk: super::player_body::ListWalk,
+    killed: Option<u64>,
+}
+
+pub(super) enum StrandedAction {
+    Kill(super::unit_calls::LifecycleUnit),
+    Release(super::cu_records::FinalRelease),
+}
+
+impl StrandedCleanup {
+    pub(super) fn new(player: u64) -> Self {
+        Self { player, walk: super::player_body::ListWalk::Backward(None), killed: None }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<StrandedAction> {
+        use super::player_lists::PlayerList;
+        if let Some(unit) = self.killed.take() {
+            queue_kill_in(world, self.player, unit, false);
+            if let Some(last) = super::cu_records::FinalRelease::take(world, unit) {
+                return Some(StrandedAction::Release(last));
+            }
+        }
+        let lists = world
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player for mLists");
+        while let Some(unit) = self.walk.next(&lists[PlayerList::Stranded]) {
+            if unit != 0 {
+                self.killed = Some(unit);
+                return Some(StrandedAction::Kill(super::unit_calls::LifecycleUnit::read(
+                    unit,
+                    world.units().get_by_handle(unit),
+                )));
+            }
+        }
+        // The individual releases above already consumed the list's holders.
+        lists.clear(&mut Vec::new(), PlayerList::Stranded, false);
+        None
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum PendingPass {
     Add { release: bool },
@@ -1166,6 +1211,29 @@ fn completed_vital(saved: &mut EeUnitsPlayerSaved, u: EeUnitsPlayerUnit) -> bool
     saved.mNumVitalBuildings == 1
 }
 
+/// Complete wonder callbacks before counting a vital building. The last
+/// callback may have changed its owner or class.
+fn register_completion(
+    step: &mut super::step::UnitStep<'_>,
+    player: u64,
+    pending: Option<wonders::Pending>,
+) -> std::ops::ControlFlow<(u32, bool), wonders::Pause> {
+    use super::player::PlayerQuery;
+    use std::ops::ControlFlow::{Break, Continue};
+    let power = pending.or_else(|| {
+        let recipient = super::player::CompletedWonder(step.handle).read(step.world, player);
+        (recipient != 0).then(|| wonders::Pending::added(recipient, step.handle, false))
+    });
+    if let Some(call) = power.and_then(|power| power.advance(step.world)) {
+        return Continue(call);
+    }
+    let u = step.roster_info();
+    let first = u.land_building
+        && u.vital
+        && completed_vital(&mut step.world.player_by_handle_mut(player).expect("completion owner").saved, u);
+    Break((u.unit_type, first))
+}
+
 impl RosterEdit {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> Option<RemovalCall> {
         let mut pending: Option<wonders::Pending> = None;
@@ -1299,6 +1367,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.fields_mut(|fl| f(&mut fl.mWonderState))
     }
     /// the exploration power's pulse at a new town center or capitol
+    #[cfg(test)]
     fn exploration_pulse(&mut self, unit: u64, unit_type: u32) {
         if unit_type != TYPE_TOWN_CENTER && unit_type != TYPE_CAPITOL {
             return;
@@ -1369,9 +1438,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.finish_registration(owner, x);
     }
 
-    /// Roster links and activation are already published. The technology
-    /// change can reenter the unit list before placement accounting.
+    /// Registration, activation and the temporary technology grant are
+    /// complete before placement accounting begins.
     pub(super) fn finish_registration(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
+        #[cfg(test)]
         self.h.unit_technology(owner, x);
         self.h.changes().placed(owner, x);
         self.account_unit(x, CapitolChange::Placed);
@@ -1518,107 +1588,93 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         #[cfg(test)]
-        {
+        let state = {
             let tech = self.unit(c).technology;
             let node = self.h.node(tech);
             if self.is_wonder_node(node) {
                 self.h.changes().register_wonder(owner, c);
             }
-        }
-        use super::player::PlayerBacking;
-        let (unit_type, first) = match &self.backing {
-            PlayerBacking::World(player) => {
-                use std::ops::ControlFlow::{Break, Continue};
-                let mut pending: Option<wonders::Pending> = None;
-                loop {
-                    let result = super::step::UnitStep::for_owner(owner, c, |step| {
-                        let power = pending.take().or_else(|| {
-                            use super::player::PlayerQuery;
-                            let recipient = super::player::CompletedWonder(c).read(step.world, *player);
-                            (recipient != 0).then(|| wonders::Pending::added(recipient, c, false))
-                        });
-                        if let Some(call) = power.and_then(|power| power.advance(step.world)) {
-                            return Continue(call);
-                        }
-                        let u = step.roster_info();
-                        let first = u.land_building
-                            && u.vital
-                            && completed_vital(
-                                &mut step.world.player_by_handle_mut(*player).expect("completion owner").saved,
-                                u,
-                            );
-                        Break((u.unit_type, first))
-                    });
-                    match result {
-                        Continue(call) => pending = Some(call.resume(owner)),
-                        Break(result) => break result,
-                    }
-                }
-            }
-            #[cfg(test)]
-            PlayerBacking::Test { saved, .. } => {
-                let u = self.h.unit_info(c);
-                (u.unit_type, completed_vital(&mut saved.borrow_mut(), u))
-            }
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        };
-        if first {
-            self.h.changes().camouflage(true);
-            // Camouflage can change the class before the pulse.
-            #[cfg(not(test))]
-            self.h.changes().pulse(c);
-            #[cfg(test)]
-            {
-                let current = self.unit(c).unit_type;
-                self.exploration_pulse(c, current);
-            }
-        } else {
-            self.exploration_pulse(c, unit_type);
-        }
-        #[cfg(test)]
-        let wall = {
+            let u = self.unit(c);
+            let current = if self.saved_mut(|saved| completed_vital(saved, u)) {
+                self.h.changes().camouflage(true);
+                self.unit(c).unit_type
+            } else {
+                u.unit_type
+            };
+            self.exploration_pulse(c, current);
             self.h.changes().clear_footprint(owner, c);
             if self.unit(c).unit_type == TYPE_HOUSE {
                 self.h.changes().recompute();
             }
-            self.unit(c).wall
+            if self.unit(c).wall {
+                self.h.changes().remove_site(owner, c);
+            }
+            self.h.play_state()
         };
         #[cfg(not(test))]
-        {
+        let state = {
             use super::player::PlayerQuery;
+            use super::player_rest::game::{BuildingClearance, Displacement};
             use std::ops::ControlFlow::{Break, Continue};
-            let player = self.h.live().player as u64;
-            let mut scan = super::player_rest::game::BuildingClearance::default();
+            enum Callback {
+                Power(wonders::Pause),
+                Pulse { camouflage: bool },
+                Move(Displacement),
+                Release(super::cu_records::FinalRelease),
+            }
+            enum Completion {
+                Register(Option<wonders::Pending>),
+                Clear(BuildingClearance),
+                Released,
+            }
+            let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
+            let player = *player;
+            let mut phase = Completion::Register(None);
             loop {
                 let next = super::step::UnitStep::for_owner(owner, c, |mut step| {
-                    if let Some(movement) = scan.advance(&mut step) {
-                        return Continue(movement);
+                    if let Completion::Register(pending) = &mut phase {
+                        let (kind, first) = match register_completion(&mut step, player, pending.take()) {
+                            Continue(call) => return Continue(Callback::Power(call)),
+                            Break(result) => result,
+                        };
+                        phase = Completion::Clear(BuildingClearance::default());
+                        if first || matches!(kind, TYPE_TOWN_CENTER | TYPE_CAPITOL) {
+                            return Continue(Callback::Pulse { camouflage: first });
+                        }
                     }
-                    // A movement callback can replace the building. Read the
-                    // final class and house effects in the last building step.
-                    let unit = step.roster_info();
-                    if unit.unit_type == TYPE_HOUSE {
-                        super::uu_body::GeneratedEffects.read(step.world, player);
+                    if let Completion::Clear(scan) = &mut phase {
+                        if let Some(movement) = scan.advance(&mut step) {
+                            return Continue(Callback::Move(movement));
+                        }
+                        // A movement callback may have replaced the building.
+                        let unit = step.roster_info();
+                        if unit.unit_type == TYPE_HOUSE {
+                            super::uu_body::GeneratedEffects.read(step.world, player);
+                        }
+                        if unit.wall {
+                            if let Some(last) = super::player_lists::remove_site(step.world, player, c) {
+                                phase = Completion::Released;
+                                return Continue(Callback::Release(last));
+                            }
+                        }
                     }
-                    Break(if unit.wall { super::player_lists::remove_site(step.world, player, c) } else { None })
+                    Break(super::player::CurrentPlay.read(step.world, player))
                 });
                 match next {
-                    Break(release) => {
-                        if let Some(release) = release {
-                            release.finish(owner);
+                    Continue(Callback::Power(call)) => phase = Completion::Register(Some(call.resume(owner))),
+                    Continue(Callback::Pulse { camouflage }) => {
+                        if camouflage {
+                            self.h.changes().camouflage(true);
                         }
-                        break;
+                        // The camouflage callback can change the class before the pulse.
+                        self.h.changes().pulse(c);
                     }
-                    Continue(movement) => movement.run(owner),
+                    Continue(Callback::Move(movement)) => movement.run(owner),
+                    Continue(Callback::Release(last)) => last.finish(owner),
+                    Break(state) => break state,
                 }
             }
-        }
-        #[cfg(test)]
-        if wall {
-            self.h.changes().remove_site(owner, c);
-        }
-        let state = self.h.play_state();
+        };
         if state.loading || !state.game_screen {
             return;
         }
@@ -1841,12 +1897,10 @@ pub struct ShareView {
 
 /// Apply or withdraw the current wonder bonus in one player roster edit.
 pub fn share_bonus_in(world: &mut crate::World, remove: bool) {
-    let Some(view) = crate::world::WorldView::from_world(world) else { return };
-    let players = view.num_players() as usize;
+    let Some((players, limit)) = super::player_econ::population_settings(world) else { return };
     if players == 0 {
         return;
     }
-    let limit = view.player_population_limit() as i32;
     let bonus = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32);
     apply_share_bonus(world, players, remove, bonus.mFloatValue, bonus.mFloatValue2, limit);
 }

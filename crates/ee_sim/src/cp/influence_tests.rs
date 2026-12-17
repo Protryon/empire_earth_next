@@ -128,7 +128,7 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
     set(17);
     let handle = f.soldier_addr as u64;
     assert!(
-        crate::world::game_hooks::with_world(|world| InfluenceChange::Place.prepare_in(world, handle)).is_none(),
+        crate::world::game_hooks::with_world_mut(|world| InfluenceChange::Place.prepare_in(world, handle)).is_none(),
         "no published influence table"
     );
     let place = read(InfluenceChange::Place).unwrap();
@@ -144,4 +144,71 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
     table.add(1, -3, 1, 3);
     read(InfluenceChange::Remove).unwrap().apply(&mut table);
     assert_eq!(table.value(1, 0, 0), 0);
+}
+
+#[test]
+fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
+    use crate::{
+        ids::{ClassId, PlayerId, TileNodeHandle, TilePos},
+        world::{Map, Player, Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let id = PlayerId::new(5).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 5;
+    world.set_player(id, player);
+    let mut observer = Box::new(Player::new());
+    observer.rts.mPlayerID = 1;
+    observer.saved.mEnemies[5] = 1;
+    world.set_player(PlayerId::new(1).unwrap(), observer);
+    let class = ClassId::new(2);
+    let mut row = UnitClass::new();
+    row.fields.mInfluence = 7;
+    world.unit_classes_mut().insert(class, row);
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 18;
+    map.reserve_tiles(2);
+    map.reset_grid(18 * 18);
+    for x in [2, 11] {
+        let (tile, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(x, 2, Some(tile));
+    }
+    map.init_unit_regions(6, 3);
+    let map_handle = world.install_map(map);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mIsValid = true;
+    unit.rts.mPlayer = Some(id);
+    unit.unit.mUnitClass = Some(class);
+    unit.rts.mTile = Some(TilePos::new(2, 2));
+    unit.rts.mTileX = 2;
+    unit.rts.mTileY = 2;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let snapshot = |w: &mut crate::World| {
+        EeCpInfluence::ensure_installed(w).unwrap();
+        let table = w.map().unwrap().standalone_influence.as_deref().unwrap();
+        let area = rect(0, 0, 1, 0);
+        assert_eq!(table.installed_enemy_sum(w, 5, area), 0);
+        let values = (table.value(5, 0, 0), table.value(5, 1, 0));
+        assert_eq!(table.installed_enemy_sum(w, 1, area), values.0 + values.1);
+        values
+    };
+    assert_eq!(snapshot(&mut world), (0, 0));
+    world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(1);
+    assert!(InfluenceChange::Place.prepare_in(&mut world, handle).is_none());
+    assert_eq!(snapshot(&mut world), (7, 0));
+    assert!(InfluenceChange::Leave.prepare_in(&mut world, handle).is_none());
+    assert!(InfluenceChange::Enter(11, 2).prepare_in(&mut world, handle).is_none());
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.rts.mTileX = 11;
+    unit.rts.mTile = Some(TilePos::new(11, 2));
+    assert_eq!(snapshot(&mut world), (0, 7));
+    world.map_mut().unwrap().init_unit_regions(6, 3);
+    assert!(world.map().unwrap().standalone_influence.is_none());
+    assert_eq!(snapshot(&mut world), (0, 7));
+    assert!(InfluenceChange::Remove.prepare_in(&mut world, handle).is_none());
+    assert_eq!(snapshot(&mut world), (0, 0));
+    let map = world.remove_map(map_handle).unwrap();
+    world.install_map(map);
+    assert!(world.map().unwrap().standalone_influence.is_none());
 }
