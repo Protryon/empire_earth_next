@@ -241,8 +241,8 @@ fn move_camera_to_start(
     }
 }
 
-/// Borrow through scheduling and capture assembly. Publish records and run
-/// all presentation and trigger callbacks after releasing that borrow.
+/// The simulation yields only when a dialog or camera operation must
+/// finish before the next scheduling decision.
 pub(crate) fn update_manager(
     manager: ee_sim::ids::ScenarioManagerId,
     difficulty: i32,
@@ -262,10 +262,8 @@ pub(crate) fn update_manager(
     );
     while let Some(action) = round.run() {
         match action {
-            Advance => owner.update(std::panic::Location::caller(), |world| round.advance(world)),
             Dialog => present_dialog(owner, shared, view, manager),
             Camera => move_camera_to_start(owner, shared, manager),
-            CheckEnding(check) => owner.update(std::panic::Location::caller(), |world| check.apply(world)),
         }
     }
 }

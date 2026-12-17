@@ -478,13 +478,12 @@ pub mod game {
     pub struct Round<'w, G> {
         host: EeScenarioRoundHost<'w, G>,
         schedule: round::Schedule,
-        prepared: Option<(round::Work, sm_capture::RoundRecords)>,
     }
 
     impl<G: ScenarioGame> Round<'_, G> {
         /// Assemble capture before the world is released, including any
         /// trigger that just returned from a reentrant condition callback.
-        pub fn advance(&mut self, world: &mut crate::World) {
+        fn advance(&mut self, world: &mut crate::World) -> (round::Work, sm_capture::RoundRecords) {
             let (work, trigger) = self.host.resume(world, &mut self.schedule);
             let scene = self.host.scene;
             let mut capture = if matches!(work, round::Work::CompletedRound) && scene.capturing() {
@@ -500,15 +499,17 @@ pub mod game {
                 sm_capture::RoundRecords::default()
             };
             capture.trigger = trigger;
-            self.prepared = Some((work, capture));
+            (work, capture)
         }
 
-        /// Called after releasing the arena. Publish SMTE, optional SMSV
-        /// and SMUP before callbacks can change the next scheduling decision.
-        pub fn run(&mut self) -> Option<round::RoundAction<'_>> {
+        /// Drive gameplay to the next presentation boundary. Publish SMTE,
+        /// optional SMSV and SMUP outside the borrow and before checking
+        /// for a cinematic exit or selecting further work.
+        pub fn run(&mut self) -> Option<round::RoundAction> {
             use round::{RoundAction, Work};
             let scene = self.host.scene;
-            if let Some((work, capture)) = self.prepared.take() {
+            while !self.schedule.finished() {
+                let (work, capture) = scene.owner().update(|world| self.advance(world));
                 capture.publish(scene.recording.expect("live scenario recording"));
                 match work {
                     Work::Dialog => return Some(RoundAction::Dialog),
@@ -519,13 +520,11 @@ pub mod game {
                         self.schedule.evaluate(trigger, &mut host::<G>(&mut ctx, scene), scene);
                     }
                     Work::Timed(effect, cinematic) => execute_effect::<G>(scene, effect, cinematic),
-                    Work::Idle | Work::CompletedRound => {}
+                    Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host),
+                    Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
                 }
             }
-            if self.schedule.take_exit() {
-                cinematic::exit_cinematic(&mut self.host);
-            }
-            self.schedule.next(self.host.manager)
+            None
         }
     }
 
@@ -704,7 +703,33 @@ pub mod game {
         Round {
             host: EeScenarioRoundHost::new(manager, Some(difficulty), scene),
             schedule: round::Schedule::new(speed, tick_seconds),
-            prepared: None,
+        }
+    }
+
+    /// Advance one unpaused physics tick without a renderer. Dialogs
+    /// receive normal logical IDs and wait for explicit completion. Camera
+    /// requests leave the presentation state alone and never gate gameplay.
+    pub fn run_offline_round<'w>(
+        manager: crate::ids::ScenarioManagerId,
+        difficulty: i32,
+        view: crate::world::WorldView<'w>,
+        owner: &'w dyn crate::world::game_hooks::GameWorld,
+        shared: &'w crate::world::game_hooks::SharedWorld,
+        speed: f32,
+        tick_seconds: f32,
+    ) {
+        let scene = v::ScenarioContext::live(view, owner, shared);
+        let mut round = Round {
+            host: EeScenarioRoundHost::<crate::scenario::entry::Offline>::new(manager, Some(difficulty), scene),
+            schedule: round::Schedule::offline(speed, tick_seconds),
+        };
+        // The headless cursor commits the dialog inside its first edit.
+        // No camera callback can change the manager before resuming.
+        while let Some(action) = round.run() {
+            match action {
+                round::RoundAction::Camera => {}
+                round::RoundAction::Dialog => unreachable!("offline dialog already committed"),
+            }
         }
     }
 
