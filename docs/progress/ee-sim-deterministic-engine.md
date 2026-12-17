@@ -6,14 +6,14 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 196
+## Current implementation through round 198
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. Active area effects live in World. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
-| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction and cargo. | Support remaining unit states, group orders, nested transports and wider terrain. Test full retail saves independently. |
-| Output | Chat, screen fades and local flares produce ordered data. Storm initialization shares footprint and route sequencing. | Separate remaining presentation work and validate headless campaign execution. |
+| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group orders. | Support remaining unit states, live group path requests, nested transports and wider terrain. Test full retail saves independently. |
+| Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
 
 Count static acquisition sites by family. A change to a helper can affect
@@ -110,7 +110,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 196
+### Standalone restoration through round 198
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -139,7 +139,7 @@ before restoring RNG and clock values. Standalone unit tests also cover
 ambient script actions, completed waypoint paths and empty goal queue timers.
 Full unit archives also support independent location goal queues,
 including current and active aliases and the goal ID counter. They reject
-foreign links, shared groups and unfinished searches. Attack orders
+foreign links and unfinished group searches. Attack orders
 between saved complex units use the EEU7 format. Verify target holds
 and both player and target combat counts across replacement and repeated
 restoration. [Order tests](../../crates/ee_sim/tests/standalone_unit_routes.rs)
@@ -153,6 +153,13 @@ retains occupied slots and the off-map list after pickup. Check reciprocal
 links, capacity and holder counts before release. Reject nested cargo and
 empty slots. The [activity test](../../crates/ee_sim/tests/standalone_activity.rs)
 boards a registered unit and restores its pending deactivation.
+
+The optional EEU9 selection section preserves fixed groups, selection order
+and shared formations. EEUA also records pending, running and finished
+movement groups, location goals, member links and reserved destinations.
+During promotion the same group may appear in two lists without a second
+hold. Finishing takes an additional reference until removal. Restore the
+aliases and reference counts before resuming list traversal.
 
 MatchArchive::resume restores the server, scenario and AI controllers.
 Install content and unit identities first. The loader checks the ledger,
@@ -206,6 +213,9 @@ piece is the ability to complete the same work from saved state and inputs.
   for this tick. The Lua binding holds a weak reference to the owning store.
   Capture the same catalog and file outcomes at the match boundary. Test a
   longer sequence beyond the [scripted restore test](../../crates/ee_sim/tests/standalone_ai.rs).
+  Fresh seats initialize from installed difficulty, civilization and
+  population data. Keep admission separate from restoring an already
+  started seat so initial exploration and bonuses run only once.
   Replay validates the turn, catalog, roster and Lua session before it
   consumes a reply. Restored players can run micro and scheduled strategy
   with an installed roster and tech tree. The reply checkpoint stores
@@ -215,6 +225,15 @@ piece is the ability to complete the same work from saved state and inputs.
   speed, step duration and logical dialog completions. The offline path
   omits UI and camera work, advances weather toggles and resolves results.
   The same player transition handles live and standalone departures.
+  The scenario entry points no longer accept a game implementation.
+  Read the graphic definition from the session before deciding placement.
+  Resolve each unit after the preceding presentation has returned. The
+  connected output sink consumes session handles synchronously. A standalone
+  owner retains no such handles and must make the same random draws. The
+  game adds camera path progress to the diagnostic record after the
+  simulation produces its portion. No camera state is a gameplay input
+  to that record. A live dialog can still change the manager mid-round.
+  The live driver yields for presentation and rechecks the manager on return.
   [Area queries](../../crates/ee_sim/tests/standalone_scenario.rs) can
   use the installed roster, terrain and clock directly. The headerless runner handles
   triggers, delayed player and selected object effects, dialog completion,
