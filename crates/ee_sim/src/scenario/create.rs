@@ -234,6 +234,47 @@ fn exact_amount(f: &EeScenarioObjectFields) -> bool {
         && f.mAttributeMax <= i32::MAX as u32
 }
 
+/// Copying uses the first existing member's owner and each live member's
+/// class. The two campaign selections use a single seat. A retired ID is
+/// safe to skip, but an unissued ID could become a source during creation.
+#[cfg(not(test))]
+fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
+    use crate::ids::SavedUnitId;
+    use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
+    let Some(id) = members.first().and_then(|&raw| SavedUnitId::new(raw).player()) else { return false };
+    let Some(player) = world.player(id) else { return false };
+    let mut count = 0u32;
+    for &raw in members {
+        let saved = SavedUnitId::new(raw);
+        if raw == 0 || saved.player() != Some(id) || saved.sequence() >= player.rts.mNextUniqueID {
+            return false;
+        }
+        let Some(unit) = crate::units::player_units::player_unit_in(world, player.as_handle(), raw) else {
+            continue;
+        };
+        if unit.rts.mPlayer != Some(id) || unit.rts.mUnitID != raw {
+            return false;
+        }
+        if unit.unit.mHitPoints <= 0 {
+            continue;
+        }
+        let Some(class) = unit.unit.mUnitClass.and_then(|key| world.class(key)) else { return false };
+        let c = &class.fields;
+        if c.mCategory != kUnitCategoryLand as u32
+            || c.mDomains != kMovementLand as u8
+            || c.mIsComplex != 1
+            || c.mTileSize != 1
+            || class.id().index() != c.mUnitType as usize
+            || world.units().handle_of_opt(unit.unit.mComplexUnit) != unit.as_handle()
+            || !installed_class(world, player, class)
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count != 0 && installed_roster(world, id, player, count)
+}
+
 /// The count draw precedes placement. Validate the full construction path
 /// before consuming it, including the owner's upgrade and roster tables.
 /// Land units may also use a continent or an existing object as the search region.
@@ -251,18 +292,24 @@ pub(super) fn installed_creation(
     };
 
     let f = &object.mFields;
-    if !creates(f, object.mUnits.items.len())
-        || f.mParent != 0
-        || f.mClass == 0
-        || f.mMinCount > f.mMaxCount
-        || !crate::units::rec::standalone_orders(world)
-    {
+    if f.mParent != 0 || !crate::units::rec::standalone_orders(world) {
         return false;
     }
     let Some(map) = world.map() else { return false };
     let records = super::world_views::ScenarioRecords::installed(world, trigger);
     let lists = records.lists();
     let area = lists.area(f.mArea as usize);
+    if !creates(f, object.mUnits.items.len()) {
+        return f.mIsSelectOnMap
+            && f.mInAreaCheck == 1
+            && f.mNearCheck == 0
+            && f.mHasAttributeCheck == 0
+            && area.is_some_and(|a| installed_rectangle(map, a))
+            && installed_copies(world, &object.mUnits.items);
+    }
+    if f.mClass == 0 || f.mMinCount > f.mMaxCount {
+        return false;
+    }
     let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };
     let c = &class.fields;
     if c.mUnitType != f.mClass {

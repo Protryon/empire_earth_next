@@ -1588,10 +1588,11 @@ impl ScenarioRecords<'_> {
     }
 
     /// Existence and hit points come from the installed bucket. The class
-    /// and owner follow the scenario publication, including its zero defaults.
+    /// and owner follow the retained publication in live sessions. Standalone
+    /// copies use the same installed record as the hit-point check.
     pub(super) fn copy_source(&self, id: u32) -> Option<super::create::Source> {
         let saved = UnitView::from_world_handle(self.world, self.saved(id).handle)?;
-        let retained = self.retained_unit(id);
+        let retained = if self.offline.is_some() { Some(saved) } else { self.retained_unit(id) };
         Some(super::create::Source {
             player: retained.as_ref().and_then(|unit| unit.player_in(self.world)).map_or(0, |p| p.id() as i32),
             class: retained.and_then(|unit| unit.class_in(self.world)).map_or(0, |c| c.unit_type() as i32),
@@ -1600,7 +1601,7 @@ impl ScenarioRecords<'_> {
     }
 
     pub(super) fn copy_player(&self, slot: i32) -> bool {
-        slot >= 0 && self.view.and_then(|w| w.player(slot as usize)).is_some()
+        (self.offline.is_some() || self.view.is_some()) && roster_player(self.world, self.view, slot).is_some()
     }
 }
 

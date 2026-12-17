@@ -1220,6 +1220,59 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
 }
 
 #[test]
+fn stored_land_copies_keep_their_selection_and_skip_expired_and_dead_members() {
+    use ee_sim::{ids::ClassId, scenario::lists::ScenarioElementKind::Areas};
+    let slot = PlayerId::new(1).unwrap();
+    let mut s = assert_created_unit(31, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand);
+    let effect = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
+    let seed = s.owner.shared().random.seed();
+    let saved = |seq| SavedUnitId::from_parts(slot, seq).raw();
+    s.owner.update(|world| {
+        world.units_mut().get_mut(s.key).unwrap().unit.mHitPoints = 0;
+        let store = world.scenario_mut();
+        let area = store.manager(s.round.victory.manager).unwrap().lists.list(Areas)[0];
+        let a = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        a.mRect.mLeft = 2.;
+        a.mRect.mRight = 5.;
+        a.mRect.mBottom = 5.;
+        let obj = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        obj.mFields.mOwner = 8; // the copy takes its owner from the source
+        obj.mFields.mIsSelectOnMap = true;
+        obj.mFields.mClass = 0;
+        obj.mUnits.items = vec![saved(4), saved(5), saved(6), saved(7)];
+        world.shared.clock.update(|clock| clock.mCurrentTick = 4000);
+    });
+    let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+    // An unissued ID could otherwise resolve to the copy created just before it.
+    assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 7);
+        world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mUnits.items.pop();
+    });
+    apply(&mut s).unwrap();
+    s.owner.update(|world| {
+        assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 8);
+        let obj = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        assert_eq!(obj.mUnits.items, [saved(4), saved(5), saved(6)]);
+        obj.mUnits.items.push(saved(7));
+    });
+    apply(&mut s).unwrap();
+    s.owner.inspect(|world| {
+        let player = world.player(slot).unwrap();
+        assert_eq!(player.rts.mNextUniqueID, 10);
+        for seq in 7..10 {
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved(seq)).unwrap();
+            assert_eq!(unit.rts.mPlayer, Some(slot));
+            assert_eq!(unit.unit.mUnitClass, Some(ClassId::new(31)));
+            assert!(unit.rts.mTile.is_some());
+        }
+        let obj = world.scenario().element(s.object).unwrap().as_object().unwrap();
+        assert_eq!(obj.mUnits.items, [saved(4), saved(5), saved(6), saved(7)]);
+    });
+}
+
+#[test]
 fn near_creation_reuses_stored_sight_or_rebuilds_an_adjacent_selection() {
     let slot = PlayerId::new(1).unwrap();
     let source = SavedUnitId::from_parts(slot, 6).raw();
