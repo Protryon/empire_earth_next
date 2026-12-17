@@ -153,6 +153,49 @@ pub(crate) fn player_id(pl: P) -> u32 {
     with_player(pl, |p| p.rts.mPlayerID)
 }
 
+// ---- Units, unit classes and class upgrades: borrowed from the game's `World` (its arenas), as players are
+
+/// Read live unit `u` under a shared borrow of the game's `World` (panics for a handle no live unit has: the C++
+/// dereferenced it). As [`try_with_player`]: copy facts out; `read` must not call back into the game.
+#[track_caller]
+pub(crate) fn with_unit<R>(u: P, read: impl FnOnce(&Unit) -> R) -> R {
+    with_unit_in(crate::sim_world::cell(), u, read)
+}
+
+/// Edit live unit `u` under the game `World`'s exclusive borrow (one writer; a nested access panics).
+#[track_caller]
+pub(crate) fn with_unit_mut<R>(u: P, edit: impl FnOnce(&mut Unit) -> R) -> R {
+    with_unit_mut_in(crate::sim_world::cell(), u, edit)
+}
+
+/// Read unit class `c` (its transitional handle) under a shared borrow of the game's `World`.
+#[track_caller]
+pub(crate) fn with_class<R>(c: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    crate::sim_world::cell()
+        .inspect(caller, |world| ClassRef::Handle(c as u64).resolve(world).map(read))
+        .expect("live unit class")
+}
+
+/// Edit unit class `c` under the game `World`'s exclusive borrow.
+#[track_caller]
+pub(crate) fn with_class_mut<R>(c: P, edit: impl FnOnce(&mut ee_sim::world::UnitClass) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    crate::sim_world::cell()
+        .update(caller, |world| {
+            let id = ClassRef::Handle(c as u64).resolve(world)?.id();
+            world.class_mut(id).map(edit)
+        })
+        .expect("live unit class")
+}
+
+/// Read class upgrade `s` (a unit's `mStats`, its transitional handle) under a shared borrow of the game's `World`.
+#[track_caller]
+pub(crate) fn with_upgrade<R>(s: P, read: impl FnOnce(&ee_sim::world::UnitClassUpgrade) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    crate::sim_world::cell().inspect(caller, |world| world.upgrade(s as u64).map(read)).expect("live class upgrade")
+}
+
 /// Copies of a player's `RTSPlayer` record and saved numbers, taken without the `World` borrow.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PresentedPlayer {

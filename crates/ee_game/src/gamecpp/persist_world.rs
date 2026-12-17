@@ -27,7 +27,6 @@ use ee_sim::units::world_save::*;
 #[cfg(test)]
 use ee_sim::world::game_hooks::SharedWorld;
 use ee_sim::world::game_hooks::{LoadQueue, RestoreRecord};
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
 use super::P;
@@ -110,19 +109,6 @@ fn fields(helper: P) -> *mut EePWorldHelperFields {
     (helper + 2 * std::mem::size_of::<P>()) as *mut EePWorldHelperFields
 }
 
-fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's RTSUnit record, used before the next C++ call that changes it
-    crate::gamecpp::records::un_rts_mut(u)
-}
-
-fn unf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    crate::gamecpp::records::un(u)
-}
-
-fn cxf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    crate::gamecpp::records::cx(cx)
-}
-
 fn num_players() -> u32 {
     super::message::num_players()
 }
@@ -137,7 +123,7 @@ fn player(i: u64) -> P {
 }
 
 fn unit_id(u: P) -> u32 {
-    rts(u).mUnitID
+    crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID)
 }
 
 fn world_unit(id: u32) -> P {
@@ -526,7 +512,10 @@ impl WorldHost for PwCtx<'_> {
     }
     fn complex(&self, id: u32) -> u64 {
         let u = world_unit(id);
-        if u != 0 && rts(u).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if u != 0
+            && crate::gamecpp::records::with_unit(u, |rec| rec.rts.mObjectKind.mValue)
+                == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+        {
             u as u64
         } else {
             0
@@ -616,13 +605,17 @@ impl WorldHost for PwCtx<'_> {
     }
     fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost {
         let u = unit as P;
-        let r = *rts(u);
+        let r = crate::gamecpp::records::with_unit(u, |rec| rec.rts);
         let class = super::records::unit_class(u);
         let pl = super::records::unit_player(u);
-        let f = *unf(u);
+        let f = crate::gamecpp::records::with_unit(u, |rec| rec.unit);
         let mut ghost = EeUnitsWorldGhost {
             id: r.mUnitID as u32,
-            unit_type: if class != 0 { super::records::uc(class).mUnitType as u32 } else { u32::MAX },
+            unit_type: if class != 0 {
+                crate::gamecpp::records::with_class(class, |rec| rec.fields.mUnitType) as u32
+            } else {
+                u32::MAX
+            },
             player: if pl != 0 { super::records::player_rts(pl).mPlayerID as u32 } else { u32::MAX },
             hit_points: f.mHitPoints as i32,
             tile_x: r.mTileX as i32,
@@ -683,7 +676,13 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, V
         let mut u = if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit).raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
-            let attacker = if cx != 0 { crate::gamecpp::records::unit_handle_opt(cxf(cx).mLastAttacker) } else { 0 };
+            let attacker = if cx != 0 {
+                crate::gamecpp::records::unit_handle_opt(crate::gamecpp::records::with_unit(cx, |rec| {
+                    rec.complex.mLastAttacker
+                }))
+            } else {
+                0
+            };
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
             }

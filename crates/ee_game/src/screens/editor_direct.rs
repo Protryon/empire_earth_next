@@ -33,7 +33,7 @@ pub fn seet(
             if c == 0 {
                 return Some(0);
             }
-            crate::gamecpp::records::uc(c).mNameStringID as i32
+            crate::gamecpp::records::with_class(c, |rec| rec.fields.mNameStringID) as i32
         }
         // the effect's objects (the effect screen's only: its record's list)
         EE_SCREENS_SEET_OP_OBJECT_COUNT | EE_SCREENS_SEET_OP_OBJECT if !condition => {

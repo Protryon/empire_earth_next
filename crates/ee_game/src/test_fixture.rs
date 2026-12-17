@@ -291,18 +291,15 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                rec::cx(c.h as usize).mCitizenBuildQueue.len() as i64
+                crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mCitizenBuildQueue.len()) as i64
             }
         }
         Op::FxBuildQueueAt => {
             if c.h == 0 || i[0] < 0 {
                 return Some(0);
             }
-            rec::cx(c.h as usize)
-                .mCitizenBuildQueue
-                .get(i[0] as usize)
-                .copied()
-                .flatten()
+            let index = i[0] as usize;
+            rec::with_unit(c.h as usize, |u| u.complex.mCitizenBuildQueue.get(index).copied().flatten())
                 .map_or(0, |id| rec::unit_handle_opt(Some(id)) as i64)
         }
 
@@ -351,7 +348,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 || a[0] == 0 {
                 return Some(0);
             }
-            let model = rec::uc_links(p).mPhysicsModel.raw();
+            let model = crate::gamecpp::records::with_class(p, |rec| rec.links.mPhysicsModel).raw();
             if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
                 sys::ee_units_pm_step0(owner, kind, ptr(a[0] as usize));
             }
@@ -361,14 +358,14 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 {
                 0
             } else {
-                rec::cx(p).mAreaEffects.len() as i64
+                crate::gamecpp::records::with_unit(p, |rec| rec.complex.mAreaEffects.len()) as i64
             }
         }
         O::DmCxAffectingCount => {
             if p == 0 {
                 0
             } else {
-                rec::cx(p).mAffectingAreaEffects.len() as i64
+                crate::gamecpp::records::with_unit(p, |rec| rec.complex.mAffectingAreaEffects.len()) as i64
             }
         }
         O::PlayerAddPendingUnits => {

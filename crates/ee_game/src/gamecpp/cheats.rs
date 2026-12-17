@@ -13,8 +13,6 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture::Recording;
 use ee_sim::app::cheats::{CheatAction, CheatHost, EeAppCheats};
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
 
@@ -24,23 +22,10 @@ use super::P;
 const CATEGORY_RESOURCE: u32 = 1;
 const EPOCH_PREHISTORIC: i32 = 0;
 
-fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: a live unit's record, used before the next C++ call
-    crate::gamecpp::records::un(u)
-}
-
-fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: as uf
-    crate::gamecpp::records::cx(cx)
-}
-
-fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
-    crate::gamecpp::records::stats(ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats))
-}
-
-fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
-    // SAFETY: the unit's class record, as uf
-    crate::gamecpp::records::uc(crate::gamecpp::records::unit_class(u))
+/// A copy of unit `u`'s current upgrade record (its `mStats`).
+fn stats(u: P) -> EeUnitsUnitClassUpgradeFields {
+    let handle = crate::gamecpp::records::with_unit(u, |rec| ee_sim::ids::StatsHandle::opt_raw(rec.unit.mStats));
+    crate::gamecpp::records::with_upgrade(handle, |upgrade| upgrade.fields)
 }
 
 /// The units of a player's list, each one's next read after the body ran.
@@ -98,11 +83,13 @@ fn kill(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, all: bool) {
                 crate::gamecpp::gameops_direct::un_kill(cx, &[0, 0, 0], &[]);
             }
         } else {
-            if uf(u).mResourceAmount != 0 {
-                uf(u).mResourceAmount = 0;
+            if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mResourceAmount) != 0 {
+                crate::gamecpp::records::with_unit_mut(u, |rec| rec.unit.mResourceAmount = 0);
             }
             crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
-            if class_of(u).mCategory == CATEGORY_RESOURCE {
+            if crate::gamecpp::records::with_class(crate::gamecpp::records::unit_class(u), |c| c.fields.mCategory)
+                == CATEGORY_RESOURCE
+            {
                 player_kill_unit(owner, crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize, u);
             }
         }
@@ -180,12 +167,18 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
             let cx = crate::gamecpp::records::complex_of(u);
-            if uf(u).mHitPoints > 0 && cx != 0 && cf(cx).mPowerRegenTimer > 0 && cf(cx).mPower != stats(u).mPower {
-                cf(cx).mPower = stats(u).mPower;
+            if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) > 0
+                && cx != 0
+                && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mPowerRegenTimer) > 0
+            {
+                let (power, full) = (crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mPower), stats(u).mPower);
+                if power != full {
+                    crate::gamecpp::records::with_unit_mut(cx, |rec| rec.complex.mPower = full);
+                }
             }
         }),
         CheatAction::Heal => each_unit(pl, |u| {
-            if uf(u).mHitPoints > 0 {
+            if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) > 0 {
                 // SAFETY: a live unit
                 ee_sim::units::eu_body::game::set_hit_points_in(owner, u as u64, stats(u).mMaxHitPoints as i64);
             }
@@ -193,14 +186,15 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
         CheatAction::Refuel => each_unit(pl, |u| {
             // living aircraft refuelled; grounded ones commandable again
             let cx = crate::gamecpp::records::complex_of(u);
-            if !(uf(u).mHitPoints > 0) || cx == 0 || !(stats(u).mFlightTime > 0) {
+            if !(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) > 0)
+                || cx == 0
+                || !(stats(u).mFlightTime > 0)
+            {
                 return;
             }
             // (the C++ also reset an mIsCommandable byte other than 0 or 1 here; a Rust bool is never one)
-            let c = cf(cx);
-            if c.mFlightTime != stats(u).mFlightTime {
-                c.mFlightTime = stats(u).mFlightTime;
-            }
+            let flight_time = stats(u).mFlightTime;
+            crate::gamecpp::records::with_unit_mut(cx, |rec| rec.complex.mFlightTime = flight_time);
         }),
         CheatAction::ToggleInstantBuild => {
             owner.update(|world| {
@@ -271,8 +265,7 @@ impl CheatHost for Host<'_> {
         // the camera to the unit's tile
         let u = crate::rts::world::g_world_unit(id);
         if u != 0 {
-            // SAFETY: the live unit's RTS record (at its head's offset)
-            let r = &*super::records::un_rts_mut(u);
+            let r = super::records::with_unit(u, |rec| rec.rts);
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }

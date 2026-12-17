@@ -287,9 +287,10 @@ pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields) -> bool {
 /// `EEAmbientWorldAnalyzer::CountUnit`: a visible unit counted (citizens, farms, goats, eagles, attackers), and an
 /// enemy bomber over one of the local player's towns (from the atomic epochs on) as an air raider.
 fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
-    let k = *crate::gamecpp::records::uc(crate::gamecpp::records::unit_class(u));
+    let k = crate::gamecpp::records::with_class(crate::gamecpp::records::unit_class(u), |c| c.fields);
     count_class(c, &k);
-    let goal = crate::gamecpp::records::cx(u).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
+    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState)
+        .map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
     let goal_kind = (goal != 0).then(|| crate::gamecpp::goal_kind(crate::sim_world::cell(), goal) as i64);
     if is_attacker(goal_kind, &k) {
         c.mNumAttackers += 1;

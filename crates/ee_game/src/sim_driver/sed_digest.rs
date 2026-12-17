@@ -1731,7 +1731,7 @@ pub fn form_state(out: &mut Vec<String>) {
         } else {
             units += &(gc::unit_id(u) as u32).to_string();
             // SAFETY: the editor's selected unit's record
-            units += if gc::records::un_rts_mut(u).mIsEditorSelected { "" } else { "!" };
+            units += if crate::gamecpp::records::with_unit(u, |rec| rec.rts.mIsEditorSelected) { "" } else { "!" };
         }
     }
     let state = x::editor_snapshot();

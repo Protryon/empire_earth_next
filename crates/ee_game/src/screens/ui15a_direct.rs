@@ -875,7 +875,7 @@ pub(crate) fn begin_improvement(unit: i64, attribute: i32, buy: bool, game: bool
 }
 
 pub(crate) fn delete_unit(unit: usize) {
-    let id = r::rts(unit).mUnitID as i32;
+    let id = crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID) as i32;
     sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id, 0, 0, 0]);
 }
 
@@ -922,7 +922,7 @@ pub(crate) fn pt_total_cost(unit: usize) -> i64 {
 
 pub(crate) fn portrait_unit_building(unit: usize) -> bool {
     let uc = r::unit_class_in(ui15_owner(), unit);
-    let cat = r::uc(uc).mCategory as usize;
+    let cat = crate::gamecpp::records::with_class(uc, |rec| rec.fields.mCategory) as usize;
     ee_sim::units::cls_dispatch::is_building(cat)
 }
 
@@ -1432,7 +1432,7 @@ pub(crate) fn mg_complex_rally(complex: usize) -> bool {
     use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
     use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
     let uc = r::unit_class(complex);
-    let f = r::uc(uc);
+    let f = r::with_class(uc, |c| c.fields);
     let is_land = crate::gamecpp::gameops_direct::uc_is_land_building(uc, &[], &[]) != 0;
     (is_land && f.mCanSetRallyPoint)
         || ((f.mCategory == kUnitCategoryNavalBuilding as u32 || f.mCategory == kUnitCategorySpaceBuilding as u32)
@@ -1442,7 +1442,7 @@ pub(crate) fn mg_complex_rally(complex: usize) -> bool {
 
 pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
     let id = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mID;
-    r::cx(complex).mBuildQueue.iter().any(|e| e.mTechnology == id)
+    crate::gamecpp::records::with_unit(complex, |rec| rec.complex.mBuildQueue.iter().any(|e| e.mTechnology == id))
 }
 
 pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
@@ -1568,7 +1568,10 @@ pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
         ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32,
     )
     .mLongValue;
-    let power = r::stats(ee_sim::ids::StatsHandle::opt_raw(r::un(cx).mStats)).mPower as i32;
+    let power = crate::gamecpp::records::with_upgrade(
+        ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mStats)),
+        |rec| rec.fields.mPower,
+    ) as i32;
     ee_sim::combat::conversion_cost(&ee_sim::combat::EeCombatConversionCostIn { cost: base, power }) as i32 as i64
 }
 

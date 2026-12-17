@@ -125,7 +125,7 @@ fn unit_id_or_none(unit: P) -> u32 {
     if unit == 0 {
         u32::MAX
     } else {
-        crate::gamecpp::records::rts(unit).mUnitID
+        crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID)
     }
 }
 

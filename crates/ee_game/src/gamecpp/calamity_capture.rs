@@ -537,7 +537,7 @@ fn events(list: &std::sync::Mutex<Events>) -> std::sync::MutexGuard<'_, Events> 
 fn unit_id(u: P) -> u32 {
     if u != 0 {
         // SAFETY: a live unit's record
-        crate::gamecpp::records::rts(u).mUnitID as u32
+        crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as u32
     } else {
         0xffff_ffff
     }
@@ -631,14 +631,13 @@ fn unit_state(r: &mut Record, u: P) {
         return;
     }
     // SAFETY: a live unit's record
-    r.i32(crate::gamecpp::records::un(u).mHitPoints as i32);
+    r.i32(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) as i32);
     let cx = crate::gamecpp::records::complex_of(u);
     r.u32((cx != 0) as u32);
     if cx == 0 {
         return;
     }
-    // SAFETY: a live complex unit's record
-    let f = &*crate::gamecpp::records::cx(cx);
+    let f = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.clone());
     r.u32(f.mIsDisabled as u32 | (f.mIsTinted as u32) << 1 | (f.mIsDeletable as u32) << 2);
     r.u32(f.mDisabledReason as u32);
     r.f32(f.mSight);
@@ -646,7 +645,7 @@ fn unit_state(r: &mut Record, u: P) {
     r.i32(f.mNegativeMorale as i32);
     r.u32(f.mCloaked as u32);
     r.u32(f.mCalamityFlags as u32);
-    r.u32(crate::gamecpp::records::cx(cx).mFireEffect.mValue);
+    r.u32(f.mFireEffect.mValue);
     r.u32(f.mNumAreaEffects as u32);
 }
 
@@ -768,9 +767,13 @@ fn helper_state(r: &mut Record, helper: &EeContagionHelper) {
     for &u in &helper.units {
         let u = u as P;
         r.u32(unit_id(u));
-        r.i32(crate::gamecpp::records::un(u).mHitPoints as i32);
+        r.i32(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) as i32);
         let cx = crate::gamecpp::records::complex_of(u);
-        r.u32(if cx != 0 { crate::gamecpp::records::cx(cx).mCalamityFlags as u32 } else { 0xffff_ffff });
+        r.u32(if cx != 0 {
+            crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mCalamityFlags) as u32
+        } else {
+            0xffff_ffff
+        });
     }
 }
 

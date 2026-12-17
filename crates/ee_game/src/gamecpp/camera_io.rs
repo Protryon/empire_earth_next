@@ -230,8 +230,11 @@ pub fn set_offset_turn(t: &GeTransformation, immediate: bool) {
 /// The offset turn that looks at this unit, or the no-unit target.
 #[cfg(not(test))]
 pub(super) fn unit_turn(unit: usize) -> GeTransformation {
-    let id =
-        if unit == 0 { EE_APP_CAMERA_NO_UNIT } else { crate::rts::units::unit_handle_id(super::records::rts(unit)) };
+    let id = if unit == 0 {
+        EE_APP_CAMERA_NO_UNIT
+    } else {
+        crate::rts::units::unit_handle_id(&super::records::with_unit(unit, |rec| rec.rts))
+    };
     with_camera(|c, h| camera::unit_turn(c, h, id))
 }
 
@@ -415,7 +418,7 @@ impl CameraIoHost<'_> {
         let id = if unit == 0 {
             EE_APP_CAMERA_NO_UNIT
         } else {
-            crate::rts::units::unit_handle_id(super::records::rts(unit))
+            crate::rts::units::unit_handle_id(&super::records::with_unit(unit, |rec| rec.rts))
         };
         let off = Ge3DPoint::new(-10000., 0., 0.);
         let target = EeAppCameraMove {

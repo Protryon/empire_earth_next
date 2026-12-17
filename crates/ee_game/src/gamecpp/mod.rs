@@ -408,7 +408,7 @@ pub(crate) fn brush_highlight_shown() -> bool {
 /// Whether unit `u` is a complex unit currently marked as a foundation.
 pub(crate) fn is_foundation(u: P) -> bool {
     let cx = records::complex_of(u);
-    cx != 0 && records::cx(cx).mIsFoundation
+    cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation)
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.

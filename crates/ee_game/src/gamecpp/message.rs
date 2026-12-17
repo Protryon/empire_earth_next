@@ -22,8 +22,6 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::netmsg::bodies::*;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
 
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
@@ -172,21 +170,6 @@ fn set_local(e: P, player: i32) {
 }
 
 // ---- the records
-
-pub(super) fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's record, used before the next C++ call
-    crate::gamecpp::records::un_rts_mut(u)
-}
-
-pub(super) fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::cx(cx)
-}
-
-pub(super) fn ucf<'a>(uc: P) -> &'a mut EeUnitsUnitClassFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::uc_mut(uc)
-}
 
 fn get_i32(m: P, index: u32) -> i32 {
     i32::from_le_bytes(super::mrecord::field(m, index))
@@ -432,7 +415,10 @@ fn immediate_cargo_unload(owner: &crate::sim_world::WorldCell, m: P) {
         if ee_sim::units::uc_is::is_transport(unit_class(transport) as u64) {
             text = ee_sim::units::cls_dispatch::unload_failed_text(unit_class(transport) as u64);
         }
-        let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
+        let (x, y) = (
+            crate::gamecpp::records::with_unit(transport, |rec| rec.rts.mTileX),
+            crate::gamecpp::records::with_unit(transport, |rec| rec.rts.mTileY),
+        );
         let player = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
         let batch = ee_sim::units::player_events::EventBatch::message(player as u64, (x, y), text);
         super::player_hosts::deliver_events(owner, batch);
@@ -1030,8 +1016,8 @@ pub fn msg_disband(
     factor: f32,
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
-    let class = ucf(unit_class(u));
-    let (technology, unit_type) = (class.mTechnology, class.mUnitType);
+    let (technology, unit_type) =
+        crate::gamecpp::records::with_class(unit_class(u), |c| (c.fields.mTechnology, c.fields.mUnitType));
     let tech = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as i32);
     md::refund_technology(owner, pl, crate::tech_tree::objects::handle_of(tech), unit_type as i32, factor);
     let effect = shared.graphic_effects.get(EFFECT_DISBAND as u32);
@@ -1109,11 +1095,14 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
         }
         UnitCommand::Pack { class, player_id } => {
             let new = replace_unit(owner, u, player_id, class as P);
-            cf(new).mIsPacked = true;
+            crate::gamecpp::records::with_unit_mut(new, |rec| rec.complex.mIsPacked = true);
         }
         UnitCommand::Unpack { class, player_id, owner: player } => {
             let new = replace_unit(owner, u, player_id, class as P);
-            let (x, y) = (rts(u).mTileX, rts(u).mTileY);
+            let (x, y) = (
+                crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX),
+                crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY),
+            );
             // EEPlaceUnit(new, its class, player i2, the tile, true)
             ee_sim::units::uu_ffi::step_aside_in(
                 owner,
@@ -1123,22 +1112,28 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
                 [x as i32, y as i32],
                 true,
             );
-            cf(new).mIsPacked = false;
+            crate::gamecpp::records::with_unit_mut(new, |rec| rec.complex.mIsPacked = false);
         }
         UnitCommand::Sphere { mode, grow } => {
             // grown or shrunk by 0.05, the inner (mode 9) or the outer (10)
-            let class = ucf(unit_class(u));
             let step = if grow { 0.05f32 } else { -0.05f32 };
-            if mode == 9 {
-                class.mInnerCollisionSphere += step;
-            } else {
-                class.mOuterCollisionSphere += step;
-            }
-            let inner = class.mInnerCollisionSphere;
-            cf(u).mCollisionRadius = inner;
+            let inner = crate::gamecpp::records::with_class_mut(unit_class(u), |c| {
+                if mode == 9 {
+                    c.fields.mInnerCollisionSphere += step;
+                } else {
+                    c.fields.mOuterCollisionSphere += step;
+                }
+                c.fields.mInnerCollisionSphere
+            });
+            crate::gamecpp::records::with_unit_mut(u, |rec| rec.complex.mCollisionRadius = inner);
         }
         UnitCommand::Radius { source } => {
-            cf(u).mCollisionRadius = ucf(unit_class(source as P)).mInnerCollisionSphere;
+            {
+                let value = crate::gamecpp::records::with_class(unit_class(source as P), |rec| {
+                    rec.fields.mInnerCollisionSphere
+                });
+                crate::gamecpp::records::with_unit_mut(u, |rec| rec.complex.mCollisionRadius = value)
+            };
         }
     }
 }
@@ -1321,7 +1316,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let has_location = |kind: u8| kind == GK::kGoalLocation as u8 || kind == GK::kGoalHealUnit as u8;
     let mut i: u32 = 0;
     while let Some(unit) = group_member(arena, group, i as usize) {
-        let slot = cf(unit).mFormationSlot;
+        let slot = crate::gamecpp::records::with_unit(unit, |rec| rec.complex.mFormationSlot);
         if (formation != 0 || !(slot < 15))
             && (formation != 1 || !(slot < 20))
             && ((formation != 6 && formation != 7) || i % step as u32 != 0)
@@ -1329,10 +1324,11 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             i += 1;
             continue;
         }
-        let class = ucf(unit_class(unit));
-        let scan = class.mAIKind == AI_KIND_AIRCRAFT_CARRIER
-            || class.mAIKind == AI_KIND_SPACE_CARRIER
-            || class.mUnitType == UNIT_TYPE_AIRPORT;
+        let scan = crate::gamecpp::records::with_class(unit_class(unit), |c| {
+            c.fields.mAIKind == AI_KIND_AIRCRAFT_CARRIER
+                || c.fields.mAIKind == AI_KIND_SPACE_CARRIER
+                || c.fields.mUnitType == UNIT_TYPE_AIRPORT
+        });
         if !scan {
             selection.index = goal_queue as u32;
         }
@@ -1385,7 +1381,10 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             // The location callback can replace the goal, so refresh its kind.
             if i64::from(super::goal_kind(arena, goal)) == MSG_GOAL_UNLOAD_TRANSPORT {
                 let transport = unload_transport(arena, goal);
-                if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
+                if transport != 0
+                    && crate::gamecpp::records::with_class(unit_class(transport), |rec| rec.fields.mCategory)
+                        == UNIT_CATEGORY_FORTRESS
+                {
                     crate::gamecpp::gameops_direct::un_position(transport, &[ptr(&mut ground)], &[]);
                 }
             }

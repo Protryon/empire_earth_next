@@ -1722,9 +1722,9 @@ pub fn sc_dsu_has_complex() -> bool {
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
-fn dsu_class() -> &'static ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+fn dsu_class() -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
     let unit = slots::DSU_UNIT.get();
-    crate::gamecpp::records::uc_links(crate::gamecpp::records::unit_complex_class(unit))
+    crate::gamecpp::records::with_class(crate::gamecpp::records::unit_complex_class(unit), |c| c.links)
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.

@@ -93,10 +93,6 @@ mod stubs {
         unreachable!("CxSet2DPosition: no C++ in the tests")
     }
 
-    pub(crate) fn cx_u0_dc(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxU0DC: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_launcher_class(_: P, _: P) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
@@ -370,8 +366,6 @@ mod imp {
     use super::super::records as rec;
     use super::super::{map, rast, P};
 
-    use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
-
     use ee_sim::units::uu_ffi::compute_sound_in;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
@@ -402,7 +396,7 @@ mod imp {
         if u == 0 {
             return 0;
         }
-        let kind = rec::rts(u).mObjectKind.mValue as usize;
+        let kind = crate::gamecpp::records::with_unit(u, |rec| rec.rts.mObjectKind.mValue) as usize;
         if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
             u
         } else {
@@ -423,21 +417,25 @@ mod imp {
             let t = location(u);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
-        let r = rec::rts(u);
+        let r = rec::with_unit(u, |rec| rec.rts);
         Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: map::tile_height(rec::unit_tile(u)) }
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
     pub(crate) fn unit_model_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
         let cx = complex_cast(u);
-        if cx != 0 && rec::cx(cx).mIsFoundation {
+        if cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation) {
             return rec::read_unit_in(owner, rec::UnitKey::Handle(u), |world, unit| {
                 let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
                 Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class).raw())
             })
             .unwrap_or_default();
         }
-        rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
+        crate::gamecpp::records::with_upgrade(
+            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats)),
+            |rec| rec.links.mModel,
+        )
+        .raw()
     }
 
     /// `gWorld.mEffectManager->mRust`.
@@ -490,7 +488,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn un_tile_node(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_sim::ids::TileNodeHandle::opt_raw(rec::rts(p).mTileNode) as i64
+        ee_sim::ids::TileNodeHandle::opt_raw(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode)) as i64
     }
 
     /// `UnPosition`.
@@ -531,7 +529,10 @@ mod imp {
             {
                 let tree = crate::tech_tree::objects::player_tree(rec::unit_player(p));
                 let class = rec::unit_class(p);
-                let node = crate::tech_tree::objects::get(tree, rec::uc(class).mTechnology as i32);
+                let node = crate::tech_tree::objects::get(
+                    tree,
+                    crate::gamecpp::records::with_class(class, |rec| rec.fields.mTechnology) as i32,
+                );
                 crate::tech_tree::objects::handle_of(node) as i64
             }
         }
@@ -615,10 +616,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_is_tinted(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mIsTinted = b(a[0]);
+                let value = b(a[0]);
+                rec::with_unit_mut(p, |rec| rec.complex.mIsTinted = value);
                 0
             }
         }
@@ -627,10 +628,9 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_open_fraction(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mOpenFraction = f[0];
+                rec::with_unit_mut(p, |rec| rec.complex.mOpenFraction = f[0]);
                 0
             }
         }
@@ -640,26 +640,18 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set2_d_position(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mU0DC = *at::<U2DPointFloat>(a[0]);
+                let value = *at::<U2DPointFloat>(a[0]);
+                rec::with_unit_mut(p, |rec| rec.complex.mU0DC = value);
                 0
             }
         }
     }
 
-    /// `CxU0DC`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_u0_dc(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        std::ptr::addr_of_mut!(cx().mU0DC) as i64
-    }
-
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
         let id = rec::try_with_class(class, ee_sim::world::UnitClass::id);
-        rec::cx(unit).mLauncherClass = id;
+        crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.mLauncherClass = id);
     }
 
     /// `CxSetGoal`.
@@ -686,7 +678,9 @@ mod imp {
     pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        ee_units_cu_set_velocity(rec::at_head_mut(rec::un_fields(p) as P, 0), rec::cx(p), f[0]);
+        let stats = rec::with_unit(p, |rec| rec.unit.mStats);
+        let bc = stats.map_or(0.0, |s| rec::with_upgrade(ee_sim::ids::StatsHandle::opt_raw(Some(s)), |u| u.fields.mBC));
+        rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, f[0]));
         0
     }
 
@@ -694,10 +688,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_projectile_start(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mProjectileStart = *at::<Ge3DPoint>(a[0]);
+                let value = *at::<Ge3DPoint>(a[0]);
+                rec::with_unit_mut(p, |rec| rec.complex.mProjectileStart = value);
                 0
             }
         }
@@ -715,10 +709,9 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_height(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mHeight = f[0];
+                rec::with_unit_mut(p, |rec| rec.complex.mHeight = f[0]);
                 0
             }
         }
@@ -728,10 +721,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_flight_time(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mFlightTime = l(a[0]);
+                let value = l(a[0]);
+                rec::with_unit_mut(p, |rec| rec.complex.mFlightTime = value);
                 0
             }
         }
@@ -741,10 +734,11 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_orientation(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mOrientation = GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] };
+                rec::with_unit_mut(p, |rec| {
+                    rec.complex.mOrientation = GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] }
+                });
                 0
             }
         }
@@ -784,10 +778,9 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_sight(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mSight = f[0];
+                rec::with_unit_mut(p, |rec| rec.complex.mSight = f[0]);
                 0
             }
         }
@@ -797,11 +790,12 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_is_protected(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                let c = cx();
-                (c.mIsDisabled && (c.mDisabledReason == 0x1a || c.mDisabledReason == 0x1c)) as i64
+                rec::with_unit(p, |rec| {
+                    let c = &rec.complex;
+                    (c.mIsDisabled && (c.mDisabledReason == 0x1a || c.mDisabledReason == 0x1c)) as i64
+                })
             }
         }
     }
@@ -810,10 +804,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_set_is_deletable(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mIsDeletable = b(a[0]);
+                let value = b(a[0]);
+                rec::with_unit_mut(p, |rec| rec.complex.mIsDeletable = value);
                 0
             }
         }
@@ -950,7 +944,7 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                let effect = rec::uc_links(p).mCreationEffect.raw();
+                let effect = crate::gamecpp::records::with_class(p, |rec| rec.links.mCreationEffect).raw();
                 if effect != 0 {
                     super::super::fx_world::ee_gamecpp_fw_unit_effect(
                         effects(),
@@ -1238,18 +1232,16 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_is_color(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        (cx().mColor == GeColor { red: f[0], green: f[1], blue: f[2] }) as i64
+        (rec::with_unit(p, |rec| rec.complex.mColor) == GeColor { red: f[0], green: f[1], blue: f[2] }) as i64
     }
 
     /// `CxSetColor`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_color(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
         {
             {
-                cx().mColor = GeColor { red: f[0], green: f[1], blue: f[2] };
+                rec::with_unit_mut(p, |rec| rec.complex.mColor = GeColor { red: f[0], green: f[1], blue: f[2] });
                 0
             }
         }

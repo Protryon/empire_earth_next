@@ -416,7 +416,8 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_FD_SIZE => GA_FARMERS.with(|v| v.borrow().len() as i64),
-        EE_SCREENS_GAH_FD_FIRST_ID => GA_FARMERS.with(|v| rec::rts(v.borrow()[0] as usize).mUnitID as i64),
+        EE_SCREENS_GAH_FD_FIRST_ID => GA_FARMERS
+            .with(|v| crate::gamecpp::records::with_unit(v.borrow()[0] as usize, |rec| rec.rts.mUnitID) as i64),
         EE_SCREENS_GAH_M_CLOSEST => {
             let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
             let (x, y) =

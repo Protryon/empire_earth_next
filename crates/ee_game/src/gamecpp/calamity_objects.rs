@@ -30,7 +30,6 @@ use ee_sim::tech::calamity_class::{
 };
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
-use ee_sim::world::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::{cptr, ptr, P};
 use crate::gamecpp::calamity_capture as cap;
@@ -45,16 +44,6 @@ pub(super) fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
 fn klass<'a>(kl: P) -> &'a mut EeCalamityClassFields {
     // SAFETY: a live class's record, as cal
     super::records::kl_mut(kl)
-}
-
-fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's record, as cal
-    crate::gamecpp::records::un_rts_mut(u)
-}
-
-fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::un(u)
 }
 
 pub(super) fn fobj<'a>(fu: P) -> &'a mut ContagionFunctor {
@@ -854,9 +843,9 @@ fn calamity_class_reset(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P,
     r.has_target = t != 0;
     if r.has_target && complex(t) != 0 {
         let cx = complex(t);
-        r.target_tile_x = rts(cx).mTileX;
-        r.target_tile_y = rts(cx).mTileY;
-        r.target_hit_points = uf(cx).mHitPoints;
+        r.target_tile_x = crate::gamecpp::records::with_unit(cx, |rec| rec.rts.mTileX);
+        r.target_tile_y = crate::gamecpp::records::with_unit(cx, |rec| rec.rts.mTileY);
+        r.target_hit_points = crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mHitPoints);
     }
     let f = *cal(c);
     r.bool1 = f.mBoolPlaceHolder1;

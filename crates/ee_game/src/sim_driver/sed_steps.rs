@@ -616,8 +616,8 @@ fn with_command(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u) as u32,
                         super::dump::unit_type_raw(u) as i32,
-                        (crate::gamecpp::records::rts(u).mTileX as i64) as i32,
-                        (crate::gamecpp::records::rts(u).mTileY as i64) as i32
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX) as i64) as i32,
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY) as i64) as i32
                     ));
                     u = crate::gamecpp::records::unit_next(u);
                 }

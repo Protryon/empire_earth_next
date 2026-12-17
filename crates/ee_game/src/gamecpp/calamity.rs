@@ -29,8 +29,6 @@ use ee_base::math::um::{floor, lrintf, um_arctan2, um_cos};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::{cptr, pa, position, ptr, set_position, P};
 use ee_sim::tech::area_records::AreaRecords;
@@ -111,26 +109,6 @@ mod cap {
 }
 
 // ---- the records and members the steps read
-
-fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's record, used before the next C++ call
-    crate::gamecpp::records::un_rts_mut(u)
-}
-
-fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::un(u)
-}
-
-fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: a live complex unit's record, as rts
-    crate::gamecpp::records::cx(cx)
-}
-
-fn ucf<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
-    // SAFETY: a live unit class's record, as rts
-    crate::gamecpp::records::uc(uc)
-}
 
 fn player_id(pl: P) -> u32 {
     super::records::player_id(pl)
@@ -415,7 +393,10 @@ fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
     let mut t = GeTransformation::IDENTITY;
     let at = target_location(c);
     let index = klass(kl).mUnitClassIndex as i64;
-    let half = ucf(crate::tech_tree::objects::class_at(index)).mTileSize as f32 * 0.5;
+    let half =
+        crate::gamecpp::records::with_class(crate::tech_tree::objects::class_at(index), |rec| rec.fields.mTileSize)
+            as f32
+            * 0.5;
     set_position(&mut t, at.x - half, at.y - half, cal(c).mHeight);
     let u = super::calamity_objects::create_unit(owner, c, index as i32, t.m, -1);
     if u == 0 {
@@ -612,7 +593,7 @@ fn create_volcano(run: &Run<'_>) {
     let at = target_location(c);
     let index = klass(kl).mUnitClassIndex as i64;
     let uc = crate::tech_tree::objects::class_at(index);
-    let half = ucf(uc).mTileSize as f32 * 0.5;
+    let half = crate::gamecpp::records::with_class(uc, |rec| rec.fields.mTileSize) as f32 * 0.5;
     set_position(&mut t, at.x - half, at.y - half, cal(c).mHeight - 0.9);
     let u = super::calamity_objects::create_unit(run.owner, c, index as i32, t.m, cal(c).mPlayerNumber as i32);
     if u != 0 {
@@ -660,7 +641,7 @@ fn warp_return(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     };
     let (ground, valid) = ground_at(t.x(), t.y());
     let class = unit_class(cx);
-    let domains = ucf(class).mDomains;
+    let domains = crate::gamecpp::records::with_class(class, |rec| rec.fields.mDomains);
     if domains & k::CAL_C_MOVEMENT_AIR != 0 {
         t.m[2][3] = cal(c).mFloatPlaceHolder1 + ground;
     } else if domains & k::CAL_C_MOVEMENT_SEA != 0 && valid {
@@ -697,7 +678,9 @@ fn warp_depart(owner: &crate::sim_world::WorldCell, c: P) {
         return;
     }
     let cx = complex(target_unit);
-    if rts(cx).mTileX == -10000 || !(uf(cx).mHitPoints > 0) {
+    if crate::gamecpp::records::with_unit(cx, |rec| rec.rts.mTileX) == -10000
+        || !(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mHitPoints) > 0)
+    {
         let f = cal(c);
         f.mIntPlaceHolder2 = -1;
         f.mBoolPlaceHolder1 = true;
@@ -723,7 +706,8 @@ fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i3
     let at = position(&t);
     ee_sim::units::group_host::notify_group(owner, cx as u64, [at.x, at.y, at.z]);
     eff_unit(caster_unit, effect(kl, 2), None);
-    let hit_points = lrintf(uf(cx).mHitPoints as f32 * klass(kl).mDamageShare);
+    let hit_points =
+        lrintf(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mHitPoints) as f32 * klass(kl).mDamageShare);
     ee_sim::units::eu_body::game::set_hit_points_in(owner, cx as u64, i64::from(hit_points.max(1)));
     set_disabled(owner, cx, false, 0);
     true
@@ -733,7 +717,7 @@ fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i3
 /// arrival sound.
 fn teleport(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     let caster_unit = caster(c);
-    if caster_unit == 0 || !(uf(caster_unit).mHitPoints > 0) {
+    if caster_unit == 0 || !(crate::gamecpp::records::with_unit(caster_unit, |rec| rec.unit.mHitPoints) > 0) {
         return;
     }
     let sound = klass(kl).mSecondarySound as P;
@@ -741,11 +725,9 @@ fn teleport(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     keep_sound(c, node, true);
     let cx = complex(caster_unit);
     let at = target_location(c);
-    // SAFETY: the unit's U2DPoint<float> member
-    let left =
-        *super::records::at_head_mut::<[f32; 2]>(crate::gamecpp::gameops_direct::cx_u0_dc(cx, &[], &[]) as usize, 0);
+    let left = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mU0DC);
     if !teleport_to(owner, kl, caster_unit, floor(at.x) as i32, floor(at.y) as i32)
-        && !teleport_to(owner, kl, caster_unit, floor(left[0]) as i32, floor(left[1]) as i32)
+        && !teleport_to(owner, kl, caster_unit, floor(left.x) as i32, floor(left.y) as i32)
     {
         crate::gamecpp::gameops_direct::un_kill(cx, &[1, 0, 0], &[]);
     }
@@ -754,7 +736,7 @@ fn teleport(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
 /// EECCTeleport::HoldCaster 0xb390b: the live caster off the map at its position, disabled, off-map reason 4.
 fn teleport_hold(owner: &crate::sim_world::WorldCell, c: P) {
     let caster_unit = caster(c);
-    if caster_unit == 0 || !(uf(caster_unit).mHitPoints > 0) {
+    if caster_unit == 0 || !(crate::gamecpp::records::with_unit(caster_unit, |rec| rec.unit.mHitPoints) > 0) {
         return;
     }
     let cx = complex(caster_unit);
@@ -798,7 +780,7 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         return;
     }
     let cx = crate::gamecpp::gameops_direct::un_get_complex(target_unit, &[], &[]) as usize;
-    if !(uf(cx).mHitPoints > 0) {
+    if !(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mHitPoints) > 0) {
         return;
     }
     let e = effect(kl, 3);
@@ -817,7 +799,9 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     }
     set_disabled(owner, cx, true, 0x1c);
     ee_sim::units::player_units::WonderEffect::Disable(cx as u64).apply(owner);
-    if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
+    if crate::gamecpp::records::with_class(unit_class(target_unit), |rec| rec.fields.mCategory) as u64
+        != k::CAL_C_UNIT_CATEGORY_GATE
+    {
         ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
     } else {
         start_action(owner, cx, k::CAL_C_ACTION_OPEN);
@@ -881,17 +865,23 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
 /// topped up to the cost first.
 fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
-    let goal = crate::gamecpp::records::cx(cx).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
-    if !(uf(cx).mHitPoints > 0)
+    let goal = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mGoalState)
+        .map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
+    if !(crate::gamecpp::records::with_unit(cx, |rec| rec.unit.mHitPoints) > 0)
         || (goal != 0 && (crate::gamecpp::goal_kind(owner, goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
     {
         return;
     }
     let cost = klass(super::records::cal_links(c).mClass as P).mCost;
-    if cf(cx).mPower < cost && cf(cx).mPower != cost {
-        cf(cx).mPower = cost;
+    if crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mPower) < cost
+        && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mPower) != cost
+    {
+        crate::gamecpp::records::with_unit_mut(cx, |rec| rec.complex.mPower = cost);
     }
-    let (x, y) = (rts(cx).mTileX, rts(cx).mTileY);
+    let (x, y) = (
+        crate::gamecpp::records::with_unit(cx, |rec| rec.rts.mTileX),
+        crate::gamecpp::records::with_unit(cx, |rec| rec.rts.mTileY),
+    );
     let goal =
         crate::gamecpp::gameops_direct::new_cast_calamity(owner, cx, &[0, x as i64, y as i64, 0x43d, 1], &[]) as usize;
     crate::gamecpp::gameops_direct::cx_set_goal(owner, cx, &[pa(goal), 0, 0], &[]);
@@ -1005,11 +995,13 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         eff_between_units(caster_unit, complex(target_unit), effect(kl, 1), Some(&mut handle));
         out.id = handle;
     } else if is(kind::CAL_K_MORALE, 2) {
-        let f = cf(complex(target_unit));
-        f.mPositiveMorale = f.mPositiveMorale.wrapping_sub(1);
+        crate::gamecpp::records::with_unit_mut(complex(target_unit), |rec| {
+            rec.complex.mPositiveMorale = rec.complex.mPositiveMorale.wrapping_sub(1)
+        });
     } else if is(kind::CAL_K_MORALE, 3) {
-        let f = cf(complex(target_unit));
-        f.mNegativeMorale = f.mNegativeMorale.wrapping_sub(1);
+        crate::gamecpp::records::with_unit_mut(complex(target_unit), |rec| {
+            rec.complex.mNegativeMorale = rec.complex.mNegativeMorale.wrapping_sub(1)
+        });
     } else if is(kind::CAL_K_TIME_WARP, 1) {
         let cx = complex(target_unit);
         set_disabled(r.owner, cx, true, 0xf);
@@ -1036,7 +1028,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let cx = complex(target_unit);
         crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[0], &[]);
         clear_orders(r.owner, cx);
-        out.value = ucf(unit_class(cx)).mCategory as i32;
+        out.value = crate::gamecpp::records::with_class(unit_class(cx), |rec| rec.fields.mCategory) as i32;
     } else if is(kind::CAL_K_TIME_WARP, 4) {
         start_action(r.owner, complex(target_unit), call.value as i64);
     } else if is(kind::CAL_K_TELEPORT, 1) {
@@ -1050,7 +1042,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             crate::tech_tree::objects::player_tree(player),
             k::CAL_C_TECH_CONSCRIPTION_SPELL as i32,
         );
-        let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
+        let unit_type = crate::gamecpp::records::with_class(unit_class(caster_unit), |rec| rec.fields.mUnitType) as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
         out.ok = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void).can_afford(
             tech as u64,
@@ -1064,7 +1056,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             crate::tech_tree::objects::player_tree(player),
             k::CAL_C_TECH_CONSCRIPTION_SPELL as i32,
         );
-        let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
+        let unit_type = crate::gamecpp::records::with_class(unit_class(caster_unit), |rec| rec.fields.mUnitType) as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
         ee_sim::units::player_kind::pay(r.owner, player as u64, tech as u64, unit_type as i32, 1.0);
         crate::gamecpp::gameops_direct::cx_play_effect(r.owner, target_cx, &[0x138d], &[]);
@@ -1135,9 +1127,10 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);
         keep_sound(c, node, false);
-        cf(cx).mCloaked = 1;
+        crate::gamecpp::records::with_unit_mut(cx, |rec| rec.complex.mCloaked = 1);
         ch(r.host).pending = area_effect.raw();
-        out.ok = ucf(unit_class(cx)).mUnitType as u64 == k::CAL_C_UNIT_TYPE_CAPITOL;
+        out.ok = crate::gamecpp::records::with_class(unit_class(cx), |rec| rec.fields.mUnitType) as u64
+            == k::CAL_C_UNIT_TYPE_CAPITOL;
     } else if is(kind::CAL_K_CLOAKING, 2) {
         let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
         cloak_group(r, cx, ch(r.host).pending);
@@ -1151,7 +1144,10 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             8,
         );
     } else if is(kind::CAL_K_CLOAKING, 5) {
-        cf(crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize).mCloaked = 0;
+        crate::gamecpp::records::with_unit_mut(
+            crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize,
+            |rec| rec.complex.mCloaked = 0,
+        );
     } else {
         return false;
     }
@@ -1209,10 +1205,10 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::QuakeUnit => {
             // the earthquake's tests in its order: a land building, alive, then the continent
             let u = host_unit(host, call.index);
-            out.id = rts(u).mUnitID as u32;
+            out.id = crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as u32;
             if crate::gamecpp::gameops_direct::uc_is_land_building(unit_class(u), &[], &[]) != 0 {
                 out.flags |= 1;
-                if uf(u).mHitPoints > 0 {
+                if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) > 0 {
                     out.flags |= 2;
                     out.value = r.owner.inspect(std::panic::Location::caller(), |w| {
                         ee_sim::astar::cm_inline::unit_non_space_region(w, u as u64)
@@ -1223,7 +1219,13 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::Immune => {
             let u = host_unit(host, call.index);
             if let Some(e) = ee_sim::units::cu_world::immunity_graphic(r.owner, u as u64) {
-                capture(cap::CAL_W_IMMUNE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
+                capture(
+                    cap::CAL_W_IMMUNE,
+                    crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as i64,
+                    0,
+                    0.0,
+                    0.0,
+                );
                 if e != 0 {
                     eff_unit(u, e, None);
                 }
@@ -1242,7 +1244,13 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let attacker = if call.x != 0.0 { target(c) } else { caster(c) };
             let mode: i64 = if klass(kl).mIsBlockedByImmunity { 2 } else { 3 };
             let player = cal(c).mPlayerNumber;
-            capture(cap::CAL_W_TAKE_HIT, rts(u).mUnitID as i64, call.value as i64, player as f32, mode as f32);
+            capture(
+                cap::CAL_W_TAKE_HIT,
+                crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as i64,
+                call.value as i64,
+                player as f32,
+                mode as f32,
+            );
             ee_sim::units::eu_hit::game::run_take_hit(
                 r.owner,
                 (u as u64, attacker as u64),
@@ -1256,10 +1264,12 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let storm = target(c);
             let storm_unit = complex(storm);
             let u = host_unit(host, call.index);
-            out.id = rts(u).mUnitID as u32;
+            out.id = crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as u32;
             let player = unit_player(u);
             let storm_player = unit_player(storm_unit);
-            if rts(u).mUnitID == rts(storm).mUnitID {
+            if crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID)
+                == crate::gamecpp::records::with_unit(storm, |rec| rec.rts.mUnitID)
+            {
                 out.flags |= 1;
             } else if player == storm_player {
                 out.flags |= 2;
@@ -1362,7 +1372,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CasterSightOff => {
             ee_sim::units::unit_calls::game::sight_here_in(r.owner, complex(caster(c)) as u64, false);
         }
-        C::CasterSight => out.x = cf(complex(caster(c))).mSight,
+        C::CasterSight => out.x = crate::gamecpp::records::with_unit(complex(caster(c)), |rec| rec.complex.mSight),
         C::CasterSightOn => {
             let cx = complex(caster(c));
             crate::gamecpp::gameops_direct::cx_set_sight(cx, &[], &[call.x]);
@@ -1416,7 +1426,13 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::Strike => {
             let storm_unit = complex(target(c));
             let u = host_unit(host, call.index);
-            capture(cap::CAL_W_STRIKE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
+            capture(
+                cap::CAL_W_STRIKE,
+                crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as i64,
+                0,
+                0.0,
+                0.0,
+            );
             let e = effect(kl, 3);
             if r.table.read(e, |row| row.fields.mKind as i64).unwrap_or_default() == k::CAL_C_EFFECT_2D_LIGHTNING {
                 eff_unit(u, e, None);
@@ -1520,7 +1536,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::Morale => {
             capture(cap::CAL_W_MORALE, 0, 0, 0.0, 0.0);
             let t = target(c);
-            let e = crate::gamecpp::records::uc_links(unit_class(t)).mMoraleEffect.raw();
+            let e = crate::gamecpp::records::with_class(unit_class(t), |rec| rec.links.mMoraleEffect).raw();
             if e != 0 {
                 let mut handle = 0u32;
                 eff_unit(t, e, Some(&mut handle));
@@ -1529,12 +1545,15 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 }
                 *effect_handle(c) = handle;
             }
-            let f = cf(complex(t));
-            if klass(kl).mPositive {
-                f.mPositiveMorale = f.mPositiveMorale.wrapping_add(1);
-            } else {
-                f.mNegativeMorale = f.mNegativeMorale.wrapping_add(1);
-            }
+            let positive = klass(kl).mPositive;
+            crate::gamecpp::records::with_unit_mut(complex(t), |rec| {
+                let f = &mut rec.complex;
+                if positive {
+                    f.mPositiveMorale = f.mPositiveMorale.wrapping_add(1);
+                } else {
+                    f.mNegativeMorale = f.mNegativeMorale.wrapping_add(1);
+                }
+            });
             let sound = klass(kl).mSecondarySound as P;
             if sound != 0 {
                 crate::gamecpp::gameops_direct::so_play(sound, &[], &[volume(sound), 0.0, 1.0]);
@@ -1545,7 +1564,13 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let cx = complex(caster(c));
             if call.op == C::SpecialAttack {
                 let t = target(c);
-                capture(cap::CAL_W_SPECIAL_ATTACK, rts(t).mUnitID as i64, 0, 0.0, 0.0);
+                capture(
+                    cap::CAL_W_SPECIAL_ATTACK,
+                    crate::gamecpp::records::with_unit(t, |rec| rec.rts.mUnitID) as i64,
+                    0,
+                    0.0,
+                    0.0,
+                );
                 ee_sim::units::cu_life::clear_goals(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
                     cx as u64,
@@ -1553,7 +1578,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 );
                 let goal = crate::gamecpp::gameops_direct::new_attack_unit(r.owner, cx, &[pa(t), 1, 0], &[]) as usize;
                 crate::gamecpp::gameops_direct::cx_set_goal(r.owner, cx, &[pa(goal), 0, 0], &[]);
-                cf(cx).mIsSpecialAttack = true;
+                crate::gamecpp::records::with_unit_mut(cx, |rec| rec.complex.mIsSpecialAttack = true);
                 start_action(r.owner, cx, k::CAL_C_ACTION_ATTACK_ENEMY_UNIT);
             } else {
                 let at = target_location(c);

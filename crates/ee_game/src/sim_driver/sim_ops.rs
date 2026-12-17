@@ -106,11 +106,13 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // the units and their classes (the records; the class bodies' dispatch)
         O::UnitIsBuilding => {
             // EEUnitClass::IsBuilding: the class body table's row by category (ee/EEUnitKind.h EEClassBody)
-            let category = rec::uc(rec::unit_class(p)).mCategory;
+            let category = crate::gamecpp::records::with_class(rec::unit_class(p), |rec| rec.fields.mCategory);
             i64::from(ee_sim::units::cls_dispatch::is_building(category as usize))
         }
-        O::UnitType => rec::uc(rec::unit_class(p)).mUnitType as i32 as i64,
-        O::ComplexOnMap => i64::from(rec::rts(p).mTileNode.is_some()),
+        O::UnitType => {
+            crate::gamecpp::records::with_class(rec::unit_class(p), |rec| rec.fields.mUnitType) as i32 as i64
+        }
+        O::ComplexOnMap => i64::from(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode.is_some())),
         O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::is_priest(rec::unit_class(p) as u64)),
         O::ComplexPosition => crate::gamecpp::gameops_direct::un_position(p, &[a[0]], &[]),
         O::ComplexSetGoal => {
@@ -199,7 +201,7 @@ pub(super) fn unit_id(u: usize) -> i64 {
     if u == 0 {
         0
     } else {
-        gc::records::rts(u).mUnitID as i64
+        crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID) as i64
     }
 }
 
@@ -210,9 +212,11 @@ pub fn location(cx: usize) -> GeTransformation {
 
 /// The float operations answered here (as [`direct`]).
 fn direct_float(op: O, p: usize, a: &[i64; 6]) -> Option<f64> {
-    use gc::records as rec;
     Some(match op {
-        O::ComplexAttack => f64::from(rec::stats(ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)).mAttack),
+        O::ComplexAttack => f64::from(crate::gamecpp::records::with_upgrade(
+            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(p, |rec| rec.unit.mStats)),
+            |rec| rec.fields.mAttack,
+        )),
         O::DmCxLocX => f64::from(location(p).m[0][3]),
         O::DmCxLocY => f64::from(location(p).m[1][3]),
         O::DmCxLocZ => f64::from(location(p).m[2][3]),

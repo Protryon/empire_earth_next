@@ -458,7 +458,7 @@ const RESOURCE_FOOD: usize = 2;
 
 /// `(long)unit->mUnitClass->mUnitType`
 pub(super) fn unit_type_raw(u: usize) -> i64 {
-    gc::records::uc(gc::records::unit_class(u)).mUnitType as i64
+    crate::gamecpp::records::with_class(gc::records::unit_class(u), |rec| rec.fields.mUnitType) as i64
 }
 
 /// `(unsigned)goal->mKind`
@@ -485,8 +485,8 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         ld(unit_type_raw(u)),
         ld(player),
         hexf(gc::records::with_unit_in(owner, u, |un| un.unit.mHitPoints) as f64),
-        ld(crate::gamecpp::records::rts(u).mTileX as i64),
-        ld(crate::gamecpp::records::rts(u).mTileY as i64)
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX) as i64),
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY) as i64)
     );
     let c = gc::complex_cast(u);
     let x = crate::gamecpp::records::complex_of_in(owner, c);
@@ -497,7 +497,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         o.push(&s);
         return;
     }
-    let r = crate::gamecpp::records::cx(x);
+    let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone());
     let waypoints = h(O::DmCxWpCount, x, &[]);
     s.push_str(&format!(
         " upd={} cmd={} grp={} loc={},{},{} h={} c1={} c2={} wp={} pathdone={} arrived={} vel={} blocked={}",

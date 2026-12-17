@@ -72,7 +72,7 @@ fn unit(s: &mut Scan, u: usize) {
     }
     let id = gc::unit_id(u) as u32;
     // SAFETY: as above: the complex unit's record
-    let r = crate::gamecpp::records::cx(x);
+    let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone());
     let named = |field: &str| format!("unit {id} {field}");
     for (field, v) in [
         ("mHeight", r.mHeight),
@@ -109,7 +109,7 @@ fn unit(s: &mut Scan, u: usize) {
     for (axis, op) in [("x", O::DmCxLocX), ("y", O::DmCxLocY), ("z", O::DmCxLocZ)] {
         s.d(|| named(&format!("location.{axis}")), hdd(op, x, &[]));
     }
-    s.d(|| named("velocity"), f64::from(crate::gamecpp::records::cx(x).mVelocity));
+    s.d(|| named("velocity"), f64::from(crate::gamecpp::records::with_unit(x, |rec| rec.complex.mVelocity)));
     for w in 0..h(O::DmCxWpCount, x, &[]) {
         for (part, op) in [
             ("x", O::DmCxWpX),

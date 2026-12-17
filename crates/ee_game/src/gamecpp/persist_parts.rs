@@ -970,7 +970,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
         let target = super::records::cal_links(calamity).mTargetUnit as P;
         let id = if target != 0 {
             // SAFETY: the target's record
-            crate::gamecpp::records::un_rts_mut(target).mUnitID
+            crate::gamecpp::records::with_unit(target, |rec| rec.rts.mUnitID)
         } else {
             u32::MAX
         };
