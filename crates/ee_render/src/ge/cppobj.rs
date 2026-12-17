@@ -62,14 +62,11 @@ impl Drop for CppCounted {
     }
 }
 
-/// A `GESurface`: the counted object over its Rust surface (`mDX7`; dx7 surfobj.rs), then its logical members
-/// (`mLogicalShift`, `mLogicalWidth`, `mLogicalHeight`).
+/// A `GESurface`: the counted object over its Rust surface (`mDX7`; dx7 surfobj.rs), which keeps the logical
+/// members itself.
 #[repr(C)]
 pub struct CppSurface {
     pub counted: CppCounted,
-    pub logical_shift: Cell<u32>,
-    pub logical_width: u32,
-    pub logical_height: u32,
 }
 
 /// A reference-counted shell a host holds (`GETexture*`, `GESurface*`): its header, its strong count and its last
@@ -197,19 +194,17 @@ impl SurfaceShell {
 
     /// `mLogicalShift`.
     pub fn logical_shift(self) -> u32 {
-        self.shell().logical_shift.get()
+        self.surface().logical_shift()
     }
 
     /// `SetLogicalShift(shift)`.
     pub fn set_logical_shift(self, shift: u32) {
-        self.shell().logical_shift.set(shift);
+        self.surface().set_logical_shift(shift);
     }
 
     /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size.
     pub fn logical_size(self, height: bool) -> u32 {
-        let shell = self.shell();
-        let set = if height { shell.logical_height } else { shell.logical_width };
-        self.surface().logical_size(set, shell.logical_shift.get(), height)
+        self.surface().logical_extent(height)
     }
 
     /// `GetAllocatedSize()`.
@@ -591,9 +586,6 @@ pub mod made {
     ) -> *mut c_void {
         let b = std::ptr::with_exposed_provenance_mut::<CppSurface>(into_handle(CppSurface {
             counted: CppCounted::new(CountedKind::Surface),
-            logical_shift: Cell::new(0),
-            logical_width: 0,
-            logical_height: 0,
         }));
         (*b).counted.rust.set(crate::dx7::surfobj::ee_dx7sf_new(host, b.cast(), gx_surface, desc, parent).cast());
         b.cast()

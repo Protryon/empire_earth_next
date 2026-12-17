@@ -1,12 +1,12 @@
 //! `DX7Surface` whole (`Common/DX7Surface.cpp`, deleted): the description, the attached surfaces, the transparency
-//! colour, the GX surface, the parent screen, the lock's memory and pitch and the lock flags, with every method of the
-//! class over [`crate::surface`]'s GX calls and [`crate::filter`]'s bilinear copies. The C++ class keeps its vtable
-//! (the game calls it through `GESurface`), the `GESurface` base (the reference count, the logical-size members) and
-//! one member, the object; every call on another object is a typed call on [`Objects`] (shared with
-//! [`crate::dx7::scrobj`]).
+//! colour, the GX surface, the parent screen, the lock's memory and pitch, the lock flags and the `GESurface` base's
+//! logical members, with every method of the class over [`crate::surface`]'s GX calls and [`crate::filter`]'s
+//! bilinear copies. A surface reads only itself; its counted shell (`cppobj::CppSurface`) holds the reference count
+//! and the object. The calls on other objects (the attached surfaces' references, the screen's probe window) are typed
+//! calls on [`Objects`] (shared with [`crate::dx7::scrobj`]).
 //!
-//! No reference to an object lives across a host call: a dereference may delete a surface (its destructor runs
-//! [`EeDx7Surface::delete`]), so each method works on the raw pointer and copies out what it needs first.
+//! No reference to another surface lives across a host call: a dereference may delete it (its destructor runs
+//! [`EeDx7Surface::delete`]).
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::cell::Cell;
@@ -159,48 +159,6 @@ impl Objects {
         }
     }
 
-    /// The surface's logical size members and its pixel size.
-    ///
-    /// # Safety
-    /// `surface` is a live surface (in the game a `GESurface`: a `CppSurface` holding its object).
-    pub unsafe fn surface_metrics(self, surface: H) -> LogicalMetrics {
-        if cfg!(test) {
-            let mut m = LogicalMetrics::default();
-            self.call(EeDx7ObjOp::SurfaceMetrics, surface, &mut m as *mut LogicalMetrics as isize, 0);
-            return m;
-        }
-        let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
-        let d = (*c.counted.rust.get().cast::<EeDx7Surface>()).desc;
-        LogicalMetrics {
-            logical_width: c.logical_width,
-            logical_height: c.logical_height,
-            pixel_width: d.mWidth,
-            pixel_height: d.mHeight,
-            logical_shift: c.logical_shift.get(),
-        }
-    }
-
-    /// The surface's logical size members (its `GESurface`'s; the pixel size is left 0): unlike
-    /// [`Self::surface_metrics`], it does not read the surface's DX7 object, so a method holding that object mutably may
-    /// call it.
-    ///
-    /// # Safety
-    /// `surface` is a live surface.
-    pub unsafe fn surface_logical(self, surface: H) -> LogicalMetrics {
-        if cfg!(test) {
-            let m = self.surface_metrics(surface);
-            return LogicalMetrics { pixel_width: 0, pixel_height: 0, ..m };
-        }
-        let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
-        LogicalMetrics {
-            logical_width: c.logical_width,
-            logical_height: c.logical_height,
-            pixel_width: 0,
-            pixel_height: 0,
-            logical_shift: c.logical_shift.get(),
-        }
-    }
-
     /// The 16 x 16 probe window of screen `screen` (`CreateAWindow`): its result and the window.
     ///
     /// # Safety
@@ -292,12 +250,17 @@ pub struct EeDx7Surface {
     pub locked: bool,
     /// `mIsTextLocked`.
     pub text_locked: bool,
+    /// The `GESurface` base's logical members (`mLogicalWidth`, `mLogicalHeight`, `mLogicalShift`): kept here, so the
+    /// surface reads its own logical size without going back through its owner.
+    logical: Cell<LogicalSize>,
 }
 
-/// # Safety
-/// `p` is live; the reference is not held across a host call.
-unsafe fn sf<'a>(p: *mut EeDx7Surface) -> &'a mut EeDx7Surface {
-    &mut *p
+/// A surface's logical size members: an explicit logical size (0 x 0: none) and the logical shift.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LogicalSize {
+    pub width: u32,
+    pub height: u32,
+    pub shift: u32,
 }
 
 /// Pixel `index` of `WIDTH` bytes (2 or 4, little-endian) in `image`; 0 outside it.
@@ -374,22 +337,6 @@ impl EeDx7Surface {
         GxSurface::of(self.gx).expect("a DX7 surface over a GX surface")
     }
 
-    /// The objects around surface `p`.
-    ///
-    /// # Safety
-    /// `p` is live.
-    unsafe fn objects(p: *mut Self) -> Objects {
-        sf(p).objects // copied out: no reference lives across the call
-    }
-
-    /// The object of another surface (`static_cast<DX7Surface*>(surface)`).
-    ///
-    /// # Safety
-    /// `p` is live; `surface` is a live `DX7Surface`.
-    pub unsafe fn object_of(p: *mut Self, surface: H) -> *mut Self {
-        Self::objects(p).surface_object(surface)
-    }
-
     /// `DX7Surface(inSurface, inDescription, inParentScreen)`: unlocked, no attachments.
     pub fn create(host: EeDx7ObjHostFn, owner: H, gx: H, desc: SurfaceDescription, parent: H) -> *mut Self {
         Box::into_raw(Box::new(EeDx7Surface {
@@ -404,6 +351,7 @@ impl EeDx7Surface {
             bytes_per_row: 0,
             locked: false,
             text_locked: false,
+            logical: Cell::new(LogicalSize::default()),
         }))
     }
 
@@ -460,11 +408,42 @@ impl EeDx7Surface {
         surface::clear(gx, host, self.surface(), None, fill)
     }
 
-    /// This surface's `DX7Metrics`: the logical size members of its `GESurface` and its own pixel size.
+    /// This surface's `DX7Metrics`: its logical size members and its pixel size.
     fn own_metrics(&self) -> LogicalMetrics {
-        // SAFETY: a live surface's owner is the live `GESurface` that holds it; only its logical members are read
-        let logical = unsafe { self.objects.surface_logical(self.owner) };
-        LogicalMetrics { pixel_width: self.desc.mWidth, pixel_height: self.desc.mHeight, ..logical }
+        let logical = self.logical.get();
+        LogicalMetrics {
+            logical_width: logical.width,
+            logical_height: logical.height,
+            pixel_width: self.desc.mWidth,
+            pixel_height: self.desc.mHeight,
+            logical_shift: logical.shift,
+        }
+    }
+
+    /// The logical size members (`GESurface`'s `mLogicalWidth`, `mLogicalHeight`, `mLogicalShift`).
+    pub fn logical(&self) -> LogicalSize {
+        self.logical.get()
+    }
+
+    /// Sets the logical size members.
+    pub fn set_logical(&self, logical: LogicalSize) {
+        self.logical.set(logical);
+    }
+
+    /// `GetLogicalShift()`.
+    pub fn logical_shift(&self) -> u32 {
+        self.logical.get().shift
+    }
+
+    /// `SetLogicalShift(shift)`.
+    pub fn set_logical_shift(&self, shift: u32) {
+        self.logical.set(LogicalSize { shift, ..self.logical.get() });
+    }
+
+    /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size from this surface's own members.
+    pub fn logical_extent(&self, height: bool) -> u32 {
+        let logical = self.logical.get();
+        self.logical_size(if height { logical.height } else { logical.width }, logical.shift, height)
     }
 
     /// `Clear`: fills a logical rectangle, or the whole surface when `rect` is `None`.

@@ -8,14 +8,12 @@ use crate::dx7::api::test_recorder::*;
 use crate::dx7::api::*;
 use crate::dx7::screen::VideoMode;
 use crate::dx7::scrobj::{self, EeDx7Screen};
-use crate::dx7::surface::LogicalMetrics;
 use crate::dx7::surfobj::{EeDx7ObjOp, EeDx7Surface};
 
-/// A test `DX7Surface`: the object, the reference count, the base's logical members.
+/// A test `DX7Surface`: the object and the reference count.
 struct TestSurface {
     object: *mut EeDx7Surface,
     refs: u32,
-    logical: (u32, u32, u32),
 }
 
 thread_local! {
@@ -64,7 +62,7 @@ unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
         }
         EeDx7ObjOp::SurfaceNew => {
             let desc = unsafe { *(a as *const SurfaceDescription) };
-            let s = Box::into_raw(Box::new(TestSurface { object: core::ptr::null_mut(), refs: 1, logical: (0, 0, 0) }));
+            let s = Box::into_raw(Box::new(TestSurface { object: core::ptr::null_mut(), refs: 1 }));
             unsafe { (*s).object = EeDx7Surface::create(host, s as H, obj, desc, b as H) };
             event(format!("new surface gx {}", obj as usize));
             s as isize
@@ -83,19 +81,7 @@ unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
             0
         }
         EeDx7ObjOp::SurfaceAllocatedSize => unsafe { (*test_surface(obj).object).size_in_bytes() as isize },
-        EeDx7ObjOp::SurfaceMetrics => {
-            let s = test_surface(obj);
-            let d = unsafe { (*s.object).desc };
-            let m = LogicalMetrics {
-                logical_width: s.logical.0,
-                logical_height: s.logical.1,
-                pixel_width: d.mWidth as u32,
-                pixel_height: d.mHeight as u32,
-                logical_shift: s.logical.2,
-            };
-            unsafe { *(a as *mut LogicalMetrics) = m };
-            0
-        }
+        EeDx7ObjOp::SurfaceMetrics => unreachable!("a surface reads its own logical size"),
         EeDx7ObjOp::ProbeWindow => {
             if PROBE_FAILS.with(|f| *f.borrow()) {
                 return K_NATIVE as isize;
@@ -259,8 +245,11 @@ fn logical_size_prefers_the_explicit_size_then_the_shift() {
 fn clear_and_copy_scale_the_logical_rectangles() {
     let (mut gx, mut h) = Recorder::pair();
     let (a, b) = (new_surface(60, 1), new_surface(61, 1));
-    test_surface(a).logical = (0, 0, 1); // 2x pixels
-    test_surface(b).logical = (4, 2, 0); // an explicit 4 x 2 logical size over 8 x 4 pixels
+    use crate::dx7::surfobj::LogicalSize;
+    unsafe {
+        (*obj(a)).set_logical(LogicalSize { width: 0, height: 0, shift: 1 }); // 2x pixels
+        (*obj(b)).set_logical(LogicalSize { width: 4, height: 2, shift: 0 }); // an explicit 4 x 2 logical size over 8 x 4 pixels
+    }
     let r = ee_base::math::types::GeRectangle { bottom: 3.0, left: 1.0, right: 2.0, top: 0.5 };
     unsafe {
         (*obj(a)).fill(&mut gx, &mut h, Some(r), [1.0, 0.0, 0.0], 1.0);

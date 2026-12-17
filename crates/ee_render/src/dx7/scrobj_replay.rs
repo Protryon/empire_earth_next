@@ -961,6 +961,8 @@ fn surface_op(s: H) {
             } else {
                 (l.0, l.1) = (0, 0);
             }
+            let logical = crate::dx7::surfobj::LogicalSize { width: l.0, height: l.1, shift: l.2 };
+            unsafe { (*obj(s)).set_logical(logical) };
             trace(format!("logical {}", surface_serial(s)));
         }
         _ => {
