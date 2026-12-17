@@ -31,7 +31,7 @@ pub use native_header::NativeHeader;
 
 #[path = "native_complex.rs"]
 mod native_complex;
-pub use native_complex::NativeComplex;
+pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
 
 #[path = "native_player.rs"]
 mod native_player;
