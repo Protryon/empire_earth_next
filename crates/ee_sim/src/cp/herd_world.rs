@@ -55,6 +55,7 @@ pub(crate) fn herd_filter(
 use super::Selection;
 use crate::astar::area_continent::Measurements;
 use crate::units::player::PlayerMutation;
+use crate::units::rec::order_terrain;
 
 /// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
 /// keep their place, including when a prey list is read after releasing a target.
@@ -168,7 +169,7 @@ fn bounds_in(w: &crate::World, area: u64) -> EeHerdRect {
 }
 
 fn continent(w: &crate::World, id: u16) -> Option<(i64, EeHerdRect)> {
-    let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
+    let r = order_terrain(w)?;
     let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
         .get(id as usize)
         .copied()
@@ -189,7 +190,7 @@ fn units_in_rect(
     let huntable = search == ShipSearch::Hunt;
     let moving = search == ShipSearch::Chase;
     let EeHerdRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top } = rect;
-    let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+    let Some(cm) = order_terrain(world) else {
         return Vec::new();
     };
     let mut units = Vec::new();
@@ -705,7 +706,7 @@ impl PlayerMutation for Newborn {
 
 fn destination(world: &crate::World, [x, y]: [i32; 2], continent: u16) -> Option<i32> {
     let tile = crate::astar::continent_grid::TilePoint { x, y };
-    let r = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+    let r = order_terrain(world)?;
     if tile.x as u32 >= r.width || tile.y as u32 >= r.height {
         return None;
     }
@@ -843,9 +844,7 @@ pub mod game {
     }
 
     fn within_range(w: &crate::World, herd: u64, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
-        let id = crate::astar::world_view::RegisteredManager::in_world(w)
-            .record()
-            .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
+        let id = order_terrain(w).map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
         if id != continent && continent != 0 {
             return false;
         }
@@ -925,7 +924,7 @@ pub mod game {
 
     fn continent_at_unit(world: &crate::World, unit: u64) -> u16 {
         let (x, y) = crate::world::UnitView::from_world_handle(world, unit).map(|u| u.tile_xy()).unwrap_or_default();
-        let Some(r) = crate::astar::world_view::RegisteredManager::in_world(world).record() else { return 0 };
+        let Some(r) = order_terrain(world) else { return 0 };
         if (x as u32) < r.width && (y as u32) < r.height {
             r.continent_id_at_in(world, TilePoint { x: x as i32, y: y as i32 })
         } else {
@@ -1170,7 +1169,10 @@ pub mod game {
                             return Break(Some((unit, exit_tile(point, |x, y| tile_exists(world, x, y)))));
                         }
                         let Some(unit) = walk.next_unit(world) else { return Break(None) };
-                        let draw = AreaSample::terrain(TerrainRegion::MapEdge).read(world);
+                        let Some(cm) = order_terrain(world) else {
+                            return Break(Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP))));
+                        };
+                        let draw = AreaSample::terrain(TerrainRegion::MapEdge).read_with_terrain(world, Some(cm));
                         Continue((unit, draw))
                     })
                     .expect("terrain");
@@ -1245,7 +1247,7 @@ pub mod game {
                 if !self.due(fields, &u) {
                     continue;
                 }
-                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+                let manager = order_terrain(world);
                 let area = manager.map_or(0, |r| r.tables().area(fields.mGrazeAreaID));
                 let (x, y) = (u.tile_x, u.tile_y);
                 let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
@@ -1329,6 +1331,72 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_herds_choose_only_living_boats_in_their_own_sea() {
+        use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Unit, UnitClass, WorldView};
+        let mut world = crate::World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 4;
+        map.init_unit_regions(1, 4);
+        let class = crate::ids::ClassId::new(1);
+        let mut boat = UnitClass::new();
+        boat.fields.mUnitType = TYPE_FISHING_BOAT_BRONZE;
+        boat.fields.mDomains = MOVEMENT_SEA;
+        world.unit_classes_mut().insert(class, boat);
+        let ships = [(1, 5), (2, 7), (1, 0)].map(|(y, hp)| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mTileX = 1;
+            unit.rts.mTileY = y;
+            unit.unit.mHitPoints = hp;
+            unit.unit.mUnitClass = Some(class);
+            let (_, handle) = world.units_mut().insert(unit, false);
+            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            handle
+        });
+        world.install_map(map);
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 4;
+        cm.height = 4;
+        let mut grid = vec![1; 16];
+        grid[6] = 2; // Column-major tile (1,2).
+        cm.continent_ids = Some(grid.into());
+        let mut continents = vec![0];
+        for id in [1, 2] {
+            let (_, handle) = world.areas_mut().alloc(EeAStarCmTable::Continents);
+            let c = world.areas_mut().continent_mut(handle).unwrap();
+            c.rec.id = id;
+            c.rec.category = 2;
+            c.base.area.hull_bounds.right = 3;
+            c.base.area.hull_bounds.bottom = 3;
+            continents.push(handle);
+        }
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = continents;
+        crate::astar::pm::install_standalone(&mut world, cm);
+        let hunt = |w: &mut crate::World, sea| {
+            let fields = crate::cp::herd::EeHerdFields { mContinent: sea, ..Default::default() };
+            let data = w.data().clone();
+            let search = TargetSearch::Begin {
+                hunter: 0,
+                fields: &fields,
+                data: &data,
+                query: TargetQuery::Ships(ShipSearch::Hunt),
+            };
+            search.apply_in(w).break_value().unwrap().0
+        };
+        assert_eq!(hunt(&mut world, 1), Targets::Keep);
+        world.shared.clock.set_standalone_rate(2, 1.);
+        assert_eq!(hunt(&mut world, 1), Targets::Ships(vec![ships[0]]));
+        assert_eq!(hunt(&mut world, 2), Targets::Ships(vec![ships[1]]));
+        assert_eq!(destination(&world, [1, 1], 1), Some(4));
+        assert_eq!(destination(&world, [1, 2], 1), None);
+        let header = FakeWorld::default();
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        assert_eq!(hunt(&mut world, 1), Targets::Keep);
+        assert_eq!(destination(&world, [1, 1], 1), None);
+    }
 
     #[test]
     fn disengage_resolves_after_release_but_applies_to_the_pre_shuffle_roster() {
