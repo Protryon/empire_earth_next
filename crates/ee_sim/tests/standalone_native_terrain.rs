@@ -136,6 +136,35 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     }
 }
 
+// Late starts omit researched technologies from earlier epochs unless
+// obsolete. The purchased powers must reconstruct those flags and any
+// replacement upgrades they grant, independently for every player.
+fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
+    use ee_data::generated::rules_gen::K_POWER_RESEARCH_IF_RESEARCHED;
+    use ee_sim::{tech::civ, tech_consts::EECivPowerID::*};
+
+    let rules = &source.data().rules;
+    for (state, _) in &linked.pending().players {
+        let player = state.staged.player.player;
+        let purchased = state.civilization.mPurchasedUpgrades.as_slice();
+        let researched = |id| linked.technology(player, id).unwrap().mIsResearched;
+        for power in [kCivPowerCrusaders, kCivPowerBundeswehr, kCivPowerConquistadors] {
+            let id = power as i32;
+            if !civ::has_power(rules, purchased, id) {
+                continue;
+            }
+            let tech = source.tech().civ_tables().power(id).unwrap().mTechnology;
+            assert!(researched(tech), "missing power technology {tech} for {player:?}");
+            let Some(rule) = civ::find_power_rule(rules, id - kCivPowerFlamingArrows as i32) else { continue };
+            for effect in &rule.effects {
+                if effect.action == K_POWER_RESEARCH_IF_RESEARCHED && researched(effect.if_tech) {
+                    assert!(researched(effect.tech), "missing power upgrade {} for {player:?}", effect.tech);
+                }
+            }
+        }
+    }
+}
+
 fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
     let chunks = world_save::NativeChunks::read(save).unwrap();
     assert!(world_save::NativeChunks::read(&save[..save.len() - 1]).is_err());
@@ -377,6 +406,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             }
         }
         let linked = setup.stage_links().unwrap();
+        check_power_research(&linked, source);
         let mut clock = World::new();
         clock.restore_native_clock(&chunks.physics, header.speed).unwrap();
         let now = clock.saved_physics().mGameTime as u32;
