@@ -8,6 +8,27 @@ use crate::units::{cu_body::game::Game, cu_cargo, cu_life, cu_small, cu_world, g
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 
+/// Credit a deleted building or disbanded unit before the kill callback.
+/// The receipt must precede the effect and releasing the world delivers it.
+#[cfg(not(test))]
+fn refund(
+    owner: &dyn GameWorld,
+    player: u64,
+    technology: Option<crate::ids::TechNodeId>,
+    kind: i32,
+    fraction: f32,
+    disband: Option<u64>,
+) {
+    owner.update(|world| {
+        crate::units::player_econ::game::refund_in(world, player, technology, kind, fraction);
+        if let Some(unit) = disband {
+            const DISBAND_EMITTER: u32 = 0xbc;
+            let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
+            world.emit_effect(crate::units::host_fwd::unit_request(unit, effect as u64, true));
+        }
+    });
+}
+
 impl UnitCommand {
     /// Selection can change on death. Pay a quoted refund first, while the
     /// building and its technology are still available.
@@ -20,22 +41,11 @@ impl UnitCommand {
         let mut game = Game::for_owner(owner);
         match self {
             Self::Refund(DeleteRefund { player, node, factor }) => {
-                if let Some(refs) = crate::units::player::refs_of(owner, player) {
-                    refs.economy(|e| e.refund(owner, node.to_raw(), 0x20, factor));
-                }
+                refund(owner, player, Some(node), 0x20, factor, None);
             }
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false),
             Self::Disband { player, source, fraction } => {
-                if let Some(refs) = crate::units::player::refs_of(owner, player) {
-                    refs.economy(|economy| {
-                        economy.refund(owner, source.technology.map_or(0, |node| node.to_raw()), source.kind, fraction)
-                    });
-                }
-                const DISBAND_EMITTER: u32 = 0xbc;
-                owner.update(|world| {
-                    let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
-                    world.emit_effect(crate::units::host_fwd::unit_request(unit, effect as u64, true));
-                });
+                refund(owner, player, source.technology, source.kind, fraction, Some(unit));
                 unit_calls::game::kill_for(owner, unit, false, false, false);
             }
             Self::Halt => {

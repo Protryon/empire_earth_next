@@ -424,6 +424,39 @@ pub mod game {
 
     use crate::units::player::ImprovementOrder;
 
+    /// Settlement only credits stock and income. Sample the technology
+    /// and final balance before the disband effect can reenter gameplay.
+    pub(crate) fn refund_in(
+        world: &mut crate::World,
+        player: u64,
+        technology: Option<crate::ids::TechNodeId>,
+        kind: i32,
+        fraction: f32,
+    ) {
+        if player == 0 {
+            return;
+        }
+        let node = technology.map_or(0, crate::ids::TechNodeId::to_raw);
+        crate::units::player::PlayerEdit { world, player }.refund_technology(node, kind, fraction);
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).record(Trace::Refund, &[kind, fraction.to_bits() as i32], 0, None, Some(node));
+    }
+
+    /// The unit lookup, affordability decision and traced balance all see
+    /// the same owner. A successful order still pays outside this borrow.
+    pub(crate) fn can_buy_in(
+        world: &crate::World,
+        player: u64,
+        order: ImprovementOrder,
+        text: &mut UWideString,
+    ) -> bool {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host);
+        let check = crate::units::player::CheckBuy(order).read(world, player);
+        let ok = matches!(check, Ok(Some(_)));
+        decision.explain(Trace::Buy, &[order.unit_type as i32, order.index, 1], ok, Some(text), check.err())
+    }
+
     /// ResearchAll needs the same traced CanImprove decision as the live
     /// economy, but the class walk already holds the player's world.
     pub(crate) fn can_improve_in(world: &crate::World, player: u64, order: ImprovementOrder) -> bool {

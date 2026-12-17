@@ -21,7 +21,6 @@ pub(crate) struct Orders {
 enum Resume {
     #[default]
     Next,
-    Rejected(Vec<u8>),
     UpdateJit,
     SetPacked {
         unit: u64,
@@ -71,7 +70,13 @@ impl Orders {
             return Some(Action::Unit { player, group, order });
         }
         if kind == EEMessageID::kMessageImproveUnit {
-            return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve);
+            return Some(match AcceptedImprovement::decode(record)?.quote(world)? {
+                Ok(order) => Action::Improve(order),
+                Err(reason) => {
+                    world.improvement_rejected(reason);
+                    Action::Publish
+                }
+            });
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
         if kind == EEMessageID::kMessageReplantFarms {
@@ -95,10 +100,6 @@ impl Orders {
         loop {
             match std::mem::take(&mut self.resume) {
                 Resume::Next => {}
-                Resume::Rejected(reason) => {
-                    world.improvement_rejected(reason);
-                    return Some(Action::Publish);
-                }
                 Resume::UpdateJit => {
                     world.local_feedback(self.player(), Output::UpdateJit);
                     return Some(Action::Publish);
@@ -134,11 +135,7 @@ impl Orders {
                 // No network message survives to receive created classes or path results.
                 crate::units::ffi::unit_order(owner, player, group, order);
             }
-            Action::Improve(order) => {
-                if let Some(reason) = order.purchase(owner) {
-                    self.resume = Resume::Rejected(reason);
-                }
-            }
+            Action::Improve(order) => order.purchase(owner),
             Action::Delete(u, quote) => {
                 for command in UnitCommand::deletion(quote) {
                     command.apply(owner, u);
