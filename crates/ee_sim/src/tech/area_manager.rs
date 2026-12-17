@@ -1,9 +1,18 @@
-//! Periodic area effects run in six full passes over the published player lists.
+//! Periodic area effects run in six full passes over the session player lists.
 //! The active list from the preceding tick survives until all generators move.
 
 use crate::ids::UnitId;
-use crate::world::WorldView;
+use crate::world::{PlayerView, WorldView};
 use crate::World;
+
+/// During a live load the header can expose staged slots. Never substitute
+/// installed players for a hole in a published roster.
+pub(super) fn player_at(world: &World, slot: usize) -> Option<PlayerView<'_>> {
+    if let Some(view) = WorldView::from_world(world) {
+        return view.player(slot);
+    }
+    PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?)
+}
 
 /// A pass skips slot zero, and reads the next link only after the previous
 /// operation has returned. Removing the current unit ends that player's walk
@@ -16,7 +25,7 @@ struct Pass {
 
 impl Pass {
     fn start(world: &World) -> Self {
-        let end = WorldView::from_world(world).map_or(0, |v| v.num_players() as usize);
+        let end = crate::app::active::player_limit(world);
         Self { slot: 1, end, current: None }
     }
 
@@ -34,7 +43,7 @@ impl Pass {
             if self.slot >= self.end {
                 return None;
             }
-            let player = WorldView::from_world(world)?.player(self.slot);
+            let player = player_at(world, self.slot);
             self.slot += 1;
             link = player.and_then(|p| units.id_of_handle(p.player().objects.mFirstUnit.raw() as u64));
         }
@@ -46,12 +55,13 @@ impl Pass {
 struct Healing {
     pass: Pass,
     target: Option<u64>,
+    cinematic: bool,
     index: usize,
 }
 
 impl Healing {
-    fn start(world: &World) -> Self {
-        Self { pass: Pass::start(world), target: None, index: 0 }
+    fn start(world: &World, cinematic: bool) -> Self {
+        Self { pass: Pass::start(world), target: None, index: 0, cinematic }
     }
 
     fn points(&mut self, world: &World, handle: u64, elapsed: f32) -> Option<i32> {
@@ -71,7 +81,7 @@ impl Healing {
                 .mStats
                 .and_then(|id| world.upgrade(id.raw_u64()))
                 .map_or(0, |stats| stats.fields.mMaxHitPoints);
-            let cinematic = WorldView::from_world(world).is_some_and(|view| view.in_cinematic());
+            let cinematic = WorldView::from_world(world).map_or(self.cinematic, |view| view.in_cinematic());
             return area_effect::healed_points((target.unit.mHitPoints, max), cinematic, level, elapsed);
         }
         None
@@ -159,7 +169,7 @@ mod live {
     impl Tick {
         /// Walk across generators until a graphic must be delivered. The next
         /// target and the next roster link are both resolved after delivery.
-        fn advance(&mut self, world: &mut World, elapsed: f32) -> Option<Callback> {
+        fn advance(&mut self, world: &mut World, elapsed: f32, cinematic: bool) -> Option<Callback> {
             loop {
                 *self = match self {
                     Self::Clear(pass, resume) => {
@@ -211,7 +221,7 @@ mod live {
                     }
                     Self::Rebuild => {
                         rebuild(world);
-                        Self::Heal(Healing::start(world))
+                        Self::Heal(Healing::start(world, cinematic))
                     }
                     Self::Heal(healing) => return healing.advance(world, elapsed).map(Callback::Notify),
                 };
@@ -219,7 +229,7 @@ mod live {
         }
     }
 
-    pub fn tick(owner: &dyn GameWorld, elapsed: f32) {
+    pub fn tick(owner: &dyn GameWorld, elapsed: f32, cinematic: bool) {
         let mut tick = None;
         let mut replacement = None;
         while let Some(callback) = owner.update(|world| {
@@ -229,7 +239,7 @@ mod live {
                     target.complex.mAffectingAreaEffects = kept;
                 }
             }
-            tick.get_or_insert_with(|| Tick::Clear(Pass::start(world), None)).advance(world, elapsed)
+            tick.get_or_insert_with(|| Tick::Clear(Pass::start(world), None)).advance(world, elapsed, cinematic)
         }) {
             match callback {
                 Callback::Show(dot) => dot.apply(Movement::Show),
@@ -310,7 +320,7 @@ mod tests {
         unit.unit.mComplexUnit = Some(id);
         unit.complex.mAffectingAreaEffects.items = vec![first, second];
 
-        let mut healing = Healing::start(&world);
+        let mut healing = Healing::start(&world, false);
         assert!(healing.advance(&mut world, 1000.).is_some());
         let unit = world.units_mut().get_mut(id).unwrap();
         assert_eq!(unit.unit.mHitPoints, 14);
@@ -327,13 +337,16 @@ mod tests {
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 4;
         let mut units = Vec::new();
-        for slot in [0, 1, 3] {
+        for slot in 0..4 {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
             player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-            header.rts.mPlayers[slot] = std::ptr::from_ref(player.as_ref()).cast_mut().cast();
+            // Slot 2 has been installed but is not in the published game yet.
+            if slot != 2 {
+                header.rts.mPlayers[slot] = std::ptr::from_ref(player.as_ref()).cast_mut().cast();
+            }
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
             units.push((id, handle));
         }
@@ -348,7 +361,7 @@ mod tests {
         world.units_mut().remove(extra).unwrap();
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(replacement).unwrap().rts.mNext = Some(first);
-        assert_eq!(pass.next(&world), Some(units[2].1));
+        assert_eq!(pass.next(&world), Some(units[3].1));
         assert_eq!(pass.next(&world), None);
     }
 }

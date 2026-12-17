@@ -306,6 +306,9 @@ impl<H: Host> Tcp<H> {
         };
         let conn = Connection { socket, address: ANY, state: 1 };
         *out = Some(Box::new(conn));
+        if server.connections.len() <= i {
+            server.connections.resize(i + 1, None);
+        }
         server.connections[i] = Some(conn);
         OK
     }
@@ -725,8 +728,11 @@ impl<H: Host> Tcp<H> {
         }
     }
 
+    /// `ResetXfer`: every client's transfer connection forgotten. The slots stay, one per client (`clients`), so a
+    /// later `accept_for_xfer` binds its client's slot again (emptying the list made that index out of bounds: a
+    /// saved game's launch reset the transfer, then accepted the joiner's connection, and the host panicked).
     pub fn reset_xfer(&self, server: &mut Server) {
-        server.connections.clear();
+        server.connections.iter_mut().for_each(|connection| *connection = None);
     }
 
     /// `NPIMSend`.

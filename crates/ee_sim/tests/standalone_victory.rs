@@ -243,3 +243,40 @@ fn cinematic_exit_shifts_timers_once_and_exposes_a_win_after_the_scaled_tick() {
         assert!(world.players().all(|(_, player)| player.saved.mGameResult == 1));
     });
 }
+
+#[test]
+fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
+    use ee_sim::units::tick_driver::offline::{advance, Inputs};
+    use std::sync::Arc;
+    let (mut world, victory) = game();
+    for slot in [1, 5] {
+        let id = PlayerId::new(slot).unwrap();
+        world.player_mut(id).unwrap().lists = Some(Box::default());
+        world.initialize_player_groups(id);
+    }
+    let store = world.scenario_mut();
+    let win = store.new_element(Effects);
+    let fields = &mut store.element_mut(win).unwrap().as_effect_mut().unwrap().mFields;
+    fields.mType = 2;
+    fields.mPlayer = 7;
+    fields.mPlayerAction = 0;
+    let manager = store.manager_mut(victory.manager).unwrap();
+    manager.lists.list_mut(Effects).push(win);
+    manager.timed.add(0, 1000, false);
+    let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+    let store = Arc::new(WorldStore::new(world));
+    store.shared().clock.set_standalone_rate(2, 1.);
+    assert!(advance(&store, Inputs::default()).unwrap().is_none());
+    store.shared().clock.update(|clock| clock.mTicksToProcess = 3);
+    for expected in [0, 2] {
+        let input = Inputs { local: victory.local, scenario_game: true, round: Some(&mut round), ..Default::default() };
+        let outcome = advance(&store, input).unwrap().expect("admitted tick");
+        assert_eq!(outcome.result, Some(expected));
+    }
+    assert!(advance(&store, Inputs::default()).unwrap().is_none());
+    store.inspect(|world| {
+        let winner = world.player(victory.local.unwrap()).unwrap();
+        assert_eq!((winner.saved.mGameResult, winner.statistics.mEndTime), (1, 1000));
+        assert_eq!(world.scenario().manager(victory.manager).unwrap().fields.mTime, 1000.);
+    });
+}

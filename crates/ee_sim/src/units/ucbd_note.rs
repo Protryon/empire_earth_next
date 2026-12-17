@@ -253,7 +253,7 @@ mod game {
 
     impl UcbdWorld for Sink {
         fn ticks(&mut self) -> u32 {
-            self.recording.clock.snapshot().map_or(0, |p| p.mNumTicksDone)
+            self.recording.clock.simulation_snapshot().map_or(0, |p| p.mNumTicksDone)
         }
         fn record(&mut self, tick: u32, calls: u32, digest: u64) {
             let mut r = crate::app::capture_record::Record::for_recording(UCBD, self.recording.clone());

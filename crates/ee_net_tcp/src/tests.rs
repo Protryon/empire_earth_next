@@ -537,6 +537,26 @@ fn accept_codes() {
 }
 
 #[test]
+fn accept_for_xfer_after_a_reset_binds_the_client_slot_again() {
+    let tcp = activated();
+    let mut server = empty_server();
+    server.clients.push(sa(1000, 0x0a0b0c0d));
+    server.connections.push(Some(stream_connection(7)));
+    tcp.reset_xfer(&mut server);
+    tcp.host.0.lock().unwrap().accepts.push_back((9, sa(5, 0x0a0b0c0d)));
+    let mut out = None;
+    assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), OK);
+    assert_eq!(server.connections[0].map(|c| c.socket), Some(9));
+
+    // a slot list shorter than the clients (none pushed for it) grows to the client's index
+    server.clients.push(sa(1001, 0x0a0b0c0e));
+    tcp.host.0.lock().unwrap().accepts.push_back((10, sa(6, 0x0a0b0c0e)));
+    assert_eq!(tcp.accept_for_xfer(&mut server, &mut out), OK);
+    assert_eq!(server.connections.len(), 2);
+    assert_eq!(server.connections[1].map(|c| c.socket), Some(10));
+}
+
+#[test]
 fn accept_for_xfer_matches_the_client_and_binds_its_slot() {
     let tcp = activated();
     let mut server = empty_server();
@@ -903,7 +923,8 @@ fn reset_and_close_server_free_its_connections_once() {
         s.connections.push(Some(stream_connection(23)));
     }
     tcp.reset_xfer(server.as_mut().unwrap());
-    assert!(server.as_ref().unwrap().connections.is_empty());
+    let connections = &server.as_ref().unwrap().connections;
+    assert!(connections.len() == 1 && connections[0].is_none());
     assert_eq!(tcp.close_server(&mut server), OK);
     assert!(server.is_none());
     let s = tcp.host.0.lock().unwrap();

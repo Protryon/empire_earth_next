@@ -114,7 +114,7 @@ impl MsgHost for Network<'_> {
         msg_body(self.owner, body, message as P, self.shared);
     }
     fn player_command(&mut self, player: u64, command: PlayerCommand) {
-        msg_player_act(self.owner, command, player as P, &self.shared.recording);
+        msg_player_act(self.owner, command, player as P);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand) {
         msg_world_act(message as P, command, self.shared, self.owner);
@@ -177,9 +177,15 @@ impl Network<'_> {
                         self.apply(frame);
                     }
                 }
-                SelectionStep::Copy => copy_local_selection(self.owner, sender as P),
-                SelectionStep::Reset => reset_local_selection(self.owner, sender as P),
-                SelectionStep::DisableJit => disable_player_jit(sender as P),
+                SelectionStep::Copy => FastSelection::copy_local(self.owner, sender),
+                SelectionStep::Reset => FastSelection::reset(self.owner, sender),
+                SelectionStep::DisableJit => {
+                    if let Some(notice) =
+                        self.owner.update(Location::caller(), |world| FastSelection::disable_jit(world, sender))
+                    {
+                        notice.deliver(self);
+                    }
+                }
             }
         }
     }
@@ -208,7 +214,24 @@ impl Network<'_> {
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Epoch(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Daylight(input)) => crate::physics::post_daylight(input),
             Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(world(), input),
+            Some(AcceptedEdit::Cheat(input)) => {
+                if let Some(plan) = self.owner.inspect(Location::caller(), |world| input.resolve(world, false)) {
+                    super::cheats::apply(self.owner, plan, &self.shared.recording);
+                }
+            }
+            Some(AcceptedEdit::Resign(input)) => {
+                if let Some(result) = self.owner.update(Location::caller(), |world| input.begin(world)) {
+                    if let Some((id, player)) = result.departed {
+                        super::world::publish_departure(id, player);
+                    }
+                    let player = result.finish(self.owner);
+                    if player != self.current() {
+                        self.world_command(message, WorldCommand::ResignText { player });
+                    }
+                }
+            }
             None => {}
         }
     }

@@ -30,8 +30,7 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
     } else {
         world.upgrade(StatsHandle::opt_u64(unit.unit.mStats))?.links.mModel
     };
-    let part = world.shared.graphics.model(graphic.raw() as u64, 0)?;
-    Some(world.shared.models.info(part).and_then(|info| info.radius(0)).unwrap_or_default())
+    world.shared.graphics.initial_radius(graphic.raw() as u64)
 }
 
 /// Launch and mark never retain a handle. Let the effect manager assign it
@@ -113,6 +112,25 @@ mod tests {
 
     #[test]
     fn only_disable_reserves_a_handle_and_follows_the_complex_part() {
+        check_effect_heights(None);
+    }
+
+    #[test]
+    fn installed_radius_offsets_launch_and_disable_without_a_loaded_model() {
+        use crate::geom::{
+            graphic::GraphicGeometry,
+            model_info::{self, ModelInfo},
+        };
+        let (model, shared) = model_info::tests::sample();
+        let info = ModelInfo::from_cem(&model, &shared);
+        let geometry = GraphicGeometry::from_model(&info);
+        assert_eq!(geometry.initial_radius, Some(3.));
+        check_effect_heights(Some(geometry));
+    }
+
+    fn check_effect_heights(geometry: Option<crate::geom::graphic::GraphicGeometry>) {
+        use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
+        use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
         let mut world = World::new();
         let mut map = Box::new(Map::new(1.));
         map.terrain.create_flat_mesh(8, 8);
@@ -129,12 +147,30 @@ mod tests {
                 as u64
         };
         let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), 0], ..Default::default() };
+        let height = geometry.as_ref().and_then(|g| g.initial_radius).unwrap_or_default();
+        let stats = geometry.and_then(|definition| {
+            let mut table = GraphicTable::default();
+            let mut row = GraphicAllocation {
+                record: Default::default(),
+                names: Box::new(std::array::from_fn(|_| Box::default())),
+                parts: Default::default(),
+            };
+            row.record.fields.mMediaIndex = 1;
+            let handle = table.push_with_geometry(row, &world.shared.collision, definition);
+            drop(world.shared.graphics.replace(table, |_| {}));
+            assert!(world.shared.graphics.model(handle as u64, 0).is_none());
+            let mut stats = UnitClassUpgrade::new(None);
+            stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+            StatsHandle::from_u64(world.register_upgrade(stats))
+        });
         let (id, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let complex = world.units_mut().get_mut(id).unwrap();
+        complex.unit.mStats = stats;
         complex.unit.mComplexUnit = Some(id);
         complex.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         complex.unit.mHitPoints = 1;
         let mut part = Box::new(Unit::new(false));
+        part.unit.mStats = stats;
         part.unit.mComplexUnit = Some(id);
         let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
@@ -143,7 +179,8 @@ mod tests {
         links.mTargetLocation = at;
         assert_eq!(launch(owner, &links, &class), Ge3DPoint::default());
         links.mCasterUnit = caster as usize;
-        assert_eq!(launch(owner, &links, &class), at);
+        let raised = Ge3DPoint { z: at.z + height, ..at };
+        assert_eq!(launch(owner, &links, &class), raised);
         mark(owner, &links, &class);
         owner.update(|world| {
             let m = &mut world.units_mut().get_mut(id).unwrap().physical_model.location.m;
@@ -159,9 +196,9 @@ mod tests {
         assert_eq!(
             owner.update(World::take_outputs).unwrap(),
             [
-                output(0, EffectPlace::UnitToPoint { unit: caster, at, goal_index: 0 }),
+                output(0, EffectPlace::UnitToPoint { unit: caster, at: raised, goal_index: 0 }),
                 output(1, EffectPlace::Placed { at: Ge3DPoint::new(at.x, at.y, ground + 0.05) }),
-                output(2, EffectPlace::Placed { at: Ge3DPoint::new(8., 3., 1.5) })
+                output(2, EffectPlace::Placed { at: Ge3DPoint::new(8., 3., 1.5 + height * 1.5) })
             ]
         );
         let mut denied = class;

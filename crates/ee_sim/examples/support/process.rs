@@ -69,7 +69,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             commands
                 .push(CollisionCommand { unit: read_word(&mut source)? as i32, mode: read_word(&mut source)? as i32 });
         }
-        let frame = driver.step_round(false, &commands, round.as_mut());
+        let frame = driver.step_round(false, &commands, round.as_mut().map(match_replay::Match::inputs));
         bytes.clear();
         frame_words(&frame, |word| bytes.extend(word.to_le_bytes()));
         if let Some(r) = &round {
@@ -97,9 +97,9 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
     let mut stream;
     let mut remaining: &[u8] = &[];
     for tick in 1..=ticks {
-        let frame = reference.step_round(false, inputs(tick), round.as_mut());
-        if scenario {
-            match_replay::check_tick(&reference, tick);
+        let frame = reference.step_round(false, inputs(tick), round.as_mut().map(match_replay::Match::inputs));
+        if let Some(state) = &round {
+            match_replay::check_tick(&reference, tick, state);
         }
         if tick > checkpoints[0] {
             let mut index = 0;
@@ -116,7 +116,7 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
         if let Some(index) = checkpoints.iter().position(|&point| point == tick) {
             assert!(remaining.is_empty(), "trailing frame data at tick {tick}");
             let end = checkpoints.get(index + 1).copied().unwrap_or(ticks);
-            let snapshot = round.as_ref().map(|r| match_replay::save(&reference, r)).unwrap_or_default();
+            let snapshot = round.as_ref().map(|r| match_replay::save(&reference, r)).transpose()?.unwrap_or_default();
             let request = encode(reference.checkpoint(&frame), tick, end, &snapshot);
             let mut child = Command::new(std::env::current_exe()?)
                 .arg("--resume-fixture")

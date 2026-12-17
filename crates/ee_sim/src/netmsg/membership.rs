@@ -133,92 +133,124 @@ impl AcceptedSelection {
             group_obj::{self, G},
             player_body, selection,
         };
-        let Some(Selection { player, active, saved, points, unit, passes }) = owner.inspect(|w| self.prepare(w)) else {
-            return;
-        };
         let mut groups = GameGroups::for_owner(owner);
-        match self.edit {
-            Edit::Replace(ids) => selection::select_units(&mut groups, player, &ids),
-            Edit::Add(ids) => selection::add_units(&mut groups, player, &ids, false),
-            Edit::Toggle(ids) => {
-                for _ in 0..passes {
-                    selection::add_units(&mut groups, player, &ids, true)
-                }
-            }
-            Edit::ToggleOne(id) => {
-                for _ in 0..passes {
-                    let holds = owner.inspect(|world| {
-                        let group = world.player_by_handle(player)?.objects.mActiveGroup.raw() as u64;
-                        Some(View(world).group_contains(group, View(world).complex(unit)))
-                    });
-                    match holds {
-                        Some(true) => selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32)),
-                        Some(false) => selection::add_unit_to_selected(&mut groups, player, i64::from(id), true),
-                        None => break,
-                    }
-                }
-            }
-            Edit::AddOne(id) => selection::add_unit_to_selected(&mut groups, player, i64::from(id), true),
-            Edit::Remove(id) => selection::remove_unit_from_selected(&mut groups, player, i64::from(id)),
-            Edit::Select(id) => selection::select_unit(&mut groups, player, i64::from(id), true, true),
-            Edit::Clear => player_body::unselect_all_units(&mut groups, player),
-            edit @ (Edit::Explicit(_) | Edit::AddSaved(_)) => {
-                let mut members = if let Edit::Explicit(ids) = edit {
-                    group_obj::clear(&mut groups, active as G);
-                    Members::Explicit(ids.into_iter())
-                } else {
-                    Members::Saved { saved, index: 0 }
+        let mut current = None;
+        loop {
+            let Some((selection, action)) = owner.update(|world| {
+                let mut selection = match current.take() {
+                    Some(selection) => selection,
+                    None => self.prepare(world)?,
                 };
-                while let Some(member) = owner.inspect(|world| members.next_in(world, active)) {
-                    group_obj::add(&mut groups, active as G, member);
-                }
-            }
-            Edit::ClearSaved(index) => player_body::clear_saved_group(&mut groups, player, i32::from(index)),
-            Edit::Recall { .. } => group_obj::select_saved_group(&mut groups, active as G, saved as G, true),
-            Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G),
-            Edit::Patrol(_) => {
-                for point in points {
-                    if !selection::try_select_unit(&mut groups, player, point, true) {
-                        break;
+                let action = selection.advance(world, &self.edit)?;
+                Some((selection, action))
+            }) else {
+                return;
+            };
+            let Selection { player, active, saved, passes, .. } = selection;
+            match action {
+                Action::Clear => group_obj::clear(&mut groups, active as G),
+                Action::Publish(after) => after.finish(&mut groups, active as G),
+                Action::Toggle { id, remove } => {
+                    if remove {
+                        selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32));
+                    } else {
+                        selection::add_unit_to_selected(&mut groups, player, i64::from(id), true);
+                    }
+                    if selection.index == passes as usize {
+                        return;
                     }
                 }
+                Action::Once => {
+                    match self.edit {
+                        Edit::Replace(ids) => selection::select_units(&mut groups, player, &ids),
+                        Edit::Add(ids) => selection::add_units(&mut groups, player, &ids, false),
+                        Edit::Toggle(ids) => {
+                            for _ in 0..passes {
+                                selection::add_units(&mut groups, player, &ids, true)
+                            }
+                        }
+                        Edit::AddOne(id) => selection::add_unit_to_selected(&mut groups, player, i64::from(id), true),
+                        Edit::Remove(id) => selection::remove_unit_from_selected(&mut groups, player, i64::from(id)),
+                        Edit::Select(id) => selection::select_unit(&mut groups, player, i64::from(id), true, true),
+                        Edit::Clear => player_body::unselect_all_units(&mut groups, player),
+                        Edit::ClearSaved(index) => {
+                            player_body::clear_saved_group(&mut groups, player, i32::from(index))
+                        }
+                        Edit::Recall { .. } => {
+                            group_obj::select_saved_group(&mut groups, active as G, saved as G, true)
+                        }
+                        Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved as G, active as G),
+                        Edit::Patrol(_) => {
+                            for point in selection.points {
+                                if !selection::try_select_unit(&mut groups, player, point, true) {
+                                    break;
+                                }
+                            }
+                        }
+                        Edit::ToggleOne(_) | Edit::Explicit(_) | Edit::AddSaved(_) => {
+                            unreachable!("resumable selection")
+                        }
+                    }
+                    return;
+                }
             }
+            current = Some(selection);
         }
     }
 }
 
-/// Scan past invalid IDs and duplicates in one borrow. Adding a unit can
-/// change the saved group, so only retain a cursor across notifications.
-#[cfg(not(test))]
-enum Members {
-    Explicit(std::vec::IntoIter<u32>),
-    Saved { saved: u64, index: usize },
+enum Action {
+    Once,
+    Clear,
+    Publish(crate::units::group_obj::AddedMember),
+    Toggle { id: u32, remove: bool },
 }
 
-#[cfg(not(test))]
-impl Members {
-    fn next_in(&mut self, world: &World, active: u64) -> Option<u64> {
-        match self {
-            Self::Explicit(ids) => ids.find_map(|id| {
-                let unit = accepted::linked_unit(world, id)?;
-                Some(View(world).complex(unit))
-            }),
-            Self::Saved { saved, index } => {
-                let members = &world.groups().get_raw(*saved)?.units;
-                while let Some(&member) = members.get(*index) {
-                    *index += 1;
-                    if member != 0 && !View(world).group_contains(active, member) {
-                        return Some(member);
+impl Selection {
+    /// The first toggle and saved-group member are resolved with the sender.
+    /// Read subsequent slots only after the previous notification. Explicit
+    /// lists must clear the group before looking up even the first wire ID.
+    fn advance(&mut self, world: &mut World, edit: &Edit) -> Option<Action> {
+        use crate::units::group_obj::{MemberSource, G};
+        let member = match edit {
+            Edit::ToggleOne(id) => {
+                let group = world.player_by_handle(self.player)?.objects.mActiveGroup.raw() as u64;
+                let remove = View(world).group_contains(group, View(world).complex(self.unit));
+                self.index += 1;
+                return Some(Action::Toggle { id: *id, remove });
+            }
+            Edit::Explicit(ids) => {
+                if self.index == 0 {
+                    self.index = 1;
+                    return Some(Action::Clear);
+                }
+                loop {
+                    let id = *ids.get(self.index - 1)?;
+                    self.index += 1;
+                    if let Some(unit) = accepted::linked_unit(world, id) {
+                        break View(world).complex(unit);
                     }
                 }
-                None
             }
-        }
+            Edit::AddSaved(_) => {
+                let members = &world.groups().get_raw(self.saved)?.units;
+                loop {
+                    let member = *members.get(self.index)?;
+                    self.index += 1;
+                    if member != 0 && !View(world).group_contains(self.active, member) {
+                        break member;
+                    }
+                }
+            }
+            _ => return Some(Action::Once),
+        };
+        Some(Action::Publish(MemberSource::Unit(member).publish_in(world, self.active as G)))
     }
 }
 
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Selection {
+    index: usize,
     player: u64,
     active: u64,
     saved: u64,
@@ -262,6 +294,51 @@ mod tests {
         let payload =
             crate::netmsg::decisions::payload(crate::netmsg::decisions::DecisionKind::SelectionPasses, &[1, 2]);
         assert_eq!(bytes, crate::app::capture::record_bytes(u32::from_le_bytes(*b"NMDC"), &payload));
+    }
+
+    #[test]
+    fn saved_members_resume_after_publication_and_skip_new_duplicates() {
+        use crate::units::group_obj::AddedMember;
+        use crate::world::Group;
+        let mut world = World::new();
+        let mut add = || {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.mHitPoints = 10;
+            world.units_mut().insert(unit, false).1
+        };
+        let first = add();
+        let old = add();
+        let replacement = add();
+        let active = world.groups_mut().alloc(Group::default());
+        let saved = world.groups_mut().alloc(Group { units: vec![0, first, old], ..Default::default() });
+        let mut selection = Selection { active: active.to_raw(), saved: saved.to_raw(), ..Default::default() };
+        let edit = Edit::AddSaved(0);
+        assert!(matches!(selection.advance(&mut world, &edit), Some(Action::Publish(AddedMember::Saved(..)))));
+        assert_eq!(world.groups().get(active).unwrap().units, [first]);
+        // The notification replaced the next member and appended a new one.
+        world.groups_mut().get_mut(saved).unwrap().units = vec![0, first, first, replacement];
+        assert!(matches!(selection.advance(&mut world, &edit), Some(Action::Publish(AddedMember::Done))));
+        assert_eq!(world.groups().get(active).unwrap().units, [first, replacement]);
+        assert!(selection.advance(&mut world, &edit).is_none());
+    }
+
+    #[test]
+    fn toggle_rechecks_the_current_group_after_each_pass() {
+        use crate::units::player_objects::SelectedGroupHandle;
+        let mut world = World::new();
+        let player = PlayerId::new(1).unwrap();
+        world.set_player(player, Box::new(Player::new()));
+        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let mut pass = Selection { player: world.player_handle(player), unit, passes: 2, ..Default::default() };
+        let toggle = Edit::ToggleOne(23);
+        assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: false })));
+        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
+        world.player_mut(player).unwrap().objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: true })));
+        assert_eq!(pass.index, 2);
+        assert!(matches!(pass.advance(&mut world, &Edit::Clear), Some(Action::Once)));
     }
 
     #[test]

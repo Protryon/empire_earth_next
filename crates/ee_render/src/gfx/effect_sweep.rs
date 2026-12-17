@@ -166,7 +166,7 @@ impl PlayerUnitScan for SweepUnits {
 
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
-pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
+pub fn sweep(world: &ee_sim::world::WorldRead) {
     let w = mgr::mworld();
     let Some(m) = (w.current)() else { return };
     let session = m.session();
@@ -291,15 +291,15 @@ fn sweep_case(
     let mut bytes = Vec::new();
     if let Some(made) = made {
         let first = (w.memory_file)();
-        obj::ee_gfx_effect_save(token, made, &first, w.save_major, w.save_minor);
-        let copy = mgr::ee_gfx_effect_new_loaded(obj::effect_units(made), kind as u32);
+        made.save(token, &first, w.save_major, w.save_minor);
+        let copy = obj::EffectId::new_loaded(obj::effect_units(made), kind as u32);
         let second = (w.memory_file)();
         if let Some(copy) = copy {
             (w.memory_file_rewind)(first.context);
-            load = obj::ee_gfx_effect_load(token, copy, &first, w.save_major, w.save_minor);
-            repair = obj::ee_gfx_effect_repair(token, copy);
-            obj::ee_gfx_effect_save(token, copy, &second, w.save_major, w.save_minor);
-            obj::ee_gfx_effect_release_resources(copy);
+            load = copy.load(token, &first, w.save_major, w.save_minor);
+            repair = copy.repair(token);
+            copy.save(token, &second, w.save_major, w.save_minor);
+            copy.release_resources();
         }
         for (i, f) in [&first, &second].into_iter().enumerate() {
             let data = mgr::memory_bytes(f);

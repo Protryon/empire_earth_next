@@ -431,7 +431,7 @@ impl RippleStep {
                 return None;
             }
             let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
-            let tick = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+            let tick = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mTickTimeMs);
             let effect =
                 target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
             let model = super::host_fwd::UnitModel::linked(world, Some(unit));

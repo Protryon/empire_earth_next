@@ -450,7 +450,7 @@ impl WonderChange {
     pub(crate) fn update(self, world: &mut crate::World, player: u64) {
         match self {
             Self::Restart { other } => {
-                let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+                let time = world.game_time_ms();
                 for handle in [other, player] {
                     Self::apply(world, handle, |_| time);
                 }
@@ -540,6 +540,13 @@ pub enum ResultChange {
     Announced(GameResult),
 }
 impl ResultChange {
+    #[cfg(not(test))]
+    pub fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        while let Some(message) = owner.update(|world| self.advance(world)) {
+            self = message.post();
+        }
+    }
+
     pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
         match self {
             Self::Request { player, state } => GameResult::prepare(world, player, state),

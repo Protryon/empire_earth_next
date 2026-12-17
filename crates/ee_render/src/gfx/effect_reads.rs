@@ -52,12 +52,14 @@ pub struct EeGfxObjectLayout {
 
 static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();
 
-/// Registers the layout (once; a second registration must be the same).
-pub fn ee_gfx_object_layout_set(layout: &EeGfxObjectLayout) {
-    let l = *layout;
-    assert_eq!(l.size, std::mem::size_of::<EeGfxObjectLayout>() as u64, "ee_gfx: a stale EeGfxObjectLayout header");
-    let set = LAYOUT.get_or_init(|| l);
-    assert_eq!(*set, l, "ee_gfx: two object layouts");
+impl EeGfxObjectLayout {
+    /// Registers the layout (once; a second registration must be the same).
+    pub fn install(&self) {
+        let l = *self;
+        assert_eq!(l.size, std::mem::size_of::<EeGfxObjectLayout>() as u64, "ee_gfx: a stale EeGfxObjectLayout header");
+        let set = LAYOUT.get_or_init(|| l);
+        assert_eq!(*set, l, "ee_gfx: two object layouts");
+    }
 }
 
 /// Registers a layout for the tests (the first one wins).

@@ -1,122 +1,117 @@
 //! Save/load codecs for the engine's math value types (`GETransformation`, `GE3DPoint`, `GEOrientation`,
-//! `GERectangle`, `GEColor`) over `FieldIo` and the files.
+//! `GERectangle`, `GEColor`) over `FieldIo` and the files. A load returns the value, or the first error with no
+//! value (the original kept the fields read before the error; no caller used them).
 
 use ee_base::fs::field_io::{FieldIo, FileFieldIo};
 use ee_base::fs::{Error, FileIo, Result};
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeRectangle, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeRectangle, GeTransformation};
 
-/// `Load(FSFile&)` (`write` false) or `Save(FSFile&)`: the sixteen elements row by row through the file's own
-/// float reads or writes, stopping at the first error (a load leaves the elements read so far).
-pub fn transform_io(t: &mut GeTransformation, io: &mut impl FieldIo, write: bool) -> Result<()> {
-    for element in t.m.iter_mut().flatten() {
-        if write {
-            io.write_f32(*element)?;
-        } else {
-            *element = io.read_f32()?;
-        }
-    }
-    Ok(())
+/// `GETransformation::Load(FSFile&)`: the sixteen elements row by row through the file's own float reads.
+pub fn transform_read(io: &mut impl FieldIo) -> Result<GeTransformation> {
+    let m: [f32; 16] = read_fields(io)?;
+    Ok(GeTransformation { m: std::array::from_fn(|row| std::array::from_fn(|column| m[row * 4 + column])) })
 }
 
-/// `GETransformation::Load(FSFile&)` over a file ([`transform_io`]).
-pub fn transform_load(t: &mut GeTransformation, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    transform_io(t, &mut FileFieldIo(file), false)
+/// `GETransformation::Save(FSFile&)`: as the load, stopping at the first error.
+pub fn transform_write(t: &GeTransformation, io: &mut impl FieldIo) -> Result<()> {
+    write_fields(io, t.m.as_flattened())
 }
 
-/// `GETransformation::Save(FSFile&)` over a file ([`transform_io`]).
+/// [`transform_read`] over a file.
+pub fn transform_load(file: &mut (impl FileIo + ?Sized)) -> Result<GeTransformation> {
+    transform_read(&mut FileFieldIo(file))
+}
+
+/// [`transform_write`] over a file.
 pub fn transform_save(t: &GeTransformation, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    let mut copy = *t;
-    transform_io(&mut copy, &mut FileFieldIo(file), true)
+    transform_write(t, &mut FileFieldIo(file))
 }
 
-/// The value types' file codecs (`GE3DPoint`, `GEOrientation`, `GERectangle`, `GEColor` `Load`/`Save`): the fields in
-/// the order given through the file's own float reads or writes, stopping at the first error. `open` is the file's
-/// `GetIsOpen()` (false: `NotOpen` with no access), or None for the codecs that do not ask (`GEColor`). `restore`:
-/// the position is read first (its error returned as is) and set back after a failed field.
-pub fn fields_io(
-    fields: &mut [&mut f32],
-    io: &mut impl FieldIo,
-    open: Option<bool>,
-    write: bool,
-    restore: bool,
-) -> Result<()> {
-    if open == Some(false) {
-        return Err(Error::NotOpen);
+/// The value types' fields through the file's own float reads, in the order the caller gives them.
+pub fn read_fields<const N: usize>(io: &mut impl FieldIo) -> Result<[f32; N]> {
+    let mut fields = [0.0; N];
+    for field in &mut fields {
+        *field = io.read_f32()?;
     }
-    let position = if restore { io.position()? } else { 0 };
-    let result = fields.iter_mut().try_for_each(|field| {
-        if write {
-            io.write_f32(**field)
-        } else {
-            **field = io.read_f32()?;
-            Ok(())
-        }
-    });
-    if restore && result.is_err() {
+    Ok(fields)
+}
+
+/// [`read_fields`], the position read first (its error returned as is) and set back after a failed field.
+pub fn read_fields_restoring<const N: usize>(io: &mut impl FieldIo) -> Result<[f32; N]> {
+    let position = io.position()?;
+    read_fields(io).inspect_err(|_| {
         let _ = io.set_position(position);
+    })
+}
+
+/// The value types' fields through the file's own float writes, stopping at the first error.
+pub fn write_fields(io: &mut impl FieldIo, fields: &[f32]) -> Result<()> {
+    fields.iter().try_for_each(|&field| io.write_f32(field))
+}
+
+/// `GetIsOpen()` (false: `kErrorNotOpen`), asked by every codec here but `GEColor`'s.
+fn require_open(file: &(impl FileIo + ?Sized)) -> Result<()> {
+    if file.is_open() {
+        Ok(())
+    } else {
+        Err(Error::NotOpen)
     }
-    result
 }
 
-/// [`fields_io`] over an `FSFile*`, asking `GetIsOpen()` first when `ask_open`, with no position to restore.
-fn file_fields_io(
-    fields: &mut [&mut f32],
-    file: &mut (impl FileIo + ?Sized),
-    ask_open: bool,
-    write: bool,
-) -> Result<()> {
-    let open = ask_open.then(|| file.is_open());
-    fields_io(fields, &mut FileFieldIo(file), open, write, false)
-}
-
-/// `GE3DPoint::Load(F&)`: x, y, z; `kErrorNotOpen` when the file is not open ([`fields_io`]).
-pub fn point_3d_load(v: &mut Ge3DPoint, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    file_fields_io(&mut [&mut v.x, &mut v.y, &mut v.z], file, true, false)
+/// `GE3DPoint::Load(F&)`: x, y, z; `kErrorNotOpen` when the file is not open.
+pub fn point_3d_load(file: &mut (impl FileIo + ?Sized)) -> Result<Ge3DPoint> {
+    require_open(file)?;
+    let [x, y, z] = read_fields(&mut FileFieldIo(file))?;
+    Ok(Ge3DPoint { x, y, z })
 }
 
 /// `GE3DPoint::Save(F&)`: as the load.
-pub fn point_3d_save(value: &Ge3DPoint, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    let mut v = *value;
-    file_fields_io(&mut [&mut v.x, &mut v.y, &mut v.z], file, true, true)
+pub fn point_3d_save(v: &Ge3DPoint, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
+    require_open(file)?;
+    write_fields(&mut FileFieldIo(file), &[v.x, v.y, v.z])
 }
 
-/// `GEOrientation::Load(F&)`: yaw, pitch, roll; `kErrorNotOpen` when the file is not open ([`fields_io`]).
-pub fn orientation_load(v: &mut GeOrientation, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    file_fields_io(&mut [&mut v.yaw, &mut v.pitch, &mut v.roll], file, true, false)
+/// `GEOrientation::Load(F&)`: yaw, pitch, roll; `kErrorNotOpen` when the file is not open.
+pub fn orientation_load(file: &mut (impl FileIo + ?Sized)) -> Result<GeOrientation> {
+    require_open(file)?;
+    let [yaw, pitch, roll] = read_fields(&mut FileFieldIo(file))?;
+    Ok(GeOrientation { yaw, pitch, roll })
 }
 
 /// `GEOrientation::Save(F&)`: as the load.
-pub fn orientation_save(value: &GeOrientation, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    let mut v = *value;
-    file_fields_io(&mut [&mut v.yaw, &mut v.pitch, &mut v.roll], file, true, true)
+pub fn orientation_save(v: &GeOrientation, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
+    require_open(file)?;
+    write_fields(&mut FileFieldIo(file), &[v.yaw, v.pitch, v.roll])
 }
 
-/// `GERectangle::Load(F&)`: left, top, right, bottom; `kErrorNotOpen` when the file is not open ([`fields_io`]).
-pub fn rect_load(v: &mut GeRectangle, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, false)
+/// `GERectangle::Load(F&)`: left, top, right, bottom; `kErrorNotOpen` when the file is not open.
+pub fn rect_load(file: &mut (impl FileIo + ?Sized)) -> Result<GeRectangle> {
+    require_open(file)?;
+    let [left, top, right, bottom] = read_fields(&mut FileFieldIo(file))?;
+    Ok(GeRectangle { left, top, right, bottom })
 }
 
 /// `GERectangle::Save(F&)`: as the load.
-pub fn rect_save(value: &GeRectangle, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    let mut v = *value;
-    file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, true)
+pub fn rect_save(v: &GeRectangle, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
+    require_open(file)?;
+    write_fields(&mut FileFieldIo(file), &[v.left, v.top, v.right, v.bottom])
 }
 
-/// `GEColor::Load(F&)`: red, green, blue (it does not ask whether the file is open) ([`fields_io`]).
-pub fn color_load(value: &mut [f32; 3], file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    let [r, g, b] = value;
-    file_fields_io(&mut [r, g, b], file, false, false)
+/// `GEColor::Load(F&)`: red, green, blue (it does not ask whether the file is open).
+pub fn color_load(file: &mut (impl FileIo + ?Sized)) -> Result<GeColor> {
+    let [red, green, blue] = read_fields(&mut FileFieldIo(file))?;
+    Ok(GeColor { red, green, blue })
 }
 
 /// `GEColor::Save(F&)`: as the load.
-pub fn color_save(value: &[f32; 3], file: &mut (impl FileIo + ?Sized)) -> Result<()> {
-    let [mut r, mut g, mut b] = *value;
-    file_fields_io(&mut [&mut r, &mut g, &mut b], file, false, true)
+pub fn color_save(c: &GeColor, file: &mut (impl FileIo + ?Sized)) -> Result<()> {
+    write_fields(&mut FileFieldIo(file), &[c.red, c.green, c.blue])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_base::fs::{FsFile, FsWrite};
 
     #[derive(Default)]
     struct MemIo {
@@ -174,26 +169,45 @@ mod tests {
         }
     }
 
+    /// A file that is not open: nothing may be read or written.
+    struct Closed;
+
+    impl FsFile for Closed {
+        fn read_bytes(&mut self, _: &mut [u8]) -> Result<usize> {
+            unreachable!()
+        }
+        fn is_open(&self) -> bool {
+            false
+        }
+    }
+    impl FsWrite for Closed {
+        fn write_bytes(&mut self, _: &[u8]) -> Result<usize> {
+            unreachable!()
+        }
+    }
+
     #[test]
     fn transform_io_round_trip() {
         let mut t = GeTransformation::IDENTITY;
         t.m[0][3] = 42.5;
         t.m[2][1] = -3.25;
         let mut io = MemIo::default();
-        assert_eq!(transform_io(&mut t, &mut io, true), Ok(()));
+        assert_eq!(transform_write(&t, &mut io), Ok(()));
         assert_eq!(io.floats.len(), 16);
-        let mut loaded = GeTransformation::default();
-        assert_eq!(transform_io(&mut loaded, &mut io, false), Ok(()));
-        assert_eq!(loaded.m, t.m);
+        assert_eq!(transform_read(&mut io), Ok(t));
     }
 
     #[test]
-    fn fields_io_handles_not_open_and_restore() {
+    fn a_closed_file_is_not_open_but_a_colour_does_not_ask() {
+        assert_eq!(point_3d_load(&mut Closed), Err(Error::NotOpen));
+        assert_eq!(orientation_save(&GeOrientation::default(), &mut Closed), Err(Error::NotOpen));
+        assert_eq!(rect_load(&mut Closed), Err(Error::NotOpen));
+    }
+
+    #[test]
+    fn a_restoring_read_sets_the_position_back_after_a_failed_field() {
         let mut io = MemIo { floats: vec![1.0, 2.0, 3.0], fail_at: Some(1), pos: 55, ..Default::default() };
-        let (mut a, mut b) = (0.0f32, 0.0f32);
-        assert_eq!(fields_io(&mut [&mut a, &mut b], &mut io, Some(false), false, false), Err(Error::NotOpen));
-        assert_eq!(fields_io(&mut [&mut a, &mut b], &mut io, Some(true), false, true), Err(Error::Failed));
-        assert_eq!(a, 1.0);
+        assert_eq!(read_fields_restoring::<2>(&mut io), Err(Error::Failed));
         assert_eq!(io.pos, 55);
     }
 }

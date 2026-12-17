@@ -130,11 +130,6 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
     })
 }
 
-/// `unit->mNext`.
-pub(crate) fn civh_next_unit(unit: usize) -> usize {
-    aec_next_unit(unit)
-}
-
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
 
 /// Resolve both published slots together. Allied and enemy flags can be

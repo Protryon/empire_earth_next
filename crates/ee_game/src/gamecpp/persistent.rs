@@ -442,7 +442,7 @@ fn persistent_io(
             point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file }).code()
         }
         PS_TAG_CAMERA => {
-            point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file }).code()
+            point_3d_load(&mut { file }).map(|v| super::records::at_head_mut::<CameraChunk>(p as P, 0).value = v).code()
         }
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());

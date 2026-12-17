@@ -1,12 +1,12 @@
 //! `RTSTile`'s bodies (LLE round 8, from `src/RTS Engine/Map/RTSTile.cpp`; Phase 3 WP-C: backed by
-//! `ee_sim::world::Tile`): a tile's checksum, its saved height and visibility words, its dump, and
+//! `ee_sim::world::Tile`): a tile's saved height and visibility words, its dump, and
 //! its unit list operations. Simulation code (the oracle and the saves).
 
 use ee_base::fs::FileHandle;
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
 
-/// Tile operations for [`checksum`], [`load`], [`save`], and [`dump`].
+/// Tile operations for [`load`], [`save`], and [`dump`].
 pub trait TileCpp {
     fn terrain_type(&mut self, tile: usize) -> i32;
     fn visibility_word(&mut self, tile: usize, index: usize) -> u32;
@@ -113,15 +113,6 @@ fn visibility_bytes(players: u32) -> u32 {
     ((players >> 1) + (players & 1)) * 4
 }
 
-/// `RTSTile::GetChecksum`: the terrain type plus every player's visibility count.
-pub fn checksum<C: TileCpp>(c: &mut C, tile: usize, players: u32) -> i32 {
-    let mut count: i32 = 0;
-    for i in 0..players {
-        count = count.wrapping_add(visibility_of(c, tile, i) as i32);
-    }
-    c.terrain_type(tile).wrapping_add(count)
-}
-
 /// `RTSTile::Load`: the height, then the visibility words.
 pub fn load<C: TileCpp>(c: &mut C, tile: usize, file: FileHandle, players: u32) -> i32 {
     let mut height = 0.0f32;
@@ -180,12 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn the_checksum_adds_each_players_low_byte() {
-        let mut c = ee_base::seam::Fake::default();
-        c.answer("visibility_word", &[0x0203_0105, 0x0203_0105, 0x0000_0007]);
-        c.answer("terrain_type", &[10]);
-        // players 0..3: 5, 3, 7
-        assert_eq!(checksum(&mut c, 1, 3), 10 + 5 + 3 + 7);
+    fn visibility_packs_two_players_per_word() {
         assert_eq!(visibility_bytes(3), 8);
         assert_eq!(visibility_bytes(4), 8);
         assert_eq!(visibility_bytes(1), 4);
