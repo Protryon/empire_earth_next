@@ -360,7 +360,6 @@ pub trait UnitActions {
     fn clear_model(&mut self, unit: u64);
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
-    fn detach_affecting_effects(&mut self, unit: u64);
     #[cfg(test)]
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn create_remains_unit(&mut self, unit: u64);
