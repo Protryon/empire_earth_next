@@ -182,16 +182,29 @@ impl Cm {
     // A sector edit ends before any capture is delivered. Its area objects
     // remain in the same world. A retained installation snapshot stays frozen.
     fn edit_sector<R>(world: &mut crate::World, edit: impl FnOnce(&mut crate::World, &mut Cm) -> R) -> Option<R> {
-        if !crate::units::rec::standalone_orders(world) {
+        let installed = if crate::units::rec::standalone_orders(world) {
+            world.path_manager.as_mut().and_then(|manager| manager.terrain.take())
+        } else {
+            None
+        };
+        let Some(grid) = installed else {
             let mut cm = Self::from_world(world)?;
             return Some(edit(world, &mut cm));
+        };
+        // Restore the installation even when a capture writer unwinds.
+        struct SectorEdit<'a> {
+            world: &'a mut crate::World,
+            cm: Cm,
         }
-        let mut cm = Self::Installed(world.path_manager.as_mut()?.terrain.take()?);
-        let result = edit(world, &mut cm);
-        if let Self::Installed(grid) = cm {
-            world.path_manager.as_mut().expect("installed paths").terrain = Some(grid);
+        impl Drop for SectorEdit<'_> {
+            fn drop(&mut self) {
+                if let Cm::Installed(grid) = &self.cm {
+                    self.world.path_manager.as_mut().expect("installed paths").terrain = Some(grid.clone());
+                }
+            }
         }
-        Some(result)
+        let mut scope = SectorEdit { world, cm: Self::Installed(grid) };
+        Some(edit(scope.world, &mut scope.cm))
     }
 
     // Sector floods read the current path areas via the regular search view.

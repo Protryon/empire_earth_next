@@ -213,10 +213,10 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
     use super::cm::EeAStarCmTable;
     let Some(grid) = super::world_view::search_terrain(world) else { return true };
     let paths = grid.table(EeAStarCmTable::PathAreas);
-    if !paths.iter().any(|&a| a != 0) {
-        return grid.tables().areas.is_empty()
-            && grid.table(EeAStarCmTable::PathSectors).iter().all(|&sector| sector == 0)
-            && grid.table(EeAStarCmTable::PathSubSectors).iter().all(|&sub| sub == 0);
+    if paths.iter().all(|&area| area == 0) {
+        // A storm-only graph has route samples but no path areas or
+        // geometric sectors to repair when land occupancy changes.
+        return grid.tables().areas.is_empty() && grid.sector_size == 0;
     }
     let size = grid.width as i32;
     let cells = grid.width as usize * grid.height as usize;
