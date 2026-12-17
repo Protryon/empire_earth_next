@@ -217,7 +217,6 @@ impl EeDx7Rasterizer {
         objects::join_texture_manager(gscreen, manager);
         let g = self.ge(screen);
         g.primary_surface = Some(primary);
-        g.texture = NULL;
         g.render_target = None;
         g.secondary_surface = Some(secondary);
         g.window = Some(window);
