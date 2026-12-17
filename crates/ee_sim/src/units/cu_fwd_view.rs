@@ -93,16 +93,8 @@ pub(super) fn finish_release<R>(
     use super::cu_records::Release;
     match release {
         Release::Retained(snapshot) => return Some(snapshot),
-        Release::Complex(pending) => {
-            crate::units::cu_small::last_dereference(
-                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                unit,
-                pending,
-            );
-        }
-        Release::Simple => {
-            super::unit_calls::game::FreeNode::LastSimple.run(owner, unit);
-        }
+        Release::Complex(pending) => super::cu_small::game::release_complex(owner, pending),
+        Release::Simple => super::cu_small::game::release_simple(owner, unit),
     }
     None
 }

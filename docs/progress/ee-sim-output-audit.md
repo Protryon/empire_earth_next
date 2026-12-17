@@ -1,6 +1,6 @@
 # Simulation output authority audit
 
-Static trace of `4c55bf78cf` with technology media updates through round 178 for the [deterministic engine plan](ee-sim-deterministic-engine.md). **Turret geometry now survives media unload, and queued draws no longer delay effect unit releases.** Remaining risks include live model and tag reads, renderer-held units and shared effect IDs.
+Static trace of `4c55bf78cf` with technology media updates through round 190 for the [deterministic engine plan](ee-sim-deterministic-engine.md). **Turret geometry now survives media unload, and queued draws no longer delay effect unit releases.** Remaining risks include live model and tag reads, renderer-held units and shared effect IDs.
 
 This audit identifies branches and writes in code. It does not establish a first divergent tick or claim a measured checksum difference. Paths start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Dispatch lines refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L654) at this revision.
 
@@ -35,12 +35,21 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 | --- | --- |
 | `TechMedia` 716 | G/sim_world.rs now receives only a button handle with its load flag or a sleep. S/tech/node_media.rs resolves each item and sound against the issuing session, then emits `GraphicMedia` or `SoundMedia`. Later rows are selected after callbacks. Area graphics and their optional media object are visited before sleep, including duplicates. Class, button and obsolete-class upgrades run via the simulation driver. See [the standalone reference-count regression](../../crates/ee_sim/tests/standalone_tech_media.rs). |
 | `OrderMedia` 699 | Retained sounds and camera shake. Since `0d9abc2644`, [ClassSnapshot](../../crates/ee_sim/src/tech/calamity_record.rs) submits class and button upgrades in asset order at cast, save repair and teardown. [Standalone tests](../../crates/ee_sim/tests/standalone_cast.rs) cover overlapping casts and the caster changing owners. |
-| `SoundMedia` 706–710 | On nonzero loader status G calls S/units/upgrade_media.rs:94–99 to clear a still-matching pending sound slot. No consumer means no failure write. This affects later cues. No combat dependency was established. |
+| `SoundMedia` 706–710 | The simulator clears a missing catalog link during the upgrade scan. An unavailable device sample no longer clears an installed link. The game releases the sample on the matching unload, including after a failed first load. |
 | `Audio` 698, `ScenarioSound` 712 | Voice control and playback in G/preload_media.rs. No device result is returned to the simulation in these arms. |
 
 Round 178 removed the production `UpgradeMedia` output and the game-side driver. The [connected cast regression](../../crates/ee_sim/tests/standalone_cast.rs) checks upgrade counts directly when the caster changes owners. The sink handles sounds and graphics while the simulation acquires and releases class and button references.
 
-Keep any required class transitions in S before publishing presentation work. Move device failures, physical references and sleeps out of the rule path. Test nested class loads, unload balance and stale sound failures after replacement. Preserve the current signal and link checks until the pending state moves.
+Round 190 removes the device failure callback from `SoundMedia`. The
+[upgrade scan](../../crates/ee_sim/src/units/upgrade_media.rs) advances one
+slot at a time. A stale catalog handle is a content error in both connected
+and standalone sessions. A missing sample file or device is local to the
+game. The media loader counts a failed acquisition until release. Keeping
+the slot allows that release to occur and preserves later cue selection.
+The [connected regression](../../crates/ee_game/src/sim_world.rs) installs
+a session row without a game sample and checks the link through load and
+unload. Continue checking nested loads and unload balance when moving
+physical references and loader waits outside the rule path.
 
 ## Effects, groups and swaps
 

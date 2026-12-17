@@ -150,6 +150,9 @@ impl GroupRecords for World {
     fn saved_group_at(&self, _player: u64, index: i64) -> u64 {
         self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
     }
+    fn viewed_unit(&self, _player: u64) -> u64 {
+        self.viewed
+    }
     fn selection_pair(&self, _player: u64) -> SelectionPair {
         SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
@@ -211,16 +214,26 @@ impl GroupHost for World {
             removal.previous(self)
         })
     }
-    fn add_from(&mut self, group: G, source: MemberSource) -> AddedMember {
-        let add = match self.inspect(|world, records| source.prepare(world, records, group)) {
-            Ok(add) => add,
-            Err(after) => return after,
-        };
-        if add.join {
-            self.u(add.unit).active_group = raw_of(group);
+    fn add_members(&mut self, target: GroupSource, batch: MemberBatch) {
+        let group = target.resolve(self);
+        let members = self.update_world(|world| batch.begin(world, group));
+        for source in members {
+            let after = match self.inspect(|world, records| source.prepare(world, records, group)) {
+                Ok(add) => {
+                    if add.join {
+                        self.u(add.unit).active_group = raw_of(group);
+                    }
+                    self.reference_unit(add.unit);
+                    self.update_world(|world| add.publish(world, group))
+                }
+                Err(after) => after,
+            };
+            after.finish(self, group);
         }
-        self.reference_unit(add.unit);
-        self.update_world(|world| add.publish(world, group))
+        self.update_world(|world| batch.finish_copy(world, group)).finish(self, group);
+        if matches!(batch, MemberBatch::Restore) {
+            self.refresh_outlines(group, SelectionRefresh::Restore);
+        }
     }
     fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
         let member = self.snapshot(unit);
@@ -253,7 +266,12 @@ impl GroupHost for World {
         }
         self.inspect(|world, records| fill.candidates(world, records))
     }
-    fn install_selection(&mut self, target: G, source: G) {
+    fn transfer_selection(&mut self, source: SelectionSource) -> u64 {
+        let (copy, viewed) = self.inspect(|world, records| source.prepare(world, records));
+        for unit in copy.previous {
+            self.dereference_unit(unit);
+        }
+        let (target, source) = (copy.target, copy.source);
         // This fixture keeps synthetic unit handles in a separate table.
         let copied = self.update_world(|world| {
             install_selection(world, target, source);
@@ -262,6 +280,7 @@ impl GroupHost for World {
         for unit in copied {
             self.reference_unit(unit);
         }
+        viewed
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
@@ -1143,9 +1162,6 @@ impl crate::units::selection::SelectionRecords for World {
     }
     fn has_doppelganger(&self, _player: u64, unit: u64) -> bool {
         self.hidden == Some(unit)
-    }
-    fn viewed_unit(&self, _player: u64) -> u64 {
-        self.viewed
     }
     fn sees_all(&self, _player: u64) -> bool {
         self.sees_all
@@ -2466,4 +2482,21 @@ fn repair_requeues_before_releasing_selection_and_copies_the_live_active_group()
     assert!(copy.advance(&mut world).is_none());
     assert_eq!(world.groups().get(selected).unwrap().units, [kept]);
     assert_eq!(world.units().holders(kept_id), Some(2));
+}
+
+#[test]
+fn copying_a_group_reads_each_index_after_the_previous_button_notice() {
+    let mut w = World::default();
+    let source = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let target = new(&mut w, GroupKind::Saved, PLAYER, 4);
+    let first = w.unit(0x10, 1, 7, 1);
+    let second = w.unit(0x20, 2, 8, 2);
+    add(&mut w, source, first);
+    add(&mut w, source, second);
+    w.log.clear();
+    w.reverse_on_notice = Some(source);
+    copy_units(&mut w, target, source);
+    assert_eq!(w.inspect(|world, _| units(world, target)), [first, first]);
+    assert_eq!(w.log, ["post saved 4", "post saved 4"]);
+    assert_eq!((w.refs(first), w.refs(second)), (3, 1));
 }

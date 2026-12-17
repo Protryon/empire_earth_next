@@ -326,13 +326,18 @@ impl CastAdmission {
         }
         let links = &prepared.head.links;
         let started = match (class.kind, prepared.launch.take()) {
+            (_, Some(CastLaunch::Quake(from))) => {
+                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, db.random.clone());
+                let started = super::calamity_quake::start(&mut step, from);
+                step.write(&mut prepared.head);
+                started
+            }
             (kind, None) if DISASTERS.contains(&kind) => {
                 let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, db.random.clone());
                 let started = match kind {
-                    kind::EARTHQUAKE => super::calamity_quake::start(&mut step),
                     kind::HURRICANE => super::calamity_hurricane::start(&mut step),
                     kind::METEOR_STORM => super::calamity_disaster::start_meteor(&mut step),
-                    _ => unreachable!("volcano launch prepared during binding"),
+                    _ => unreachable!("disaster launch prepared during binding"),
                 };
                 step.write(&mut prepared.head);
                 started
@@ -357,9 +362,9 @@ impl CastAdmission {
                     false
                 }
             }
-            (kind::TIME_WARP, None) => {
+            (_, Some(CastLaunch::Warp(launch))) => {
                 let mut step = WarpStep::read(owner, class, handle, &prepared.head, capture);
-                let started = super::calamity_warp::start(&mut step);
+                let started = super::calamity_warp::start(&mut step, launch);
                 step.write(&mut prepared.head);
                 started
             }
@@ -370,9 +375,9 @@ impl CastAdmission {
                 }
                 true
             }
-            (kind::CLOAKING, None) => {
+            (_, Some(CastLaunch::Cloak(cloak))) => {
                 let caster = links.mCasterUnit as u64;
-                if let Some((at, area)) = super::calamity_cloak::install(owner, caster) {
+                if let Some((at, area)) = cloak.and_then(|cloak| cloak.install(owner)) {
                     // The sound and any capitol casts must see the installed position.
                     prepared.head.links.mTargetLocation = at;
                     OrderMedia::StartSound { handle }.emit(owner);
@@ -721,6 +726,9 @@ struct CastMedia<'a> {
 
 /// Prepared after target retention and Begin, never during save repair.
 enum CastLaunch {
+    Quake(Option<Ge3DPoint>),
+    Warp(super::calamity_warp::Launch),
+    Cloak(Option<super::calamity_cloak::Cloak>),
     Volcano(f32),
     Infection(super::calamity_disease_fx::Launch),
     Bomb(Option<super::calamity_bomb_fx::Launch>),
@@ -845,7 +853,14 @@ impl<'a> CastBinding<'a> {
                 if INFECTIONS.contains(&ready.class.kind)
                     || matches!(
                         ready.class.kind,
-                        kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION | kind::TELEPORT | kind::VOLCANO
+                        kind::LOGIC_BOMB
+                            | kind::MORALE
+                            | kind::CONSCRIPTION
+                            | kind::TELEPORT
+                            | kind::VOLCANO
+                            | kind::CLOAKING
+                            | kind::EARTHQUAKE
+                            | kind::TIME_WARP
                     )
                 {
                     if ready.create_helper {
@@ -985,6 +1000,11 @@ impl PreparedCast<'_> {
         use super::{calamity_orders as orders, calamity_update::kind};
         let links = &self.head.links;
         self.launch = Some(match self.class.kind {
+            kind::EARTHQUAKE => {
+                CastLaunch::Quake(super::calamity_quake_fx::launch(world, links, self.class.effects[1]))
+            }
+            kind::TIME_WARP => CastLaunch::Warp(super::calamity_warp::Launch::prepare(world, links.mTargetUnit as u64)),
+            kind::CLOAKING => CastLaunch::Cloak(super::calamity_cloak::Cloak::prepare(world, links.mCasterUnit as u64)),
             kind::VOLCANO => {
                 CastLaunch::Volcano(super::calamity_volcano::launch(world, self.class, links.mTargetLocation))
             }
@@ -1339,10 +1359,7 @@ impl Calamities {
             step.commit();
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::CLOAKING {
-            let caster = links.mCasterUnit as u64;
-            super::calamity_cloak::remove(owner, caster);
-            OrderMedia::StopPrimary { handle }.emit(owner);
-            super::calamity_cloak::clear(owner, caster);
+            super::calamity_cloak::stop(owner, links.mCasterUnit as u64, handle);
         } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT) {
             if kind == kind::DROP_OBJECT {
                 let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");

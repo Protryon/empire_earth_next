@@ -437,41 +437,41 @@ impl World {
 }
 
 impl CivHost for World {
-    fn apply_stats(&mut self, player: i32, unit: i64, value: f32, changes: &[ee_data::generated::rules_gen::CivApply]) {
-        for apply in changes {
-            let Some(stats) = self.class_stats(player, unit) else { break };
-            match stat_step(apply, stats, value) {
-                StatStep::Skip => {}
-                StatStep::Write(stat) => {
-                    self.write_stat(player, unit, stat);
-                    if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        assert_eq!(player, 1);
-                        self.log.push(Event::AreaEffects);
+    fn apply_stats(&mut self, player: i32, batch: StatBatch<'_>) {
+        for &unit in batch.units {
+            let unit = i64::from(unit);
+            let Some(value) = self.checked_value(player, unit, batch.value) else { continue };
+            for apply in batch.changes {
+                let stats = self.stats[unit as usize];
+                match stat_step(apply, stats, value) {
+                    StatStep::Skip => {}
+                    StatStep::Write(stat) => {
+                        self.write_stat(player, unit, stat);
+                        if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
+                            assert_eq!(player, 1);
+                            self.log.push(Event::AreaEffects);
+                        }
                     }
-                }
-                StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
-                StatStep::Population(change) => {
-                    self.log.push(Event::Population);
-                    if change.uses_limit() {
+                    StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
+                    StatStep::Population(change) => {
+                        self.log.push(Event::Population);
+                        if change.uses_limit() {
+                            self.log.push(Event::Population);
+                        }
+                        self.log.push(Event::ReadBonus);
+                        self.share_bonus = change.bonus(self.share_bonus, self.population);
+                        self.log.push(Event::SetBonus(self.share_bonus));
                         self.log.push(Event::Population);
                     }
-                    self.log.push(Event::ReadBonus);
-                    self.share_bonus = change.bonus(self.share_bonus, self.population);
-                    self.log.push(Event::SetBonus(self.share_bonus));
-                    self.log.push(Event::Population);
+                    StatStep::HighGround => self.high_ground = high_ground(self.high_ground, apply.mode, value),
+                    StatStep::Conversion => self.conversion = conversion(self.conversion, apply.mode, value),
                 }
-                StatStep::HighGround => self.high_ground = high_ground(self.high_ground, apply.mode, value),
-                StatStep::Conversion => self.conversion = conversion(self.conversion, apply.mode, value),
             }
         }
     }
-
-    fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
+    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue) -> Option<f32> {
         assert_eq!(player, 1);
-        (1..5).contains(&unit).then(|| self.stats[unit as usize])
-    }
-    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
-        self.class_stats(player, unit).map(|_| 0.5)
+        (1..5).contains(&unit).then(|| value.resolve(|| 0.5))
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
         assert_eq!(player, 1);

@@ -1669,7 +1669,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     db.remove_active(0);
     assert!(phase.take_pending().is_none());
     let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
-    let sound = |load| Output::SoundMedia { handle: 10, load, upgrade: None };
+    let sound = |load| Output::SoundMedia { handle: 10, load };
     assert_eq!(counts(), [(1, 1), (0, 0)]);
     assert_eq!(
         *session.seen.lock().unwrap(),
