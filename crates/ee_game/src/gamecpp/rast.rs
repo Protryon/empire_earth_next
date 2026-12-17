@@ -159,8 +159,8 @@ impl Rast {
         self.with_dx7(|d, gx| d.begin_scene(gx, self.screen))
     }
     /// `Activate`.
-    pub(crate) fn activate(self) -> i64 {
-        self.with_base(EeGeRasterizer::activate) as i64
+    pub(crate) fn activate(self, gx: &mut dyn ee_render::dx7::api::Gx) -> i64 {
+        self.with_base(|base| base.activate(gx)) as i64
     }
     /// `EndScene`.
     #[cfg(not(test))]
@@ -168,8 +168,8 @@ impl Rast {
         self.with_dx7(|d, gx| d.end_scene(gx, self.screen))
     }
     /// `Deactivate`.
-    pub(crate) fn deactivate(self) {
-        self.with_dx7(|d, gx| d.deactivate(gx));
+    pub(crate) fn deactivate(self, mut gx: &mut dyn ee_render::dx7::api::Gx) {
+        borrow_for_call(self.dx7, |d| d.deactivate(&mut gx));
     }
     /// `GetIsActivated`.
     pub(crate) fn is_activated(self) -> bool {
@@ -242,7 +242,12 @@ impl Rast {
 /// set (the lighting set-ups, the render objects' scenes, the command units' arrow) and the renderer's recorders read.
 /// The `Rast` setters above write GE's screen records and DX7's device: the old UI's 2D draws' state.
 pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
-    ee_render::gx::ffi::with_renderer(|r| f(r.scene_state_mut()))
+    ee_render::renderer::system::with_system(|g| scene_in(g, f))
+}
+
+/// [`scene`] for a caller that holds the graphics system.
+pub(crate) fn scene_in<R>(g: &mut ee_render::renderer::system::System, f: impl FnOnce(&mut SceneState) -> R) -> R {
+    f(g.renderer().scene_state_mut())
 }
 
 /// A viewport set for the 3D scene (its view rectangle and depth range), as `SetViewport` sets it on the rasterizer.

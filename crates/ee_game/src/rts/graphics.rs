@@ -186,7 +186,7 @@ pub(crate) fn release(release: Release) {
             return;
         }
     }
-    crate::gamecpp::texture_manager::serialized(|| release.run(&mut ee_render::ge::cppobj::outer_gx()));
+    crate::gamecpp::texture_manager::serialized(|| with_lent_gx(|gx| release.run(gx)));
 }
 
 /// The queued releases run, under the texture manager's lock (a texture's last reference changes its manager).
@@ -195,10 +195,11 @@ fn drain_releases(state: &GraphicsSignals) {
     if pending.is_empty() {
         return;
     }
+    // the graphics thread's own GX until its pass holds the system (it is not a lend: the thread is live)
+    let gx: &mut LentGx = &mut ee_render::dx7::gx::RawGx;
     crate::gamecpp::texture_manager::serialized(|| {
-        let mut gx = ee_render::ge::cppobj::outer_gx();
         for release in pending {
-            release.run(&mut gx);
+            release.run(gx);
         }
     });
 }
