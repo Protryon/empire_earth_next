@@ -2,6 +2,10 @@
 //! one task at a time and releases the World before resolving external work.
 
 use super::{GameWorld, LoadPhase};
+use crate::tech::{
+    area_effect_save::{AreaRestore, EeAreaEffectRunning},
+    area_records::AreaLinks,
+};
 #[cfg(not(test))]
 use crate::units::world_save::SavedSchedule;
 use crate::{astar::pm, cp::save::PlayerRestore};
@@ -11,7 +15,6 @@ use std::sync::Mutex;
 /// Never retain the source owner, open files or host closures in a save queue.
 pub enum RestoreRecord {
     World(crate::units::world_save::Pending),
-    Areas(crate::tech::area_effect_save::EeAreaEffectRunning),
     Dump(String),
 }
 
@@ -22,6 +25,7 @@ pub(crate) enum WorldFixup {
         tick: u32,
         seed: u32,
     },
+    Areas(Box<AreaRestore>),
     Terrain(Vec<i32>),
     Technologies(Vec<Vec<i32>>),
     Player(PlayerRestore),
@@ -58,6 +62,8 @@ pub(crate) enum WorldFixup {
 /// This value never enters the queue. It owns detached work only until
 /// callbacks finish, before the next restore record can start.
 pub(crate) enum OutsideWorld {
+    Areas(Box<AreaRestore>, AreaLinks),
+    LostAreas(u64),
     Searches(Box<pm::SavedSearches>),
     #[cfg(not(test))]
     Warning(&'static str),
@@ -74,6 +80,14 @@ pub(crate) enum OutsideWorld {
 impl OutsideWorld {
     fn run(self, owner: &dyn GameWorld) -> Option<WorldFixup> {
         match self {
+            Self::Areas(restore, links) => {
+                links.release(owner);
+                return Some(WorldFixup::Areas(restore));
+            }
+            Self::LostAreas(count) => ee_base::error::debug_out_str(&format!(
+                "EEAEManager: {} saved area effects are not the loaded ones\n",
+                count as u32
+            )),
             Self::Searches(searches) => searches.resolve(owner),
             #[cfg(not(test))]
             Self::Warning(text) => ee_base::error::debug_out(text.as_bytes()),
@@ -112,6 +126,12 @@ impl WorldFixup {
             Self::Clock { tick, seed } => {
                 world.shared.random.set_seed(seed);
                 world.shared.clock.update(|clock| clock.mCurrentTick = tick);
+            }
+            Self::Areas(mut restore) => {
+                if let Some(links) = restore.advance(world) {
+                    return Some(OutsideWorld::Areas(restore, links));
+                }
+                return (restore.lost != 0).then_some(OutsideWorld::LostAreas(restore.lost));
             }
             Self::Terrain(types) => {
                 // A live load may have installed a second map while the published one
@@ -247,6 +267,11 @@ impl LoadQueue {
     /// Apply the simulation's own clock and generator together on the first tick.
     pub fn restore_tick(&self, tick: u32, seed: u32) {
         self.queue(WorldFixup::Clock { tick, seed });
+    }
+
+    /// Reconnect area lists to the receiving world's generated effects in save order.
+    pub fn restore_areas(&self, state: EeAreaEffectRunning) {
+        self.queue(WorldFixup::Areas(Box::new(AreaRestore::new(state))));
     }
 
     /// Reapply the saved terrain to the destination map after loading.
