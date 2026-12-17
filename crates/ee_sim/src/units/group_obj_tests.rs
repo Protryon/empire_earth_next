@@ -332,9 +332,14 @@ impl GroupHost for World {
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
-    fn publish_finished(&mut self, group: G) {
-        let player = self.update_world(|world| finish_in(world, group));
-        self.player_groups_push(player, GroupList::Finished, raw_of(group));
+    fn end_order(&mut self, group: u64, end: OrderEnd) {
+        let goal = self.inspect(|world, _| end.goal(world, group));
+        if goal != 0 {
+            self.delete_goal(goal);
+        }
+        if let Some(player) = self.update_world(|world| end.publish(world, group)) {
+            self.player_groups_push(player, GroupList::Finished, group);
+        }
     }
     fn prepare_path(&self, g: G, work: PathWork, batch: Option<&mut ClusterBatch>) -> Option<PathDelivery> {
         self.update_world(|world| {

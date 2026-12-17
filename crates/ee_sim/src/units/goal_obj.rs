@@ -957,6 +957,9 @@ pub(super) struct PendingDelete {
 
 impl PendingDelete {
     pub(super) fn prepare(world: &mut World, goal: u64) -> Option<Self> {
+        if goal == 0 {
+            return None;
+        }
         Self::from_effect(goal, (goal, GoalUpdate::Delete).prepare_in(world))
     }
 
