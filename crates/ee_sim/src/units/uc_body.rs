@@ -739,14 +739,9 @@ pub trait UcHost {
                 .inspect_target_for(owner, |target| target.stats().is_some_and(|stats| stats.mCanFireOverWalls))
         })
     }
-    /// The animation state, pause flag and frame must come from one model tick.
+    #[cfg(test)]
     fn animation_progress(&mut self, unit: u64) -> (u32, bool, u32) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            target
-                .unit()
-                .map(|u| (u.complex.mAnimation, u.complex.mIsAnimationPaused, u.physical_model.frame))
-                .unwrap_or_default()
-        })
+        panic!("unexpected animation state lookup for {unit}")
     }
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
@@ -866,18 +861,9 @@ pub trait UcHost {
             panic!("unexpected turret motion for {unit}: {input:?}");
         }
     }
-    fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
-        let (state, paused, frame) = self.animation_progress(unit);
-        (state == index && advanced && !paused).then_some(frame)
-    }
+    #[cfg(test)]
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
-        let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
-        crate::units::uc_anim::attack_model(
-            self.session_owner().expect("animation requires the tick session"),
-            unit,
-            &mut frames,
-        );
-        frames
+        panic!("unexpected attack model lookup for {unit}")
     }
 
     /// The wall check follows the physics edit, before the animation callback.
@@ -1714,6 +1700,7 @@ pub enum PlacementSite<'a> {
 
 pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64;
+    #[cfg(test)]
     fn place_death_class(&mut self, class: u64, unit: u64);
     #[cfg(not(test))]
     fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
@@ -1941,13 +1928,6 @@ pub(crate) mod game {
                 i64::from(player),
                 0,
             ) as u64
-        }
-        fn place_death_class(&mut self, class: u64, unit: u64) {
-            if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
-                .inspect_target_for(self.records.owner, |target| target.dispatch()?.immediate())
-            {
-                crate::units::uck_dispatch::game::create_unit(self.records.owner, death, 0, tile, owner, false);
-            }
         }
         fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.records.owner

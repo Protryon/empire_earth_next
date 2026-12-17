@@ -221,20 +221,26 @@ impl<'w> UnitGraphic<'w> {
             cx.mIsFiringHigh,
         ) as u32
     }
+    fn attack_progress(&self) -> Option<(u32, u32)> {
+        let state = self.attack_state();
+        let cx = &self.unit.complex;
+        (state == cx.mAnimation && !cx.mIsAnimationPaused).then_some((state, self.unit.physical_model.frame))
+    }
 }
 
-pub(super) fn attack_model(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, input: &mut EeUnitsAnimateIn) {
+#[cfg(not(test))]
+fn attack_model(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(EeUnitsAnimateIn, u32)> {
     let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-    let Some((graphics, model)) = query.inspect_target_for(owner, |target| {
+    let (graphics, model, state, frame) = query.inspect_target_for(owner, |target| {
         let graphic = UnitGraphic::read(target.world, target.unit()?);
-        input.state = graphic.attack_state();
-        Some((target.world.shared.graphics.clone(), graphic.model()))
-    }) else {
-        return;
-    };
+        let (state, frame) = graphic.attack_progress()?;
+        Some((target.world.shared.graphics.clone(), graphic.model(), state, frame))
+    })?;
+    let mut input = EeUnitsAnimateIn { state, ..Default::default() };
     if let Some(graphic) = graphics.fields(model) {
-        apply_animation_model(input, &graphic);
+        apply_animation_model(&mut input, &graphic);
     }
+    Some((input, frame))
 }
 
 #[cfg(test)]
@@ -304,10 +310,23 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
     steps: u32,
     frame: u32,
 ) {
-    let frames = h.attack_animation(unit);
-    let index = frames.state;
+    #[cfg(not(test))]
+    let Some((frames, old)) = attack_model(h.action_owner(), unit) else {
+        return;
+    };
+    #[cfg(test)]
+    let (frames, old) = {
+        let frames = h.attack_animation(unit);
+        let (state, paused, frame) = h.animation_progress(unit);
+        if state != frames.state || paused {
+            return;
+        }
+        (frames, frame)
+    };
+    if steps == 0 {
+        return;
+    }
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let Some(old) = h.advancing_attack_frame(unit, index, steps != 0) else { return };
     if (first > frame && (old >= first || old <= frame))
         || (frame > first && (old <= frame && old >= first))
         || (last > frame && (old >= last || old <= frame))

@@ -1006,6 +1006,9 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+    #[cfg(not(test))]
+    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit);
+    #[cfg(test)]
     h.place_death_class(class, unit);
     if h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM {
         let profile = h.class_profile(class);

@@ -428,8 +428,16 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     unit.unit.mUnitClass = Some(class);
     let graphic = UnitGraphic::read(&world, &unit);
     assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (83, Some(1.5), 8));
+    assert_eq!(graphic.attack_progress(), None);
+    unit.complex.mAnimation = 8;
+    unit.physical_model.frame = 17;
+    assert_eq!(UnitGraphic::read(&world, &unit).attack_progress(), Some((8, 17)));
+    unit.complex.mIsAnimationPaused = true;
+    assert_eq!(UnitGraphic::read(&world, &unit).attack_progress(), None);
+    unit.complex.mIsAnimationPaused = false;
     unit.complex.mIsSpecialAttack = true;
     assert_eq!(UnitGraphic::read(&world, &unit).attack_state(), 11);
+    assert_eq!(UnitGraphic::read(&world, &unit).attack_progress(), None);
     unit.unit.mStats = None;
     let graphic = UnitGraphic::read(&world, &unit);
     assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (0, None, 0));
