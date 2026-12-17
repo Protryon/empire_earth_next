@@ -674,28 +674,45 @@ mod tests {
 
     #[test]
     fn headless_shot_and_beam_consume_two_draws_only_on_the_hit_tick() {
-        use crate::world::effect_store::tracer::{ShotFlight, ShotStep, Tracer, TracerTick};
+        use crate::world::effect_store::tracer::{ProjectileClock, ShotFlight, Tracer};
+        use crate::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
         use crate::world::game_hooks::{GameWorld, TestOwner};
+        use crate::world::graphic_effects::{EffectRow, GraphicKind};
         use ee_base::math::types::{Ge3DLine, GeVector};
+        use ee_data::tables::EeDataGraphicEffectFields;
 
         let path = Ge3DLine { start: Default::default(), direction: GeVector { x: 0., y: 10., z: 0. } };
-        let mut shot = ShotFlight::launch(&path, 5_000);
-        let mut beam = Tracer { timed: true, ..Default::default() };
-        let tick =
-            TracerTick { tick_time: 100., duration: 1000, hit_age: 0.25, has_target: true, ..Default::default() };
-        for is_beam in [false, true] {
+        let shot = ShotFlight::launch(&path, 5_000);
+        let beam = Tracer { timed: true, ..Default::default() };
+        for kind in [0x21, 0x26, 0x40] {
+            let is_beam = kind == 0x40;
             let (world, complex, victim) = moving_space_unit();
+            let table = &world.shared.graphic_effects;
+            table.replace(vec![
+                None,
+                Some(EffectRow {
+                    fields: EeDataGraphicEffectFields {
+                        mKind: kind,
+                        mDuration: 1000,
+                        mParam5: 0.25,
+                        ..Default::default()
+                    },
+                    object: 0,
+                    linked: [0; 3],
+                }),
+            ]);
+            let clock = ProjectileClock::admit(GraphicKind(kind), shot, &beam, table, table.get(1)).unwrap();
+            let mut store = EffectStore::new();
+            let handle = store.admit(11, true, 0, Some(clock));
             let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
             for index in 1..=3 {
-                let hit = if is_beam {
-                    beam.step(&tick).hit
-                } else {
-                    match shot.step(&path, tick.tick_time, false) {
-                        ShotStep::Travel(_) => None,
-                        ShotStep::Hit(hit) => Some(hit),
-                        _ => panic!("unexpected pulse ball step"),
-                    }
+                let mut update = EffectUpdate::new(EffectTick { tick_time: 100., ..Default::default() });
+                assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
+                let Some(EffectAction::Step(11, tick)) = update.advance(&mut store) else {
+                    panic!("missing projectile")
                 };
+                let frame = tick.projectile.unwrap();
+                let hit = frame.hit(true);
                 assert_eq!(hit.is_some(), index == 3);
                 if let Some(hit) = hit {
                     // The complex unit has no class. Only selecting the right
@@ -703,6 +720,12 @@ mod tests {
                     let (source, target) = if is_beam { (complex, victim) } else { (victim, complex) };
                     hit.settle(owner, Some(source), Some(target));
                 }
+                update.finish_step(frame.finished().then_some(handle));
+                if !is_beam && index == 3 {
+                    assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
+                    assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
+                }
+                assert_eq!(update.advance(&mut store), None);
                 owner.inspect(|w| {
                     let roll = w.units().get(complex).unwrap().complex.mRoll;
                     let expected = if index == 3 { (1_210_316_419, 0.2) } else { (1, 0.1) };

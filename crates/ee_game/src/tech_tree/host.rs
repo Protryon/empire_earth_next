@@ -14,25 +14,12 @@ use ee_sim::tech::node_media::cost_string;
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
 
-pub(crate) fn media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    areas: &ee_sim::tech::area_records::AreaRecords,
-    what: Media,
-    id: i32,
-    load: bool,
-) {
+pub(crate) fn media(owner: &dyn ee_sim::world::game_hooks::GameWorld, what: Media, id: i32, load: bool) {
     let id = id as i64;
     match what {
         Media::Button => {
             let data = owner.inspect(|world| world.data().clone());
             ee_sim::world::unit_class_fields::ButtonHandle::from_index(&data, id as i32).load_media(&data, load);
-        }
-        Media::AreaEffect => {
-            // gAEManager's template media (the original's unload called LoadTemplateMedia again)
-            #[cfg(not(test))]
-            areas.template_media(owner, id as u32, load);
-            #[cfg(test)]
-            let _ = areas;
         }
         Media::Item => {
             // EEMedia::Get(id)->LoadMedia() / UnloadMedia()

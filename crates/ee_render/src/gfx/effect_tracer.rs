@@ -133,7 +133,11 @@ pub fn tracer<H: Effect3DHost>(
                 has_impact: g.has_linked1,
                 has_target,
             };
-            let events = r.tracer.step(&tick);
+            let events = if let Some(tracer::ProjectileFrame::Beam(frame)) = g.projectile {
+                r.tracer.project(&tick, frame)
+            } else {
+                r.tracer.step(&tick)
+            };
             let mut result = 0;
             if events.impact {
                 result = h.tracer_impact(r.tracer.target_point);

@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheatOutput {
+    List,
     MakeVisible { slot: u8 },
     EndGame { victory: bool },
 }
@@ -83,6 +84,9 @@ impl CheatAction {
 
     fn begin(self, world: &mut World, slot: PlayerId) -> Option<Pending> {
         let (pl, local) = if let Some(view) = WorldView::from_world(world) {
+            if slot.index() >= view.num_players() as usize {
+                return None;
+            }
             (view.player(slot.index())?.handle(), view.current_player().map(|p| p.handle()))
         } else {
             (world.player(slot)?.as_handle(), None)

@@ -16,7 +16,6 @@ use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDI
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Media {
     Button,
-    AreaEffect,
     Item,
     Sound,
     Sleep,
@@ -26,26 +25,26 @@ pub enum Media {
 fn effect_media(e: &crate::scenario::event::EeScenarioEvEffect) -> Option<(Media, i32)> {
     Some(match e.mKind {
         1 => (Media::Button, e.mButton),
-        2 if e.mAttribute == 0x28 => (Media::AreaEffect, e.mAreaEffect),
         6 => (Media::Item, e.mMediaIndex),
         0xf | 0x10 | 0x11 | 0x12 | 0x14 | 0x15 => (Media::Sound, e.mSoundID),
         _ => return None,
     })
 }
 
-/// Class work re-enters the simulation after the tech edit. Only device
+/// Class and template work re-enter the simulation after the tech edit. Only device
 /// work goes through the optional technology output consumer.
-#[derive(Debug, PartialEq, Eq)]
 pub(super) enum MediaStep {
     Published,
     Unit(i32),
     Replacement(i32),
+    Area(std::sync::Arc<super::area_records::AreaRecords>, u32),
 }
 
 impl MediaStep {
     fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
         let (class, buttons) = match self {
             Self::Published => return,
+            Self::Area(areas, index) => return areas.template_media(owner, index, load),
             Self::Unit(class) => (class, true),
             Self::Replacement(class) => (class, false),
         };
@@ -66,7 +65,7 @@ pub struct NodeMedia {
     node: TechNodeId,
     id: i32,
     class: Option<i32>,
-    sleep_after_class: bool,
+    sleep_after_step: bool,
     effects: Option<std::ops::Range<usize>>,
 }
 
@@ -78,7 +77,7 @@ impl NodeMedia {
             id: data.mID,
             class: data.mMakesUnit.then_some(data.mUnitClass),
             effects: None,
-            sleep_after_class: false,
+            sleep_after_step: false,
         }
     }
 
@@ -93,7 +92,7 @@ impl NodeMedia {
         if let Some(class) = self.class.take() {
             return Some(MediaStep::Unit(class));
         }
-        if std::mem::take(&mut self.sleep_after_class) {
+        if std::mem::take(&mut self.sleep_after_step) {
             world.tech_media(Media::Sleep, 0, true);
             return Some(MediaStep::Published);
         }
@@ -104,9 +103,16 @@ impl NodeMedia {
         for index in effects {
             let (_, step) = world.tech().research_step(self.node, Some(index), Some(100000));
             let effect = step.and_then(|step| step.effect);
-            if let Some(replacement) = effect.as_ref().filter(|effect| effect.mKind == 0x13) {
-                self.sleep_after_class = load;
-                return Some(MediaStep::Replacement(replacement.mNewUnitClass));
+            // Pin the session catalog, then traverse it outside the edit. Each
+            // graphic or sound can re-enter before the next effect is read.
+            let step = effect.as_ref().and_then(|e| match e.mKind {
+                2 if e.mAttribute == 0x28 => Some(MediaStep::Area(world.shared.areas.clone(), e.mAreaEffect as u32)),
+                0x13 => Some(MediaStep::Replacement(e.mNewUnitClass)),
+                _ => None,
+            });
+            if step.is_some() {
+                self.sleep_after_step = load;
+                return step;
             }
             let media = effect.as_ref().and_then(effect_media);
             if let Some((kind, id)) = media {
@@ -252,7 +258,7 @@ mod tests {
         changed.mMakesUnit = true;
         changed.mUnitClass = 15;
         let mut walk = MediaWalk::Next(&mut epoch.rest);
-        assert_eq!(walk.publish_next(&mut world, true), Some(MediaStep::Unit(15)));
+        assert!(matches!(walk.publish_next(&mut world, true), Some(MediaStep::Unit(15))));
         assert!(matches!(walk, MediaWalk::Ready(ref media) if media.node == nodes[3]));
         assert!(epoch.rest.as_slice().is_empty());
         assert!(MediaWalk::Next(&mut epoch.rest).publish_next(&mut world, true).is_none());
@@ -272,10 +278,35 @@ mod tests {
         let mut walk = MediaWalk::AfterClasses(node);
         store.data_mut(data).unwrap().fields =
             EeTechNodeDataFields { mID: 101, mMakesUnit: true, mUnitClass: 42, ..Default::default() };
-        assert_eq!(walk.publish_next(&mut world, false), Some(MediaStep::Unit(42)));
+        assert!(matches!(walk.publish_next(&mut world, false), Some(MediaStep::Unit(42))));
         assert!(world.tech().lists(node).unwrap().loaded.is_empty());
         assert!(matches!(walk, MediaWalk::Ready(ref media) if media.id == 101));
         assert!(world.take_outputs().is_none());
+    }
+
+    // The final media object repeats the first graphic. Both acquisitions
+    // must survive and must be balanced on unload, even without a renderer.
+    fn install_area_template(world: &crate::World) -> [std::sync::Arc<crate::geom::graphic_store::GraphicRow>; 2] {
+        use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
+        use crate::tech::area_effect::EeAreaEffectData;
+        use crate::world::graphic_effects::EffectRow;
+        let shared = &world.shared;
+        let mut graphics = GraphicTable::default();
+        let handles = [1, 2].map(|index| {
+            let mut allocation = GraphicAllocation {
+                record: Default::default(),
+                names: Box::new(std::array::from_fn(|_| Box::default())),
+                parts: Default::default(),
+            };
+            allocation.record.fields.mMediaIndex = index;
+            graphics.push(allocation, &shared.collision)
+        });
+        drop(shared.graphics.replace(graphics, |_| {}));
+        let effect = |object| Some(EffectRow { fields: Default::default(), object, linked: [0; 3] });
+        shared.graphic_effects.replace(vec![None, effect(handles[0]), effect(handles[1])]);
+        let data = EeAreaEffectData { mID: 1, mGraphicEffect: 1, mGraphicEffect18: 2, mMedia: 1, ..Default::default() };
+        shared.areas.append_template(&data, crate::ids::AreaMediaHandle::from_raw(handles[0]));
+        handles.map(|handle| shared.graphics.lookup(handle).unwrap())
     }
 
     #[test]
@@ -299,16 +330,18 @@ mod tests {
         let effects = vec![
             E { mKind: 1, mButton: 40, ..Default::default() },
             E { mKind: 2, mAreaEffect: 3, ..Default::default() },
-            E { mKind: 2, mAreaEffect: 4, mAttribute: 0x28, ..Default::default() },
+            E { mKind: 2, mAreaEffect: 0, mAttribute: 0x28, ..Default::default() },
             E { mKind: 6, mMediaIndex: 5, ..Default::default() },
             E { mKind: 0x11, mSoundID: 6, ..Default::default() },
             E { mKind: 0x13, mNewUnitClass: 7, ..Default::default() },
-            E { mKind: 9, ..Default::default() },
+            // Missing templates still sleep on load and publish nothing on unload.
+            E { mKind: 2, mAreaEffect: -1, mAttribute: 0x28, ..Default::default() },
         ];
         assert!(NodeMedia::for_kind(store, n, 3).is_none());
         let mut walk = NodeMedia::for_kind(store, n, 7).unwrap();
         assert_eq!(walk.id, 1074);
         use crate::world::game_hooks::{GameWorld, TestOwner};
+        let [primary, secondary] = install_area_template(&world);
         let cell = TestOwner(std::sync::Mutex::new(world));
         let owner: &dyn GameWorld = &cell;
         let mut advance = || {
@@ -331,6 +364,9 @@ mod tests {
         assert!(advance());
         owner.update(|world| world.tech_mut().node_data_mut(n).unwrap().fields.mResearchedEvent = 1);
         while advance() {}
+        let graphic = |row: &std::sync::Arc<crate::geom::graphic_store::GraphicRow>, load| {
+            Output::GraphicMedia(crate::geom::graphic_store::GraphicRequest { row: row.clone(), load })
+        };
         let sleep = || Output::TechMedia { kind: Media::Sleep, id: 0, load: true };
         let asset = |kind, id| Output::TechMedia { kind, id, load: true };
         let upgrade = |slot, request| Output::UpgradeMedia(UpgradeRequest::slot(7, slot, request));
@@ -342,7 +378,9 @@ mod tests {
                 asset(Media::Button, 40),
                 sleep(),
                 sleep(),
-                asset(Media::AreaEffect, 4),
+                graphic(&primary, true),
+                graphic(&secondary, true),
+                graphic(&primary, true),
                 sleep(),
                 asset(Media::Item, 5),
                 sleep(),
@@ -355,10 +393,20 @@ mod tests {
         );
         owner.inspect(|world| NodeMedia::read(world.tech(), n)).apply(owner, 7, false);
         let unloaded = owner.update(|world| world.take_outputs()).unwrap();
-        assert_eq!(unloaded.len(), 7);
-        assert_eq!(unloaded[0], upgrade(9, Request::Unload));
-        assert_eq!(unloaded[1], upgrade(9, Request::UnloadButtons));
-        assert_eq!(unloaded[6], upgrade(7, Request::Unload));
-        assert!(unloaded[2..6].iter().all(|o| matches!(o, Output::TechMedia { load: false, .. })));
+        let release = |kind, id| Output::TechMedia { kind, id, load: false };
+        assert_eq!(
+            unloaded,
+            vec![
+                upgrade(9, Request::Unload),
+                upgrade(9, Request::UnloadButtons),
+                release(Media::Button, 40),
+                graphic(&primary, false),
+                graphic(&secondary, false),
+                graphic(&primary, false),
+                release(Media::Item, 5),
+                release(Media::Sound, 6),
+                upgrade(7, Request::Unload),
+            ]
+        );
     }
 }

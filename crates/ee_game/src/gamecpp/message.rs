@@ -834,12 +834,7 @@ fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, stat
 }
 
 /// a player's one action.
-pub fn msg_player_act(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    command: PlayerCommand,
-    pl: P,
-    recording: &ee_sim::app::capture::Recording,
-) {
+pub fn msg_player_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: PlayerCommand, pl: P) {
     match command {
         PlayerCommand::ShowShiftMode { enabled } => {
             if pl == current() {
@@ -855,17 +850,6 @@ pub fn msg_player_act(
             if pl == current() {
                 md::ui_update_jit();
             }
-        }
-        PlayerCommand::Cheat { code, arg } => {
-            let cheats = super::records::ref_of(super::cheats::game_cheats());
-            super::cheats::ee_gamecpp_cheats_apply(
-                owner,
-                cheats,
-                code as i32,
-                prts(pl).mPlayerID as i32,
-                arg as i32,
-                recording,
-            );
         }
         PlayerCommand::Acknowledge { unit } => {
             selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64);
