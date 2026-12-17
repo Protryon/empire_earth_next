@@ -199,6 +199,20 @@ impl<'t> BindingWorld<'t> {
         self.world.and_then(|w| w.map())
     }
 
+    /// Published slots can still refer to staged players. Only fall back to
+    /// the installed arena when the session has no published roster.
+    fn slot_in(self, world: &crate::World, slot: usize) -> Option<PlayerView<'t>> {
+        match self.world {
+            Some(view) if (slot as u64) < view.num_players() => view.player(slot),
+            Some(_) => None,
+            None => PlayerView::of(self.token, installed_player(world, slot)?.handle()),
+        }
+    }
+
+    fn players_in(self, world: &crate::World) -> [Option<PlayerView<'t>>; crate::world::view::EE_WORLD_PLAYER_SLOTS] {
+        std::array::from_fn(|slot| if slot == 0 { None } else { self.slot_in(world, slot) })
+    }
+
     fn time(self, l: LuaCtx<'_>) -> i32 {
         match self.world {
             Some(view) => view.game_time() as i32,
@@ -932,18 +946,8 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.new_table();
     let mut n: i64 = 0;
     use crate::app::teams_ffi::Allies;
-    const N: usize = crate::world::view::EE_WORLD_PLAYER_SLOTS;
     let (players, present, allies, alive) = s.read(|world, _| {
-        let count = input.world.map_or(N, |view| view.num_players().min(N as u64) as usize);
-        let players: [_; N] = std::array::from_fn(|slot| {
-            if !(1..count).contains(&slot) {
-                return None;
-            }
-            match input.world {
-                Some(view) => view.player(slot),
-                None => PlayerView::of(input.token, installed_player(world, slot)?.handle()),
-            }
-        });
+        let players = input.players_in(world);
         let present = players.map(|p| p.is_some());
         let allies = players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(world, p.id(), &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));
@@ -2721,20 +2725,17 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
-    if !crate::ai::next_game::capabilities_in(s.owner, me_ptr).is_some_and(|e| e.sees_all)
+    let Some(g) = input.command_seat(l) else { return 0 };
+    if !crate::ai::next_game::capabilities_of(g.me.player()).is_some_and(|e| e.sees_all)
         || !(1..=4).all(|i| is_int(l, i))
     {
         return 0;
     }
-    let Some(g) = input.game() else { return 0 };
-    let p = l.to_integer(1);
-    if p < 0 || p as u64 >= g.world.num_players() {
-        return 0;
-    }
-    let Some(other) = g.world.player(p as usize) else { return 0 };
+    let Ok(slot) = usize::try_from(l.to_integer(1)) else { return 0 };
     let (x, y, r) = (int_at(l, 2), int_at(l, 3), int_at(l, 4));
     let (mut n, mut hp, mut attack, mut scanned): (i32, i32, i32, i64) = (0, 0, 0, 0);
-    s.read(|world, _| {
+    let Some(()) = s.read(|world, _| {
+        let other = input.slot_in(world, slot)?;
         for u in other.units_in(world) {
             scanned += 1;
             let Some(st) = u.stats() else { continue };
@@ -2758,7 +2759,10 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             hp += u.hit_points() as i32;
             attack += um::lrintf(attack_of(&st)) as i32;
         }
-    });
+        Some(())
+    }) else {
+        return 0;
+    };
     charge(l, s, scanned * COST_SCAN);
     l.push_integer(n as i64);
     l.push_integer(hp as i64);
@@ -2771,20 +2775,17 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
-    if !crate::ai::next_game::capabilities_in(s.owner, me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
+    let Some(g) = input.command_seat(l) else { return 0 };
+    if !crate::ai::next_game::capabilities_of(g.me.player()).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
         return 0;
     }
-    let Some(g) = input.game() else { return 0 };
-    let p = l.to_integer(1);
-    if p < 0 || p as u64 >= g.world.num_players() {
-        return 0;
-    }
-    let Some(other) = g.world.player(p as usize) else { return 0 };
+    let Ok(slot) = usize::try_from(l.to_integer(1)) else { return 0 };
     let (mut gatherers, mut scanned): (i32, i64) = (0, 0);
     let mut count = [0 as i32; 4];
     let mut strength = [0 as i32; 4]; // land, sea, air, space
-    let mut types: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
-    let n_types = s.scan(|world, st| {
+    let Some(n_types) = s.scan(|world, st| {
+        let other = input.slot_in(world, slot)?;
+        let mut types = std::collections::BTreeMap::<i32, i32>::new();
         for u in other.units_in(world) {
             scanned += 1;
             let Some(c) = u.class_in(world) else { continue };
@@ -2819,8 +2820,10 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         st.sorted.clear();
         st.sorted.extend(types.into_iter().map(|(k, n)| EeAiUnitsSortEntry { key: n as i64, id: k }));
-        st.sorted.len()
-    });
+        Some(st.sorted.len())
+    }) else {
+        return 0;
+    };
     charge(l, s, scanned * COST_SCAN + n_types as i64 * COST_FIELD);
     const DOMAINS: [&CStr; 4] = [c"land", c"sea", c"air", c"space"];
     l.create_table(0, 4);
@@ -2851,16 +2854,13 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
-    let Some(g) = input.game() else { return 0 };
-    if !g.me.player().ai_session().inputs().test_spawn
-        || !is_int(l, 1)
-        || l.to_integer(1) < 0
-        || l.to_integer(1) as u64 >= g.world.num_players()
-    {
+    let Some(g) = input.command_seat(l) else { return 0 };
+    if !g.me.player().ai_session().inputs().test_spawn || !is_int(l, 1) {
         return 0;
     }
-    let Some(p) = g.world.player(l.to_integer(1) as usize) else { return 0 };
+    let Ok(slot) = usize::try_from(l.to_integer(1)) else { return 0 };
     let point = s.read(|world, _| {
+        let p = input.slot_in(world, slot)?;
         p.units_in(world).find_map(|u| {
             let c = u.class_in(world)?;
             if (c.unit_type() == TYPE_TOWN_CENTER || c.unit_type() == TYPE_CAPITOL) && u.hit_points() > 0 {

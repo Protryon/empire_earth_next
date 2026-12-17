@@ -93,7 +93,8 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
     let (completion, ai) = log.after_log(false, &input.processed);
     if let Some(ai) = ai {
         let scripts = input.scripts.ok_or(Error::MissingScripts)?;
-        ai.replay(store, scripts.catalog, scripts.civilizations, scripts.replies).map_err(Error::Ai)?;
+        let victory = input.round.as_ref().map(|round| round.victory);
+        ai.replay_round(store, scripts.catalog, scripts.civilizations, scripts.replies, victory).map_err(Error::Ai)?;
     }
     let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
     let result = if let Some(round) = input.round {
