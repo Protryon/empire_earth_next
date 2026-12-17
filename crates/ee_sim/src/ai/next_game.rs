@@ -1906,163 +1906,159 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
     (foes, st, animals, own, tower, drop)
 }
 
-/// State and publication must refer to the same player. Leave the borrow before
-/// tracing, which may read records again or issue a host call.
-fn with_trace_world(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, read: impl FnOnce(&WorldRead<'_>)) {
-    let publication = me
-        .read_for(owner, |_, (player, objects)| {
-            LiveNext::existing(objects)?;
-            Some(crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(player))))
-        })
-        .expect("registered computer player");
-    if let Some(publication) = publication {
-        read(&publication.read_for(owner));
-    }
+/// Only players with a live script state have citizen hit histories.
+pub(crate) fn trace_publication(player: &crate::world::Player) -> Option<crate::world::view::WorldPublication> {
+    LiveNext::existing(&player.computer()?.objects)?;
+    Some(crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(player))))
 }
 
 /// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
-pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, attacker: i32, unit: u64) {
-    with_trace_world(owner, me, |t| {
-        let Some(g) = G::new(owner, t, me) else { return };
-        let id = g.id();
-        if !trace_on(&g.session) || id >= 64 {
-            return;
-        }
-        let Some(u) = g.unit(unit) else { return };
-        let Some(c) = u.complex_unit() else { return };
-        if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
-            return;
-        }
-        let now = g.game_time() as i32;
-        let (x, y) = xy(&u);
-        let unit_id = u.id() as i32;
-        // (the reset first, then the scan of the world, as the C++)
-        trace::with_losses(&g.session, id as usize, now, |_| ());
-        let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
-        let what = doing(&g, &c);
-        let distance = g.town_distance(x, y);
-        trace::with_losses(&g.session, id as usize, now, |l| {
-            let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
-                Some(k) => k,
-                None => {
-                    l.next_id += 1;
-                    l.incidents.push(Incident {
-                        id: l.next_id,
-                        x,
-                        y,
-                        distance,
-                        start: now,
-                        attacker,
-                        guard0: -1,
-                        own0: own,
-                        tower0: tower,
-                        guard_at: -1,
-                        ..Default::default()
-                    });
-                    l.incidents.len() - 1
-                }
-            };
-            let inc = &mut l.incidents[k];
-            inc.last = now;
-            inc.hits += 1;
-            inc.foes = inc.foes.max(foes);
-            inc.foe_strength = inc.foe_strength.max(st);
-            let inc_id = inc.id;
-            let hit = l.hits.entry(unit_id).or_default();
-            if hit.last == 0 || now - hit.last > 30000 {
-                hit.first = now;
-                hit.what = what;
+pub(crate) fn trace_hit_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    t: &WorldRead<'_>,
+    me: CpHandle,
+    attacker: i32,
+    unit: u64,
+) {
+    let Some(g) = G::new(owner, t, me) else { return };
+    let id = g.id();
+    if !trace_on(&g.session) || id >= 64 {
+        return;
+    }
+    let Some(u) = g.unit(unit) else { return };
+    let Some(c) = u.complex_unit() else { return };
+    if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
+        return;
+    }
+    let now = g.game_time() as i32;
+    let (x, y) = xy(&u);
+    let unit_id = u.id() as i32;
+    // (the reset first, then the scan of the world, as the C++)
+    trace::with_losses(&g.session, id as usize, now, |_| ());
+    let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
+    let what = doing(&g, &c);
+    let distance = g.town_distance(x, y);
+    trace::with_losses(&g.session, id as usize, now, |l| {
+        let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
+            Some(k) => k,
+            None => {
+                l.next_id += 1;
+                l.incidents.push(Incident {
+                    id: l.next_id,
+                    x,
+                    y,
+                    distance,
+                    start: now,
+                    attacker,
+                    guard0: -1,
+                    own0: own,
+                    tower0: tower,
+                    guard_at: -1,
+                    ..Default::default()
+                });
+                l.incidents.len() - 1
             }
-            hit.last = now;
-            hit.incident = inc_id;
-        });
+        };
+        let inc = &mut l.incidents[k];
+        inc.last = now;
+        inc.hits += 1;
+        inc.foes = inc.foes.max(foes);
+        inc.foe_strength = inc.foe_strength.max(st);
+        let inc_id = inc.id;
+        let hit = l.hits.entry(unit_id).or_default();
+        if hit.last == 0 || now - hit.last > 30000 {
+            hit.first = now;
+            hit.what = what;
+        }
+        hit.last = now;
+        hit.incident = inc_id;
     });
 }
 
 /// `EECPNextTraceDeath`: a citizen or fishing boat lost.
-pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
-    with_trace_world(owner, me, |t| {
-        let Some(g) = G::new(owner, t, me) else { return };
-        let id = g.id();
-        if !trace_on(&g.session) || id >= 64 {
-            return;
+fn trace_death_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    t: &WorldRead<'_>,
+    me: CpHandle,
+    unit: u64,
+    epoch: i32,
+) {
+    let Some(g) = G::new(owner, t, me) else { return };
+    let id = g.id();
+    if !trace_on(&g.session) || id >= 64 {
+        return;
+    }
+    let Some(u) = g.unit(unit) else { return };
+    let Some(c) = u.complex_unit() else { return };
+    let category = u.class().map_or(u64::MAX, |k| k.category());
+    if category != CAT_LAND_CITIZEN && category != CAT_NAVAL_CITIZEN {
+        return;
+    }
+    let boat = category == CAT_NAVAL_CITIZEN;
+    let now = g.game_time() as i32;
+    trace::with_losses(&g.session, id as usize, now, |_| ());
+    let (x, y) = xy(&u);
+    let killer = g.unit(c.last_attacker_handle());
+    let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
+    if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
+        kp = k.player().map_or(-1, |p| p.id() as i32);
+        kc = kclass.unit_type() as i32;
+        let (kx, ky) = xy(k);
+        if kx != NO_TILE {
+            kd = isqrt(d2(kx, ky, x, y));
         }
-        let Some(u) = g.unit(unit) else { return };
-        let Some(c) = u.complex_unit() else { return };
-        let category = u.class().map_or(u64::MAX, |k| k.category());
-        if category != CAT_LAND_CITIZEN && category != CAT_NAVAL_CITIZEN {
-            return;
-        }
-        let boat = category == CAT_NAVAL_CITIZEN;
-        let now = g.game_time() as i32;
-        trace::with_losses(&g.session, id as usize, now, |_| ());
-        let (x, y) = xy(&u);
-        let killer = g.unit(c.last_attacker_handle());
-        let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
-        if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
-            kp = k.player().map_or(-1, |p| p.id() as i32);
-            kc = kclass.unit_type() as i32;
-            let (kx, ky) = xy(k);
-            if kx != NO_TILE {
-                kd = isqrt(d2(kx, ky, x, y));
-            }
-            kind = if kp == 0 {
-                'a'
-            } else if is_building(&kclass) {
-                if is_tower(&kclass) {
-                    't'
-                } else {
-                    'b'
-                }
-            } else if kclass.category() == CAT_LAND_CITIZEN {
-                'c'
-            } else if is_soldier(k) {
-                's'
-            } else if domains(&kclass) & MOVEMENT_SEA != 0 {
-                'n'
+        kind = if kp == 0 {
+            'a'
+        } else if is_building(&kclass) {
+            if is_tower(&kclass) {
+                't'
             } else {
-                'o'
-            };
+                'b'
+            }
+        } else if kclass.category() == CAT_LAND_CITIZEN {
+            'c'
+        } else if is_soldier(k) {
+            's'
+        } else if domains(&kclass) & MOVEMENT_SEA != 0 {
+            'n'
+        } else {
+            'o'
+        };
+    }
+    let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
+    let now_doing = doing(&g, &c);
+    let distance = g.town_distance(x, y);
+    let unit_id = u.id() as i32;
+    let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
+        let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
+        if let Some(h) = l.hits.remove(&unit_id) {
+            what = h.what;
+            hit_ms = now - h.first;
+            inc_id = h.incident;
         }
-        let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
-        let now_doing = doing(&g, &c);
-        let distance = g.town_distance(x, y);
-        let epoch = me
-            .read_for(owner, |world, (player, _)| PlayerView::from_player(player).epoch_in(world))
-            .flatten()
-            .unwrap_or(-1);
-        let unit_id = u.id() as i32;
-        let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
-            let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
-            if let Some(h) = l.hits.remove(&unit_id) {
-                what = h.what;
-                hit_ms = now - h.first;
-                inc_id = h.incident;
+        for i in l.incidents.iter_mut() {
+            if i.id == inc_id {
+                i.lost += 1;
+                inc_ms = now - i.start;
             }
-            for i in l.incidents.iter_mut() {
-                if i.id == inc_id {
-                    i.lost += 1;
-                    inc_ms = now - i.start;
-                }
-            }
-            (what, hit_ms, inc_id, inc_ms)
-        });
-        let kname =
-            if kc >= 0 { String::from_utf8_lossy(&class_name(&g.session, kc)).into_owned() } else { "-".to_string() };
-        trace(
-            me,
-            NEXT,
-            "next.death",
-            &format!(
-                "unit={} x={x} y={y} d={distance} epoch={epoch} killer={kp}:{kname}:{kind} kd={kd} doing={} now={} \
+        }
+        (what, hit_ms, inc_id, inc_ms)
+    });
+    let kname =
+        if kc >= 0 { String::from_utf8_lossy(&class_name(&g.session, kc)).into_owned() } else { "-".to_string() };
+    g.trace_line(
+        NEXT,
+        "next.death",
+        format!(
+            "unit={} x={x} y={y} d={distance} epoch={epoch} killer={kp}:{kname}:{kind} kd={kd} doing={} now={} \
              hit={hit_ms} inc={inc_id} inc_ms={inc_ms} foes={foes}/{st} animals={animals} own={own} guard=-1:-:0 \
              tower={tower} drop={drop}",
-                if boat { "boat" } else { "citizen" },
-                DOING.get(what as usize).unwrap_or(&"?"),
-                DOING.get(now_doing as usize).unwrap_or(&"?"),
-            ),
-        );
-    });
+            if boat { "boat" } else { "citizen" },
+            DOING.get(what as usize).unwrap_or(&"?"),
+            DOING.get(now_doing as usize).unwrap_or(&"?"),
+        )
+        .as_bytes(),
+    );
 }
 
 /// `EECPNextTraceIncidents`: each step (trace on), an incident with no hit for 30 s is closed

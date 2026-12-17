@@ -618,8 +618,8 @@ struct ArrivalNotice<'a> {
 /// Apply the notification and placement together. Adopting a completed
 /// building may call back into the game, so return it to the caller.
 impl PlayerMutation for ArrivalNotice<'_> {
-    type Output = bool;
-    fn apply_in(self, world: &mut crate::World) -> bool {
+    type Output = Vec<u64>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let Self { kind, player, unit } = self;
         if unit != 0 {
             let event = match kind {
@@ -634,12 +634,14 @@ impl PlayerMutation for ArrivalNotice<'_> {
                 if p.computer().expect("computer player").fields.mActive {
                     ops::unit_added(world, player.0, unit, recording);
                 }
-                false
+                Vec::new()
             }
             UnitArrival::Completed => LiveUnit(unit.into())
                 .select_in(world)
                 .and_then(|u| u.class_in(world))
-                .is_some_and(|c| c.land_building()),
+                .filter(|c| c.land_building())
+                .map(|_| ops::building_centers(world, player.0))
+                .unwrap_or_default(),
         }
     }
 }
@@ -678,8 +680,53 @@ pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld,
     let (owner, player) = (cp.owner, cp.me());
     let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit));
     pk::own_unit_completed(owner, player, unit);
-    if cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit }) {
-        pg::centers_adopt_in(&cp, unit);
+    let centers = cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit });
+    pg::centers_adopt_in(&cp, &centers, unit);
+}
+
+#[derive(Clone, Copy)]
+enum Departure {
+    Swap,
+    Taken,
+    Trace,
+    AfterTrace,
+}
+
+struct UnitDeparture {
+    player: crate::ai::CpHandle,
+    unit: u64,
+    phase: Departure,
+}
+
+impl PlayerMutation for UnitDeparture {
+    type Output = std::ops::ControlFlow<Vec<u64>, crate::ai::next_game::trace::DeathTrace>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        use std::ops::ControlFlow::{Break, Continue};
+        let Self { player, unit, phase } = self;
+        if matches!(phase, Departure::Taken | Departure::Trace) && unit != 0 {
+            crate::ai::units_bind::on_taken_in(world, player, unit);
+        }
+        // Only tracing interrupts the loss. Re-resolve the class after the
+        // trace and sample the list before releasing any building references.
+        if matches!(phase, Departure::Trace) && unit != 0 {
+            if let Some(trace) = crate::ai::next_game::trace::unit_lost(world, player, unit) {
+                return Continue(trace);
+            }
+        }
+        let Some(class) = LiveUnit(unit.into()).select_in(world).and_then(|u| u.class_in(world)) else {
+            return Break(Vec::new());
+        };
+        if !matches!(phase, Departure::Swap) {
+            crate::ai::next_game::next_event_add_in(
+                world.player_by_handle(player.0).expect("registered player"),
+                crate::ai::next_value::ViewEvent {
+                    kind: ops::NEXT_EVENT_UNIT_LOST,
+                    unit_type: class.unit_type() as i32,
+                    count: 1,
+                },
+            );
+        }
+        Break(if class.land_building() { ops::building_centers(world, player.0) } else { Vec::new() })
     }
 }
 
@@ -688,34 +735,25 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
     let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit));
     s.i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
-    let trace = cp.trace_on();
-    if unit != 0 && !swapped {
-        let notice = crate::ai::units_bind::TakenNotice { player: cp.cp_handle(), unit, trace };
-        if let Some(line) = cp.notify(notice) {
-            line.write();
+    let me = cp.cp_handle();
+    let mut phase = if swapped {
+        Departure::Swap
+    } else if cp.trace_on() {
+        Departure::Trace
+    } else {
+        Departure::Taken
+    };
+    loop {
+        match cp.notify(UnitDeparture { player: me, unit, phase }) {
+            std::ops::ControlFlow::Break(centers) => {
+                pg::centers_release_in(&cp, &centers, unit);
+                break;
+            }
+            std::ops::ControlFlow::Continue(trace) => {
+                trace.write(owner, me, unit);
+                phase = Departure::AfterTrace;
+            }
         }
-    }
-    if trace && !swapped {
-        crate::ai::next_game::trace_death_in(owner, cp.cp_handle(), unit);
-    }
-    // Resolve the class once after the trace. Recording a loss only edits
-    // NextState's event list. Release the borrow before centre callbacks.
-    let building = cp.read_unit(unit, |world, u| {
-        let Some(class) = u.class_in(world) else { return false };
-        if !swapped {
-            crate::ai::next_game::next_event_add_in(
-                world.player_by_handle(player).expect("registered player"),
-                crate::ai::next_value::ViewEvent {
-                    kind: ops::NEXT_EVENT_UNIT_LOST,
-                    unit_type: class.unit_type() as i32,
-                    count: 1,
-                },
-            );
-        }
-        class.land_building()
-    });
-    if building == Some(true) {
-        pg::centers_release_in(&cp, unit);
     }
 }
 
@@ -732,7 +770,7 @@ struct SwapRecipient {
     player: u64,
     computer: Option<EeCpPlaceCtx>,
     remaining: std::ops::Range<usize>,
-    adopt: Option<u64>,
+    adopt: Option<(u64, Vec<u64>)>,
 }
 
 impl SwapNotifications {
@@ -764,17 +802,17 @@ impl SwapNotifications {
         }
         let recipient = self.current.as_mut().unwrap();
         if recipient.computer.is_some() {
-            recipient.adopt = ops::next_drop_site(world, &self.pairs, &mut recipient.remaining);
+            recipient.adopt = ops::next_drop_site(world, recipient.player, &self.pairs, &mut recipient.remaining);
         }
         true
     }
 
     pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         let recipient = self.current.as_mut().expect("pending swap notification");
-        if let Some(new) = recipient.adopt.take() {
+        if let Some((new, centers)) = recipient.adopt.take() {
             let mut ctx = recipient.computer.clone().expect("computer adoption");
             ctx.capture = ctx.session.shared.recording.active();
-            pg::centers_adopt_in(&Cp { owner, ctx }, new);
+            pg::centers_adopt_in(&Cp { owner, ctx }, &centers, new);
         } else {
             pk::own_units_swapped(owner, recipient.player, &self.pairs);
             self.current = None;
@@ -796,7 +834,7 @@ pub(crate) struct DamageTaken {
 
 pub(crate) enum DamageResponse {
     Naval(crate::world::view::WorldPublication, u64),
-    Trace,
+    Trace(crate::world::view::WorldPublication),
     Danger(crate::world::view::WorldPublication, bool),
 }
 
@@ -868,7 +906,9 @@ impl DamageTaken {
                     let p = world.player_by_handle_mut(me.0).expect("registered player");
                     p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
                     if crate::ai::personality::trace_on(&self.ctx.session) {
-                        return Some(DamageResponse::Trace);
+                        if let Some(publication) = crate::ai::next_game::trace_publication(p) {
+                            return Some(DamageResponse::Trace(publication));
+                        }
                     }
                 }
                 ops::DamageStep::Danger => {
@@ -904,7 +944,9 @@ impl DamageTaken {
                 self.unit,
                 last,
             ),
-            DamageResponse::Trace => crate::ai::next_game::trace_hit_in(owner, me, self.attacker, self.unit),
+            DamageResponse::Trace(publication) => {
+                crate::ai::next_game::trace_hit_in(owner, &publication.read_for(owner), me, self.attacker, self.unit)
+            }
             DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::ee_ai_next_note_danger(
                 &cp,
                 owner,
