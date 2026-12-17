@@ -462,7 +462,9 @@ fn unmute(owner: Option<&crate::sim_world::WorldCell>, loading: bool, quiet: boo
     if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        crate::rts::graphics::wait_render_now(super::globals::get!(gGraphics) as usize);
+        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+            crate::rts::graphics::wait_render_now(graphics);
+        }
     }
     0
 }

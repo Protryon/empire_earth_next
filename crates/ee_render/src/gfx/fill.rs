@@ -7,6 +7,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
+use ee_sim::ids::UnitId;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
@@ -135,26 +136,26 @@ pub trait FillHost {
     /// `theMap->GetGroundPoint(point)`'s z
     fn ground_z(&mut self, point: [f32; 3]) -> f32;
     /// a complex unit's `mPhysicalModel.GetScale()` and `GetFrame()`
-    fn physical_scale(&mut self, unit: u64) -> f32;
-    fn physical_frame(&mut self, unit: u64) -> u32;
+    fn physical_scale(&mut self, unit: UnitId) -> f32;
+    fn physical_frame(&mut self, unit: UnitId) -> u32;
     /// a complex unit's `mColor`
-    fn tint(&mut self, unit: u64) -> EeGfxColor;
+    fn tint(&mut self, unit: UnitId) -> EeGfxColor;
     /// the gate class's `IsSidePart(unit)`, the class's `IsLandBuilding()`, `GroundLocation(point)`
-    fn side_part(&mut self, unit: u64) -> bool;
+    fn side_part(&mut self, unit: UnitId) -> bool;
     fn land_building(&mut self, class: u64) -> bool;
     fn ground_location(&mut self, class: u64, point: [f32; 3]) -> [f32; 3];
     /// the current player's `mSelectedGroup->Contains(unit)`
-    fn group_contains(&mut self, player: u64, unit: u64) -> bool;
+    fn group_contains(&mut self, player: u64, unit: UnitId) -> bool;
     /// the turning parts' angles and models of the render unit from the complex unit (not a foundation)
-    fn parts(&mut self, out: &mut EeGfxListUnit, unit: u64);
+    fn parts(&mut self, out: &mut EeGfxListUnit, unit: UnitId);
     /// the complex unit's stats' name
-    fn stats_name(&mut self, unit: u64) -> Vec<u8>;
+    fn stats_name(&mut self, unit: UnitId) -> Vec<u8>;
     /// the render lists: a selected unit, the pointed-at unit; the debug label's unit and its owner's name
     fn select(&mut self, out: &EeGfxListUnit);
     fn point_at(&mut self, out: &EeGfxListUnit);
     fn label(&mut self, out: &EeGfxListUnit, player: u64);
     /// the strength of the first morale area effect on the complex unit (none: no such effect)
-    fn morale(&mut self, unit: u64) -> Option<u32>;
+    fn morale(&mut self, unit: UnitId) -> Option<u32>;
     /// the scaffolding's model: `gWorld.mPlayers[player]->GetUpgrade(class->mScaffoldingClass's type)->mModel`, 0
     /// without a scaffolding class
     fn scaffolding(&mut self, player: i32, class: u64) -> u64;
@@ -325,7 +326,7 @@ pub fn fill_unit_fields<H: FillHost>(
     }
     let editor_selected = unit.rts_fields().mIsEditorSelected;
     if let Some(c) = complex {
-        let ch = c.handle();
+        let ch = c.unit_id().expect("a complex unit's id");
         let c_class = c.class_in(world).expect("a unit's class");
         let cf = c.complex_fields();
         out.head.scale = host.physical_scale(ch);
@@ -543,8 +544,8 @@ pub fn unit_drawn_facts(
 /// `GetUnitOpacity`'s calls that are not views.
 pub trait OpacityHost {
     /// the unit's `GetModel()->mModels[index]`: its centre point and its bounding radius at `frame`
-    fn model_center(&mut self, unit: u64, index: u32) -> ee_base::math::types::Ge3DPoint;
-    fn model_radius(&mut self, unit: u64, index: u32, frame: u32) -> f32;
+    fn model_center(&mut self, unit: UnitId, index: u32) -> ee_base::math::types::Ge3DPoint;
+    fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32) -> f32;
     /// The mesh's height.
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
@@ -568,7 +569,7 @@ const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
 /// Snapshot of the unit fields read by [`unit_opacity_from_facts`] under `&World` so the `World` borrow ends before
 /// host callbacks run.
 pub struct EeGfxUnitOpacityFacts {
-    unit_handle: u64,
+    unit: UnitId,
     land_building: bool,
     translucent: bool,
     complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, super::effect_reads::Physical)>,
@@ -595,7 +596,7 @@ impl EeGfxUnitOpacityFacts {
             (appearance, cx.complex_fields().mAnimation, super::effect_reads::physical(&cx))
         });
         Self {
-            unit_handle,
+            unit: world.unit_id_of_handle(unit_handle).expect("a live unit"),
             land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory as usize),
             translucent,
             complex,
@@ -633,7 +634,7 @@ pub fn unit_opacity_from_facts(
             index = anim;
             scale = physical.scale;
             frame = physical.frame;
-            center = apply_point(&physical.location.m, point3(host.model_center(facts.unit_handle, index)));
+            center = apply_point(&physical.location.m, point3(host.model_center(facts.unit, index)));
         } else {
             let (x, y) = facts.tile_xy;
             let mut m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -643,9 +644,9 @@ pub fn unit_opacity_from_facts(
             index = 0;
             frame = 0;
             scale = facts.stats_scale;
-            center = apply_point(&m, point3(host.model_center(facts.unit_handle, index)));
+            center = apply_point(&m, point3(host.model_center(facts.unit, index)));
         }
-        let radius = host.model_radius(facts.unit_handle, index, frame);
+        let radius = host.model_radius(facts.unit, index, frame);
         let point = ee_base::math::types::Ge3DPoint { x: center[0], y: center[1], z: center[2] };
         (result, opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, opacity);
     }

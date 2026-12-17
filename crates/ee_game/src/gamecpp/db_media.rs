@@ -452,7 +452,7 @@ pub fn terrain_load(file: FileHandle) -> i32 {
                 super::globals::set!(gDefaultTerrain, fields.mID);
             }
             let ambient = TerrainAmbient::capture(&terrain);
-            terrains().set(i as usize, publish(terrain) as *mut c_void);
+            terrains().set(i as usize, core::ptr::with_exposed_provenance_mut(publish(terrain)));
             if let Some(slot) = TERRAIN_AMBIENT.write().unwrap().get_mut(i as usize) {
                 *slot = Some(std::sync::Arc::new(ambient));
             }
@@ -668,7 +668,7 @@ pub fn cliff_load(file: FileHandle) -> i32 {
                     super::globals::set!(gFirstCliffTerrain, i as i32);
                     found = true;
                 }
-                Box::into_raw(cliff) as *mut c_void
+                Box::into_raw(cliff).cast()
             } else {
                 cliff_delete(Box::into_raw(cliff) as P);
                 std::ptr::null_mut()
@@ -970,7 +970,7 @@ pub fn colors_load() -> i32 {
                         * DC_COLOR_SCALE,
                 },
             });
-            terrain_colors().set(i, Box::into_raw(color) as *mut c_void);
+            terrain_colors().set(i, Box::into_raw(color).cast());
         }
     }
     super::release_counted(surface);
