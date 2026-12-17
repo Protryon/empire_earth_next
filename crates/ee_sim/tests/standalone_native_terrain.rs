@@ -343,6 +343,14 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             }
         }
         let linked = setup.stage_links().unwrap();
+        for (state, controller) in &linked.pending().players {
+            if let Some(ai) = controller {
+                let player = linked.player(state.staged.player.player).unwrap();
+                let objects = &player.computer().unwrap().objects;
+                assert_eq!(objects.mNextState.is_null(), ai.engine.is_none() && ai.strategy.is_none());
+                assert_eq!(objects.mUnitsState.is_some(), ai.units.is_some());
+            }
+        }
         for (state, _) in &linked.pending().players {
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };

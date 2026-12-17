@@ -36,6 +36,12 @@ pub struct NativeSetup {
     pending: NativePlayers,
 }
 
+impl Drop for NativeSetup {
+    fn drop(&mut self) {
+        crate::ai::next_game::discard_unstarted(&mut self.world);
+    }
+}
+
 impl NativeSetup {
     /// Restore references only after all saved owners are registered.
     /// Repairs acquire holders, so this pass cannot be repeated. An error
@@ -74,6 +80,13 @@ impl NativeSetup {
             let owner = state.staged.player.player;
             let sight = state.stage_events(&mut self.world)?;
             self.pending_event_sight.extend(sight.into_iter().map(|tile| (owner, tile)));
+        }
+        // Controllers may retain other seats' units. Finish every player's
+        // own links first, including groups and pending alert records.
+        for (state, computer) in &self.pending.players {
+            if let Some(ai) = computer {
+                ai.stage_controller(&mut self.world, state.staged.player.player)?;
+            }
         }
         self.phase = Phase::Linked;
         Ok(self)
