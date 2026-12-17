@@ -161,14 +161,34 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
     Ok(payload)
 }
 
-pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32)) {
+pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'static str, u32)) {
     let round = &state.round;
-    emit(state.cursor.selection[1].into());
-    emit(state.cursor.pending_daylight.len() as u32);
-    state.opponent.observe(&mut emit);
-    state.climate.observe(&driver.store, &mut emit);
+    let mut block = |name, bytes: &[u8]| {
+        sample(name, bytes.len() as u32);
+        for chunk in bytes.chunks(4) {
+            let mut word = [0; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            sample(name, u32::from_le_bytes(word));
+        }
+    };
+    block("commands", &state.cursor.checkpoint().expect("admitted commands"));
+    driver.store.inspect(|world| {
+        let roster = Roster::capture(world).expect("installed seats");
+        block("roster", &roster.encode().expect("player ledger"));
+    });
+    state.opponent.observe(|word| sample("AI", word));
+    state.climate.observe(&driver.store, |word| sample("weather", word));
     driver.store.inspect(|world| {
         assert!(WorldView::from_world(world).is_none());
+        let mut emit = |word| sample("scenario", word);
+        emit(round.time_of_day.to_bits());
+        emit(round.speed.to_bits());
+        emit(round.difficulty as u32);
+        emit(round.victory.wonders);
+        emit(round.victory.enabled.into());
+        emit(round.victory.cinematic.into());
+        emit(round.victory.scenario.into());
+        emit(round.victory.local.map_or(u32::MAX, |id| id.raw().into()));
         let manager = world.scenario().manager(round.victory.manager).unwrap();
         emit(manager.fields.mTime.to_bits());
         emit(manager.fields.mTriggerTimer.to_bits());
@@ -183,9 +203,6 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32))
             emit(player.rts.mPlayerID);
             emit(player.saved.mGameResult);
             emit(player.statistics.mEndTime);
-            for amount in player.saved.mResourceCaps {
-                emit(amount as u32);
-            }
         }
     });
 }

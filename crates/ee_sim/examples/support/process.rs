@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x06";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x07";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -116,7 +116,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         bytes.clear();
         frame_words(&frame, |word| bytes.extend(word.to_le_bytes()));
         if let Some(r) = &round {
-            match_replay::observe(&driver, r, |word| bytes.extend(word.to_le_bytes()));
+            match_replay::observe(&driver, r, |_, word| bytes.extend(word.to_le_bytes()));
         }
         output.write_all(&bytes)?;
     }
@@ -146,12 +146,13 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
         }
         if tick > checkpoints[0] {
             let mut index = 0;
-            let mut check = |word| {
-                let got = read_word(&mut remaining).expect("missing restored frame");
-                assert_eq!(got, word, "fresh process tick {tick}, word {index}, seed {:08x}", frame.seed);
+            let mut check = |phase, word| {
+                let got = read_word(&mut remaining)
+                    .unwrap_or_else(|_| panic!("missing restored {phase} at tick {tick}, word {index}"));
+                assert_eq!(got, word, "fresh process tick {tick}, {phase} word {index}, seed {:08x}", frame.seed);
                 index += 1;
             };
-            frame_words(&frame, &mut check);
+            frame_words(&frame, |word| check("physics", word));
             if let Some(r) = &round {
                 match_replay::observe(&reference, r, check);
             }
