@@ -205,19 +205,6 @@ impl PlayerMutation for ResumeScript {
     }
 }
 
-struct FinishView(CpHandle);
-
-impl PlayerMutation for FinishView {
-    type Output = ();
-
-    fn apply_in(self, world: &mut crate::World) {
-        let (_, mut state) = LiveNext::for_player(world, self.0);
-        let s = state.record();
-        s.events.clear();
-        s.ring_step();
-    }
-}
-
 struct AssignAi<'a>(CpHandle, &'a [u8]);
 
 impl PlayerMutation for AssignAi<'_> {
@@ -232,17 +219,13 @@ struct StartScript<'a> {
     player: CpHandle,
     session: &'a Session,
     catalog: &'a [crate::ai::manifest::Entry],
-    strategy_id: Option<u32>,
 }
 
 impl PlayerMutation for StartScript<'_> {
     type Output = (u32, LiveNext, ScriptPlan);
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let (current, mut state) = LiveNext::for_player(world, self.player);
-        // The strategy view already sampled its player ID before capturing
-        // site and price records. Preparation uses the current roster.
-        let id = self.strategy_id.unwrap_or(current);
+        let (id, mut state) = LiveNext::for_player(world, self.player);
         let plan = state.record().plan_script(self.session, id, world.ai_game_seed, self.catalog);
         (id, state, plan)
     }
@@ -1536,6 +1519,8 @@ impl ViewInputs {
 /// The turn owns strategy progress between callbacks. Only script inputs
 /// and the admitted player identity survive a pause, never a World borrow.
 pub(crate) struct Strategy<'t> {
+    catalog: &'t [crate::ai::manifest::Entry],
+    progress: ViewProgress,
     g: G<'t>,
     id: u32,
     begin: bool,
@@ -1552,7 +1537,16 @@ enum Step<'t> {
     Flee(reflex::Flight<'t>),
     Population { epochs: i32, pending: i32 },
     Center(usize),
+    TraceEvents,
+    TraceView(u32),
     Done,
+}
+
+enum ViewProgress {
+    Scan,
+    Commit,
+    Plan,
+    Ready(ScriptTurn),
 }
 
 impl<'t> Strategy<'t> {
@@ -1562,6 +1556,8 @@ impl<'t> Strategy<'t> {
             VmSource::Standalone(_) => G::for_seat(scripts.owner, scripts.world, me)?,
         };
         Some(Self {
+            catalog: scripts.catalog,
+            progress: ViewProgress::Scan,
             id: g.id(),
             g,
             begin: true,
@@ -1592,19 +1588,44 @@ impl<'t> Strategy<'t> {
         let (_, state) = LiveNext::for_player(world, me);
         self.next = Some(state.apply(|s| {
             if let Some(facts) = &self.inputs {
-                // A placement query for an empty centre can capture a tile search.
-                // Resume that centre before inspecting any later hull or price.
-                if !self.priced {
-                    if let Some(index) =
-                        facts.sites_in(world, g, s, v, self.limit.expect("population counted"), self.fallback.take())
-                    {
-                        return Continue(Step::Center(index));
+                if matches!(self.progress, ViewProgress::Scan) {
+                    // A placement query for an empty centre can capture a tile search.
+                    // Resume that centre before inspecting any later hull or price.
+                    if !self.priced {
+                        if let Some(index) = facts.sites_in(
+                            world,
+                            g,
+                            s,
+                            v,
+                            self.limit.expect("population counted"),
+                            self.fallback.take(),
+                        ) {
+                            return Continue(Step::Center(index));
+                        }
+                        if let Some(prices) = facts.prices_in(world, me, v.epoch, self.epoch_end) {
+                            return Break(prices);
+                        }
                     }
-                    if let Some(prices) = facts.prices_in(world, me, v.epoch, self.epoch_end) {
-                        return Break(prices);
+                    facts.finish_in(world, g, s, v);
+                    self.progress = ViewProgress::Commit;
+                    // Tracing sites can look up units. Release the world and
+                    // finish event traces before discarding the live events.
+                    if trace_on(session) && (!v.events.is_empty() || v.time as u32 % 60000 < 1000) {
+                        return Continue(Step::TraceEvents);
                     }
                 }
-                facts.finish_in(world, g, s, v);
+                if matches!(self.progress, ViewProgress::Commit) {
+                    s.events.clear();
+                    s.ring_step();
+                    self.progress = ViewProgress::Plan;
+                    if trace_on(session) && time % 30000 < 1000 {
+                        return Continue(Step::TraceView(time));
+                    }
+                }
+                // The view sampled its ID before captures. Reuse the current
+                // controller, taking the interpreter out before any Lua call.
+                let plan = s.plan_script(session, self.id, world.ai_game_seed, self.catalog);
+                self.progress = ViewProgress::Ready(ScriptTurn::prepare(s, plan));
                 return Continue(Step::Done);
             }
             if std::mem::take(&mut self.begin) {
@@ -1672,6 +1693,13 @@ impl<'t> Strategy<'t> {
                 prices.record(v);
                 self.priced = true;
             }
+            Continue(Step::TraceEvents) => {
+                if v.time as u32 % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
+                    trace_sites(g, v);
+                }
+                trace_events(&g.session, me, v);
+            }
+            Continue(Step::TraceView(time)) => trace_view(&g.session, me, time, v),
             Continue(Step::Done) => return true,
         }
 
@@ -1679,15 +1707,13 @@ impl<'t> Strategy<'t> {
     }
 
     pub(crate) fn finish(self, session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>) {
-        let Self { g, id, view, inputs, .. } = self;
-        let now = view.time as u32;
-        if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
-            trace_sites(&g, &view);
-        }
+        let Self { g, id, view, inputs, progress, .. } = self;
+        let ViewProgress::Ready(turn) = progress else { unreachable!("unprepared strategy") };
         let me = g.me_ptr;
         let saved = inputs.expect("completed strategy").saved;
         drop(g);
-        run_strategy(session, me, time, scripts, id, saved, view);
+        strategy_step(session, me, id, &view, scripts, turn);
+        report_strategy(session, me, time, scripts, saved);
     }
 }
 
@@ -2210,8 +2236,7 @@ pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: 
 
 fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
     let seat = Cp { owner: scripts.owner, ctx: me };
-    let (id, state, plan) =
-        seat.notify(StartScript { player: me, session, catalog: scripts.catalog, strategy_id: None });
+    let (id, state, plan) = seat.notify(StartScript { player: me, session, catalog: scripts.catalog });
     let (script, seed) = match plan {
         ScriptPlan::Missing => {
             state.apply(|s| {
@@ -2273,41 +2298,76 @@ fn run_orders(session: &Session, me: CpHandle, s: &mut NextState, orders: &Value
     }
 }
 
-/// `EECPNextStrategyStep`
-fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scripts: ScriptInputs<'_>) {
-    let seat = Cp { owner: scripts.owner, ctx: me };
-    let take_step = |s: &mut NextState| {
-        let session = s.lua.as_ref()?.session();
-        let value = next_value::to_value(view, &s.results, &mut |t| class_name(&session, t));
-        s.results.clear();
-        let started = s.started;
-        if !started {
-            s.started = true;
+/// Owned inputs for one strategy step. A VM can invoke arbitrary bindings
+/// during execution or destruction, so neither happens in the arena edit.
+struct StepInputs {
+    lua: LuaHost,
+    started: bool,
+    results: Vec<next_save::OrderResult>,
+}
+
+impl StepInputs {
+    fn take(s: &mut NextState) -> Self {
+        Self {
+            lua: s.lua.take().expect("ready strategy"),
+            started: std::mem::replace(&mut s.started, true),
+            results: std::mem::take(&mut s.results),
         }
-        Some((value, s.lua.take()?, started))
-    };
-    let (_, state, plan) =
-        seat.notify(StartScript { player: me, session, catalog: scripts.catalog, strategy_id: Some(id) });
-    let step = match plan {
-        ScriptPlan::Missing => {
-            state.apply(|s| {
+    }
+}
+
+enum ScriptTurn {
+    Missing(String),
+    Failed,
+    Ready(StepInputs),
+    Open { script: Vec<u8>, seed: u64 },
+}
+
+impl ScriptTurn {
+    fn prepare(s: &mut NextState, plan: ScriptPlan) -> Self {
+        match plan {
+            ScriptPlan::Missing => {
                 s.failed = true;
-                let m = format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai));
-                error(session, me, Some(s), "load", STATUS_NO_FILE, m.as_bytes());
-            });
+                s.errors += 1;
+                Self::Missing(format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai)))
+            }
+            ScriptPlan::Failed => Self::Failed,
+            ScriptPlan::Ready => Self::Ready(StepInputs::take(s)),
+            ScriptPlan::Open { script, seed } => Self::Open { script, seed },
+        }
+    }
+}
+
+/// `EECPNextStrategyStep`
+fn strategy_step(
+    session: &Arc<Session>,
+    me: CpHandle,
+    id: u32,
+    view: &View,
+    scripts: ScriptInputs<'_>,
+    turn: ScriptTurn,
+) {
+    let seat = Cp { owner: scripts.owner, ctx: me };
+    let StepInputs { mut lua, started, results } = match turn {
+        ScriptTurn::Missing(message) => {
+            error(session, me, None, "load", STATUS_NO_FILE, message.as_bytes());
             return;
         }
-        ScriptPlan::Failed => return,
-        ScriptPlan::Ready => state.apply(take_step),
-        ScriptPlan::Open { script, seed } if open(session, me, seed, scripts, &script) => {
-            seat.resume_vm().apply(take_step)
+        ScriptTurn::Failed => return,
+        ScriptTurn::Ready(step) => step,
+        ScriptTurn::Open { script, seed } if open(session, me, seed, scripts, &script) => {
+            let Some(step) = seat.resume_vm().apply(|s| s.lua.is_some().then(|| StepInputs::take(s))) else { return };
+            step
         }
-        ScriptPlan::Open { .. } => {
+        ScriptTurn::Open { .. } => {
             seat.resume_vm().apply(|s| s.failed = true);
             return;
         }
     };
-    let Some((value, mut lua, started)) = step else { return };
+    let value = {
+        let source = lua.session();
+        next_value::to_value(view, &results, &mut |t| class_name(&source, t))
+    };
     let mut orders = Value::Nil;
     let mut found = false;
     if !started {
@@ -2375,17 +2435,7 @@ fn shadow_step(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, vi
 // ---------------------------------------------------------------------------------------------------------------
 // The tick (EECPNextUpdate after the computer player's bookkeeping)
 
-/// `EECPNextUpdate`'s body after the classic tick's bookkeeping (EEComputerPlayer's, in EECPNext.cpp): the epoch,
-/// the reflexes' danger zones, the army's scan, one strategy step on a fresh view, the stats line.
-fn run_strategy(
-    session: &Arc<Session>,
-    me: CpHandle,
-    time: u32,
-    scripts: ScriptInputs<'_>,
-    id: u32,
-    saved: &'static str,
-    view: View,
-) {
+fn trace_events(session: &Session, me: CpHandle, view: &View) {
     if trace_on(session) {
         for e in &view.events {
             trace_line(
@@ -2402,9 +2452,11 @@ fn run_strategy(
             );
         }
     }
-    Cp { owner: scripts.owner, ctx: me }.notify(FinishView(me));
+}
+
+fn trace_view(session: &Session, me: CpHandle, time: u32, view: &View) {
     if time % 30000 < 1000 && trace_on(session) {
-        let v = &view;
+        let v = view;
         let r = |a: &[i32; 5]| format!("{}/{}/{}/{}/{}", a[0], a[1], a[2], a[3], a[4]);
         trace_line(
             me,
@@ -2460,7 +2512,9 @@ fn run_strategy(
         truncate(&mut sites, 199);
         trace_line(me, None, "next.sites", format!("claimed={count}{sites}").as_bytes());
     }
-    strategy_step(session, me, id, &view, scripts);
+}
+
+fn report_strategy(session: &Session, me: CpHandle, time: u32, scripts: ScriptInputs<'_>, saved: &'static str) {
     if trace_on(session) {
         // Strategy callbacks may replace any seat. Resolve the roster anew
         // and release it before the losses line and population capture.

@@ -204,6 +204,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
 }
 
 fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
+    turn_with_log(store, start, false)
+}
+
+fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickCompletion<'_>, AiTick<'_>) {
     store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
     let (tick, capture) = TickDriver::begin(store, start)
         .unwrap()
@@ -218,7 +222,7 @@ fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
         .after_area()
         .update_units(None);
     capture.unwrap();
-    let (end, ai) = tick.after_effects().after_calamities().after_log(false, &0);
+    let (end, ai) = tick.after_effects().after_calamities().after_log(log_open, &0);
     (end, ai.unwrap())
 }
 
@@ -606,7 +610,19 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         for store in [&live, &restored] {
             store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[2] = food);
         }
-        assert_eq!(play(&live, tick, &mut ReplyReplay::default()), play(&restored, tick, &mut ReplyReplay::default()));
+        // The traced seat pauses twice during its initial view. It must
+        // advance its income ring and dispatch each Lua order exactly once.
+        let (end, ai) = turn_with_log(&restored, 0, true);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&restored, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(0);
+        let requests: Vec<_> = restored
+            .update(World::take_outputs)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|o| if let Output::Llm(r) = o { Some(r) } else { None })
+            .collect();
+        assert_eq!(play(&live, tick, &mut ReplyReplay::default()), requests);
         for store in [&live, &restored] {
             store.inspect(|world| {
                 let player = world.player(slot).unwrap();
@@ -633,6 +649,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         let expected = [(1, 1, 11, 5500), (1, 2, 33, 6500)];
         assert_eq!(marks, &expected[..if tick == 3 { 2 } else { 1 }]);
         let state = next_save::decode(&saved.strategy, 0).unwrap();
+        assert_eq!(state.income_steps, if tick == 3 { 2 } else { 1 });
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
             panic!("missing strategy memory")
