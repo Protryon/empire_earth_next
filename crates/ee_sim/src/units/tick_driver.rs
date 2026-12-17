@@ -3,11 +3,11 @@
 //! Gameplay phases take fresh World borrows around reentrant operations.
 
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
-use crate::app::{active, capture::Divergence};
+use crate::app::{active, capture::Divergence, storm::StormSchedule};
 use crate::astar::pm::{PathPhase, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
-use crate::world::environment::Environment;
-use crate::world::game_hooks::GameWorld;
+use crate::world::environment::StormProjection;
+use crate::world::game_hooks::{GameWorld, SharedWorld};
 use crate::world::{Player, WorldView};
 use ee_data::tables::SimulationData;
 use ee_data::world_constants::EEWorldConstant;
@@ -24,7 +24,7 @@ pub struct TickDriver<'a> {
     owner: &'a dyn GameWorld,
     timing: PhysicsTick,
     data: Arc<SimulationData>,
-    environment: Arc<Environment>,
+    session: Arc<SharedWorld>,
 }
 
 /// Only the active civilization timer needs role and local slot information.
@@ -48,7 +48,35 @@ pub struct WeatherStep<'a> {
     pub resources_due: bool,
 }
 
-/// Publish daylight and wind, then advance due storms before pathfinding.
+/// Supply no manager when weather is disabled. The synthetic clock replay
+/// checks deadlines alone, without admitting storm work or extra draws.
+pub enum WeatherManager {
+    Enabled { manager: usize, schedule: StormSchedule },
+    ClockOnly { deadline: u32 },
+}
+
+struct DueStorms {
+    manager: usize,
+    schedule: StormSchedule,
+    time: u32,
+}
+
+/// Publish daylight, yaw and wind direction before advancing any due storms.
+#[must_use]
+pub struct StormStep<'a> {
+    tick: TickDriver<'a>,
+    due: Option<DueStorms>,
+}
+
+/// Carry the schedule forward to the next tick. Movement and expiration
+/// are already committed even if no renderer consumes the projections.
+pub struct StormUpdate {
+    pub manager: usize,
+    pub schedule: StormSchedule,
+    pub changes: Vec<StormProjection>,
+}
+
+/// Publish the manager's new schedule and visual changes before pathfinding.
 #[must_use]
 pub struct PathStep<'a>(TickDriver<'a>);
 
@@ -96,7 +124,7 @@ impl<'a> TickDriver<'a> {
         let (session, data) = owner.inspect(|world| (world.shared.clone(), world.data().clone()));
         let timing = PhysicsTick::begin(&session, start_ms)?;
         active::update_active_units(owner);
-        Some(Self { owner, timing, data, environment: session.environment.clone() })
+        Some(Self { owner, timing, data, session })
     }
 
     pub fn clock_ms(&self) -> f32 {
@@ -133,9 +161,38 @@ impl<'a> WeatherStep<'a> {
             && local.is_some_and(|p| super::player_civ::has_power(&self.tick.data, p, power))
     }
 
-    pub fn weather(self, time_of_day: f32, yaw: f32, environment_due: Option<u32>) -> (PathStep<'a>, Weather) {
-        let weather = self.tick.timing.advance_weather(time_of_day, yaw, environment_due);
-        (PathStep(self.tick), weather)
+    pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
+        let deadline = manager.as_ref().map(|input| match input {
+            WeatherManager::Enabled { schedule, .. } => schedule.next_step,
+            WeatherManager::ClockOnly { deadline } => *deadline,
+        });
+        let weather = self.tick.timing.advance_weather(time_of_day, yaw, deadline);
+        let due = match (manager, weather.environment_ms) {
+            (Some(WeatherManager::Enabled { manager, schedule }), Some(time)) => {
+                Some(DueStorms { manager, schedule, time })
+            }
+            _ => None,
+        };
+        (StormStep { tick: self.tick, due }, weather)
+    }
+}
+
+impl<'a> StormStep<'a> {
+    /// Consume the admitted time once. Storm callbacks can change the
+    /// game speed used for subsequent deadlines, but not the sampled time.
+    pub fn advance_storms(self) -> (PathStep<'a>, Option<StormUpdate>) {
+        let Self { tick, due } = self;
+        let update = due.map(|DueStorms { manager, mut schedule, time }| {
+            let changes = tick.session.environment.advance_storms(
+                tick.owner,
+                manager,
+                time,
+                &tick.session.recording,
+                &mut schedule,
+            );
+            StormUpdate { manager, schedule, changes }
+        });
+        (PathStep(tick), update)
     }
 }
 
@@ -190,7 +247,7 @@ impl<'a> PlayerUpdate<'a> {
 impl<'a> AfterUnits<'a> {
     pub fn after_effects(self) -> CalamityPhase<'a> {
         let elapsed = self.0.timing.elapsed();
-        let casts = CalamityTick::begin(&self.0.environment.calamities, elapsed);
+        let casts = CalamityTick::begin(&self.0.session.environment.calamities, elapsed);
         CalamityPhase { tick: self.0, casts }
     }
 }

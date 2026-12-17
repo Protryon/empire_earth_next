@@ -38,10 +38,14 @@ piece is the ability to complete the same work from saved state and inputs.
   Templates load from explicit records. The game resolves optional media
   and records the result. Cover successful disaster unit creation and
   compare restored orders with uninterrupted play without a media consumer.
-* **Weather.** Simulation computes daylight, yaw and storm routes. The
-  [game manager](../../crates/ee_game/src/gamecpp/weather.rs) still owns
-  storm objects, the schedule, wind updates and storm save repair. Test
-  movement and expiry without creating any visual effects.
+* **Weather.** The shared driver samples the deadline with daylight and
+  yaw. After the caller publishes those values, the driver advances due
+  storms and wind before pathfinding. Callers carry the returned schedule
+  into the next tick. The [standalone weather test](../../crates/ee_sim/tests/standalone_weather.rs)
+  runs an enabled manager without a renderer. The synthetic physics replay
+  checks deadlines alone. The [game adapter](../../crates/ee_game/src/gamecpp/weather.rs)
+  still reconstructs saved footprints from the legacy effects chunk.
+  Cover that restore path in a standalone match.
 * **AI and civilizations.** The map seed is stored on World at startup.
   Supply the same script data and accepted replies offline. The [civilization adapter](../../crates/ee_game/src/screens/civ_whole_ffi.rs)
   still uses game services to apply an AI request. Keep file discovery
