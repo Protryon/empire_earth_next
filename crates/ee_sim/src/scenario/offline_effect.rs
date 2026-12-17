@@ -173,16 +173,11 @@ pub(in crate::scenario) fn apply_timed(
         ),
     }
     let manager = victory.manager;
-    let trigger = OfflineTrigger {
-        manager,
-        difficulty: round.map_or_else(
-            || inputs.game_options.map_or(0, |options| options.mDifficulty as i32),
-            |(difficulty, _)| difficulty,
-        ),
-        time_of_day: *time_of_day,
-        cinematic: victory.cinematic,
-    };
+    // Snapshot the match options alongside the effect. Its RNG draws can
+    // reenter the session and install different options for a later action.
+    let mut options = inputs.game_options.copied();
     let work = owner.update(|world| {
+        options = options.or(world.standalone_options);
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
         if !lists.list(Effects).contains(&id) {
@@ -209,7 +204,7 @@ pub(in crate::scenario) fn apply_timed(
                     // Validate before any player selection or random draw.
                     let available = match e.mAIAction {
                         4 => e.mAIToggle <= 7,
-                        5 => crate::scenario::aivar::supported_variable(&e, inputs.game_options),
+                        5 => crate::scenario::aivar::supported_variable(&e, options.as_ref()),
                         6 => true,
                         _ => false,
                     };
@@ -264,6 +259,16 @@ pub(in crate::scenario) fn apply_timed(
         }
         Ok(Work::Finished)
     })?;
+    let inputs = crate::scenario::round::OfflineInputs { game_options: options.as_ref(), ..inputs };
+    let trigger = OfflineTrigger {
+        manager,
+        difficulty: round.map_or_else(
+            || inputs.game_options.map_or(0, |options| options.mDifficulty as i32),
+            |(difficulty, _)| difficulty,
+        ),
+        time_of_day: *time_of_day,
+        cinematic: victory.cinematic,
+    };
     let (choice, action, random) = match work {
         Work::Finished => return Ok(()),
         Work::Players(choice, action, random) => (choice, action, random),

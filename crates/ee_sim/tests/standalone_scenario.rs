@@ -768,7 +768,7 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
 #[test]
 fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     use ee_sim::scenario::{
-        effect::{apply_offline, EffectError},
+        effect::{apply_offline, apply_offline_with_inputs, EffectError},
         round::{OfflineInputs, OfflineRound},
     };
     use ee_sim::units::game_over::OfflineVictory;
@@ -850,9 +850,17 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
         mEpochEnd: 5,
         ..Default::default()
     };
-    let inputs = OfflineInputs { game_options: Some(&options), ..Default::default() };
+    owner.update(|world| world.standalone_options = Some(options));
+    // Explicit effect inputs still take precedence over the installed rules.
+    let invalid = EeAppOptionsFields { mEpochStart: 7, ..options };
+    let inputs = OfflineInputs { game_options: Some(&invalid), ..Default::default() };
+    assert_eq!(
+        apply_offline_with_inputs(owner.as_ref(), &mut victory, attack, false, &mut 0., inputs),
+        Err(EffectError::Unsupported { kind: 6, action: 5 })
+    );
+    assert_eq!(owner.shared().random.seed(), 17);
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    assert_eq!(round.run_with_inputs(owner.as_ref(), inputs), Ok(0));
+    assert_eq!(round.run(owner.as_ref()), Ok(0));
     owner.shared().random.set_trace(None);
     let mut expected = ee_base::random::URandom::new(17);
     owner.inspect(|w| {
