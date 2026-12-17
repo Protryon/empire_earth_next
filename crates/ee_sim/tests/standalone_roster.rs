@@ -221,3 +221,33 @@ fn restore_keeps_scenario_and_civilization_modifiers_without_reapplying_tech() {
     roster.seats[0].modifiers.conversion_factor = f32::NAN;
     assert!(roster.encode().is_err());
 }
+
+#[test]
+fn admitted_shift_order_and_production_history_survive_until_the_next_command() {
+    let mut live = World::new();
+    scenario().install(&mut live).unwrap();
+    let order = |world: &mut World, kind: EEMessageID| {
+        AcceptedCommand::decode(7, kind as u8, &mut [0; EE_NETMSG_RECORD_BYTES]).unwrap().apply_in(world);
+    };
+    order(&mut live, EEMessageID::kMessageEnterShiftMode);
+    let ai = &mut live.player_mut(id(2)).unwrap().fields;
+    ai.mNumHeroes = 2;
+    ai.mNumHeroesInProduction = 1;
+    ai.mNumTeleporters = 3;
+    ai.mDamageFrom[1] = 123;
+    ai.mDamageFrom[16] = i32::MAX;
+    let bytes = Roster::capture(&live).unwrap().encode().unwrap();
+    assert!(bytes.starts_with(b"EERS\x04"));
+    let mut restored = World::new();
+    Roster::decode(&bytes).unwrap().install(&mut restored).unwrap();
+    assert!(restored.player(id(1)).unwrap().fields.mShiftMode);
+    let ai = &restored.player(id(2)).unwrap().fields;
+    assert!(!ai.mShiftMode);
+    assert_eq!((ai.mNumHeroes, ai.mNumHeroesInProduction, ai.mNumTeleporters), (2, 1, 3));
+    assert_eq!((ai.mDamageFrom[1], ai.mDamageFrom[16]), (123, i32::MAX));
+    order(&mut restored, EEMessageID::kMessageExitShiftMode);
+    assert!(live.player(id(1)).unwrap().fields.mShiftMode);
+    assert!(!restored.player(id(1)).unwrap().fields.mShiftMode);
+    order(&mut live, EEMessageID::kMessageExitShiftMode);
+    assert_eq!(Roster::capture(&live).unwrap(), Roster::capture(&restored).unwrap());
+}
