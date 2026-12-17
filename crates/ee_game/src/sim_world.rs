@@ -714,7 +714,7 @@ impl WorldCell {
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
                 Output::TechMedia { kind, id, load } => {
-                    crate::tech_tree::host::media(self, &self.shared().areas, kind, id, load);
+                    crate::tech_tree::host::media(self, kind, id, load);
                 }
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {
