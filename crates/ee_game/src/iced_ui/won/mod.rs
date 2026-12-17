@@ -11,6 +11,10 @@ mod banner;
 pub(crate) mod browser;
 pub(super) mod chat;
 pub(crate) mod fonts;
+// the LAN lobby on the lobby protocol (`lan.protocol: lobby`): its backend, browser and launch hand-off
+pub(crate) mod lan_backend;
+pub mod lan_launch;
+pub(crate) mod lan_protocol;
 pub(super) mod layout;
 pub(crate) mod problem;
 pub(crate) mod protocol;
@@ -23,6 +27,8 @@ pub(super) mod skin;
 pub(super) mod internet_launch;
 #[cfg(not(test))]
 mod lan;
+#[cfg(not(test))]
+pub(super) mod lan_protocol_live;
 #[cfg(not(test))]
 mod live;
 #[cfg(not(test))]

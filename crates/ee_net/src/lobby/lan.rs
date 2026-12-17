@@ -19,13 +19,14 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use ee_base::plat_core::config;
 use ee_lobby_api::{GameSettings, GameSummary, Identity, Staging};
-use ee_lobby_pocket::PocketLimits;
-use url::Url;
+pub use ee_lobby_pocket::PocketLimits;
 
 use super::action::Secret;
 use super::discovery::{lan_port, Announce, BrowserOptions, DiscoveryConfig, POCKET_LOBBY_PORT};
 
 pub use ee_lobby_client::client::LanMember;
+/// A pocket lobby's address ([`found_lobby_url`], [`lobby_url`]).
+pub use url::Url;
 
 /// The game's datagram and transfer ports, without the harness offset (a direct launch names them).
 pub const GAME_PORTS: (u16, u16) = ee_lobby_pocket::GAME_PORTS;

@@ -38,6 +38,8 @@ pub fn start_service(handle: &ee_net::runtime::NetHandle) {
     let service = ee_net::lobby::LobbyService::from_config(&version, handle, remember);
     let identity = crate::gamecpp::entry::lobby_identity();
     install_backend(Box::new(super::service_backend::ServiceBackend::new(service, Some(identity))));
+    // the LAN page's service (`lan.protocol: lobby`)
+    super::lan_protocol_live::start(handle, &version);
 }
 
 /// The lobby shows its Internet page (the login or the rooms): the service's screens stand in for it.
