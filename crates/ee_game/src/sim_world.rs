@@ -575,6 +575,9 @@ impl WorldCell {
     }
 }
 
+#[path = "simulation_chat.rs"]
+mod chat;
+
 struct PendingOutputs {
     outputs: Vec<ee_sim::world::outputs::Output>,
     transport: Option<crate::gamecpp::session_objs::FarmTransport>,
@@ -632,25 +635,6 @@ impl WorldCell {
         }
     }
 
-    /// Each edit commits and delivers its sounds before the cursor sees
-    /// the next slot. Waits and recursive loader sections never hold the arena.
-    fn apply_upgrade(&self, request: ee_sim::units::upgrade_media::UpgradeRequest) {
-        use ee_sim::units::upgrade_media::{MediaPhase, UpgradeDriver};
-        let mut driver = UpgradeDriver::new(request);
-        while let Some(phase) = driver.phase() {
-            match phase {
-                MediaPhase::Prepare | MediaPhase::Wait => {
-                    self.inspect(Location::caller(), |world| driver.read(world));
-                    driver.resume();
-                }
-                MediaPhase::Advance => {
-                    let delivery = self.update(Location::caller(), |world| driver.advance(world));
-                    driver.deliver(self, delivery);
-                }
-            }
-        }
-    }
-
     fn dispatch_outputs(&self, batch: PendingOutputs) {
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
@@ -695,11 +679,13 @@ impl WorldCell {
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
+                Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
+                Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
+                Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::OrderMedia(request) => crate::gamecpp::calamity_objects::present_order(self, request),
                 Output::ObserveOrder(observation) => crate::gamecpp::calamity_capture::observe_order(self, observation),
                 Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast),
-                Output::UpgradeMedia(request) => self.apply_upgrade(request),
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
                 }
@@ -709,13 +695,17 @@ impl WorldCell {
                         self.update(Location::caller(), |world| source.failed(world));
                     }
                 }
+                Output::ScenarioSoundFile(path) => {
+                    crate::gamecpp::startup::load_sound(&path, true);
+                }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::TechMedia { kind, id, load } => {
-                    crate::tech_tree::host::media(self, kind, id, load);
+                Output::TechMedia(ee_sim::tech::node_media::Media::Button { handle, load }) => {
+                    handle.load_media(&self.shared().data(), load);
                 }
+                Output::TechMedia(ee_sim::tech::node_media::Media::Sleep) => ee_base::plat_core::time::sleep(1),
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);

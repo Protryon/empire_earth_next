@@ -13,6 +13,7 @@ use crate::{
     },
     world::{
         effects::{EffectPlace, EffectRequest},
+        game_hooks::GameWorld,
         Map,
     },
     World,
@@ -21,7 +22,7 @@ use ee_base::math::{types::Ge3DPoint, um::floor};
 
 /// Fire requires a live target even when the class has no graphic.
 /// Plague can start without a caster, in which case it shows no beam.
-pub(super) fn targeted(world: &mut World, step: &InfectionStep<'_>) -> bool {
+fn targeted(world: &mut World, step: &InfectionStep<'_>) -> bool {
     let graphic_effect = step.class.effects[0];
     let from = step.links.mCasterUnit as u64;
     let to = step.links.mTargetUnit as u64;
@@ -60,52 +61,62 @@ fn map(world: &World) -> Option<&Map> {
     rec::MapSource::Published.select(world).or_else(|| world.map())
 }
 
-struct Scatter {
-    from: Ge3DPoint,
-    remaining: std::vec::IntoIter<[i32; 2]>,
+pub(super) enum Launch {
+    Targeted(bool),
+    Scatter(Scatter),
+    Area(AreaLaunch),
 }
 
+impl Launch {
+    pub(super) fn prepare(world: &mut World, step: &mut InfectionStep<'_>) -> Self {
+        match step.class.kind {
+            kind::FIRE | kind::PLAGUE => return Self::Targeted(targeted(world, step)),
+            kind::LEPROSY | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
+                step.fields.mIntPlaceHolder1 = super::calamity_infection::install_empty(world, step);
+                step.commit();
+                if step.class.kind == kind::LEPROSY {
+                    return Self::Scatter(Scatter::prepare(world, step));
+                }
+            }
+            kind::AREA_EFFECT => {}
+            _ => unreachable!("unexpected contagion class"),
+        }
+        Self::Area(AreaLaunch::prepare(world, step))
+    }
+}
+
+pub(super) struct Scatter {
+    from: Ge3DPoint,
+    tiles: Vec<[i32; 2]>,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
 impl Scatter {
     fn prepare(world: &World, step: &InfectionStep<'_>) -> Self {
-        let remaining = tiles(world, step).into_iter();
+        let tiles = tiles(world, step);
         let caster = UnitKey::ComplexOf(step.links.mCasterUnit as u64);
         let from = caster.resolve(world).map_or(step.links.mTargetLocation, |(_, unit)| {
             let t = &unit.physical_model.location;
             Ge3DPoint::new(t.x(), t.y(), t.z())
         });
-        Self { from, remaining }
+        Self { from, tiles, random: world.shared.random.clone() }
     }
 
-    fn advance(&mut self, world: &mut World, graphic_effect: u64) -> bool {
-        let random = &world.shared.random;
-        for [tx, ty] in self.remaining.by_ref() {
-            // Consume both draws even with no graphic. Effect delivery may
-            // change the next tile's height or consume more random draws.
-            let x = tx as f32 + (random.generate() - 0.5) + 0.5;
-            let y = ty as f32 + (random.generate() - 0.5) + 0.5;
+    pub(super) fn release(self, owner: &dyn GameWorld, graphic_effect: u64) {
+        // Both draws can reenter. Emit one beam before sampling the next
+        // tile and read each height only after that tile's draw pair.
+        for [tx, ty] in self.tiles {
+            let x = tx as f32 + (self.random.generate() - 0.5) + 0.5;
+            let y = ty as f32 + (self.random.generate() - 0.5) + 0.5;
             if graphic_effect != 0 {
-                let z = map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
-                let place = EffectPlace::Between { from: self.from, to: Ge3DPoint::new(x, y, z) };
-                world.emit_effect(EffectRequest { graphic_effect, place });
-                return !self.remaining.as_slice().is_empty();
+                owner.update(|world| {
+                    let z =
+                        map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
+                    let place = EffectPlace::Between { from: self.from, to: Ge3DPoint::new(x, y, z) };
+                    world.emit_effect(EffectRequest { graphic_effect, place });
+                });
             }
         }
-        false
     }
-}
-
-pub(super) fn leprosy(step: &InfectionStep<'_>) {
-    let mut scatter = None;
-    while step.owner.update(|world| {
-        let scatter = scatter.get_or_insert_with(|| Scatter::prepare(world, step));
-        scatter.advance(world, step.class.effects[0])
-    }) {}
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum AreaPhase {
-    Launch,
-    Impact,
 }
 
 fn launch_height(world: &World, at: Ge3DPoint) -> f32 {
@@ -118,46 +129,68 @@ fn launch_height(world: &World, at: Ge3DPoint) -> f32 {
     }
 }
 
-/// Resolve terrain and reserve the effect in one borrow, except when the
-/// launch observation must run between them. A launch without a graphic
-/// leaves the handle unchanged, while a rejected graphic returns zero.
-pub(super) fn area_effect(step: &InfectionStep<'_>, phase: AreaPhase) -> Option<(Ge3DPoint, u32)> {
-    let unit = step.links.mCasterUnit as u64;
-    let graphic_effect = match phase {
-        AreaPhase::Launch if unit == 0 => return None,
-        AreaPhase::Launch => step.class.effects[0],
-        AreaPhase::Impact => step.class.effects[1],
-    };
-    if graphic_effect == 0 {
-        return None;
-    }
-    let mut at = step.links.mTargetLocation;
-    let ground = step.class.kind == kind::AREA_EFFECT;
-    if phase == AreaPhase::Launch && step.capture {
-        if ground {
-            at.z = step.owner.inspect(|world| launch_height(world, at));
+type Placement = (Ge3DPoint, u32);
+
+/// A launch point is frozen before CALT. Effect acceptance and handle
+/// reservation must see the world after that observation has returned.
+pub(super) enum AreaLaunch {
+    Missing,
+    Reserved(Placement),
+    Observed { unit: u64, graphic: u64, at: Ge3DPoint },
+}
+
+impl AreaLaunch {
+    fn prepare(world: &mut World, step: &InfectionStep<'_>) -> Self {
+        let unit = step.links.mCasterUnit as u64;
+        let graphic = step.class.effects[0];
+        if unit == 0 || graphic == 0 {
+            return Self::Missing;
         }
-        OrderObservation::StartPoint(at).emit(step.owner);
+        let mut at = step.links.mTargetLocation;
+        if step.class.kind == kind::AREA_EFFECT {
+            at.z = launch_height(world, at);
+        }
+        if step.capture {
+            Self::Observed { unit, graphic, at }
+        } else {
+            Self::Reserved(place(world, graphic, at, Some(unit)))
+        }
     }
-    let effect = step.owner.update(|world| {
-        let place = match phase {
-            AreaPhase::Launch => {
-                if ground && !step.capture {
-                    at.z = launch_height(world, at);
-                }
-                EffectPlace::UnitToPoint { unit, at, goal_index: 0 }
+
+    pub(super) fn finish(self, owner: &dyn GameWorld) -> Option<Placement> {
+        match self {
+            Self::Missing => None,
+            Self::Reserved(result) => Some(result),
+            Self::Observed { unit, graphic, at } => {
+                OrderObservation::StartPoint(at).emit(owner);
+                Some(owner.update(|world| place(world, graphic, at, Some(unit))))
             }
-            AreaPhase::Impact => {
-                at.z = map(world).map_or(0., |map| map.terrain.mesh_z(at.x, at.y)) + 0.05;
-                EffectPlace::Placed { at }
-            }
-        };
-        world.create_effect(EffectRequest { graphic_effect, place }).handle.0
-    });
-    if phase == AreaPhase::Impact && step.capture {
+        }
+    }
+}
+
+fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Option<u64>) -> Placement {
+    let place = if let Some(unit) = source {
+        EffectPlace::UnitToPoint { unit, at, goal_index: 0 }
+    } else {
+        at.z = map(world).map_or(0., |map| map.terrain.mesh_z(at.x, at.y)) + 0.05;
+        EffectPlace::Placed { at }
+    };
+    let effect = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
+    (at, effect)
+}
+
+pub(super) fn impact_in(world: &mut World, step: &InfectionStep<'_>) -> Option<Placement> {
+    let graphic = step.class.effects[1];
+    (graphic != 0).then(|| place(world, graphic, step.links.mTargetLocation, None))
+}
+
+pub(super) fn publish_impact(step: &mut InfectionStep<'_>, (at, effect): Placement) {
+    if step.capture {
         OrderObservation::PlacedEffect { effect, at }.emit(step.owner);
     }
-    Some((at, effect))
+    step.links.mEffectHandle.mValue = effect;
+    step.commit();
 }
 
 #[cfg(test)]
@@ -174,6 +207,14 @@ mod tests {
         },
     };
     use std::sync::Mutex;
+
+    fn launch(step: &InfectionStep<'_>) -> Option<Placement> {
+        step.owner.update(|world| AreaLaunch::prepare(world, step)).finish(step.owner)
+    }
+
+    fn leprosy(step: &InfectionStep<'_>) {
+        step.owner.inspect(|world| Scatter::prepare(world, step)).release(step.owner, step.class.effects[0]);
+    }
 
     struct Scene {
         store: WorldStore,
@@ -247,10 +288,13 @@ mod tests {
         links.mTargetLocation = target;
         let mut step = InfectionStep::fixture(&scene, &class, links);
         step.capture = true;
-        assert_eq!(area_effect(&step, AreaPhase::Launch), Some((Ge3DPoint { z: 0., ..target }, 1)));
+        assert_eq!(launch(&step), Some((Ge3DPoint { z: 0., ..target }, 1)));
         step.class = &staged;
-        assert_eq!(area_effect(&step, AreaPhase::Launch), Some((target, 2)));
-        assert_eq!(area_effect(&step, AreaPhase::Impact), Some((Ge3DPoint { z: 4.05, ..target }, 3)));
+        assert_eq!(launch(&step), Some((target, 2)));
+        let impact = step.owner.update(|world| impact_in(world, &step)).unwrap();
+        assert_eq!(impact, (Ge3DPoint { z: 4.05, ..target }, 3));
+        publish_impact(&mut step, impact);
+        assert_eq!(step.links.mEffectHandle.mValue, 3);
         let sea = Ge3DPoint { z: 0., ..target };
         let ground = Ge3DPoint { z: 4.05, ..target };
         let shot = |at, handle| Output::Effect {
@@ -278,11 +322,58 @@ mod tests {
             ]
         );
         step.links.mCasterUnit = 0;
-        assert_eq!(area_effect(&step, AreaPhase::Launch), None);
+        assert_eq!(launch(&step), None);
         step.capture = false;
         step.class = &class;
         step.links.mCasterUnit = unit as usize;
-        assert_eq!(area_effect(&step, AreaPhase::Launch), Some((sea, 4)));
+        assert_eq!(launch(&step), Some((sea, 4)));
+    }
+
+    #[test]
+    fn scatter_observer_sees_empty_helper_without_world_borrow() {
+        use crate::world::{
+            game_hooks::{GameSession, TestOwner},
+            view_tests::FakeWorld,
+            WorldView,
+        };
+        use std::sync::Arc;
+        let mut header = FakeWorld::default();
+        let mut world = World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(1);
+        map.reset_grid(64);
+        let (slot, _) = map.take_next_tile(3.).unwrap();
+        map.set_grid_slot(3, 4, Some(slot));
+        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let random = world.shared.random.clone();
+        let owner = Arc::new(TestOwner(Mutex::new(world)));
+        let probe = owner.clone();
+        random.set_seed(82);
+        random.set_trace(Some(Arc::new(move |_, _| {
+            let world = probe.0.try_lock().expect("release before scatter");
+            let helper = world.contagions.helpers().next().unwrap();
+            assert!(helper.units.is_empty());
+            assert_eq!(helper.calamity, 1);
+        })));
+        let class = ClassSnapshot {
+            kind: kind::LEPROSY,
+            radius_tiles: 1,
+            functor: Some(Default::default()),
+            ..Default::default()
+        };
+        let mut links = CalamityHead::empty().links;
+        links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
+        let mut step = InfectionStep::fixture(owner.as_ref(), &class, links);
+        assert!(super::super::calamity_disease::start(&mut step));
+        random.set_trace(None);
+        let expected = ee_base::random::RandomStream::default();
+        expected.set_seed(82);
+        expected.generate();
+        expected.generate();
+        assert_eq!(random.seed(), expected.seed());
+        assert!(owner.0.lock().unwrap().contagions.helper(step.fields.mIntPlaceHolder1).is_some());
     }
 
     #[test]

@@ -292,7 +292,8 @@ impl ImpactActions for super::uc_body::game::SessionGame<'_> {
         crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point);
     }
     fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
-        crate::units::pm_host::impact_decal(self.records.owner, unit, ee_base::math::types::Ge3DPoint { x, y, z });
+        crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z })
+            .apply(self.records.owner, unit);
     }
     fn place(&mut self, unit: u64, point: [f32; 3]) {
         crate::units::cu_more::place_on_ground(

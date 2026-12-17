@@ -48,21 +48,9 @@ impl ScenarioServices for Offline {
         0
     }
     fn fade_screen(_: bool) {}
-    fn register_sound(_: u32, _: u32) {}
 }
 
 impl EffectBindings for Offline {
-    fn play_creation_sound(_: u64) {}
-    fn scenario_sound(_: u32) -> usize {
-        0
-    }
-    fn play_scenario_sound(_: usize) {}
-    fn sound_path() -> Vec<u8> {
-        Vec::new()
-    }
-    fn load_sound(_: &[u8]) -> (u32, u32) {
-        (u32::MAX, u32::MAX)
-    }
     fn chat_log(_: &[u8], _: u32) {}
     fn display(_: &[u8]) {}
     fn load_graphic(table: &Arc<GraphicEffects>, index: u32) -> Option<(usize, Arc<GraphicEffects>)> {

@@ -43,14 +43,6 @@ impl Effect3DHost for Host {
         self.calls.push(format!("model {index}"));
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {
-        self.calls.push("linked impact".into());
-    }
-    fn tracer_hit(&mut self, hit: ee_sim::world::effect_store::tracer::ProjectileHit) {
-        assert_eq!(hit, ee_sim::world::effect_store::tracer::ProjectileHit::Shot);
-        assert_eq!(self.calls.last().map(String::as_str), Some("linked impact"));
-        self.calls.push("hit".into());
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -272,7 +264,6 @@ fn a_tracer_hits_at_the_end() {
     assert_eq!(r.transformation.m[1][3], 2.0 + 10.0 * 0.5);
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, 7);
-    assert_eq!(h.calls.last().map(String::as_str), Some("hit"));
     assert_eq!(r.transformation.m[1][3], 12.0);
 }
 
@@ -285,18 +276,26 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
     let mut r = made(EE_GFX_EFFECT_KIND_SHELLS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     let mut store = EffectStore::new();
     let clock = ProjectileClock::Shot(ShotFlight { position: 0.75, speed: 0.25 });
-    store.admit(1, true, 0, Some(clock));
+    store.admit(
+        1,
+        true,
+        0,
+        Some(clock.bind(None, None).with_impact(0x77, r.shot.path, Ge3DPoint::default(), Ge3DPoint::default())),
+    );
     r.shot.speed = 0.0;
     for result in [0, 7] {
         let mut update = EffectUpdate::new(EffectTick { tick_time: 1., ..Default::default() });
         assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
         let Some(EffectAction::Step(1, tick)) = update.advance(&mut store) else { panic!("shot") };
+        assert_eq!(tick.linked_impact.map(|i| i.graphic), (result == 7).then_some(0x77));
+        if let Some(impact) = tick.linked_impact {
+            assert_eq!(impact.position(&crate::gfx::effect_obj::tests::MockUnits), Some(Ge3DPoint::new(1., 12., 3.)));
+        }
         let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
         assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, result);
         assert_eq!(r.transformation.m[1][3], 12.0);
-        update.finish_step((result == 7).then_some(1));
+        update.finish_step(&crate::gfx::effect_obj::tests::MockUnits, (result == 7).then_some(1));
     }
-    assert_eq!(h.calls.last().map(String::as_str), Some("hit"));
 }
 
 /// A file of typed values.

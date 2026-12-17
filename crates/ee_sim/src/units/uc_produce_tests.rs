@@ -93,8 +93,11 @@ impl Production for Mock {
         self.created.push((unit, class));
         9
     }
-    fn align_yaw(&mut self, unit: u64, _: [[f32; 4]; 4], _: &mut [[f32; 4]; 4]) {
-        self.aligned.push(unit);
+    fn finish_placement(&mut self, product: UnitQueries, _: [[f32; 4]; 4], _: &mut [[f32; 4]; 4]) {
+        if i64::from(self.class_profile(product.class).domains) & MOVEMENT_SEA != 0 {
+            self.aligned.push(product.unit);
+        }
+        self.cloaked.push(product.unit);
     }
     fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite {
         ProductionSite {
@@ -103,12 +106,6 @@ impl Production for Mock {
             size: self.class_profile(producer.class).tile_size,
             human: false,
         }
-    }
-    fn flies_over(&mut self, _: u64) -> bool {
-        false
-    }
-    fn cloak_at_spawn(&mut self, created: u64) {
-        self.cloaked.push(created)
     }
     fn creation_sound(&mut self, producer: u64, created: u64) {
         self.sounds.push((producer, created))
@@ -591,4 +588,26 @@ fn inherited_order_checks_only_the_tiles_through_the_nearest_valid_destination()
     assert_eq!(at, Some([4, 1]));
     assert_eq!(visited, [[5, 2], [4, 1]]);
     assert_eq!(order_tile(vec![(3, 0)], |_| false), None);
+}
+
+#[test]
+fn spawn_alignment_resumes_with_the_class_and_position_after_movement() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::ClassId::new(1);
+    let mut ship = crate::world::UnitClass::new();
+    ship.fields.mDomains = 4;
+    let class = world.unit_classes_mut().insert(slot, ship);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let product = UnitQueries { unit, class };
+    let mut alignment = SpawnAlignment::Ship;
+    assert!(alignment.next_transform(&world, product, identity()).is_some());
+
+    let fields = &mut world.unit_classes_mut().get_mut(slot).unwrap().fields;
+    fields.mCategory = (0..256).find(|&k| crate::units::cls_dispatch::flies_over(k, 1)).unwrap() as u32;
+    fields.mDomains = 1;
+    world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 18.;
+    assert_eq!(alignment.next_transform(&world, product, identity()).unwrap()[0][3], 18.);
+    assert!(alignment.next_transform(&world, product, identity()).is_none());
+    world.units_mut().remove(key);
+    assert!(SpawnAlignment::Ship.next_transform(&world, product, identity()).is_none());
 }

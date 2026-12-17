@@ -275,8 +275,7 @@ pub(super) fn units_of_player(
     source: PlayerSource,
     units: &mut Vec<u64>,
 ) -> i32 {
-    let before = units.len();
-    let Some((index, count, ids, recording)) = super::uu_cases::read_records_in(owner, |reader| {
+    let Some(search) = super::uu_cases::read_records_in(owner, |reader| {
         let world = reader.0;
         let index = match source {
             PlayerSource::Slot(index) => index,
@@ -285,6 +284,29 @@ pub(super) fn units_of_player(
                 crate::units::player::with_player_in(world, player, |pl| pl.raw_id() as i32)?
             }
         };
+        Some(PlayerUnits::collect(world, unit_type, index, units))
+    }) else {
+        units.clear();
+        return 0;
+    };
+    search.record()
+}
+
+/// Resolve the roster and replay IDs on the same borrow as the action
+/// initiating a search. Publish the utility record after that borrow ends.
+#[must_use]
+pub(crate) struct PlayerUnits {
+    recording: Session<'static>,
+    unit_type: i32,
+    index: i32,
+    before: usize,
+    count: i32,
+    ids: Vec<u32>,
+}
+
+impl PlayerUnits {
+    pub(crate) fn collect(world: &crate::World, unit_type: i32, index: i32, units: &mut Vec<u64>) -> Self {
+        let before = units.len();
         let player = if let Some(view) = crate::world::WorldView::from_world(world) {
             view.player(index as usize)
         } else {
@@ -294,16 +316,16 @@ pub(super) fn units_of_player(
                 .and_then(|id| crate::world::PlayerView::from_world(world, id))
         };
         let handles = player.into_iter().flat_map(|p| p.units_in(world)).map(|unit| unit.handle()).filter(|&h| h != 0);
-        let count = uu::player_units_of_type_in(reader, handles, unit_type, units);
+        let count = uu::player_units_of_type_in(&mut super::uu_cases::View(world), handles, unit_type, units);
         let session = Session::from_world(world);
-        Some((index, count, session.unit_ids(world, units), session))
-    }) else {
-        units.clear();
-        return 0;
-    };
-    let n = Note::for_session(40, Some(recording));
-    n.i(unit_type.into()).i(index.into()).appended(ids, before, count);
-    count
+        Self { unit_type, index, before, count, ids: session.unit_ids(world, units), recording: session }
+    }
+
+    pub(crate) fn record(self) -> i32 {
+        let n = Note::for_session(40, Some(self.recording));
+        n.i(self.unit_type.into()).i(self.index.into()).appended(self.ids, self.before, self.count);
+        self.count
+    }
 }
 
 /// Use the utility's initial unit read for both its inputs and its replay id.
@@ -361,7 +383,7 @@ pub(super) struct ResourceSearch {
 impl ResourceSearch {
     /// The outer option indicates that there was a resource to release.
     /// A cancelled search emits no capture and consumes no random draw.
-    pub(super) fn release(mut step: super::step::UnitStep<'_>) -> Option<Option<Self>> {
+    pub(super) fn release(step: &mut super::step::UnitStep<'_>) -> Option<Option<Self>> {
         let resource = step.release_resource()?;
         if resource == 0 || step.world.shared.shutting_down() {
             return Some(None);
@@ -617,7 +639,7 @@ pub fn find_placement_of_in(
 /// Squared distance from the tile centre to the nearest footprint tile.
 pub(crate) fn footprint_distance_in(world: &crate::World, unit: u64, tile: (i32, i32)) -> f32 {
     let record = super::uu_cases::View(world).record(unit);
-    let map = super::rec::MapSource::Published.select(world);
+    let map = super::rec::MapSource::Order.select(world);
     let point = super::uu_adapt::tile_center(tile);
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
@@ -1104,7 +1126,7 @@ pub fn line_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2]: Tile) -> 
 pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
     let (record, map, session) = super::uu_cases::read_records_in(owner, |reader| {
         let (record, session) = recorded_actor(reader.0, unit);
-        let map = super::rec::MapSource::Published
+        let map = super::rec::MapSource::Order
             .select(reader.0)
             .map(|m| uu::PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
             .unwrap_or_default();
@@ -1139,18 +1161,111 @@ pub fn editor_can_place_in(world: &crate::World, player: u64, unit_type: i32, at
     result
 }
 
-/// `EEDepositLoad` (84).
+fn deposit_trace(
+    world: &crate::World,
+    container: u64,
+    carrier: u64,
+    credit: uu_world::DepositCredit,
+    player: u64,
+    res_type: u32,
+) -> Option<String> {
+    let enabled = crate::units::player::with_player_in(world, player, |pl| {
+        pl.is_computer()
+            && crate::ai::personality::trace_on(pl.ai_session())
+            && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
+    })
+    .unwrap_or(false);
+    if !enabled {
+        return None;
+    }
+    let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
+    let unit = target.unit();
+    let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+    let store = crate::units::rec::unit_in(world, container);
+    let now = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
+
+    let b_id = unit.map_or(0, |u| u.rts.mUnitID);
+    let b_cls = class.map_or(0, |c| c.fields.mUnitType);
+    let a_id = store.map_or(0, |u| u.rts.mUnitID);
+    let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
+    let msg = format!(
+        "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
+        b_id,
+        b_cls,
+        res_type,
+        carried,
+        amount,
+        f64::from(bonus),
+        a_id,
+        i64::from(now),
+    );
+    Some(msg)
+}
+
+/// `EEDepositLoad` (84). Keep the capture open across both callbacks. A
+/// deposit with neither a bonus nor an AI trace completes in one edit.
 pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
-    let (load, container_id, deposit, recording) = super::uu_cases::read_records_in(owner, |reader| {
-        let (load, session) = recorded_actor(reader.0, unit);
-        let container_id = session.unit_id(reader.0, container);
-        let deposit = uu_world::deposit_load(reader, unit, container, load);
-        (load, container_id, deposit, session)
-    });
-    let n = Note::for_session(84, Some(recording));
-    n.i(recorded_id(&load));
-    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
-    uu_world::apply_deposit(&mut Scoped(owner), unit, container, deposit);
+    use super::uu_cases::{Attachment, View};
+    use uu_world::{Deposit, DepositCredit};
+    enum Stage {
+        Begin,
+        AfterBonus(Deposit<Attachment>),
+        AfterTrace(DepositCredit),
+    }
+    enum Pause {
+        Bonus(Attachment, Deposit<Attachment>),
+        Trace(u64, String, DepositCredit),
+    }
+    let mut stage = Stage::Begin;
+    let mut note = None;
+    loop {
+        let pause = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let world = step.world;
+            let deposit = match stage {
+                Stage::Begin => {
+                    let (load, session) = recorded_actor(world, unit);
+                    let container_id = session.unit_id(world, container);
+                    let mut deposit = uu_world::deposit_load(&mut View(world), unit, container, load);
+                    let n = note.insert(Note::for_session(84, Some(session)));
+                    n.i(recorded_id(&load));
+                    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
+                    if let Some(target) = deposit.effect.take() {
+                        return Some(Pause::Bonus(target, deposit));
+                    }
+                    deposit
+                }
+                Stage::AfterBonus(deposit) => deposit,
+                Stage::AfterTrace(credit) => {
+                    credit.finish(world, container, unit);
+                    return None;
+                }
+            };
+            let credit = deposit.record();
+            let (player, kind) = credit.credit(world, container, unit);
+            if let Some(msg) = deposit_trace(world, container, unit, credit, player, kind) {
+                return Some(Pause::Trace(player, msg, credit));
+            }
+            credit.finish(world, container, unit);
+            None
+        });
+        stage = match pause {
+            None => return,
+            Some(Pause::Bonus(target, deposit)) => {
+                target.emit(owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+                Stage::AfterBonus(deposit)
+            }
+            Some(Pause::Trace(player, msg, credit)) => {
+                // AI sees the stock change before statistics and load clearing.
+                crate::ai::trace_line::trace_out(
+                    crate::ai::CpHandle::from_ptr(super::host_fwd::p(player)),
+                    None,
+                    b"deposit",
+                    msg.as_bytes(),
+                );
+                Stage::AfterTrace(credit)
+            }
+        };
+    }
 }
 
 // ---- round 3: the plain reads (uu_reads.rs) over the world views

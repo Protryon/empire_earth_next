@@ -17,8 +17,17 @@ use ee_base::ustring::UWideString;
 /// The base limit is independent of the computer player's difficulty cap.
 /// Apply both bonuses with the same wrapping arithmetic as the saved fields.
 pub(crate) fn base_population_limit(world: &crate::World, player: &crate::world::Player) -> i32 {
-    let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
-    with_population_bonuses(player, limit as i32)
+    let limit = population_settings(world).map_or(0, |(_, limit)| limit);
+    with_population_bonuses(player, limit)
+}
+
+/// The roster bound and its per-player share come from the same match.
+/// Installed slots may have gaps, so use the arena bound rather than its length.
+pub(super) fn population_settings(world: &crate::World) -> Option<(usize, i32)> {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        return Some((view.num_players() as usize, view.player_population_limit() as i32));
+    }
+    Some((crate::ids::PlayerId::MAX_SLOTS, world.population_rules?.player_limit))
 }
 
 fn with_population_bonuses(player: &crate::world::Player, limit: i32) -> i32 {
@@ -51,6 +60,9 @@ fn base_population_uses_the_published_limit_and_both_bonuses() {
     p.fields.mShareBonus = 3;
     p.fields.mPopulationLimitBonus = 4;
     assert_eq!(base_population_limit(&world, &p), 7);
+    world.population_rules =
+        Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 2, wonders_to_win: 1 });
+    assert_eq!(base_population_limit(&world, &p), 57);
     let mut header = crate::world::view_tests::FakeWorld::default();
     header.rts.mPlayerPopulationLimit = 123;
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -412,6 +424,39 @@ pub mod game {
 
     use crate::units::player::ImprovementOrder;
 
+    /// Settlement only credits stock and income. Sample the technology
+    /// and final balance before the disband effect can reenter gameplay.
+    pub(crate) fn refund_in(
+        world: &mut crate::World,
+        player: u64,
+        technology: Option<crate::ids::TechNodeId>,
+        kind: i32,
+        fraction: f32,
+    ) {
+        if player == 0 {
+            return;
+        }
+        let node = technology.map_or(0, crate::ids::TechNodeId::to_raw);
+        crate::units::player::PlayerEdit { world, player }.refund_technology(node, kind, fraction);
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).record(Trace::Refund, &[kind, fraction.to_bits() as i32], 0, None, Some(node));
+    }
+
+    /// The unit lookup, affordability decision and traced balance all see
+    /// the same owner. A successful order still pays outside this borrow.
+    pub(crate) fn can_buy_in(
+        world: &crate::World,
+        player: u64,
+        order: ImprovementOrder,
+        text: &mut UWideString,
+    ) -> bool {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host);
+        let check = crate::units::player::CheckBuy(order).read(world, player);
+        let ok = matches!(check, Ok(Some(_)));
+        decision.explain(Trace::Buy, &[order.unit_type as i32, order.index, 1], ok, Some(text), check.err())
+    }
+
     /// ResearchAll needs the same traced CanImprove decision as the live
     /// economy, but the class walk already holds the player's world.
     pub(crate) fn can_improve_in(world: &crate::World, player: u64, order: ImprovementOrder) -> bool {
@@ -419,6 +464,11 @@ pub mod game {
         let decision = Decision::new(&mut host);
         let allowed = order.read(world, player).is_some_and(|offer| offer.can_improve());
         decision.finish(Trace::Improve, &[order.unit_type as i32, order.index, 0], allowed)
+    }
+
+    pub(in crate::units) fn record_level(world: &crate::World, player: u64, order: ImprovementOrder, level: i32) {
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).finish(Trace::Level, &[order.unit_type as i32, order.index], level);
     }
 
     pub(in crate::units) fn record_waiting(world: &crate::World, player: u64, order: ImprovementOrder, count: i32) {

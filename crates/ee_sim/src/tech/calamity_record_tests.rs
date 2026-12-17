@@ -428,7 +428,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let start = admission.pending.expect("warp starts in simulation");
     assert!(w.take_outputs().is_none());
     let media = start.begin(&mut w).unwrap();
-    assert_eq!((media.head.links.mClass, media.player), (17, w.player_handle(seat)));
+    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_handle(seat))));
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
     unit.rts.mTileX = 5;
@@ -444,13 +444,162 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
-    cast.assign_player();
+    cast.head.fields.mPlayerNumber = start.order.player;
     activate_fixture(&db, kind::LEPROSY, 71);
     let (handle, slot) = db.activate_order(cast.head, cast.class);
     assert_eq!(slot, 1);
     assert_eq!(db.last_active(kind::TIME_WARP), Some(handle));
     assert_eq!(db.order(slot as usize).unwrap().2.mPlayerNumber, 4);
     start.finish(&db);
+}
+
+struct CountEdits(std::sync::Mutex<(crate::World, usize)>);
+impl GameWorld for CountEdits {
+    fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        let mut state = self.0.lock().unwrap();
+        state.1 += 1;
+        edit(&mut state.0);
+    }
+}
+
+#[test]
+fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
+    use crate::tech::calamity_update::kind;
+    struct Probe {
+        edits: CountEdits,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, at: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.edits.write(at, edit)
+        }
+        // The test functor reads its target during the initial infection.
+        fn read(&self, _: &'static std::panic::Location<'static>, read: &mut dyn FnMut(&crate::World)) {
+            let state = self.edits.0.try_lock().expect("release the target borrow before infection");
+            assert_eq!(state.1, 1);
+            assert_eq!(state.0.contagions.next_id, 1);
+            assert!(state.0.contagions.helper(1).is_none());
+            read(&state.0);
+        }
+    }
+    for hp in [0, 12] {
+        let mut world = crate::World::new();
+        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let row = world.units_mut().get_mut(key).unwrap();
+        row.unit.mHitPoints = hp;
+        row.unit.mComplexUnit = Some(key);
+        let db = world.shared.environment.calamities.clone();
+        db.replace_classes(vec![Some(ClassSnapshot {
+            kind: kind::FIRE,
+            handle: 78,
+            functor: Some(Default::default()),
+            class_flags: 8,
+            ..Default::default()
+        })]);
+        let start = CalamityStart {
+            order: CastOrder { class: 0, caster: u32::MAX, player: 4, target: CastTarget::Unit(1) },
+            classes: db.classes.read().unwrap().clone().unwrap(),
+            cast: Some(ResolvedCast { caster: None, player: 4, target: Destination::Unit(key) }),
+        };
+        let owner = Probe { edits: CountEdits(std::sync::Mutex::new((world, 0))) };
+        let (_, mut cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert_eq!(cast.head.fields.mPlayerNumber, 4);
+        assert_eq!(cast.head.fields.mIntPlaceHolder1, 1);
+        assert!(matches!(
+            cast.launch,
+            Some(CastLaunch::Infection(super::super::calamity_disease_fx::Launch::Targeted(true)))
+        ));
+        let state = owner.edits.0.lock().unwrap();
+        let helper = state.0.contagions.helper(1).unwrap();
+        assert_eq!(helper.calamity, cast.handle() as u64);
+        assert_eq!(state.1, if hp > 0 { 2 } else { 1 });
+        if hp > 0 {
+            assert_eq!(helper.units, [target]);
+            assert_eq!(state.0.units().holders(key), Some(3));
+        } else {
+            assert!(helper.units.is_empty());
+            assert_eq!(state.0.units().holders(key), Some(2));
+        }
+    }
+}
+
+#[test]
+fn location_binding_needs_no_live_target_after_loading_media() {
+    use crate::tech::calamity_update::kind;
+    use crate::units::audio::SoundRecord;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (slot, _) = map.take_next_tile(3.25).unwrap();
+    map.set_grid_slot(0, 0, Some(slot));
+    world.install_map(map);
+    let sound = Arc::new(SoundRecord::new(Default::default()));
+    world.shared.sounds.replace([(7, Arc::downgrade(&sound), b"quake.wav".as_slice())].into_iter());
+    world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot {
+        kind: kind::EARTHQUAKE,
+        handle: 1,
+        sounds: [7, 0],
+        ..Default::default()
+    })]);
+    let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
+    let start = order.issue(&mut world).pending.unwrap();
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+    assert_eq!(cast.head.links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
+    // One acquisition and the sound delivery, without a third target edit.
+    assert_eq!(owner.0.lock().unwrap().1, 2);
+}
+
+#[test]
+fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
+    use crate::tech::calamity_update::kind;
+    use crate::world::{Player, Unit};
+    let mut world = crate::World::new();
+    let seat = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    let keys = [1, 2].map(|n| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(seat);
+        unit.rts.mUnitID = 0x0100_0000 + n as u32;
+        let (id, handle) = world.units_mut().insert(unit, false);
+        player.buckets[n].first = handle as usize;
+        player.buckets[n].count = 1;
+        id
+    });
+    world.set_player(seat, player);
+    let shared = world.shared.clone();
+    let other = crate::world::game_hooks::SharedWorld::default();
+    for session in [&*shared, &other] {
+        session.environment.calamities.replace_classes(vec![Some(ClassSnapshot {
+            kind: kind::CONSCRIPTION,
+            handle: 27,
+            ..Default::default()
+        })]);
+    }
+    let saved = || {
+        let mut head = CalamityHead::empty();
+        head.links.mClass = 27;
+        head.fields.mOriginatingUnitID = 0x0100_0001;
+        head.fields.mHasTargetUnit = true;
+        head.fields.mTargetUnitID = 0x0100_0002;
+        head.fields.mTimeAlive = 91.;
+        vec![Some(head)]
+    };
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    let mut rejected = RepairedCasts::repair(&owner, &other, saved());
+    assert_eq!(rejected.handles(), [0]);
+    owner.0.lock().unwrap().1 = 0;
+    let repaired = RepairedCasts::repair(&owner, &shared, saved());
+    let head = repaired.0[0].as_ref().unwrap();
+    let state = owner.0.lock().unwrap();
+    assert_eq!(state.1, 1);
+    assert_eq!(head.fields.mTimeAlive, 91.);
+    assert_eq!(keys.map(|id| state.0.units().holders(id)), [Some(2), Some(2)]);
+    assert_eq!(
+        keys.map(|id| state.0.units().handle_of(id).unwrap() as usize),
+        [head.links.mCasterUnit, head.links.mTargetUnit]
+    );
 }
 
 #[test]
@@ -809,5 +958,77 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
         assert_eq!(observation.active(&db), Some((db.active_handle(0).unwrap(), 0)));
         world.clear();
         assert!(observation.active(&db).is_none());
+    });
+}
+
+#[test]
+fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
+    use crate::tech::calamity_update::kind;
+    for kind in [kind::LOGIC_BOMB, kind::MORALE, kind::CONSCRIPTION] {
+        let mut world = crate::World::new();
+        let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let db = world.shared.environment.calamities.clone();
+        db.replace_classes(vec![Some(ClassSnapshot { kind, handle: 1, ..Default::default() })]);
+        let start = CalamityStart {
+            order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+            classes: db.classes.read().unwrap().clone().unwrap(),
+            cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
+        };
+        let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert_eq!(cast.head.fields.mPlayerNumber, 7);
+        assert!(matches!(
+            (kind, cast.launch),
+            (kind::LOGIC_BOMB, Some(CastLaunch::Bomb(Some(_))))
+                | (kind::MORALE, Some(CastLaunch::Morale(0)))
+                | (kind::CONSCRIPTION, Some(CastLaunch::Conscript(_)))
+        ));
+        let state = owner.0.lock().unwrap();
+        assert_eq!(state.1, 1);
+        assert_eq!(state.0.units().holders(key), Some(2));
+    }
+}
+
+#[test]
+fn bomb_checks_protection_after_the_begin_observer_returns() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::outputs::Output;
+    struct Session(WorldStore, crate::ids::UnitId);
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if matches!(output, Output::ObserveOrder(OrderObservation::Begin { .. })) {
+                    self.0.update(|world| {
+                        assert_eq!(world.units().holders(self.1), Some(2));
+                        let target = &mut world.units_mut().get_mut(self.1).unwrap().complex;
+                        target.mIsDisabled = true;
+                        target.mDisabledReason = 0x1a;
+                    });
+                }
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { kind: kind::LOGIC_BOMB, handle: 1, ..Default::default() })]);
+    let start = CalamityStart {
+        order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+        classes: db.classes.read().unwrap().clone().unwrap(),
+        cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
+    };
+    recorded_on("bomb protection", db.recording.clone(), |_| {
+        let owner = Session(WorldStore::new(world), key);
+        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert!(matches!(cast.launch, Some(CastLaunch::Bomb(None))));
     });
 }

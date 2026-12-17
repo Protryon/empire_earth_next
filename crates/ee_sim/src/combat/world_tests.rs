@@ -434,6 +434,30 @@ const ENEMY: u64 = 0x2;
 const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
+impl World {
+    fn begin_shot(&mut self, unit: u64) -> Option<u32> {
+        use crate::combat::query_views::QueryReads;
+        let count = self.weapon_tag_count(unit);
+        if self.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
+            return None;
+        }
+        if let Some(time) = ReloadSource::Expired.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+            self.log.push(Reload(time));
+        }
+        if self.fire_over_walls(unit) && self.firing_high(unit) {
+            if let Some(time) = ReloadSource::HighShot.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+                self.log.push(Reload(time));
+            }
+        }
+        Some(count)
+    }
+}
+
+fn fire_shot(h: &mut World, unit: u64) {
+    let tags = h.begin_shot(unit);
+    super::fire_shot(h, unit, tags);
+}
+
 impl ShotHost for World {
     fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
         use crate::combat::query_views::QueryReads;
@@ -456,22 +480,6 @@ impl ShotHost for World {
     }
     fn launch_stored(&mut self, _: u64) {
         self.log.push(StoredMissile);
-    }
-    fn begin_shot(&mut self, unit: u64) -> Option<u32> {
-        use crate::combat::query_views::QueryReads;
-        let count = self.weapon_tag_count(unit);
-        if self.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
-            return None;
-        }
-        if let Some(time) = ReloadSource::Expired.duration(self.reload_timer(unit), || self.reload_time(unit)) {
-            self.log.push(Reload(time));
-        }
-        if self.fire_over_walls(unit) && self.firing_high(unit) {
-            if let Some(time) = ReloadSource::HighShot.duration(self.reload_timer(unit), || self.reload_time(unit)) {
-                self.log.push(Reload(time));
-            }
-        }
-        Some(count)
     }
     fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
         assert_eq!(point, [1., 2., 3.]);
@@ -558,6 +566,85 @@ impl ShotHost for World {
             self.set_weapon_tag(unit, tag);
         }
     }
+}
+
+#[test]
+fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.reload_range = Some((0.9, 1.1));
+    let seed = world.shared.random.seed();
+    let id = crate::ids::ClassId::new(1);
+    let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+    let mut shooter = Box::new(crate::world::Unit::new(true));
+    shooter.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    shooter.physical_model.frame = 4;
+    let (key, _) = world.units_mut().insert(shooter, false);
+    let animation = |world: &mut crate::World, sound| {
+        ShotTrigger::Animation { sound, reload: 20 }.prepare(UnitStep::retained(world, key))
+    };
+    assert!(matches!(animation(&mut world, 4), (4, ShotStart::MissingClass)));
+    let (frame, ShotStart::Reload(draw)) = animation(&mut world, 3) else { panic!("expected a deferred reload") };
+    assert_eq!(frame, 4);
+    drop(draw);
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(id);
+    let (frame, ShotStart::Fire { class: current, tags, draw }) = animation(&mut world, 4) else {
+        panic!("expected an ordinary shot");
+    };
+    assert_eq!((frame, current, tags), (4, class, 0));
+    assert!(draw.is_some());
+    assert_eq!(world.shared.random.seed(), seed);
+    world.unit_classes_mut().get_mut(id).unwrap().fields.mUnitType = W_TYPE_CP_MISSILE_BASE;
+    let (_, ShotStart::Stored { class: current }) =
+        (ShotTrigger::Direct { class }).prepare(UnitStep::retained(&mut world, key))
+    else {
+        panic!("expected a stored missile");
+    };
+    assert_eq!(current, class);
+}
+
+#[test]
+fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
+    use crate::geom::{
+        graphic::GraphicGeometry,
+        graphic_store::{GraphicAllocation, GraphicTable},
+        model_info::{self, ModelInfo},
+    };
+    use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let (mut source, shared) = model_info::tests::sample();
+    source.tag_point_names[0] = b"weapon_mount".to_vec();
+    // Root and child each supply one point. The alternate animation has none.
+    let mut geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&source, &shared));
+    geometry.weapon_counts[3] = None;
+    let mut row = GraphicAllocation {
+        record: Default::default(),
+        names: Box::new(std::array::from_fn(|_| Box::default())),
+        parts: Default::default(),
+    };
+    row.record.fields.mMediaIndex = 1;
+    let mut table = GraphicTable::default();
+    let handle = table.push_with_geometry(row, &world.shared.collision, geometry);
+    drop(world.shared.graphics.replace(table, |_| {}));
+    let class = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let mut stats = UnitClassUpgrade::new(Some(class));
+    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mAnimation = 1;
+    let (id, unit) = world.units_mut().insert(unit, false);
+    assert_eq!(world.shared.graphics.part(handle as u64, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
+    let (tags, index) = weapon_tags(&world, unit);
+    assert_eq!((tags, index), (2, 0));
+    let end = ShotEnd { tags, uses_ammunition: false };
+    end.commit(&mut world, id);
+    assert_eq!(weapon_tags(&world, unit), (2, 1));
+    world.units_mut().get_mut(id).unwrap().complex.mAnimation = 3;
+    assert_eq!(weapon_tags(&world, unit), (0, 1));
+    assert_eq!(world.shared.graphics.weapon_count(handle as u64, 3), None);
 }
 
 #[test]

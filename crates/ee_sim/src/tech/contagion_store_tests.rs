@@ -43,7 +43,7 @@ fn number(owner: &dyn GameWorld, unit: u64) -> u32 {
 }
 
 impl<W: ContagionRuntime> ContagionSession<'_, W> {
-    pub(super) fn infect(&mut self, _functor: u64, unit: u64, _calamity: u64) {
+    pub(in crate::tech) fn infect(&mut self, _functor: u64, unit: u64, _calamity: u64) {
         let unit = number(self.owner, unit);
         self.io.log().push(format!("infect {unit}"));
     }

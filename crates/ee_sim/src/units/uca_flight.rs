@@ -105,9 +105,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn tile_xy(&mut self, unit: u64) -> [i32; 2] {
         rec::with_unit_in(self.records.owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
-    fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
-        crate::units::landing::find_landing_point_in(self.records.owner, unit, target);
-    }
+
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
         ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);
     }
@@ -267,7 +265,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             let points = return_points(t, ground, cruise);
             for [x, y, z] in points {
                 RouteEdit::Flight { from: None, to: Ge3DPoint::new(x, y, z), snap: true }
-                    .install(UnitStep::for_tick(world, unit));
+                    .install(&mut UnitStep::for_tick(world, unit));
             }
             UnitEdit::Orientation(t.orientation()).apply_in(world, unit);
             points[1]
@@ -312,9 +310,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             u8::from(snap),
         );
     }
-    fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
-        crate::units::uu_ffi::aim_point_in(self.records.owner, unit, target)
-    }
 }
 
 impl BombLaunch {
@@ -322,13 +317,9 @@ impl BombLaunch {
         let mut launch = self;
         // Resolve graphic tags after releasing the arena borrow.
         let resources = &model.assets;
-        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        if part.tag_count.is_some() && !part.points.is_empty() {
-            let pt = part
-                .points
-                .get(model.weapon_tag)
-                .map(|&tag| resources.models.tag_chain(tag, model.frame).offset())
-                .unwrap_or_default();
+        let mounts = resources.graphics.weapons(model.handle, model.animation);
+        if !mounts.is_empty() {
+            let pt = mounts.chain(model.weapon_tag, model.frame).map(|chain| chain.offset()).unwrap_or_default();
             launch.offset = [pt.x, pt.y, pt.z];
         }
         launch

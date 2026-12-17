@@ -38,13 +38,27 @@ fn near([x, y]: [i32; 2], target: [i32; 2]) -> bool {
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 9
 }
 
-pub(super) fn later(owner: &dyn GameWorld, time: u32, delay: f32) -> u32 {
+pub(super) fn later_in(world: &crate::World, time: u32, delay: f32) -> u32 {
     // A draw observer can change game speed before the deadline is set.
-    let speed = owner.inspect(|world| match WorldView::from_world(world) {
+    let speed = match WorldView::from_world(world) {
         Some(view) => view.game_speed(),
         None => world.shared.clock.standalone_speed().expect("published or standalone storm clock"),
-    });
+    };
     time.wrapping_add(ee_base::math::um::lrintf(speed * delay) as u32)
+}
+
+pub(crate) enum StormInput {
+    Start,
+    Clip { index: usize, at: [i32; 2] },
+    Delay { delay: f32, moving: bool },
+    Requested,
+}
+
+pub(crate) enum StormAction {
+    Tile(usize),
+    Draw { moved: bool },
+    Request,
+    Complete(StormOutput),
 }
 
 impl StormState {
@@ -103,7 +117,7 @@ impl StormState {
         }
     }
 
-    fn request_route(&mut self, owner: &dyn GameWorld) {
+    pub(crate) fn request_route(&mut self, owner: &dyn GameWorld) {
         self.cancel(owner);
         self.request = self.route.request(owner, self.fields.mType.into());
         self.fields.mState = 2;
@@ -125,102 +139,124 @@ impl StormState {
         self.area.set(bounds);
     }
 
-    /// Publish this move before the stay or pause draw. The old center
-    /// contributes to the new bounds even when every tile has left it.
-    pub fn move_due(&mut self, owner: &dyn GameWorld, time: u32, recording: &Recording) -> bool {
-        if self.fields.mState != 3 || self.fields.mNextMoveTime > time {
-            return false;
+    /// Consume a request only in its routing phase. The new path is
+    /// eligible for movement on the following weather tick.
+    pub fn resolve_route(&mut self, world: &mut crate::World) {
+        if self.fields.mState != 2 {
+            return;
         }
-        let Some(&next) = self.path.last() else { return false };
+        if self.request == 0 {
+            self.fields.mState = 3;
+        } else if let Some(mut path) = request::take_completed(world, self.request) {
+            path.reverse();
+            self.path = path;
+            self.request = 0;
+            self.fields.mState = 3;
+        }
+    }
+
+    fn start_motion(&mut self) -> usize {
+        let Some(&next) = self.path.last() else {
+            return 0;
+        };
         if near(self.center, next) {
             self.path.pop();
         }
-        if self.tiles.is_empty() {
-            return false;
-        }
-        let to = self.path.last().copied().unwrap_or(self.route.goal);
-        let [cx, cy] = self.center;
-        // Preserve reverse UUTL order. Release the world for each pair of
-        // capture writes, then test against the currently published map.
-        let step = |[x, y]: [i32; 2]| {
-            use crate::units::uu_note::{tile_direction, tile_in_direction};
-            let target = (to[0].wrapping_add(x.wrapping_sub(cx)), to[1].wrapping_add(y.wrapping_sub(cy)));
-            let direction = tile_direction(recording, (x, y), target);
-            tile_in_direction(recording, x, y, direction, 1)
-        };
-        let mut tiles = self.tiles.iter_mut().rev();
-        while let Some(tile) = tiles.next() {
-            let candidate = step(*tile);
-            owner.inspect(|world| {
-                let map = storm_map(world);
-                let clip = |tile: &mut [i32; 2], at: [i32; 2]| {
-                    if map.is_some_and(|m| m.tile(i64::from(at[0] as u32), i64::from(at[1] as u32)).is_some()) {
-                        *tile = at;
-                    }
-                };
-                clip(tile, candidate);
-                if !recording.active() {
-                    for tile in tiles.by_ref() {
-                        let at = step(*tile);
-                        clip(tile, at);
-                    }
-                }
-            });
-        }
-        self.recenter([cx, cy]);
-        true
+        self.tiles.len()
     }
 
-    /// Finish the weather tick after publishing any due movement.
-    pub fn finish(&mut self, owner: &dyn GameWorld, time: u32, random: &RandomStream) -> StormOutput {
-        let mut output = StormOutput::default();
-        // The simulation's fixed hour is 10.
-        let mut intensity = 0.4;
-        match self.fields.mState {
-            2 => {
-                if self.request == 0 {
-                    self.fields.mState = 3;
-                } else if let Some(mut path) = owner.update(|world| request::take_completed(world, self.request)) {
-                    path.reverse();
-                    self.path = path;
-                    self.request = 0;
-                    self.fields.mState = 3;
-                }
+    pub(crate) fn candidate(&self, recording: &Recording, index: usize) -> [i32; 2] {
+        use crate::units::uu_note::{tile_direction, tile_in_direction};
+        let [x, y] = self.tiles[index];
+        let [cx, cy] = self.center;
+        let to = self.path.last().copied().unwrap_or(self.route.goal);
+        let target = (to[0].wrapping_add(x.wrapping_sub(cx)), to[1].wrapping_add(y.wrapping_sub(cy)));
+        let direction = tile_direction(recording, (x, y), target);
+        tile_in_direction(recording, x, y, direction, 1)
+    }
+
+    /// Each recorded tile pair can replace the published map. With no
+    /// writer the remaining footprint clips against the same borrowed map.
+    fn clip(&mut self, world: &crate::World, recording: &Recording, mut index: usize, mut at: [i32; 2]) -> StormAction {
+        let map = storm_map(world);
+        loop {
+            if map.is_some_and(|m| m.tile(i64::from(at[0] as u32), i64::from(at[1] as u32)).is_some()) {
+                self.tiles[index] = at;
             }
-            3 => {
-                if self.fields.mNextMoveTime <= time {
-                    let delay = if near(self.center, self.route.goal) {
-                        self.fields.mState = 7;
-                        random.generate() * (super::MAXIMUM_STAY - 15000.) + 15000.
-                    } else {
-                        if random.generate() <= 0.25 {
-                            self.fields.mState = 4;
-                        }
-                        15000.
-                    };
-                    self.fields.mNextMoveTime = later(owner, time, delay);
-                }
-                if self.tiles.len() < 45 {
+            if index == 0 {
+                break;
+            }
+            index -= 1;
+            if recording.active() {
+                return StormAction::Tile(index);
+            }
+            at = self.candidate(recording, index);
+        }
+        self.recenter(self.center);
+        StormAction::Draw { moved: true }
+    }
+
+    /// The driver publishes the footprint and releases the world before
+    /// drawing. The observer sees the motion but not the new deadline.
+    pub(crate) fn draw_delay(&mut self, random: &RandomStream) -> f32 {
+        if self.fields.mState == 4 {
+            if random.generate() <= 0.4 {
+                self.fields.mState = 3;
+            }
+        } else if near(self.center, self.route.goal) {
+            self.fields.mState = 7;
+            return random.generate() * (super::MAXIMUM_STAY - 15000.) + 15000.;
+        } else if random.generate() <= 0.25 {
+            self.fields.mState = 4;
+        }
+        15000.
+    }
+
+    pub(crate) fn advance_in(
+        &mut self,
+        world: &mut crate::World,
+        time: u32,
+        recording: &Recording,
+        input: StormInput,
+    ) -> StormAction {
+        let mut output = StormOutput::default();
+        let mut intensity = 0.4;
+        match input {
+            StormInput::Clip { index, at } => return self.clip(world, recording, index, at),
+            StormInput::Delay { delay, moving } => {
+                self.fields.mNextMoveTime = later_in(world, time, delay);
+                if moving && self.tiles.len() < 45 {
                     self.fields.mState = 5;
                 }
             }
-            4 => {
-                if random.generate() <= 0.4 {
-                    self.fields.mState = 3;
+            StormInput::Requested => {}
+            StormInput::Start => match self.fields.mState {
+                2 => self.resolve_route(world),
+                3 if self.fields.mNextMoveTime <= time => {
+                    let n = self.start_motion();
+                    if n == 0 {
+                        return StormAction::Draw { moved: false };
+                    }
+                    let index = n - 1;
+                    if recording.active() {
+                        return StormAction::Tile(index);
+                    }
+                    return self.clip(world, recording, index, self.candidate(recording, index));
                 }
-                self.fields.mNextMoveTime = later(owner, time, 15000.);
-            }
-            5 => {
-                intensity = 0.;
-                self.fields.mState = 6;
-            }
-            6 => {
-                intensity = 0.;
-                output.end_effect = true;
-            }
-            7 if self.fields.mNextMoveTime <= time => self.fields.mState = 5,
-            8 => self.request_route(owner),
-            _ => {}
+                3 if self.tiles.len() < 45 => self.fields.mState = 5,
+                4 => return StormAction::Draw { moved: false },
+                5 => {
+                    intensity = 0.;
+                    self.fields.mState = 6;
+                }
+                6 => {
+                    intensity = 0.;
+                    output.end_effect = true;
+                }
+                7 if self.fields.mNextMoveTime <= time => self.fields.mState = 5,
+                8 => return StormAction::Request,
+                _ => {}
+            },
         }
         let fields = &mut self.fields;
         if fields.mEndTime <= time {
@@ -235,7 +271,7 @@ impl StormState {
             super::shrink(fields);
             output.intensity = Some(fields.mIntensity);
         }
-        output
+        StormAction::Complete(output)
     }
 }
 

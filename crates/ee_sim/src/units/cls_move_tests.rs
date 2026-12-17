@@ -262,7 +262,12 @@ impl MoveHost for Mock {
     fn goal(&mut self, unit: u64) -> u64 {
         self.u(unit).goal
     }
-    fn blocking_unit(&mut self, unit: u64) -> (Option<Obstacle>, crate::units::uu_line::CombatCapture) {
+    fn detour(
+        &mut self,
+        (class, unit): (u64, u64),
+        count: i32,
+    ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture) {
+        let index = self.route(class, unit, |r| r.bounded_index(count));
         let b = self.u(unit).blocking;
         let obstacle = (b != 0).then(|| {
             if self.unit_class_fields(b).mInnerCollisionSphere >= 2. {
@@ -271,7 +276,7 @@ impl MoveHost for Mock {
                 Obstacle::One(self.unit_tile(b))
             }
         });
-        (obstacle, Default::default())
+        (index, obstacle, Default::default())
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
         self.u(unit).last_attacker
@@ -378,12 +383,6 @@ impl MoveHost for Mock {
             }
         }
     }
-    fn clear_bounded_tiles(&mut self, _unit: u64) {
-        self.say("bounded clear".into());
-    }
-    fn push_bounded_tile(&mut self, _unit: u64, tile: Tile) {
-        self.say(format!("bounded {} {}", tile[0], tile[1]));
-    }
     fn find_bounded_path(&mut self, unit: u64, to: Tile) -> Vec<Ge3DPoint> {
         let kind = bounded_kind(self.unit_class_fields(unit).mDomains);
         self.say(format!("find {kind} {} {}", to[0], to[1]));
@@ -468,6 +467,10 @@ fn find_path_takes_a_bounded_path_ending_at_the_tile() {
         ..Default::default()
     });
     m.u(u).goal = g;
+    let wide = m.class(|c| c.mInnerCollisionSphere = 2.);
+    let blocker = m.add(3.5, 2.5, wide);
+    m.u(u).blocking = blocker;
+    m.u(u).cx.mBoundedPathTiles.push(Default::default());
     m.path = vec![
         Ge3DPoint { x: 2.5, y: 2.5, z: 0.0 },
         Ge3DPoint { x: 3.5, y: 2.5, z: 0.0 },
@@ -477,7 +480,10 @@ fn find_path_takes_a_bounded_path_ending_at_the_tile() {
     find_path(&mut m, c, u);
     // the goal tile is the destination (no waypoints): index -1 takes the unit's position, tile (2, 2)
     assert!(has(&m, "find 1 2 2"));
-    assert!(has(&m, "bounded 5 2"));
+    // The stale entry is discarded. Blocker footprint precedes line tiles
+    // and the new path destination is excluded from the line.
+    let tiles: Vec<_> = m.u(u).cx.mBoundedPathTiles.iter().map(|p| [p.mX, p.mY]).collect();
+    assert_eq!(tiles, [[3, 2], [4, 2], [5, 2]]);
     assert_eq!(m.u(u).cx.mCollisionState, 2);
 }
 
@@ -604,13 +610,13 @@ fn detour_and_advance_record_collision_state_on_the_same_unit() {
     }
     u.waypoints = Some(old);
     let (id, unit) = world.units_mut().insert(u, true);
-    RouteEdit::Detour { path, trim: true }.install(UnitStep::for_tick(&mut world, unit));
+    RouteEdit::Detour { path, trim: true }.install(&mut UnitStep::for_tick(&mut world, unit));
     let u = world.units().get(id).unwrap();
     assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[4., 5., 1.], [6., 5., 1.]]);
     assert_eq!(u.complex.mCollisionResolutionCount, 0.);
     assert_eq!(u.complex.mCollisionState, 1);
     assert!(!u.complex.mHasArrived);
-    RouteEdit::Advance { blocked: true }.install(UnitStep::for_tick(&mut world, unit));
+    RouteEdit::Advance { blocked: true }.install(&mut UnitStep::for_tick(&mut world, unit));
     let u = world.units().get(id).unwrap();
     assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[6., 5., 1.]]);
     assert_eq!(u.complex.mCollisionState, 2);

@@ -243,7 +243,7 @@ const CATEGORY_GATE: i64 = 0x19;
 const CATEGORY_FORTRESS: i64 = 0x1d;
 pub(super) const CATEGORY_BOMB: i64 = 0xb;
 const MOVEMENT_AIR: i64 = 1;
-const ACTION_IDLE: u32 = 5000;
+pub(super) const ACTION_IDLE: u32 = 5000;
 const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
@@ -719,14 +719,24 @@ impl super::rec::ClassUnit<'_> {
     }
 }
 
-/// `CreateRemainsUnit(unit)`: the class's remains unit for the dead unit's player at a free spot near where it died.
-pub fn create_remains_unit<H: PlacementHost + UcRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if let Some(site) = h.remains_site(class, unit) {
-        spawn_remains(h, unit, site);
+impl super::unit_queries::Target<'_> {
+    /// Projectile eligibility and placement inputs must refer to the same
+    /// class after the death action. Ordinary dying units bypass this gate.
+    pub(crate) fn projectile_remains(&self) -> Option<RemainsSite> {
+        let source = self.dispatch()?;
+        if source.class.links.mRemainsClass.is_none()
+            || !source.class.fields.mIsProjectile
+            || crate::world::WorldView::from_world(self.world).is_some_and(|view| view.clearing())
+            || self.world.shared.camera.free()
+        {
+            return None;
+        }
+        source.remains()
     }
 }
 
-pub(super) fn spawn_remains<H: PlacementHost + UcRust + ?Sized>(h: &mut H, unit: u64, site: RemainsSite) {
+/// Spawn the class's remains at a free spot near where the unit died.
+pub(crate) fn spawn_remains<H: PlacementHost + UcRust + ?Sized>(h: &mut H, unit: u64, site: RemainsSite) {
     let RemainsSite { class: remains, transform: mut t, tile, size, human } = site;
     let p = FindPlacement {
         point: position(&t),
@@ -996,6 +1006,9 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+    #[cfg(not(test))]
+    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit);
+    #[cfg(test)]
     h.place_death_class(class, unit);
     if h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM {
         let profile = h.class_profile(class);
@@ -1043,13 +1056,22 @@ pub(super) fn centre_pose(tile: [i32; 2], here: [f32; 3], stray: f32) -> (UnitEd
     (UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }), t)
 }
 
+pub enum CentreMove {
+    Step(GeTransformation),
+    Assign(u64),
+}
+
 impl super::step::UnitStep<'_> {
-    pub(super) fn centre_move(self) -> Option<GeTransformation> {
-        let u = self.world.units().get(self.key?)?;
-        if u.complex.mGoalState.is_none() {
-            UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
-            return None;
-        }
+    pub(super) fn centre_move(mut self) -> CentreMove {
+        use super::goal_obj::GoalMutation;
+        let unit = self.key.and_then(|id| self.world.units().get(id));
+        let Some(u) = unit.filter(|u| u.complex.mGoalState.is_some()) else {
+            if unit.is_some() {
+                UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
+            }
+            self.drop_path();
+            return CentreMove::Assign(TileCentre(self.handle).prepare_in(self.world));
+        };
         let stray = self
             .world
             .data
@@ -1057,7 +1079,7 @@ impl super::step::UnitStep<'_> {
             .mFloatValue;
         let (edit, pose) = centre_pose([u.rts.mTileX, u.rts.mTileY], position(&u.physical_model.location), stray);
         edit.apply_in(self.world, self.handle);
-        Some(pose)
+        CentreMove::Step(pose)
     }
 }
 
@@ -1092,20 +1114,22 @@ impl super::goal_obj::GoalMutation for TileCentre {
 
 /// Move goalless units by path, otherwise face and step toward the centre.
 pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(t) = h.centre_move(unit) {
-        h.update_unit_tile(unit, &t.m);
-    } else {
-        h.drop_unit_path(unit);
-        let goal = h.centre_goal(unit);
-        h.assign_unit_goal(unit, goal);
+    match h.centre_move(unit) {
+        CentreMove::Step(t) => h.update_unit_tile(unit, &t.m),
+        CentreMove::Assign(goal) => h.assign_unit_goal(unit, goal),
     }
 }
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.initialize_health(class, unit);
-    h.initialize_loadout(class, unit);
-    h.start_unit_action(unit, ACTION_IDLE);
+    #[cfg(not(test))]
+    super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner());
+    #[cfg(test)]
+    {
+        h.initialize_loadout(class, unit);
+        h.start_unit_action(unit, ACTION_IDLE);
+    }
     h.class_action_changed(class, unit);
 }
 
@@ -1121,9 +1145,9 @@ pub mod game {
                 let shot = crate::units::step::UnitStep::for_tick(world, unit).shot(class);
                 (model, shot)
             });
-            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-            shot.prepare(part.points.len(), FormulaTrace::for_session(&model.assets), |index| {
-                Some(model.assets.models.tag_chain(*part.points.get(index)?, model.frame))
+            let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+            shot.prepare(mounts.len(), FormulaTrace::for_session(&model.assets), |index| {
+                mounts.chain(index, model.frame)
             })
         }
         fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
@@ -1141,15 +1165,10 @@ pub mod game {
         fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch> {
             self.map_records(|world| {
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-                let part = model.assets.graphics.part(
-                    model.handle,
-                    model.animation,
-                    crate::geom::graphic::Tags::WeaponWithTurrets,
-                );
-                let turret = part.turret_for(model.weapon_tag)?;
+                let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+                let turret = mounts.turret_for(model.weapon_tag)?;
                 let (location, scale, yaw) = TurretLaunch::read(world, unit, turret as usize);
-                let chain =
-                    part.points.get(model.weapon_tag).map(|&tag| model.assets.models.tag_chain(tag, model.frame));
+                let chain = mounts.chain(model.weapon_tag, model.frame);
                 Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&model.assets) })
             })
         }

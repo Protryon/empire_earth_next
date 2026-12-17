@@ -163,7 +163,7 @@ impl ManagerHost for Objects<'_> {
     fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
         record(e, |r| r.handle)
     }
-    fn registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::ProjectileClock>) {
+    fn loaded_registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::Projectile>) {
         use effect_store::tracer::{ProjectileClock, ShotFlight};
         arena::with(ep(e), |fx| {
             let r = &fx.record;
@@ -174,7 +174,16 @@ impl ManagerHost for Objects<'_> {
                 &self.token.session.graphic_effects,
                 graphic_handle(fx.head.graphic_effect),
             );
-            (r.handle, clock)
+            let projectile = clock.map(|clock| {
+                let t = r.transformation;
+                clock.bind(fx.head.unit_id, fx.head.target_id).with_impact(
+                    graphic_handle(self.token.graphic(fx.head.graphic_effect).linked(0)) as u64,
+                    r.shot.path,
+                    Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
+                    r.tracer.target_point,
+                )
+            });
+            (r.handle, projectile)
         })
     }
     fn set_handle(&mut self, e: effect_store::EffectKey, handle: u32) {
@@ -199,7 +208,11 @@ impl ManagerHost for Objects<'_> {
         step(self.token, ep(e), tick)
     }
     fn repair(&mut self, e: effect_store::EffectKey) -> i32 {
-        ep(e).repair(self.token)
+        let result = ep(e).repair(self.token);
+        if result == 0 {
+            self.m.refresh_projectile(ep(e));
+        }
+        result
     }
     fn above_detail(&mut self, e: effect_store::EffectKey) -> bool {
         let g = self.token.graphic(arena::with(ep(e), |fx| fx.head.graphic_effect));
@@ -277,7 +290,18 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick) -> 
         (fx.record.kind, obj::units_of(fx), fx.head.unit, fx.head.graphic_effect, fx.record.damaged.finished)
     });
     if kind != obj::kind::DAMAGED {
-        return obj::step_at(token, e, tick);
+        let result = obj::step_at(token, e, tick);
+        if let Some(impact) = tick.linked_impact {
+            if let Some(at) = impact.position(units) {
+                let placed = obj::place(token, GraphicEffectId::from_handle(impact.graphic as usize), at);
+                // A retiring projectile always reports REMOVE, including
+                // when the linked effect fails to load.
+                if result == 0 {
+                    return placed;
+                }
+            }
+        }
+        return result;
     }
     let tick = (mworld().damaged_tick)(units, token, graphic_effect, unit, finished);
     let mut host = DamageChildren { token, unit, graphic_effect };
@@ -439,8 +463,15 @@ impl EeGfxEffectManager {
         if !plan.create {
             return (plan.result, None);
         }
-        let e = effect_ctor::construct(self.units, token, args, &g, geometry);
-        effect_manager::create(&mut Store(self), &mut Objects::of(token, self), e.key(), plan.saved, reserved)
+        let (e, projectile) = effect_ctor::construct(self.units, token, args, &g, geometry);
+        effect_manager::create(
+            &mut Store(self),
+            &mut Objects::of(token, self),
+            e.key(),
+            plan.saved,
+            reserved,
+            projectile,
+        )
     }
 
     /// An entry point (`CreateUnitEffect` .. `CreateWeatherEffect`): its result and the new effect's handle
@@ -539,9 +570,14 @@ impl EeGfxEffectManager {
     pub fn update(&self, world: &WorldRead, tick: effect_store::EffectTick) {
         let session = self.session();
         let token = EffectScope { world, session: &session };
-        effect_manager::update(&mut Store(self), &mut Objects::of(token, self), tick);
+        effect_manager::update(self.units, &mut Store(self), &mut Objects::of(token, self), tick);
         self.capture_manager(&session.recording);
         self.capture_states(token);
+    }
+
+    fn refresh_projectile(&self, effect: EffectId) {
+        let (attachment, target) = arena::with(effect, |fx| (fx.head.unit_id, fx.head.target_id));
+        self.store.borrow_mut().rebind_projectile(effect.key(), attachment, target);
     }
 
     /// `ReplaceUnit`: every effect on `old` moves to `new`.
@@ -549,6 +585,7 @@ impl EeGfxEffectManager {
         let mut e = self.first();
         while let Some(effect) = e {
             effect.replace_unit(old, new);
+            self.refresh_projectile(effect);
             e = self.next(effect);
         }
     }

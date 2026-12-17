@@ -9,9 +9,25 @@ struct Mock {
     log: Vec<&'static str>,
 }
 impl UnitLife for Mock {
-    fn mark_dead(&mut self, killed: bool) -> Option<bool> {
+    fn depart(&mut self, cause: Departure) -> bool {
+        let killed = match cause {
+            Departure::Death { killed } => killed,
+            Departure::Gather { amount } => {
+                self.amount -= amount;
+                if self.amount > 0 {
+                    return false;
+                }
+                self.amount = 0;
+                self.log.push("clear");
+                if self.category != CATEGORY_RESOURCE {
+                    return false;
+                }
+                self.log.push("minimap");
+                return true;
+            }
+        };
         if self.hp == 0 {
-            return None;
+            return false;
         }
         self.log.push("sight off");
         self.hp = 0;
@@ -24,27 +40,8 @@ impl UnitLife for Mock {
             self.amount = 0;
             self.log.push("clear");
         }
-        self.log.push("sight on");
-        Some(self.complex)
-    }
-    fn take_and_hide(&mut self, v: i32) -> bool {
-        self.amount -= v;
-        if self.amount > 0 {
-            return false;
-        }
-        self.amount = 0;
-        self.log.push("clear");
-        if self.category != CATEGORY_RESOURCE {
-            return false;
-        }
-        self.leave_minimap();
-        true
-    }
-    fn leave_minimap(&mut self) {
-        self.log.push("minimap")
-    }
-    fn release_camera(&mut self) {
-        self.log.push("camera")
+        self.log.extend(["sight on", "minimap", "camera"]);
+        !self.complex
     }
     fn taken(&mut self, keep: bool) {
         self.log.push(if keep { "keep" } else { "taken" })
@@ -271,6 +268,24 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
 }
 
 #[test]
+fn simple_on_map_death_marks_once_in_the_admitting_step() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(false));
+    u.unit.mHitPoints = 5;
+    u.rts.mTileX = 10;
+    let (id, unit) = world.units_mut().insert(u, false);
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    let death = Departure::Death { killed: true };
+    assert!(matches!(
+        death.begin(&mut step),
+        Some(DepartureStart::Marked(DeathPhase::Ready { complex: false, sight: None }))
+    ));
+    assert!(death.begin(&mut step).is_none());
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
+}
+
+#[test]
 fn death_clears_resources_only_after_the_last_media_callback() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -283,8 +298,9 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.unit.mResourceAmount = 42;
     u.rts.mTileX = OFF_MAP as i32;
     let (id, unit) = world.units_mut().insert(u, false);
-    let start = DeathStart::read(&world, world.units().get(id).unwrap()).unwrap();
-    assert_eq!((start.tile, start.off_map_owner, start.sight), (0, Some(0), None));
+    let start = UnitStep::for_tick(&mut world, unit).start_death(true);
+    assert!(matches!(start, Some(DepartureStart::OffMap { tile: 0, player: 0 })));
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
     let stats = world.register_upgrade(stats);
@@ -301,6 +317,12 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.rts.mTileX = 10;
     u.rts.mTileY = 11;
+    u.unit.mHitPoints = 3;
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).start_death(true),
+        Some(DepartureStart::Sight { tile: 0, at: [10, 11] })
+    ));
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
     assert!(matches!(
         UnitStep::new(&mut world, unit, false).mark_dead(true),
         DeathPhase::Ready { complex: true, sight: Some((10, 11)) }
@@ -552,9 +574,12 @@ fn depletion_removes_only_an_exhausted_resource_in_the_issuing_world() {
     let item = w.units_mut().get_by_handle_mut(unit).unwrap();
     item.unit.mUnitClass = Some(class);
     item.unit.mResourceAmount = 7;
-    assert!(!take_resource(&mut w, unit, 5));
+    use crate::units::step::UnitStep;
+    let partial = Departure::Gather { amount: 5 };
+    let exhausted = Departure::Gather { amount: 3 };
+    assert!(partial.begin(&mut UnitStep::for_tick(&mut w, unit)).is_none());
     assert_eq!(w.units().get_by_handle(unit).unwrap().unit.mResourceAmount, 2);
-    assert!(take_resource(&mut w, unit, 3));
+    assert!(matches!(exhausted.begin(&mut UnitStep::for_tick(&mut w, unit)), Some(DepartureStart::Exhausted)));
     assert_eq!(w.units().get_by_handle(unit).unwrap().unit.mResourceAmount, 0);
     assert!(!take_resource(&mut w, other, 3));
     assert_eq!(w.units().get_by_handle(other).unwrap().unit.mResourceAmount, 0);

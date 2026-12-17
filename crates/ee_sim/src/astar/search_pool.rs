@@ -25,7 +25,6 @@ impl<M> Pool<M> {
         self.next
     }
 
-    #[cfg(test)]
     pub(super) fn insert(&mut self, machine: M) -> u64 {
         let h = self.reserve();
         self.machines.insert(h, machine);

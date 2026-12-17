@@ -1,0 +1,151 @@
+//! Portable subset of a complex unit. The production complex save
+//! also walks orders and linked objects and defers repairs to FinishLoad.
+//! Keep only independent idle state here, in the simulation's native units.
+use super::{ambient::Ambient, orders::Orders};
+use crate::ids::ActionHandle;
+use crate::world::unit_fields::EeUnitsComplexUnitFields;
+use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Idle {
+    pub(super) orders: Orders,
+    pub(super) ambient: Option<Ambient>,
+    last_hp: i32,
+    power: i32,
+    regeneration: i32,
+    power_regen: i32,
+    reload: i32,
+    search: i32,
+    heal_search: f32,
+    wake: i32,
+    work: i32,
+    next_trigger: u32,
+    updates: u32,
+    built: bool,
+    commandable: bool,
+    deletable: bool,
+    paid: bool,
+}
+
+impl Idle {
+    pub(super) fn capture(world: &crate::World, unit: &crate::world::Unit) -> std::result::Result<Self, &'static str> {
+        let cx = &unit.complex;
+        let idle = Self {
+            orders: Orders::capture(unit)?,
+            ambient: Ambient::capture(world, unit)?,
+            last_hp: cx.mLastHitPoints,
+            power: cx.mPower,
+            regeneration: cx.mRegenerationTimer,
+            power_regen: cx.mPowerRegenTimer,
+            reload: cx.mReloadTimer,
+            search: cx.mTargetSearchTimer,
+            heal_search: cx.mHealSearchTimer,
+            wake: cx.mWakeTimer,
+            work: cx.mWorkTimer,
+            next_trigger: cx.mNextTriggerTime,
+            updates: cx.mTimesUpdated,
+            built: cx.mIsBuilt,
+            commandable: cx.mIsCommandable,
+            deletable: cx.mIsDeletable,
+            paid: cx.mIsPaidFor,
+        };
+        // Reconstruct before accepting. New fields, outstanding paths, goals,
+        // cargo and links all have to be in their pristine state.
+        if !idle.heal_search.is_finite() || &idle.fields(cx.mCommand) != cx {
+            return Err("unsupported complex unit state");
+        }
+        Ok(idle)
+    }
+
+    pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
+        EeUnitsComplexUnitFields {
+            mCommand: command,
+            mRottingAwayTime: self.ambient.as_ref().map_or(0, |cmd| cmd.remaining),
+            mIsPathDone: self.orders.path_done,
+            mHasArrived: self.orders.arrived,
+            mLastHitPoints: self.last_hp,
+            mPower: self.power,
+            mRegenerationTimer: self.regeneration,
+            mPowerRegenTimer: self.power_regen,
+            mReloadTimer: self.reload,
+            mTargetSearchTimer: self.search,
+            mHealSearchTimer: self.heal_search,
+            mWakeTimer: self.wake,
+            mWorkTimer: self.work,
+            mNextTriggerTime: self.next_trigger,
+            mTimesUpdated: self.updates,
+            mIsBuilt: self.built,
+            mIsCommandable: self.commandable,
+            mIsDeletable: self.deletable,
+            mIsPaidFor: self.paid,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn write(&self, file: &mut MemoryBuffer) -> Result<()> {
+        file.write_i32(self.last_hp)?;
+        file.write_i32(self.power)?;
+        file.write_i32(self.regeneration)?;
+        file.write_i32(self.power_regen)?;
+        file.write_i32(self.reload)?;
+        file.write_i32(self.search)?;
+        file.write_f32(self.heal_search)?;
+        file.write_i32(self.wake)?;
+        file.write_i32(self.work)?;
+        file.write_u32(self.next_trigger)?;
+        file.write_u32(self.updates)?;
+        let has_orders = self.orders != Orders::default();
+        file.write_u8(
+            u8::from(self.built)
+                | u8::from(self.commandable) << 1
+                | u8::from(self.deletable) << 2
+                | u8::from(self.paid) << 3
+                | u8::from(has_orders) << 4
+                | u8::from(self.ambient.is_some()) << 5,
+        )?;
+        if has_orders {
+            self.orders.write(file)?;
+        }
+        if let Some(cmd) = &self.ambient {
+            cmd.write(file)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn read(file: &mut MemoryBuffer) -> Result<Self> {
+        let last_hp = file.read_i32()?;
+        let power = file.read_i32()?;
+        let regeneration = file.read_i32()?;
+        let power_regen = file.read_i32()?;
+        let reload = file.read_i32()?;
+        let search = file.read_i32()?;
+        let heal_search = file.read_f32()?;
+        let wake = file.read_i32()?;
+        let work = file.read_i32()?;
+        let next_trigger = file.read_u32()?;
+        let updates = file.read_u32()?;
+        let flags = file.read_u8()?;
+        if flags > 63 || !heal_search.is_finite() {
+            return Err(Error::Failed);
+        }
+        Ok(Self {
+            orders: if flags & 16 != 0 { Orders::read(file)? } else { Orders::default() },
+            ambient: if flags & 32 != 0 { Some(Ambient::read(file)?) } else { None },
+            last_hp,
+            power,
+            regeneration,
+            power_regen,
+            reload,
+            search,
+            heal_search,
+            wake,
+            work,
+            next_trigger,
+            updates,
+            built: flags & 1 != 0,
+            commandable: flags & 2 != 0,
+            deletable: flags & 4 != 0,
+            paid: flags & 8 != 0,
+        })
+    }
+}

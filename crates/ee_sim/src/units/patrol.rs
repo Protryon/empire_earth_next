@@ -617,7 +617,7 @@ impl PatrolRead {
                     io.f[..3].copy_from_slice(&p);
                 }
                 if matches!(self, Self::Destination) {
-                    host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
+                    super::rust_goal::Destination::GroupOnly.reserve(host, a, [io.f[0], io.f[1], io.f[2]]);
                 }
             }
             Self::PatrolTarget => return p.target_handle() as i64,

@@ -78,8 +78,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
-    fn kill_stranded(&mut self, unit: u64);
-    fn kill_unit(&mut self, player: u64, unit: u64);
     fn apply_camouflage(&mut self, player: u64, on: bool);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
@@ -361,17 +359,17 @@ pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
 
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
 /// emptied.
-pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let mut walk = ListWalk::Backward(None);
-    while let Some(unit) = h.next_entry(p, PlayerList::Stranded, &mut walk) {
-        if unit == 0 {
-            continue;
+#[cfg(not(test))]
+pub fn kill_stranded_units(h: &mut super::group_host::GameGroups<'_>, p: u64) {
+    use super::group_host::GroupWorld;
+    use super::player_units::{StrandedAction, StrandedCleanup};
+    let mut cleanup = StrandedCleanup::new(p);
+    while let Some(next) = h.update_world(|world| cleanup.advance(world)) {
+        match next {
+            StrandedAction::Kill(unit) => unit.kill(h.world_owner(), false, false, false),
+            StrandedAction::Release(last) => last.finish(h.world_owner()),
         }
-        h.kill_stranded(unit);
-        h.kill_unit(p, unit);
-        h.release_held_unit(unit);
     }
-    h.list_clear(p, PlayerList::Stranded, false);
 }
 
 /// The point can have its own patrol, distinct from the town's route.
@@ -798,6 +796,45 @@ impl RepairRecords for crate::World {
     }
 }
 
+/// Saved computer tasks can refer to towns owned by later seats. From save
+/// 0.260, restore them in seat order after the last town has been rebuilt.
+/// Replacing a controller can destroy it before then, so any replacement
+/// makes the entire roster use the original per-player order.
+#[must_use]
+pub struct RosterRepair {
+    version: (u32, u32),
+    deferred: Option<Vec<(u64, i32)>>,
+}
+
+impl RosterRepair {
+    /// Assign a scenario slot while its player can still be staged.
+    pub fn claim_slot(world: &mut crate::World, player: u64, name: &[u8]) {
+        let seat = world.player_by_handle_mut(player).expect("loaded scenario player");
+        seat.names.mName.assign_bytes(name);
+        if !seat.is_human() {
+            seat.computer_mut().expect("loaded computer player").fields.mReplaceOnLoad = true;
+        }
+    }
+
+    /// Check again after the player's own repair, just before replacing it.
+    pub fn needs_replacement(world: &crate::World, player: u64) -> bool {
+        let seat = world.player_by_handle(player).expect("loaded roster player");
+        !seat.objects.mComputerPlayer.is_null()
+            && seat.computer().expect("linked computer player").fields.mReplaceOnLoad
+    }
+
+    pub fn new(world: &crate::World, version: (u32, u32), players: &[u64]) -> Self {
+        let defer = crate::save_versions::EESaveHasTowns(version.0, version.1)
+            && !players.iter().any(|&player| Self::needs_replacement(world, player));
+        Self { version, deferred: defer.then(Vec::new) }
+    }
+
+    /// A replacement copy or closed player has no subsequent roster pass.
+    pub fn individual(version: (u32, u32)) -> Self {
+        Self { version, deferred: None }
+    }
+}
+
 enum LinkPhase {
     Units(u64),
     Routes(Routes),
@@ -809,7 +846,7 @@ enum LinkPhase {
     Done,
 }
 
-pub enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
+pub(super) enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
     Unit(super::dop_repair::PendingRepair),
     Blink,
     Groups,
@@ -823,23 +860,22 @@ pub enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
 /// The load pass performs the HUD operation between restoring towns and sites.
 /// No player or world borrow crosses that boundary.
 #[must_use = "finish restoring the player's sites, groups, events and technologies"]
-pub struct PlayerRepair {
+pub(super) struct PlayerRepair {
     player: u64,
     version: (u32, u32),
     air_traffic: i32,
-    blink: bool,
     phase: LinkPhase,
 }
 
 /// Rebuild the base player, patrols, air traffic and towns after applying civilization effects.
-pub fn begin_repair(player: u64, version: (u32, u32)) -> PlayerRepair {
-    PlayerRepair { player, version, air_traffic: OK, blink: false, phase: LinkPhase::Units(0) }
+pub(super) fn begin_repair(player: u64, version: (u32, u32)) -> PlayerRepair {
+    PlayerRepair { player, version, air_traffic: OK, phase: LinkPhase::Units(0) }
 }
 
 impl PlayerRepair {
     /// Resume after the last game callback. A silent HUD check can
     /// restore sites and wonders immediately in the same roster borrow.
-    pub fn advance(&mut self, world: &mut crate::World) -> RepairCallback {
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> RepairCallback {
         self.advance_links(world)
     }
 
@@ -888,9 +924,11 @@ impl PlayerRepair {
                     }
                 }
                 LinkPhase::Blink => {
-                    self.blink = records.has_civ_points(p);
                     self.phase = LinkPhase::Placements;
-                    if self.blink {
+                    if records.has_civ_points(p) {
+                        // The legacy blink routine always returned OK, even
+                        // without a HUD. Its success supersedes traffic status.
+                        self.air_traffic = OK;
                         return RepairCallback::Blink;
                     }
                 }
@@ -919,14 +957,10 @@ impl PlayerRepair {
         }
     }
 
-    /// The blink result replaces the last air traffic result when present.
-    /// That status gates active selection repair. The event result is returned.
-    pub fn repair_groups<H: PlayerBodyHost>(&self, h: &mut H, blink_result: Option<i32>) -> i32 {
-        debug_assert_eq!(self.blink, blink_result.is_some());
+    pub(super) fn repair_groups<H: PlayerBodyHost>(&self, h: &mut H) -> i32 {
         let p = self.player;
         let version = self.version;
-        let mut result = blink_result.unwrap_or(self.air_traffic);
-        if result == OK {
+        if self.air_traffic == OK {
             go::repair_pointers(h, go::GroupSource::Active(p));
         }
         for index in 0..20 {
@@ -937,7 +971,7 @@ impl PlayerRepair {
             h.herd_repair(herd, version);
         }
         h.register_herds(p);
-        result = h.events_repair(p, version);
+        let result = h.events_repair(p, version);
         h.requeue(p);
         go::copy_player_selection(h, p);
         result
@@ -1627,12 +1661,108 @@ pub mod game {
     use crate::units::player_native::PlayerMutation;
     use crate::units::{
         player::{self, PlayerQuery},
-        player_events, player_lists, player_native as native, player_rest, player_units, unit_calls as vc,
-        upgrade_media,
+        player_events, player_lists, player_native as native, player_rest, player_units, upgrade_media,
     };
 
     use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
     use std::ops::ControlFlow::{self, Break, Continue};
+
+    impl RosterRepair {
+        /// Re-resolve the controllers now that every surviving town is installed.
+        pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+            use crate::cp::player_game::{restore_managers, Cp};
+            if let Some(queue) = self.deferred {
+                for (player, result) in queue {
+                    restore_managers(&Cp::in_world(owner, player), self.version, result);
+                }
+            }
+        }
+    }
+
+    /// Restore one player's links after reapplying its purchased civilization.
+    /// Only presentation leaves the engine. A callback can change the next unit
+    /// in the roster, so take a fresh world borrow for each subsequent step.
+    #[must_use]
+    pub struct LoadedPlayerRepair<'a> {
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        links: PlayerRepair,
+        computer: Option<crate::cp::place_game::EeCpPlaceCtx>,
+        roster: &'a mut RosterRepair,
+        events: Option<i32>,
+    }
+
+    impl<'a> LoadedPlayerRepair<'a> {
+        pub fn new(
+            owner: &'a dyn crate::world::game_hooks::GameWorld,
+            player: u64,
+            roster: &'a mut RosterRepair,
+        ) -> Self {
+            let computer = crate::cp::player_game::computer_context(owner, player);
+            Self { owner, links: begin_repair(player, roster.version), computer, roster, events: None }
+        }
+
+        pub fn advance(&mut self, world: &mut crate::World) -> RepairStep<'_, 'a> {
+            let callback = self.links.advance(world);
+            RepairStep { callback, load: self }
+        }
+    }
+
+    #[must_use]
+    pub struct RepairStep<'step, 'session> {
+        callback: RepairCallback,
+        load: &'step mut LoadedPlayerRepair<'session>,
+    }
+
+    #[must_use]
+    #[derive(Debug, Eq, PartialEq)]
+    pub enum RepairProgress {
+        Continue,
+        Blink,
+        Diagnostic(String),
+        Done,
+    }
+
+    impl RepairStep<'_, '_> {
+        /// Run after the world borrow ends, including the final manager pass.
+        pub fn resume(self) -> RepairProgress {
+            use crate::units::player_areas::Areas;
+            let load = self.load;
+            let owner = load.owner;
+            let player = load.links.player;
+            match self.callback {
+                RepairCallback::Unit(repair) => repair.finish(owner),
+                RepairCallback::Relink { unit, group } => crate::units::cu_world::set_patrol_group(
+                    &mut crate::units::cu_body::game::Game::for_owner(owner),
+                    unit,
+                    group,
+                ),
+                RepairCallback::AddBuilding(unit) => {
+                    if player != 0 {
+                        native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
+                    }
+                }
+                RepairCallback::Refresh(route) => route.apply(owner),
+                RepairCallback::Diagnostic(text) => return RepairProgress::Diagnostic(text),
+                RepairCallback::Blink => return RepairProgress::Blink,
+                RepairCallback::Groups => {
+                    load.events = Some(load.links.repair_groups(&mut GameGroups::for_owner(owner)));
+                }
+                RepairCallback::Done => {
+                    if let Some(ctx) = load.computer.take() {
+                        let result = load.events.expect("group repair precedes manager repair");
+                        if let Some(queue) = &mut load.roster.deferred {
+                            queue.push((ctx.player, result));
+                        } else {
+                            use crate::cp::player_game::{restore_managers, Cp};
+                            restore_managers(&Cp { owner, ctx }, load.links.version, result);
+                        }
+                    }
+                    return RepairProgress::Done;
+                }
+            }
+            RepairProgress::Continue
+        }
+    }
 
     enum ResetPhase {
         Register(Box<crate::world::Player>),
@@ -1969,12 +2099,6 @@ pub mod game {
                 fn plan_patrol(&mut self, group: u64) {
                     // Restoring a patrol enqueues patrol goals, never local order markers.
                     crate::units::ag::plan(&mut crate::units::ag_host::AgGame{owner:self.world_owner(),markers:false}, group);
-                }
-                fn kill_stranded(&mut self, unit: u64) {
-                    vc::game::kill_for(self.world_owner(),unit, false, false, false);
-                }
-                fn kill_unit(&mut self, player: u64, unit: u64) {
-                    player_units::kill_unit(self.world_owner(), player, unit, false);
                 }
                 fn apply_camouflage(&mut self,player:u64,on:bool) {
                     self.update_world(|world| {
@@ -2736,6 +2860,46 @@ mod borrowed_player_tests {
 }
 
 #[test]
+fn scenario_claims_control_the_entire_rosters_manager_timing() {
+    use super::player_kind::EeUnitsPlayerKindTag;
+    use super::player_objects::ComputerPlayerHandle;
+    use crate::wide_text::WideText;
+    use crate::world::Player;
+
+    let mut world = crate::World::new();
+    let mut human = Box::new(Player::new());
+    human.kind.mKind = EeUnitsPlayerKindTag::Human;
+    human.names.mName = WideText::new();
+    let human = world.register_unplaced_player(human);
+    let mut computer = Box::new(Player::new_computer());
+    computer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    computer.names.mName = WideText::new();
+    computer.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(computer.as_handle() as usize);
+    let computer = world.register_unplaced_player(computer);
+    let players = [human, computer];
+
+    RosterRepair::claim_slot(&mut world, human, b"original");
+    assert_eq!(world.player_by_handle(human).unwrap().names.mName.bytes(), b"original");
+    assert!(!RosterRepair::needs_replacement(&world, human));
+    assert!(RosterRepair::new(&world, (0, 259), &players).deferred.is_none());
+    let roster = RosterRepair::new(&world, (0, 260), &players);
+    assert_eq!(roster.version, (0, 260));
+    assert!(roster.deferred.is_some());
+    assert!(RosterRepair::individual((0, 260)).deferred.is_none());
+
+    RosterRepair::claim_slot(&mut world, computer, b"replacement");
+    world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), computer);
+    assert_eq!(world.player_by_handle(computer).unwrap().names.mName.bytes(), b"replacement");
+    assert!(RosterRepair::needs_replacement(&world, computer));
+    assert!(RosterRepair::new(&world, (0, 260), &players).deferred.is_none());
+    assert!(RosterRepair::new(&world, (1, 0), &[human]).deferred.is_some());
+
+    // Replacement is sampled again after restoring the player's managers.
+    world.player_by_handle_mut(computer).unwrap().computer_mut().unwrap().fields.mReplaceOnLoad = false;
+    assert!(!RosterRepair::needs_replacement(&world, computer));
+}
+
+#[test]
 fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
@@ -2751,13 +2915,8 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     let civilization = &mut world.player_by_handle_mut(handle).unwrap().civilization;
     civilization.mNoPointsAdded = false;
     civilization.mAvailablePoints = 1;
-    let mut repair = PlayerRepair {
-        player: handle,
-        version: (0, 254),
-        air_traffic: 3,
-        blink: false,
-        phase: LinkPhase::Routes(Routes::default()),
-    };
+    let mut repair =
+        PlayerRepair { player: handle, version: (0, 254), air_traffic: 3, phase: LinkPhase::Routes(Routes::default()) };
     assert!(matches!(repair.advance(&mut world), RepairCallback::Blink));
     assert_eq!(repair.air_traffic, OK);
     let lists = world.player_by_handle(handle).unwrap().lists.as_ref().unwrap();

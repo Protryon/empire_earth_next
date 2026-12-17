@@ -41,7 +41,7 @@ struct Mock {
     shuffled: Vec<Vec<u32>>,
     acquired: Vec<Acquisition>,
     restored: Vec<(u64, u32, usize)>,
-    announcements: Vec<(u64, Vec<u8>)>,
+    announcements: Vec<(u64, Acquired)>,
     copied: Vec<(u64, u64)>,
     rebuilt: Vec<u64>,
     children: Vec<(u64, u64)>,
@@ -114,20 +114,20 @@ impl ConstructionHost for Mock {
         self.shuffled.push(upgrades.to_vec());
         upgrades.reverse();
     }
-    fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>) {
+    fn acquisition(&mut self, kind: Acquisition) -> (u32, Acquired) {
         self.acquired.push(kind);
         (
             match kind {
                 Acquisition::Power { .. } => 77,
                 Acquisition::Upgrade(u) => u,
             },
-            b"gift".to_vec(),
+            Acquired::Power(42),
         )
     }
-    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: &[u8]) {
+    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: Acquired) {
         self.restored.push((grant.player, grant.points, self.log.len()));
         if self.local == grant.player {
-            self.announcements.push((grant.source, name.to_vec()));
+            self.announcements.push((grant.source, name));
         }
     }
     fn grant(&mut self, player: u64, upgrade: u32) {
@@ -411,7 +411,7 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     assert_eq!(h.grants[0].1, 77);
     assert_eq!(h.restored, [(PLAYER, 12, h.grants[0].2)]);
     assert!(h.shuffled.is_empty());
-    assert_eq!(h.announcements, [(UNIT, b"gift".to_vec())]);
+    assert_eq!(h.announcements, [(UNIT, Acquired::Power(42))]);
     assert_eq!(h.created[0].class, 32);
     // the conversion's statistics: the new owner's series 5, then the building series of the old owner
     assert_eq!(h.stats[0], (PLAYER, 5));
@@ -729,14 +729,6 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     assert_eq!([first, second, pending].map(hp), [24, 2, 10]);
 }
 
-#[test]
-fn upgrade_text_preserves_the_resource_adapters_inverted_result() {
-    assert_eq!(upgrade_text(0.105, None, || None, || false), b":  11%");
-    assert!(upgrade_text(0.105, Some(vec![1]), || panic!(), || panic!()).is_empty());
-    assert!(upgrade_text(0.105, None, || Some(vec![2]), || panic!()).is_empty());
-    assert!(upgrade_text(0.105, None, || None, || true).is_empty());
-}
-
 impl WaitingWorkers for Mock {
     fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
         self.inspected.push(unit);
@@ -898,12 +890,6 @@ fn influence_regions_use_search_order_and_signed_truncation() {
     assert_eq!([rect.left, rect.top, rect.right, rect.bottom], [-1, 1, 5, 7]);
     assert!(influence_rect(area, 0).is_none());
     assert!(influence_rect(area, -1).is_none());
-}
-
-#[test]
-fn adaptation_format_preserves_the_remaining_bytes() {
-    assert_eq!(adaptation_message(b"\xff%s:%s", b"name"), b"\xffname:%s");
-    assert_eq!(adaptation_message(b"literal", b"name"), b"literal");
 }
 
 #[test]

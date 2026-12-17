@@ -1,5 +1,6 @@
 //! Unit notifications resolve the unit and its linked records in the same World
 //! as the receiving player's state. Only scalar values survive the read phase.
+use super::next_scan::Roster;
 use super::units_state::*;
 use super::CpHandle;
 use crate::world::{ClassView, PlayerView, UnitView};
@@ -25,58 +26,6 @@ pub(super) enum Notice {
 pub(super) enum Event<'a> {
     Swaps(&'a [(u64, u64)]),
     Unit(u64, Notice),
-}
-
-/// Only a running standalone session can use installed seats directly.
-/// During game setup a staged player must wait for roster publication.
-#[derive(Clone, Copy)]
-enum Roster<'w> {
-    Published(crate::world::WorldView<'w>),
-    Installed(&'w World),
-}
-
-impl<'w> Roster<'w> {
-    fn current(world: &'w World) -> Option<Self> {
-        if let Some(view) = crate::world::WorldView::from_world(world) {
-            return Some(Self::Published(view));
-        }
-        #[cfg(not(test))]
-        if world.ai_schedule.installed {
-            return Some(Self::Installed(world));
-        }
-        world.shared.clock.standalone_speed().map(|_| Self::Installed(world))
-    }
-
-    fn num_players(self) -> u64 {
-        match self {
-            Self::Published(view) => view.num_players(),
-            Self::Installed(_) => crate::ids::PlayerId::MAX_SLOTS as u64,
-        }
-    }
-
-    fn player(self, slot: usize) -> Option<PlayerView<'w>> {
-        match self {
-            Self::Published(view) => view.player(slot),
-            Self::Installed(world) => PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?),
-        }
-    }
-
-    fn computer(self, player: PlayerView<'_>) -> Option<CpHandle> {
-        match self {
-            Self::Published(_) => {
-                let cp = CpHandle(player.computer_player_handle());
-                (!cp.is_null()).then_some(cp)
-            }
-            Self::Installed(_) => player.player().computer().map(|_| CpHandle(player.handle())),
-        }
-    }
-
-    fn time(self) -> i32 {
-        match self {
-            Self::Published(view) => view.game_time() as i32,
-            Self::Installed(world) => world.shared.clock.saved().mGameTime,
-        }
-    }
 }
 
 /// Unlike direct notifications, damage credit arrives as a player slot.

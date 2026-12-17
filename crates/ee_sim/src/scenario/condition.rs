@@ -100,17 +100,34 @@ pub fn choose_player_recorded<H: Host>(host: &mut H, kind: i32, single: bool, li
 /// random/every computer, 5/6 a random player with/without nature, 7+ player n-6) as the players and the chosen one
 /// (-1 for none or a group).
 pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool) -> (i32, Vec<i32>) {
-    let count = host.read(ScenarioRead::NumPlayers) as u32;
-    let choices = PlayerChoice::read(kind, count, |slot, human| {
-        let op = if human { ScenarioRead::PlayerHuman(slot) } else { ScenarioRead::PlayerComputer(slot) };
-        host.read(op) != 0
-    });
-    choices.resolve(single, |low, high| host.read(ScenarioRead::Random(low, high)) as i32)
+    host.select_players(kind.into(), single)
+}
+
+/// Decode the wire choice once. Reading candidates and drawing from
+/// them must agree about whether nature participates and whether a
+/// random choice consumes the simulation stream.
+#[derive(Clone, Copy)]
+pub enum PlayerSelector {
+    Nature,
+    Seat(i32),
+    ByController { human: bool, random: bool },
+    Random { include_nature: bool },
+}
+
+impl From<i32> for PlayerSelector {
+    fn from(value: i32) -> Self {
+        match value {
+            0 => Self::Nature,
+            1..=4 => Self::ByController { human: matches!(value, 1 | 3), random: value <= 2 },
+            5 | 6 => Self::Random { include_nature: value == 5 },
+            _ => Self::Seat(value.wrapping_sub(6)),
+        }
+    }
 }
 
 /// Resolve all roster queries before a random draw can reenter that roster.
 pub(super) struct PlayerChoice {
-    kind: i32,
+    selector: PlayerSelector,
     count: u32,
     players: Vec<i32>,
 }
@@ -122,45 +139,82 @@ impl PlayerChoice {
         kind: u32,
         rules: crate::units::player_econ::PopulationRules,
     ) -> bool {
-        let player = |slot: i32| crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id));
-        let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
-        let choice = Self::read(kind as i32, count, |slot, human| {
-            player(slot).is_some_and(|p| if human { p.is_human() } else { p.is_computer() })
-        });
-        choice.players.into_iter().filter_map(player).all(|p| crate::cp::player_game::can_recount(world, p, rules))
+        Self::installed_players(world, (kind as i32).into())
+            .all(|p| crate::cp::player_game::can_recount(world, p, rules))
     }
-    pub(super) fn read(kind: i32, count: u32, mut matches: impl FnMut(i32, bool) -> bool) -> Self {
-        let mut players = Vec::new();
-        match kind {
-            0 => players.push(0),
-            1..=4 => {
-                for i in 1..count {
-                    if matches(i as i32, kind == 1 || kind == 3) {
-                        players.push(i as i32);
-                    }
+
+    /// All installed candidates, in scenario order, before any random choice.
+    #[cfg(not(test))]
+    pub(super) fn installed_players(
+        world: &crate::World,
+        selector: PlayerSelector,
+    ) -> impl Iterator<Item = &crate::world::Player> {
+        Self::installed_slots(world, selector)
+            .into_iter()
+            .filter_map(move |slot| crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id)))
+    }
+    #[cfg(not(test))]
+    pub(super) fn installed_slots(world: &crate::World, selector: PlayerSelector) -> Vec<i32> {
+        Self::installed(world, selector).players
+    }
+
+    pub(super) fn installed(world: &crate::World, selector: PlayerSelector) -> Self {
+        let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
+        Self::read(selector, count, |slot, human| {
+            crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
+                if human {
+                    p.is_human()
+                } else {
+                    p.is_computer()
                 }
-            }
-            5 | 6 => players.extend((u32::from(kind == 6)..count).map(|slot| slot as i32)),
-            _ => {
-                let slot = kind.wrapping_sub(6);
+            })
+        })
+    }
+    pub(super) fn read(selector: PlayerSelector, count: u32, mut matches: impl FnMut(i32, bool) -> bool) -> Self {
+        let mut players = Vec::new();
+        match selector {
+            PlayerSelector::Nature => players.push(0),
+            PlayerSelector::Seat(slot) => {
                 if slot < count as i32 {
                     players.push(slot);
                 }
             }
+            PlayerSelector::ByController { human, .. } => {
+                for i in 1..count {
+                    if matches(i as i32, human) {
+                        players.push(i as i32);
+                    }
+                }
+            }
+            PlayerSelector::Random { include_nature } => {
+                players.extend((u32::from(!include_nature)..count).map(|slot| slot as i32))
+            }
         }
-        Self { kind, count, players }
+        Self { selector, count, players }
+    }
+
+    /// A fixed seat or roster needs no RNG observer boundary. A controller
+    /// shuffle of zero or one entry also leaves the order unchanged.
+    pub(super) fn fixed(self) -> Result<Vec<i32>, Self> {
+        match self.selector {
+            PlayerSelector::Random { .. } => Err(self),
+            PlayerSelector::ByController { random: true, .. } if self.players.len() > 1 => Err(self),
+            _ => Ok(self.players),
+        }
     }
 
     pub(super) fn resolve(self, single: bool, mut draw: impl FnMut(i32, i32) -> i32) -> (i32, Vec<i32>) {
-        let Self { kind, count, mut players } = self;
-        let result = match kind {
-            1 | 2 if !players.is_empty() => {
+        let Self { selector, count, mut players } = self;
+        let result = match selector {
+            PlayerSelector::ByController { random: true, .. } if !players.is_empty() => {
                 shuffle_with(&mut players, draw);
                 players[0]
             }
-            1..=4 => return (-1, players),
-            5 | 6 => draw(i32::from(kind == 6), count.wrapping_sub(1) as i32),
-            _ => return (players.first().copied().unwrap_or(-1), players),
+            PlayerSelector::ByController { .. } => return (-1, players),
+            PlayerSelector::Random { include_nature } => draw(i32::from(!include_nature), count.wrapping_sub(1) as i32),
+            PlayerSelector::Nature | PlayerSelector::Seat(_) => {
+                return (players.first().copied().unwrap_or(-1), players)
+            }
         };
         if single {
             players = vec![result];

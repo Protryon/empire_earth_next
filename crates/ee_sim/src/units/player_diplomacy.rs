@@ -353,12 +353,19 @@ enum StanceAction {
     Redraw(Option<Arc<MiniMap>>),
 }
 
+#[derive(Clone, Copy)]
 struct StanceEdit {
     other: u64,
     stance: u32,
 }
 
 impl StanceEdit {
+    // A network slot can differ from the player's raw ID during slot changes.
+    fn start(self, r: &mut impl Relations, map: bool, target: u32) -> (bool, StanceAction) {
+        let allied = r.view(0, target as usize).stance == 0;
+        (allied, self.begin(r, map))
+    }
+
     fn begin(&self, r: &mut impl Relations, map: bool) -> StanceAction {
         let me = r.view(0, 0);
         let other = r.view(self.other, me.id);
@@ -413,8 +420,14 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         map: bool,
         redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
     ) -> Option<TeamChange> {
-        let [a, b] = ids;
-        let allied = self.apply_stance(owner, other, stance, map, Some(b as usize), redraw);
+        let edit = StanceEdit { other, stance };
+        let (allied, action) = self.h.relations(|r| edit.start(r, map, ids[1]));
+        self.finish_stance(owner, edit, action, redraw);
+        self.reconcile_stance(ids, edit, allied)
+    }
+
+    fn reconcile_stance(&mut self, [a, b]: [u32; 2], edit: StanceEdit, allied: bool) -> Option<TeamChange> {
+        let StanceEdit { other, stance } = edit;
         if allied == (stance == 0) {
             return None;
         }
@@ -431,25 +444,19 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         map: bool,
         redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
     ) {
-        self.apply_stance(owner, other, stance, map, None, redraw);
+        let edit = StanceEdit { other, stance };
+        let action = self.h.relations(|r| edit.begin(r, map));
+        self.finish_stance(owner, edit, action, redraw);
     }
 
-    /// The network slot may differ from the other player's raw ID while
-    /// slots change. Read the original alliance in the same initial pass.
-    fn apply_stance(
+    fn finish_stance(
         &mut self,
         owner: &dyn GameWorld,
-        other: u64,
-        stance: u32,
-        map: bool,
-        slot: Option<usize>,
+        edit: StanceEdit,
+        mut action: StanceAction,
         redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
-    ) -> bool {
-        let edit = StanceEdit { other, stance };
-        let (allied, mut action) = self.h.relations(|r| {
-            let allied = slot.is_some_and(|index| r.view(0, index).stance == 0);
-            (allied, edit.begin(r, map))
-        });
+    ) {
+        let StanceEdit { other, stance } = edit;
         let joining = stance == 0;
         loop {
             action = match action {
@@ -494,7 +501,6 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                 }
             }
         }
-        allied
     }
 
     /// `AddSightSharer` (`add`) / `RemoveSightSharer`: player `other` in or out of the sharers, the land
@@ -556,7 +562,35 @@ pub struct WorldStance {
     pub map: bool,
 }
 
+/// Network admission can already borrow both participants. Continue
+/// after releasing that edit, up to the redraw and team reconciliation.
+#[must_use]
+pub struct PendingStance {
+    pub sender: u64,
+    ids: [u32; 2],
+    edit: StanceEdit,
+    allied: bool,
+    action: StanceAction,
+}
+
+impl PendingStance {
+    pub fn finish(self, owner: &dyn GameWorld, redraw: impl FnOnce(Option<Arc<MiniMap>>)) {
+        let refs = crate::units::player::refs_of(owner, self.sender).expect("live player");
+        with_ref(&refs, |player| {
+            player.finish_stance(owner, self.edit, self.action, |_, minimap| redraw(minimap));
+            player.reconcile_stance(self.ids, self.edit, self.allied);
+        });
+    }
+}
+
 impl WorldStance {
+    pub(crate) fn begin(self, world: &mut crate::World) -> PendingStance {
+        let Self { ids, players: [sender, other], stance, map } = self;
+        let edit = StanceEdit { other, stance };
+        let (allied, action) = edit.start(&mut PlayerEdit { world, player: sender }, map, ids[1]);
+        PendingStance { sender, ids, edit, allied, action }
+    }
+
     /// AI orders update simulation state immediately. The game redraws after the AI turn.
     #[cfg(not(test))]
     pub(crate) fn apply(self, owner: &dyn GameWorld) {

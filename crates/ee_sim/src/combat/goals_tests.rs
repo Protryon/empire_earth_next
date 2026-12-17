@@ -429,24 +429,33 @@ struct World {
 }
 
 impl Actions for World {
-    fn physics_action(&mut self, arg: i32) {
-        self.answer(Step::PhysicsAction, arg);
-    }
     fn stop_for_turn(&mut self) -> Option<i32> {
-        self.physics_action(1);
+        self.answer(Step::PhysicsAction, 1);
         (self.answer(Step::Faces, 0) == 0).then(|| self.answer(Step::Animation, 0))
     }
     fn set_animation(&mut self, arg: i32) {
         self.answer(Step::SetAnimation, arg);
     }
-    fn drop_path(&mut self) {
+    fn drop_path(&mut self, end: PathEnd) {
+        match end {
+            PathEnd::Turn => {}
+            PathEnd::FaceGround => {
+                self.answer(Step::PhysicsAction, 1);
+            }
+            PathEnd::Attack => {
+                self.answer(Step::SearchTimer, 0);
+            }
+        }
         self.answer(Step::DropPath, 0);
+        if matches!(end, PathEnd::Attack) {
+            self.answer(Step::PathAttempts, 0);
+        }
     }
     fn retarget_gate(&mut self) {
         self.answer(Step::RetargetGate, 0);
     }
     fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32) {
-        self.physics_action(1);
+        self.answer(Step::PhysicsAction, 1);
         let set = match source {
             ShotSource::Unit => self.answer(Step::AttackFrameSet, 0),
             ShotSource::Ground { over_walls: true } if self.answer(Step::FiringHigh, 0) != 0 => HIGH_FIRING_ANIMATION,
@@ -454,21 +463,14 @@ impl Actions for World {
         };
         (set, self.answer(Step::SoundFrame, set))
     }
-    fn fire_on_frame(&mut self, sound: i32) -> i32 {
+    fn fire_or_reload(&mut self, sound: i32, reload: i32) -> i32 {
         let frame = self.answer(Step::Frame, 0);
         if sound == frame {
             self.answer(Step::FireShot, 0);
+        } else {
+            self.answer(Step::ReloadTimer, reload);
         }
         frame
-    }
-    fn reload_timer(&mut self, arg: i32) {
-        self.answer(Step::ReloadTimer, arg);
-    }
-    fn search_timer(&mut self, arg: i32) {
-        self.answer(Step::SearchTimer, arg);
-    }
-    fn path_attempts(&mut self, arg: i32) {
-        self.answer(Step::PathAttempts, arg);
     }
 }
 impl World {
@@ -490,6 +492,32 @@ fn plan(
     let logged: Vec<_> = r.log[..r.count as usize].iter().map(|o| (o.op, o.arg)).collect();
     assert_eq!(logged, world.issued.iter().map(|&(o, arg)| (o as i32, arg)).collect::<Vec<_>>());
     (world.issued, r)
+}
+
+#[test]
+fn path_end_resets_only_the_fields_owned_by_the_current_action() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, true, 9);
+    world.goals_mut().get_mut(goal).unwrap().path_attempts = 3;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCurrentPhysicsAction = 2;
+    unit.complex.mTargetSearchTimer = 17;
+    unit.complex.mCollisionResolutionCount = 5.;
+    let (id, _) = world.units_mut().insert(unit, false);
+    PathEnd::FaceGround.apply(UnitStep::retained(&mut world, id), goal.to_raw());
+    let record = &world.units().get(id).unwrap().complex;
+    assert_eq!(record.mCurrentPhysicsAction, 1);
+    assert_eq!(record.mCollisionResolutionCount, 0.);
+    assert_eq!(record.mTargetSearchTimer, 17);
+    assert_eq!(world.goals().get(goal).unwrap().path_attempts, 3);
+
+    world.units_mut().get_mut(id).unwrap().complex.mCurrentPhysicsAction = 2;
+    PathEnd::Attack.apply(UnitStep::retained(&mut world, id), goal.to_raw());
+    let record = &world.units().get(id).unwrap().complex;
+    assert_eq!(record.mCurrentPhysicsAction, 2);
+    assert_eq!(record.mTargetSearchTimer, 0);
+    assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
 }
 
 #[test]

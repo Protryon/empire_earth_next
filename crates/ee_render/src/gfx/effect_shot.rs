@@ -216,12 +216,7 @@ pub(crate) fn shot<H: Effect3DHost>(
                     explode(&mut r.shot);
                     0
                 }
-                ShotStep::Hit(hit) => {
-                    h.shot_hit(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
-                    h.tracer_hit(hit);
-                    7
-                }
-                ShotStep::Finished => 7,
+                ShotStep::Hit(_) | ShotStep::Finished => 7,
             }
         }
         _ => 0,

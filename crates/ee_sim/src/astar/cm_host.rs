@@ -15,7 +15,7 @@ fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
 }
 
 pub(crate) fn contains_in(world: &crate::World, h: u64, p: TilePoint) -> bool {
-    super::area_ops::area_contains_in(world, h, p)
+    super::area_ops::area_contains_in(world, h, p, super::area_ops::GeometryCapture::TopLevel)
 }
 
 pub fn area_create_in(world: &mut crate::World, h: u64, points: &[TilePoint]) {
