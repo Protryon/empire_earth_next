@@ -10,6 +10,7 @@ use ee_sim::world::view::{PublishedWorld, WorldRecords};
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
+const MORALE: i32 = 13;
 const CONSCRIPTION: i32 = 20;
 const LINE_OF_SIGHT: i32 = 25;
 const CASTER: u32 = 0x0100_0001;
@@ -19,7 +20,7 @@ const PRICE: i32 = 15;
 
 #[derive(Default)]
 struct Header {
-    spell: EeCalamityClassFields,
+    spells: Vec<EeCalamityClassFields>,
     rts: EeRtsWorldFields,
     fields: EeWorldFields,
     options: ee_sim::app::options_fields::EeAppOptionsFields,
@@ -93,12 +94,21 @@ impl Session {
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(parent);
         }
         let mut header = Box::<Header>::default();
-        header.spell.mClassEnum = kind;
+        let mut spell = EeCalamityClassFields { mClassEnum: kind, ..Default::default() };
         if kind == LINE_OF_SIGHT {
-            header.spell.mLifeTime = 10.;
-            header.spell.mSightBonus = 3.;
+            spell.mLifeTime = 10.;
+            spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if kind == MORALE {
+            header.spells = vec![
+                EeCalamityClassFields { mPositive: true, mEffectDuration: 3, mLifeTime: 10., ..spell },
+                EeCalamityClassFields { mPositive: false, mEffectDuration: 2, mLifeTime: 6., ..spell },
+                EeCalamityClassFields { mPositive: true, mEffectDuration: 3, mLifeTime: 2., ..spell },
+            ];
+        } else {
+            header.spells.push(spell);
         }
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
@@ -114,13 +124,17 @@ impl Session {
         };
         GameSession::publish(&mut world, publication);
         world.set_player(seat, player);
-        let snapshot = ClassSnapshot::read(address(&header.spell) as u64, &header.spell);
-        world.shared.environment.calamities.replace_classes(vec![Some(snapshot)]);
+        let classes = header.spells.iter().map(|row| Some(ClassSnapshot::read(address(row) as u64, row))).collect();
+        world.shared.environment.calamities.replace_classes(classes);
         Self { store: WorldStore::new(world), ids, _header: header }
     }
 
     fn issue(&self, target: u32, expected: bool) {
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Unit(target) };
+        self.issue_class(0, target, expected);
+    }
+
+    fn issue_class(&self, class: u32, target: u32, expected: bool) {
+        let order = CastOrder { class, caster: CASTER, player: 1, target: CastTarget::Unit(target) };
         let admission = self.store.update(|world| order.issue(world));
         assert_eq!(admission.accepted(), expected);
         assert_eq!(admission.finish(&self.store), expected);
@@ -185,19 +199,18 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.check(0, true, [1; 3]);
 }
 
-#[test]
-fn restored_conscription_releases_repaired_links_without_repeating_start() {
+fn restore_part_cast(session: &Session, class: u32, age: f32, applied: bool) {
     use ee_sim::tech::calamity_class::ClassKey;
     use ee_sim::world::heads::CalamityHead;
 
-    let session = Session::new(PRICE, true);
     let db = session.store.shared().environment.calamities.clone();
-    let class = db.class(ClassKey::Index(0)).unwrap();
+    let class = db.class(ClassKey::Index(class)).unwrap();
 
     // Start after link repair, at the same ownership transfer as the game loader.
-    // Both references are already held. Restoring must not run payment or effects.
     let mut head = Box::new(CalamityHead::empty());
     head.fields.mInitialized = true;
+    head.fields.mTimeAlive = age;
+    head.fields.mBoolPlaceHolder1 = applied;
     head.fields.mHasTargetUnit = true;
     head.fields.mTargetUnitID = PART;
     head.fields.mOriginatingUnitID = CASTER;
@@ -214,6 +227,13 @@ fn restored_conscription_releases_repaired_links_without_repeating_start() {
     head.links.mTargetUnit = part;
     let original = address(head.as_ref());
     assert_eq!(db.activate_order(head, &class), (original, 0));
+}
+
+#[test]
+fn restored_conscription_releases_repaired_links_without_repeating_start() {
+    let session = Session::new(PRICE, true);
+    let db = session.store.shared().environment.calamities.clone();
+    restore_part_cast(&session, 0, 0., false);
     session.check(PRICE, false, [2, 1, 2]);
 
     let mut tick = CalamityTick::begin(&db, 16.);
@@ -356,5 +376,89 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
         assert!(CalamityTick::begin(&db, 16.).advance(&session.store).is_none());
         assert_eq!(db.active_count(), 0);
         check(issued);
+    }
+}
+
+const POSITIVE: u32 = 0;
+const NEGATIVE: u32 = 1;
+const EXPIRES_BEFORE_DELAY: u32 = 2;
+
+impl Session {
+    fn advance_casts(&self, elapsed: f32) {
+        let db = self.store.shared().environment.calamities.clone();
+        assert!(CalamityTick::begin(&db, elapsed).advance(&self.store).is_none());
+    }
+
+    fn check_morale(&self, counts: [i32; 2], casts: u32) {
+        self.store.inspect(|world| {
+            assert_eq!(world.shared.environment.calamities.active_count(), casts as usize);
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, [1 + casts, 1, 1 + casts]);
+            // Casts hold a part, but modify the complex parent.
+            let morale = self.ids.map(|id| {
+                let fields = &world.units().get(id).unwrap().complex;
+                [fields.mPositiveMorale, fields.mNegativeMorale]
+            });
+            assert_eq!(morale, [[0, 0], counts, [0, 0]]);
+        });
+    }
+}
+
+#[test]
+fn overlapping_morale_casts_apply_once_at_their_delays_and_expire_independently() {
+    let session = Session::with_class(0, true, MORALE);
+    session.issue_class(POSITIVE, PART, true);
+    session.issue_class(NEGATIVE, PART, true);
+    session.check_morale([0, 0], 2);
+    session.advance_casts(1.);
+    session.check_morale([0, 0], 2);
+    session.advance_casts(1.);
+    session.check_morale([0, 1], 2);
+    session.advance_casts(1.);
+    session.check_morale([1, 1], 2);
+
+    session.issue_class(POSITIVE, PART, true);
+    session.check_morale([1, 1], 3);
+    // The second positive cast becomes due as the negative cast retires ahead of it.
+    session.advance_casts(3.);
+    session.check_morale([2, 0], 2);
+    session.advance_casts(4.);
+    session.check_morale([1, 0], 1);
+    session.advance_casts(3.);
+    session.check_morale([0, 0], 0);
+}
+
+#[test]
+fn morale_expiry_and_teardown_revoke_only_applied_counts() {
+    let session = Session::with_class(0, true, MORALE);
+    session.issue_class(EXPIRES_BEFORE_DELAY, PART, true);
+    session.advance_casts(2.);
+    session.check_morale([0, 0], 0);
+
+    session.issue_class(NEGATIVE, PART, true);
+    session.issue_class(POSITIVE, PART, true);
+    session.advance_casts(2.);
+    session.check_morale([0, 1], 2);
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+    session.check_morale([0, 0], 0);
+}
+
+#[test]
+fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
+    for applied in [false, true] {
+        let session = Session::with_class(0, true, MORALE);
+        // The unit archive also contains unrelated morale. Its count must survive.
+        session.store.update(|world| {
+            let parent = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+            parent.mPositiveMorale = 2 + i32::from(applied);
+            parent.mNegativeMorale = 1;
+        });
+        let age = if applied { 4. } else { 2. };
+        restore_part_cast(&session, POSITIVE, age, applied);
+        session.check_morale([2 + i32::from(applied), 1], 1);
+        session.advance_casts(1.);
+        session.check_morale([3, 1], 1);
+        session.advance_casts(9. - age);
+        session.check_morale([2, 1], 0);
     }
 }
