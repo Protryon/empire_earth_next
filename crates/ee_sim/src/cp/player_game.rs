@@ -424,7 +424,6 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
 #[derive(Clone, Copy)]
 pub(crate) enum PopulationSeat {
     Installed { slot: crate::ids::PlayerId, rules: PopulationRules },
-    Slot(usize),
     Player(u64),
 }
 
@@ -435,10 +434,6 @@ impl Selection for PopulationSeat {
         let handle = match self {
             Self::Player(handle) => handle,
             Self::Installed { slot, .. } => return world.player(slot),
-            Self::Slot(index) => {
-                let handle = crate::units::player_units::Roster::Slot(index).resolve(world);
-                return world.player_by_handle(handle);
-            }
         };
         Some(world.player_by_handle(handle).expect("live player"))
     }
@@ -466,7 +461,7 @@ fn computer_limit(
     Continue(context_in(world, player).expect("registered computer player"))
 }
 
-/// A production decision already has exclusive access. An inactive computer
+/// A production or civilization edit already has exclusive access. An inactive computer
 /// can initialize its cap here without leaving the decision or rereading its slot.
 pub(crate) fn production_limit(world: &mut crate::World, player: u64) -> i32 {
     use std::ops::ControlFlow::{Break, Continue};
