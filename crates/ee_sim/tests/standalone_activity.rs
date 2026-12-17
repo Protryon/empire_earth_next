@@ -533,6 +533,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
         });
         route::install(&store, false);
         update_active_units(&store);
+        drop(store.update(World::take_outputs));
         store
     }
     fn group(store: &WorldStore, id: u32) -> u64 {
@@ -562,6 +563,9 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
     }
     for with_weather in [false, true] {
         let source = session();
+        // Only the source starts a projectile store. Restoration installs
+        // the saved store and its shared effect sequence on fresh targets.
+        source.update(World::start_offline_projectiles);
         issue_movement_groups(&source);
         // Consume an ID first. A reload must not allocate this sequence again.
         request::cancel_and_release(&source, search(&source));
@@ -578,8 +582,9 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
                     ..Default::default()
                 };
-                rain.begin(&source, vec![[0, 0]]);
-                source.shared().environment.add_state(7, 11, rain);
+                let footprint = rain.route.footprint(&source, STORM_RAIN.into(), &source.shared().random);
+                rain.begin(&source, footprint.tiles);
+                source.shared().environment.add_state(7, footprint.handle as usize, rain);
                 server.weather = Some(WeatherManager::Installed { manager: 7, schedule: StormSchedule::default() });
             }
         }
