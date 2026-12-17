@@ -258,6 +258,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty))
     }
+    #[cfg(test)]
     pub fn can_repair(self, (unit, other): (u64, u64), amount: u32) -> bool {
         let s = Decision::new(self.e);
         let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
@@ -456,6 +457,13 @@ pub mod game {
         crate::units::player::PlayerEdit { world, player }.refund_technology(node, kind, fraction);
         let mut host = borrowed_host(world, player);
         Decision::new(&mut host).record(Trace::Refund, &[kind, fraction.to_bits() as i32], 0, None, Some(node));
+    }
+
+    pub(crate) fn can_repair_in(world: &crate::World, player: u64, (unit, other): (u64, u64), amount: u32) -> bool {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host);
+        let (ty, other_type, ok) = crate::units::player::RepairCost { unit, other, amount }.read(world, player);
+        decision.finish(Trace::Repair, &[ty, other_type, amount as i32], ok)
     }
 
     /// No economy call or callback occurs inside settlement. Like refund,

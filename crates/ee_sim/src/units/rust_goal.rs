@@ -1690,9 +1690,6 @@ impl BuildHost for OpHost<'_> {
         }
         read_unit_for(self.owner, unit, |w, u| build_unit_in(w, u, false))
     }
-    fn schedule(&mut self, worker: u64, schedule: super::build::BuildSchedule) {
-        super::step::UnitStep::for_owner(self.owner, worker, |step| schedule.commit(step));
-    }
     fn identity(&mut self, goal: u64) -> super::build::BuildIdentity {
         goal_obj::read_goal(self.owner, goal, super::build::BuildIdentity::read)
     }
@@ -1870,19 +1867,6 @@ impl BuildHost for OpHost<'_> {
     fn clear_site(&mut self, target: u64) {
         crate::units::uu_direct::clear_site(self.owner, target);
     }
-    fn can_afford_repair(&mut self, unit: u64, outer: u64, amount: i32) -> bool {
-        #[cfg(not(test))]
-        {
-            let owner = super::cu_fwd_view::owner_in(self.owner, unit);
-            super::player::refs_of(self.owner, owner)
-                .is_some_and(|refs| refs.economy(|e| e.can_repair((outer, unit), amount as u32)))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, outer, amount);
-            false
-        }
-    }
     fn friendly(&mut self, player: u64, unit: u64) -> bool {
         // the unit is the player's, or the player is not at war with its owner
         read_unit_for(self.owner, unit, |world, u| {
@@ -1891,30 +1875,6 @@ impl BuildHost for OpHost<'_> {
             crate::world::PlayerView::from_world_handle(world, player)
                 .is_some_and(|p| owner.handle() == p.handle() || p.enemy(owner.id() as usize) == 0)
         })
-    }
-    fn begin_work(&mut self, tick: super::build::WorkTick) -> Option<super::build::PreparedWork> {
-        use super::goal_obj::GoalMutation;
-        tick.commit_for(self.owner)
-    }
-    fn pay(&mut self, player: u64, node: u64, fraction: f32) {
-        #[cfg(not(test))]
-        {
-            super::player_kind::pay(self.owner, player, node, 0x20, fraction);
-        }
-        #[cfg(test)]
-        {
-            let _ = (player, node, fraction);
-        }
-    }
-    fn set_hit_points(&mut self, unit: u64, hit_points: i32) {
-        #[cfg(not(test))]
-        {
-            super::eu_body::game::set_hit_points_in(self.owner, unit, i64::from(hit_points));
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, hit_points);
-        }
     }
     fn foundation_started(&mut self, site: (u64, u64), node: u64) {
         #[cfg(not(test))]
