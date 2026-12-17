@@ -380,6 +380,30 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                     .all(Option::is_some));
             }
         }
+        let mut pending_sight = Vec::new();
+        for (state, _) in &linked.pending().players {
+            let seat = state.staged.player.player;
+            let player = linked.player(seat).unwrap();
+            let alerts = player.events.events.as_deref().unwrap();
+            assert!(alerts.events.iter().map(|(_, event)| event).eq(&state.events));
+            pending_sight.extend(state.events.iter().filter(|e| e.active).map(|e| (seat, [e.x, e.y])));
+            let off_map = &player.lists.as_deref().unwrap().off_map;
+            let mut entries = off_map.iter();
+            for saved in &state.off_map {
+                let raw = u32::try_from(saved.mUnit.raw()).unwrap();
+                if raw != u32::MAX {
+                    let unit = linked.unit(ee_sim::ids::SavedUnitId::new(raw)).unwrap();
+                    let entry = entries.next().unwrap();
+                    assert_eq!(entry.mUnit.raw() as u64, unit.as_handle());
+                    assert_eq!(
+                        (entry.mTime, entry.mReason, entry.mLocation),
+                        (saved.mTime, saved.mReason, saved.mLocation)
+                    );
+                }
+            }
+            assert!(entries.next().is_none());
+        }
+        assert_eq!(linked.pending_event_sight(), pending_sight);
         assert_eq!(linked.stage_links().err(), Some("native links require fresh installed units"));
     }
     let regions = roster.continents;
