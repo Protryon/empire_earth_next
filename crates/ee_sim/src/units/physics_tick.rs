@@ -10,7 +10,7 @@ use ee_base::random::RandomStream;
 #[cfg(test)]
 use std::sync::Arc;
 
-struct TickStart {
+pub(crate) struct TickStart {
     pub clock_ms: f32,
     pub game_over: bool,
 }
@@ -34,6 +34,7 @@ impl SessionClock {
 
     /// Commit game time before the draw. An observer can change the clock
     /// and debt in between, so commit only the remaining fields afterwards.
+    #[cfg(test)]
     fn begin_tick(&self, random: &RandomStream, start_ms: u32) -> Option<TickStart> {
         let start = self.update(EeUnitsPhysicsSaved::start_tick)?;
         let draw = lrintf(random.generate());
@@ -58,7 +59,7 @@ pub struct Autosave {
 }
 
 impl crate::World {
-    /// Set the live timer rate, clearing any standalone configuration.
+    /// Change the frequency and multiplier without changing the clock mode.
     pub fn set_physics_rate(&mut self, ticks_per_second: u32, speed: f32) {
         self.shared.clock.configure_rate(ticks_per_second, speed, false);
     }
@@ -330,13 +331,23 @@ pub struct PhysicsTick {
 impl PhysicsTick {
     pub const AREA_PERIOD_MS: f32 = 2000.0;
 
-    /// Consume an owed tick before the driver processes active units.
-    pub fn begin(session: &crate::world::game_hooks::SharedWorld, start_ms: u32) -> Option<Self> {
-        let start = session.clock.begin_tick(&session.random, start_ms)?;
-        if start.game_over {
-            return None;
-        }
-        Some(Self { clock_ms: start.clock_ms })
+    /// Advance a detached world. A driver with a store releases its borrow
+    /// between publication and consumption so a draw can reenter the arena.
+    pub fn begin(world: &mut crate::World, start_ms: u32) -> Option<Self> {
+        let start = world.start_physics_tick()?;
+        let draw = world.shared.random.generate();
+        world.consume_physics_tick(start, start_ms, draw)
+    }
+}
+
+impl crate::World {
+    pub(crate) fn start_physics_tick(&mut self) -> Option<TickStart> {
+        self.shared.clock.update(EeUnitsPhysicsSaved::start_tick)
+    }
+
+    pub(crate) fn consume_physics_tick(&mut self, start: TickStart, start_ms: u32, draw: f32) -> Option<PhysicsTick> {
+        self.shared.clock.update(|saved| saved.consume_tick(start_ms, lrintf(draw)));
+        (!start.game_over).then_some(PhysicsTick { clock_ms: start.clock_ms })
     }
 }
 
@@ -445,10 +456,10 @@ mod tests {
 
     #[test]
     fn scheduling_uses_only_the_borrowed_session_and_preserves_interval_debt() {
-        let world = crate::World::new();
+        let mut world = crate::World::new();
         let other = crate::World::new();
         let untouched = other.shared.random.seed();
-        let session = &world.shared;
+        let session = world.shared.clone();
         session.clock.set_rate(2, 1.0);
         session.clock.update(|s| {
             s.mTicksToProcess = 1;
@@ -457,7 +468,7 @@ mod tests {
         });
         let clocks = Arc::strong_count(&session.clock);
         let streams = Arc::strong_count(&session.random);
-        let tick = PhysicsTick::begin(session, 7).unwrap();
+        let tick = PhysicsTick::begin(&mut world, 7).unwrap();
         assert_eq!(Arc::strong_count(&session.clock), clocks);
         assert_eq!(Arc::strong_count(&session.random), streams);
         assert_eq!(tick.clock_ms, 500.);
@@ -507,7 +518,8 @@ mod tests {
 
     #[test]
     fn draw_observers_see_committed_time_and_can_change_the_next_phase() {
-        let session = crate::world::game_hooks::SharedWorld::default();
+        let mut world = crate::World::new();
+        let session = world.shared.clone();
         let clock = &session.clock;
         clock.set_rate(16, 1.);
         clock.update(|s| s.mTicksToProcess = 1);
@@ -524,7 +536,7 @@ mod tests {
                 s.mTimeOfDayStep = 0.125;
             });
         })));
-        let tick = PhysicsTick::begin(&session, 14).unwrap();
+        let tick = PhysicsTick::begin(&mut world, 14).unwrap();
         assert_eq!(tick.clock_ms, 62.5);
         let after_start = clock.saved();
         assert_eq!(after_start.mTicksToProcess, 3);

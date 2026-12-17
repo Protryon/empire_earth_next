@@ -706,7 +706,9 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_times() {
     fn run(store: &WorldStore, yaw: f32, start: u32) -> (u32, i32, i32, u32, [u32; 4]) {
         let shared = store.shared();
-        let tick = ee_sim::units::physics_tick::PhysicsTick::begin(&shared, start).expect("live physics tick");
+        let tick = store
+            .update(|world| ee_sim::units::physics_tick::PhysicsTick::begin(world, start))
+            .expect("live physics tick");
         let saved = shared.clock.saved();
         let (angle, direction) = saved.advance_wind(yaw, &shared.random);
         store.update(|world| world.finish_physics_tick(start.wrapping_add(13)));

@@ -130,25 +130,26 @@ pub struct TickCompletion<'a> {
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
-        let driver = Self::admit(owner, start_ms)?;
-        active::update_active_units(owner);
-        Some(driver)
+        Self::admit(owner, start_ms, None).map(|(tick, _)| tick)
     }
 
-    fn admit(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
+    fn admit(owner: &'a dyn GameWorld, start_ms: u32, local: Option<crate::ids::PlayerId>) -> Option<(Self, bool)> {
         // Snapshot the installed table before the draw. Its trace sink may reenter.
         let session = owner.tick_session()?;
         let data = session.data();
-        let timing = PhysicsTick::begin(session, start_ms)?;
-        Some(Self {
-            owner,
-            timing,
-            data,
-            clock: &session.clock,
-            random: &session.random,
-            recording: &session.recording,
-            calamities: &session.environment.calamities,
-        })
+        let (timing, pending) = active::activate_for_turn(owner, session, start_ms, local)?;
+        Some((
+            Self {
+                owner,
+                timing,
+                data,
+                clock: &session.clock,
+                random: &session.random,
+                recording: &session.recording,
+                calamities: &session.environment.calamities,
+            },
+            pending,
+        ))
     }
 
     pub fn clock_ms(&self) -> f32 {

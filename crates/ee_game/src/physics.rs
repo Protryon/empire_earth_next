@@ -1686,7 +1686,7 @@ mod tests {
         assert_eq!((snapshot.mTickStartTime, snapshot.mPreviousTickStartTime), (-1, -1));
         assert!(!input.pending());
         store.update(|world| world.admit_live_batch(1));
-        assert!(PhysicsTick::begin(&physics.shared, 13).is_some());
+        assert!(store.update(|world| PhysicsTick::begin(world, 13)).is_some());
         store.update(|world| world.finish_physics_tick(15));
         let after = sample();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime, after.mTickGapSum), (13, -1, 14));

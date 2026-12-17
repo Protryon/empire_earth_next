@@ -438,7 +438,12 @@ pub(crate) fn drain_roster(
     Phase::Roster(walk).run(owner, None, None);
 }
 
+#[cfg(not(test))]
+use crate::units::physics_tick::{PhysicsTick, TickStart};
+
 enum DrainStep {
+    #[cfg(not(test))]
+    Draw(TickStart),
     #[cfg(not(test))]
     NotifyRoster,
     #[cfg(not(test))]
@@ -468,6 +473,13 @@ enum Phase<'a> {
     Births(Transfers, usize),
     Notifications(Box<crate::cp::player_game::SwapNotifications>, usize),
     Swaps(SwapCursor, usize),
+    Start {
+        session: &'a crate::world::game_hooks::SharedWorld,
+        start_ms: u32,
+        timing: &'a mut Option<PhysicsTick>,
+        local: Option<&'a mut LocalChoice>,
+        resumed: Option<(TickStart, f32)>,
+    },
     Tick(Transfers, Option<&'a mut LocalChoice>),
 }
 
@@ -532,6 +544,19 @@ impl Phase<'_> {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
+                Self::Start { session, start_ms, timing, local, resumed } => {
+                    if !std::ptr::eq(*session, world.shared.as_ref()) {
+                        return DrainStep::Done;
+                    }
+                    let Some((start, draw)) = resumed.take() else {
+                        return world.start_physics_tick().map_or(DrainStep::Done, DrainStep::Draw);
+                    };
+                    **timing = world.consume_physics_tick(start, *start_ms, draw);
+                    if timing.is_none() {
+                        return DrainStep::Done;
+                    }
+                    Self::Tick(Transfers::default(), local.take())
+                }
                 Self::Tick(pending, local) => {
                     if let Some(last) = pending.tick(world) {
                         return DrainStep::Destroy(last);
@@ -581,6 +606,10 @@ impl Phase<'_> {
                 DrainStep::Done
             });
             match step {
+                DrainStep::Draw(start) => {
+                    let Self::Start { session, resumed, .. } = &mut self else { unreachable!() };
+                    *resumed = Some((start, session.random.generate()));
+                }
                 DrainStep::NotifyRoster => {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
                     walk.deliver(owner);
@@ -618,12 +647,16 @@ pub(crate) fn needs_civilization(player: &crate::world::Player) -> bool {
 /// game resolves its viewer after delivering the final activation outputs.
 #[cfg(not(test))]
 pub(crate) fn activate_for_turn(
-    store: &crate::world::game_hooks::WorldStore,
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    session: &crate::world::game_hooks::SharedWorld,
+    start_ms: u32,
     local: Option<crate::ids::PlayerId>,
-) -> bool {
+) -> Option<(PhysicsTick, bool)> {
     let mut choice = local.map(|id| LocalChoice { id, pending: false });
-    Phase::Tick(Transfers::default(), choice.as_mut()).run(store, None, None);
-    choice.is_some_and(|choice| choice.pending)
+    let mut timing = None;
+    Phase::Start { session, start_ms, timing: &mut timing, local: choice.as_mut(), resumed: None }
+        .run(owner, None, None);
+    Some((timing?, choice.is_some_and(|choice| choice.pending)))
 }
 
 /// Drain the old references before optionally rebuilding the active set.

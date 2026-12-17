@@ -78,8 +78,7 @@ pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outc
 
 fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
     // Profiling is disabled during deterministic replay.
-    let Some(tick) = TickDriver::admit(store.as_ref(), 0) else { return Ok(None) };
-    let pending = crate::app::active::activate_for_turn(store, input.local);
+    let Some((tick, pending)) = TickDriver::admit(store.as_ref(), 0, input.local) else { return Ok(None) };
     let (resources, civilization) = tick.civilization_timer(input.authority, !input.scenario_game, pending);
     let step = resources.after_civilization();
     let resources_due = step.resources_due;
