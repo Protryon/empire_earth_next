@@ -225,7 +225,8 @@ impl Network<'_> {
                     if let Some((id, player)) = result.departed {
                         super::world::publish_departure(id, player);
                     }
-                    let player = result.finish(self.owner);
+                    let (player, loss) = result.result();
+                    super::world::finish_result(self.owner, loss);
                     if player != self.current() {
                         self.world_command(message, WorldCommand::ResignText { player });
                     }

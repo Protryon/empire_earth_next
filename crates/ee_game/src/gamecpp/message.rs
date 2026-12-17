@@ -436,19 +436,19 @@ fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let text = new_str();
     let format = new_str();
     let index = get_byte(m, 1) as i64;
-    if get_byte(m, 2) == MSG_SLOT_NONE {
+    let migration = ee_sim::units::game_over::Migration { seat: index as u8, slot: get_byte(m, 2) };
+    if migration.slot == MSG_SLOT_NONE {
         let slot = prts(world_player(index)).mSlot;
         if slot != MSG_SLOT_NONE && slot != MSG_SLOT_SERVER {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
             format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(world_player(index))]);
             chat(text.0, 1);
         }
-        if !prts(world_player(index)).mObserverMode {
-            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, index as u32);
-            set_game_result(owner, world_player(index), 2);
-        }
     }
-    prts(world_player(index)).mSlot = get_byte(m, 2);
+    if let Some(loss) = owner.update(|world| migration.begin(world)) {
+        super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, index as u32);
+        super::world::finish_result(owner, loss);
+    }
     if index as u32 == prts(current()).mPlayerID && super::net::global().is_client() {
         res(&text, IDS_NEW_HOST_ESTABLISHED);
         chat(text.0, 0);
@@ -818,12 +818,6 @@ pub fn msg_sound(cue: MessageSound) {
     if sound != 0 {
         md::sound_play(sound);
     }
-}
-
-/// EEPlayer::SetGameResult.
-fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, state: i64) {
-    // SAFETY: the live player
-    crate::gamecpp::world::set_result_in(owner, pl as u64, state as i32);
 }
 
 /// a player's one action.
