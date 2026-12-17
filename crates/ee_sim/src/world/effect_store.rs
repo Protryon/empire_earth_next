@@ -5,6 +5,7 @@
 
 pub mod damage;
 pub mod emitter;
+pub mod launch;
 pub mod lifetime;
 pub mod particle;
 pub mod plume;
