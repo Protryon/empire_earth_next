@@ -19,7 +19,7 @@ const A_HEAL_UNIT: u32 = 16001;
 pub(super) const GOAL_ATTACK_UNIT: i32 = 2;
 const GOAL_ATTACK_GROUND: i32 = 3;
 const TYPE_PARACHUTE_BOMB: i32 = 0xd5;
-const TYPE_FLAMING_ARROW: i32 = 0x2d5;
+pub(super) const TYPE_FLAMING_ARROW: i32 = 0x2d5;
 const TYPE_ICBM: i32 = 0x2ee;
 pub(super) const TYPE_BOMB_FOR_SAS: i32 = 0x305;
 const OFF_MAP: i32 = -10000;
@@ -112,8 +112,7 @@ fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
         shot.place_for_death(impact.position, z < impact.tile_height);
         shot.death_effect(impact.death);
     }
-    shot.death_sound();
-    shot.physics_action(2);
+    shot.begin_impact();
     shot.set_animation(4);
     shot.drop_path()
 }
@@ -144,12 +143,12 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
             if sight {
                 shot.sight_here(true);
             }
-            if shot.flight().unit_type == TYPE_FLAMING_ARROW {
-                if let Some(roll) = shot.ignition_roll() {
-                    shot.try_fire(roll);
-                }
+            let (mut goal, roll) = shot.ignition();
+            if let Some(roll) = roll {
+                shot.try_fire(roll);
+                goal = shot.flight().goal;
             }
-            let action = if shot.flight().goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
+            let action = if goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
             shot.start_action(action);
             shot.action_changed();
             if shot.leaves_remains() {
@@ -172,7 +171,7 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
     let initial = start.flight;
     match initial.command {
         A_SWITCH_TO_ATTACK_GROUND => {
-            let (location, flag) = shot.goal_location();
+            let (location, flag) = shot.goal_location(start.target.goal);
             shot.attack_ground(location, flag);
             shot.start_action(A_ADVANCE);
             shot.action_changed();
@@ -331,6 +330,8 @@ fn captured(
             if !do_update && flight.command == A_HIT_TARGET { shot.impact(&source) } else { Impact::default() };
         let target = if !do_update && flight.command == A_SELECT_NEW_TARGET {
             Shot::target(&source)
+        } else if !do_update && flight.command == A_SWITCH_TO_ATTACK_GROUND {
+            AttackTarget { goal: source.view().map_or(0, |u| u.goal_handle()), ..Default::default() }
         } else {
             AttackTarget::default()
         };

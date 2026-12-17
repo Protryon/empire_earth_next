@@ -229,34 +229,6 @@ impl PlaceHost for Game<'_> {
             }
         });
     }
-    fn center_clear_units(&mut self, center: u64) {
-        self.with_center(center, |c| c.units.clear());
-    }
-    fn center_add_unit(&mut self, center: u64, unit: u64) {
-        lists::add_unit(self, center, unit);
-    }
-    fn center_restore_main(&mut self, center: u64, id: u32) -> i32 {
-        if id as i32 != -1 {
-            let handle = self
-                .cp
-                .select(pw::Grid, |world, _| {
-                    let unit = crate::units::player_units::UnitQuery::WorldComplex(id).resolve(world)?;
-                    Some(world.units().get_by_handle(unit)?.rts.mUnitID)
-                })
-                .flatten()
-                .unwrap_or(lists::EE_CP_LISTS_NONE);
-            self.with_center(center, |c| c.main = handle);
-            let main = self.resolve(handle);
-            if main != 0 {
-                self.unit_reference(main);
-            } else {
-                return 3;
-            }
-        } else {
-            self.with_center(center, |c| c.main = lists::EE_CP_LISTS_NONE);
-        }
-        0
-    }
     fn with_center_mut(&mut self, center: u64, f: &mut dyn FnMut(&mut lists::CpCenter)) {
         if let Some(c) = self.pending_centers.iter_mut().find(|cc| lists::center_addr(cc) == center) {
             f(c);
@@ -314,9 +286,6 @@ impl PlaceHost for Game<'_> {
         self.cp
             .select(pw::Grid, |world, _| crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64)
             .unwrap_or(0)
-    }
-    fn restored_member(&mut self, id: u32) -> u64 {
-        self.cp.select(Owner::Slot(0), |world, _| crate::units::uu_cases::world_unit_in(world, id)).unwrap_or(0)
     }
     fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
         self.cp.select(pw::Grid, |_, grid| grid.adjacent_footprints(ids)).unwrap_or_default()
@@ -456,12 +425,11 @@ impl PlaceHost for Game<'_> {
         self.cp.session().shared.random.generate_int(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
-        crate::units::uu_cloak::space_dock_site_open(
-            &mut crate::units::uu_cloak::game::Dock(self.cp.owner),
-            t[0],
-            t[1],
-            self.cp.me(),
-        )
+        self.cp
+            .select(pw::Grid, |mut world, _| {
+                crate::units::uu_cloak::space_dock_site_open(&mut world, t[0], t[1], self.cp.me())
+            })
+            .unwrap_or(false)
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
@@ -677,12 +645,6 @@ impl PlayerHost for Game<'_> {
             }
         });
     }
-    fn favorite_candidates(&mut self, kind: i32) -> Vec<(i32, i32)> {
-        super::player_game::favorite_candidates_in(self.cp, kind)
-    }
-    fn commit_favorite(&mut self, domain: i32, selected: Option<u32>) {
-        self.cp.notify(ev::FavoriteChoice { player: self.cp.me(), domain, selected });
-    }
     fn kill(&mut self, unit: u64) {
         crate::units::unit_calls::game::kill_for(self.cp.owner, unit, true, false, false);
     }
@@ -731,10 +693,6 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: T
     sites
 }
 
-pub(super) fn count_own_in(cp: &Cp<'_>, unit_type: i32) -> i32 {
-    pl::count_own(&mut game_in(cp), unit_type)
-}
-
 /// `EECPNextPlaceSearch`
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn next_place_search(
@@ -780,10 +738,6 @@ pub(super) fn centers_release_in(cp: &Cp<'_>, unit: u64) {
     lists::release_by_all(&mut h, &centers, unit);
 }
 
-pub(super) fn centers_restore_in(cp: &Cp<'_>, version: (u32, u32), centers: &[u64]) -> i32 {
-    lists::restore_all(&mut game_in(cp), centers, version.0, version.1)
-}
-
 pub(super) fn center_load_in(cp: &Cp<'_>, f: &mut SaveFile<'_>, version: (u32, u32)) -> i32 {
     let mut h = game_in(cp);
     let (r, c) = lists::load(&mut h, version.0, version.1, f);
@@ -812,14 +766,6 @@ pub(super) fn regroup_in(cp: &Cp<'_>) {
 
 pub(super) fn update_groups_in(cp: &Cp<'_>) {
     ev::update_groups(&mut game_in(cp))
-}
-
-pub(super) fn choose_favorite_in(cp: &Cp<'_>, domain_kind: i32) {
-    ev::choose_favorite(&mut game_in(cp), domain_kind)
-}
-
-pub(super) fn restore_favorites_in(cp: &Cp<'_>) {
-    ev::restore_favorites(&mut game_in(cp))
 }
 
 pub(super) fn choose_civilization_in(cp: &Cp<'_>, epoch: i32, waterless: bool, space: bool) -> Option<&'static [u8]> {

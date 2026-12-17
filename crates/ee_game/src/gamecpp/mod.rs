@@ -142,7 +142,6 @@ pub mod ambient_io;
 pub(crate) mod app_direct;
 pub(crate) mod app_direct_ops;
 pub mod camera_io;
-pub(crate) mod game_over;
 pub mod music_io;
 pub mod options;
 pub mod preferences;
@@ -983,16 +982,8 @@ pub(crate) fn goal_location(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     goal: P,
 ) -> ee_base::math::types::Ge3DPoint {
-    let mut pt = [0.0f32; 3];
-    ee_sim::units::goal_calls::goal_point_in(
-        owner,
-        ee_sim::units::rust_goal::GoalAction::Location,
-        goal as u64,
-        0,
-        &mut pt,
-        true,
-    );
-    ee_base::math::types::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
+    let [x, y, z] = owner.inspect(|world| ee_sim::units::goal_calls::visual_location_in(world, goal as u64));
+    ee_base::math::types::Ge3DPoint { x, y, z }
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.

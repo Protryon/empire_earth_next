@@ -59,6 +59,24 @@ routing (`routeconn`, `routecpp`, `routemsg`, `routeop`, `smartroute`, `servconn
   dialog calls `lanview::ask_adapter()`. `lobbyprv`'s logics are Dialog, Staging, Lan and Ping (`golden_logics.txt`
   filtered to PingLogic's calls).
 - `ee_game`: the old Internet paths of the iced lobby screens and `lanview`'s Internet shims.
+- The calls kept only for their numbers: `EeWonPersistCall`'s users, friends, last room and reconnect id (the
+  user file still loads and saves its friends and reconnect id; `FindFriend` stays for `modelobj`), and
+  `EeWonStagingCall::HostGame`/`HandleKicked` (the staging golden's replay calls `host_game`/`handle_kicked`
+  directly; the recorded file is unchanged).
+- The old Internet views: `ee_game/src/iced_ui/won_internet`'s `quick_play`, `documents`, `credits`, `options` and
+  `usernames`, and `won_internet.rs`'s help, credits, settings, browser, saved-names, lost-password/username,
+  moderator, admin and bad-user panels, with their texts, snapshot fields, messages, actions and tests. The
+  Internet screen itself stays (the lobby service controller drives it through `won/protocol.rs`): the root chrome
+  has four tabs, the Internet chrome Lobby and Game. In `ee_won_lobby`: `lanview`'s Internet view types (games,
+  rooms, players, moderation, chat, options, documents, restrictions), the credits (`CreditsDialog.cfg`'s parser,
+  `LobbyDialogKind::Credits`), `lanview/account` and `is_valid_email`. Pixel goldens gone: `won_internet_credits`,
+  `_help`, `_news`, `_quick_play_800x600`, `_quick_play_expert`, `won_login_help`, `_lost_password`,
+  `_lost_username`; the iced_compare milestone `won/host-internet-credits` and its references (the ratchet test
+  wants an `Owner-approved:` line for that); `lan_game.py --internet-smoke` (already broken).
+
+Counts (`.rs` lines, `unsafe {` blocks) at 3d88bf652b -> after this step: `ee_won_net` 44,746 / 901 -> 44,746 /
+901 (what is left there is Left 1-2); `ee_won_lobby` 36,717 / 294 -> 36,049 / 288; `ee_game/src/iced_ui` 84,950
+-> 82,736 lines.
 
 ## Left
 
@@ -67,9 +85,7 @@ routing (`routeconn`, `routecpp`, `routemsg`, `routeop`, `smartroute`, `servconn
    construct ops: the LAN host's peer authentication on a join reaches them. They go with the peer authentication.
 2. Keep the peer authentication only if the LAN join still needs it; else `peerauth`/`peerobj`/`peerop`/`hostauth`
    and the crypto (`auth`, `elgamal`, `bigint`, `der`, `blowfish`) can go too.
-3. The calls kept only for their numbers (`EeWonPersistCall`'s friends, last room and reconnect id,
-   `EeWonStagingCall::HostGame`/`HandleKicked`): drop them when their goldens are regenerated.
-4. The old Internet view modules in `ee_game/src/iced_ui/won_internet` (`quick_play`, `documents`, `credits`,
-   `options`, `usernames`) and the admin, bad-user and account panels of `won_internet.rs`: they are woven through
-   `won_internet.rs`'s texts, snapshot, messages and actions (and their tests), not just `won/protocol.rs`'s
-   no-op arms, so they go with the Internet screen's rework.
+3. What the trimmed Internet screen still carries: `LobbyDialogKind::TermsOfUse` (the Create Account terms),
+   `staging_tab`/`ReturnToGame`, `AccountRules::Won`, `won_staging`'s Internet tabs, the routing prompts and init
+   warning, and `ChatCommand`/`Preset`/`Inspect` (no-ops in `won/protocol.rs`). They go with the screen when the
+   HTTPS lobby replaces it.

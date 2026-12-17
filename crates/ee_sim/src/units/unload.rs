@@ -46,6 +46,10 @@ pub struct Unload {
 }
 
 impl Unload {
+    pub(super) fn transport(&self) -> u64 {
+        self.transport.object()
+    }
+
     pub(super) fn destination(&self) -> Tile {
         self.destination
     }
@@ -116,6 +120,7 @@ pub struct Carrier {
     pub class: u64,
     pub kind: i64,
     pub teleporter: bool,
+    pub(super) unloading: super::ucx_transports::UnloadPlan,
     pub tile: Tile,
     pub range: f32,
     pub count: u32,
@@ -171,14 +176,14 @@ pub trait UnloadHost: GoalHost {
     fn start_action_only(&mut self, unit: u64, action: i64);
     /// the airplane class's `FireShot(unit)`, the transport class's `UnloadAt(unit, x, y)`
     fn fire_cargo(&mut self, carrier: Carrier);
-    fn unload_at(&mut self, carrier: Carrier, tile: Tile);
+    fn unload_at(&mut self, carrier: Carrier, tile: Tile) -> Carrier;
     /// the unload sound at the unit (the space sound when `space`)
     fn unload_sound(&mut self, unit: u64, space: bool);
 }
 
 /// Whether the transport can unload at the unload tile.
 fn can_unload_at_destination(u: &Unload, host: &mut dyn UnloadHost) -> bool {
-    host.can_unload_at(u.transport.object(), u.destination)
+    host.can_unload_at(u.transport(), u.destination)
 }
 
 /// `FindUnloadTiles`: when the transport can unload there, its class finds the stopping tile, the first cargo tile
@@ -226,7 +231,7 @@ pub(super) fn release(u: Unload, host: &mut dyn UnloadHost) {
 /// The transport (0: none), the unload tile.
 fn fields(state: &mut impl UnloadState, goal: u64) -> (u64, Tile) {
     let u = state.get(goal);
-    (u.transport.object(), u.destination)
+    (u.transport(), u.destination)
 }
 
 /// `Start`: a transport with cargo and an unload tile set starts moving; a computer player's transport carrying
@@ -262,12 +267,12 @@ pub(super) fn sound_id(space: bool) -> i64 {
 fn unload(u: &Unload, host: &mut dyn UnloadHost) {
     let t = u.transport.object();
     let before = host.carrier(t);
-    if before.kind & AIRPLANE_CLASS != 0 {
+    let after = if before.kind & AIRPLANE_CLASS != 0 {
         host.fire_cargo(before);
+        host.carrier(t)
     } else {
-        host.unload_at(before, u.destination);
-    }
-    let after = host.carrier(t);
+        host.unload_at(before, u.destination)
+    };
     if before.count == after.count {
         return;
     }
@@ -342,11 +347,14 @@ fn replace_unit(state: &mut impl UnloadState, goal: u64, old: u64, new: u64, hos
 
 /// The checksum's part: the transport's id, the three tiles, the range's bits.
 fn checksum(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost) -> i64 {
-    let u = state.get(goal);
-    let id = match u.transport {
-        Held::Object(t) => host.unit_id(t),
+    checksum_of(state.get(goal), |held| match held {
+        Held::Object(handle) => host.unit_id(handle),
         _ => 0,
-    };
+    })
+}
+
+pub(super) fn checksum_of(u: Unload, identity: impl FnOnce(Held) -> u32) -> i64 {
+    let id = identity(u.transport);
     let sum = [u.destination.1, u.destination.0, u.first.1, u.first.0, u.unload.1, u.unload.0]
         .iter()
         .fold(id, |s, v| s.wrapping_add(*v as u32))
@@ -721,6 +729,7 @@ mod tests {
                 class: 0,
                 kind: self.kind,
                 teleporter: self.class_type == UNIT_TYPE_TELEPORTER,
+                unloading: super::super::ucx_transports::UnloadPlan::Transport { tower: false },
                 tile: (self.tile.0 as i32, self.tile.1 as i32),
                 range: self.range,
                 count: self.cargo,
@@ -763,10 +772,11 @@ mod tests {
             self.log.push(format!("fire {u:x}"));
             self.cargo = self.cargo_after;
         }
-        fn unload_at(&mut self, carrier: Carrier, t: Tile) {
+        fn unload_at(&mut self, carrier: Carrier, t: Tile) -> Carrier {
             let u = carrier.unit;
             self.log.push(format!("unload {u:x} {t:?}"));
             self.cargo = self.cargo_after;
+            self.carrier(u)
         }
         fn unload_sound(&mut self, u: u64, space: bool) {
             self.log.push(format!("sound {u:x} {space}"));

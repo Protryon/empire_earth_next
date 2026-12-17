@@ -87,6 +87,13 @@ impl Environment {
         storms.managers.get(&manager).into_iter().flatten().map(|s| s.handle).collect()
     }
 
+    /// The effect archive belongs to the installed manager, never a
+    /// replacement being staged by the loader.
+    pub fn active_storm_handles(&self) -> Vec<usize> {
+        let storms = self.storms.read().unwrap();
+        storms.managers.get(&storms.current).into_iter().flatten().map(|s| s.handle).collect()
+    }
+
     pub fn in_snow(&self, tile: [i32; 2]) -> bool {
         let storms = self.storms.read().unwrap();
         storms

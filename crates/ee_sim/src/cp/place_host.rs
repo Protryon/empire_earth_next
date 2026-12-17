@@ -343,13 +343,6 @@ pub trait PlaceHost {
     fn center_active(&mut self, center: u64) -> bool;
     /// `mUnits` reordered (the same ids)
     fn center_set_order(&mut self, center: u64, ids: &[u32]);
-    /// `mUnits.clear()` (the references stay: the original's Restore dropped them unreleased)
-    fn center_clear_units(&mut self, center: u64);
-    /// `AddUnit(unit)`: referenced, pushed
-    fn center_add_unit(&mut self, center: u64, unit: u64);
-    /// Restore's main unit: `mUnit` from its saved id `id` (`dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(id))`,
-    /// referenced) unless it is -1 (then none); 3 when the unit is gone, else 0
-    fn center_restore_main(&mut self, center: u64, id: u32) -> i32;
     /// Borrows the live resource centre identified by `center` from the host's owned lists.
     fn with_center_mut(&mut self, _center: u64, _f: &mut dyn FnMut(&mut crate::cp::lists::CpCenter)) {
         panic!("PlaceHost::with_center_mut not implemented");
@@ -360,8 +353,6 @@ pub trait PlaceHost {
     fn resolve(&mut self, id: u32) -> u64;
     /// `gWorld.mPlayers[0] != NULL`
     fn has_player0(&mut self) -> bool;
-    /// Restore a centre member from its published bucket only when Gaia is installed.
-    fn restored_member(&mut self, id: u32) -> u64;
     /// Valid on-map footprints in request order, including repeated IDs.
     fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)>;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;

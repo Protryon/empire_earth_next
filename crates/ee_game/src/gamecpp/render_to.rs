@@ -32,7 +32,7 @@ const RT_HALF: f64 = 0.5;
 const RT_TILE_FACTOR: f64 = 0.707_106_77_f32 as f64;
 const RT_ONE: f64 = 1.0;
 /// `kSurfaceSystemMemory`.
-const RT_SURFACE_SYSTEM_MEMORY: u32 = 4;
+const RT_SURFACE_SYSTEM_MEMORY: u32 = ee_render::gestate::SurfaceType::SystemMemory as u32;
 
 /// `UMCeil`: rounds to nearest, then steps up when that went down.
 fn um_ceil(value: f32) -> i32 {

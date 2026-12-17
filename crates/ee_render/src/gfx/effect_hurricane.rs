@@ -53,16 +53,12 @@ pub(crate) fn hurricane<H: Effect3DHost>(
             }
             let location = h.unit_location();
             r.transformation = location;
-            h.move_to(ee_base::math::types::Ge3DPoint {
-                x: r.transformation.x(),
-                y: r.transformation.y(),
-                z: r.transformation.z(),
-            });
+            h.move_to_transformation(r);
             r.bounding_radius = g.size;
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     let o = &mut r.orbit;
@@ -118,11 +114,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     }
     let location = h.unit_location();
     r.transformation = location;
-    h.move_to(ee_base::math::types::Ge3DPoint {
-        x: r.transformation.x(),
-        y: r.transformation.y(),
-        z: r.transformation.z(),
-    });
+    h.move_to_transformation(r);
     time = elapsed + time;
     let spawn = {
         r.orbit.spawn_time -= elapsed;

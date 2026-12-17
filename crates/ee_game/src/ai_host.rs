@@ -4,6 +4,8 @@
 use std::ffi::c_void;
 use std::sync::{mpsc, Mutex};
 
+#[cfg(not(test))]
+use ee_sim::ai::llm::{Delivery, ReplySlot};
 use ee_sim::ai::llm::{LlmRequestId, LlmResponse};
 
 use ee_sim::ai::next_game::next_state_set_ai;
@@ -87,7 +89,12 @@ impl LlmInbox {
         });
     }
 
-    pub(crate) fn take_response(&self) -> Option<LlmResponse> {
+    #[cfg(not(test))]
+    pub(crate) fn take_response(&self, slot: ReplySlot) -> Option<Delivery> {
+        slot.accept(self.try_recv()?)
+    }
+
+    fn try_recv(&self) -> Option<LlmResponse> {
         let mut pending = self.pending.lock().unwrap();
         let (id, receive) = pending.as_ref()?;
         let answer = match receive.try_recv() {
@@ -113,13 +120,13 @@ fn a_late_llm_reply_cannot_reach_another_map_or_session() {
     let (send, receiver) = mpsc::channel();
     *first.pending.lock().unwrap() = Some((fresh, receiver));
     assert!(stale.send("stale".to_owned()).is_err());
-    assert!(first.take_response().is_none());
+    assert!(first.try_recv().is_none());
     send.send("fresh".to_owned()).unwrap();
-    assert!(second.take_response().is_none());
-    let reply = first.take_response().unwrap();
+    assert!(second.try_recv().is_none());
+    let reply = first.try_recv().unwrap();
     assert_eq!(reply.id, fresh);
     assert_eq!(reply.answer, b"fresh");
-    assert!(first.take_response().is_none());
+    assert!(first.try_recv().is_none());
 }
 
 #[test]
@@ -129,8 +136,8 @@ fn cancellation_completes_the_request_once_without_an_answer() {
     let (send, receiver) = mpsc::channel();
     *inbox.pending.lock().unwrap() = Some((id, receiver));
     drop(send);
-    let response = inbox.take_response().unwrap();
+    let response = inbox.try_recv().unwrap();
     assert_eq!(response.id, id);
     assert!(response.answer.is_empty());
-    assert!(inbox.take_response().is_none());
+    assert!(inbox.try_recv().is_none());
 }

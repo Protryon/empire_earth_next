@@ -27,7 +27,6 @@ impl LobbyAction {
                     | won_internet::Action::DeclineTou
                     | won_internet::Action::CreateRoom { .. }
                     | won_internet::Action::JoinGame { .. }
-                    | won_internet::Action::QuickPlay(_)
                     | won_internet::Action::HostGame
                     | won_internet::Action::RefreshGames
                     | won_internet::Action::Logout

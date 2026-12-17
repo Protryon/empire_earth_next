@@ -20,7 +20,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
-use ee_data::media::{self, EeDataMediaLock, EeDataMediaUse};
+use ee_data::media::{self, EeDataMediaUse, MediaLock};
 use ee_data::tables::{
     ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_from_record, ee_data_button_record_size,
     ee_data_cliff_terrain_from_record, ee_data_cliff_terrain_record_size, ee_data_terrain_from_record,
@@ -29,6 +29,7 @@ use ee_data::tables::{
 };
 use ee_render::ge::cppobj::TextureShell;
 use ee_render::ge::texobj::EeGeTextureDescription;
+use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_render::renderer::textures::AnimatedTextureId;
@@ -43,7 +44,6 @@ const DB_OK: i64 = 0;
 /// LoadTexture's status for a missing button texture.
 const DB_NO_TEXTURE: i32 = 3;
 /// The texture stages' values (rust/render/gestate.h).
-const DB_STAGE_MODULATE: i64 = 2;
 const DB_ADDRESSING_CLAMP: i64 = 0;
 const DB_MIP_NONE: u32 = 0;
 const DB_MIP_POINT: i64 = 1;
@@ -159,27 +159,22 @@ pub(super) fn read_records(
     result
 }
 
-fn lock_enter(lock: *mut c_void) {
-    super::records::at_head_mut::<ee_base::ts::ReentrantMutex>(lock as P, 0).enter();
-}
-
-fn lock_leave(lock: *mut c_void) {
-    super::records::at_head_mut::<ee_base::ts::ReentrantMutex>(lock as P, 0).leave();
-}
-
-fn lock_sleep() {
-    ee_base::plat_core::time::sleep(1);
-}
-
-/// The terrains' and buttons' lock (was EEDataTextFile.cpp's `sDatabaseLock`), made on first use and kept.
-fn tables_lock() -> *mut c_void {
-    static LOCK: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
-    std::ptr::from_ref(&LOCK).cast_mut().cast()
-}
+/// The terrains' and buttons' lock (was EEDataTextFile.cpp's `sDatabaseLock`).
+static TABLES_LOCK: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
 
 /// The tables' lock as the use count's lock.
-fn media_lock() -> EeDataMediaLock {
-    EeDataMediaLock { lock: tables_lock(), enter: lock_enter, leave: lock_leave, sleep: lock_sleep }
+struct TablesLock;
+
+impl MediaLock for TablesLock {
+    fn enter(&self) {
+        TABLES_LOCK.enter();
+    }
+    fn leave(&self) {
+        TABLES_LOCK.leave();
+    }
+    fn sleep(&self) {
+        ee_base::plat_core::time::sleep(1);
+    }
 }
 
 /// Stop at the first NUL in a database texture name.
@@ -503,7 +498,7 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, render: &mut TerrainRend
     if t == 0 {
         return;
     }
-    let lock = media_lock();
+    let lock = TablesLock;
     let usage = &terrain_obj(t).usage;
     let id = TextureSetId(terrain_obj(t).members.mTextureSetID as u32);
     if load {
@@ -539,7 +534,7 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, render: &mut TerrainRend
 /// EETerrainTable::AttachTextures: the loaded textures (columns mirrored) into a texture set, once any load is done.
 pub fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: &mut TerrainTextureSet) {
     let t = terrain as P;
-    let lock = media_lock();
+    let lock = TablesLock;
     let usage = &terrain_obj(t).usage;
     let attach_step = || {
         if use_count(usage) > 0 {
@@ -562,8 +557,8 @@ pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: &str) -> Option
         use_pack: true,
         has_alpha: terrain_fields(terrain as P).mHasAlpha,
         mip_maps: true,
-        alpha_mode: DB_STAGE_MODULATE as u32,
-        color_mode: DB_STAGE_MODULATE as u32,
+        alpha_mode: StageOperation::Modulate as u32,
+        color_mode: StageOperation::Modulate as u32,
         min_filter: 1,
         mag_filter: 1,
         mip_filter: mip as u32,
@@ -754,7 +749,7 @@ impl ee_data::db_tables::Button for EeGameButton {
     }
 
     fn load_media(&self, load: bool) -> i32 {
-        let lock = media_lock();
+        let lock = TablesLock;
         if load {
             media::acquire(&self.usage, &lock, || button_load_texture(self), || {}, true)
         } else {
@@ -816,8 +811,7 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
         use_texture_pack: true,
     };
     let mut result = DB_OK;
-    let lock = tables_lock();
-    lock_enter(lock);
+    TABLES_LOCK.enter();
     description.pixel_depth = pixel_depth();
     description.create_mipmaps = false;
     description.num_mip_levels_to_drop = button_mip_drop();
@@ -830,7 +824,7 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
             result = super::texture_manager::reload(row.name(), &description) as i64;
         }
     }
-    lock_leave(lock);
+    TABLES_LOCK.leave();
     result as i32
 }
 
@@ -891,8 +885,8 @@ pub fn ee_gamecpp_db_animal_unload() {
 use ee_render::dx7::api::SurfaceDescription;
 
 /// `kSurfaceSystemMemory`, `kPixelFormatA8R8G8B8`.
-const DC_SYSTEM_MEMORY: u32 = 4;
-const DC_A8R8G8B8: u32 = 0;
+const DC_SYSTEM_MEMORY: u32 = ee_render::gestate::SurfaceType::SystemMemory as u32;
+const DC_A8R8G8B8: u32 = ee_render::gestate::PixelFormatId::A8R8G8B8 as u32;
 /// The colour palette's components to 0..1 (the original's constant 1/255).
 const DC_COLOR_SCALE: f32 = 1.0 / 255.0;
 
@@ -1004,8 +998,13 @@ mod tests {
             runs += 1;
             7
         };
-        let lock = EeDataMediaLock { lock: std::ptr::null_mut(), enter: |_| {}, leave: |_| {}, sleep: || {} };
-        assert_eq!(media::acquire(&usage, &lock, load, || {}, true), 7);
+        struct NoLock;
+        impl MediaLock for NoLock {
+            fn enter(&self) {}
+            fn leave(&self) {}
+            fn sleep(&self) {}
+        }
+        assert_eq!(media::acquire(&usage, &NoLock, load, || {}, true), 7);
         assert_eq!((runs, usage.count()), (1, 0));
     }
 

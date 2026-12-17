@@ -6,6 +6,28 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
+## Current implementation through round 130
+
+The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
+use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
+replay starts from a constructed fixture. It interleaves sessions, commands
+collision settings, requests purchases and initiates fires. The simulation
+decides affordability, payment, refunds and spread. It compares state and
+ordered events every tick with presentation immediate, delayed by up to
+13 ticks, and off. Its in-memory checkpoint covers fixture state. It cannot
+yet load and advance a complete match by itself.
+
+The [output audit](ee-sim-output-audit.md) records where game delivery can
+still change the next tick. Start with [conscription](ee-sim-calamity-boundary.md).
+The start operation runs via the game's capture helper even when capture is
+off. Moving the price calculation into simulation did not remove this
+dependency. Test without a game consumer before retiring that path.
+
+Keep accepted farm commands separate from outgoing proposals. Record the
+tick and logical ID of a dialog completion. Rendering never decides when
+the simulation leaves cinematic mode. The game can continue drawing its
+letterbox while the simulation resumes. Preserve the existing trigger delay.
+
 ## Why the boundary matters
 
 At rust revision `59593393fe`, the dependency direction is correct. The
@@ -151,3 +173,38 @@ standalone runner, two on weather and calamities, one each on victory,
 AI/scenarios and commands, two on borrowed gameplay workflows and one on
 determinism tests and dependency checks. The coordinator integrates, reviews
 cross-phase ordering and verifies each shared checkpoint.
+
+## Integration notes after round 127
+
+See the [output audit](ee-sim-output-audit.md) for the 23 production outputs
+at the audited revision. The audit records the consequences of suppressing
+each handler, including cases where a callback reenters simulation. Recheck
+the consumer at the working revision before removing a delivery barrier.
+
+Use `cargo run -p ee_sim --example standalone_physics` for the interleaved
+session fixture. At `6701309170` it exercised admission, path and player
+scheduling, and final queue flush. It used scripted income and fire. It did
+not load a campaign or run an entire network match. The integrated game
+remains necessary to check those paths. For a new phase, test both the
+phase in isolation and the same ordering in this fixture.
+
+In round 128 the shared driver reads session services and pinned rules from
+the same world. It sequences civilization work, weather and AI decisions.
+StormState owns movement and lifetime, but gamecpp/weather.rs still stores
+that state and restores geometry from a legacy visual record. Deleting the
+StormHost methods alone does not establish independence at load time.
+Check missing visual effects as well as ordinary save repair.
+
+Keep three acceptance checks separate.
+
+* Verify the legacy checksum for compatibility with network peers. It is
+  deliberately partial. Commands in different orders can produce the same
+  value while changing future collision scheduling.
+* Compare the complete ordered event trace and state needed by future ticks,
+  including pending work, clock deadlines and RNG positions. Include a
+  save before the transition and a restore during it.
+* Vary presentation independently. A renderer-dependent cinematic deadline,
+  a HUD completion or a delayed AI reply can feed back into future decisions.
+  A logical deadline belongs to session state. A genuine external choice
+  needs an ordered, replayable input. Changing historical timing needs a
+  specific compatibility check against existing captures before integration.

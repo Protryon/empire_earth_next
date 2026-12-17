@@ -29,7 +29,7 @@ impl<'a, 'view> Transition<'a, 'view> {
             // belongs to the manager selected by the calling round.
             let idle = super::entry::current_manager_in(self.world)
                 .and_then(|id| self.world.scenario().manager(id))
-                .is_some_and(|m| !m.fields.mIsShowingDialog && m.messages.items.is_empty());
+                .is_some_and(|m| m.fields.mShowingDialog.is_none() && m.messages.items.is_empty());
             if !idle {
                 super::manager_compose::set_timed_has_run(self.manager(), effect, false);
                 return None;
@@ -80,7 +80,9 @@ pub trait Cinematic {
     fn copy_selection(&mut self, index: u32);
     fn letterbox_in(&mut self);
 }
-const CINEMATIC_DELAY: i32 = 3000;
+/// Original duration shared by the trigger shift and the two visual transitions.
+/// The gameplay exit itself is consumed at the end of the requesting update.
+pub const LETTERBOX_MS: i32 = 3000;
 
 /// `EESMDropMessages`: the dialog messages of a cinematic (`cinematic`) or the others dropped, the last first.
 pub(super) fn drop_messages(messages: &mut super::elements::EeScenarioMessages, cinematic: bool) {
@@ -123,7 +125,7 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
         return;
     }
     h.latency(100);
-    let shift = ftol(elapsed).wrapping_add(CINEMATIC_DELAY);
+    let shift = ftol(elapsed).wrapping_add(LETTERBOX_MS);
     h.transition(|state| delay_timers(state.world.scenario_mut(), state.manager, shift));
     h.post_hide();
     h.transition(|state| state.finish_messages(ftol(elapsed)));
@@ -131,7 +133,7 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
     h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
     h.restore_camera();
 }
-/// `EEScenarioManager::ExitCinematic`: once the end's letterbox is gone, the game speed, the main game form and the
+/// `EEScenarioManager::ExitCinematic`: after processing the request, the game speed, the main game form and the
 /// mouse back, faded in, the one-shot sounds stopped.
 pub fn exit_cinematic<H: Cinematic>(h: &mut H) {
     h.set_in_cinematic(false);

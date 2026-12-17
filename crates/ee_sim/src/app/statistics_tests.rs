@@ -169,28 +169,88 @@ fn the_epochs_score_by_time() {
 fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     let mut w = world();
     w.players.truncate(3);
-    let mut draws = Vec::new();
-    let mut scoring = Scoring {
-        slots: vec![ScoreData::default(); 3],
-        time: 57,
-        flags: 0,
-        random: |lo: f32, hi: f32| {
-            draws.push((lo, hi));
-            lo + (hi - lo) * 0.5
-        },
-    };
+    let mut scoring = Scoring { slots: vec![ScoreData::default(); 3], time: 57, flags: 0, random: Default::default() };
+    scoring.random.set_seed(27);
     scoring.set(1, 7, 1000);
     scoring.set_cap(1, 2, 300);
     scoring.set(2, 7, 100);
     scoring.time = 108;
     record_statistics(&mut scoring, &w);
-    assert_eq!(scoring.max(2, 7), 1000);
-    assert_eq!(scoring.cap(2, 2), 340);
-    assert_eq!(scoring.points(2, 7).last(), Some(&(108, 1000)));
+    assert_eq!(scoring.max(2, 7), 557);
+    assert_eq!(scoring.cap(2, 2), 284);
+    assert_eq!(scoring.points(2, 7).last(), Some(&(108, 557)));
     scoring.flags = crate::units::player_stats::EE_UNITS_STATS_LOADING;
     scoring.set(2, 7, 2500);
-    assert_eq!(scoring.last(2, 7), 1000);
-    assert_eq!(draws.len(), 22);
-    assert_eq!(draws[0], (0.5, 1.5));
-    assert_eq!(draws[1], (0.03, 0.06));
+    assert_eq!(scoring.last(2, 7), 557);
+    assert_eq!(scoring.random.seed(), 1_565_832_209);
+}
+
+#[test]
+fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archive() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+    use crate::world::game_hooks::TestOwner;
+    use std::sync::{Arc, Mutex};
+    let mut arena = crate::World::new();
+    let random = arena.shared.random.clone();
+    random.set_seed(27);
+    arena.shared.clock.update(|time| time.mGameTime = 10_000);
+    let players = [0, 1, 2].map(|id| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = id;
+        player.rts.mSlot = id as u8;
+        player.rts.mObserverMode = false;
+        player.saved.mGameResult = 0;
+        player.kind.mKind = if id == 1 { Human } else { Computer };
+        if id == 1 {
+            player.stats_store.set(7, 1000, 57, 0);
+            player.stats_store.set(0x18, 1000, 58, 0);
+            player.saved.mResourceCaps[2] = 300;
+            player.statistics.mEndTime = 9_000;
+        } else if id == 2 {
+            player.names.mName = crate::wide_text::WideText::from_bytes(b"Computer");
+            player.stats_store.set(7, 100, 57, 0);
+        }
+        arena.register_unplaced_player(player)
+    });
+    let owner = Arc::new(TestOwner(Mutex::new(arena)));
+    let settings = ScoreSettings {
+        current: 1,
+        is_scenario: false,
+        starting_resources: [200, 200, 100, 100, 0],
+        default_name: Some(b"Computer"),
+        recording: Default::default(),
+    };
+    let sheet = ScoreSheet::capture(&owner.0.lock().unwrap(), &players, settings);
+    assert_eq!(sheet.end_time(), 10_000);
+    let probe = owner.clone();
+    let draws = Arc::new(Mutex::new(Vec::new()));
+    let trace = draws.clone();
+    random.set_trace(Some(Arc::new(move |_, seed| {
+        let world = probe.0.try_lock().expect("draw with live player borrow");
+        assert_eq!(world.player_by_handle(players[2]).unwrap().stats_store.last(7), 100);
+        trace.lock().unwrap().push(seed);
+    })));
+    let scores = sheet.calculate();
+    random.set_trace(None);
+    let mut reference = ee_base::random::URandom::new(27);
+    let expected: Vec<_> = (0..22).map(|_| reference.next_in_series()).collect();
+    assert_eq!(*draws.lock().unwrap(), expected);
+    let mut arena = owner.0.lock().unwrap();
+    let history =
+        scores.publish(&mut arena, &players, ArchiveSettings { teams: [3; 16], recording: Default::default() });
+    let human = &history.records[history.current_index.unwrap()];
+    assert_eq!(human.tail.end_time, 9_000);
+    assert!(human.tail.is_human && human.tail.is_local);
+    let ai = history.records.iter().find(|r| r.tail.slot == 2).unwrap();
+    assert_eq!(ai.suffix, Some(1));
+    assert_eq!(ai.name, b"Computer");
+    assert_eq!(ai.tail.team, 3);
+    assert_eq!(ai.tail.end_time, 10_000);
+    assert_eq!(ai.statistics.last(0x18), 819);
+    let live = arena.player_by_handle(players[2]).unwrap();
+    assert_eq!(live.stats_store.last(0x18), 0);
+    assert_eq!(live.stats_store.last(7), 557);
+    assert_eq!(live.saved.mResourceCaps[2], 284);
+    assert_eq!(ai.tail.resources[2], 284);
+    assert_eq!(random.seed(), reference.seed);
 }

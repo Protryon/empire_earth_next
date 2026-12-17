@@ -404,7 +404,10 @@ pub(crate) fn post_return_from_game() {
 pub(crate) fn run_lobby_transition(transition: LobbyTransition) {
     match transition {
         LobbyTransition::Open => GL::Open.run(),
-        LobbyTransition::ReturnFromGame if !crate::iced_ui::defer_lobby_return() => GL::ReturnFromGame.run(),
+        LobbyTransition::ReturnFromGame if !crate::iced_ui::defer_lobby_return() => {
+            crate::iced_ui::internet_game_returned();
+            GL::ReturnFromGame.run()
+        }
         LobbyTransition::ReturnFromGame => {}
         LobbyTransition::StartHostedGame => GL::StartHostedGame.run(),
     }

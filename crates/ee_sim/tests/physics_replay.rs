@@ -1,405 +1,17 @@
-//! Replay a small, fixed scenario through the same tick phases as ee_game.
-//! The connected driver consumes batches immediately. The standalone driver
-//! drains the World at tick boundaries, without a game, renderer or device.
+//! Check the standalone physics fixture against connected delivery and
+//! independent expectations for the clock, RNG, units, and event order.
+#[path = "../examples/support/physics.rs"]
+mod physics;
 use ee_base::random::RandomStream;
-use ee_data::tables::{EeDataWorldEntry, SimulationData};
-use ee_data::world_constants::EEWorldConstant;
-use ee_sim::app::{
-    active::{update_active_units, StepList},
-    active_ffi::{active_list_in, active_set_list_in, queue_unit_in},
-};
-use ee_sim::ids::{ActionHandle, ClassId, PlayerId, TechNodeId};
-use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
-use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
-use ee_sim::tech::pricing::PreparedCost;
-use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
-use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
-use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick, Weather};
-use ee_sim::units::save_prim::{Primitive, SaveIo};
-use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
-use ee_sim::units::{player, script};
-use ee_sim::world::effect_store::EffectStore;
-use ee_sim::world::effects::{EffectHandle, EffectPlace};
-use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
-use ee_sim::world::graphic_effects::EffectRow;
-use ee_sim::world::outputs::Output;
-use ee_sim::world::{Player, Unit, UnitClass};
+use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
+use ee_sim::ids::PlayerId;
+use ee_sim::units::physics_tick::CivNotice;
+use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
+use ee_sim::world::effects::EffectHandle;
+use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::Player;
 use ee_sim::World;
-use std::collections::VecDeque;
-use std::sync::Mutex;
-
-const TICKS: u32 = 66;
-const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
-const DECAY_MS: [i32; 2] = [40_000, 75_000];
-
-struct Driver {
-    store: WorldStore,
-    delivered: Mutex<Vec<Output>>,
-    player: u64,
-    passengers: [u64; 2],
-    ambient: [u64; 2],
-    technology: TechNodeId,
-    effects: EffectStore,
-    time_of_day: f32,
-    yaw: f32,
-    next_environment: u32,
-}
-
-impl GameWorld for Driver {
-    fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-        Access::Connected { store: &self.store, sink: self }
-    }
-}
-
-impl OutputSink for Driver {
-    fn deliver(&self, batch: OutputBatch<'_>) {
-        let records = batch.into_records();
-        self.delivered.lock().unwrap().extend(records);
-    }
-}
-
-#[derive(Debug, PartialEq)]
-enum Event {
-    Ignite(usize, EffectHandle),
-    Finish(EffectHandle),
-}
-
-#[derive(Debug, PartialEq)]
-struct Frame {
-    clock: EeUnitsPhysicsSaved,
-    civ: CivTimer,
-    weather: Weather,
-    heal_ms: f32,
-    resources_due: bool,
-    area_due: bool,
-    shift_due: bool,
-    seed: u32,
-    stock: i32,
-    passengers: [(i32, bool, u32); 2],
-    events: Vec<Event>,
-    order: Vec<u32>,
-    timers: [i32; 2],
-    holders: [u32; 2],
-}
-
-impl Driver {
-    fn new(seed: u32) -> Self {
-        let mut world = World::new();
-        let mut world_entries =
-            vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldWonderHealEpochStep as usize + 1];
-        world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].mLongValue = 3;
-        world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].mLongValue = 10;
-        world.install_data(SimulationData { world_entries, ..Default::default() }.into());
-        let slot = PlayerId::new(1).unwrap();
-        let mut pl = Box::new(Player::new());
-        pl.rts.mPlayerID = 1;
-        pl.fields.mHealsUnits = true;
-        pl.saved.mHealTimer = 10_000.;
-        pl.lists = Some(Box::default());
-        let player = pl.as_handle();
-        world.set_player(slot, pl);
-        world.initialize_player_groups(slot);
-        let tree = world.tech_mut().new_tree();
-        world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
-        let epoch = world.tech_mut().prepare_epoch(tree, 0);
-        let technology = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(technology).unwrap().fields.mID =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
-        world.tech_mut().index_database_node(epoch, 0, technology);
-        world.tech_mut().node_data_mut(technology).unwrap().fields.mCosts[2] = 12;
-
-        let class_id = ClassId::new(3);
-        let mut class = UnitClass::new();
-        class.fields.mIsDeletable = true;
-        world.unit_classes_mut().insert(class_id, class);
-        let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let passengers = [101, 102].map(|id| {
-            let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = id;
-            unit.rts.mPlayer = Some(slot);
-            unit.unit.mUnitClass = Some(class_id);
-            unit.unit.mHitPoints = 100;
-            unit.complex.mIsDeletable = true;
-            unit.complex.mPreviousPart = Some(carrier);
-            let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            handle
-        });
-
-        let action = EEUnitActionID::kActionUnitRotting as u32;
-        let mut script = Box::<script::Script>::default();
-        script.actions.insert(action as i32, Box::new(script::Action::new(action)));
-        let mut ambient_class = UnitClass::new();
-        ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
-        ambient_class.links.mAIScript = script.install(&mut world, b"ambient");
-        let command = ActionHandle::from_u64(script::class_action(&world, &ambient_class, action as i32)).unwrap();
-        let ambient_id = ClassId::new(4);
-        world.unit_classes_mut().insert(ambient_id, ambient_class);
-        let ambient = [0, 1].map(|i| {
-            let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = AMBIENT[i];
-            unit.rts.mTileX = 1;
-            unit.rts.mTileY = 1;
-            unit.rts.mPlayer = Some(slot);
-            unit.unit.mUnitClass = Some(ambient_id);
-            unit.complex.mCommand = Some(command);
-            unit.complex.mRottingAwayTime = DECAY_MS[i];
-            let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            handle
-        });
-        let shared = &world.shared;
-        shared.graphic_effects.replace(vec![Some(EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
-            object: 0,
-            linked: [0; 3],
-        })]);
-        let mut effects = EffectStore::new();
-        effects.activate(&shared.effect_handles);
-        shared.random.set_seed(seed);
-        shared.clock.set_rate(1, 1.0);
-        shared.clock.update(|s| {
-            s.mGameClock = 238_000.;
-            s.mTicksToProcess = TICKS;
-            s.mCivTimerRuns = true;
-            s.mTimeOfDayRuns = true;
-            s.mTimeOfDayStep = -0.002;
-            s.mResourceTimerPending = true;
-        });
-        shared.clock.publish();
-        let store = WorldStore::new(world);
-        let refs = player::refs_of(&store, player).unwrap();
-        for unit in ambient {
-            player::with_ref(&refs, |p| p.add_unit(&store, unit, true));
-        }
-        Self {
-            store,
-            ambient,
-            delivered: Mutex::default(),
-            player,
-            passengers,
-            technology,
-            effects,
-            time_of_day: 0.999,
-            yaw: 0.,
-            next_environment: 239_000,
-        }
-    }
-
-    fn step(&mut self, connected: bool) -> Frame {
-        let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
-        let shared = self.store.shared();
-        let n = shared.clock.saved().mNumTicksDone + 1;
-        // Restart the first unit at the back of the active list. This
-        // differs from creation order across the mid-fire checkpoint.
-        if n == 6 || n == 9 {
-            owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
-        }
-        let start = n * 1000;
-        let tick = PhysicsTick::begin(&shared, start).unwrap();
-        update_active_units(owner);
-        let civ = tick.civilization(true, true, true);
-        let resources_due = tick.resource_timer_due(264);
-        // Enable storms after one overdue step. A fixed seven-second
-        // interval puts the following deadline just beyond the checkpoint.
-        let deadline = (n > 1).then_some(self.next_environment);
-        let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(owner) {
-            while let Some(phase) = paths.run() {
-                use ee_sim::astar::pm::PathPhase;
-                match phase {
-                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
-                    PathPhase::Repair(mut repair) => {
-                        while let Some(next) = owner.update(|world| repair.advance(world)).commit() {
-                            repair = next;
-                        }
-                    }
-                }
-            }
-        }
-        let area_due = tick.area_check_due();
-        let shift_due = tick.shift_check_due();
-        let mut updates = tick.player_tick().update_units(None, 16);
-        while let Some(phase) = updates.run(owner) {
-            owner.update(|world| phase.prepare(world));
-        }
-        updates.finish().unwrap();
-        let income = shared.random.generate_int(10, 20);
-        owner.update(|world| {
-            player_kind::add_resource_in(world, self.player, 2, income);
-            if area_due {
-                let price = PreparedCost::in_world(world, self.technology, 3).resource(2, 1.0);
-                assert_eq!(price, 12);
-                player_kind::take_resource_in(world, self.player, 2, price);
-            }
-        });
-
-        let fire = ContagionFunctor {
-            fields: EeContagionFunctorFields { mKind: EE_CALAMITY_FUNCTOR_FIRE, mUpdates: 1, ..Default::default() },
-            effects: [shared.graphic_effects.get(0), 0, 0],
-        };
-        if n.is_multiple_of(8) {
-            for unit in self.passengers {
-                fire.infect(owner, unit, Cast::default());
-            }
-        } else if n % 8 == 1 {
-            for unit in self.passengers.into_iter().rev() {
-                fire.cure(owner, unit);
-            }
-        }
-        ee_sim::app::active::flush_world(owner);
-        tick.finish(start + 9);
-        self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
-        self.yaw = weather.yaw;
-        if let Some(time) = weather.environment_ms {
-            self.next_environment = time + 7000;
-        }
-
-        let queued = self.store.update(World::take_outputs);
-        let records = if connected {
-            assert!(queued.is_none());
-            std::mem::take(&mut *self.delivered.lock().unwrap())
-        } else {
-            assert!(self.delivered.lock().unwrap().is_empty());
-            queued.unwrap_or_default()
-        };
-        // Normalize only arena addresses. Keep event order and saved IDs exact.
-        let events = records
-            .into_iter()
-            .map(|output| match output {
-                Output::Effect { request, reserved: Some(handle) } => {
-                    assert_eq!(request.graphic_effect, shared.graphic_effects.get(0) as u64);
-                    let EffectPlace::Unit { unit, .. } = request.place else { panic!("unexpected effect placement") };
-                    Event::Ignite(self.passengers.iter().position(|&h| h == unit).unwrap(), handle)
-                }
-                Output::FinishFire(handle) => Event::Finish(handle),
-                other => panic!("unexpected output {other:?}"),
-            })
-            .collect();
-        self.store.inspect(|world| Frame {
-            clock: shared.clock.saved(),
-            civ,
-            weather,
-            heal_ms: world.player_by_handle(self.player).unwrap().saved.mHealTimer,
-            resources_due,
-            area_due,
-            shift_due,
-            seed: shared.random.seed(),
-            stock: world.player_by_handle(self.player).unwrap().saved.mResourceCaps[2],
-            passengers: self.passengers.map(|handle| {
-                let u = world.units().get_by_handle(handle).unwrap();
-                (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
-            }),
-            events,
-            order: active_list_in(world, StepList::Update),
-            holders: self.ambient.map(|handle| world.unit_holders(world.unit_id_of_handle(handle).unwrap()).unwrap()),
-            timers: self.ambient.map(|handle| world.units().get_by_handle(handle).unwrap().complex.mRottingAwayTime),
-        })
-    }
-
-    fn checkpoint(&self, frame: &Frame) -> Archive {
-        let mut archive = Archive { seed: frame.seed, words: VecDeque::new() };
-        assert_eq!(physics_save::save(&mut archive, &frame.clock), 0);
-        // Fixture-specific payload. The production clock codec above omits
-        // shift polling debt, so checkpoint at a complete polling interval.
-        assert_eq!(frame.clock.mShiftModeClock, 0.);
-        assert_eq!(frame.order.len(), self.ambient.len());
-        for &id in &frame.order {
-            archive.write_ulong(id);
-        }
-        for timer in frame.timers {
-            archive.write_long(timer);
-        }
-        archive.write_float(self.time_of_day);
-        archive.write_float(self.yaw);
-        archive.write_ulong(self.next_environment);
-        archive.write_float(frame.heal_ms);
-        archive.write_long(frame.stock);
-        archive.write_ulong(self.effects.last_handle());
-        for (hp, deletable, handle) in frame.passengers {
-            archive.write_long(hp);
-            archive.write_bool(deletable);
-            archive.write_ulong(handle);
-        }
-        archive
-    }
-
-    fn restore(mut archive: Archive) -> Self {
-        let mut driver = Self::new(1);
-        let mut clock = EeUnitsPhysicsSaved::default();
-        assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
-        driver.store.shared().clock.update(|s| *s = clock);
-        driver.store.shared().random.set_seed(archive.seed);
-        // Both ambient units are active at this checkpoint. Transfer
-        // their registration references before restoring the saved order.
-        update_active_units(&driver.store);
-        driver.store.update(|world| {
-            let mut ids = [0; 2];
-            for id in &mut ids {
-                archive.read_ulong(id);
-            }
-            active_set_list_in(world, StepList::Update, &ids);
-            for handle in driver.ambient {
-                archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
-            }
-        });
-        archive.read_float(&mut driver.time_of_day);
-        archive.read_float(&mut driver.yaw);
-        archive.read_ulong(&mut driver.next_environment);
-        let mut last = 0;
-        driver.store.update(|world| {
-            let saved = &mut world.player_by_handle_mut(driver.player).unwrap().saved;
-            archive.read_float(&mut saved.mHealTimer);
-            archive.read_long(&mut saved.mResourceCaps[2]);
-            archive.read_ulong(&mut last);
-            for passenger in driver.passengers {
-                let u = world.units_mut().get_by_handle_mut(passenger).unwrap();
-                archive.read_long(&mut u.unit.mHitPoints);
-                archive.read_bool(&mut u.complex.mIsDeletable);
-                archive.read_ulong(&mut u.complex.mFireEffect.mValue);
-            }
-        });
-        driver.effects.set_last_handle(last);
-        assert!(archive.words.is_empty());
-        driver
-    }
-}
-
-/// In-memory primitive stream for the production physics codec.
-struct Archive {
-    words: VecDeque<u32>,
-    seed: u32,
-}
-
-impl PhysicsSave for Archive {
-    fn save_rts(&mut self) -> i32 {
-        self.write_ulong(self.seed)
-    }
-    fn load_rts(&mut self) -> i32 {
-        self.seed = self.words.pop_front().unwrap();
-        0
-    }
-}
-
-impl SaveIo for Archive {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-        use Primitive::*;
-        match field {
-            WriteU32(value) => self.words.push_back(value),
-            WriteI32(value) => self.words.push_back(value as u32),
-            WriteF32(value) => self.words.push_back(value.to_bits()),
-            WriteBool(value) => self.words.push_back(value.into()),
-            ReadU32(value) => *value = self.words.pop_front().unwrap(),
-            ReadI32(value) => *value = self.words.pop_front().unwrap() as i32,
-            ReadF32(value) => *value = f32::from_bits(self.words.pop_front().unwrap()),
-            ReadBool(value) => *value = self.words.pop_front().unwrap() != 0,
-            ReadU16(_) | WriteU16(_) => unreachable!(),
-        }
-        0
-    }
-}
+use physics::{Driver, Event, AMBIENT, DECAY_MS, TICKS};
 
 #[test]
 fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
@@ -409,7 +21,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
     let draws = RandomStream::default();
     draws.set_seed(123);
     let mut yaw = 0.;
-    let mut stock = 0;
+    let mut stock = 24;
     let [first, second] = AMBIENT;
     let mut remaining = DECAY_MS;
     for n in 1..=TICKS {
@@ -454,17 +66,110 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
         let (angle, wind) = actual.clock.advance_wind(yaw, &draws);
         assert_eq!((actual.weather.yaw, actual.weather.wind), (angle, wind));
         yaw = angle;
-        stock += draws.generate_int(10, 20) - if actual.area_due { 12 } else { 0 };
+        if n % 8 == 1 {
+            stock = 24;
+        }
+        let purchase = n.is_multiple_of(2).then_some(stock >= 12);
+        if purchase == Some(true) {
+            stock -= 12;
+        }
+        assert_eq!(actual.purchase, purchase);
+        assert_eq!(actual.reservations, ((24 - stock) / 12) as u32);
+        if n.is_multiple_of(8) {
+            let spread = draws.generate() <= 0.75;
+            assert_eq!(actual.events.len(), 1 + usize::from(spread));
+        }
         assert_eq!(actual.stock, stock);
         assert_eq!(actual.seed, draws.seed());
         if n == 24 {
-            assert_eq!(actual.events, [Event::Ignite(0, EffectHandle(5)), Event::Ignite(1, EffectHandle(6))]);
+            assert_eq!(actual.events, [Event::Ignite(0, EffectHandle(4)), Event::Ignite(1, EffectHandle(5))]);
             standalone = Driver::restore(standalone.checkpoint(&actual));
         } else if n == 25 {
-            assert_eq!(actual.events, [Event::Finish(EffectHandle(6)), Event::Finish(EffectHandle(5))]);
+            assert_eq!(actual.events, [Event::Finish(EffectHandle(5)), Event::Finish(EffectHandle(4))]);
         }
     }
-    assert!(PhysicsTick::begin(&standalone.store.shared(), 99_000).is_none());
+    assert!(TickDriver::begin(&standalone.store, 99_000).is_none());
+}
+
+#[test]
+fn deferred_presentation_consumes_reserved_handles_without_changing_the_next_tick() {
+    let mut immediate = Driver::new(123);
+    let mut delayed = Driver::new(123);
+    let mut disabled = Driver::new(123);
+    let mut inbox = Vec::new();
+    for n in 1..=TICKS {
+        let expected = immediate.step(true);
+        let queued = delayed.step(true);
+        let headless = disabled.step(false);
+        assert_eq!(queued, expected, "delayed tick {n}");
+        assert_eq!(headless, expected, "headless tick {n}");
+        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        assert_eq!(immediate.present(n * 1000, expected.events), live);
+        inbox.extend(queued.events);
+        if n == 25 {
+            // Six notifications for the first two ignitions and their
+            // finishes, then four more across the checkpoint boundary.
+            assert_eq!(inbox.len(), 10);
+            assert_eq!(delayed.present(1, inbox.drain(..)), 0);
+        }
+    }
+    assert_eq!(delayed.present(2, inbox), 0);
+    assert_eq!(disabled.store.shared().clock.presentation_ms(), 0);
+}
+
+#[test]
+fn ordered_collision_inputs_change_scheduling_even_when_the_lockstep_sum_matches() {
+    use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
+    let mut live = Driver::new(123);
+    let mut standalone = Driver::new(123);
+    let mut reversed = Driver::new(123);
+    let mut untouched = Driver::new(123);
+    let one = CollisionCommand { unit: 1, mode: -1 };
+    let eight = CollisionCommand { unit: 8, mode: -1 };
+    let cycle = CollisionCommand { unit: 0, mode: -1 };
+    let ignored = CollisionCommand { unit: 4, mode: 0 };
+    let commands = [eight, one, cycle, ignored];
+    let expected = live.step_with_commands(true, &commands);
+    let other = reversed.step_with_commands(false, &[one, eight, cycle, ignored]);
+    let baseline = untouched.step(false);
+    let actual = standalone.step_with_commands(false, &commands);
+    assert_eq!(expected, actual);
+    assert_eq!(actual.processed, 4);
+    assert_eq!((actual.collision.unit(), actual.collision.flags(), actual.period), (1, 0, 2));
+    assert_eq!((other.collision.unit(), other.collision.flags(), other.period), (8, 0, 1));
+    assert_eq!((baseline.collision.unit(), baseline.collision.flags(), baseline.period), (16, 15, 1));
+    // The network sum includes the input count but does not hash their contents.
+    assert_eq!(actual.checksum, baseline.checksum.wrapping_add(4));
+    assert_eq!(actual.checksum, other.checksum);
+    assert_ne!(actual, other);
+    assert!(CollisionSettings::from_saved(16, 16).is_none());
+
+    let mut restored = Driver::restore(standalone.checkpoint(&actual));
+    for n in 2..=10 {
+        let commands: &[CollisionCommand] = if n == 5 { std::slice::from_ref(&cycle) } else { &[] };
+        let expected = live.step_with_commands(true, commands);
+        let frame = restored.step_with_commands(false, commands);
+        assert_eq!(frame, expected, "tick {n}");
+        assert_eq!(frame.period, if (6..9).contains(&n) { 1 } else { 2 });
+        assert_eq!(frame.collision.flags(), u32::from(n >= 5));
+    }
+}
+
+#[test]
+fn lockstep_uses_the_linked_actors_live_fields_without_drawing_randomness() {
+    use ee_sim::app::active_ffi::active_handles_in;
+    use ee_sim::units::sync_checksum::ChecksumParts;
+    let mut driver = Driver::new(123);
+    let frame = driver.step(false);
+    driver.store.update(|world| {
+        let handles = active_handles_in(world, StepList::Update);
+        assert_eq!(handles.len(), 2);
+        assert_eq!(world.checksum_inputs(1).0, 4); // two actors at (1,1), zero HP
+        world.units_mut().get_by_handle_mut(handles[0]).unwrap().unit.mHitPoints += 7;
+        let sum = ChecksumParts::read(world, 1, frame.processed).finish(0, 0, 0);
+        assert_eq!(sum, frame.checksum.wrapping_add(7));
+        assert_eq!(world.shared.random.seed(), frame.seed);
+    });
 }
 
 #[test]
@@ -518,25 +223,72 @@ fn restored_units_step_backwards_through_the_saved_order() {
 
 #[test]
 fn restored_computer_can_scan_before_collection_without_a_game_driver() {
-    use ee_sim::ai::next_game::schedule::Tick;
+    fn session(computer: bool) -> WorldStore {
+        let mut world = World::new();
+        let mut seat = Box::new(if computer { Player::new_computer() } else { Player::new() });
+        use ee_sim::units::player_objects::{GroupHandle, SelectedGroupHandle};
+        use ee_sim::world::group::{Group, GroupKind};
+        let player = seat.as_handle();
+        let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
+        seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+        seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+        seat.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
+        seat.group_lists = Some(Default::default());
+        seat.lists = Some(Box::default());
+        seat.rts.mPlayerID = 1;
+        world.set_player(PlayerId::new(1).unwrap(), seat);
+        let store = WorldStore::new(world);
+        let shared = store.shared();
+        shared.clock.set_rate(2, 1.);
+        shared.clock.update(|clock| clock.mTicksToProcess = 2);
+        store
+    }
 
-    let mut world = World::new();
-    let slot = PlayerId::new(1).unwrap();
-    world.set_player(slot, Box::new(Player::new()));
-    assert!(Tick::begin_in(&world, 10_000, false, &7).is_none());
+    let restored = session(true);
+    let other = session(false);
+    let shared = restored.shared();
+    let other_shared = other.shared();
+    for n in 1..=2 {
+        let time = 9_000 + n * 1000;
+        let (tick, capture) = TickDriver::begin(&restored, time)
+            .unwrap()
+            .civilization(CivilizationInputs::default())
+            .0
+            .after_civilization()
+            .weather(0., 0., None)
+            .0
+            .after_weather()
+            .after_area()
+            .update_units(None);
+        capture.unwrap();
+        let (tick, ai) = tick.after_effects().after_calamities().after_log(true, &7);
+        let ai = ai.expect("unscheduled computer");
+        assert!(ai.trace_line().is_none());
 
-    // A restored computer can already have micro work before the published
-    // roster gets rebuilt. With no VM, its scan finishes in a single edit.
-    let mut restored = World::new();
-    let mut seat = Box::new(Player::new_computer());
-    seat.rts.mPlayerID = 1;
-    restored.set_player(slot, seat);
-    let tick = Tick::begin_in(&restored, 10_000, true, &7).expect("unscheduled computer");
-    assert!(tick.trace_line().is_none());
-    let mut run = tick.start(None);
-    assert!(Tick::begin_in(&world, 11_000, false, &8).is_none());
-    assert!(!run.advance_in(&mut restored));
-    assert!(Tick::begin_in(&restored, 11_000, false, &8).is_some());
+        // Interleave another session before the restored computer consumes
+        // its reply. The other roster must not gain a computer or micro work.
+        let (unrelated, capture) = TickDriver::begin(&other, time)
+            .unwrap()
+            .civilization(CivilizationInputs::default())
+            .0
+            .after_civilization()
+            .weather(0., 0., None)
+            .0
+            .after_weather()
+            .after_area()
+            .update_units(None);
+        capture.unwrap();
+        let (unrelated, ai_other) = unrelated.after_effects().after_calamities().after_log(false, &8);
+        assert!(ai_other.is_none());
+        unrelated.finish(time + 2);
+
+        // A restored computer can have micro work before collection. With no
+        // VM the entire AI phase ends before a script or file is requested.
+        assert!(ai.start(None).is_none());
+        tick.finish(time + 3);
+        assert_eq!(shared.clock.saved().mNumTicksDone, n);
+        assert_eq!(other_shared.clock.saved().mNumTicksDone, n);
+    }
 }
 
 #[test]
@@ -546,11 +298,12 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
 
     let store = WorldStore::new(World::new());
     let shared = store.shared();
+    store.update(|world| world.collision_settings.set_unit(16));
     let tick = PlayerTick { game_time: 0, elapsed: 0.0, tick_ms: 16 };
     for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
         store.update(|world| active_set_list_in(world, StepList::Update, ids));
         shared.stepping_unit.store(42, Ordering::Relaxed);
-        let mut updates = tick.update_units(None, 16);
+        let mut updates = tick.update_units(None);
         let mut phases = 0;
         while let Some(phase) = updates.run(&store) {
             store.update(|world| phase.prepare(world));
@@ -561,4 +314,156 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
         assert_eq!(store.inspect(World::tick_count), expected_ticks);
         assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
     }
+}
+
+#[test]
+fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
+    let store = WorldStore::new(World::new());
+    store.update(|world| ee_sim::astar::pm::install(world, |_, _| panic!("no queued paths")));
+    let shared = store.shared();
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| {
+        clock.mTicksToProcess = 1;
+        clock.mAreaEffectsClock = 1800.;
+        clock.mShiftModeClock = 0.;
+    });
+    let tick = TickDriver::begin(&store, 1).unwrap();
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    let (paths, _) = resources.after_civilization().weather(0., 0., None);
+    let area = paths.after_weather();
+    assert!(area.area_due);
+    assert!(ee_sim::astar::pm::PathUpdate::begin(&store).is_some(), "path queues still held during area check");
+    assert_eq!(shared.clock.saved().mAreaEffectsClock, 300.);
+    assert_eq!(shared.clock.saved().mShiftModeClock, 0.);
+    shared.clock.update(|clock| clock.mShiftModeClock = 3700.);
+    let players = area.after_area();
+    assert!(players.shift_due);
+    assert_eq!(shared.clock.saved().mShiftModeClock, 200.);
+    assert_eq!(store.inspect(World::tick_count), 0);
+    let (completion, capture) = players.update_units(None);
+    capture.unwrap();
+    assert_eq!(store.inspect(World::tick_count), 1);
+    assert_eq!(shared.clock.saved().mNumTicksDone, 0);
+    let (completion, ai) = completion.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
+    completion.finish(10);
+    assert_eq!(shared.clock.saved().mNumTicksDone, 1);
+    assert!(TickDriver::begin(&store, 11).is_none());
+}
+
+#[test]
+fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
+    use ee_sim::app::active_ffi::active_list_in;
+    let store = WorldStore::new(World::new());
+    store.update(|world| active_set_list_in(world, StepList::Activate, &AMBIENT));
+    let shared = store.shared();
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| {
+        clock.mTicksToProcess = 1;
+        clock.mGameOver = true;
+    });
+    let seed = shared.random.seed();
+    assert!(TickDriver::begin(&store, 7).is_none());
+    assert_ne!(shared.random.seed(), seed);
+    assert_eq!(shared.clock.saved().mTicksToProcess, 0);
+    assert_eq!(store.inspect(|world| active_list_in(world, StepList::Activate)), AMBIENT);
+    assert_eq!(store.inspect(World::tick_count), 0);
+}
+
+#[test]
+fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
+    // Each session has the same immutable 264-second deadline. Delivering
+    // the first server notice moves only its own clock to that deadline.
+    let first = Driver::new(37);
+    let other = Driver::new(37);
+    for driver in [&first, &other] {
+        driver.store.shared().clock.update(|clock| clock.mGameClock = 240_000.);
+    }
+    let shared = first.store.shared();
+    let untouched = other.store.shared();
+    let seed = untouched.random.seed();
+    let tick = TickDriver::begin(&first.store, 5).unwrap();
+    assert_eq!(tick.clock_ms(), 241_000.);
+    assert!(tick.civilization_pending());
+    let mut observer = Player::new();
+    observer.rts.mObserverMode = true;
+    let (resources, notice) =
+        tick.civilization(CivilizationInputs { server: true, local: Some(&observer), ..Default::default() });
+    assert!(!notice.blink);
+    assert_eq!(notice.notice, Some(CivNotice::Warning));
+    assert!(shared.clock.saved().mResourceTimerPending);
+    shared.clock.update(|clock| clock.mGameClock = 264_000.);
+    let weather = resources.after_civilization();
+    assert!(weather.resources_due);
+    assert!(!weather.manufacturing_notice(4, None));
+    assert!(!shared.clock.saved().mResourceTimerPending);
+    shared.clock.update(|clock| clock.mGameTime = 265_000);
+    let (paths, result) = weather.weather(0., 0., Some(265_000));
+    assert_eq!(result.environment_ms, Some(265_000));
+    let (completion, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+    let (completion, ai) = completion.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
+    completion.finish(10);
+    assert_eq!(untouched.random.seed(), seed);
+    assert_eq!(untouched.clock.saved().mGameClock, 240_000.);
+    assert!(untouched.clock.saved().mResourceTimerPending);
+
+    let tick = TickDriver::begin(&other.store, 5).unwrap();
+    let (resources, timer) =
+        tick.civilization(CivilizationInputs { server: true, scenario_game: true, ..Default::default() });
+    assert_eq!(timer.notice, None);
+    assert!(!untouched.clock.saved().mCivTimerRuns);
+    let weather = resources.after_civilization();
+    assert!(!weather.resources_due);
+    let (paths, result) = weather.weather(0., 0., Some(265_000));
+    assert_eq!(result.environment_ms, None);
+    let (completion, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+    let (completion, ai) = completion.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
+    completion.finish(10);
+}
+
+#[test]
+fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
+    use ee_sim::tech::calamity_record::EeCalamityFields;
+    let store = WorldStore::new(World::new());
+    let shared = store.shared();
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| clock.mTicksToProcess = 1);
+    let tick = TickDriver::begin(&store, 5000).unwrap();
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    let (paths, _) = resources.after_civilization().weather(0., 0., None);
+    let (units, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+
+    // Effect delivery changes the elapsed time and installs a live cast.
+    shared.clock.update(|clock| clock.mTickTime = 250.);
+    shared.environment.calamities.add_active(81, 1);
+    let mut phase = units.after_effects();
+    let (cast, env, elapsed) = phase.current().unwrap();
+    assert_eq!((cast.handle, cast.slot(), elapsed), (81, 0, 250.));
+    env.calamities.add_active(82, 2);
+    let fields = EeCalamityFields::default();
+    let retirement = cast.updated(0., &fields, 1., 7).unwrap();
+    assert_eq!(retirement.handle(), 81);
+    retirement.finish();
+
+    // The new cast occupies slot zero. Its update sees the same elapsed
+    // time, but the next phase must use the latest game time.
+    shared.clock.update(|clock| {
+        clock.mTickTime = 120.;
+        clock.mGameTime = 750;
+    });
+    let (cast, _, elapsed) = phase.current().unwrap();
+    assert_eq!((cast.handle, cast.slot(), elapsed), (82, 0, 250.));
+    assert!(cast.updated(0., &fields, 1., 0).is_none());
+    let log = phase.after_calamities();
+    assert_eq!(shared.environment.calamities.active_count(), 1);
+    shared.clock.update(|clock| clock.mGameTime = 800);
+    assert_eq!(log.time(), 750);
+    let (completion, ai) = log.after_log(false, &0);
+    assert!(ai.is_none());
+    completion.finish(5010);
 }

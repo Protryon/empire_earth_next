@@ -14,16 +14,11 @@
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
-/// A local order marker. It must be shown synchronously, while the group
-/// and its newly queued goals still describe this command.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct GroupMarker {
-    pub group: u64,
-    pub target: u64,
-    pub player_id: u32,
-    pub command: i32,
-    pub queue: i32,
-}
+#[path = "ag_marker.rs"]
+mod marker;
+#[cfg(not(test))]
+pub(super) use marker::MarkerOrder;
+pub use marker::{GroupMarker, MarkerPlacement};
 
 // ---- the original's constants (checked against the headers by header_consts.rs)
 const ACTION_IDLE: i32 = 5000;

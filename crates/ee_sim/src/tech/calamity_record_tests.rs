@@ -345,8 +345,8 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(!CastOrder { class: 1, ..order }.issue(&mut world));
         assert!(order.issue(&mut world));
         let mut events = world.take_outputs().unwrap().into_iter();
-        let Some(Output::StartCalamity(denied)) = events.next() else { panic!("missing rejected order") };
-        assert!(denied.request(&db).is_none());
+        let Some(Output::ObserveCalamity(denied)) = events.next() else { panic!("missing rejected order") };
+        assert!(denied.active(&db).is_none());
         denied.finish(&db);
         let Some(Output::StartCalamity(start)) = events.next() else { panic!("missing start") };
         assert!(events.next().is_none());
@@ -357,8 +357,13 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(matches!(cast.target, Destination::Location(_)));
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
+        let cast = start.begin(&mut world).unwrap().bind_target(&mut world);
+        let mut fields = cast.head.fields;
+        let published = PublishedCast { start: cast.start, class: cast.class, handle: 51, helper_target: None };
+        published.initialize(&mut fields, None);
         recording.commit(started, b"start");
-        recording.commit(status, b"failed");
+        assert_eq!(published.register(&db, &fields, false), None);
+        assert_eq!(db.active_count(), 0);
         start.finish(&db);
     });
     let calc = |class, created| {
@@ -366,10 +371,148 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         let payload = fields.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
         record_bytes(u32::from_le_bytes(*b"CALC"), &payload)
     };
+    let failed = [kind::VOLCANO, 5, 0, 0].into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
     assert_eq!(
         bytes,
-        [calc(1, 0), record_bytes(started, b"start"), record_bytes(status, b"failed"), calc(2, 1)].concat()
+        [calc(1, 0), record_bytes(started, b"start"), record_bytes(status, &failed), calc(2, 1)].concat()
     );
     assert_eq!(db.unload(), 3);
     assert_eq!(db.unload(), 0);
+}
+
+#[test]
+fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
+    use crate::tech::calamity_update::kind;
+    use crate::world::{game_hooks::GameSession, outputs::Output, view_tests::FakeWorld, Player, Unit, WorldView};
+    let mut w = crate::World::new();
+    let mut header = FakeWorld::default();
+    let mut player = Box::new(Player::new());
+    let seat = crate::ids::PlayerId::new(1).unwrap();
+    let [caster, target] = [1usize, 2].map(|n| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(seat);
+        unit.rts.mUnitID = 0x0100_0000 + n as u32;
+        let (key, handle) = w.units_mut().insert(unit, false);
+        player.buckets[n].first = handle as usize;
+        player.buckets[n].count = 1;
+        key
+    });
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    w.set_player(seat, player);
+    GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+    let db = w.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { handle: 17, kind: kind::TIME_WARP, ..Default::default() })]);
+    let order = CastOrder { class: 0, caster: 0x0100_0001, target: CastTarget::Unit(0x0100_0002), player: 4 };
+    assert!(order.issue(&mut w));
+    let Some(Output::StartCalamity(start)) = w.take_outputs().unwrap().into_iter().next() else {
+        panic!("missing cast")
+    };
+    let media = start.begin(&mut w).unwrap();
+    assert_eq!((media.class, media.player), (17, w.player_handle(seat)));
+    assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
+    let unit = w.units_mut().get_mut(target).unwrap();
+    unit.rts.mTileX = 5;
+    unit.rts.mTileY = 6;
+    unit.unit.mHitPoints = 12;
+    unit.unit.mComplexUnit = Some(target);
+    let cast = media.bind_target(&mut w);
+    assert_eq!((cast.head.tail.mTilePlaceHolder1.mX, cast.head.tail.mTilePlaceHolder1.mY), (5, 6));
+    assert_eq!((cast.head.links.mTargetLocation.x, cast.head.links.mTargetLocation.y), (5., 6.));
+    assert_eq!(w.units().holders(target), Some(2));
+    assert!(!cast.create_helper);
+    let mut fields = cast.head.fields;
+    assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
+    assert!(fields.mHasTargetUnit);
+    assert_eq!(fields.mPlayerNumber, 0);
+    let published = PublishedCast { start: cast.start, class: cast.class, handle: 72, helper_target: None };
+    published.initialize(&mut fields, None);
+    assert_eq!(fields.mPlayerNumber, 4);
+    db.add_active(71, 8);
+    assert_eq!(published.register(&db, &fields, true), Some(1));
+    assert_eq!(db.last_active(kind::TIME_WARP), Some(72));
+    start.finish(&db);
+}
+
+#[test]
+fn expiry_stays_visible_through_stop_and_visits_new_casts_without_skipping_a_slot() {
+    use crate::tech::calamity_update::kind;
+    let db = Arc::new(Calamities::default());
+    db.add_active(1, kind::VOLCANO);
+    db.add_active(2, kind::TIME_WARP);
+    let mut tick = CalamityTick::begin(&db, 50.);
+    let mut visits = vec![];
+    while let Some(cast) = tick.current() {
+        let handle = cast.handle;
+        visits.push((cast.slot(), handle));
+        let status = if handle == 2 { 0 } else { 7 };
+        let fields = EeCalamityFields { mTimeAlive: 50., ..Default::default() };
+        if let Some(retiring) = cast.updated(0., &fields, 50., status) {
+            assert_eq!(retiring.handle(), handle);
+            if handle == 1 {
+                assert!(db.is_active(kind::VOLCANO));
+                db.add_active(3, kind::HURRICANE);
+            }
+            retiring.finish();
+        }
+    }
+    assert_eq!(visits, [(0, 1), (0, 2), (1, 3)]);
+    assert_eq!(db.active_handles(), [2]);
+}
+
+#[test]
+fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
+    use crate::tech::calamity_update::kind;
+    for version in [(0, 29), (0, 30), (1, 0)] {
+        let db = Calamities::default();
+        for (handle, kind) in [(1, kind::FIRE), (2, kind::VOLCANO), (3, kind::PLAGUE), (4, kind::LEPROSY)] {
+            db.restore(handle, kind, version);
+        }
+        let expected = if version == (0, 29) { vec![2] } else { vec![1, 2, 3, 4] };
+        assert_eq!(db.active_handles(), expected);
+    }
+}
+
+#[test]
+fn update_capture_uses_the_live_slot_and_post_update_time() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let db = Arc::new(Calamities::default());
+    db.add_active(17, 9);
+    let bytes = recorded_on("calamity_tick", db.recording.clone(), |_| {
+        let mut tick = CalamityTick::begin(&db, 250.);
+        let cast = tick.current().unwrap();
+        let fields = EeCalamityFields { mPlayerNumber: 3, mTimeAlive: 5000., ..Default::default() };
+        assert!(cast.updated(4750., &fields, 9000., 0).is_none());
+    });
+    let words = [9, 3, 4750f32.to_bits(), 250f32.to_bits(), 5000f32.to_bits(), 9000f32.to_bits(), 0];
+    let payload = words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+    assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"CALU"), &payload));
+}
+
+#[test]
+fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
+    let mut head = CalamityHead::empty();
+    head.fields.mOriginatingUnitID = 37;
+    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
+    let mut release = Destruction::default();
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
+    assert!(head.links.mClass.is_null());
+    assert_eq!(release.advance(&head.fields, &mut head.links), None);
+    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
+    head.links.mTargetUnit = std::ptr::with_exposed_provenance_mut(31);
+    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(41);
+    let mut release = Destruction::default();
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Media { class: 77, caster: 41 }));
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(31)));
+    assert_eq!(head.links.mTargetUnit.addr(), 31);
+    assert!(head.links.mClass.is_null());
+    // A final release can replace the caster before its own release.
+    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(42);
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(42)));
+    assert!(head.links.mTargetUnit.is_null());
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
+    assert!(head.links.mCasterUnit.is_null());
+    assert_eq!(release.advance(&head.fields, &mut head.links), None);
 }

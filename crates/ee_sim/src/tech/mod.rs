@@ -42,6 +42,7 @@ pub mod calamity;
 pub mod calamity_cast;
 pub mod calamity_cast_world;
 pub mod calamity_class;
+pub mod calamity_orders;
 pub mod calamity_record;
 pub mod calamity_start;
 pub mod calamity_update;

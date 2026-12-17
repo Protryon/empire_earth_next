@@ -73,7 +73,7 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
                 t.m[2][3] = p.z;
                 r.transformation = t;
             }
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             OK
         }
         // 0x4ebc56: the destruction smoke's lines; the others set up nothing
@@ -136,13 +136,13 @@ mod tests {
         fn model_height(&mut self) -> f32 {
             0.0
         }
-        fn move_to(&mut self, _at: Ge3DPoint) {
+        fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
             self.calls.push("move".into());
         }
         fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, l: u32) {
             self.calls.push(format!("line {} {} {} {l}", s.x, d.x, d.y));
         }
-        fn base_queue(&mut self) -> i32 {
+        fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
             0
         }
         fn queue(&mut self, _index: u32) {}
@@ -184,8 +184,7 @@ mod tests {
 
     fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> i32 {
         let mut x = LogRaster::default();
-        // SAFETY: a live record, only referenced through the pointer during the call
-        unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) }
+        x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
     }
 
     #[test]

@@ -326,49 +326,57 @@ pub(super) fn destination<H: GoalHost>(
     (out, capture)
 }
 
-/// `Suits(inUnit)`: the target is another player's, an enemy of the unit's player, and (with an ammunition type) can
-/// be attacked and is damaged by it (`EEDamageFactor` of its family).
-pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    super::goal_objects::read_goal(h.session(), goal, |record| record.suits(unit))
+/// IDs and target health must describe the same generation as the goal.
+/// A missing handle contributes zero to the checksum and NO_ID to the file.
+struct AttackSnapshot {
+    state: EeCombatAttackGoal,
+    target: Option<u32>,
+    attacker: Option<u32>,
+    alive: bool,
+}
+
+impl AttackSnapshot {
+    fn read(h: &impl GoalHost, goal: u64) -> Self {
+        read_goal(h.session(), goal, Self::from_record)
+    }
+    fn from_record(record: GoalRecord<'_>) -> Self {
+        let state = record.attack();
+        let target = rec::unit_in(record.world, state.target);
+        let attacker = rec::unit_in(record.world, state.attacker);
+        Self {
+            state,
+            target: (state.target != 0).then(|| target.map_or(0, |u| u.rts.mUnitID)),
+            attacker: (state.attacker != 0).then(|| attacker.map_or(0, |u| u.rts.mUnitID)),
+            alive: target.is_some_and(|u| u.unit.mHitPoints > 0),
+        }
+    }
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    read_goal(h.session(), goal, |record| {
-        let a = record.attack();
-        let mut sum = 0i32;
-        for b in a.location {
-            sum = sum.wrapping_add(b as i32);
-        }
-        for handle in [a.attacker, a.target] {
-            if let Some(u) = rec::unit_in(record.world, handle) {
-                sum = sum.wrapping_add(u.rts.mUnitID as i32);
-            }
-        }
-        sum.wrapping_add(a.tile[0].wrapping_add(a.tile[1]))
-    })
+    read_goal(h.session(), goal, checksum_in)
+}
+
+pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
+    let AttackSnapshot { state, target, attacker, .. } = AttackSnapshot::from_record(record);
+    let mut sum = target.unwrap_or_default().wrapping_add(attacker.unwrap_or_default());
+    for bits in state.location {
+        sum = sum.wrapping_add(bits);
+    }
+    (sum as i32).wrapping_add(state.tile[0].wrapping_add(state.tile[1]))
 }
 
 /// `Save`'s own part after the base goal's: the target's id while the goal holds it (alive, or dying with the goal
 /// ghosts' format `ghosts`), else -1; the attacker's id or -1; the target's last tile; the convert flag; with the live
 /// state (`live`), the destination and the sidestep count. The first error is answered.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 {
-    let (a, id) = read_goal(h.session(), goal, |record| {
-        let a = record.attack();
-        let target = rec::unit_in(record.world, a.target);
-        let id = if a.target != 0 && (target.is_some_and(|u| u.unit.mHitPoints > 0) || ghosts) {
-            target.map_or(0, |u| u.rts.mUnitID)
-        } else {
-            NO_ID
-        };
-        (a, id)
-    });
+    let AttackSnapshot { state: a, target, attacker, alive } = AttackSnapshot::read(h, goal);
+    let id = if ghosts || alive { target.unwrap_or(NO_ID) } else { NO_ID };
     let mut r = h.file().write_u32(id);
     if r != 0 {
         return r;
     }
-    let id = if a.attacker != 0 { h.unit_id(a.attacker) } else { NO_ID };
-    r = h.file().write_u32(id);
+    r = h.file().write_u32(attacker.unwrap_or(NO_ID));
     if r != 0 {
         return r;
     }
@@ -433,16 +441,14 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: boo
     result
 }
 
+#[derive(Clone, Copy)]
 struct RestoreAttack {
     goal: u64,
-    state: EeCombatAttackGoal,
     live: bool,
 }
 
-impl GoalMutation for RestoreAttack {
-    type Pending = i32;
-    fn prepare_in(self, w: &mut crate::World) -> i32 {
-        let mut a = self.state;
+impl RestoreAttack {
+    fn publish(self, w: &mut crate::World, mut a: EeCombatAttackGoal) -> i32 {
         if a.target == 0 {
             a.attacker = 0;
             a.publish(w, self.goal);
@@ -460,13 +466,47 @@ impl GoalMutation for RestoreAttack {
     }
 }
 
-/// Ghost creation can reenter gameplay. Resolve the attacker and publish
-/// the restored goal only once the target is available.
+enum RepairResult {
+    Done(i32),
+    Create(crate::units::world_save::GhostInit, EeCombatAttackGoal),
+}
+
+impl GoalMutation for RestoreAttack {
+    type Pending = RepairResult;
+    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
+        use crate::units::world_save::GhostRequest;
+        let mut attack = GoalRecord::in_world(w, self.goal).attack();
+        let id = attack.target as u32;
+        attack.target = if id == NO_ID {
+            0
+        } else {
+            match crate::units::world_save::attack_target_in(w, id) {
+                GhostRequest::Ready(ghost) => ghost.unit,
+                GhostRequest::Create(init) => return RepairResult::Create(init, attack),
+            }
+        };
+        RepairResult::Done(self.publish(w, attack))
+    }
+}
+
+/// Live targets and simple ghosts stay in the goal borrow. Complex ghost
+/// constructors can reenter, so retain and publish only after they return.
 pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
-    let mut state = attack_of_for(h.session(), goal);
-    let id = state.target as u32;
-    state.target = if id == NO_ID { 0 } else { h.restore_target(id) };
-    RestoreAttack { goal, state, live }.commit_for(h.session())
+    let restore = RestoreAttack { goal, live };
+    let (init, mut state) = match restore.commit_for(h.session()) {
+        RepairResult::Done(status) => return status,
+        RepairResult::Create(init, state) => (init, state),
+    };
+    #[cfg(not(test))]
+    let unit = crate::units::u12a_small::game::create_unit(h.session());
+    #[cfg(test)]
+    let unit = 0u64;
+    UnitStep::for_owner(h.session(), unit, |step| {
+        #[cfg(test)]
+        let unit = step.world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
+        state.target = init.finish_attack(step.world, unit);
+        restore.publish(step.world, state)
+    })
 }
 
 pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {

@@ -19,13 +19,10 @@ struct World {
     set: Vec<i64>,
     pending: Vec<i32>,
     log: Vec<String>,
-    /// the upgrade's values before and after its level change, the complex units' flight time and power, the draws
-    /// and the producers' answers
+    /// the upgrade's values before and after its level change, the complex units' flight time and power
     upgrade: Option<[i32; 4]>,
     changed: Option<[i32; 4]>,
     values: (i32, i32),
-    draws: Vec<f32>,
-    produces: Vec<bool>,
 }
 
 impl UnitChanges for World {
@@ -175,11 +172,6 @@ impl PlayerHost for World {
             self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
         })
     }
-    fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
-        self.log.push(format!("produce {source} {made}"));
-        self.produces.remove(0)
-    }
-
     fn play_state(&mut self) -> crate::units::player::PlayState {
         self.state
     }
@@ -634,64 +626,60 @@ fn an_improvement_rescales_the_units_of_its_type() {
 
 #[test]
 fn the_slavery_power_makes_a_citizen_every_interval() {
-    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let mut w = World { draws: vec![0.7, 0.2], produces: vec![false, true], ..Default::default() };
-    w.units = vec![unit(TYPE_TOWN_CENTER), unit(TYPE_CAPITOL)];
-    w.order = vec![1, 2];
-    let mut r = Records::new();
-    r.saved.mFreeUnitInterval = 2;
-    // without the power nothing counts
-    r.run(&mut w, |p| p.update_free_unit_power(owner));
-    assert_eq!(r.saved.mFreeUnitCounter, 0);
-    struct Slavery(World);
-    impl PlayerHost for Slavery {
-        fn next_producer(&mut self, previous: u64, producer: u32) -> Option<(u64, f32)> {
-            let mut unit = self.0.next_unit(previous);
-            while unit != 0 {
-                if self.0.unit_info(unit).unit_type == producer {
-                    return Some((unit, self.0.draws.remove(0)));
-                }
-                unit = self.0.next_unit(unit);
-            }
-            None
-        }
-        fn local(&self) -> bool {
-            true
-        }
-        fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
-            self.0.produce(_owner, source, made)
-        }
-
-        fn play_slavery_sound(&mut self) {
-            self.0.log.push("slavery".into());
-        }
-        fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
-            self.0.unit_info(unit)
-        }
-        fn civ_power(&mut self, power: i32) -> bool {
-            power == POWER_SLAVERY
-        }
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    for ty in [TYPE_CAPITOL, TYPE_TOWN_CENTER, TYPE_CITIZEN as u32, TYPE_FEMALE_CITIZEN as u32] {
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = ty;
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(ty as u16), class);
     }
-    let mut h = Slavery(w);
-    let saved = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *r.saved)));
-    let fields = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *r.fields)));
-    let mut p = Player {
-        h: &mut h,
-        backing: crate::units::player::PlayerBacking::Test {
-            saved: std::rc::Rc::clone(&saved),
-            fields: std::rc::Rc::clone(&fields),
-            stats: Some(&r.stats),
-        },
-    };
-    p.update_free_unit_power(owner);
-    p.update_free_unit_power(owner);
-    *r.saved = saved.take();
-    *r.fields = fields.take();
-    // the capitol first (a male citizen: refused), then the town center (a female one)
-    assert_eq!(r.saved.mFreeUnitCounter, 0);
-    assert_eq!(r.saved.mFreeUnitInterval, 3);
-    assert_eq!(h.0.log, ["produce 2 32", "produce 1 480", "slavery"]);
-    assert!(h.0.draws.is_empty(), "one draw per matching producer");
+    let [center, capitol] = [TYPE_TOWN_CENTER, TYPE_CAPITOL].map(|ty| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(crate::ids::ClassId::new(ty as u16));
+        let (id, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        (id, handle)
+    });
+    world.units_mut().get_mut(center.0).unwrap().rts.mNext = Some(capitol.0);
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(center.1 as usize);
+    pl.saved.mFreeUnitInterval = 2;
+    let player = pl.as_handle();
+    let mut header = FakeWorld::default();
+    header.fields.mCurrentPlayer = 1;
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(pl.as_mut()).cast();
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
+    assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mFreeUnitCounter, 0);
+    crate::units::player_civ::grant_for_test(&mut world, player, POWER_SLAVERY);
+    assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mFreeUnitCounter, 1);
+    let mut phase = FreeUnitPower::Tick;
+    for (producer, draw, made) in [(capitol.1, 0.7, TYPE_CITIZEN), (center.1, 0.2, TYPE_FEMALE_CITIZEN)] {
+        let Some(FreeUnitAction::Draw(cursor, stream)) = phase.advance(&mut world, player) else {
+            panic!("missing draw")
+        };
+        assert_eq!(cursor.previous, producer);
+        assert!(std::sync::Arc::ptr_eq(&stream, &world.shared.random));
+        let Some(FreeUnitAction::Produce(cursor, order)) =
+            FreeUnitPower::Drawn(cursor, draw).advance(&mut world, player)
+        else {
+            panic!("missing order")
+        };
+        assert_eq!(order.producer, producer);
+        assert_eq!(Some(order.product_class), world.unit_classes().handle_at(made as usize));
+        phase = if producer == capitol.1 { FreeUnitPower::Search(cursor) } else { FreeUnitPower::Created };
+    }
+    let Some(FreeUnitAction::Announce(sounds)) = phase.advance(&mut world, player) else { panic!("missing sound") };
+    assert!(std::sync::Arc::ptr_eq(&sounds, &world.shared.sounds));
+    let saved = &mut world.player_by_handle_mut(player).unwrap().saved;
+    assert_eq!((saved.mFreeUnitCounter, saved.mFreeUnitInterval), (0, 2));
+    // A sound callback may edit the interval before the final increment.
+    saved.mFreeUnitInterval = 6;
+    assert!(FreeUnitPower::Extend.advance(&mut world, player).is_none());
+    assert_eq!(world.player_by_handle(player).unwrap().saved.mFreeUnitInterval, 7);
 }
 
 #[test]

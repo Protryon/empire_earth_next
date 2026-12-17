@@ -81,18 +81,16 @@ pub trait DmHost {
     fn dispose(&mut self, image: u64);
 }
 
-pub trait ImageManager: DmHost {
-    fn begin_unseen(&mut self, unit: u64) -> Option<(Unseen, Option<u64>)>;
+pub trait ImageManager: super::dm_dop::ImageRecord {
+    fn publish(&mut self, walk: ImageWalk);
     fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>);
-    fn change_tiles(&mut self, image: u64, footprint: Footprint);
-    fn create_image(&mut self, source: ImageSource) -> u64;
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
     fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
-    fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool;
 }
-pub struct ImageSource {
-    pub unit: u64,
-    pub player: u64,
+#[derive(Clone, Copy)]
+struct ImageSource {
+    unit: u64,
+    player: u64,
 }
 
 /// A tile's fields are primitive file operations. No repair callback runs
@@ -249,10 +247,6 @@ impl super::dop_records::RecordUpdate for Footprint {
     }
 }
 
-pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: bool, add: bool) {
-    h.change_tiles(d, Footprint { origin: Origin::At(x, y), runways, add });
-}
-
 /// The tile's roster is fixed when visibility drops. Part links, scaling
 /// and existing images must be checked again after each image callback.
 pub struct HiddenTile {
@@ -309,23 +303,8 @@ impl HiddenTile {
         }
     }
 
-    pub(super) fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
-        loop {
-            let image = create_marked(h, self.part, self.player, self.viewer.current, self.airport);
-            if !h.link_hidden(image, &mut self) {
-                break;
-            }
-        }
-    }
-}
-
-// The marker callback has finished. Link the footprint before looking
-// for the next part so a duplicate entry can see the new image.
-impl super::dop_records::RecordUpdate for &mut HiddenTile {
-    type Output = bool;
-    fn apply(self, world: &mut crate::World, image: u64) -> bool {
-        Footprint { origin: Origin::Unit(self.part), runways: self.airport, add: true }.apply(world, image);
-        self.advance(world)
+    pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H) {
+        h.publish(ImageWalk::new(Images::Hidden(self)));
     }
 }
 
@@ -365,14 +344,6 @@ fn next(v: &impl Records, unit: u64) -> u64 {
     }
 }
 
-fn create_marked<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) -> u64 {
-    let d = h.create_image(ImageSource { unit, player });
-    if current {
-        h.add_marker(d, unit, wall);
-    }
-    d
-}
-
 /// No callbacks occur during the scan. Return the first part so that
 /// image creation starts at the same carrier whose visibility was checked.
 fn hidden_carrier(v: &impl Records, unit: u64, player: u64) -> Option<u64> {
@@ -399,7 +370,7 @@ fn hidden_carrier(v: &impl Records, unit: u64, player: u64) -> Option<u64> {
     Some(first)
 }
 
-pub struct Unseen {
+struct Unseen {
     player: u64,
     shown: Option<ShownTile>,
     airport: bool,
@@ -425,34 +396,14 @@ impl Unseen {
     }
 }
 
-/// A vacant slot can reserve the new image immediately. Occupied tiles
-/// must complete their removals before allocating the replacement.
-struct BeginUnseen;
-impl super::dop_records::RecordUpdate for BeginUnseen {
-    type Output = Option<(Unseen, Option<super::dop_file::LiveImage>)>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
-        let work = Unseen::prepare(world, unit)?;
-        let created =
-            work.shown.is_none().then(|| super::dop_file::CreateImage { player: work.player }.apply(world, unit));
-        Some((work, created))
-    }
+pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
+    h.publish(ImageWalk::new(Images::Unseen(unit)));
 }
 
-pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
-    let Some((Unseen { player, shown, airport, current }, created)) = h.begin_unseen(unit) else { return };
-    let (image, airport) = if let Some(mut shown) = shown {
-        shown.replacement = Some(ImageSource { unit, player });
-        let (airport, current) = shown.remove(h).expect("replacement after final removal");
-        (create_marked(h, unit, player, current, airport), airport)
-    } else {
-        let image = created.expect("unoccupied tile reserved an image");
-        if current {
-            h.add_marker(image, unit, airport);
-        }
-        (image, airport)
-    };
-    h.change_tiles(image, Footprint { origin: Origin::Unit(unit), runways: airport, add: true });
-}
+#[path = "dm_publish.rs"]
+mod publication;
+pub use publication::ImageWalk;
+use publication::{Images, PublicationStep};
 
 /// The minimap removal of a doppelganger at (x, y).
 fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, wall: bool) {
@@ -664,15 +615,11 @@ pub mod game {
         fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>) {
             self.retire(image, Some(footprint), Some(next));
         }
-        fn begin_unseen(&mut self, unit: u64) -> Option<(Unseen, Option<u64>)> {
-            let (work, created) = BeginUnseen.commit_in(self.owner, unit)?;
-            Some((work, created.map(|image| image.finish(self.owner))))
-        }
-        fn change_tiles(&mut self, image: u64, footprint: Footprint) {
-            footprint.commit_in(self.owner, image);
-        }
-        fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
-            crate::units::dop_file::CreateImage { player }.commit_in(self.owner, unit).finish(self.owner)
+        fn publish(&mut self, mut walk: ImageWalk) {
+            let mut step = PublicationStep::Create;
+            while let Some(event) = (&mut walk).commit_in(self.owner, step) {
+                step = walk.resume(self, event);
+            }
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
             #[cfg(not(test))]
@@ -691,10 +638,6 @@ pub mod game {
             }
             #[cfg(test)]
             let _ = (image, at, wall);
-        }
-
-        fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool {
-            hidden.commit_in(self.owner, image)
         }
     }
 
@@ -808,6 +751,72 @@ mod multi_world_tests {
         world.install_map(map);
 
         (TestOwner(Mutex::new(WorldAccess::new(world))), Handles { unit_id, unit, tile, player })
+    }
+
+    #[test]
+    fn simple_images_retain_after_media_and_link_after_the_marker() {
+        let (cell, h) = build_session(120);
+        let owner: &dyn GameWorld = &cell;
+        let before = owner.update(|world| {
+            let stats = world.register_upgrade(crate::world::unit_class_upgrade::UnitClassUpgrade::new(None));
+            let unit = world.units_mut().get_mut(h.unit_id).unwrap();
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.unit.mComplexUnit = None;
+            unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+            world.units().holders(h.unit_id).unwrap()
+        });
+        let mut walk = ImageWalk::new(Images::Single {
+            source: ImageSource { unit: h.unit, player: h.player },
+            current: true,
+            airport: false,
+        });
+        use crate::units::dop_records::RecordUpdate;
+        let Some(publication::Event::Media { media, image, place }) =
+            (&mut walk).commit_in(owner, PublicationStep::Create)
+        else {
+            panic!("source media must be loaded first")
+        };
+        assert_eq!(media.unit, h.unit);
+        owner.inspect(|world| {
+            assert_eq!(world.units().holders(h.unit_id), Some(before));
+            assert_eq!(world.slot(h.tile, 0), None);
+        });
+        let Some(publication::Event::Marker { image, unit, airport }) =
+            (&mut walk).commit_in(owner, PublicationStep::AfterMedia { image, place })
+        else {
+            panic!("missing minimap notification")
+        };
+        assert_eq!((unit, airport), (h.unit, false));
+        owner.inspect(|world| {
+            assert_eq!(world.units().holders(h.unit_id), Some(before + 1));
+            assert_eq!(world.image(image).tile, h.tile);
+            assert_eq!(world.slot(h.tile, 0), None);
+        });
+        assert!((&mut walk).commit_in(owner, PublicationStep::AfterMarker(image)).is_none());
+        owner.inspect(|world| {
+            assert_eq!(world.slot(h.tile, 0), Some(image));
+            assert_eq!(world.slot(h.tile, 1), None);
+            assert_eq!(world.units().holders(h.unit_id), Some(before + 1));
+        });
+    }
+
+    #[test]
+    fn unseen_simple_image_without_callbacks_publishes_in_one_edit() {
+        let (cell, h) = build_session(120);
+        let owner: &dyn GameWorld = &cell;
+        owner.update(|world| {
+            let unit = world.units_mut().get_mut(h.unit_id).unwrap();
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.unit.mComplexUnit = None;
+            unit.unit.mStats = None;
+            let before = world.units().holders(h.unit_id).unwrap();
+            let mut walk = ImageWalk::new(Images::Unseen(h.unit));
+            assert!(walk.advance(world, PublicationStep::Create).is_none());
+            let image = world.slot(h.tile, 0).unwrap();
+            assert_eq!(world.image(image).unit, h.unit);
+            assert_eq!(world.image(image).tile, h.tile);
+            assert_eq!(world.units().holders(h.unit_id), Some(before + 1));
+        });
     }
 
     #[test]

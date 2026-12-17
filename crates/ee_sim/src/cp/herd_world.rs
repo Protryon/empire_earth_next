@@ -140,6 +140,162 @@ impl Selection for NearestPrey<'_> {
     }
 }
 
+use super::herd::{EeHerdRect, GrazeTimers, ShipSearch, TargetQuery, Targets};
+
+fn bounds_in(w: &crate::World, area: u64) -> EeHerdRect {
+    let b =
+        crate::astar::objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default();
+    EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
+}
+
+fn continent(w: &crate::World, id: u16) -> Option<(i64, EeHerdRect)> {
+    let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
+    let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
+        .get(id as usize)
+        .copied()
+        .filter(|&h| h != 0)?;
+    let cat = w.areas().continent(c).map_or(0, |co| i64::from(co.rec.category));
+    Some((cat, bounds_in(w, c)))
+}
+
+/// `EEGetUnitsInRectangle(rect, units, filter, false)` (not made unique) over the
+/// map's unit regions, each region's units from its last.
+fn units_in_rect(
+    world: &crate::World,
+    grid: crate::cp::place_world::Terrain<'_>,
+    rect: EeHerdRect,
+    continent: u16,
+    search: ShipSearch,
+) -> Vec<u64> {
+    let huntable = search == ShipSearch::Hunt;
+    let moving = search == ShipSearch::Chase;
+    let EeHerdRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top } = rect;
+    let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+        return Vec::new();
+    };
+    let mut units = Vec::new();
+    grid.visit_units((left, top, right, bottom), |w, v, x, y| {
+        let c = v.class_in(w);
+        let facts = FilterUnit {
+            on_map: (x as u32) < cm.width && (y as u32) < cm.height,
+            domains: c.map_or(0, |c| c.domains()),
+            unit_type: c.map_or(0, |c| c.unit_type()) as u32,
+            category: c.map_or(0, |c| c.category()) as u32,
+            player_id: v.player_in(w).map_or(0, |p| p.id()),
+            hit_points: v.hit_points() as i32,
+        };
+        // The manager reads the grid first, falling back to sector
+        // hulls. Keep its notes in the same region and unit order.
+        if herd_filter(
+            huntable,
+            moving,
+            continent,
+            &facts,
+            || cm.continent_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y }),
+            || v.waypoint_count() as i64,
+        ) {
+            units.push(v.handle());
+        }
+    });
+    units
+}
+
+enum Region<'a> {
+    Grazers(&'a [u32]),
+    Ships { search: ShipSearch, continent: u16, bounds: EeHerdRect },
+    Prey { hunter: u64, search: PreySearch },
+}
+
+impl Region<'_> {
+    fn scan(self, w: &crate::World) -> (Targets, Measurements) {
+        match self {
+            Self::Grazers(ids) => {
+                (Targets::Grazers(HerdMembers(ids).select_in(w).expect("herd roster")), Measurements::default())
+            }
+            Self::Ships { search, continent, bounds } => {
+                let grid = crate::cp::place_world::Terrain::from_world(w);
+                (Targets::Ships(units_in_rect(w, grid, bounds, continent, search)), Measurements::default())
+            }
+            Self::Prey { hunter, search } => {
+                let (members, measurements) =
+                    NearestPrey { hunter, herds: &search.herds }.select_in(w).expect("prey roster");
+                let location = |handle| {
+                    w.units().get_by_handle(handle).map(|u| {
+                        let m = &u.physical_model.location.m;
+                        [m[0][3], m[1][3]]
+                    })
+                };
+                let leader = location(search.leader);
+                let target = super::herd::closest_prey(members.into_iter().rev().map(|unit| {
+                    let distance = leader
+                        .zip(location(unit))
+                        .map_or(0., |(a, b)| crate::units::u12a_small::distance_squared(a, b));
+                    (unit, distance)
+                }));
+                (Targets::Prey(target), measurements)
+            }
+        }
+    }
+}
+
+enum TargetSearch<'a> {
+    Begin {
+        hunter: u64,
+        fields: &'a super::herd::EeHerdFields,
+        data: &'a ee_data::tables::SimulationData,
+        query: TargetQuery,
+    },
+    Resume(Region<'a>),
+}
+
+impl<'a> PlayerMutation for TargetSearch<'a> {
+    type Output = std::ops::ControlFlow<(Targets, Measurements), (Box<crate::units::FinalRelease>, Region<'a>)>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        use std::ops::ControlFlow::{Break, Continue};
+        let (region, pending) = match self {
+            Self::Begin { hunter, fields, data, query } => {
+                let region = match query {
+                    TargetQuery::Rest => return Break(Region::Grazers(&fields.mLists.units).scan(world)),
+                    TargetQuery::Disengage => Region::Grazers(&fields.mLists.units),
+                    TargetQuery::Ships(search) => {
+                        const WATER: i64 = 2;
+                        let Some((WATER, bounds)) = continent(world, fields.mContinent) else {
+                            return Break((Targets::Keep, Measurements::default()));
+                        };
+                        Region::Ships { search, continent: fields.mContinent, bounds }
+                    }
+                    TargetQuery::Prey => {
+                        Region::Prey { hunter, search: PreySearch::begin(world, hunter, fields, data) }
+                    }
+                };
+                let Some(old) = SavedMember(fields.mTarget).select_in(world) else {
+                    return Break(region.scan(world));
+                };
+                if matches!(&region, Region::Ships { search: ShipSearch::Chase, .. })
+                    && ShipSearch::Chase.keep_target(&member_record(world, old))
+                {
+                    return Break((Targets::Keep, Measurements::default()));
+                }
+                (region, crate::units::FinalRelease::take(world, old))
+            }
+            Self::Resume(region) => (region, None),
+        };
+        if let Some(release) = pending {
+            return Continue((Box::new(release), region));
+        }
+        // A chase keeps the rectangle captured before the release. A hunt
+        // rechecks the resulting continent even if no destructor ran.
+        let mut region = region;
+        if let Region::Ships { search: ShipSearch::Hunt, continent: id, bounds } = &mut region {
+            let Some((_, current)) = continent(world, *id) else {
+                return Break((Targets::Ships(Vec::new()), Measurements::default()));
+            };
+            *bounds = current;
+        }
+        Break(region.scan(world))
+    }
+}
+
 /// Resolve the member's live herd in the same borrow as the herd fields
 /// and generation. A missing unit follows the original null herd path.
 pub(super) fn member_edit(
@@ -239,20 +395,26 @@ impl PlayerMutation for JoinHerd {
     }
 }
 
-struct Joined<'a> {
-    unit: u64,
-    time: u32,
-    ids: &'a [u32],
-}
-
-impl PlayerMutation for Joined<'_> {
-    type Output = (Vec<super::herd::EeHerdPoint>, super::herd::EeHerdUnit);
+impl PlayerMutation for GrazeTimers<'_> {
+    type Output = Option<(Vec<super::herd::EeHerdPoint>, super::herd::EeHerdUnit)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        if let Some(u) = world.units_mut().get_by_handle_mut(self.unit) {
-            u.complex.mGrazeTime = self.time;
-        }
-        let tiles = self
-            .ids
+        let (unit, ids) = match self {
+            Self::Set { units, time } => {
+                for &handle in units.iter().rev() {
+                    if let Some(u) = world.units_mut().get_by_handle_mut(handle) {
+                        u.complex.mGrazeTime = time;
+                    }
+                }
+                return None;
+            }
+            Self::Joined { unit, time, ids } => {
+                if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
+                    u.complex.mGrazeTime = time;
+                }
+                (unit, ids)
+            }
+        };
+        let tiles = ids
             .iter()
             .rev()
             .map(|&id| {
@@ -264,7 +426,7 @@ impl PlayerMutation for Joined<'_> {
                 .unwrap_or_default()
             })
             .collect();
-        (tiles, member_record(world, self.unit))
+        Some((tiles, member_record(world, unit)))
     }
 }
 
@@ -705,11 +867,6 @@ pub mod game {
         pub(crate) runtime: objects::AreaRuntime,
     }
 
-    fn bounds_in(w: &crate::World, area: u64) -> EeHerdRect {
-        let b = objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default();
-        EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
-    }
-
     struct HerdHull<'a> {
         herd: u64,
         territory: HerdTerritory<'a>,
@@ -856,58 +1013,6 @@ pub mod game {
             }
             false
         }
-
-        fn continent(w: &crate::World, id: u16) -> Option<(i64, EeHerdRect)> {
-            let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
-            let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
-                .get(id as usize)
-                .copied()
-                .filter(|&h| h != 0)?;
-            let cat = w.areas().continent(c).map_or(0, |co| i64::from(co.rec.category));
-            Some((cat, bounds_in(w, c)))
-        }
-
-        /// `EEGetUnitsInRectangle(rect, units, filter, false)` (not made unique) over the
-        /// map's unit regions, each region's units from its last.
-        fn units_in_rect(
-            world: &crate::World,
-            grid: crate::cp::place_world::Terrain<'_>,
-            rect: EeHerdRect,
-            continent: u16,
-            search: ShipSearch,
-        ) -> Vec<u64> {
-            let huntable = search == ShipSearch::Hunt;
-            let moving = search == ShipSearch::Chase;
-            let EeHerdRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top } = rect;
-            let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
-                return Vec::new();
-            };
-            let mut units = Vec::new();
-            grid.visit_units((left, top, right, bottom), |w, v, x, y| {
-                let c = v.class_in(w);
-                let facts = FilterUnit {
-                    on_map: (x as u32) < cm.width && (y as u32) < cm.height,
-                    domains: c.map_or(0, |c| c.domains()),
-                    unit_type: c.map_or(0, |c| c.unit_type()) as u32,
-                    category: c.map_or(0, |c| c.category()) as u32,
-                    player_id: v.player_in(w).map_or(0, |p| p.id()),
-                    hit_points: v.hit_points() as i32,
-                };
-                // The manager reads the grid first, falling back to sector
-                // hulls. Keep its notes in the same region and unit order.
-                if herd_filter(
-                    huntable,
-                    moving,
-                    continent,
-                    &facts,
-                    || cm.continent_id_at_in(w, TilePoint { x, y }),
-                    || v.waypoint_count() as i64,
-                ) {
-                    units.push(v.handle());
-                }
-            });
-            units
-        }
     }
 
     impl HerdHost for Game<'_> {
@@ -928,9 +1033,6 @@ pub mod game {
             self.read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64> {
-            HerdMembers(ids).read_for(self.owner, |_, handles| handles).expect("herd roster")
-        }
         fn resolve(&mut self, id: u32) -> u64 {
             SavedMember(id).read_for(self.owner, |_, handle| handle).unwrap_or(0)
         }
@@ -943,11 +1045,8 @@ pub mod game {
         fn set_herd(&mut self, u: u64, herd: u64) {
             self.edit_unit(u, |u| u.complex.mHerd = crate::ids::HerdHandle::from_u64(herd))
         }
-        fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit) {
-            self.notify(Joined { unit, time, ids })
-        }
-        fn set_graze(&mut self, u: u64, t: u32) {
-            self.edit_unit(u, |u| u.complex.mGrazeTime = t)
+        fn set_graze(&mut self, timers: GrazeTimers<'_>) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)> {
+            self.notify(timers)
         }
         fn draw(&mut self) -> f32 {
             self.ctx.assets.random.generate()
@@ -955,87 +1054,24 @@ pub mod game {
         fn game_time(&mut self) -> i32 {
             self.ctx.runtime.time.unwrap_or(-1)
         }
-        fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>> {
+        fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields) -> Targets {
             use std::ops::ControlFlow::{Break, Continue};
-            let mut released = None;
+            let mut next = TargetSearch::Begin { hunter: self.ctx.herd, fields, data: &self.ctx.data, query };
             loop {
-                let next = Grid
-                    .read_for(self.owner, |world, grid| {
-                        // Release may remove a ship, mutate terrain or replace the
-                        // continent. Only Chase retains its pre-release bounds.
-                        let rect = if let Some(previous) = released {
-                            match search {
-                                ShipSearch::Chase => previous,
-                                ShipSearch::Hunt => match Self::continent(world, continent) {
-                                    Some((_, hull)) => hull,
-                                    None => return Break(Some(Vec::new())),
-                                },
-                            }
-                        } else {
-                            const WATER: i64 = 2;
-                            let Some((WATER, hull)) = Self::continent(world, continent) else { return Break(None) };
-                            if let Some(old) = SavedMember(target).select_in(world) {
-                                if search == ShipSearch::Chase {
-                                    let mut ship = EeHerdUnit::default();
-                                    crate::cp::read_unit_in(world, old, |w, u| unit_record(w, u, &mut ship));
-                                    if search.keep_target(&ship) {
-                                        return Break(None);
-                                    }
-                                }
-                                return Continue((old, hull));
-                            }
-                            hull
-                        };
-                        Break(Some(Self::units_in_rect(world, grid, rect, continent, search)))
-                    })
-                    .expect("terrain");
-                match next {
-                    Break(ships) => return ships,
-                    Continue((old, hull)) => {
-                        self.dereference(old);
-                        released = Some(hull);
+                match self.notify(next) {
+                    Break((targets, measurements)) => {
+                        measurements.commit();
+                        return targets;
+                    }
+                    Continue((release, region)) => {
+                        release.finish(self.owner);
+                        next = TargetSearch::Resume(region);
                     }
                 }
             }
         }
         fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
             self.notify(HerdHull { herd: self.ctx.herd, territory })
-        }
-        fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>) {
-            use std::ops::ControlFlow::{Break, Continue};
-            let hunter = self.ctx.herd;
-            let mut pending = None;
-            loop {
-                let next = Grid
-                    .read_for(self.owner, |w, _| {
-                        let search = if let Some(search) = pending.take() {
-                            search
-                        } else {
-                            let search = PreySearch::begin(w, hunter, fields, &self.ctx.data);
-                            if let Some(target) = SavedMember(fields.mTarget).select_in(w) {
-                                return Continue((target, search));
-                            }
-                            search
-                        };
-                        let (members, measurements) =
-                            NearestPrey { hunter, herds: &search.herds }.select_in(w).expect("prey roster");
-                        Break((search.leader, members, measurements))
-                    })
-                    .expect("terrain");
-                match next {
-                    Continue((target, search)) => {
-                        self.dereference(target);
-                        if search.herds.is_empty() {
-                            return (search.leader, Vec::new());
-                        }
-                        pending = Some(search);
-                    }
-                    Break((leader, members, measurements)) => {
-                        measurements.commit();
-                        return (leader, members);
-                    }
-                }
-            }
         }
         fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool {
             Self::stand(self, u, EeHerdPoint { mX: x, mY: y }, members)
@@ -1250,6 +1286,93 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disengage_resolves_after_release_but_applies_to_the_pre_shuffle_roster() {
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut world = crate::World::new();
+        let mut animal = || {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.complex.mGrazeTime = 51;
+            world.units_mut().insert(unit, false)
+        };
+        let (id, old) = animal();
+        let (a, first) = animal();
+        let (b, second) = animal();
+        world.units_mut().set_holders(id, 1);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, first)], false);
+        let mut fields = crate::cp::herd::EeHerdFields { mTarget: 7, ..Default::default() };
+        fields.mLists.units = vec![8, 9];
+        let data = world.data().clone();
+        let start = |query| TargetSearch::Begin { hunter: 0, fields: &fields, data: &data, query };
+        let Break((Targets::Grazers(units), _)) = start(TargetQuery::Rest).apply_in(&mut world) else {
+            panic!("attack keeps target")
+        };
+        assert_eq!(units, [first, 0]);
+        let Continue((_, resume)) = start(TargetQuery::Disengage).apply_in(&mut world) else {
+            panic!("pursuit drops target")
+        };
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, second)], false);
+        let Break((Targets::Grazers(units), _)) = TargetSearch::Resume(resume).apply_in(&mut world) else {
+            panic!("resume")
+        };
+        assert_eq!(units, [second, 0]);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, first)], false);
+        assert!(GrazeTimers::Set { units: &units, time: 0 }.apply_in(&mut world).is_none());
+        assert_eq!(world.units().get(a).unwrap().complex.mGrazeTime, 51);
+        assert_eq!(world.units().get(b).unwrap().complex.mGrazeTime, 0);
+    }
+
+    #[test]
+    fn prey_search_keeps_the_leader_but_rechecks_the_roster_after_final_release() {
+        use crate::units::player_lists::PlayerList;
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut w = crate::World::new();
+        let mut animal = |x: f32| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.physical_model.location.m[0][3] = x;
+            w.units_mut().insert(unit, false)
+        };
+        let (old_id, old) = animal(6.);
+        let (_, leader) = animal(1.);
+        let (_, near) = animal(3.);
+        let (_, far) = animal(12.);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, leader), (9, near), (10, far)], false);
+        let (_, hunter) = w.areas_mut().alloc_herd(9);
+        let (_, prey) = w.areas_mut().alloc_herd(9);
+        let record = w.areas_mut().herd_fields_mut(prey).unwrap();
+        record.mAnimalID = 2;
+        record.mAnimal = 1;
+        record.mContinent = 4;
+        record.mLists.units = vec![10];
+        let mut player = Box::new(crate::world::Player::new());
+        player.lists.get_or_insert_default()[PlayerList::Herds] = vec![prey];
+        let fields = crate::cp::herd::EeHerdFields {
+            mPlayer: player.as_handle(),
+            mLeader: 8,
+            mTarget: 7,
+            mAnimalID: 1,
+            mContinent: 4,
+            ..Default::default()
+        };
+        w.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+        let data = w.data().clone();
+        let start = || TargetSearch::Begin { hunter, fields: &fields, data: &data, query: TargetQuery::Prey };
+        w.units_mut().set_holders(old_id, 2);
+        let Break((first, notes)) = start().apply_in(&mut w) else { panic!("retained target") };
+        notes.commit();
+        assert_eq!(first, Targets::Prey(far));
+        let Continue((release, region)) = start().apply_in(&mut w) else { panic!("last holder") };
+        drop(release);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, far), (9, near), (10, far)], false);
+        w.areas_mut().herd_fields_mut(prey).unwrap().mLists.units = vec![10, 9];
+        let Break((second, notes)) = TargetSearch::Resume(region).apply_in(&mut w) else { panic!("resume once") };
+        notes.commit();
+        assert_eq!(second, Targets::Prey(near));
+        let ship =
+            TargetSearch::Begin { hunter, fields: &fields, data: &data, query: TargetQuery::Ships(ShipSearch::Hunt) };
+        assert!(matches!(ship.apply_in(&mut w), Break((Targets::Keep, _))));
+    }
+
+    #[test]
     fn join_and_retaliation_read_the_live_roster_before_callbacks() {
         let mut w = crate::World::new();
         let key = crate::ids::ClassId::new(3);
@@ -1271,7 +1394,7 @@ mod tests {
         let (_, unit) = w.units_mut().insert(animal, false);
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
         let ids = &[7, 8];
-        let (tiles, mut member) = Joined { unit, time: 456, ids }.apply_in(&mut w);
+        let (tiles, mut member) = GrazeTimers::Joined { unit, time: 456, ids }.apply_in(&mut w).unwrap();
         assert_eq!((member.graze_time, member.last_attacker), (456, target));
         assert_eq!(tiles, [crate::cp::herd::EeHerdPoint::default(), crate::cp::herd::EeHerdPoint::new(4, 5)]);
         member.attack = 0;

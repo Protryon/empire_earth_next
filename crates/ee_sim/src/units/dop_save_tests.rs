@@ -45,19 +45,7 @@ fn turrets_goal_queues_and_ignored_targets() {
     assert_eq!(turrets(&mut tape, 2, |i| [0.25, 0.5][i]), 0);
     assert_eq!(tape.log, [I32(2), F32(0.25), F32(0.5)]);
     tape.log.clear();
-    let mut calls = vec![];
-    assert_eq!(
-        queues(&mut tape, 3, |_, i| {
-            calls.push(i);
-            if i == 1 {
-                4
-            } else {
-                0
-            }
-        }),
-        4
-    );
-    assert_eq!(calls, [0, 1]);
+    assert!(queues(&mut tape, 3).is_ok());
     assert_eq!(tape.log, [U32(3)]);
     tape.log.clear();
     assert_eq!(

@@ -529,31 +529,8 @@ fn freeze_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, freeze: bo
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        if !alive_complex(h, id) {
-            continue;
-        }
-        if freeze {
-            h.clear_goals(id as u32, 0);
-            let target = unit(h, id);
-            let category = i64::from(target.category);
-            if flies(category) && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CIRCLE as i32);
-            } else if category == EE_SCENARIO_K_CATEGORY_GATE {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CLOSING as i32);
-            } else if !target.wall {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_IDLE as i32);
-            }
-            h.set_deletable(id as u32, false);
-        } else {
-            let deletable = unit(h, id).deletable;
-            h.set_deletable(id as u32, deletable);
-        }
-        h.set_disabled(id as u32, freeze);
-        h.set_commandable(id as u32, !freeze);
-    }
+    use super::unit_effects::MemberEffect;
+    h.change_members(e.mObject, if freeze { MemberEffect::Freeze } else { MemberEffect::Unfreeze });
 }
 
 /// Kill (or Remove) the object's living units.
@@ -561,7 +538,7 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    h.kill_members(e.mObject, kill);
+    h.change_members(e.mObject, super::unit_effects::MemberEffect::Kill(kill));
 }
 
 /// Set Units Owner: the object's living units (farms last, the newest first) converted, each to a player picked from
@@ -673,6 +650,7 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 /// Unit-Attribute / Class-Attribute: the object's units' attribute, or a class attribute of each (type, player) the
 /// object covers; without an object, the effect's own unit or the player's class upgrade.
 fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
+    use super::unit_effects::AttributeTargets;
     let change = super::effect_types::AttributeChange {
         attribute: e.mAttribute,
         percent: e.mUsesPercent,
@@ -684,13 +662,10 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         Some(f) if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 => {
             if e.mAttribute < ATTRIBUTE_CLASS_FIRST {
                 evaluate(h, e.mObject);
-                let n = count(h, e.mObject);
-                for i in 0..n {
-                    let id = unit_at(h, e.mObject, i);
-                    if h.effect_unit(id as u32).is_some_and(|u| !f.mIsSelectOnMap || u.hit_points > 0 || u.tree) {
-                        h.change_unit_attribute(u32::try_from(id).ok(), change);
-                    }
-                }
+                h.change_unit_attribute(
+                    AttributeTargets::Members { object: e.mObject, selected: f.mIsSelectOnMap },
+                    change,
+                );
                 return;
             }
             let mut targets: Vec<(Option<u32>, i32)> = Vec::new();
@@ -729,7 +704,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 modify_unit_attribute(h, p, class, change);
             } else {
                 let id = (e.mAttributeUnit != NONE).then_some(e.mAttributeUnit);
-                h.change_unit_attribute(id, change);
+                h.change_unit_attribute(AttributeTargets::Single(id), change);
             }
         }
     }

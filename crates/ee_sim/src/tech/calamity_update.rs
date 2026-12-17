@@ -133,12 +133,6 @@ pub enum EeCalamityOp {
     PlacedEffect = 41,
     /// The morale's start on its target (effect, counter, sound).
     Morale = 42,
-    /// The target unit exists and is alive: ok.
-    TargetAlive = 43,
-    /// The special attack's order to the caster.
-    SpecialAttack = 44,
-    /// The special location's order to the caster.
-    SpecialLocation = 45,
     // the casts' (calamity_cast.rs): a tile is (index, index2)
     /// The caster's player index (`EEWorld::GetPlayerIndex`): value.
     CasterPlayerIndex = 46,
@@ -525,12 +519,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             }
             result
         }
-        kind::SPECIAL_ATTACK => {
-            if call(h, s, EeCalamityOp::TargetAlive).ok {
-                call(h, s, EeCalamityOp::SpecialAttack);
-            }
-            7
-        }
         kind::CONSCRIPTION => 7,
         kind::LOGIC_BOMB => {
             let mut result = time_alive(h, s, p, elapsed, -1);
@@ -601,10 +589,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             }
         }
         kind::LINE_OF_SIGHT => time_alive(h, s, p, elapsed, -1),
-        kind::SPECIAL_LOCATION => {
-            call(h, s, EeCalamityOp::SpecialLocation);
-            7
-        }
         // no other class has an update (the manager creates none)
         _ => 0,
     }

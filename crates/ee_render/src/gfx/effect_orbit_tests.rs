@@ -25,11 +25,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -105,14 +105,12 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
 
 fn list(r: &EeGfxEffectRecord) -> &EeGfxOrbitals {
-    // SAFETY: the record owns its orbitals
-    unsafe { &*r.orbit.orbitals }
+    r.orbit.orbitals.as_deref().unwrap()
 }
 
 #[test]
@@ -282,10 +280,7 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..3].to_vec(), 0), 0, 0, &mut h), 9);
     // the record frees its orbitals
-    for record in [back, short] {
-        // SAFETY: a record of `ee_gfx_effect_record_new`'s kind, freed once
-        unsafe { crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(Box::new(record))) };
-    }
+    drop((back, short));
 }
 
 fn sick_host() -> Host {

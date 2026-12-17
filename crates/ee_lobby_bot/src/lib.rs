@@ -233,7 +233,11 @@ impl Bot<'_> {
                 _ => None,
             })
             .await?;
-        self.ok("launched", &format!("peer={} relay={}", launch.peer, launch.relay));
+        let route = match launch.relay() {
+            Some((relay, _)) => format!("relay={relay}"),
+            None => "direct".to_owned(),
+        };
+        self.ok("launched", &format!("peer={} {route}", launch.peer));
         Ok(launch)
     }
 

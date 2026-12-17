@@ -35,7 +35,7 @@ impl FarmTerrain for CppFarmTerrain {
     }
 }
 
-// ---- the effect manager's capture (effect_store.rs, ffi_manager.rs)
+// ---- the effect manager's capture (effect_store.rs, manager_obj.rs)
 
 /// TEST ONLY (tools/sim_capture.py EFMU): the manager's state folded into six words: the last handle, the index's,
 /// the list's and the destruction queue's sizes, and an FNV-1a 64 (low, high) of the index (handle, the effect's
