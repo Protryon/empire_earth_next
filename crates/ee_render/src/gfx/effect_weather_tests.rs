@@ -62,17 +62,11 @@ impl Effect3DHost for Host {
         false
     }
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn storm_on_map(&mut self, x: i32, y: i32) -> bool {
-        (0..20).contains(&x) && (0..20).contains(&y)
-    }
     fn storm_is_water(&mut self, x: i32, _y: i32) -> bool {
         x == 7
     }
     fn storm_ground_z(&mut self, x: i32, y: i32) -> f32 {
         (x + y) as f32
-    }
-    fn storm_step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        [from[0] + (to[0] - from[0]).signum(), from[1]]
     }
     fn storm_ripple(&mut self, x: f32, y: f32) {
         self.calls.push(format!("ripple {x} {y}"));

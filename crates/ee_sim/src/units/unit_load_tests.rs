@@ -510,7 +510,7 @@ fn unit_at_depth(depth: u8) -> Box<Unit> {
 }
 
 #[test]
-fn loading_the_arena_reacquires_blocks_between_reads() {
+fn arena_load_preserves_fields_across_complex_callbacks() {
     let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(unit_at_depth(2), false).1);
     let mut f = saved(&NOW);
     assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW).0, 0);
@@ -533,6 +533,43 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     assert_eq!(current.unit, unit);
     assert!(TakeSavedQueue(1).apply(&mut world, unit).is_none());
     assert!(TakeSavedQueue(0).apply(&mut world, 0).is_none());
+}
+
+#[test]
+fn base_fields_share_one_edit_and_stop_at_each_short_read() {
+    struct Header {
+        world: crate::World,
+        visits: usize,
+    }
+    impl crate::units::eu_more::UnitRecords for Header {
+        fn records<R>(&mut self, load: impl FnOnce(&mut crate::World) -> R) -> R {
+            self.visits += 1;
+            load(&mut self.world)
+        }
+    }
+
+    for failure in 1..=10 {
+        let mut stream = saved(&NOW);
+        stream.fail_at = Some(failure);
+        let mut arena = Header { world: crate::World::new(), visits: 0 };
+        let mut unit = unit_at_depth(1);
+        unit.rts.mIsEditorSelected = true;
+        unit.unit.mHitPoints = 91;
+        unit.unit.mResourceAmount = 43;
+        let (id, handle) = arena.world.units_mut().insert(unit, false);
+        let (status, pending) = load_with(&mut stream, &mut arena, handle, &NOW);
+        assert_eq!((status, stream.reads, arena.visits), (1, failure, 1));
+        assert!(pending.is_none());
+        let unit = arena.world.units().get(id).unwrap();
+        assert_eq!(unit.rts.mIsEditorSelected, failure < 5);
+        let hp = match failure {
+            1..=7 => 91,
+            8 => 0,
+            _ => held(0.5),
+        };
+        assert_eq!(unit.unit.mHitPoints, hp);
+        assert_eq!(unit.unit.mResourceAmount, if failure <= 9 { 43 } else { 300 });
+    }
 }
 
 #[test]

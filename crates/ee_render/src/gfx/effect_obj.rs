@@ -2208,25 +2208,6 @@ pub fn ee_gfx_effect_queues_draw(pass: u32) {
     }
 }
 
-// ---- the storms (EEEMStorm's)
-
-/// The weather storm's move one step towards `(x, y)`: its tiles, their bounds into `bounds`, the storm recentred on
-/// the terrain there (`SetTransformation`); false when it did not move (the bounds then the caller's to ignore).
-pub fn storm_move(e: EffectId, x: i32, y: i32, bounds: &mut [i32; 4]) -> bool {
-    let mut p = Ge3DPoint::default();
-    let moved = arena::with(e, |fx| {
-        crate::gfx::effect_common::ee_gfx_storm_move(&mut fx.record, x, y, bounds, fx.units, &world().storm, &mut p)
-    });
-    if moved {
-        let mut t = GeTransformation::IDENTITY;
-        t.m[0][3] = p.x;
-        t.m[1][3] = p.y;
-        t.m[2][3] = p.z;
-        ee_gfx_effect_set_transformation(e, t);
-    }
-    moved
-}
-
 #[cfg(test)]
 #[path = "effect_obj_tests.rs"]
 pub(crate) mod tests;

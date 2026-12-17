@@ -60,42 +60,67 @@ fn a_missile_waits_its_launch_delay() {
 }
 
 #[test]
-fn only_live_moving_projectiles_consult_the_trail_detail() {
-    let mut h = Mock::default().with_life(&[true, false]).with_velocity(0.5);
-    h.shots.trail = 1;
-    projectile_effects(&mut h, 1, 2);
-    projectile_effects(&mut h, 1, 2);
-    assert_eq!(h.life_reads, [2, 2]);
-    assert_eq!(h.velocity_reads, [2]);
-    assert_eq!(h.shots.events, [Event::Detail]);
-    assert_eq!(h.trail_reads, [2]);
-}
-
-#[test]
-fn a_still_projectile_leaves_no_trail() {
-    let mut h = Mock::default().with_life(&[true]);
-    h.shots.trail = 1;
-    projectile_effects(&mut h, 1, 2);
-    assert!(h.trail_reads.is_empty());
-    assert!(!h.shots.events.contains(&Event::Detail));
+fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() {
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    let mut class = crate::world::UnitClass::new();
+    unit.unit.mHitPoints = 0;
+    assert!(ProjectileEffects::read(&world, &unit, &class).is_none());
+    unit.unit.mHitPoints = 1;
+    unit.complex.mVelocity = 0.5;
+    assert!(ProjectileEffects::read(&world, &unit, &class).unwrap().trail.is_none());
+    class.links.mTrailEffect = GraphicEffectHandle::from_raw(1);
+    unit.complex.mVelocity = 0.;
+    let step = ProjectileEffects::read(&world, &unit, &class).unwrap();
+    assert!(step.trail.is_none());
     let mut h = Mock::default();
-    projectile_effects(&mut h, 1, 2);
-    assert!(h.ops().is_empty());
-    assert_eq!(h.life_reads, [2]);
+    step.emit(&mut h, 1, 2);
+    assert!(h.trail_reads.is_empty());
 }
 
 #[test]
-fn an_sas_bomb_blinks_its_target() {
-    let mut h = Mock::default()
-        .with_goal(5)
-        .with_goal_kind(GOAL_ATTACK_UNIT)
-        .with_target(8)
-        .unit_type(i64::from(UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT));
-    h.shots.flight = 1700;
-    bomb_update(&mut h, 1, 2);
-    assert!(h.edited(8, UnitEdit::Tinted(true)));
-    assert!(h.edited(8, UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 })));
-    assert_eq!(h.shots.events.last(), Some(&Event::Update));
+fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
+    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::units::uck_kinds::ClassUpdate;
+    use crate::world::{GoalKind, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0xb;
+    class.fields.mUnitType = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    world.unit_classes_mut().insert(id, class);
+
+    let mut victim = Box::new(Unit::new(true));
+    victim.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    let (key, target) = world.units_mut().insert(victim, false);
+    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+    let mut bomb = Box::new(Unit::new(true));
+    bomb.unit.mUnitClass = Some(id);
+    bomb.complex.mGoalState = Some(goal);
+    let (actor, handle) = world.units_mut().insert(bomb, false);
+    let update = |world: &mut crate::World, time| {
+        world.units_mut().get_mut(actor).unwrap().complex.mFlightTime = time;
+        ClassUpdate::for_unit(world, handle).unwrap();
+        world.units().get(key).unwrap().complex.mIsTinted
+    };
+    assert!(update(&mut world, 1501));
+    let red = GeColor { red: 0.9, green: 0., blue: 0.2 };
+    assert_eq!(world.units().get(key).unwrap().complex.mColor, red);
+    assert!(!update(&mut world, 2500));
+    assert_eq!(world.units().get(key).unwrap().complex.mColor, red);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    assert!(!update(&mut world, 2700));
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    world.class_mut(id).unwrap().fields.mUnitType = 0;
+    assert!(!update(&mut world, 2700));
+    world.class_mut(id).unwrap().fields.mUnitType = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    world.goals_mut().get_mut(goal).unwrap().kind = 0;
+    assert!(!update(&mut world, 2700));
+    world.goals_mut().remove(goal).unwrap();
+    assert!(!update(&mut world, 2700));
 }
 
 #[test]
@@ -145,12 +170,28 @@ fn missing_launcher_does_not_hide_a_live_units_transform() {
 
 #[test]
 fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
-    let mut h = Mock::default().with_life(&[true]);
-    h.velocity = -1.;
-    h.shots.trail = 7;
-    projectile_effects(&mut h, 1, 2);
-    assert_eq!(h.velocity_reads, [2]);
-    assert_eq!(h.shots.events, [Event::Detail]);
+    use crate::world::graphic_effects::EffectRow;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let world = crate::World::new();
+    let effects = &world.shared.graphic_effects;
+    effects.replace(vec![Some(EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mDetailLevel: 2, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    })]);
+    let mut unit = crate::world::Unit::new(true);
+    let mut class = crate::world::UnitClass::new();
+    unit.unit.mHitPoints = 1;
+    unit.complex.mVelocity = -1.;
+    class.links.mTrailEffect = GraphicEffectHandle::from_raw(effects.get(0));
+    let mut h = Mock::default();
+    effects.set_detail(1);
+    ProjectileEffects::read(&world, &unit, &class).unwrap().emit(&mut h, 1, 2);
+    assert!(h.trail_reads.is_empty());
+    let step = ProjectileEffects::read(&world, &unit, &class).unwrap();
+    effects.set_detail(2);
+    step.emit(&mut h, 1, 2);
+    assert_eq!(h.trail_reads, [2]);
     assert_eq!(h.trail_emissions, [(1, 2, 0)]);
 }
 

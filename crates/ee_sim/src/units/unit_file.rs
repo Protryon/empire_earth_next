@@ -9,6 +9,8 @@ use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
 use crate::units::eu_more::OwnedGame;
+use crate::units::goal_obj::{GoalCall, GoalRecord};
+use crate::units::goals::{QueueSave, QueueWriter};
 use crate::units::player_save::{SaveCtx, SaveFile};
 use crate::units::rec;
 use crate::units::save_prim::SaveIo;
@@ -99,12 +101,29 @@ impl SaveRecords<'_> {
     }
 }
 
+impl QueueWriter for SaveRecords<'_> {
+    type Entry = GoalCall;
+    fn write_u32(&mut self, value: u32) -> i32 {
+        ee_base::fs::FsWrite::write_u32(&mut self.file.file(), value).code()
+    }
+    fn write_u8(&mut self, value: u8) -> i32 {
+        ee_base::fs::FsWrite::write_u8(&mut self.file.file(), value).code()
+    }
+    fn write_bool(&mut self, value: bool) -> i32 {
+        self.write_u8(u8::from(value))
+    }
+    fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry) {
+        let (kind, _, call) = GoalRecord::in_world(self.world, goal).prepare(goal, super::rust_goal::GoalAction::Save);
+        (kind, call)
+    }
+}
+
 pub(super) enum SavePause {
-    Goals(usize),
+    Goal(QueueSave, Box<GoalCall>),
     Path,
 }
 pub(super) enum Resume {
-    Goals(i32),
+    Goal(QueueSave, i32),
     Path(i32),
 }
 
@@ -117,19 +136,43 @@ pub(super) fn write_section(
     resume: Option<Resume>,
 ) -> Result<Option<SavePause>, i32> {
     let complex = || unit.snapshot.complex.as_ref().expect("only complex units suspend");
-    let phase = match resume {
-        None => SavePhase::Begin(&unit.snapshot),
-        Some(Resume::Goals(status)) => SavePhase::AfterGoals(complex(), status),
-        Some(Resume::Path(status)) => SavePhase::AfterPath(complex(), status),
-    };
     let mut writer = SaveRecords {
         world,
         record: rec::unit_in(world, unit.handle),
         view: UnitView::from_world_handle(world, unit.handle),
         file: SaveCtx(archive.file),
     };
-    match phase.advance(&mut writer, &input(archive)) {
-        SaveAction::Goals(count) => Ok(Some(SavePause::Goals(count))),
+    let input = input(archive);
+    let queues = match resume {
+        None => match SavePhase::Begin(&unit.snapshot).advance(&mut writer, &input) {
+            SaveAction::Goals(count) => dop_save::queues(&mut writer, count),
+            SaveAction::Done(0) => return Ok(None),
+            SaveAction::Done(status) => return Err(status),
+            SaveAction::Path => unreachable!("path follows goal queues"),
+        },
+        Some(Resume::Goal(queues, 0)) => Ok(queues),
+        Some(Resume::Goal(_, status)) => Err(status),
+        Some(Resume::Path(status)) => {
+            return finish_section(SavePhase::AfterPath(complex(), status).advance(&mut writer, &input));
+        }
+    };
+    let record = writer.record;
+    let status = match queues {
+        Ok(mut stream) => match stream
+            .advance(&mut writer, |index| record.and_then(|u| u.owned_goal_queue(index)).cloned().unwrap_or_default())
+        {
+            Ok(Some(call)) => return Ok(Some(SavePause::Goal(stream, Box::new(call)))),
+            Ok(None) => 0,
+            Err(status) => status,
+        },
+        Err(status) => status,
+    };
+    finish_section(SavePhase::AfterGoals(complex(), status).advance(&mut writer, &input))
+}
+
+fn finish_section(action: SaveAction) -> Result<Option<SavePause>, i32> {
+    match action {
+        SaveAction::Goals(_) => unreachable!("already past goal queues"),
         SaveAction::Path => Ok(Some(SavePause::Path)),
         SaveAction::Done(0) => Ok(None),
         SaveAction::Done(status) => Err(status),
@@ -138,24 +181,17 @@ pub(super) fn write_section(
 
 impl SavePause {
     pub(super) fn run(self, owner: &dyn GameWorld, unit: u64, archive: SaveFile) -> Resume {
-        let mut ctx = Context::new(owner, unit, archive);
         match self {
-            Self::Goals(count) => Resume::Goals(ctx.save_goal_queues(count)),
-            Self::Path => Resume::Path(ctx.save_path()),
+            Self::Goal(queues, call) => Resume::Goal(
+                queues,
+                call.archive_in(owner, SaveCtx(archive.file).file(), (archive.major, archive.minor)),
+            ),
+            Self::Path => Resume::Path(Context::new(owner, unit, archive).save_path()),
         }
     }
 }
 
 impl Context<'_> {
-    fn save_goal_queues(&mut self, count: usize) -> i32 {
-        let unit = self.unit;
-        dop_save::queues(self, count, |ctx, i| {
-            let q = rec::with_unit_in(ctx.owner, ctx.unit, |u| u.owned_goal_queue(i).cloned())
-                .flatten()
-                .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
-            crate::units::goals::save_queue_in(ctx.owner, &q, ctx.file.file(), (ctx.major, ctx.minor))
-        })
-    }
     fn save_path(&mut self) -> i32 {
         let goal = match crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {
             crate::astar::pm::PathReply::Goal(goal) => goal,

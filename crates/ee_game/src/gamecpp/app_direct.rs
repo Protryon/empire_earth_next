@@ -93,12 +93,6 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
     ee_data::tables::starting_resources(level).and_then(|row| row.mAmounts.get(index).copied()).map_or(0, i64::from)
 }
 
-/// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
-pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
-    let count = rec::g_rts().mNumPlayers as i32;
-    rec::g_player(random.generate_int(1, count - 1) as usize)
-}
-
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).
 pub(crate) fn path_manager_call(what: i32) {
     use ee_sim::astar::pm::PathCall;

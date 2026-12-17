@@ -490,13 +490,14 @@ fn base(u: &mut ActionReads<'_>) {
             }
         }
         ACTION_WAIT_FOR_RELOAD => {
-            if u.current(|input| {
-                (input.domains() & MOVEMENT_AIR) == 0
+            if let Some(animation) = u.current(|input| {
+                ((input.domains() & MOVEMENT_AIR) == 0
                     && input.category() != CATEGORY_PLANET_SPACESHIP
-                    && input.host.outside_attack_animation()
+                    && input.host.outside_attack_animation())
+                .then(|| input.host.animation())
             }) {
                 u.set_physics_action(3);
-                if u.host.animation() != 0 {
+                if animation != 0 {
                     u.animation(0, true);
                 }
             }
@@ -517,9 +518,7 @@ fn base(u: &mut ActionReads<'_>) {
             }
             u.set_rotting(0);
             u.clear_goals();
-            if u.host.has_next_part() {
-                u.next_part_action(ACTION_RESOURCES_ROTTING);
-            }
+            u.next_part_action(ACTION_RESOURCES_ROTTING);
         }
         ACTION_DYING => {
             u.unit_died();
@@ -533,9 +532,7 @@ fn base(u: &mut ActionReads<'_>) {
             u.deselect();
             let time = u.host.rotting_time();
             u.set_rotting(time);
-            if u.host.has_next_part() {
-                u.next_part_action(ACTION_UNIT_ROTTING);
-            }
+            u.next_part_action(ACTION_UNIT_ROTTING);
         }
         ACTION_FADING_OUT_IN_SPACE => u.begin_space_fade(),
         ACTION_KILL_SILENTLY => {
@@ -715,7 +712,7 @@ fn land(u: &mut ActionReads<'_>) {
                 u.call_paratroop_plane();
             }
         }
-        ACTION_RESOURCES_ROTTING if u.host.blood_stain() => {
+        ACTION_RESOURCES_ROTTING => {
             u.place_track_decal();
         }
         _ => {}
@@ -730,12 +727,8 @@ fn ship(u: &mut ActionReads<'_>) {
         base(u);
         return;
     }
-    if u.host.death_effect() {
-        u.death_effect();
-    }
-    if u.host.death_sound() {
-        u.play_death_sound();
-    }
+    u.death_effect();
+    u.death_sound();
     u.stop_motion();
     u.animation(4, false);
     u.drop_path();
@@ -750,12 +743,8 @@ fn spaceship(u: &mut ActionReads<'_>) {
             u.animation(0xd, false);
         }
         ACTION_DYING => {
-            if u.host.death_sound() {
-                u.play_death_sound();
-            }
-            if u.host.death_effect() {
-                u.death_effect();
-            }
+            u.death_sound();
+            u.death_effect();
             u.set_physics_action(2);
             u.animation(0xd, false);
             u.drop_path();
@@ -810,11 +799,6 @@ impl ActionReads<'_> {
             self.clear_goals();
         }
     }
-    fn death_sound(&mut self) {
-        if self.host.death_sound() {
-            self.play_death_sound();
-        }
-    }
 }
 
 /// `EEUCBasicCitizen::ActionChanged`: the work actions step the goal and end; the storage searches step it or, with
@@ -857,9 +841,7 @@ fn citizen(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_RESOURCES_ROTTING => {
-            if u.host.blood_stain() {
-                u.place_track_decal();
-            }
+            u.place_track_decal();
             u.set_resource_amount(0);
         }
         ACTION_DYING => {
@@ -887,15 +869,13 @@ fn building(u: &mut ActionReads<'_>) {
         ACTION_TRACK_ENEMY_UNIT => return,
         ACTION_DYING => {
             u.set_resource_amount(0);
-            if u.host.has_next_part() {
-                u.next_part_action(ACTION_DYING);
-            }
+            u.next_part_action(ACTION_DYING);
         }
         ACTION_RESOURCES_ROTTING => {
             u.set_resource_amount(0);
         }
         ACTION_PREPARE_TO_MOVE => {
-            if !u.host.aircraft_carrier() && u.unit_type() != UNIT_TYPE_SP15_SPACE_CARRIER {
+            if !u.current(|input| input.host.aircraft_carrier() || input.unit_type() == UNIT_TYPE_SP15_SPACE_CARRIER) {
                 return;
             }
         }
@@ -904,9 +884,7 @@ fn building(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_WAIT_FOR_TAKEOFF_CLEARANCE => {
-            if u.host.exiting_unit() != -1 {
-                u.queue_takeoff();
-            }
+            u.queue_takeoff();
             return;
         }
         ACTION_LAUNCH_NEXT_AIRPLANE => {
@@ -1244,9 +1222,7 @@ fn planet_spaceship(u: &mut ActionReads<'_>) {
             u.set_physics_action(2);
             u.animation(4, false);
             u.drop_path();
-            if u.host.death_effect() {
-                u.death_effect();
-            }
+            u.death_effect();
         }
         _ => landable(u),
     }

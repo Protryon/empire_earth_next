@@ -11,7 +11,7 @@ use crate::gfx::effect_state::{
     self, DamagedHost, EeGfxAmbientNew, EeGfxDamagedTick, EeGfxEffectLists, EeGfxEffectRecord, EffectFile,
     ParticleGround,
 };
-use crate::gfx::effect_storm::{self, EeGfxStormDraw, EeGfxStormLists, StormHost};
+use crate::gfx::effect_storm::{self, EeGfxStormDraw, EeGfxStormLists};
 
 /// The C++ glue's view of an `FSFile&` for the effects (the typed reads and writes, each the `FSFile` call of that
 /// type; `context` is the file's handle).
@@ -162,31 +162,10 @@ pub struct EeGfxEmitterHost {
 /// The world a storm reads and calls into (`context`: the effect).
 #[derive(Clone, Copy)]
 pub struct EeGfxStormHost {
-    /// the map has the tile
-    pub on_map: fn(x: i32, y: i32) -> bool,
     /// the tile is deep or shallow water (false off the map)
     pub is_water: fn(x: i32, y: i32) -> bool,
     /// the terrain mesh's `GetZ(x, y)`
     pub ground_z: fn(x: i32, y: i32) -> f32,
-    /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out` (x, y)
-    pub step_toward: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> [i32; 2],
-}
-
-pub(crate) struct Storm<'a>(pub(crate) &'a EeGfxStormHost, &'a dyn ee_sim::world::game_hooks::GameWorld);
-
-impl StormHost for Storm<'_> {
-    fn on_map(&mut self, x: i32, y: i32) -> bool {
-        (self.0.on_map)(x, y)
-    }
-    fn is_water(&mut self, x: i32, y: i32) -> bool {
-        (self.0.is_water)(x, y)
-    }
-    fn ground_z(&mut self, x: i32, y: i32) -> f32 {
-        (self.0.ground_z)(x, y)
-    }
-    fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        (self.0.step_toward)(self.1, from, to)
-    }
 }
 
 /// Runs `f` on the record and the storm's lists taken out of it (empty when it has none yet), then puts them back
@@ -216,32 +195,10 @@ pub fn ee_gfx_rain_new(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectReco
     effect_storm::rain_new(rng, r);
 }
 
-/// `EEE3DStorm::Move` towards (`to_x`, `to_y`): whether it has tiles; `bounds` (left, top, right, bottom) and `out`
-/// (the point on the terrain at the new centre) are set then.
-pub fn ee_gfx_storm_move(
-    r: &mut EeGfxEffectRecord,
-    to_x: i32,
-    to_y: i32,
-    bounds: &mut [i32; 4],
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    host: &EeGfxStormHost,
-    out: &mut Ge3DPoint,
-) -> bool {
-    match with_storm(r, |r, l| effect_storm::storm_move(r, l, [to_x, to_y], bounds, &mut Storm(host, owner))) {
-        Some(p) => {
-            *out = p;
-            true
-        }
-        None => false,
-    }
-}
-
-/// `EEE3DStorm::GetBounds`: whether it has tiles; `bounds` (left, top, right, bottom) is set then.
-pub fn ee_gfx_storm_bounds(r: &EeGfxEffectRecord, bounds: &mut [i32; 4]) -> bool {
-    let Some(l) = storm_lists(r) else {
-        return false;
-    };
-    effect_storm::storm_bounds(l, bounds)
+/// The legacy effect archive carries the weather manager's ordered tiles.
+/// Borrow them only while reconnecting the saved storm.
+pub fn storm_tiles(r: &EeGfxEffectRecord) -> &[[i32; 2]] {
+    storm_lists(r).map_or(&[], |l| l.tiles.as_slice())
 }
 
 /// The storm's number of tiles (`mTiles.size()`).
@@ -272,38 +229,17 @@ pub fn ee_gfx_rain_rumble(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectR
 mod tests {
     use super::*;
 
-    fn on_map(x: i32, _: i32) -> bool {
-        x >= 0
-    }
-    fn is_water(_: i32, _: i32) -> bool {
-        false
-    }
-    fn ground_z(x: i32, y: i32) -> f32 {
-        (x * 10 + y) as f32
-    }
-    fn step_toward(_: &dyn ee_sim::world::game_hooks::GameWorld, [fx, fy]: [i32; 2], [tx, ty]: [i32; 2]) -> [i32; 2] {
-        [fx + (tx - fx).signum(), fy + (ty - fy).signum()]
-    }
-
     #[test]
     fn storms_own_their_tiles_through_the_interface() {
-        let owner = crate::gfx::effect_reads::tests::TestArena::new();
-        let host = EeGfxStormHost { on_map, is_water, ground_z, step_toward };
         let mut r = EeGfxEffectRecord::new(effect_storm::EE_GFX_EFFECT_KIND_SNOW);
         assert_eq!(ee_gfx_storm_tile_count(&r), 0);
-        let mut b = [7i32; 4];
-        assert!(!ee_gfx_storm_bounds(&r, &mut b));
+        assert!(storm_tiles(&r).is_empty());
         let tiles = [[1, 2], [3, 4]];
         ee_gfx_storm_new(&mut r, &tiles);
         assert_eq!(ee_gfx_storm_tile_count(&r), 2);
-        let center = with_storm(&mut r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&host, &owner)));
-        assert_eq!(center, Some(Ge3DPoint { x: 2.0, y: 3.0, z: 23.0 }));
-        assert_eq!((r.storm.center_x, r.storm.center_y), (2, 3));
-        let mut p = Ge3DPoint::default();
-        assert!(ee_gfx_storm_bounds(&r, &mut b));
-        assert_eq!(b, [1, 2, 3, 4]);
-        assert!(ee_gfx_storm_move(&mut r, 5, 3, &mut b, &owner, &host, &mut p));
-        assert_eq!((r.storm.center_x, r.storm.center_y), (3, 3));
+        assert_eq!(storm_tiles(&r), tiles);
+        ee_gfx_storm_new(&mut r, &[[2, 2], [4, 4]]);
+        assert_eq!(storm_tiles(&r), [[2, 2], [4, 4]]);
         assert_eq!(ee_gfx_storm_drop_count(&r), 0);
         ee_gfx_storm_draws(&r, &mut []);
     }

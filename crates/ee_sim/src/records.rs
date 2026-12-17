@@ -146,8 +146,8 @@ pub struct EeWorldFields {
     /// "TheTimeOfDay"
     pub mTimeOfDay: f32,
     pub mWindYaw: f32,
-    /// 15
-    pub mCollisionDetectionFlags: i32,
+    /// Preserve offsets after moving collision settings into the simulation.
+    pub mReservedCollisionFlags: i32,
     pub mUB80: i32,
     /// the local player's index
     pub mCurrentPlayer: i32,
@@ -388,7 +388,7 @@ impl Default for EeWorldFields {
             mSavedGameSpeed: 0.0,
             mTimeOfDay: 0.0,
             mWindYaw: 0.0,
-            mCollisionDetectionFlags: 0,
+            mReservedCollisionFlags: 0,
             mUB80: 0,
             mCurrentPlayer: 0,
             mNumberOfWondersToWin: 0,

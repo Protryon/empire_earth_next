@@ -11,13 +11,18 @@ use crate::units::cls_host::{self, ClsGame};
 
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
+fn home_in(world: &crate::World, unit: Option<&crate::world::Unit>) -> u64 {
+    unit.filter(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .map_or(0, |u| world.units().handle_of_opt(u.complex.mHomeBase))
+}
+
 impl CarrierHost for ClsGame<'_> {
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
         super::unit_queries::UnitQueries { unit, class: 0 }
             .inspect_target_for(self.owner, |t| t.stats().copied().unwrap_or_default())
     }
     fn home_base(&mut self, unit: u64) -> u64 {
-        crate::units::cls_air::FlightHost::home_base(self, unit)
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, home_in)
     }
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
         // The carrier supplies the animation and scaled transform, the plane supplies its frame.
@@ -76,7 +81,7 @@ impl CarrierHost for ClsGame<'_> {
     }
     fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
         super::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
-            cls_host::air_control_in(world, u, class)?;
+            super::cls_air::air_control_in(world, u, class)?;
             let height = u.rts.mTile.and_then(|at| world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
             Some((u.physical_model.location, height))
         })
@@ -90,24 +95,51 @@ impl CarrierHost for ClsGame<'_> {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
         cls_host::movement_goal(self.owner, unit).map(|(_, point)| point).unwrap_or_default()
     }
-    fn home_first_slot(&mut self, unit: u64) -> u64 {
-        let airport = crate::units::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
-            let id = cls_host::air_control_in(world, u, class)?;
-            world.atcs().get(id).expect("live AtcId").slots.first().map(|slot| slot.airport_ptr())
-        })
-        .flatten();
-        let mut host = crate::units::cu_body::game::Game::for_owner(self.owner);
-        if let Some(airport) = airport {
-            crate::units::cu_world::set_home_base(&mut host, unit, airport as usize as u64);
-        } else {
-            crate::units::cu_body::kill(&mut host, unit, true, false, false);
+    fn start_holding(&mut self, class: u64, unit: u64) -> Option<Arc<RandomStream>> {
+        use super::{
+            cls_move::RouteEdit,
+            cu_records::{Link, Query},
+            cu_world,
+            step::UnitStep,
+            uu::PlacementReader,
+        };
+        let mut from = Ge3DPoint::default();
+        let mut kill = false;
+        cu_world::replace_link(self.owner, unit, |world, unit| {
+            let t = super::uu_cases::View(world).transform(unit);
+            from = Ge3DPoint::new(t.x(), t.y(), t.z());
+            let plane = super::rec::unit_in(world, unit);
+            if home_in(world, plane) != 0 {
+                return None;
+            }
+            let airport = plane.and_then(|plane| {
+                let kind = plane.unit.mUnitClass.and_then(|id| world.class(id));
+                let control = super::cls_air::air_control_in(world, plane, kind)?;
+                world.atcs().get(control).expect("live AtcId").slots.first().map(|slot| slot.airport_ptr() as u64)
+            });
+            kill = airport.is_none();
+            Some(cu_world::LinkChange {
+                previous: Query::HomeBase.get(world, unit) as u64,
+                next: airport?,
+                link: Link::HomeBase,
+            })
+        });
+        if kill {
+            let mut host = super::cu_body::game::Game::for_owner(self.owner);
+            super::cu_body::kill(&mut host, unit, true, false, false);
         }
-        self.home_base(unit)
-    }
-    fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>) {
-        super::unit_queries::UnitQueries { unit: home, class: 0 }.inspect_target_for(self.owner, |target| {
-            let tile = target.unit().map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
-            (tile, target.world.shared.random.clone())
+        UnitStep::for_owner(self.owner, unit, |mut step| {
+            let home = home_in(step.world, super::rec::unit_in(step.world, unit));
+            if home == 0 {
+                return None;
+            }
+            step.drop_path();
+            let base = super::rec::unit_in(step.world, home)?;
+            let cruise = step.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
+            let to = Ge3DPoint::new(base.rts.mTileX as f32 + 1.5, base.rts.mTileY as f32 + 1.5, cruise);
+            let random = step.world.shared.random.clone();
+            RouteEdit::Flight { from: Some(from), to, snap: true }.install(step);
+            Some(random)
         })
     }
     fn finish_holding(&mut self, class: u64, unit: u64) {

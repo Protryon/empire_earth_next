@@ -166,14 +166,14 @@ fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting(
         let (world, [other, unit]) = moving_pair([7, 8]);
         let mut owner = MoveOwner { world: &world, edits: 0 };
         let mut h = Moves { destination, ..Default::default() };
-        update_move(
-            &mut owner,
-            &mut h,
+        let to = (OFF_MAP, 0);
+        let origin = MoveOrigin { coords: (8, 0), on_tile: true, ..Default::default() }.prepare(
+            &mut world.borrow_mut(),
             unit,
-            MoveOrigin { coords: (8, 0), on_tile: true, ..Default::default() },
-            (OFF_MAP, 0),
+            to,
         );
-        assert_eq!(owner.edits, 2); // post-list collision and visibility, then position
+        update_move(&mut owner, &mut h, unit, origin, to);
+        assert_eq!(owner.edits, 1); // position only, visibility was ready before callbacks
         assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate"]);
         assert_eq!(
             world.borrow().units().first_placed().unwrap().as_handle(),
@@ -194,15 +194,21 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
     };
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut h = Moves::default();
-    update_move(
-        &mut owner,
-        &mut h,
+    let to = (9, 0);
+    world.borrow_mut().units_mut().get_by_handle_mut(unit).unwrap().complex.mCollisionResolutionCount = 3.0;
+    let origin = MoveOrigin { owner: player, coords: (OFF_MAP, 0), complex: true, ..Default::default() }.prepare(
+        &mut world.borrow_mut(),
         unit,
-        MoveOrigin { owner: player, coords: (OFF_MAP, 0), complex: true, ..Default::default() },
-        (9, 0),
+        to,
     );
-    assert_eq!(owner.edits, 4); // removal, post-release visibility, position, activation and sort
+    assert!(origin.release.is_some());
+    assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().complex.mCollisionResolutionCount, 3.0);
+    // Simulate an edit during final release. Collision must see the updated count.
+    world.borrow_mut().units_mut().get_by_handle_mut(unit).unwrap().complex.mCollisionResolutionCount = 5.0;
+    update_move(&mut owner, &mut h, unit, origin, to);
+    assert_eq!(owner.edits, 3); // post-release visibility, position, activation and sort
     assert_eq!(&h.log[..2], &["release", "sight"]);
+    assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().complex.mF24C, 5.0);
     let w = world.borrow();
     assert_eq!(w.units().first_placed().unwrap().as_handle(), other);
     assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [1]);
@@ -224,8 +230,11 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 6));
     assert_eq!(unit.complex.mCollisionResolutionCount, 7.0);
-    assert_eq!(begin_move(&mut world, handle, (OFF_MAP, 6), true).unwrap().visibility, MoveVisibility::default());
-    assert_eq!(world.units().get(key).unwrap().complex.mCollisionResolutionCount, 7.0);
+    let off_map = begin_move(&mut world, handle, (OFF_MAP, 6), true).unwrap();
+    assert!(off_map.release.is_none());
+    assert_eq!(off_map.visibility, MoveVisibility { draw: true, sight_origin: Some((5, 6)) });
+    assert_eq!(world.units().get(key).unwrap().complex.mCollisionResolutionCount, 0.0);
+    world.units_mut().get_mut(key).unwrap().complex.mCollisionResolutionCount = 7.0;
     let origin = begin_move(&mut world, handle, (8, 9), true).unwrap();
     assert_eq!(origin.coords, (5, 6));
     assert_eq!(origin.visibility, MoveVisibility { draw: true, sight_origin: Some((5, 6)) });
@@ -453,7 +462,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     assert_eq!(
         origin,
         MoveOrigin {
-            off_map_time: 0,
+            release: None,
             coords: (12, -17),
             regions: 0,
             on_tile: false,

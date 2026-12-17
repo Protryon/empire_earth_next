@@ -111,13 +111,7 @@ pub fn heal_in(
     )
 }
 pub fn patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, group: u64, target: u64) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::rust_goal::GOAL_PATROL, arg),
-        GoalAction::NewPatrol,
-        (group, target),
-        &mut EeUnitsGoalIo::default(),
-    )
+    GoalSeed::PatrolRoute { group, target }.allocate_for(owner, arg).expect("a patrol accepts absent targets")
 }
 pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> u64 {
     GoalSeed::Patrol.insert_in(world, arg).expect("an empty patrol needs no targets")

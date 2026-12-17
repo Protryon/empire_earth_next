@@ -270,10 +270,10 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         h.edit_unit(unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
-        let audio = h.unit_audio(unit);
-        if audio.current.is_some() {
-            h.stop_unit_sound(unit, &audio);
-        }
+        #[cfg(not(test))]
+        super::audio::VoiceChange::StopAnimation.apply(h.action_owner(), unit);
+        #[cfg(test)]
+        assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit}");
     }
     if o.idle_pick {
         let random = stream.generate();
@@ -284,20 +284,14 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         }
         h.update_horse_breath((class, unit), i.state);
     }
-    let sound = h.finish_animation(unit, &i, &o);
     let steps = o.steps;
-    if sound == 0 {
-        return steps;
-    }
-    let audio = h.unit_audio(unit);
+    let Some((sound, audio)) = h.finish_animation(unit, &i, &o) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
-        h.stop_unit_sound(unit, &audio);
+        super::audio::VoiceChange::StopAnimation.apply(h.action_owner(), unit);
     }
     let params = h.sound_parameters(UnitSound { class, unit, sound });
-    if !same || !h.session_owner().is_some_and(|owner| audio.repeat_loop(owner, sound as usize, params)) {
-        h.play_animation_sound(unit, sound, params, &audio.catalog);
-    }
+    audio.animation(same, sound as usize, params).apply(h.action_owner(), unit);
     steps
 }
 

@@ -162,12 +162,7 @@ fn world_once() {
                 lighting_inputs: unused(),
             })),
             unit_graphic: unused(),
-            storm: crate::gfx::effect_common::EeGfxStormHost {
-                on_map: unused(),
-                is_water: unused(),
-                ground_z: unused(),
-                step_toward: unused(),
-            },
+            storm: crate::gfx::effect_common::EeGfxStormHost { is_water: unused(), ground_z: unused() },
             answers3d: EeGfxEffectAnswers3D {
                 animation_sound: unused(),
                 wall_gate_posts: unused(),

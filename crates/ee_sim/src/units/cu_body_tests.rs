@@ -84,6 +84,28 @@ impl crate::units::cu_cargo::CuCargoHost for Mock {
 }
 
 #[test]
+fn death_pass_rechecks_remaining_enemies_after_each_power_callback() {
+    let mut pass = DeathPass::default();
+    assert_eq!(
+        pass.next_enemy(true, |q| match q {
+            Query::WorldClearing | Query::PlayerAt(0) => 0,
+            Query::UnitSet(0x92) | Query::SetHasType(1) | Query::EnemyState(11) => 1,
+            Query::NumPlayers => 3,
+            Query::PlayerAt(1) => 11,
+            _ => panic!("unexpected query {q:?}"),
+        }),
+        Some(11)
+    );
+    assert_eq!(
+        pass.next_enemy(true, |q| match q {
+            Query::NumPlayers => 2,
+            _ => panic!("visited a removed player or rechecked the unit set"),
+        }),
+        None
+    );
+}
+
+#[test]
 fn a_dead_unit_is_not_killed_again() {
     let mut h = Mock::default();
     kill(&mut h, 1, true, false, false);
@@ -174,6 +196,7 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     class.fields.mUnitType = UNIT_TYPE_FARM as u32;
     world.unit_classes_mut().insert(id, class);
     let mut record = Box::new(crate::world::Unit::new(true));
+    record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, Box::default());
     record.rts.mPlayer = Some(slot);
@@ -194,6 +217,11 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     assert_eq!(Insurance.resolve(&world, unit), None, "unbuilt farm");
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
     assert_eq!(Insurance.resolve(&world, unit), Some(0.375));
+    let mut activity =
+        |killed, suppress| death_activity(crate::units::step::UnitStep::for_tick(&mut world, unit), killed, suppress);
+    assert_eq!(activity(false, false), None);
+    assert_eq!(activity(true, true), None);
+    assert_eq!(activity(true, false), Some(0.375));
     world.tech_mut().civ_mut().powers[index].mUnitSet = -1;
     assert_eq!(Insurance.resolve(&world, unit), None);
 }

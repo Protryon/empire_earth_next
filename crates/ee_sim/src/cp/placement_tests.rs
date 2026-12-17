@@ -30,12 +30,10 @@ pub(crate) struct Fake {
     pub morale: Option<(i32, i32, f32)>,
     pub class_size: i32,
     /// the events tests' world: the record, the players (human, population), the teams with enough wonders,
-    /// the favourite candidates by class, the history, the cheats on
+    /// and the cheats on
     pub rec: Box<super::fields::EeCpFields>,
     pub players: Vec<(bool, i32)>,
     pub wonder_teams: Vec<bool>,
-    pub candidates: Vec<Option<(i32, i32)>>,
-    pub history: Vec<(u32, i32)>,
     pub cheats: i32,
 }
 
@@ -59,8 +57,6 @@ impl Default for Fake {
             rec: Box::default(),
             players: Vec::new(),
             wonder_teams: Vec::new(),
-            candidates: Vec::new(),
-            history: Vec::new(),
             cheats: 0,
         }
     }
@@ -178,35 +174,11 @@ impl PlaceHost for Fake {
     fn center_set_order(&mut self, center: u64, ids: &[u32]) {
         self.centers[(center - 0x1000) as usize].0 = ids.to_vec();
     }
-    fn center_clear_units(&mut self, center: u64) {
-        self.centers[(center - 0x1000) as usize].0.clear();
-    }
-    fn center_add_unit(&mut self, center: u64, unit: u64) {
-        let id = self.units[unit as usize - 1].id;
-        self.centers[(center - 0x1000) as usize].0.push(id);
-    }
-    fn center_restore_main(&mut self, center: u64, id: u32) -> i32 {
-        if id == u32::MAX {
-            return 0;
-        }
-        let found = self.resolve(id) != 0;
-        if !found {
-            self.centers[(center - 0x1000) as usize].1 = u32::MAX;
-        }
-        if found {
-            0
-        } else {
-            3
-        }
-    }
     fn has_player0(&mut self) -> bool {
         true
     }
     fn resolve(&mut self, id: u32) -> u64 {
         self.units.iter().position(|u| u.id == id).map_or(0, |i| i as u64 + 1)
-    }
-    fn restored_member(&mut self, id: u32) -> u64 {
-        self.resolve(id)
     }
     fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
         ids.iter()

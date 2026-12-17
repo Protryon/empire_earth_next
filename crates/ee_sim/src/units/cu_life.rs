@@ -599,13 +599,7 @@ impl PendingModelRelease {
         let cleared = super::cu_small::ModelPlacement::replace(&self.models, self.previous, None);
         match UnitStep::for_owner(owner, unit, |step| self.finish_free_node(step, cleared, last)) {
             Ok(released) => released,
-            Err(id) => {
-                eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id);
-                !last
-                    || UnitStep::for_owner(owner, unit, |step| {
-                        step.key == Some(id) && step.world.units_mut().set_holders(id, 0)
-                    })
-            }
+            Err(id) => eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id, last),
         }
     }
 
@@ -1125,14 +1119,18 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
 /// Scenario capture requests exactly GetChecksum(3). The base unit adds
 /// zero, and only a live complex kind contributes its tile and physics
 /// fields. Goal and area callbacks are outside this flag set.
-pub(crate) fn tile_physics_checksum(world: &crate::World, unit: u64) -> u32 {
-    use super::cu_records::{RecordChecksums, RecordQuery};
+pub fn tile_physics_checksum(world: &crate::World, unit: u64) -> u32 {
     let Some(source) = super::rec::unit_in(world, unit) else { return 0 };
     if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
         return 0;
     }
-    let [tile, physics] = RecordChecksums(3).resolve(world, unit);
+    let [tile, physics] = tile_physics_parts(world, unit);
     tile.wrapping_add(physics)
+}
+
+/// Keep both sums for the detailed complex-unit dump.
+pub fn tile_physics_parts(world: &crate::World, unit: u64) -> [u32; 2] {
+    record_checksums(3, |query| query.get(world, unit))
 }
 
 /// The first two checksum flags only inspect record fields. Keep their
@@ -1160,29 +1158,28 @@ pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -
     parts
 }
 
-/// `GetChecksum(flags)`: the unit's out-of-sync checksum of the selected parts (the tile and hit points; the
-/// physics, the floats as their bits; the goals; the area effects), plus the base unit's; summed as the `long`s
-/// they were.
-pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64 {
-    let s = &mut S { h, unit };
-    let [tile, physics] =
-        if flags & 3 != 0 { s.h.read_record(s.unit, super::cu_records::RecordChecksums(flags)) } else { [0, 0] };
-    let mut sum = tile.wrapping_add(physics) as i32;
-
+/// The store has already supplied tile and physics sums. Base units add
+/// zero. Visit each complex unit's queues in slot order, then its effects.
+pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::Unit, flags: u32) -> u32 {
+    if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        return 0;
+    }
+    let mut sum = 0u32;
     if flags & 0x20 != 0 {
-        let mut i = 0;
-        while i < s.h.goal_queue_count(s.unit) {
-            let count = s.h.queue_goal_count(s.unit, i);
-            for j in 0..count {
-                sum = sum.wrapping_add(s.h.goal_checksum(s.unit, (i, j)));
+        for index in 0..source.goal_queues().len() {
+            let Some(queue) = source.owned_goal_queue(index) else { continue };
+            for &goal in &queue.goals {
+                sum = sum.wrapping_add(super::goal_obj::GoalRecord::in_world(world, goal).checksum() as u32);
             }
-            i += 1;
         }
     }
     if flags & 8 != 0 {
-        sum = sum.wrapping_add(s.h.read_record(s.unit, super::cu_records::AreaChecksum));
+        let fields = &source.complex;
+        for &handle in fields.mAffectingAreaEffects.items().iter().chain(fields.mAreaEffects.items()) {
+            sum = sum.wrapping_add(crate::tech::area_records::AreaRecords::checksum_in(world, handle) as u32);
+        }
     }
-    s.h.unit_checksum(i64::from(flags)).wrapping_add(sum) as i64
+    sum
 }
 
 impl FanaticismColors {

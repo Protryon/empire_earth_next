@@ -29,7 +29,7 @@ use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_render::gfx::volcano::VolcanoTerrain;
-use ee_sim::units::uu_ffi::{can_stand_on_in, tile_direction, tile_in_direction};
+use ee_sim::units::uu_ffi::can_stand_on_in;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use super::{position, ptr, set_position, P};
@@ -159,13 +159,6 @@ pub fn ee_gamecpp_fx_storm_is_water(x: i32, y: i32) -> bool {
     }
     let kind = super::map::tile_terrain_type(t) as i64;
     kind == FX_TERRAIN_DEEP_WATER || kind == FX_TERRAIN_SHALLOW_WATER
-}
-
-/// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out`.
-pub fn ee_gamecpp_fx_storm_step_toward(owner: &dyn GameWorld, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-    let recording = owner.inspect(|world| world.shared.recording.clone());
-    let direction = tile_direction(&recording, (from[0], from[1]), (to[0], to[1]));
-    tile_in_direction(&recording, from[0], from[1], direction, 1)
 }
 
 /// The world's terrain under a volcano (`gWorld.mMap`).

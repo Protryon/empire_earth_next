@@ -54,7 +54,6 @@ mod kind {
     pub(crate) const CAL_K_AREA_EFFECT: i32 = 16;
     pub(crate) const CAL_K_AE_EXTRA_DAMAGE: i32 = 17;
     pub(crate) const CAL_K_AE_MIND_CONTROL: i32 = 19;
-    pub(crate) const CAL_K_CONSCRIPTION: i32 = 20;
     pub(crate) const CAL_K_LOGIC_BOMB: i32 = 21;
     pub(crate) const CAL_K_DROP_OBJECT: i32 = 22;
     pub(crate) const CAL_K_CLOAKING: i32 = 23;
@@ -62,9 +61,7 @@ mod kind {
 
 /// The C++ constants the steps pass (EEGameOps.cpp `static_assert`s each).
 mod k {
-    pub(crate) const CAL_C_ACTION_ATTACK_ENEMY_UNIT: i64 = 2001;
     pub(crate) const CAL_C_ACTION_CALAMITY_PRE_CAST: i64 = 2030;
-    pub(crate) const CAL_C_ACTION_SPECIAL_LOCATION: i64 = 2032;
     pub(crate) const CAL_C_ACTION_IDLE: i64 = 5000;
     pub(crate) const CAL_C_ACTION_OPEN: i64 = 15000;
     pub(crate) const CAL_C_MOVEMENT_AIR: u8 = 1;
@@ -72,7 +69,6 @@ mod k {
     pub(crate) const CAL_C_UNIT_TYPE_CAPITOL: u64 = 0x29;
     pub(crate) const CAL_C_UNIT_CATEGORY_GATE: u64 = 0x19;
     pub(crate) const CAL_C_GOAL_CAST_CALAMITY: i64 = 11;
-    pub(crate) const CAL_C_TECH_CONSCRIPTION_SPELL: i64 = 1920;
     pub(crate) const CAL_C_EFFECT_2D_LIGHTNING: i64 = 0x8;
     pub(crate) const CAL_C_EFFECT_3D_DISEASE: i64 = 0x23;
     pub(crate) const CAL_C_EFFECT_3D_TRACER_BEAM: i64 = 0x40;
@@ -214,6 +210,14 @@ fn mesh_z(x: f32, y: f32) -> f32 {
 
 fn capture(op: i64, a: i64, b: i64, c: f32, d: f32) {
     crate::gamecpp::calamity_capture::ee_gamecpp_capture_calamity_event(op as i32, a as i32, b as i32, c, d);
+}
+
+pub(super) fn capture_order(order: ee_sim::tech::calamity_orders::Observation) {
+    use ee_sim::tech::calamity_orders::Observation;
+    match order {
+        Observation::SpecialAttack(id) => capture(cap::CAL_W_SPECIAL_ATTACK, i64::from(id), 0, 0., 0.),
+        Observation::SpecialLocation => capture(cap::CAL_W_SPECIAL_LOCATION, 0, 0, 0., 0.),
+    }
 }
 
 fn start_point(p: &Ge3DPoint) {
@@ -1046,31 +1050,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_TELEPORT, 2) {
         set_disabled(r.owner, complex(caster_unit), false, 0);
-    } else if is(kind::CAL_K_CONSCRIPTION, 1) {
-        let player = unit_player(caster_unit);
-        let tech = crate::tech_tree::objects::get(
-            crate::tech_tree::objects::player_tree(player),
-            k::CAL_C_TECH_CONSCRIPTION_SPELL as i32,
-        );
-        let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
-        let tech = crate::tech_tree::objects::handle_of(tech);
-        out.ok = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void).can_afford(
-            tech as u64,
-            unit_type as i32,
-            1,
-        );
-    } else if is(kind::CAL_K_CONSCRIPTION, 2) {
-        let target_cx = complex(target_unit);
-        let player = unit_player(caster_unit);
-        let tech = crate::tech_tree::objects::get(
-            crate::tech_tree::objects::player_tree(player),
-            k::CAL_C_TECH_CONSCRIPTION_SPELL as i32,
-        );
-        let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
-        let tech = crate::tech_tree::objects::handle_of(tech);
-        ee_sim::units::player_kind::pay(r.owner, player as u64, tech as u64, unit_type as i32, 1.0);
-        crate::gamecpp::gameops_direct::cx_play_effect(r.owner, target_cx, &[0x138d], &[]);
-        crate::gamecpp::gameops_direct::play_unit_effect(target_cx, &[0x138d], &[]);
     } else if is(kind::CAL_K_LOGIC_BOMB, 1) {
         let mut at = Ge3DPoint::new(call.x, call.y, call.z);
         bomb_adjust(c, &mut at);
@@ -1540,35 +1519,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let sound = klass(kl).mSecondarySound as P;
             if sound != 0 {
                 crate::gamecpp::gameops_direct::so_play(sound, &[], &[volume(sound), 0.0, 1.0]);
-            }
-        }
-        C::SpecialAttack | C::SpecialLocation => {
-            // the caster's order: a special attack on the target unit, or to the target location
-            let cx = complex(caster(c));
-            if call.op == C::SpecialAttack {
-                let t = target(c);
-                capture(cap::CAL_W_SPECIAL_ATTACK, rts(t).mUnitID as i64, 0, 0.0, 0.0);
-                ee_sim::units::cu_life::clear_goals(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
-                    cx as u64,
-                    0,
-                );
-                let goal = crate::gamecpp::gameops_direct::new_attack_unit(r.owner, cx, &[pa(t), 1, 0], &[]) as usize;
-                crate::gamecpp::gameops_direct::cx_set_goal(r.owner, cx, &[pa(goal), 0, 0], &[]);
-                cf(cx).mIsSpecialAttack = true;
-                start_action(r.owner, cx, k::CAL_C_ACTION_ATTACK_ENEMY_UNIT);
-            } else {
-                let at = target_location(c);
-                capture(cap::CAL_W_SPECIAL_LOCATION, 0, 0, 0.0, 0.0);
-                ee_sim::units::cu_life::clear_goals(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
-                    cx as u64,
-                    0,
-                );
-                let goal =
-                    crate::gamecpp::gameops_direct::new_location(r.owner, 0, &[cptr(&at), 1, 1, 0, 0, 0], &[0.0]) as P;
-                crate::gamecpp::gameops_direct::cx_set_goal(r.owner, cx, &[pa(goal), 0, 0], &[]);
-                start_action(r.owner, cx, k::CAL_C_ACTION_SPECIAL_LOCATION);
             }
         }
         _ => return false,
