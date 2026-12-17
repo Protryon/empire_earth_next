@@ -90,7 +90,7 @@ pub(super) enum PulseResult {
 }
 
 impl Pulse {
-    pub(super) fn advance(&mut self, world: &crate::World, step: &mut DisasterStep<'_>) -> PulseResult {
+    pub(super) fn advance(&mut self, world: &mut crate::World, step: &mut DisasterStep<'_>) -> PulseResult {
         let (elapsed, factor, continent) = match *self {
             Self::Begin { elapsed, open_cracks } => {
                 let factor = damage_factor(world);
@@ -107,7 +107,7 @@ impl Pulse {
             }
         };
         let amount = damage(step.class, &mut step.fields, elapsed, factor);
-        step.commit();
+        step.commit_in(world);
         match amount {
             Some(amount) => PulseResult::Damage { continent, amount },
             None => PulseResult::Quiet,

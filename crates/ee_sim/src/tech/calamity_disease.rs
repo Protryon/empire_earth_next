@@ -99,9 +99,12 @@ fn due(step: &UnitSpell<'_>) -> Phase {
     }
 }
 
-fn advance(step: &mut UnitSpell<'_>, time: f32) -> Phase {
+fn advance(step: &mut UnitSpell<'_>, time: f32, world: Option<&mut crate::World>) -> Phase {
     step.fields.mTimeAlive = time;
-    step.commit();
+    match world {
+        Some(world) => step.commit_in(world),
+        None => step.commit(),
+    }
     due(step)
 }
 
@@ -123,7 +126,7 @@ pub(super) struct Disease {
 }
 
 impl Disease {
-    pub(super) fn begin(step: &mut UnitSpell<'_>, elapsed: f32) -> Self {
+    pub(super) fn begin(step: &mut UnitSpell<'_>, elapsed: f32, world: Option<&mut crate::World>) -> Self {
         let owner = step.owner;
         let class = step.class;
         let handle = step.handle;
@@ -137,7 +140,7 @@ impl Disease {
         let phase = match ticking_helper(class.kind, &step.fields) {
             Some(id) => Phase::Helper(id),
             None => {
-                let next = advance(step, age.time_alive);
+                let next = advance(step, age.time_alive, world);
                 if area_sound {
                     sound();
                 }
@@ -166,14 +169,14 @@ impl Disease {
             }
         }
         if self.phase == Phase::Advance {
-            self.phase = advance(step, self.age.time_alive);
+            self.phase = advance(step, self.age.time_alive, Some(world));
             if self.area_sound {
                 return Event::Sound;
             }
         }
         if self.phase == Phase::Impact {
             step.fields.mBoolPlaceHolder1 = true;
-            step.commit();
+            step.commit_in(world);
             self.phase = due(step);
             if let Some((at, effect)) = fx::impact_in(world, step) {
                 return Event::Placed(at, effect);
@@ -186,7 +189,7 @@ impl Disease {
                 kind::LEPROSY => None,
                 _ => {
                     step.fields.mBoolPlaceHolder2 = true;
-                    step.commit();
+                    step.commit_in(world);
                     None
                 }
             };
@@ -195,7 +198,7 @@ impl Disease {
             }
             if let Some(id) = created {
                 step.fields.mIntPlaceHolder1 = id;
-                step.commit();
+                step.commit_in(world);
             }
         }
         if self.phase == Phase::Targets {
@@ -242,7 +245,11 @@ impl Disease {
         if step.class.kind == kind::LEPROSY {
             OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner);
         }
-        step.commit();
+        // Quiet helpers already published their timers during the edit.
+        // Only target completion or the sound callback can require a final write.
+        if self.phase == Phase::Targets || step.class.kind == kind::LEPROSY {
+            step.commit();
+        }
         if self.age.done {
             7
         } else {
@@ -280,8 +287,8 @@ mod tests {
         };
         let owner = TestOwner::default();
         let mut step = UnitSpell::fixture(&owner, &class, CalamityHead::empty().links);
-        assert_eq!(advance(&mut step, 199.), Phase::Done);
-        assert_eq!(advance(&mut step, 200.), Phase::Impact);
+        assert_eq!(advance(&mut step, 199., None), Phase::Done);
+        assert_eq!(advance(&mut step, 200., None), Phase::Impact);
         step.fields.mBoolPlaceHolder1 = true;
         assert_eq!(due(&step), Phase::Spread);
         step.fields.mBoolPlaceHolder2 = true;

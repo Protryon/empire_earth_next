@@ -126,6 +126,7 @@ pub struct World {
     pub area_ids: crate::units::player_areas::AreaIds,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
     scenario: ScenarioStore,
+    pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// Installed contagions. A staged load has a separate manager until the world switches.
     pub contagions: crate::tech::contagion_store::EeContagionManager,
 
@@ -291,6 +292,7 @@ impl World {
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
+            active_casts: Default::default(),
             contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
@@ -373,7 +375,7 @@ impl World {
         self.patrol_groups.clear();
         self.pending_towns = None;
         self.contagions = Default::default();
-        self.shared.environment.calamities.discard_orders();
+        self.active_casts.discard_orders();
         #[cfg(not(test))]
         {
             self.queued_endpoints.clear();

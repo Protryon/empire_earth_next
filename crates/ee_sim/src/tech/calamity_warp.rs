@@ -173,13 +173,13 @@ impl Phase {
                             step.fields.mFloatPlaceHolder1 = height;
                             step.fields.mFloatPlaceHolder2 = yaw;
                             step.links.mTargetLocation = position;
-                            step.commit();
+                            step.commit_in(world);
                             *self = Phase::Return;
                             return Some(Event::OffMap(complex));
                         }
                     }
                     step.fields.mBoolPlaceHolder1 = true;
-                    step.commit();
+                    step.commit_in(world);
                     Phase::Return
                 }
                 Phase::Return => {
@@ -199,7 +199,7 @@ impl Phase {
                         return Some(Event::Place(request));
                     }
                     step.fields.mBoolPlaceHolder2 = true;
-                    step.commit();
+                    step.commit_in(world);
                     Phase::Blink
                 }
                 Phase::Blink => {
@@ -208,7 +208,7 @@ impl Phase {
                         return None;
                     }
                     let next = blink_timer(&step.class, &mut step.fields, elapsed)?;
-                    step.commit();
+                    step.commit_in(world);
                     if world.shared.recording.active() {
                         *self = Phase::Toggle(id, next);
                         return Some(Event::Observe(OrderObservation::WarpBlink));

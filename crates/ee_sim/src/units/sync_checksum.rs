@@ -62,8 +62,7 @@ impl ChecksumParts {
     pub fn finish_in(self, world: &World, map: u32) -> u32 {
         let continents =
             if self.includes_continents() { crate::astar::world_view::continent_checksum(world) } else { 0 };
-        let calamities =
-            if self.includes_calamities() { world.shared.environment.calamities.sync_checksum() as u32 } else { 0 };
+        let calamities = if self.includes_calamities() { world.active_casts.sync_checksum() as u32 } else { 0 };
         self.finish(map, continents, calamities)
     }
     pub fn finish(self, map: u32, continents: u32, calamities: u32) -> u32 {
