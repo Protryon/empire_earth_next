@@ -8,6 +8,10 @@
 #![allow(non_snake_case)]
 
 use crate::units::save_prim::SaveIo;
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc, OnceLock,
+};
 
 #[path = "clock_checkpoint.rs"]
 mod checkpoint;
@@ -52,6 +56,18 @@ pub struct EeUnitsPhysicsSaved {
     pub mResourceTimerPending: bool,
 }
 
+/// Read-only completion stamp for unit capture. A note can end during a
+/// callback or after its world has gone away. Keep only its last visible
+/// step, never the saved state or a route back to the session.
+#[derive(Default)]
+pub(crate) struct CaptureStep(OnceLock<Arc<AtomicU32>>);
+
+impl CaptureStep {
+    pub(super) fn sample(&self) -> u32 {
+        self.0.get().map_or(0, |step| step.load(Ordering::Acquire))
+    }
+}
+
 /// The single saved record for a game, shared with its physics worker.
 /// Registration precedes worker construction. Publication lasts until the
 /// worker has drained its messages, including the final shutdown tick.
@@ -59,9 +75,10 @@ pub struct EeUnitsPhysicsSaved {
 pub struct SessionClock {
     // Milliseconds supplied by the game for UI sound throttling and media retirement.
     // This is not physics time and does not enter the save record.
-    presentation_ms: std::sync::atomic::AtomicU32,
+    presentation_ms: AtomicU32,
     state: std::sync::Mutex<ClockState>,
-    published_time: std::sync::Arc<ee_base::random::PublishedTime>,
+    published_time: Arc<ee_base::random::PublishedTime>,
+    capture_step: Arc<AtomicU32>,
 }
 
 #[derive(Debug, Default)]
@@ -86,31 +103,47 @@ impl ClockState {
 }
 
 impl SessionClock {
+    pub(crate) fn with_step_observer(step: &CaptureStep) -> Self {
+        let clock = Self::default();
+        step.0.set(clock.capture_step.clone()).expect("one clock per recording");
+        clock
+    }
+
+    /// Called under the same guard as publication, restore and tick edits.
+    /// A staged clock is invisible unless a standalone rate was installed.
+    fn publish_step(&self, state: &ClockState) {
+        let step =
+            state.simulation_snapshot(self.published_time.game_ms().is_some()).map_or(0, |saved| saved.mNumTicksDone);
+        self.capture_step.store(step, Ordering::Release);
+    }
+
     /// Publish the timestamp carried by a new host input or physics tick.
     /// Replays can supply recorded timestamps or keep the offline default of zero.
     pub fn set_presentation_ms(&self, now: u32) {
-        self.presentation_ms.store(now, std::sync::atomic::Ordering::Relaxed);
+        self.presentation_ms.store(now, Ordering::Relaxed);
     }
 
     pub fn presentation_ms(&self) -> u32 {
-        self.presentation_ms.load(std::sync::atomic::Ordering::Relaxed)
+        self.presentation_ms.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn published_time(&self) -> &std::sync::Arc<ee_base::random::PublishedTime> {
+    pub(crate) fn published_time(&self) -> &Arc<ee_base::random::PublishedTime> {
         &self.published_time
     }
 
     pub fn publish(&self) {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         self.published_time.publish(state.saved.mGameTime);
+        self.publish_step(&state);
     }
 
     /// Unpublish a detached clock. Installed worlds retire through
     /// [crate::World::retire_clock] to cancel pending multiplayer state too.
     pub fn retire(&self) {
         // Serialize retirement with publish and update_state.
-        let _state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         self.published_time.retire();
+        self.publish_step(&state);
     }
 
     /// Initialization and save/load also access the record before publication.
@@ -173,6 +206,7 @@ impl SessionClock {
         if self.published_time.game_ms().is_some() {
             self.published_time.publish(state.saved.mGameTime);
         }
+        self.publish_step(&state);
         result
     }
 }

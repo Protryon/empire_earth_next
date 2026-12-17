@@ -57,6 +57,7 @@ impl World {
             let mut state = self.checkpoint_state()?;
             state.saved = image.saved;
             state.standalone_speed = Some(image.speed);
+            self.shared.clock.publish_step(&state);
         }
         self.shared.random.set_seed(image.seed);
         self.shared.effect_random.set_random_seed(image.effects);
