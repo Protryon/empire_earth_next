@@ -93,7 +93,7 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
             c.spec_set_volume_startup(spec);
             c.tt_spec_installed_directory(spec);
             c.spec_set_file(spec, Text::of(&file));
-            if c.tt_spec_fopen_read(spec) != 0 || !c.gv_comms() {
+            if c.tt_spec_fopen_read(spec).is_err() || !c.gv_comms() {
                 c.spec_delete(spec);
                 return Some(None);
             }
@@ -324,12 +324,14 @@ mod tests {
         let mut f = Fake::default();
         f.answer("spec_new", &[9]).answer("tt_spec_fopen_read", &[1]);
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0), Some(None));
-        assert!(f.calls().ends_with("tt_spec_fopen_read(9)\nspec_delete(9)"));
+        assert!(f.calls().ends_with("tt_spec_fopen_read(FileHandle(9))\nspec_delete(FileHandle(9))"));
         let mut f = Fake::default();
         f.answer("spec_new", &[9]).answer("gv_comms", &[1]);
         f.text("tt_server_host", b"h").text("tt_server_port", b"80");
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0), Some(Some(b"h\x0080".to_vec())));
-        assert!(f.calls().contains("tt_spec_scan_server(9)\nspec_close(9)\nspec_delete(9)"));
+        assert!(f
+            .calls()
+            .contains("tt_spec_scan_server(FileHandle(9))\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
     }
 
     #[test]

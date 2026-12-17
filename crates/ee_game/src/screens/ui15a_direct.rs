@@ -116,7 +116,7 @@ pub(crate) fn cem_find_campaign() -> i64 {
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let status = slots::with_campaign_path(0, |path| match path.find_file(&name, &mut directory.0) {
         Ok(found) => {
-            slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle().raw());
+            slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle());
             0
         }
         Err(error) => error.code(),
@@ -125,7 +125,7 @@ pub(crate) fn cem_find_campaign() -> i64 {
 }
 
 /// `archive->FindFile("Scenarios\\" + gU52A280 + EEShimText(text) + gScenarioExtension, kScratchCampaignEditorFile)`.
-pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
+pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> ee_base::fs::Result<()> {
     let mut joined = Vec::from(&b"Scenarios\\"[..]);
     str_direct::scenario_prefix(EeScreensShimOut::of(&mut joined));
     let t = shim_bytes(text);
@@ -134,11 +134,9 @@ pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
     str_direct::scenario_extension(EeScreensShimOut::of(&mut joined));
     let name = UString::from_bytes(&joined);
     super::file_archive::with(archive, |a| {
-        let Some((found, status)) = archive_find_file(a, &name) else {
-            return i64::from(ee_base::fs::Error::NotFound.code());
-        };
-        slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
-        i64::from(status.code())
+        let (found, status) = archive_find_file(a, &name).ok_or(ee_base::fs::Error::NotFound)?;
+        slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle());
+        status
     })
 }
 
@@ -243,7 +241,7 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
     // (a slot that takes no transfer leaves the id as it was)
-    if let Ok(out_id) = sv.xfer_file_to_client(file, checksum, send_to) {
+    if let Ok(out_id) = sv.xfer_file_to_client(file.raw(), checksum, send_to) {
         *id.0 = out_id;
     }
 }
@@ -371,14 +369,14 @@ pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, p
 }
 
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
-pub(crate) fn post_load_saved_game(spec: usize) {
-    let copy = FileHandle::from_raw(spec).with(|source| TempSpec::clone_from(source.spec()));
-    ui_post(0x408, Box::into_raw(Box::new(copy.into_inner())) as usize, 0);
+pub(crate) fn post_load_saved_game(spec: FileHandle) {
+    let copy = spec.with(|source| TempSpec::clone_from(source.spec()));
+    ui_post(0x408, FileHandle::own(copy).raw(), 0);
 }
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
 pub(crate) fn rc_si_post_load() {
-    post_load_saved_game(fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw());
+    post_load_saved_game(fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario));
 }
 
 /// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
@@ -493,18 +491,17 @@ pub(crate) fn lobby_header_options(header: usize) -> usize {
     persist_parts::hdr_options(header)
 }
 
-pub(crate) fn open_into(file: EeScreensShimText, directory: EeScreensShimText, slot: &slots::Handle) -> i64 {
-    let mut spec = slot.get();
-    let status = ee_screenscpp_open_save_game_file(file, directory, &mut spec);
-    slot.set(spec);
-    status as i64
+/// The save game file into `slot` (left as it was when the file is not found).
+fn open_into(file: EeScreensShimText, directory: EeScreensShimText, slot: &slots::FileSlot) -> ee_base::fs::Result<()> {
+    slot.set(find_save_game_file(file.bytes(), directory.bytes())?);
+    Ok(())
 }
 
-pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> i64 {
+pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
     open_into(file, directory, &slots::LOBBY_FILE)
 }
 
-pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> i64 {
+pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
     open_into(file, directory, &slots::LL_CHECK)
 }
 
@@ -1710,13 +1707,13 @@ pub(crate) fn ug_save_error() {
 }
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
-pub(crate) fn ug_file_name_length(file: usize) -> u64 {
-    FileHandle::from_raw(file).with(|f| f.spec().file.length() as u64)
+pub(crate) fn ug_file_name_length(file: FileHandle) -> u64 {
+    file.with(|f| f.spec().file.length() as u64)
 }
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
-pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
-    let name = FileHandle::from_raw(file).with(|f| f.spec().file.text_bytes().to_vec());
+pub(crate) fn ug_file_scenario_at(file: FileHandle) -> u64 {
+    let name = file.with(|f| f.spec().file.text_bytes().to_vec());
     ee_base::ustring::find(&name, &scenario_extension(), 0) as u64
 }
 
@@ -1815,7 +1812,7 @@ pub(crate) fn rasterizer_select(index: i32) {
 }
 
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.
-pub(crate) fn options_map_type_from_file(file: usize) {
+pub(crate) fn options_map_type_from_file(file: FileHandle) {
     es_direct::lobby_options_map_type_from_spec(file);
 }
 
@@ -1844,22 +1841,19 @@ pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
 
 // ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------
 
-/// `EEOpenSaveGameFile(name, directory, *spec)` = `gDataPath->FindFile(directory + name, *spec)`.
-pub(crate) fn ee_screenscpp_open_save_game_file(
-    name: EeScreensShimText,
-    directory: EeScreensShimText,
-    spec: &mut usize,
-) -> i32 {
-    let buf = [directory.bytes(), name.bytes()].concat();
-    fs_direct::data_find_file(EeScreensShimText::of(&buf), crate::screens::game_cpp::EeScreensShimPtrOut::of(spec))
+/// `EEOpenSaveGameFile(name, directory, spec)` = `gDataPath->FindFile(directory + name, spec)`: the file found.
+pub(crate) fn find_save_game_file(name: &[u8], directory: &[u8]) -> ee_base::fs::Result<FileHandle> {
+    fs_direct::find_data_file(&[directory, name].concat())
 }
 
+/// `EEOpenSaveGameFile(name, directory, *spec)` (`*spec` left as it was when the file is not found).
 pub(crate) fn open_save_game_file(
     name: EeScreensShimText,
     directory: EeScreensShimText,
-    spec: crate::screens::game_cpp::EeScreensShimPtrOut,
-) -> i32 {
-    ee_screenscpp_open_save_game_file(name, directory, spec.0)
+    spec: crate::screens::game_cpp::EeScreensShimFileOut,
+) -> ee_base::fs::Result<()> {
+    *spec.0 = find_save_game_file(name.bytes(), directory.bytes())?;
+    Ok(())
 }
 
 // Staged names, the editor's media report and the text screen's list are distinct.
@@ -1903,8 +1897,8 @@ pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
     out.0.extend_from_slice(&EDITOR_LINES.lock().unwrap()[index as usize]);
 }
 
-pub(crate) fn tt_spec_scan_server(spec: usize) {
-    let Some(fields) = FileHandle::from_raw(spec).with(|file| {
+pub(crate) fn tt_spec_scan_server(spec: FileHandle) {
+    let Some(fields) = spec.with(|file| {
         let stream = file.spec_mut();
         if !stream.has_stream() {
             return None;

@@ -177,7 +177,8 @@ pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, 
             0
         }
         EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
-            load_saved_game(game, a);
+            // the thread message's parameter: the file `post_load_saved_game` made (a message carries numbers)
+            load_saved_game(game, ee_base::fs::FileHandle::from_raw(a as usize));
             0
         }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {
