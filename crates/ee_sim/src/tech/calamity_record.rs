@@ -488,13 +488,12 @@ impl EeCalamityLinks {
 enum AssetPhase {
     Cast,
     Restore,
-    Unload,
 }
 
 impl ClassSnapshot {
     /// Follow the original class order. Upgrade loads can change later
     /// player slots, so finish each request before resolving the next.
-    fn change_assets(
+    fn load_assets(
         &self,
         owner: &dyn GameWorld,
         shared: &crate::world::game_hooks::SharedWorld,
@@ -503,30 +502,27 @@ impl ClassSnapshot {
     ) {
         use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
         use cc::ClassAsset;
-        let load = phase != AssetPhase::Unload;
         for asset in self.assets() {
             match asset {
                 ClassAsset::Effect(effect) => shared.graphic_effects.load(
                     owner,
                     &shared.graphics,
                     effect as usize,
-                    load,
+                    true,
                     phase == AssetPhase::Cast,
                 ),
-                ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, load),
+                ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, true),
                 ClassAsset::Unit(index) => {
                     let request = match phase {
                         AssetPhase::Cast => UpgradeRequest::cast_unit(player, index),
                         AssetPhase::Restore => {
                             UpgradeRequest::slot(player, index as u32 as usize, EE_UNITS_UPGRADE_MEDIA_LOAD)
                         }
-                        AssetPhase::Unload => UpgradeRequest::slot(player, index as u32 as usize, Request::Unload),
                     };
                     request.submit(owner);
                 }
                 ClassAsset::Buttons(index) => {
-                    let request = if load { Request::LoadButtons } else { Request::UnloadButtons };
-                    UpgradeRequest::slot(player, index as u32 as usize, request).submit(owner);
+                    UpgradeRequest::slot(player, index as u32 as usize, Request::LoadButtons).submit(owner);
                 }
             }
         }
@@ -534,11 +530,59 @@ impl ClassSnapshot {
 
     /// The caster can change owners between the cast and destruction.
     pub fn unload_assets(&self, owner: &dyn GameWorld, caster: u64) {
-        if self.assets().next().is_none() {
+        use crate::geom::graphic_store::GraphicRequest;
+        use crate::units::upgrade_media::{Request, UpgradeRequest};
+        use crate::world::outputs::MediaRequest;
+        use cc::ClassAsset;
+
+        let mut assets = self.assets().peekable();
+        if assets.peek().is_none() {
             return;
         }
-        let (shared, player) = owner.inspect(|world| (world.shared.clone(), media_player(world, caster)));
-        self.change_assets(owner, &shared, player, AssetPhase::Unload);
+        let shared = owner.tick_session();
+        let needs_player = self.assets().any(|asset| matches!(asset, ClassAsset::Unit(_)));
+        let mut player = None;
+        // A missing row cannot call back. Sample the player only when the
+        // first delivery is committed, before control returns to the game.
+        let deliver = |request: MediaRequest, player: &mut Option<u64>| {
+            let caster = (needs_player && player.is_none()).then_some(caster);
+            if let Some(selected) = request.submit_with_caster(owner, caster) {
+                *player = Some(selected);
+            }
+        };
+        while let Some(asset) = assets.next() {
+            match asset {
+                ClassAsset::Effect(effect) => {
+                    for row in shared.graphic_effects.media_rows(&shared.graphics, effect as usize, false, false) {
+                        deliver(MediaRequest::graphic(GraphicRequest { row, load: false }), &mut player);
+                    }
+                }
+                ClassAsset::Sound(sound) => {
+                    if shared.sounds.record(sound as usize).is_some() {
+                        deliver(MediaRequest::sound(sound as usize, false), &mut player);
+                    }
+                }
+                ClassAsset::Unit(index) => {
+                    // The only remaining asset can be this unit's buttons.
+                    let buttons = match assets.next() {
+                        None => false,
+                        Some(ClassAsset::Buttons(slot)) if slot == index && assets.next().is_none() => true,
+                        _ => unreachable!("unexpected media after a calamity unit"),
+                    };
+                    let index = index as u32 as usize;
+                    if let Some(player) = player {
+                        UpgradeRequest::slot(player, index, Request::Unload).submit(owner);
+                        if buttons {
+                            UpgradeRequest::slot(player, index, Request::UnloadButtons).submit(owner);
+                        }
+                    } else {
+                        UpgradeRequest::unload_cast(caster, index, buttons).submit(owner);
+                    }
+                    return;
+                }
+                ClassAsset::Buttons(_) => unreachable!("calamity buttons always follow a unit"),
+            }
+        }
     }
 }
 
@@ -900,7 +944,7 @@ impl<'a> CastBinding<'a> {
                 Some((shared, assets, Break(ready)))
             })?;
             if let Some((class, player, action)) = assets {
-                class.change_assets(owner, &shared, player, action);
+                class.load_assets(owner, &shared, player, action);
             }
             phase = match next {
                 Break(mut ready) => {
