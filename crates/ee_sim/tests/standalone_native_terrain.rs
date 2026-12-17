@@ -258,7 +258,8 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             load(chunk, &database.engines).unwrap().stage(World::new(), directory, header, &[]).err(),
             Some("native players require a fresh class world")
         );
-        let setup = chunks.stage(database.world(), catalog, &database.tech, &database.engines).unwrap();
+        let setup = chunks.stage(database.world(), catalog, &database.tech, &database.engines, true).unwrap();
+        assert!(setup.weather().is_some());
         let world_save::SavedOrder::Units { chain: installed, steps: active } = setup.unit_order() else {
             unreachable!()
         };
