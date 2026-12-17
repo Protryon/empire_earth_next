@@ -226,7 +226,7 @@ mod live {
             .unwrap_or(0)
         }
         fn area_effect_radius(&self, template: i64) -> f32 {
-            self.shared.areas.template_radius(self.area_template(template as u32).expect("live area template"))
+            self.area_template(template as u32).expect("live area template").fields.mRadius
         }
         fn current_selection(&self) -> Option<(u64, u64)> {
             let p = WorldView::from_world(self)?.current_player()?;

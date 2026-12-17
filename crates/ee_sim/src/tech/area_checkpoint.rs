@@ -108,10 +108,18 @@ impl AreaCheckpoint {
                     }
                     let f = records.fields(handle.raw());
                     let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?.raw_u64())?;
-                    let template = f.mTemplate.ok_or(Error::InvalidTemplate)?;
-                    let index =
-                        world.area_templates.iter().position(|&t| t == Some(template)).ok_or(Error::InvalidTemplate)?;
-                    let template_id = records.templates.read(template.raw(), |t| t.fields.mID);
+                    let (index, template_id) = records
+                        .effects
+                        .read(handle.raw(), |e| {
+                            e.template.as_ref()?.read(|template| {
+                                let index = world
+                                    .area_templates
+                                    .iter()
+                                    .position(|slot| slot.as_ref().is_some_and(|t| Arc::ptr_eq(t, template)))?;
+                                Some((index, template.fields.mID))
+                            })
+                        })
+                        .ok_or(Error::InvalidTemplate)?;
                     let slot = length(checkpoint.effects.len())?;
                     slots.insert(handle, slot);
                     checkpoint.effects.push(Effect {
@@ -229,18 +237,19 @@ impl AreaCheckpoint {
             *count = count.checked_add(1).ok_or(Error::HolderOverflow)?;
             owners.push(key);
             let template = world.area_template(e.template).ok_or(Error::InvalidTemplate)?;
-            let (fields, start) = records.templates.read(template.raw(), |t| (t.fields, t.count.mReferenceCount));
+            let fields = template.fields;
+            let start = u32::try_from(Arc::strong_count(template)).map_err(|_| Error::HolderOverflow)?;
             if fields.mKind != e.kind || fields.mID != e.template_id || start == 0 {
                 return Err(Error::InvalidTemplate);
             }
-            let count = template_counts.entry(template).or_insert(start);
+            let count = template_counts.entry(Arc::as_ptr(template)).or_insert(start);
             *count = count.checked_add(1).ok_or(Error::HolderOverflow)?;
         }
         let mut media = Vec::new();
         let mut handles = Vec::new();
         for ((e, owner), count) in self.effects.iter().zip(owners).zip(refs) {
             let handle = records
-                .construct(world.area_template(e.template), || 0, |asset| media.push(asset))
+                .construct(world.area_template(e.template).cloned(), || 0, |asset| media.push(asset))
                 .expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
             records.effects.update(handle.raw(), |r| {

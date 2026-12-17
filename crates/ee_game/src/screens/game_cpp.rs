@@ -2101,7 +2101,6 @@ shims! {
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
     fn aes_effect_x(effect: usize) -> f32 = [records] civ_direct::aes_effect_x;
     fn aes_effect_y(effect: usize) -> f32 = [records] civ_direct::aes_effect_y;
-    fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;

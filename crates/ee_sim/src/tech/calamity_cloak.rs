@@ -125,20 +125,18 @@ pub(super) fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
 mod tests {
     use super::*;
     use crate::{
-        ids::AreaTemplateHandle,
-        tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateFields},
-        world::{game_hooks::TestOwner, heads::AreaEffectTemplateHead, outputs::Output, Unit},
+        tech::area_effect::EeAreaEffectTemplateFields,
+        world::{game_hooks::TestOwner, outputs::Output, Unit},
     };
 
     fn add_template(world: &mut crate::World) {
         let records = &world.shared.areas;
-        let template = records.templates.insert(AreaEffectTemplateHead {
-            count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, ..Default::default() },
-            links: Default::default(),
-        });
+        let template = records.template_from_parts(
+            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, ..Default::default() },
+            Default::default(),
+        );
         let mut slots = vec![None; CLOAK_TEMPLATE as usize + 1];
-        slots[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
+        slots[CLOAK_TEMPLATE as usize] = Some(template);
         world.area_templates = slots;
     }
 

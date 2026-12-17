@@ -74,8 +74,7 @@ impl Healing {
             if e.mKind != area_effect::EE_AREA_EFFECT_HEALING {
                 continue;
             }
-            let template = e.mTemplate.expect("live healing template");
-            let level = records.templates.read(template.raw(), |t| t.fields.mLevel);
+            let level = records.template_fields(effect.raw()).mLevel;
             let max = target
                 .unit
                 .mStats
@@ -261,10 +260,10 @@ mod tests {
 
     #[test]
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
-        use crate::ids::{AreaEffectHandle, AreaTemplateHandle, PlayerId, StatsHandle, TileNodeHandle};
+        use crate::ids::{AreaEffectHandle, PlayerId, StatsHandle, TileNodeHandle};
         use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_HEALING};
         use crate::units::player_objects::SelectedGroupHandle;
-        use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
+        use crate::world::heads::AreaEffectHead;
 
         let mut world = World::new();
         let mut header = FakeWorld::default();
@@ -290,22 +289,14 @@ mod tests {
 
         let records = &world.shared.areas;
         let make = |level| {
-            let template = records.templates.insert(AreaEffectTemplateHead {
-                count: Default::default(),
-                fields: EeAreaEffectTemplateFields {
-                    mLevel: level,
-                    mKind: EE_AREA_EFFECT_HEALING,
-                    ..Default::default()
-                },
-                links: Default::default(),
-            });
+            let template = records.template_from_parts(
+                EeAreaEffectTemplateFields { mLevel: level, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+                Default::default(),
+            );
             AreaEffectHandle::from_raw(records.effects.insert(AreaEffectHead {
+                template: Some(template.clone().into()),
                 count: Default::default(),
-                fields: EeAreaEffectFields {
-                    mTemplate: AreaTemplateHandle::from_raw(template),
-                    mKind: EE_AREA_EFFECT_HEALING,
-                    ..Default::default()
-                },
+                fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
             }))
             .unwrap()
         };

@@ -13,6 +13,20 @@ use ee_sim::{
     World,
 };
 
+fn replace_healing_template(
+    world: &mut World,
+    heal: AreaEffectHandle,
+    modify: impl FnOnce(&mut ee_sim::tech::area_effect::EeAreaEffectTemplateFields),
+) {
+    let areas = &world.shared.areas;
+    let t = world.area_template(1).unwrap();
+    let mut fields = t.fields;
+    modify(&mut fields);
+    let replacement = areas.template_from_parts(fields, t.links);
+    world.area_templates[1] = Some(replacement.clone());
+    areas.effects.update(heal.raw(), |e| e.template = Some(replacement.into()));
+}
+
 const ID: u32 = 0x0200_0007;
 
 fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
@@ -156,14 +170,12 @@ impl Match {
             sets[4].mID = 4;
             sets[5].mID = 5;
             unit_sets::ReplaceSets(&sets).apply_in(world);
-            let areas = &world.shared.areas;
-            let template = areas.fields(heal.raw()).mTemplate.unwrap();
-            areas.templates.update(template.raw(), |t| {
-                t.fields.mUnitSet = 4;
-                t.fields.mShape = 1;
-                t.fields.mMode = 2;
-                t.fields.mRadius = radius;
-                t.fields.mLevel = 3;
+            replace_healing_template(world, heal, |t| {
+                t.mUnitSet = 4;
+                t.mShape = 1;
+                t.mMode = 2;
+                t.mRadius = radius;
+                t.mLevel = 3;
             });
             let mut stats = UnitClassUpgrade::new(None);
             stats.fields.mMaxHitPoints = 100;
@@ -290,9 +302,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
         game.store.update(|world| {
             // Unlike set four, this set requires a surface region query.
             let heal = world.units().get(game.generator).unwrap().complex.mAreaEffects.items[1];
-            let areas = &world.shared.areas;
-            let template = areas.fields(heal.raw()).mTemplate.unwrap();
-            areas.templates.update(template.raw(), |t| t.fields.mUnitSet = 5);
+            replace_healing_template(world, heal, |t| t.mUnitSet = 5);
             let map = world.map_mut().unwrap();
             map.reserve_tiles(1);
             map.reset_grid(1);
@@ -404,15 +414,20 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     target.retire();
     let shared = target.store.shared();
     shared.clock.update(|clock| clock.mAreaEffectsClock = 875.);
-    let second = target.store.inspect(|world| world.area_template(1).unwrap());
-    shared.areas.templates.update(second.raw(), |t| t.fields.mID += 1);
+    let second = target.store.update(|world| {
+        let t = world.area_template(1).unwrap();
+        let mut fields = t.fields;
+        fields.mID += 1;
+        let bad = world.shared.areas.template_from_parts(fields, t.links);
+        world.area_templates[1].replace(bad).unwrap()
+    });
     assert_eq!(
         target.store.update(|world| checkpoint.restore(world)).unwrap_err(),
         AreaCheckpointError::InvalidTemplate
     );
     assert_eq!(shared.clock.saved().mAreaEffectsClock, 875.);
     assert_eq!(target.store.inspect(|w| w.units().holders(target.generator)), Some(1));
-    shared.areas.templates.update(second.raw(), |t| t.fields.mID -= 1);
+    target.store.update(|w| w.area_templates[1] = Some(second));
     target.store.update(|world| checkpoint.restore(world)).unwrap().deliver(&target.store);
     assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
 }

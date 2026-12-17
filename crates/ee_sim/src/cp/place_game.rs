@@ -473,7 +473,7 @@ impl PlaceHost for Game<'_> {
                 u.fields.mAreaEffectTemplates.map(|index| {
                     (index != 0).then(|| {
                         let t = world.area_template(index as u32).expect("live area template");
-                        world.shared.areas.template_radius(t)
+                        t.fields.mRadius
                     })
                 })
             })
