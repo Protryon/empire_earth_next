@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 166, 2026-12-17. Simulation checkpoint `06ce3c489d`. Fetch `origin/rust`
+Round 167, 2026-12-17. Simulation checkpoint `ad9f351813`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -148,6 +148,7 @@ removed from the count before measuring round 65.
 | 162 (`85559ecb2e`) | 0 | 0 | 0 | 0 | 0 |
 | 163–164 (`1b3a1762d0`) | 0 | 0 | 0 | 0 | 0 |
 | 165–166 (`06ce3c489d`) | 0 | 0 | 0 | 0 | 0 |
+| 167 (`ad9f351813`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -594,6 +595,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 162 | 43 | 47 | 90 | 1,098 |
 | 163–164 | 39 | 52 | 91 | 1,103 |
 | 165–166 | 37 | 53 | 90 | 1,111 |
+| 167 | 38 | 52 | 90 | 1,116 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1167,6 +1169,21 @@ release the unit sooner than before. Check linked effect creation, projectile
 impacts and nested media requests before assuming every consumer is optional.
 Scenario reentry and cheat execution now batch edits until a call can reenter.
 
+## Round 167
+
+Installed clocks supply the timer, combat, AI and pathfinding reads that
+previously used zero without a published header. Live reads keep their
+published values. A configured session can now advance technology and
+calamity class references without a media consumer. Device work and some
+nested template loads still need the game. The projectile flight and
+recoil calculations are in simulation. Rendering still drives the effects
+manager, including linked creation and hit delivery.
+
+The five direct World accesses in unit_commands.rs became two. Class
+load and release added three accesses in calamity_record.rs. The net
+count stays at 90. Keep callbacks outside the borrow and look up the
+current seat again when a callback can change ownership.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1227,6 +1244,15 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 167 evidence.** The Linux Rust gate passed with 9,083 tests and eight
+ignored. Both 4,096-tick proofs passed, as did Windows x64 cross-target
+Clippy. Linux release verification used 52255fe09e. The only subsequent
+changes were a test table retirement and a comment. The tour, two-AI and
+LAN gates, all 28 scenarios, editor comparison, 686-tick restore and all
+eight seed-2 save/load comparisons passed. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 165–166 evidence.** The targeted renderer tests passed for GLB
 priority, escaped names, deferred errors and unit release order across
