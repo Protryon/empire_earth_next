@@ -2260,8 +2260,8 @@ Done:
 - `cppobj`: `Shared` (the counted header), `TextureShell`, `SurfaceShell` and `ScreenShell` are `NonNull` handles,
   each with one `from_handle` and one audited dereference. `SurfaceShell` also carries `copy_to`, `copy_with_filter`
   and `allocated_size`. The texture, manager and rasterizer hosts and `rts/ge_direct.rs` use them in place of
-  per-call casts. `CppCounted` and `CppSurface` keep `repr(C)` because ee_base's refcount `release` reads their
-  header. The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
+  per-call casts. (At 2966a255b9, `CppCounted` and `CppSurface` kept `repr(C)` because ee_base's refcount
+  `release` read their header; on rust the header is an `Arc`, and round 3 dropped both.) The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
   `CppArray`, `vertices` and the vertex-array make/free are gone.
 - Deleted wrappers, whose callers use methods now (caller edits committed apart):
   - `ee_ge_light_set_*`, `ee_ge_win_size`;

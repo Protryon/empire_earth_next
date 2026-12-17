@@ -48009,8 +48009,9 @@ an `RwLock` global read by copy. Do not hold a guard across calls that read it a
 
 ## Typed handles for shells another crate deletes (r4-ge round 2, 2026-12-16)
 
-- A shell whose header another crate reads cannot lose `repr(C)`: ee_base's refcount `release` reads the kind word
-  and the count of `CppCounted` and `CppSurface` and deletes by kind. What can go is the per-call cast. A
+- (Round 2, base 2966a255b9.) There, ee_base's refcount `release` read the kind word and the count of `CppCounted`
+  and `CppSurface`, so they kept `repr(C)`; on rust the header is an `Arc` only cppobj reads, and round 3 dropped
+  `repr(C)` and `CppSurface` (below). What could go even then was the per-call cast. A
   `NonNull` newtype per kind (`cppobj::Shared`, `TextureShell`, `SurfaceShell`, `ScreenShell`) with one `unsafe fn
   from_handle` and one audited dereference turns every host method into safe calls on the handle. A record nobody
   outside Rust reads (`GameScreen`) drops `repr(C)` outright.
