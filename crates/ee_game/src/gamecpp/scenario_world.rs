@@ -1,8 +1,4 @@
 //! Game services used by the active scenario run.
-use crate::app::camera::EeAppCameraKey;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_sim::scenario::store::ScenarioCameraKey;
-
 impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_host::Game {
     fn mark_options_out(slot: u32) {
         super::world::mark_options_out(slot);
@@ -18,44 +14,6 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     }
     fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
         super::weather::project_weather(change);
-    }
-    fn start_camera_path() {
-        super::camera_io::start_path();
-    }
-    fn move_camera(units: [usize; 2], points: [Ge3DPoint; 2], tracking: [bool; 2], duration: f32, zoom: f32) {
-        super::scenario_host::camera_move_to(
-            units[0],
-            points[0],
-            tracking[0],
-            duration,
-            units[1],
-            points[1],
-            tracking[1],
-            zoom,
-            0.,
-            0.,
-        );
-    }
-    fn camera_offset() -> Ge3DPoint {
-        // SAFETY: camera effects run on the simulation thread while the game camera is live.
-        unsafe { (*super::camera_io::fields()).mEndOffset }
-    }
-    fn unit_focus(unit: usize) -> Ge3DPoint {
-        super::camera_host::unit_point_in(crate::sim_world::cell(), super::records::UnitKey::Handle(unit))
-    }
-    fn unit_turn(unit: usize) -> GeTransformation {
-        super::camera_io::unit_turn(unit)
-    }
-    fn append_camera_key(key: ScenarioCameraKey) {
-        super::camera_io::add_key(EeAppCameraKey {
-            mT00: key.view_turn,
-            mT40: key.offset_turn,
-            mOffset: key.offset,
-            mFocus: key.focus,
-            mWait: key.wait,
-            mRate: key.rate,
-            mChanged: key.changed,
-        });
     }
     fn has_main_form() -> bool {
         !crate::screens::ui_objects::main_game_form().is_null()

@@ -1022,3 +1022,76 @@ fn flares_use_the_area_center_or_the_carrier_and_announce_only_to_the_selected_s
         assert_eq!(world.take_outputs().unwrap(), expected);
     });
 }
+
+#[test]
+fn camera_tracks_a_saved_unit_from_the_terrain_center_then_runs_a_key_path() {
+    use ee_base::math::types::Ge3DPoint;
+    use ee_sim::{
+        ids::ClassId,
+        scenario::{area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas},
+        world::outputs::{Output, ScenarioCamera::*},
+    };
+    let mut s = Session::new();
+    install_upgrades(&s);
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let area = store.new_element(Areas);
+        let target = store.new_element(Objects);
+        let lists = &mut store.manager_mut(s.round.victory.manager).unwrap().lists;
+        lists.list_mut(Areas).push(area);
+        lists.list_mut(Objects).push(target);
+        let f = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        f.set_anchor(1, 1);
+        f.set_rectangle(EeScenarioAreaRect { mLeft: 2., mTop: 2., mRight: 6., mBottom: 5. });
+        let obj = store.element_mut(target).unwrap().as_object_mut().unwrap();
+        obj.mFields.mIsSelectOnMap = true;
+        obj.mUnits.items = vec![s.saved];
+    });
+    let camera = EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: 1,
+        mPlayer: 7,
+        mLocationObject: 1,
+        mTargetArea: 0,
+        mUsesTargetArea: true,
+        mUsesLocationArea: false,
+        mIsAttack: true,
+        mUsesFavorites: false,
+        mIntValue1: 4,
+        mIntValue2: 101,
+        ..Default::default()
+    };
+    let missing_map = s.schedule(EeScenarioEffectFields { mPlayer: 5, ..camera });
+    let local = s.schedule(camera);
+    let away = s.schedule(EeScenarioEffectFields { mPlayer: 8, ..camera });
+    let path = s.schedule(EeScenarioEffectFields { mTargetObject: 1, mUsesTargetArea: false, ..camera });
+    let send = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(send(&mut s, missing_map), Err(EffectError::Unsupported { kind: 2, action: 1 }));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(install_task_map);
+    send(&mut s, away).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    send(&mut s, local).unwrap();
+    let unit = SavedUnitId::new(s.saved);
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [
+            Output::ScenarioCamera(ResetPath),
+            Output::ScenarioCamera(CinematicMode),
+            Output::ScenarioCamera(Move {
+                units: [Some(unit), None],
+                points: [Ge3DPoint { x: -10000., y: 0., z: 0. }, Ge3DPoint { x: 4.5, y: 3.5, z: 2. }],
+                tracking: [true, false],
+                duration: 4,
+                zoom: 1.
+            })
+        ]
+    );
+    s.owner.update(|world| world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.mUnitType = 0x167);
+    send(&mut s, path).unwrap();
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [Output::ScenarioCamera(ResetPath), Output::ScenarioCamera(Path { zoom: Some(1.), keys: vec![(unit, 4)] }),]
+    );
+}

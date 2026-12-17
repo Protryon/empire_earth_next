@@ -237,6 +237,24 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Self { world, view, offline: None }
     }
 
+    /// Resolve both endpoints after the final mode change. The target
+    /// selected before that callback may no longer be in the roster.
+    #[cfg(not(test))]
+    pub(super) fn camera_move(
+        self,
+        ids: [Option<u32>; 2],
+        points: [ee_base::math::types::Ge3DPoint; 2],
+        tracking: [bool; 2],
+        duration: i32,
+        zoom: f32,
+    ) {
+        use crate::world::outputs::{MediaRequest, ScenarioCamera};
+        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+        let units = records.endpoints(ids);
+        MediaRequest::scenario_camera(ScenarioCamera::Move { units, points, tracking, duration, zoom })
+            .queue(self.world);
+    }
+
     /// Token expansion and player selection can change the live effect.
     /// Read its duration only when the local line is actually delivered.
     pub(super) fn chat_log(self, id: crate::ids::ScenarioElementId, text: &[u8]) {
@@ -958,9 +976,9 @@ impl<'a> ScenarioRecords<'a> {
         Some([objects.mSelectedGroup, objects.mActiveGroup])
     }
 
-    /// Camera and graphic callbacks receive endpoints from one player roster.
-    pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [u64; 2] {
-        ids.map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(self.world, id)))
+    /// A missing endpoint uses its location or the camera's current focus.
+    pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [Option<crate::ids::SavedUnitId>; 2] {
+        ids.map(|id| id.filter(|id| self.saved(*id).handle != 0).map(crate::ids::SavedUnitId::new))
     }
 
     pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {

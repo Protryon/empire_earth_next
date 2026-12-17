@@ -5,10 +5,9 @@
 use super::game::{ScenarioGame, ScenarioSession};
 use crate::ids::ScenarioManagerId;
 use crate::scenario::effect_bindings::{EffectBindings, ScenarioServices};
-use crate::scenario::store::ScenarioCameraKey;
 use crate::units::physics_save::SessionClock;
 use crate::world::graphic_effects::GraphicEffects;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::Ge3DPoint;
 use std::sync::Arc;
 
 /// Standalone playback needs the simulation data and published world only.
@@ -26,18 +25,6 @@ impl ScenarioServices for Offline {
 
     fn redraw_minimap() {}
     fn project_weather(_: crate::world::environment::WeatherProjection) {}
-    fn start_camera_path() {}
-    fn move_camera(_: [usize; 2], _: [Ge3DPoint; 2], _: [bool; 2], _: f32, _: f32) {}
-    fn camera_offset() -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn unit_focus(_: usize) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn unit_turn(_: usize) -> GeTransformation {
-        GeTransformation::IDENTITY
-    }
-    fn append_camera_key(_: ScenarioCameraKey) {}
     fn has_main_form() -> bool {
         false
     }
@@ -77,9 +64,6 @@ impl ScenarioGame for Offline {
     fn camera_path_progress(_: ScenarioSession<'_>) -> (u32, u32) {
         (0, 0)
     }
-    fn reset_camera_path(_: ScenarioSession<'_>) {}
-    fn reset_camera_turn(_: ScenarioSession<'_>) {}
-    fn cinematic_camera_mode(_: ScenarioSession<'_>, _: Option<f32>) {}
     fn latency(_: u32) {}
     fn hide_messages() {}
     fn stop_sounds() {}

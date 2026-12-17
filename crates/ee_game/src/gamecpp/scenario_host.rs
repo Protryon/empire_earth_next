@@ -54,6 +54,60 @@ pub(crate) fn camera_move_to(
     let _ = (unit_a, loc_a, flag_a, duration, unit_b, loc_b, flag_b, zoom, yaw, pitch);
 }
 
+/// Apply each command before the scenario evaluates the next endpoint.
+/// Only the presentation layer reads the camera or computes a view transform.
+pub(crate) fn present_camera(owner: &crate::sim_world::WorldCell, command: ee_sim::world::outputs::ScenarioCamera) {
+    use ee_sim::world::outputs::ScenarioCamera;
+    let shared = owner.shared();
+    let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared: &shared }) else { return };
+    match command {
+        ScenarioCamera::ResetPath => camera.reset_path(),
+        ScenarioCamera::CinematicMode => camera.cinematic_mode(None),
+        ScenarioCamera::Path { zoom, keys } => {
+            camera.reset_turn();
+            if zoom.is_some() {
+                camera.cinematic_mode(zoom);
+            }
+            for (unit, duration) in keys {
+                let unit = owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
+                }) as usize;
+                // SAFETY: the simulation thread owns the camera while the command runs.
+                let Some(fields) = (unsafe { camera_io::fields().as_ref() }) else { return };
+                let offset = fields.mEndOffset;
+                let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit));
+                let key =
+                    ee_sim::scenario::media_effects::camera_key(offset, focus, camera_io::unit_turn(unit), duration);
+                camera_io::add_key(crate::app::camera::EeAppCameraKey {
+                    mT00: key.view_turn,
+                    mT40: key.offset_turn,
+                    mOffset: key.offset,
+                    mFocus: key.focus,
+                    mWait: key.wait,
+                    mRate: key.rate,
+                    mChanged: key.changed,
+                });
+            }
+            camera_io::start_path();
+        }
+        ScenarioCamera::Move { units, points, tracking, duration, zoom } => {
+            let [unit_a, unit_b] = units.map(|id| id.map_or(EE_APP_CAMERA_NO_UNIT, ee_sim::ids::SavedUnitId::raw));
+            camera_io::move_to(&EeAppCameraMove {
+                unit_a,
+                location_a: points[0],
+                flag_a: tracking[0],
+                duration: duration as f32,
+                unit_b,
+                location_b: points[1],
+                flag_b: tracking[1],
+                zoom,
+                turn_yaw: 0.,
+                turn_pitch: 0.,
+            });
+        }
+    }
+}
+
 pub(crate) fn graphics_post(msg: u32, value: usize) {
     let gfx = g::get!(gGraphics) as usize;
     if gfx != 0 {
@@ -98,21 +152,6 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     }
     fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32) {
         camera_io::scenario_controls(session).map_or((0, 0), |camera| camera.path_progress())
-    }
-    fn reset_camera_path(session: ScenarioSession<'_>) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.reset_path();
-        }
-    }
-    fn reset_camera_turn(session: ScenarioSession<'_>) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.reset_turn();
-        }
-    }
-    fn cinematic_camera_mode(session: ScenarioSession<'_>, zoom: Option<f32>) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.cinematic_mode(zoom);
-        }
     }
     fn latency(value: u32) {
         if let Some(m) = g::sound_manager() {

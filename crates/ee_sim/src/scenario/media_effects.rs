@@ -60,10 +60,7 @@ pub trait MediaEffects {
     fn start_cinematic(&mut self);
     fn end_after_dialogue(&mut self);
     fn camera_reset(&mut self);
-    fn camera_turn_reset(&mut self);
-    fn camera_zoom(&mut self, level: f32);
-    fn camera_key(&mut self, id: u32, duration: i32);
-    fn camera_start(&mut self);
+    fn camera_path(&mut self, zoom: Option<f32>, keys: Vec<(crate::ids::SavedUnitId, i32)>);
     fn camera_mode(&mut self);
     fn camera_move(&mut self, end: Option<u32>, start: Option<u32>, tracking: [bool; 2], duration: i32, level: f32);
 }
@@ -125,16 +122,14 @@ impl<T: super::host::Host> MediaEffects for T {
     fn camera_reset(&mut self) {
         self.record(Trace::CameraReset, &[]);
     }
-    fn camera_turn_reset(&mut self) {
+    fn camera_path(&mut self, zoom: Option<f32>, keys: Vec<(crate::ids::SavedUnitId, i32)>) {
         self.record(Trace::CameraTurnReset, &[]);
-    }
-    fn camera_zoom(&mut self, level: f32) {
-        self.record(Trace::CameraZoom, &[i64::from(level.to_bits())]);
-    }
-    fn camera_key(&mut self, id: u32, duration: i32) {
-        self.record(Trace::CameraKey, &[i64::from(id), i64::from(duration)]);
-    }
-    fn camera_start(&mut self) {
+        if let Some(level) = zoom {
+            self.record(Trace::CameraZoom, &[i64::from(level.to_bits())]);
+        }
+        for (id, duration) in keys {
+            self.record(Trace::CameraKey, &[i64::from(id.raw()), i64::from(duration)]);
+        }
         self.record(Trace::CameraStart, &[]);
     }
     fn camera_mode(&mut self) {
@@ -189,7 +184,13 @@ fn edit_section(strings: &mut EESMMediaStrings, section: u32, description: Optio
     }
 }
 
-fn camera_key(offset: Ge3DPoint, focus: Ge3DPoint, offset_turn: GeTransformation, duration: i32) -> ScenarioCameraKey {
+/// Build a presentation key from a scripted duration and the current camera and unit transforms.
+pub fn camera_key(
+    offset: Ge3DPoint,
+    focus: Ge3DPoint,
+    offset_turn: GeTransformation,
+    duration: i32,
+) -> ScenarioCameraKey {
     ScenarioCameraKey {
         offset,
         focus,
@@ -312,6 +313,7 @@ mod live {
         entry::{self, ScenarioGame},
         host::EeScenarioHost,
     };
+    use crate::world::outputs::{MediaRequest, ScenarioCamera};
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, target: FlareTarget) {
             let mut events = None;
@@ -392,31 +394,16 @@ mod live {
         }
 
         fn camera_reset(&mut self) {
-            G::reset_camera_path(self.scene.session());
+            MediaRequest::scenario_camera(ScenarioCamera::ResetPath).submit(self.scene.owner());
         }
 
-        fn camera_turn_reset(&mut self) {
-            G::reset_camera_turn(self.scene.session());
-        }
-
-        fn camera_zoom(&mut self, level: f32) {
-            G::cinematic_camera_mode(self.scene.session(), Some(level));
-        }
-
-        fn camera_key(&mut self, id: u32, duration: i32) {
-            let unit = self.scene.records(|records| records.saved(id).handle as usize);
-            if self.ctx.run_mut().is_some() {
-                let key = camera_key(G::camera_offset(), G::unit_focus(unit), G::unit_turn(unit), duration);
-                G::append_camera_key(key);
-            }
-        }
-
-        fn camera_start(&mut self) {
-            G::start_camera_path();
+        fn camera_path(&mut self, zoom: Option<f32>, keys: Vec<(crate::ids::SavedUnitId, i32)>) {
+            let keys = if self.ctx.run_mut().is_some() { keys } else { Vec::new() };
+            MediaRequest::scenario_camera(ScenarioCamera::Path { zoom, keys }).submit(self.scene.owner());
         }
 
         fn camera_mode(&mut self) {
-            G::cinematic_camera_mode(self.scene.session(), None);
+            MediaRequest::scenario_camera(ScenarioCamera::CinematicMode).submit(self.scene.owner());
         }
 
         fn camera_move(
@@ -428,8 +415,8 @@ mod live {
             level: f32,
         ) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            let units = self.scene.records(|records| records.endpoints([end, start])).map(|unit| unit as usize);
-            G::move_camera(units, [state.mEnd, state.mStart], tracking, duration as f32, level);
+            let points = [state.mEnd, state.mStart];
+            self.scene.edit(|edit| edit.camera_move([end, start], points, tracking, duration, level));
         }
     }
 }

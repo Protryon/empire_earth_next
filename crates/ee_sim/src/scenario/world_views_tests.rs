@@ -458,7 +458,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         assert!(records.lists().manager().is_some());
         assert!(records.selection(0).is_none());
         assert!(records.selection(1).is_some());
-        assert_eq!(records.endpoints([None, Some(u32::MAX)]), [0; 2]);
+        assert_eq!(records.endpoints([None, Some(u32::MAX)]), [None; 2]);
         assert!(records.geography().tile(-1, -1).is_none());
     });
     use crate::scenario::store::{ScenarioLists, ScenarioStore};

@@ -50,6 +50,27 @@ pub enum Acquired {
     Unknown,
 }
 
+/// Synchronous scripted camera commands. Movement endpoints are ordered
+/// destination first, origin second. Unit references are save IDs and never
+/// retain a simulation record across presentation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScenarioCamera {
+    ResetPath,
+    CinematicMode,
+    /// Reset rotation, optionally set the zoom, then visit keys in selection order.
+    Path {
+        zoom: Option<f32>,
+        keys: Vec<(crate::ids::SavedUnitId, i32)>,
+    },
+    Move {
+        units: [Option<crate::ids::SavedUnitId>; 2],
+        points: [ee_base::math::types::Ge3DPoint; 2],
+        tracking: [bool; 2],
+        duration: i32,
+        zoom: f32,
+    },
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Output {
     Adaptation {
@@ -103,6 +124,7 @@ pub enum Output {
     ScenarioSoundFile(Vec<u8>),
     /// Display immediately, including the empty line sent to non-speakers.
     ScenarioDisplay(Vec<u8>),
+    ScenarioCamera(ScenarioCamera),
     ScenarioFade {
         visible: bool,
         duration_ms: u32,
@@ -159,6 +181,11 @@ impl MediaRequest {
     #[cfg(not(test))]
     pub(crate) fn scenario_display(text: &[u8]) -> Self {
         Self(Output::ScenarioDisplay(text.to_vec()))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_camera(command: ScenarioCamera) -> Self {
+        Self(Output::ScenarioCamera(command))
     }
 
     #[cfg(not(test))]

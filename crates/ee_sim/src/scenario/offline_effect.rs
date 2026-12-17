@@ -465,7 +465,8 @@ impl TimedEffect {
             kind if matches!(kind, 1 | 6)
                 || (kind == 4 && e.mMediaAction <= 3)
                 || (kind == 2
-                    && (matches!(e.mPlayerAction, 5 | 7 | 8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
+                    && (matches!(e.mPlayerAction, 1 | 5 | 7 | 8 | 11)
+                        || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
                 || (kind == 5 && e.mGameAction == 6) =>
             {
                 if e.mType == 1 {
@@ -478,6 +479,32 @@ impl TimedEffect {
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    }
+                } else if e.mType == 2 && e.mPlayerAction == 1 {
+                    use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
+                    let lists = ScenarioLists::new(store, Some(manager));
+                    let geography = Geography::new(world, None);
+                    // The live camera allows empty or missing endpoints. Validate
+                    // both existing targets before player selection or ResetPath.
+                    for (is_area, area, object) in [
+                        (e.mUsesLocationArea, e.mLocationArea, e.mLocationObject),
+                        (e.mUsesTargetArea, e.mTargetArea, e.mTargetObject),
+                    ] {
+                        if is_area {
+                            let Some(area) = lists.area(area as usize) else { continue };
+                            let area = &area.mFields;
+                            if !area.is_unset()
+                                && !area.is_off_map()
+                                && (!geography.has_map() || (area.mSelectMode == 1 && !geography.has_continents()))
+                            {
+                                return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
+                            }
+                        } else if object != 0
+                            && lists.object(object as usize).is_some()
+                            && !supported_object(&lists, &geography, object)
+                        {
+                            return Err(EffectError::UnsupportedObject(object));
+                        }
                     }
                 } else if e.mType == 2 && e.mPlayerAction == 11 {
                     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
