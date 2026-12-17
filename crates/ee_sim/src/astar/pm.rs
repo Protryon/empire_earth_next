@@ -435,22 +435,23 @@ impl QueuePass {
 
     /// No output or user code can run here. When a writer is active,
     /// leave its machine untouched for expansion with published queues.
-    fn advance(&mut self, queue: Queue, world: &mut crate::World, m: &mut PathManager) {
+    fn advance(&mut self, queue: Queue, world: &mut crate::World, m: &mut PathManager) -> bool {
         while let Some(action) = self.next(queue, m) {
             let answer = match queue {
                 Queue::Graph => super::graph_search::GraphSearch::resume_queued(world, action.machine),
                 Queue::Tile => super::path_search::PathSearch::resume_queued(world, action.machine),
             };
-            let Some((running, steps)) = answer else { break };
+            let Some((running, steps)) = answer else { return false };
             self.spent = self.spent.wrapping_add(steps);
             if !running {
                 self.delivery = Some(action);
-                break;
+                return false;
             }
             let node = m.node_mut(action.node);
             node.passes = node.passes.wrapping_add(1);
             queue.entries(m).rotate_left(1);
         }
+        true
     }
 
     fn run(self, queue: Queue, m: &mut PathManager, host: &mut dyn PathHost) -> bool {
@@ -2092,25 +2093,12 @@ struct Detached<'a> {
 }
 
 impl<'a> Detached<'a> {
-    fn begin(
-        owner: &'a dyn crate::world::game_hooks::GameWorld,
-        resume: Option<&Running>,
-        work: Option<&mut Work>,
-    ) -> Option<Self> {
+    fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld, resume: Option<&Running>) -> Option<Self> {
         let std::ops::ControlFlow::Continue(((), prepared)) = open_path(
             owner,
             resume,
             |_| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(()),
-            |world, running, _, _| {
-                if let Some(work) = work {
-                    running.edit(world, |world, m| match work {
-                        Work::Graphs(pass) => pass.advance(Queue::Graph, world, m),
-                        Work::Tiles(_, pass) => pass.advance(Queue::Tile, world, m),
-                        _ => {}
-                    })?;
-                }
-                running.take(world)
-            },
+            |world, running, _, _| running.take(world),
         );
         let (host, running, manager) = prepared?.into_manager()?;
         Some(Self { host, running, manager })
@@ -2225,7 +2213,7 @@ pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
 ) -> Option<R> {
-    Detached::begin(owner, None, None)?.run(body)
+    Detached::begin(owner, None)?.run(body)
 }
 
 /// A first-tick path operation takes the manager while the world is
@@ -2251,7 +2239,7 @@ impl SavedSearches {
     }
 
     pub(crate) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let Some(action) = Detached::begin(owner, Some(&self.running), None) else {
+        let Some(action) = Detached::begin(owner, Some(&self.running)) else {
             return;
         };
         action.run(|m, host| match self.graphs {
@@ -2320,6 +2308,8 @@ enum PathEdit {
     Rebuild(u32),
 }
 
+type WorkResult = std::ops::ControlFlow<PathEdit, Option<Resume>>;
+
 impl Work {
     fn first(m: &PathManager, time: u32) -> Option<Self> {
         if m.auto_paths.is_empty() {
@@ -2345,21 +2335,43 @@ impl Work {
         (Self::can_repair(m) && m.next_region_time <= time).then_some(Self::Rebuild(time))
     }
 
-    fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> std::ops::ControlFlow<PathEdit, Option<Resume>> {
+    fn after_graphs(m: &PathManager) -> Option<Resume> {
+        (!m.paths.is_empty() || Self::can_repair(m)).then_some(Resume::AfterGraphs)
+    }
+
+    fn after_tiles(m: &mut PathManager, time: u32) -> Option<Resume> {
+        let (history, regions) = m.record.due(time);
+        (history || regions || Self::can_repair(m)).then_some(Resume::Prune { history, regions })
+    }
+
+    /// A pass which reaches its budget or empties its queue has no host
+    /// continuation. Keep both scheduling and capture closure in this edit.
+    fn advance(&mut self, world: &mut crate::World, m: &mut PathManager) -> Option<WorkResult> {
+        use std::ops::ControlFlow::{Break, Continue};
+        match self {
+            Self::Graphs(pass) => pass.advance(Queue::Graph, world, m).then(|| Continue(Self::after_graphs(m))),
+            Self::Tiles(time, pass) => {
+                pass.advance(Queue::Tile, world, m).then(|| Continue(Self::after_tiles(m, *time)))
+            }
+            Self::Rebuild(time) => Some(Break(PathEdit::Rebuild(*time))),
+            Self::Stranded { .. } => None,
+        }
+    }
+
+    fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> WorkResult {
         use std::ops::ControlFlow::{Break, Continue};
         Continue(match self {
             Self::Graphs(pass) => {
                 if !pass.run(Queue::Graph, m, host) {
                     return Continue(None);
                 }
-                (!m.paths.is_empty() || Self::can_repair(m)).then_some(Resume::AfterGraphs)
+                Self::after_graphs(m)
             }
             Self::Tiles(time, pass) => {
                 if !pass.run(Queue::Tile, m, host) {
                     return Continue(None);
                 }
-                let (history, regions) = m.record.due(time);
-                (history || regions || Self::can_repair(m)).then_some(Resume::Prune { history, regions })
+                Self::after_tiles(m, time)
             }
             Self::Stranded { unit, remaining } => {
                 m.cancel_paths(host, unit, true);
@@ -2552,39 +2564,59 @@ impl<'a> PathUpdate<'a> {
         Some(Self { scope, running, owner, work })
     }
 
-    /// Resume graph and tile work in the edit that returns the detached
-    /// queues. Only a sector repair or a stranded-unit report needs the
-    /// caller to open a separate mutable phase.
+    /// Quiet passes and detached actions share the same closing decisions.
+    /// Recheck the clock only after a callback may have changed it.
+    fn run_work(&mut self, mut work: Work) -> Option<WorkResult> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut finish = |world: &mut crate::World, m: &mut PathManager, result: WorkResult| {
+            match result {
+                Continue(Some(Resume::AfterGraphs)) => {
+                    self.work = Work::tiles(m, PathClock::read(world).time);
+                }
+                Continue(Some(Resume::Prune { history: true, regions: false })) if !Work::can_repair(m) => {
+                    let clock = PathClock::read(world);
+                    m.record.prune_history(clock.time, clock.loading);
+                }
+                Continue(None) => {}
+                other => return other,
+            }
+            if self.work.is_none() {
+                if let Some(scope) = &mut self.scope {
+                    scope.finish(world, m, None);
+                }
+            }
+            Continue(None)
+        };
+        let Continue(((), prepared)) = open_path(
+            self.owner,
+            Some(&self.running),
+            |_| Continue::<std::convert::Infallible, _>(()),
+            |world, running, _, _| {
+                let finished =
+                    running.edit(world, |world, m| work.advance(world, m).map(|result| finish(world, m, result)))?;
+                Some(match finished {
+                    Some(result) => Break(result),
+                    None => Continue(running.take(world)?),
+                })
+            },
+        );
+        let (host, running, outcome) = prepared?.into_manager()?;
+        match outcome {
+            Break(result) => Some(result),
+            Continue(manager) => Detached { host, running, manager }.run_then(|m, host| work.run(m, host), finish),
+        }
+    }
+
+    /// Only a sector repair or a stranded-unit report needs the caller
+    /// to open a separate mutable phase.
     pub fn run(&mut self) -> Option<PathMutation<'_, 'a>> {
         use std::ops::ControlFlow::{Break, Continue};
         if self.running.generation.strong_count() == 0 {
             self.scope = None;
             return None;
         }
-        while let Some(mut work) = self.work.take() {
-            let action = Detached::begin(self.owner, Some(&self.running), Some(&mut work))?;
-            let result = action.run_then(
-                |m, host| work.run(m, host),
-                |world, m, action| {
-                    match action {
-                        Continue(Some(Resume::AfterGraphs)) => {
-                            self.work = Work::tiles(m, PathClock::read(world).time);
-                        }
-                        Continue(Some(Resume::Prune { history: true, regions: false })) if !Work::can_repair(m) => {
-                            let clock = PathClock::read(world);
-                            m.record.prune_history(clock.time, clock.loading);
-                        }
-                        Continue(None) => {}
-                        other => return other,
-                    }
-                    if self.work.is_none() {
-                        if let Some(scope) = &mut self.scope {
-                            scope.finish(world, m, None);
-                        }
-                    }
-                    Continue(None)
-                },
-            );
+        while let Some(work) = self.work.take() {
+            let result = self.run_work(work);
             let (report, resume) = match result {
                 Some(Continue(None)) => continue,
                 Some(Continue(resume)) => (None, resume),
