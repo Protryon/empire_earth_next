@@ -85,6 +85,7 @@ impl Idle {
         restored.mLastResource = cx.mLastResource;
         restored.mGoalState = cx.mGoalState;
         restored.mActiveGoal = cx.mActiveGoal;
+        restored.mActiveGroup = cx.mActiveGroup;
         if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }

@@ -1,4 +1,4 @@
-//! Area-effect queries, capture and teardown. Simulation owns the periodic passes and templates.
+//! Area-effect queries and capture. Simulation owns the periodic passes and templates.
 #![allow(clippy::unnecessary_cast)]
 // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
@@ -33,21 +33,15 @@ pub(crate) fn fields(records: &AreaRecords, effect: usize) -> EeAreaEffectFields
     records.effects.read(effect, |e| e.fields)
 }
 
-pub(crate) fn tfields(records: &AreaRecords, t: usize) -> EeAreaEffectTemplateFields {
-    records.templates.read(t, |t| t.fields)
-}
-
 /// The effect's template's numbers.
 fn template_of<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectTemplateFields {
-    let t = c.ae_template(effect);
-    tfields(c.records(), t)
+    c.records().template_fields(effect)
 }
 
 /// `GetStrength`.
 pub(crate) fn strength<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> i32 {
-    let e = fields(c.records(), effect);
-    let t = template_of(c, effect);
-    ae::strength(&mut Host { c, effect, target: 0 }, &e, &t)
+    let snapshot = c.records().snapshot(effect);
+    ae::strength(&mut Host { c, effect, target: 0 }, &snapshot.fields, &snapshot.template)
 }
 
 /// `GetRadius`.
@@ -63,28 +57,8 @@ pub(crate) fn scale<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> f32 {
 
 /// `Modify(kind, value, out)`: the modified value, None when the kind leaves it.
 pub(crate) fn modify<C: AreaCpp + ?Sized>(c: &mut C, effect: usize, kind: i32, value: i32) -> Option<i32> {
-    let e = fields(c.records(), effect);
-    let t = template_of(c, effect);
-    ae::modify(&mut Host { c, effect, target: 0 }, &e, &t, kind, value)
-}
-
-/// `ClearEffects` 0x27b064: the active list released and emptied.
-pub(crate) fn clear_effects<C: AreaCpp + ?Sized>(c: &mut C, manager: usize) {
-    c.aem_effects_release(manager);
-}
-
-/// `Clear` 0x27b5d1: every template dereferenced, the templates and the active list emptied.
-pub(crate) fn manager_clear<C: AreaCpp + ?Sized>(c: &mut C, manager: usize) {
-    let mut i = 0;
-    while i < c.aem_templates_count(manager) {
-        let t = c.aem_template_at(manager, i);
-        if t != 0 {
-            c.ae_template_dereference(t);
-        }
-        i += 1;
-    }
-    c.aem_templates_clear(manager);
-    clear_effects(c, manager);
+    let snapshot = c.records().snapshot(effect);
+    ae::modify(&mut Host { c, effect, target: 0 }, &snapshot.fields, &snapshot.template, kind, value)
 }
 
 #[cfg(test)]
@@ -111,17 +85,17 @@ mod tests {
     fn marking_morale_dirty_preserves_links_and_leaves_other_effects_alone() {
         let fake = Fake::default();
         let source = fixture::template(&fake.areas, template(EE_AREA_EFFECT_MORALE_FROM_BUILDINGS));
-        let fields_before = EeAreaEffectFields {
-            mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
-            mTemplate: ee_sim::ids::AreaTemplateHandle::from_raw(source.id),
-            mCount: 3,
-            ..Default::default()
-        };
-        let morale = fixture::effect(&fake.areas, fields_before);
-        let healing =
-            fixture::effect(&fake.areas, EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() });
+        let fields_before =
+            EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, mCount: 3, ..Default::default() };
+        let morale = fixture::effect(&fake.areas, source.clone(), fields_before);
+        let healing = fixture::effect(
+            &fake.areas,
+            source,
+            EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+        );
         fake.areas.mark_dirty(morale.id);
         fake.areas.mark_dirty(healing.id);
+        assert_eq!(fake.areas.template_fields(morale.id).mKind, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         assert_eq!(fields(&fake.areas, morale.id), EeAreaEffectFields { mDirty: true, ..fields_before });
         assert!(!fields(&fake.areas, healing.id).mDirty);
     }
@@ -131,20 +105,9 @@ mod tests {
         let t = template(EE_AREA_EFFECT_MORALE);
         let e = ae::init(EE_AREA_EFFECT_MORALE, 4, 0);
         let mut fake = Fake::default();
-        let effect = fixture::effect(&fake.areas, e);
         let template = fixture::template(&fake.areas, t);
-        fake.answer("ae_template", &[template.id as i64]);
+        let effect = fixture::effect(&fake.areas, template, e);
         let want = ae::strength(&mut Host { c: &mut Fake::default(), effect: 10, target: 0 }, &e, &t);
         assert_eq!(strength(&mut fake, effect.id), want);
-    }
-
-    #[test]
-    fn clear_releases_live_templates_before_effects() {
-        let mut fake = Fake::default();
-        fake.answer("aem_templates_count", &[2, 2, 2]).answer("aem_template_at", &[0, 21]);
-        manager_clear(&mut fake, 9);
-        assert!(fake.calls().ends_with(
-            "aem_template_at(9, 1)\nae_template_dereference(21)\naem_templates_count(9)\naem_templates_clear(9)\naem_effects_release(9)"
-        ));
     }
 }

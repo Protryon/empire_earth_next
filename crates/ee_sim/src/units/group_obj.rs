@@ -710,12 +710,18 @@ pub trait GroupHost {
     fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
         self.update_world(|world| super::step::UnitStep::for_tick(world, unit).change_membership(change))
     }
-    /// `gPathManager.RequestPath(player, from, to, flags, 1, -1, NULL, 0)`
-    fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64;
-    fn path_cancel(&mut self, path: u64);
+    /// Install the reply or prepare its immediate delivery after the
+    /// manager returns its queue and releases its recording references.
+    fn request_cluster(
+        &mut self,
+        g: G,
+        cluster: ClusterRequest,
+        to: (i64, i64),
+        batch: &mut ClusterBatch,
+    ) -> Option<PathDelivery>;
+    fn cancel_and_release(&mut self, path: u64);
     /// the unit's `SetGroupPathGoals(points)`
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]);
-    fn clear_build_targets(&mut self, unit: u64);
     /// `gUserInterface->PostMessage424Once()`
     fn post_selection(&mut self, owner: &SharedWorld);
     fn post_saved_group(&mut self, owner: &SharedWorld, index: i32);
@@ -866,8 +872,7 @@ pub(super) fn destroy<H: GroupHost>(h: &mut H, clear: ClearGroup) {
     if let Some((requests, formation)) = apply_group_mutation(h, RetireGroup::Drain { group, kind }) {
         for r in requests.into_values() {
             if r.path != 0 {
-                h.path_cancel(r.path);
-                release_request(h, r.path);
+                h.cancel_and_release(r.path);
             }
         }
         apply_group_mutation(h, RetireGroup::Release { group, formation });
@@ -902,13 +907,6 @@ impl PlayerMutation for RetireGroup {
         formations::formation_dereference_in(world, formation);
         world.groups_mut().remove_raw(group);
         None
-    }
-}
-
-/// No callback can run while relinquishing a path's arena reference.
-fn release_request<H: GroupHost>(h: &H, path: u64) {
-    if path != 0 {
-        h.update_world(|world| request::release_in(world, path));
     }
 }
 
@@ -1067,6 +1065,15 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
     world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
     assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
+}
+
+/// Wire IDs keep empty slots distinct from stale, nonzero handles.
+pub(super) fn command_id(world: &World, member: u64) -> u32 {
+    if member == 0 {
+        u32::MAX
+    } else {
+        world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
+    }
 }
 
 /// `GetFirstUnit()`: 0 when empty.
@@ -1301,8 +1308,7 @@ impl RemoveMember {
                 dereference(h, old as G);
             }
             if let Some(path) = h.change_membership(unit, Membership::Remove(raw_of(g))).filter(|&path| path != 0) {
-                h.path_cancel(path);
-                release_request(h, path);
+                h.cancel_and_release(path);
             }
             h.dereference_unit(unit);
         }
@@ -1949,6 +1955,7 @@ pub fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
 
 /// Clusters are fixed after the goal callback. Resolve the next start
 /// tile only after installing a queued reply or releasing a delivered one.
+#[derive(Default)]
 pub struct ClusterBatch {
     remaining: Vec<Cluster>,
     next: Option<ClusterRequest>,
@@ -1978,7 +1985,7 @@ pub(super) fn next_path(
 
 /// Re-read the cluster's first unit and player after any preceding path
 /// callbacks. The cluster IDs are submitted in reverse member order.
-struct ClusterRequest {
+pub struct ClusterRequest {
     player: u32,
     from: (i64, i64),
     ids: Vec<i32>,
@@ -1986,7 +1993,7 @@ struct ClusterRequest {
 }
 
 impl ClusterRequest {
-    fn prepare(world: &World, records: &impl GroupRecords, g: G, cluster: &Cluster) -> Self {
+    pub(super) fn prepare(world: &World, records: &impl GroupRecords, g: G, cluster: &Cluster) -> Self {
         let (&first, tail) = cluster.units.split_first().expect("non-empty path cluster");
         let start = records.snapshot(first);
         let mut ids = Vec::with_capacity(cluster.units.len());
@@ -1996,10 +2003,26 @@ impl ClusterRequest {
         Self { player, from: (start.tile_x, start.tile_y), ids, flags: cluster.flags }
     }
 
+    pub(super) fn call(&self, to: (i64, i64)) -> crate::astar::pm::PathCall {
+        crate::astar::pm::PathCall::RequestPath {
+            player: i64::from(self.player as i32),
+            from: (self.from.0 as i32, self.from.1 as i32),
+            to: (to.0 as i32, to.1 as i32),
+            flags: request::EePathAsgFlags { player: 0, flags: self.flags.map(|b| b != 0) },
+            kind: 1,
+            revs: -1,
+            modifier: None,
+            unlimited: false,
+        }
+    }
+
+    pub(super) fn reply(self, path: u64) -> PathWork {
+        PathWork::Reply(PathRequest { path, unit_ids: self.ids, ..Default::default() })
+    }
+
     fn submit(self, h: &mut impl GroupHost, g: G, to: (i64, i64), batch: &mut ClusterBatch) {
-        let path = h.path_request(self.player, self.from, to, &self.flags);
-        let request = PathRequest { path, unit_ids: self.ids, ..Default::default() };
-        if let Some(delivery) = h.prepare_path(g, PathWork::Reply(request), Some(batch)) {
+        if let Some(delivery) = h.request_cluster(g, self, to, batch) {
+            let path = delivery.path;
             delivery.deliver(h);
             h.prepare_path(g, PathWork::Delivered(path), Some(batch));
         }
@@ -2750,6 +2773,28 @@ impl OrderEnd {
         }
     }
 
+    /// Leave the old goal base and group link visible through its destructor.
+    /// Resume by deallocating that exact generation, even after a replacement.
+    pub(super) fn retire(
+        self,
+        world: &mut World,
+        group: u64,
+        released: Option<u64>,
+    ) -> Option<super::goal_obj::PendingDelete> {
+        if let Some(goal) = released {
+            super::goal_obj::dealloc_in(world, goal);
+        } else {
+            let goal = self.goal(world, group);
+            if let Some(pending) = super::goal_obj::PendingDelete::prepare(world, goal) {
+                return Some(pending);
+            }
+        }
+        if let Some(player) = self.publish(world, group) {
+            group_lists_mut(world, player).finished.push(group);
+        }
+        None
+    }
+
     pub(super) fn publish(self, world: &mut World, group: u64) -> Option<u64> {
         let group = group as G;
         if matches!(self, Self::Clear) {
@@ -2983,11 +3028,34 @@ pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
     }
 }
 
-/// `ResetUnitsPaths()`: every unit's build targets cleared.
-pub fn reset_units_paths<H: GroupHost>(h: &mut H, g: G) {
-    for unit in h.inspect(|world, _| units(world, g)) {
-        if unit != 0 {
-            h.clear_build_targets(unit);
+/// Freeze the original group order. A build-target destructor can change
+/// membership or remove the builder. Resume only the same generation,
+/// leaving any new builder's queue alone.
+pub(super) struct ResetPaths {
+    builders: std::vec::IntoIter<u64>,
+    suspended: Option<crate::ids::UnitId>,
+}
+
+impl ResetPaths {
+    pub(super) fn begin(world: &World, group: G) -> Self {
+        Self { builders: units(world, group).into_iter(), suspended: None }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
+        use super::{cu_world::BuildQueueStep, step::UnitStep};
+        loop {
+            let (builder, phase) = match self.suspended.take() {
+                Some(id) => (UnitStep::retained(world, id), BuildQueueStep::RemoveFront),
+                None => {
+                    let handle = self.builders.find(|&unit| unit != 0)?;
+                    (UnitStep::for_tick(world, handle), BuildQueueStep::Start)
+                }
+            };
+            let key = builder.key;
+            if let Some(last) = builder.drain_targets(phase) {
+                self.suspended = key;
+                return Some(last);
+            }
         }
     }
 }

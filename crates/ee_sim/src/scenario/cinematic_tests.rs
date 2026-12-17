@@ -21,17 +21,19 @@ struct Log {
     cinematic: bool,
     mode: i32,
     players: u32,
+    reenter: bool,
 }
 #[derive(Debug, PartialEq)]
 enum Action {
     Check,
-    Latency(u32),
+    Output(crate::world::outputs::Output),
     Restore(i32, f32),
     Unselect(u32),
     CopySelection(u32),
-    Stop,
 }
+use crate::world::outputs::Output::{Cinematic as Cue, ScenarioFade};
 use Action::*;
+use CinematicCue::*;
 impl Log {
     fn manager(&mut self) -> &mut ScenarioManager {
         self.fixture.world.scenario_mut().manager_mut(self.fixture.id).unwrap()
@@ -45,35 +47,40 @@ impl Cinematic for Log {
     fn set_in_cinematic(&mut self, enabled: bool) {
         self.cinematic = enabled
     }
-    fn latency(&mut self, ms: u32) {
-        self.log.push(Latency(ms))
-    }
     fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R) -> R {
-        step(
+        let result = step(
             &mut crate::scenario::world_views::ScenarioEdit::new(&mut self.fixture.world, None)
                 .transition(self.fixture.id),
-        )
+        );
+        // Observe each batch exactly when the corresponding borrow ends.
+        if let Some(outputs) = self.fixture.world.take_outputs() {
+            for output in outputs {
+                if self.reenter {
+                    match &output {
+                        Cue(AudioLatency(300)) => self.manager().fields.mTime = 94.,
+                        Cue(HideMessages) => {
+                            let cinematic = self.cinematic;
+                            let manager = self.manager();
+                            manager.messages.resize(2);
+                            manager.messages.items[1].mFields.mIsCinematic = cinematic;
+                        }
+                        _ => {}
+                    }
+                }
+                self.log.push(Action::Output(output));
+            }
+        }
+        result
     }
-    fn post_hide(&mut self) {}
     fn num_players(&mut self) -> u32 {
         self.players
     }
-    fn letterbox_out(&mut self) {}
     fn restore_camera(&mut self) {
         let f = self.manager().fields;
         self.log.push(Restore(f.mSavedCameraMode, f.mSavedZoom))
     }
     fn restore_game_speed(&mut self) {}
-    fn form_ui_state(&mut self, _state: u32) {}
-    fn form_cursor_lock(&mut self, _lock: bool) {}
-    fn mouse_pointer(&mut self, _cursor: i32) {}
-    fn mouse_center(&mut self) {}
-    fn fade_in(&mut self) {}
-    fn stop_sounds(&mut self) {
-        self.log.push(Stop)
-    }
     fn save_game_speed(&mut self) {}
-    fn close_main_form(&mut self) {}
     fn save_camera(&mut self) {
         let mode = self.mode;
         self.manager().fields.mSavedCameraMode = mode
@@ -84,7 +91,6 @@ impl Cinematic for Log {
     fn copy_selection(&mut self, index: u32) {
         self.log.push(CopySelection(index))
     }
-    fn letterbox_in(&mut self) {}
 }
 #[test]
 fn an_end_outside_a_cinematic_changes_nothing() {
@@ -139,11 +145,21 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     );
     assert!(l.manager().fields.mIsEndingCinematic);
     assert_eq!(l.manager().fields.mCinematicStartTime, 0.0);
-    assert_eq!(l.log, [Check, Latency(100), Restore(2, 0.5)]);
+    assert_eq!(
+        l.log,
+        [
+            Check,
+            Output(Cue(AudioLatency(100))),
+            Output(Cue(HideMessages)),
+            Output(Cue(Letterbox { enabled: false, duration_ms: 3000 })),
+            Restore(2, 0.5)
+        ]
+    );
+    l.log.clear();
     // A second request in the same round cannot shift timers again.
     end_cinematic(&mut l);
     assert!(l.manager().fields.mIsEndingCinematic);
-    assert_eq!(l.log, [Check, Latency(100), Restore(2, 0.5), Check]);
+    assert_eq!(l.log, [Check]);
 }
 #[test]
 fn dropped_messages_go_from_the_last() {
@@ -160,10 +176,46 @@ fn dropped_messages_go_from_the_last() {
 }
 
 #[test]
+fn presentation_reentry_precedes_the_start_clock_and_message_filters() {
+    let mut l = Log { reenter: true, ..Default::default() };
+    start_cinematic(&mut l);
+    assert_eq!(l.manager().fields.mCinematicStartTime, 94.);
+    assert_eq!(l.manager().messages.items.len(), 1);
+    assert!(l.manager().messages.items[0].mFields.mIsCinematic);
+    end_cinematic(&mut l);
+    assert!(l.manager().messages.items.is_empty());
+}
+
+#[test]
 fn a_start_unselects_every_player_but_nature() {
     let mut l = Log { players: 3, mode: 4, ..Default::default() };
     start_cinematic(&mut l);
-    assert!(l.log.ends_with(&[Unselect(1), CopySelection(1), Unselect(2), CopySelection(2)]));
+    assert_eq!(
+        l.log,
+        [
+            Check,
+            Output(Cue(AudioLatency(300))),
+            Output(Cue(CloseMainForm)),
+            Output(Cue(StopOneShots)),
+            Output(Cue(EnterControls)),
+            Unselect(1),
+            CopySelection(1),
+            Unselect(2),
+            CopySelection(2),
+            Output(Cue(HideMessages)),
+            Output(Cue(Letterbox { enabled: true, duration_ms: 3000 }))
+        ]
+    );
+    l.log.clear();
+    exit_cinematic(&mut l);
+    assert_eq!(
+        l.log,
+        [
+            Output(Cue(RestoreControls)),
+            Output(ScenarioFade { visible: true, duration_ms: 0 }),
+            Output(Cue(StopOneShots))
+        ]
+    );
     assert_eq!(l.manager().fields.mSavedCameraMode, 4);
 }
 

@@ -66,7 +66,7 @@ impl<'a> MatchArchive<'a> {
             // call to save_with_units would have to walk every unit again.
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            let turn = server.checkpoint_turn_in(world)?;
+            let turn = server.checkpoint_turn_in(world, units.as_ref())?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             Ok((roster, units, round, terrain, turn, controllers))
         })?;
@@ -102,7 +102,7 @@ impl<'a> MatchArchive<'a> {
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
-        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !round.starts_with(checkpoint::ROUND)) {
+        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !checkpoint::has_round_header(round)) {
             return Err("invalid match section");
         }
         let roster = Roster::decode(roster)?;

@@ -288,11 +288,6 @@ pub fn request_path(
     .request()
 }
 
-/// `gPathManager.CancelAutoPathRequest(request)`.
-pub fn cancel(owner: &dyn GameWorld, h: u64) {
-    crate::astar::pm::call(owner, crate::astar::pm::PathCall::CancelAutoPathRequest { request: h });
-}
-
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
 pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
     super::pm::call_then(

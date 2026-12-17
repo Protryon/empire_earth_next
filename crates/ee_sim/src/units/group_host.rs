@@ -226,7 +226,7 @@ mod live {
             .unwrap_or(0)
         }
         fn area_effect_radius(&self, template: i64) -> f32 {
-            self.shared.areas.template_radius(template as u32)
+            self.area_template(template as u32).expect("live area template").fields.mRadius
         }
         fn current_selection(&self) -> Option<(u64, u64)> {
             let p = WorldView::from_world(self)?.current_player()?;
@@ -272,13 +272,26 @@ mod live {
                 let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
             });
         }
-        fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
-            // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
-            let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
-            request::request_path(self.world_owner(), player_id as i32 as i64, from, to, &f, 1, -1, None, false)
+        fn request_cluster(
+            &mut self,
+            g: G,
+            cluster: go::ClusterRequest,
+            to: (i64, i64),
+            batch: &mut go::ClusterBatch,
+        ) -> Option<go::PathDelivery> {
+            let call = cluster.call(to);
+            crate::astar::pm::call_then(
+                self.world_owner(),
+                |_| (call, ()),
+                |world, reply| {
+                    let path = reply.map_or(0, |(reply, ())| reply.request());
+                    let ready = cluster.reply(path).take(world, g);
+                    go::next_path(world, world, g, ready, Some(batch))
+                },
+            )
         }
-        fn path_cancel(&mut self, path: u64) {
-            request::cancel(self.world_owner(), path);
+        fn cancel_and_release(&mut self, path: u64) {
+            request::cancel_and_release(self.world_owner(), path);
         }
         fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
             // `unit->SetGroupPathGoals(points)` (waypoints.rs)
@@ -286,15 +299,6 @@ mod live {
             crate::units::waypoints::group_path_goals(self.world_owner(), unit, points);
             #[cfg(test)]
             let _ = (unit, points);
-        }
-        fn clear_build_targets(&mut self, unit: u64) {
-            #[cfg(not(test))]
-            crate::units::cu_world::clear_build_targets(
-                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
-                unit,
-            );
-            #[cfg(test)]
-            let _ = unit;
         }
         fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
             if let Some(ui) = owner.ui.current() {
@@ -324,24 +328,8 @@ mod live {
             self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
         }
         fn end_order(&mut self, group: u64, end: go::OrderEnd) {
-            use crate::units::goal_obj::{dealloc_in, PendingDelete};
-            // Keep the goal base and the group link visible through a
-            // destructor. Never re-read a replacement goal on resumption.
             let mut released = None;
-            while let Some(pending) = self.update_world(|world| {
-                if let Some(goal) = released {
-                    dealloc_in(world, goal);
-                } else {
-                    let goal = end.goal(world, group);
-                    if let Some(pending) = PendingDelete::prepare(world, goal) {
-                        return Some(pending);
-                    }
-                }
-                if let Some(player) = end.publish(world, group) {
-                    lists_mut(world, player).finished.push(group);
-                }
-                None
-            }) {
+            while let Some(pending) = self.update_world(|world| end.retire(world, group, released)) {
                 released = Some(pending.release(self.world_owner()));
             }
         }
@@ -668,6 +656,73 @@ mod tests {
             assert_eq!(lists.pending, [pending as u64]);
             assert_eq!(group_obj::references(w, detached), 1);
             assert_eq!(group_obj::references(w, pending), 1);
+        });
+    }
+
+    #[test]
+    fn reset_paths_keeps_the_original_builders_but_resumes_the_current_queue() {
+        use crate::units::group_obj::ResetPaths;
+        let mut world = World::new();
+        let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (c, late) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (held, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        world.units_mut().set_holders(held, 3);
+        for key in [a, b, c] {
+            let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
+            cx.mHasShiftQueuedBuild = true;
+            cx.mCitizenBuildQueue.push(Some(held));
+        }
+        world.units_mut().get_mut(a).unwrap().complex.mCitizenBuildQueue.insert(0, Some(target));
+        let group = group_obj::new_in(&mut world, GroupKind::Active, 0, 0);
+        world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![first, 0, second];
+        let mut reset = ResetPaths::begin(&world, group);
+        let last = reset.advance(&mut world).unwrap();
+        assert_eq!(last.unit, handle);
+        assert_eq!(world.units().get(a).unwrap().complex.mCitizenBuildQueue[0], Some(target));
+        // Simulate a destructor replacing the group roster and the live queue tail.
+        world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![late];
+        world.units_mut().get_mut(a).unwrap().complex.mCitizenBuildQueue.push(None);
+        assert!(reset.advance(&mut world).is_none());
+        for key in [a, b] {
+            let cx = &world.units().get(key).unwrap().complex;
+            assert!(!cx.mHasShiftQueuedBuild);
+            assert!(cx.mCitizenBuildQueue.is_empty());
+        }
+        assert!(world.units().get(c).unwrap().complex.mHasShiftQueuedBuild);
+        assert_eq!(world.units().get(held).unwrap().reference_count, 1);
+    }
+
+    #[test]
+    fn attack_resolves_the_first_command_id_after_goal_retirement() {
+        use crate::units::{
+            gather::{Gather, GOAL_GATHER},
+            group_obj::{command_id, first_unit, OrderEnd},
+        };
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (group, goal, pending) = owner.update(|world| {
+            let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
+            world.goals_mut().enable_fixture_orders();
+            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0).to_raw();
+            world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
+            world.groups_mut().get_raw_mut(group as u64).unwrap().goal = goal;
+            let pending = OrderEnd::Clear.retire(world, group as u64, None).unwrap();
+            assert_eq!(group_obj::goal_of(world, group as u64), goal);
+            assert_eq!(command_id(world, first_unit(world, group)), u32::MAX);
+            (group, goal, pending)
+        });
+        let released = pending.release(owner);
+        owner.update(|world| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = 117;
+            let (_, handle) = world.units_mut().insert(unit, true);
+            world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![handle];
+            assert!(OrderEnd::Clear.retire(world, group as u64, Some(released)).is_none());
+            assert!(world.goals().get_raw(goal).is_none());
+            assert_eq!(group_obj::goal_of(world, group as u64), 0);
+            assert_eq!(command_id(world, first_unit(world, group)), 117);
         });
     }
 

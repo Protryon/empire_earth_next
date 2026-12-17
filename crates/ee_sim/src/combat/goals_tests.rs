@@ -85,12 +85,6 @@ impl Triggers for Answers {
         self.answer(Read::CanReachTile) != 0
     }
 
-    fn impact_unit(&mut self) -> bool {
-        self.answer(Read::ImpactUnit) != 0
-    }
-    fn targetable(&mut self) -> bool {
-        self.answer(Read::Targetable) != 0
-    }
     type Surface = Read;
     fn finish_impact(&mut self, surface: Self::Surface) -> bool {
         self.answer(surface) != 0
@@ -121,8 +115,13 @@ fn run(mut r: EeCombatConditionIn, answers: &[(Read, u32)]) -> (EeCombatConditio
         CombatGoal::Torpedo,
     ];
     let kind = kinds[r.kind as usize];
-    let pending = prepare(kind, &mut r, &mut host);
-    let out = condition(kind, &mut r, &mut host, pending);
+    let out = if let Some(test) = ImpactTest::select(kind, r.event) {
+        let found = host.answer(Read::ImpactUnit) != 0;
+        test.resolve(&mut r, found, || host.answer(Read::Targetable) != 0)
+    } else {
+        let pending = prepare(kind, &mut r, &mut host);
+        condition(kind, &mut r, &mut host, pending)
+    };
     (out, host.asked, r)
 }
 

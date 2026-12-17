@@ -803,6 +803,7 @@ impl<'a> CastBinding<'a> {
             Infected(PreparedCast<'a>, ActiveHelper),
             Launch(PreparedCast<'a>),
             AfterPoint(PreparedCast<'a>),
+            Beam(PreparedCast<'a>, super::calamity_disease_fx::Beam, Arc<crate::world::game_hooks::SharedWorld>),
         }
         let player = match &self {
             Self::New(start) => Some(start.order.player),
@@ -837,6 +838,10 @@ impl<'a> CastBinding<'a> {
                     Bind::Infected(mut cast, active) => {
                         cast.head.fields.mIntPlaceHolder1 = active.finish(&mut world.contagions);
                         cast
+                    }
+                    Bind::Beam(cast, beam, origin) => {
+                        beam.emit(world);
+                        return Some((origin, None, Break(cast)));
                     }
                     Bind::AfterPoint(mut cast) => {
                         cast.launch.as_mut().expect("point launch").after_point(world);
@@ -889,7 +894,17 @@ impl<'a> CastBinding<'a> {
                 class.change_assets(owner, &shared, player, action);
             }
             phase = match next {
-                Break(ready) => {
+                Break(mut ready) => {
+                    // Deliver each beam before the next draw. Keep the admitting
+                    // session pinned while callbacks can change the live terrain.
+                    if let Some(CastLaunch::Infection(super::calamity_disease_fx::Launch::Scatter(scatter))) =
+                        &mut ready.launch
+                    {
+                        if let Some(beam) = scatter.next() {
+                            phase = Bind::Beam(ready, beam, shared);
+                            continue;
+                        }
+                    }
                     let Some(at) = ready.launch.as_ref().and_then(CastLaunch::observation) else {
                         return Some((shared.environment.calamities.clone(), ready));
                     };

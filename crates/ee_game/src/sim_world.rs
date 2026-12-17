@@ -695,7 +695,31 @@ impl WorldCell {
                     let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
                 }
                 #[cfg(test)]
-                Output::ScenarioFade { .. } => {}
+                Output::ScenarioFade { .. }
+                | Output::ScenarioDialog { .. }
+                | Output::ScenarioGraphic(_)
+                | Output::ScenarioCamera(_)
+                | Output::ScenarioEffectTrace(_)
+                | Output::Cinematic(_)
+                | Output::ScenarioWeather(_)
+                | Output::ScenarioNotice(_) => {}
+                #[cfg(not(test))]
+                Output::ScenarioWeather(change) => crate::gamecpp::weather::project_weather(change),
+                #[cfg(not(test))]
+                Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice),
+                #[cfg(not(test))]
+                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
+                #[cfg(not(test))]
+                Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
+                #[cfg(not(test))]
+                Output::ScenarioDialog { id, message } => {
+                    let key = crate::screens::ui_objects::post_dialog(self, *message);
+                    self.route_dialog(key, id);
+                }
+                #[cfg(not(test))]
+                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action),
+                #[cfg(not(test))]
+                Output::ScenarioCamera(command) => crate::gamecpp::scenario_host::present_camera(self, command),
                 #[cfg(not(test))]
                 Output::ScenarioFade { visible, duration_ms } => {
                     crate::gamecpp::scenario_host::graphics_post(

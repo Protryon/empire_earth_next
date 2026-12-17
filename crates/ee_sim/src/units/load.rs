@@ -232,8 +232,7 @@ pub trait LoadHost: GoalHost {
     fn loading_action(&mut self, goal: u64, unit: u64) -> Option<LoadingAction>;
 
     fn restore_manifest(&mut self, goal: u64, kind: u8) -> i32 {
-        use super::goal_obj::GoalMutation;
-        ManifestKey { goal, kind }.commit_for(self.world_owner())
+        super::goal_obj::GoalLinks::SavedLoad(kind).run(self.world_owner(), goal)
     }
     /// the unit's class's fields; the unit's
     fn load_class(&mut self, unit: u64) -> LoadClass;
@@ -1177,9 +1176,9 @@ pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
 
 /// New and saved manifests only acquire references. No unit destruction or callbacks
 /// can occur between publishing the container and adding its passengers.
-struct ManifestKey {
-    goal: u64,
-    kind: u8,
+pub(super) struct ManifestKey {
+    pub(super) goal: u64,
+    pub(super) kind: u8,
 }
 
 trait ManifestLinks {

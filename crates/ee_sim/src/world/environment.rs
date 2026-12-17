@@ -67,7 +67,7 @@ impl StormArea {
 
 /// Presentation work remaining after a session weather transition.
 /// Removed visuals are listed newest first, matching storm retirement.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct WeatherProjection {
     pub manager: usize,
     pub enabled: bool,

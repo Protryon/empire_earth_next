@@ -6,7 +6,10 @@ use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 use std::ffi::c_void;
 
-use super::{host::GroupGoal, player::PlayerMutation};
+use super::{
+    host::{EeGoalSpec, GroupGoal, GroupStart},
+    player::PlayerMutation,
+};
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
@@ -198,25 +201,60 @@ struct Assignment {
     action: i32,
     queued: bool,
     pending: Option<u64>,
+    phase: AssignmentPhase,
+}
+
+enum AssignmentPhase {
+    Reset(Option<go::ResetPaths>),
+    Retire(Option<u64>),
+    Install(Option<u64>),
+}
+
+enum AssignmentCall {
+    Builder(super::cu_records::FinalRelease),
+    Delete(super::goal_obj::PendingDelete),
+    Construct(super::goal_spec::PendingGoal),
 }
 
 impl Assignment {
-    fn install(
-        &self,
-        world: &mut crate::World,
-        group: u64,
-        constructed: Option<u64>,
-    ) -> Result<(), super::goal_spec::PendingGoal> {
+    /// Finish each destructor before reading the next queue or goal.
+    /// Once the old goal is gone an attack reads the current selection.
+    fn advance(&mut self, world: &mut crate::World, group: u64) -> Option<AssignmentCall> {
         use super::{goal_obj::GoalMutation, goal_spec};
+        if let AssignmentPhase::Reset(paths) = &mut self.phase {
+            let paths = paths.get_or_insert_with(|| go::ResetPaths::begin(world, group_key(group)));
+            if let Some(last) = paths.advance(world) {
+                return Some(AssignmentCall::Builder(last));
+            }
+            self.phase = AssignmentPhase::Retire(None);
+        }
+        if let AssignmentPhase::Retire(released) = self.phase {
+            if let Some(pending) = go::OrderEnd::Clear.retire(world, group, released) {
+                return Some(AssignmentCall::Delete(pending));
+            }
+            self.phase = AssignmentPhase::Install(None);
+        }
+        let AssignmentPhase::Install(constructed) = self.phase else { unreachable!("retired order") };
         let goal = match (&self.goal, constructed) {
             (_, Some(goal)) => Some(goal),
             (GroupGoal::Prepared(goal), None) => goal.as_ref().map(|g| g.as_ptr() as usize as u64),
-            (GroupGoal::Create(spec), None) => match goal_spec::Order::Spec(spec).prepare_in(world) {
-                Some(pending @ (_, Some(_))) => return Err(pending),
-                Some((goal, None)) => Some(goal),
-                None => None,
-            },
+            (source, None) => {
+                let spec = match *source {
+                    GroupGoal::Create(spec) => spec,
+                    GroupGoal::Attack { selection, target, convert } => {
+                        let attacker = go::command_id(world, go::first_unit(world, selection.0.cast()));
+                        EeGoalSpec::AttackUnit { attacker, target, convert, b1c: true }
+                    }
+                    GroupGoal::Prepared(_) => unreachable!(),
+                };
+                match goal_spec::Order::Spec(&spec).prepare_in(world) {
+                    Some(pending @ (_, Some(_))) => return Some(AssignmentCall::Construct(pending)),
+                    Some((goal, None)) => Some(goal),
+                    None => None,
+                }
+            }
         };
+        // A failed allocation still publishes the action, but keeps the queue and movement flags.
         if let Some(goal) = goal {
             go::install_goal::<GameGroups<'_>>(world, group_key(group), goal, self.queued, Some(self.action));
         } else {
@@ -225,33 +263,47 @@ impl Assignment {
         if let Some(player) = self.pending {
             go::group_lists_mut(world, player).pending.push(group);
         }
-        Ok(())
+        None
+    }
+
+    fn resume(&mut self, owner: &dyn GameWorld, call: AssignmentCall) {
+        match call {
+            AssignmentCall::Builder(last) => last.finish(owner),
+            AssignmentCall::Delete(old) => self.phase = AssignmentPhase::Retire(Some(old.release(owner))),
+            AssignmentCall::Construct(new) => {
+                self.phase = AssignmentPhase::Install(Some(super::goal_spec::finish(owner, new)))
+            }
+        }
     }
 }
 
 impl AgGame<'_> {
-    pub(super) fn issue(&mut self, group: u64, goal: GroupGoal, queued: bool, action: i32, pending: Option<u64>) {
+    pub(super) fn issue(&mut self, group: u64, goal: GroupGoal, queued: bool, action: i32, start: GroupStart) {
+        let (phase, pending) = match start {
+            GroupStart::Replace => (AssignmentPhase::Retire(None), None),
+            GroupStart::ResetPaths => (AssignmentPhase::Reset(None), None),
+            GroupStart::Publish(player) => (AssignmentPhase::Install(None), Some(player.0 as u64)),
+        };
         let mut plan = ag::Plan::new(group);
-        self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending }));
+        self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending, phase }));
         ag::plan_from(self, plan);
     }
 
-    /// Preserve the old assignment through a deferred goal constructor.
-    /// Publish the action even when no goal was allocated. Only a real
-    /// goal replaces the queue and movement flags.
-    fn advance_order(&mut self, plan: &mut ag::Plan, assignment: Option<Assignment>) {
-        let mut constructed = None;
+    fn advance_order(&mut self, plan: &mut ag::Plan, mut assignment: Option<Assignment>) {
+        use std::ops::ControlFlow;
         let groups = GameGroups::for_owner(self.owner);
         let call = loop {
             let edit = groups.update_world(|world| {
-                if let Some(order) = &assignment {
-                    order.install(world, plan.group, constructed)?;
+                if let Some(call) = assignment.as_mut().and_then(|order| order.advance(world, plan.group)) {
+                    return ControlFlow::Continue(call);
                 }
-                Ok(prepare_order(world, plan))
+                ControlFlow::Break(prepare_order(world, plan))
             });
             match edit {
-                Ok(call) => break call,
-                Err(pending) => constructed = Some(super::goal_spec::finish(self.owner, pending)),
+                ControlFlow::Break(call) => break call,
+                ControlFlow::Continue(pending) => {
+                    assignment.as_mut().expect("pending order").resume(self.owner, pending)
+                }
             }
         };
         plan.location = call.map(|call| call.location_for_owner(self.owner));

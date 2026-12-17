@@ -129,7 +129,11 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
     messages
 }
 
-pub(super) fn checkpoint_batch(tick: u32, commands: &[CollisionCommand]) -> Vec<u8> {
+pub(super) fn checkpoint_batch(
+    tick: u32,
+    commands: &[CollisionCommand],
+    dialog: Option<ee_sim::scenario::round::DialogCompletion>,
+) -> Vec<u8> {
     let mut messages = messages_for(tick, commands);
     let batch = offline::Batch {
         header: tick_header(messages.len()),
@@ -137,7 +141,7 @@ pub(super) fn checkpoint_batch(tick: u32, commands: &[CollisionCommand]) -> Vec<
         ticks_per_second: 1,
         cheats_enabled: false,
     };
-    let turn = offline::Turn { local: PlayerId::new(1), scenario_game: true, ..Default::default() };
+    let turn = offline::Turn { dialog, local: PlayerId::new(1), scenario_game: true, ..Default::default() };
     batch.checkpoint(&turn).expect("fixture batch")
 }
 
@@ -177,6 +181,8 @@ impl OutputSink for Driver {
 pub(super) enum Event {
     Ignite(usize, EffectHandle),
     Finish(EffectHandle),
+    SeatOut(u32),
+    LocalPlayerOut,
 }
 
 #[derive(Debug, PartialEq)]
@@ -492,6 +498,7 @@ impl Driver {
                         scenario: inputs.scenario,
                         round: inputs.round,
                         message_fields: &[],
+                        dialog: None,
                     };
                     let (batch, turn) = saved.resume(turn);
                     let step = server.step(&self.store, Some(batch), turn);
@@ -614,6 +621,8 @@ impl Driver {
                     Event::Ignite(self.passengers.iter().flatten().position(|&h| h == unit).unwrap(), handle)
                 }
                 Output::FinishFire(handle) => Event::Finish(handle),
+                Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::SeatOut(id)) => Event::SeatOut(id),
+                Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::LocalPlayerOut) => Event::LocalPlayerOut,
                 other => panic!("unexpected output {other:?}"),
             })
             .collect();
@@ -663,6 +672,7 @@ impl Driver {
                     self.effects.add(key, false, handle.0);
                     assert_eq!(self.effects.find(handle.0), key);
                 }
+                Event::SeatOut(_) | Event::LocalPlayerOut => {}
                 Event::Finish(handle) => {
                     let key = self.effects.find(handle.0);
                     assert_ne!(key, 0, "finish must follow ignition");

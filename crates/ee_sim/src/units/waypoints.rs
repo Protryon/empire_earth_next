@@ -293,6 +293,28 @@ impl Snap {
 }
 
 impl UnitStep<'_> {
+    pub(super) fn next_flight_waypoint(&mut self) {
+        if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            u.complex.mCollisionResolutionCount = 0.;
+            if let Some(list) = u.waypoints.as_deref_mut() {
+                list.pop_front();
+            }
+        }
+    }
+
+    /// The landing search intentionally repeats the initial probe after
+    /// dropping the old path. Both probes produce continent query records.
+    #[cfg(not(test))]
+    pub(super) fn fly_check_path(&mut self) {
+        let Some(mut next) = self.flight_target() else { return };
+        let tile = (next[0] as i32, next[1] as i32);
+        if !crate::astar::cm_unit::can_get_to_in(self.world, self.handle, tile) {
+            self.drop_path();
+            self.landing_point(&mut next);
+            self.append_waypoint(next, false);
+        }
+    }
+
     fn flight_target(&self) -> Option<[f32; 3]> {
         let unit = self.world.units().get(self.key?)?;
         let (next, _) = unit.waypoints.as_deref()?.path_start()?;
@@ -780,22 +802,6 @@ mod game {
                 }
             }
         }
-    }
-
-    /// The landing search intentionally repeats the initial probe after
-    /// dropping the old path. Both probes produce continent query records.
-    pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        UnitStep::for_owner(owner, unit, |mut step| {
-            let Some(mut next) = step.flight_target() else {
-                return;
-            };
-            let tile = (next[0] as i32, next[1] as i32);
-            if !crate::astar::cm_unit::can_get_to_in(step.world, unit, tile) {
-                step.drop_path();
-                step.landing_point(&mut next);
-                step.append_waypoint(next, false);
-            }
-        });
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its

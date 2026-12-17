@@ -94,6 +94,7 @@ impl AttackPlan {
 /// A scenario mutation can update only the records for its operation.
 /// The calling phase releases this borrow before invoking game services.
 pub(super) struct ScenarioEdit<'a, 'view> {
+    continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     world: &'a mut crate::World,
     view: Option<WorldView<'view>>,
@@ -204,7 +205,12 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             time: view.game_time() as u32,
         };
         let handle = player.handle();
-        Break(departure.record(self.world, handle, slot as u32).then_some(handle))
+        if !departure.record(self.world, handle, slot as u32) {
+            return Break(None);
+        }
+        use crate::world::outputs::{MediaRequest, ScenarioNotice};
+        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(slot as u32)).queue(self.world);
+        Break(Some(handle))
     }
 
     #[cfg(not(test))]
@@ -234,7 +240,25 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     pub(super) fn new(world: &'a mut crate::World, view: Option<WorldView<'view>>) -> Self {
-        Self { world, view, offline: None }
+        Self { world, view, offline: None, continents: None }
+    }
+
+    /// Resolve both endpoints after the final mode change. The target
+    /// selected before that callback may no longer be in the roster.
+    #[cfg(not(test))]
+    pub(super) fn camera_move(
+        self,
+        ids: [Option<u32>; 2],
+        points: [ee_base::math::types::Ge3DPoint; 2],
+        tracking: [bool; 2],
+        duration: i32,
+        zoom: f32,
+    ) {
+        use crate::world::outputs::{MediaRequest, ScenarioCamera};
+        let records = ScenarioRecords { world: self.world, view: self.view, offline: self.offline };
+        let units = records.endpoints(ids);
+        MediaRequest::scenario_camera(ScenarioCamera::Move { units, points, tracking, duration, zoom })
+            .queue(self.world);
     }
 
     /// Token expansion and player selection can change the live effect.
@@ -283,7 +307,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
                 .get(index as usize)?,
             None => super::area::area_id(self.world, index)?,
         };
-        Some(super::area::AreaCache::new(self.world, self.view, id))
+        Some(super::area::AreaCache::new(self.world, self.view, id, self.continents))
     }
 
     pub(super) fn install_group_task(
@@ -335,6 +359,29 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         resume: super::objeval::Resume,
     ) -> super::objeval::Boundary {
         scan.advance(&mut ObjectMembers { edit: self, id }, resume)
+    }
+
+    pub(super) fn visibility(mut self, player: i32, enabled: bool, local: bool) {
+        if let Some(p) = self.player(player.into()) {
+            p.rts.mSeesAll = enabled;
+        } else if self.offline.is_some() {
+            return;
+        }
+        if local {
+            use crate::world::outputs::{MediaRequest, ScenarioNotice};
+            MediaRequest::scenario_notice(ScenarioNotice::RedrawMinimap).queue(self.world);
+        }
+    }
+
+    pub(super) fn award_points(mut self, slot: i32, amount: u32) {
+        use crate::world::outputs::{MediaRequest, ScenarioNotice};
+        if let Some(player) = self.player(slot.into()) {
+            let civ = &mut player.civilization;
+            civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount);
+            civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount);
+            civ.mNoPointsAdded = false;
+        }
+        MediaRequest::scenario_notice(ScenarioNotice::BlinkCivilization).queue(self.world);
     }
 
     /// Resolve a staged player through the published slot before validating
@@ -840,7 +887,15 @@ impl<'a> ScenarioRecords<'a> {
         record: &mut crate::app::capture_record::Record,
         effect: &super::fields::EeScenarioEffectFields,
         players: &[u64],
+        physics: Option<super::entry::ScenarioPhysics>,
     ) {
+        // SMEW excludes the rolling map window. Read the lockstep inputs
+        // directly without publishing a temporary network checksum.
+        let sum = physics.map_or(0, |input| {
+            crate::units::sync_checksum::ChecksumParts::read(self.world, 0x153, input.processed)
+                .finish_in(self.world, 0)
+        });
+        record.u32(sum);
         super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players)
     }
 
@@ -958,9 +1013,9 @@ impl<'a> ScenarioRecords<'a> {
         Some([objects.mSelectedGroup, objects.mActiveGroup])
     }
 
-    /// Camera and graphic callbacks receive endpoints from one player roster.
-    pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [u64; 2] {
-        ids.map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(self.world, id)))
+    /// A missing endpoint uses its location or the camera's current focus.
+    pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [Option<crate::ids::SavedUnitId>; 2] {
+        ids.map(|id| id.filter(|id| self.saved(*id).handle != 0).map(crate::ids::SavedUnitId::new))
     }
 
     pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {
@@ -1544,6 +1599,9 @@ pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
     #[cfg(not(test))]
     pub(super) offline_speed: Option<f32>,
+    /// The live physics driver supplies this at scenario admission. Legacy
+    /// standalone saves reconstruct it from tick duration and speed.
+    pub(super) physics: Option<super::entry::ScenarioPhysics>,
     #[cfg(not(test))]
     pub(super) offline_local: Option<crate::ids::PlayerId>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
@@ -1565,8 +1623,13 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
 }
 impl<'w> ScenarioContext<'w> {
     pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R) -> R {
-        self.owner()
-            .update(|world| apply(ScenarioEdit { offline: self.offline, ..ScenarioEdit::new(world, self.view) }))
+        self.owner().update(|world| {
+            apply(ScenarioEdit {
+                continents: self.inputs.continents,
+                offline: self.offline,
+                ..ScenarioEdit::new(world, self.view)
+            })
+        })
     }
 
     #[cfg(not(test))]
@@ -1676,7 +1739,6 @@ pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_c
             running: shared.clock.saved().mTimeOfDayRuns,
             cinematic: input.cinematic,
             weather: shared.environment.enabled_manager().is_some(),
-            ..Default::default()
         };
     }
     let Some(w) = scene.view else { return CaptureClock::default() };

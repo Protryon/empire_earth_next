@@ -27,24 +27,59 @@ pub fn picker_reset() {
     super::picker::reset();
 }
 
-/// `ee_screens_aem_clear(&gAEManager)` (`effects` false) or `ee_screens_aem_clear_effects(&gAEManager)` (true)
-pub fn ae_clear(owner: &crate::sim_world::WorldCell, areas: &ee_sim::tech::area_records::AreaRecords, effects: bool) {
-    #[cfg(not(test))]
-    let m = crate::screens::ae_direct::aem_manager(areas);
-    #[cfg(not(test))]
-    if effects {
-        crate::screens::area_effect_ffi::ee_screens_aem_clear_effects(owner, areas, m)
-    } else {
-        crate::screens::area_effect_ffi::ee_screens_aem_clear(owner, areas, m)
-    }
-    #[cfg(test)]
-    {
-        let _ = (owner, areas);
-        panic!("no area effects in the tests ({effects})")
+/// Database teardown releases template slots first. Effects retain their
+/// templates independently, and can release units during their destruction.
+pub fn ae_clear(owner: &crate::sim_world::WorldCell, effects_only: bool) {
+    use ee_sim::tech::area_records::AreaLinks;
+    let pending = owner.update(std::panic::Location::caller(), |world| {
+        if !effects_only {
+            world.release_area_templates();
+        }
+        AreaLinks::release_active(world)
+    });
+    if let Some(links) = pending {
+        links.release(owner);
+        owner.update(std::panic::Location::caller(), |world| world.active_area_effects.clear());
     }
 }
 
 /// `ee_gamecpp_state_clear(&gGameState)`
 pub fn game_state_clear(owner: &crate::sim_world::WorldCell) {
     super::state::ee_gamecpp_state_clear(owner, super::global_objects::gGameState.as_mut_ptr().cast::<c_void>());
+}
+
+#[test]
+fn game_clear_keeps_the_catalog_until_database_teardown() {
+    use ee_sim::ids::AreaEffectHandle;
+    use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EE_AREA_EFFECT_HEALING};
+    use ee_sim::world::heads::AreaEffectHead;
+
+    let owner = crate::sim_world::WorldCell::isolated();
+    let areas = &owner.shared().areas;
+    let template = areas
+        .make_template(&EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() }, None)
+        .unwrap();
+    owner.update(std::panic::Location::caller(), |w| w.area_templates.extend([None, Some(template.clone())]));
+    for effects_only in [true, false] {
+        let effect = areas.effects.insert(AreaEffectHead {
+            template: Some(template.clone().into()),
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectFields::default(),
+        });
+        owner.update(std::panic::Location::caller(), |w| {
+            w.active_area_effects.items.push(AreaEffectHandle::from_raw(effect).unwrap())
+        });
+        ae_clear(&owner, effects_only);
+        owner.inspect(std::panic::Location::caller(), |w| {
+            assert!(w.active_area_effects.is_empty());
+            if effects_only {
+                assert_eq!(w.area_templates.len(), 2);
+                assert!(std::sync::Arc::ptr_eq(w.area_template(1).unwrap(), &template));
+                assert_eq!(std::sync::Arc::strong_count(&template), 2);
+            } else {
+                assert!(w.area_templates.is_empty());
+                assert_eq!(std::sync::Arc::strong_count(&template), 1);
+            }
+        });
+    }
 }

@@ -2101,18 +2101,10 @@ shims! {
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
     fn aes_effect_x(effect: usize) -> f32 = [records] civ_direct::aes_effect_x;
     fn aes_effect_y(effect: usize) -> f32 = [records] civ_direct::aes_effect_y;
-    fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
-    fn ae_template_dereference(t: usize) = [records] ae_direct::ae_template_dereference;
-    fn aem_effects_release(manager: usize) = [owner, records] ae_direct::aem_effects_release;
-    fn aem_templates_count(manager: usize) -> usize = [records] ae_direct::aem_templates_count;
-    fn aem_template_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_template_at;
-    fn aem_templates_clear(manager: usize) = [records] ae_direct::aem_templates_clear;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
     fn aec_checksum(effect: usize) -> i64 = [records] civ_direct::aec_checksum;
-    fn aec_template_count() -> usize = [records] civ_direct::aec_template_count;
-    fn aec_template_at(index: usize) -> usize = [records] civ_direct::aec_template_at;
     fn aec_media_count() -> u64 = ae_direct::aec_media_count;
     fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
 }

@@ -16,9 +16,6 @@ impl CarrierHost for Mock {
     fn tag(&mut self, carrier: u64, _plane: u64, index: i32) -> Option<Ge3DPoint> {
         self.tags.get(&(carrier, index)).copied()
     }
-    fn set_orientation(&mut self, _unit: u64, o: GeOrientation) {
-        self.say(format!("orientation {}", o.yaw));
-    }
     fn flight_command(&mut self, cls: u64, unit: u64) -> FlightCommand {
         let unit_type = self.unit(unit).class_fields.map_or(0, |c| u64::from(c.mUnitType));
         FlightCommand {
@@ -40,13 +37,10 @@ impl CarrierHost for Mock {
     fn fly_to_goal(&mut self, _class: u64, p: Ge3DPoint, _unit: u64) {
         self.say(format!("fly {} {} {}", p.x, p.y, p.z));
     }
-    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
-        (unit != 0).then(|| (self.location(unit), 0.))
-    }
     fn land(&mut self, unit: u64, landing: Landing) {
         let deck = landing.deck;
         if let Some(o) = landing.route(|edit| self.install_route(unit, edit)) {
-            self.set_orientation(unit, o);
+            self.say(format!("orientation {}", o.yaw));
         }
         self.say(format!("deck goal {} {} {}", deck.x, deck.y, deck.z));
     }
@@ -120,13 +114,44 @@ fn route_dock_takes_tag_two_or_the_centre() {
 
 #[test]
 fn return_to_airport_rolls_then_climbs() {
-    let (mut m, c, plane, _carrier) = carrier_world();
-    assert!(return_to_airport(&mut m, c, plane));
-    // identity orientation: 3 and 7 ahead along y; ground 0 (no tile in the mock's records); 3/4 of cruise 4
-    assert_eq!(
-        m.log,
-        ["drop_path", "waypoint 10.5 13.5 0.5 true", "waypoint 10.5 17.5 3.5 true", "orientation 0", "fly 10.5 17.5 3"]
-    );
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 20;
+    map.reserve_tiles(2);
+    map.reset_grid(400);
+    for y in [13, 17] {
+        let (id, _) = map.take_next_tile(0.5).unwrap();
+        map.set_grid_slot(10, y, Some(id));
+    }
+    world.install_map(map);
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    world.install_player_from_handle(owner, player);
+    let kind = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAirTrafficType = 1;
+    class.fields.mCruiseAltitude = 4.;
+    let class = world.unit_classes_mut().insert(kind, class);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mPlayer = Some(owner);
+    plane.unit.mUnitClass = Some(kind);
+    plane.waypoints = Some(Box::default());
+    plane.waypoints.as_deref_mut().unwrap().add([1.; 3], [0.; 3]);
+    let t = &mut plane.physical_model.location;
+    t.m[0][0] = 1.;
+    t.m[1][1] = 1.;
+    t.m[2][2] = 1.;
+    set_position(t, at(10.5, 10.5, 0.));
+    plane.complex.mOrientation.yaw = 1.;
+    let (key, plane) = world.units_mut().insert(plane, true);
+    assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(class), None);
+    assert_eq!(world.units().get(key).unwrap().waypoints.as_deref().unwrap().locations(), [[1.; 3]]);
+    crate::units::atc::initialize_player(&mut world, player);
+    assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(class), Some(at(10.5, 17.5, 3.)));
+    let record = world.units().get(key).unwrap();
+    assert_eq!(record.waypoints.as_deref().unwrap().locations(), [[10.5, 13.5, 0.5], [10.5, 17.5, 3.5]]);
+    assert_eq!(record.complex.mOrientation.yaw, 0.);
 }
 
 #[test]

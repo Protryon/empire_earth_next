@@ -694,7 +694,7 @@ impl EffectWork {
         match self {
             Self::Release(links) => links.release(owner),
             Self::Install(unit, template) => {
-                template.records.install_generated(owner, template.index, unit, template.variant);
+                template.records.install_generated(owner, unit, template.variant);
             }
         }
     }
@@ -1185,7 +1185,7 @@ impl crate::units::step::UnitStep<'_> {
         Some(self.world.units().handle_of_opt(target))
     }
 
-    fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
+    pub(super) fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
         while let Some(target) = self.build_queue(action) {
             if let Some(last) = FinalRelease::take(self.world, target) {
                 return Some(last);
@@ -1552,6 +1552,11 @@ pub(super) struct PendingLink {
 }
 
 impl PendingLink {
+    pub(super) fn projectile(step: super::step::UnitStep<'_>, next: u64) -> Option<(Self, FinalRelease)> {
+        let previous = Query::Owner.get(step.world, step.handle) as u64;
+        Self::begin(step, LinkChange { previous, next, link: Link::Owner })
+    }
+
     fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, FinalRelease)> {
         if change.unchanged() {
             return None;

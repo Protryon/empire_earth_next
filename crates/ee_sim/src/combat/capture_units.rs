@@ -324,14 +324,9 @@ pub(crate) mod game {
     pub(crate) struct ReadCapture {
         pub which: u32,
         pub func: u32,
-        pub unit: u64,
         pub target: u64,
         pub result: i32,
         pub extra: [u32; 3],
-    }
-
-    pub(crate) fn capture_read_for(world_owner: &dyn crate::world::game_hooks::GameWorld, cap: ReadCapture) {
-        capture_read_with(world_owner, cap.unit, |_| cap)
     }
 
     pub(crate) fn capture_read_with(

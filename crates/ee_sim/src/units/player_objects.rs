@@ -52,6 +52,12 @@ impl CivilizationFile {
         Self(Some(Vec::new()))
     }
 
+    /// Fresh standalone seats bypass the game's player allocation. Preserve
+    /// a scenario's installed filename when the record already exists.
+    pub(crate) fn ensure_allocated(&mut self) {
+        self.0.get_or_insert_default();
+    }
+
     pub fn assign_bytes(&mut self, bytes: &[u8]) {
         if let Some(text) = self.0.as_mut() {
             text.clear();
@@ -299,8 +305,9 @@ mod tests {
         name.assign_bytes(b"ignored");
         assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 0);
-        let mut name = CivilizationFile::allocated();
+        name.ensure_allocated();
         name.assign_bytes(b"a\xff\0ignored");
+        name.ensure_allocated();
         assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 3);
         assert_eq!(file.text, b"a\xff\0");

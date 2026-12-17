@@ -66,6 +66,7 @@ impl AnimationModel {
 /// No arena borrow survives the media callbacks made during construction.
 pub struct AreaTemplate {
     pub(super) variant: crate::tech::area_records::AreaVariant,
+    #[cfg(test)]
     pub(super) index: u32,
     pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
 }
@@ -74,7 +75,8 @@ impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
         (index > 0).then(|| Self {
-            variant: crate::tech::area_records::AreaVariant::capture(world),
+            variant: crate::tech::area_records::AreaVariant::capture(world, index as u32),
+            #[cfg(test)]
             index: index as u32,
             records: world.shared.areas.clone(),
         })
@@ -291,6 +293,7 @@ pub trait UnitServices {
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     #[cfg(test)]
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
+    #[cfg(test)]
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
     fn sight_on(&mut self, unit: u64, tile: (i64, i64));
     fn sight_off(&mut self, unit: u64, tile: (i64, i64));
@@ -418,6 +421,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn initialize_collision(&mut self, unit: u64, class: u64);
 
+    #[cfg(test)]
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
 
     #[cfg(test)]
@@ -1563,7 +1567,7 @@ impl Completion {
                                     super::atc::add_airport_in(step.world, control, super::host_fwd::p(self.part));
                                 }
                             }
-                            crate::cp::player_game::completion_context(step.world, player)
+                            crate::cp::player_game::computer_context(step.world, player)
                         };
                         return PartAction::Notify {
                             player,

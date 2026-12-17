@@ -535,15 +535,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
-    fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::can_reach_unit(h, unit, target),
-        )
-    }
-
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
     }

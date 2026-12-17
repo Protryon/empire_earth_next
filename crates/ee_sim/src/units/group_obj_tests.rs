@@ -298,17 +298,36 @@ impl GroupHost for World {
         });
         self.update_world(|world| change.apply(world, id))
     }
-    fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), _flags: &[u8; 17]) -> u64 {
-        self.log.push(format!("request {player_id} {from:?} {to:?}"));
+    fn request_cluster(
+        &mut self,
+        g: G,
+        cluster: ClusterRequest,
+        to: (i64, i64),
+        batch: &mut ClusterBatch,
+    ) -> Option<PathDelivery> {
+        let crate::astar::pm::PathCall::RequestPath {
+            player,
+            from,
+            to,
+            kind: 1,
+            revs: -1,
+            unlimited: false,
+            modifier: None,
+            flags,
+        } = cluster.call(to)
+        else {
+            panic!("expected group path request")
+        };
+        assert_eq!(flags.player, 0);
+        self.log.push(format!("request {player} {from:?} {to:?}"));
         self.next_path += 1;
-        self.store_path(
-            40 + self.next_path,
-            self.immediate,
-            vec![[from.0 as i32, from.1 as i32], [1, 1], [5, 2], [to.0 as i32, to.1 as i32]],
-        )
+        let path =
+            self.store_path(40 + self.next_path, self.immediate, vec![[from.0, from.1], [1, 1], [5, 2], [to.0, to.1]]);
+        self.prepare_path(g, cluster.reply(path), Some(batch))
     }
-    fn path_cancel(&mut self, path: u64) {
+    fn cancel_and_release(&mut self, path: u64) {
         self.log.push(format!("cancel {path:#x}"));
+        self.update_world(|world| request::release_in(world, path));
     }
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
         self.group_paths.push((unit, points.to_vec()));
@@ -318,9 +337,6 @@ impl GroupHost for World {
         if let Some((group, member)) = self.remove_on_delivery.take() {
             remove_unit(self, group, member);
         }
-    }
-    fn clear_build_targets(&mut self, unit: u64) {
-        self.log.push(format!("clear targets {unit:#x}"));
     }
     fn post_selection(&mut self, _: &crate::world::game_hooks::SharedWorld) {
         self.log.push("post selection".into());
@@ -837,6 +853,33 @@ fn missing_request_does_not_install_a_null_path() {
     add(&mut w, g, unit);
     assert!(w.prepare_path(g, PathWork::Reply(PathRequest::default()), None).is_none());
     w.inspect(|world, _| assert!(requests(world, g).is_empty()));
+}
+
+#[test]
+fn live_group_finishes_requests_even_without_a_path_manager() {
+    use crate::units::group_host::OwnedGroups;
+    use crate::world::game_hooks::TestOwner;
+    let owner = TestOwner::default();
+    let mut host = OwnedGroups::for_owner(&owner);
+    let (group, request, path) = host.update_world(|world| {
+        let mut member = Box::new(crate::world::Unit::new(true));
+        member.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, unit) = world.units_mut().insert(member, true);
+        let group = detached(world, &[unit]);
+        let cluster = Cluster { units: vec![unit], flags: [2; 17], ..Default::default() };
+        let request = ClusterRequest::prepare(world, world, group, &cluster);
+        let path = request::from_record_in(world, RequestRecord::default());
+        (group, request, path)
+    });
+    let crate::astar::pm::PathCall::RequestPath { flags, .. } = request.call((2, 1)) else { unreachable!() };
+    assert_eq!(flags.flags, [true; 17]);
+    assert!(host.request_cluster(group, request, (2, 1), &mut ClusterBatch::default()).is_none());
+    host.inspect(|world, _| {
+        assert!(requests(world, group).is_empty());
+        assert_eq!(request::get_in(world, path).unwrap().references(), 1);
+    });
+    host.cancel_and_release(path);
+    assert!(host.inspect(|world, _| request::get_in(world, path).is_none()));
 }
 
 #[test]

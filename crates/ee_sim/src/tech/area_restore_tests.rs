@@ -24,6 +24,7 @@ fn fixture() -> (World, UnitId, u64) {
 
 fn generated_effect(world: &mut World, key: UnitId, kind: i32) -> AreaEffectHandle {
     let handle = world.shared.areas.effects.insert(AreaEffectHead {
+        template: None,
         count: ae::EeAreaEffectCount { mReferenceCount: 1 },
         fields: ae::EeAreaEffectFields { mKind: kind, ..Default::default() },
     });
@@ -100,11 +101,14 @@ fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
     let (world, key, handle) = fixture();
     let store = WorldStore::new(world);
     let shared = store.shared();
-    shared.areas.append_template(
-        &ae::EeAreaEffectData { mID: 1, mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() },
-        None,
-    );
-    let effect = shared.areas.install_generated(&store, 0, handle, AreaVariant::default()).unwrap();
+    let template = shared
+        .areas
+        .make_template(&ae::EeAreaEffectData { mID: 1, mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() }, None);
+    let variant = store.update(|world| {
+        world.area_templates.push(template);
+        AreaVariant::capture(world, 0)
+    });
+    let effect = shared.areas.install_generated(&store, handle, variant).unwrap();
     store.update(|world| {
         assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(effect));

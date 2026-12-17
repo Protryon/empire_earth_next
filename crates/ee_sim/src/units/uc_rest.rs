@@ -794,11 +794,7 @@ pub mod game {
             crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other) != 0
         }
         fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
-            crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                unit,
-                other,
-            )
+            crate::combat::cg_query::can_reach_unit(self.records.owner, unit, other)
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {

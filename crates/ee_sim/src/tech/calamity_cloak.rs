@@ -34,11 +34,11 @@ impl Cloak {
         if unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world) })
+        Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world, CLOAK_TEMPLATE) })
     }
 
     pub(super) fn install(self, owner: &dyn GameWorld) -> Option<(Ge3DPoint, AreaEffectHandle)> {
-        self.records.install_at(owner, CLOAK_TEMPLATE, StepUnit::Retained(self.caster), self.variant)
+        self.records.install_at(owner, StepUnit::Retained(self.caster), self.variant)
     }
 }
 
@@ -47,25 +47,9 @@ pub(super) fn activate(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandl
         graphic_effect: class.effects[0],
         place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
-    let group = UnitStep::for_owner(owner, caster, |step| {
-        let unit = step.world.units_mut().get_mut(step.key?)?;
-        unit.complex.mCloaked = 1;
-        let player = unit.rts.mPlayer;
-        let capitol = unit
-            .unit
-            .mUnitClass
-            .and_then(|id| step.world.class(id))
-            .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
-        if capitol {
-            if let Some(player) = player.and_then(|id| step.world.player(id)) {
-                return Some(super::cloak_group::Capitol::collect(step.world, caster, player.raw_id(), area));
-            }
-        }
-        step.world.emit_effect(visual);
-        None
-    });
-    if let Some(group) = group {
-        group.apply(owner, class, visual);
+    let mut wave = super::cloak_group::Propagation::Start;
+    while let Some(event) = UnitStep::for_owner(owner, caster, |step| wave.advance(step, area, class.cost, visual)) {
+        event.deliver(owner);
     }
 }
 
@@ -125,20 +109,19 @@ pub(super) fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
 mod tests {
     use super::*;
     use crate::{
-        ids::AreaTemplateHandle,
-        tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateFields},
-        world::{game_hooks::TestOwner, heads::AreaEffectTemplateHead, outputs::Output, Unit},
+        tech::area_effect::EeAreaEffectTemplateFields,
+        world::{game_hooks::TestOwner, outputs::Output, Unit},
     };
 
-    fn add_template(records: &AreaRecords) {
-        let template = records.templates.insert(AreaEffectTemplateHead {
-            count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, ..Default::default() },
-            links: Default::default(),
-        });
+    fn add_template(world: &mut crate::World) {
+        let records = &world.shared.areas;
+        let template = records.template_from_parts(
+            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, ..Default::default() },
+            Default::default(),
+        );
         let mut slots = vec![None; CLOAK_TEMPLATE as usize + 1];
-        slots[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
-        records.manager.lock().unwrap().mTemplates = slots;
+        slots[CLOAK_TEMPLATE as usize] = Some(template);
+        world.area_templates = slots;
     }
 
     #[test]
@@ -170,7 +153,7 @@ mod tests {
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mCloaked = 1;
         let (key, caster) = world.units_mut().insert(unit, false);
-        add_template(&world.shared.areas);
+        add_template(&mut world);
         let launch = Cloak::prepare(&world, caster).unwrap();
         let owner = Session(WorldStore::new(world), key, Default::default());
         launch.install(&owner).unwrap();
@@ -192,7 +175,7 @@ mod tests {
         });
         let install = || owner.inspect(|world| Cloak::prepare(world, caster))?.install(owner);
         assert!(install().is_none());
-        add_template(&records);
+        owner.update(add_template);
         let (point, first) = install().unwrap();
         assert_eq!(point, at);
         let (_, second) = install().unwrap();

@@ -31,6 +31,8 @@ pub struct Batch<'a, 'b> {
 #[derive(Default)]
 pub struct Turn<'a> {
     pub local: Option<PlayerId>,
+    /// A completion belongs to its admitted batch. Pass None while draining tick debt.
+    pub dialog: Option<crate::scenario::round::DialogCompletion>,
     pub message_fields: &'a [replay::Supplement<'a>],
     pub scenario_game: bool,
     pub scripts: Option<Scripts<'a>>,
@@ -41,6 +43,7 @@ pub struct Turn<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ServerError {
     OutstandingTicks,
+    MissingDialogContext,
     Input(replay::Error),
     Tick(super::Error),
 }
@@ -83,6 +86,9 @@ impl Server {
                 return Err(ServerError::Input(replay::Error::Count));
             }
         }
+        if turn.dialog.is_some() && (batch.is_none() || turn.round.is_none()) {
+            return Err(ServerError::MissingDialogContext);
+        }
         for action in self.cursor.pending_daylight.drain(..) {
             if let Some(hour) = action.apply(clock) {
                 self.time_of_day = hour;
@@ -94,7 +100,7 @@ impl Server {
                 cheats_enabled: input.cheats_enabled,
                 victory: turn.round.as_ref().map(|round| round.victory),
             };
-            let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields };
+            let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields, dialog: turn.dialog };
             self.cursor
                 .play_with_local(store, rules, input.header, input.messages, local)
                 .map_err(ServerError::Input)?;

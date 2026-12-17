@@ -116,7 +116,6 @@ impl<'a, I: Iterator<Item = Visibility>> RecordUpdate<Option<crate::world::World
 
 enum Visibility {
     Terrain { source: MapSource, at: [i32; 2], on: bool },
-    Whole(MapPass),
     Tile(Change),
 }
 
@@ -132,10 +131,6 @@ impl Visibility {
         let change = match self {
             Self::Terrain { source, at, on } => {
                 terrain_sight(world, *source, *at, *on);
-                return None;
-            }
-            Self::Whole(pass) => {
-                pass.run(world, view);
                 return None;
             }
             Self::Tile(change) => change,
@@ -234,27 +229,39 @@ pub(super) fn circle(g: &mut OwnedGame<'_>, sight: Sight, player: u64, [x0, y0, 
     });
 }
 
+/// A whole-map pass has no callbacks. Resolve the player's publication,
+/// walk the terrain and record its final visibility in the same edit.
+impl<'a> RecordUpdate<Option<crate::world::WorldView<'a>>> for MapPass {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, save_view: Option<crate::world::WorldView<'a>>) {
+        let (player, kind) = match self {
+            Self::Fog(player) => (player, Sight::FogSeen),
+            Self::Explore(player) => (player, Sight::ExploreUnseen),
+            Self::PrepareSave => return self.run(world, save_view),
+        };
+        let seat = world.player_by_handle(player).map(PlayerView::from_player);
+        let token = crate::world::view::WorldPublication::for_player(seat).read();
+        let view = token.view();
+        self.run(world, view);
+        crate::app::sight_capture::record_pass(world, view, kind, player);
+    }
+}
+
 /// Clear the explored flags for every player on the save map.
 pub fn prepare_save_in(owner: &dyn GameWorld, token: &WorldRead) {
-    OwnedGame { owner, token }.single(Visibility::Whole(MapPass::PrepareSave))
+    MapPass::PrepareSave.commit_in(owner, token.view())
 }
 
 pub fn fog_seen_in(owner: &dyn GameWorld, player: u64) {
-    with_player_in(owner, player, |g| {
-        let rec = map_recording(g.token.view());
-        crate::app::sight_capture::whole(g.token, rec.as_deref(), Sight::FogSeen, player, || {
-            g.single(Visibility::Whole(MapPass::Fog(player)))
-        })
-    });
+    MapPass::Fog(player).commit_in(owner, None)
 }
 
 pub fn explore_unseen_in(owner: &dyn GameWorld, player: u64) {
-    with_player_in(owner, player, |g| {
-        let rec = map_recording(g.token.view());
-        crate::app::sight_capture::whole(g.token, rec.as_deref(), Sight::ExploreUnseen, player, || {
-            g.single(Visibility::Whole(MapPass::Explore(player)))
-        })
-    });
+    MapPass::Explore(player).commit_in(owner, None)
+}
+
+pub(crate) fn explore_unseen(world: &mut crate::World, player: u64) {
+    MapPass::Explore(player).apply(world, None)
 }
 
 /// Hold only handles across player changes. Each terrain borrow ends before the next

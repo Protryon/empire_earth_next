@@ -6,10 +6,20 @@
 //! Full archives support movement, attack-ground, attack-unit, healing, gathering,
 //! build/repair and pre-boarding transport and garrison orders.
 //! Complete rosters also preserve single-level cargo and off-map passenger records.
-//! Pending searches, groups and attached effects remain unsupported.
+//! Local, network and hot-key groups preserve selection order and formation sharing.
+//! Group checkpoints preserve running and pending orders, reservations and
+//! the finished list through the removal pass. Group path requests require
+//! the full match turn. Attached effects remain unsupported.
+#[path = "offline_units/group_lists.rs"]
+mod group_lists;
+#[path = "offline_units/group_order.rs"]
+mod group_order;
 
 #[path = "offline_units/attacks.rs"]
 mod attacks;
+#[path = "offline_units/selections.rs"]
+mod selections;
+use selections::Selections;
 #[path = "offline_units/cargo.rs"]
 mod cargo;
 use cargo::Cargo;
@@ -82,6 +92,10 @@ const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
 const TAGGED_GOALS: u32 = u32::from_le_bytes(*b"EEU7");
 // EEU8 preserves the inner version and appends cargo after all goal records.
 const CARGO: u32 = u32::from_le_bytes(*b"EEU8");
+// EEU9 prefixes the existing payload when the fixed selection slots have changed.
+const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
+// EEUA extends the selection section with running and pending orders.
+const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 // Optional tail of a complex record. Space units accumulate recoil after
@@ -131,6 +145,7 @@ pub struct UnitArchive {
     activity: Activity,
     queued: QueuedGoals,
     cargo: Cargo,
+    selections: Selections,
     placement: Option<Placement>,
     player: Option<PlayerId>,
     roster_only: bool,
@@ -141,7 +156,7 @@ impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
     /// supported seat in a match with other kinds of units.
     pub fn capture(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new())
+        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new(), false)
     }
 
     /// A placed seat must cover the entire placement chain. Independent
@@ -149,7 +164,7 @@ impl UnitArchive {
     /// Update order and pending step queues require a full archive if they
     /// contain a unit owned by this seat.
     pub fn capture_player(world: &World, player: PlayerId) -> Result<Self, &'static str> {
-        Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new())
+        Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new(), false)
     }
 
     pub fn player(&self) -> Option<PlayerId> {
@@ -163,6 +178,7 @@ impl UnitArchive {
         }
         if self.player.is_some_and(|id| !seats[id.index()])
             || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+            || self.selections.seats().any(|id| !seats[id.index()])
         {
             return Err("ordinary unit seat missing from roster");
         }
@@ -185,7 +201,8 @@ impl UnitArchive {
             let count = projectiles.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
         }
-        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles).map(Some)
+        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles, player.is_none())
+            .map(Some)
     }
 
     fn capture_scope(
@@ -194,6 +211,7 @@ impl UnitArchive {
         ids: &UnitsById,
         roster_only: bool,
         projectiles: &BTreeMap<UnitId, u32>,
+        with_group_routes: bool,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
@@ -349,12 +367,13 @@ impl UnitArchive {
                 },
             );
         }
-        let queued = QueuedGoals::capture(world, ids, &rows, player.is_none())?;
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
+        let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
+        let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
         queued.check_counts(world, ids, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
-        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo };
+        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -366,6 +385,7 @@ impl UnitArchive {
         self.activity.validate(self)?;
         self.queued.validate(self)?;
         self.cargo.validate(self)?;
+        self.selections.validate(self)?;
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
@@ -434,9 +454,10 @@ impl UnitArchive {
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
-        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new())?;
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), false)?;
         if !self.cargo.accepts(&current.cargo)
             || !self.queued.accepts(&current.queued)
+            || !self.selections.accepts(&current.selections)
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
@@ -454,6 +475,7 @@ impl UnitArchive {
         }
         self.queued.check_content(world, self, Some(&current.queued))?;
         self.cargo.check_content(world, self)?;
+        self.selections.check_content(world, self)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
@@ -465,6 +487,7 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         if self.player.is_none() {
+            self.selections.restore(world, &ids, &current.selections);
             self.cargo.restore(world, &ids, Some(&current.cargo));
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
@@ -496,7 +519,9 @@ impl Row {
                 idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
                 std::sync::atomic::Ordering::Relaxed,
             );
+            let group = u.complex.mActiveGroup;
             u.complex = idle.fields(command);
+            u.complex.mActiveGroup = group;
             idle.orders.apply(u);
         }
     }
@@ -588,6 +613,10 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        if !self.selections.is_empty() {
+            file.write_u32(if self.selections.has_orders() { GROUPS } else { SELECTIONS })
+                .map_err(|_| "cannot write selection header")?;
+        }
         if !self.cargo.is_empty() {
             file.write_u32(CARGO).map_err(|_| "cannot write cargo header")?;
         }
@@ -644,12 +673,18 @@ impl UnitArchive {
         if !self.cargo.is_empty() {
             self.cargo.write(&mut file).map_err(|_| "cannot write cargo")?;
         }
+        if !self.selections.is_empty() {
+            self.selections.write(&mut file).map_err(|_| "cannot write selections")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_orders = first == GROUPS;
+        let has_selections = first == SELECTIONS || has_orders;
+        let first = if has_selections { file.read_u32().map_err(|_| "missing selection payload")? } else { first };
         let has_cargo = first == CARGO;
         let first = if has_cargo { file.read_u32().map_err(|_| "missing cargo payload")? } else { first };
         let header = if matches!(first, LOCATIONS | TAGGED_GOALS) {
@@ -714,10 +749,15 @@ impl UnitArchive {
         } else {
             Cargo::default()
         };
+        let selections = if has_selections {
+            Selections::read(&mut file, rows.len(), has_orders).map_err(|_| "invalid selection section")?
+        } else {
+            Selections::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo };
+        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
         archive.validate()?;
         Ok(archive)
     }

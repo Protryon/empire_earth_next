@@ -54,14 +54,15 @@ pub(super) enum MediaStep {
     Published,
     Unit(i32),
     Replacement(i32),
-    Area(std::sync::Arc<super::area_records::AreaRecords>, u32),
+    Area(std::sync::Arc<super::area_records::AreaRecords>, Option<super::area_effect::EeAreaEffectTemplateLinks>),
 }
 
 impl MediaStep {
     fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
         let (class, buttons) = match self {
             Self::Published => return,
-            Self::Area(areas, index) => return areas.template_media(owner, index, load),
+            Self::Area(areas, Some(template)) => return areas.template_media(owner, template, load),
+            Self::Area(_, None) => return,
             Self::Unit(class) => (class, true),
             Self::Replacement(class) => (class, false),
         };
@@ -120,10 +121,13 @@ impl NodeMedia {
         for index in effects {
             let (_, step) = world.tech().research_step(self.node, Some(index), Some(100000));
             let effect = step.and_then(|step| step.effect);
-            // Pin the session catalog, then traverse it outside the edit. Each
+            // Copy this template’s media links before delivery. Each
             // graphic or sound can re-enter before the next effect is read.
             let step = effect.as_ref().and_then(|e| match e.mKind {
-                2 if e.mAttribute == 0x28 => Some(MediaStep::Area(world.shared.areas.clone(), e.mAreaEffect as u32)),
+                2 if e.mAttribute == 0x28 => Some(MediaStep::Area(
+                    world.shared.areas.clone(),
+                    world.area_template(e.mAreaEffect as u32).map(|t| t.links),
+                )),
                 0x13 => Some(MediaStep::Replacement(e.mNewUnitClass)),
                 _ => None,
             });
@@ -362,7 +366,7 @@ mod tests {
 
     // The final media object repeats the first graphic. Both acquisitions
     // must survive and must be balanced on unload, even without a renderer.
-    fn install_area_template(world: &crate::World) -> [std::sync::Arc<crate::geom::graphic_store::GraphicRow>; 2] {
+    fn install_area_template(world: &mut crate::World) -> [std::sync::Arc<crate::geom::graphic_store::GraphicRow>; 2] {
         use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
         use crate::tech::area_effect::EeAreaEffectData;
         use crate::world::graphic_effects::EffectRow;
@@ -381,7 +385,7 @@ mod tests {
         let effect = |object| Some(EffectRow { fields: Default::default(), object, linked: [0; 3] });
         shared.graphic_effects.replace(vec![None, effect(handles[0]), effect(handles[1])]);
         let data = EeAreaEffectData { mID: 1, mGraphicEffect: 1, mGraphicEffect18: 2, mMedia: 1, ..Default::default() };
-        shared.areas.append_template(&data, crate::ids::AreaMediaHandle::from_raw(handles[0]));
+        world.area_templates.push(shared.areas.make_template(&data, crate::ids::AreaMediaHandle::from_raw(handles[0])));
         handles.map(|handle| shared.graphics.lookup(handle).unwrap())
     }
 
@@ -417,9 +421,9 @@ mod tests {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
         let item = EeScenarioEvEffect { mKind: 6, mMediaIndex: 1, ..Default::default() };
-        let [_, old] = install_area_template(&world);
+        let [_, old] = install_area_template(&mut world);
         assert!(publish_asset(&mut world, &item, true));
-        let [_, current] = install_area_template(&world);
+        let [_, current] = install_area_template(&mut world);
         assert!(publish_asset(&mut world, &item, false));
         let outputs = world.take_outputs().unwrap();
         let [Output::GraphicMedia(first), Output::GraphicMedia(second)] = &outputs[..] else { panic!("item order") };
@@ -476,7 +480,7 @@ mod tests {
         let mut walk = NodeMedia::for_kind(store, n, 7).unwrap();
         assert_eq!(walk.id, 1074);
         use crate::world::game_hooks::{GameWorld, TestOwner};
-        let [primary, secondary] = install_area_template(&world);
+        let [primary, secondary] = install_area_template(&mut world);
         let _button = install_button(&mut world);
         let sound = std::sync::Arc::new(crate::units::audio::SoundRecord::new(Default::default()));
         world.shared.sounds.replace(std::iter::once((87, std::sync::Arc::downgrade(&sound), b"sample".as_slice())));

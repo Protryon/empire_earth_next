@@ -646,18 +646,13 @@ pub(super) use live::create_unit;
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::{
-        entry::{self, ScenarioGame},
-        host::EeScenarioHost,
-        run_state::EeScenarioRun,
-        world_views as views,
-    };
+    use crate::scenario::{entry, host::EeScenarioHost, run_state::EeScenarioRun, world_views as views};
     use crate::units;
     use ee_base::math::transform::RotationOrder;
 
-    impl<G: ScenarioGame> PlacementEffects for EeScenarioHost<'_, G> {
+    impl PlacementEffects for EeScenarioHost<'_> {
         fn create_effect_units(&mut self) {
-            entry::ee_scenario_en_effect_create_units::<G>(self.scene, self.ctx.host().effect);
+            entry::ee_scenario_en_effect_create_units(self.scene, self.ctx.host().effect);
         }
         fn set_area_location(&mut self, (x, y): (f32, f32)) {
             self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
@@ -694,7 +689,7 @@ mod live {
                         PlacementPhase::Depart(next)
                     }
                     PlacementAction::Find(area, kind, search) => {
-                        if entry::find_placement::<G>(scene, search, kind, &mut state.mPlace) {
+                        if entry::find_placement(scene, search, kind, &mut state.mPlace) {
                             PlacementPhase::Found(area)
                         } else {
                             PlacementPhase::Restore(area)
@@ -758,8 +753,8 @@ mod live {
         wall
     }
 
-    pub(in crate::scenario) fn create_unit<G: ScenarioGame>(
-        host: &mut EeScenarioHost<'_, G>,
+    pub(in crate::scenario) fn create_unit(
+        host: &mut EeScenarioHost<'_>,
         player: i32,
         unit_type: i32,
         copy_from: Option<u32>,
@@ -771,7 +766,7 @@ mod live {
             (records.creation().class(&search, unit_type, copy_from), search)
         });
         let point = &mut run.state.mCreateLocation;
-        if !entry::find_placement::<G>(host.scene, search, unit_type as u32, point) {
+        if !entry::find_placement(host.scene, search, unit_type as u32, point) {
             return;
         }
         // Placement can reenter. Resolve the owner and its technology
@@ -823,13 +818,7 @@ mod live {
                 Ok(unit) => break unit,
                 Err(pending) => pending,
             };
-            entry::ee_scenario_en_change_unit::<G>(
-                scene,
-                pending.target,
-                pending.change,
-                pending.maximum,
-                pending.random,
-            );
+            entry::ee_scenario_en_change_unit(scene, pending.target, pending.change, pending.maximum, pending.random);
         };
         if copy_from.is_none() {
             run.state.lists().created.push(id);

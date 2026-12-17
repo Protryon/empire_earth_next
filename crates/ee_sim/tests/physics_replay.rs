@@ -384,9 +384,11 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         });
         // Keep an independent reference to inspect after the manager releases its own.
         let areas = &shared.areas;
-        let id = areas
-            .effects
-            .insert(AreaEffectHead { count: EeAreaEffectCount { mReferenceCount: 1 }, fields: Default::default() });
+        let id = areas.effects.insert(AreaEffectHead {
+            template: None,
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: Default::default(),
+        });
         areas.effects.retain(id);
         store.update(|world| world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap()));
         (store, id)
@@ -663,7 +665,7 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
 fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_inputs() {
     use ee_sim::message_ids::EEMessageID;
     use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
-    let saved = physics::checkpoint_batch(8, &[]);
+    let saved = physics::checkpoint_batch(8, &[], None);
     let mut restored = RestoredBatch::restore(&saved).unwrap();
     let (batch, turn) = restored.resume(Turn::default());
     assert!(turn.scenario_game);

@@ -44,7 +44,7 @@ fn encode(snapshot: &[u8], start: u32, end: u32, scenario: bool) -> Vec<u8> {
     for tick in start + 1..=end {
         let commands = inputs(tick);
         if scenario {
-            let batch = super::physics::checkpoint_batch(tick, commands);
+            let batch = super::physics::checkpoint_batch(tick, commands, None);
             bytes.extend((batch.len() as u32).to_le_bytes());
             bytes.extend(batch);
             continue;

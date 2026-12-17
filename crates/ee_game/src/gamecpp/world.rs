@@ -378,7 +378,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
         super::app_direct::clear_effects(effects);
     }
     world_remove_all_units(w, owner);
-    crate::gamecpp::sim_calls::ae_clear(owner, &session.areas, true);
+    crate::gamecpp::sim_calls::ae_clear(owner, true);
     super::app_direct_ops::w_delete_scenario(owner, w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);
@@ -1492,8 +1492,12 @@ pub(crate) mod direct {
             let view = scope.view().expect("live scenario world");
             let owner = scope.owner.expect("live scenario owner");
             let shared = owner.shared();
-            let mut host =
-                ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(owner, &shared, view);
+            let mut host = ee_sim::scenario::entry::current_round(
+                owner,
+                &shared,
+                view,
+                crate::gamecpp::scenario_host::scenario_physics(),
+            );
             ee_sim::scenario::cinematic::end_cinematic(&mut host);
         });
         #[cfg(test)]

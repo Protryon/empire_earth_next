@@ -22,22 +22,29 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
     Dock(u64),
+    ReturnToAirport(u64),
     Land(super::cls_carrier::Landing),
     OrientAndDock(ee_base::math::types::GeOrientation),
 }
 
 impl RoutePlan {
     pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let mut new_goal = None;
-        let note = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+        enum FollowUp {
+            Dock(super::ucbd_note::Note),
+            NewGoal(Ge3DPoint),
+            Fly(u64, Ge3DPoint),
+        }
+        let follow_up = super::step::UnitStep::for_owner(owner, unit, |mut step| {
             let class = match self {
                 Self::Edit(route) => {
                     route.install(&mut step);
                     return None;
                 }
                 Self::Land(landing) => {
-                    new_goal = landing.install(step);
-                    return None;
+                    return landing.install(step).map(FollowUp::NewGoal);
+                }
+                Self::ReturnToAirport(class) => {
+                    return step.return_to_airport(class).map(|point| FollowUp::Fly(class, point));
                 }
                 Self::Dock(class) => class,
                 Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
@@ -48,13 +55,15 @@ impl RoutePlan {
             if note.is_on() {
                 note.s(step.world, unit);
             }
-            Some(note)
+            Some(FollowUp::Dock(note))
         });
-        if let Some(deck) = new_goal {
-            super::cls_host::set_flight_goal(owner, unit, deck, false);
-        }
-        if let Some(note) = note {
-            note.commit();
+        match follow_up {
+            Some(FollowUp::Dock(note)) => note.commit(),
+            Some(FollowUp::NewGoal(deck)) => super::cls_host::set_flight_goal(owner, unit, deck, false),
+            Some(FollowUp::Fly(class, point)) => {
+                super::cls_carrier::CarrierHost::fly_to_goal(&mut ClsGame::new(owner), class, point, unit);
+            }
+            None => {}
         }
     }
 }

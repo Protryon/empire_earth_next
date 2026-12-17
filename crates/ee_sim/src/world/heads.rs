@@ -115,20 +115,57 @@ pub struct ClientHead {
     pub fields: EeClientFields,
 }
 
-/// `EEAreaEffect : EeAreaEffectCount, EeAreaEffectFields` (player/tech round 8: a Rust-owned object, no vtable;
-/// the world's area records own it as this head).
-#[repr(C)]
+/// Effect fields can be copied without extending a template's lifetime.
 pub struct AreaEffectHead {
     pub count: EeAreaEffectCount,
     pub fields: EeAreaEffectFields,
+    pub template: Option<TemplateLink>,
 }
 
-/// `EEAreaEffectTemplate : EeAreaEffectCount, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks` (likewise).
-#[repr(C)]
+pub type AreaTemplate = std::sync::Arc<AreaEffectTemplateHead>;
+
+/// Each catalog slot and each effect retain the same immutable definition.
+#[derive(Debug)]
 pub struct AreaEffectTemplateHead {
-    pub count: EeAreaEffectCount,
     pub fields: EeAreaEffectTemplateFields,
     pub links: EeAreaEffectTemplateLinks,
+    pub(crate) graphics: std::sync::Arc<super::graphic_effects::GraphicEffects>,
+}
+
+impl Drop for AreaEffectTemplateHead {
+    fn drop(&mut self) {
+        for graphic in [self.links.mGraphicEffect, self.links.mGraphicEffect18].into_iter().flatten() {
+            self.graphics.release(graphic.raw());
+        }
+    }
+}
+
+/// The effect remains registered during owner and media callbacks. Its
+/// template can still be read if another effect or catalog holds it.
+pub enum TemplateLink {
+    Held(AreaTemplate),
+    Released(std::sync::Weak<AreaEffectTemplateHead>),
+}
+
+impl From<AreaTemplate> for TemplateLink {
+    fn from(template: AreaTemplate) -> Self {
+        Self::Held(template)
+    }
+}
+
+impl TemplateLink {
+    pub fn read<R>(&self, f: impl FnOnce(&AreaTemplate) -> R) -> R {
+        match self {
+            Self::Held(template) => f(template),
+            Self::Released(weak) => f(&weak.upgrade().expect("released area template")),
+        }
+    }
+    pub(crate) fn take(&mut self) -> AreaTemplate {
+        let Self::Held(template) = self else { unreachable!("already released") };
+        let weak = std::sync::Arc::downgrade(template);
+        let Self::Held(held) = std::mem::replace(self, Self::Released(weak)) else { unreachable!() };
+        held
+    }
 }
 
 #[cfg(test)]

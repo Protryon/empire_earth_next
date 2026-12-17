@@ -203,11 +203,6 @@ mod game {
     use crate::units::{step::UnitStep, uu_ffi::footprint_note};
     use crate::world::{game_hooks::GameWorld, UnitView};
 
-    pub(crate) enum Destination {
-        Tile(i32, i32),
-        Unit(u64),
-    }
-
     /// End the outer CNTQ only after any footprint and planet edits finish.
     pub(crate) fn can_get_to_in(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
         let input = ReachInput::read(world, unit).expect("a live unit");
@@ -228,26 +223,9 @@ mod game {
         result
     }
 
-    /// A vanished target does not emit a CNTQ record. Assign the planet
-    /// in the same edit that determined the complex unit needs one.
-    pub(crate) fn can_get_to_unit_safe(owner: &dyn GameWorld, unit: u64, destination: Destination) -> bool {
-        UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
-            let tile = match destination {
-                Destination::Tile(x, y) => (x, y),
-                Destination::Unit(target) => {
-                    let target = world.units().get_by_handle(target)?;
-                    (target.rts.mTileX, target.rts.mTileY)
-                }
-            };
-            Some(can_get_to_in(world, unit, tile))
-        })
-        .unwrap_or(false)
-    }
-
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
     pub fn can_get_to_unit(owner: &dyn GameWorld, unit: u64, x: i32, y: i32) -> bool {
-        can_get_to_unit_safe(owner, unit, Destination::Tile(x, y))
+        UnitStep::for_owner(owner, unit, |step| can_get_to_in(step.world, unit, (x, y)))
     }
 
     /// `EEAIContinentManager::UpdateWallUnit(unit, now)` with its CNTQ record (kind 24, the unit's id, `now`, the

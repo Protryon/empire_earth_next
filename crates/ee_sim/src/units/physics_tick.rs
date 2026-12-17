@@ -15,6 +15,12 @@ pub struct TickStart {
 }
 
 impl SessionClock {
+    /// Legacy saves divide the base frequency by the current game speed.
+    /// Use the saved speed before applying the next cinematic speed change.
+    pub fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
+        (self.saved().mTicksPerGameSecond * previous_speed).round() as u32
+    }
+
     pub fn set_rate(&self, ticks_per_second: u32, speed: f32) {
         self.configure_rate(ticks_per_second, speed, false);
     }

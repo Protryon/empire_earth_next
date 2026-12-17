@@ -664,11 +664,23 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn replace_resource<H: CuHost + ?Sized>(h: &mut H, mut source: super::step::StepUnit, resource: u64) -> u64 {
+pub(super) fn replace_resource<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, resource: u64) -> u64 {
+    replace_resource_if(h, source, resource, |_| Ok::<_, std::convert::Infallible>(())).unwrap()
+}
+
+/// Decide whether to replace the current claim before releasing it. Admission
+/// runs once, even when waking a worker or releasing a holder needs reentry.
+#[cfg(not(test))]
+pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
+    h: &mut H,
+    mut source: super::step::StepUnit,
+    resource: u64,
+    admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
+) -> Result<u64, E> {
     use super::step::{StepUnit, UnitStep};
     use super::uu_ffi::ResourceSearch;
-    enum Stage {
-        Begin,
+    enum Stage<F> {
+        Begin(F),
         AfterSearch,
         AfterRelease,
     }
@@ -676,31 +688,32 @@ pub(super) fn replace_resource<H: CuHost + ?Sized>(h: &mut H, mut source: super:
         Search(ResourceSearch),
         Release(super::cu_records::FinalRelease),
     }
-    let mut stage = Stage::Begin;
+    let mut stage = Stage::Begin(admit);
     loop {
         let (unit, pause) = UnitStep::for_owner(h.world_owner(), source, |mut step| {
             let unit = step.handle;
-            if matches!(stage, Stage::Begin) {
+            if matches!(stage, Stage::AfterRelease) {
+                step.install_resource(resource);
+                return Ok((unit, None));
+            }
+            if let Stage::Begin(admit) = stage {
+                admit(&mut step)?;
                 match ResourceSearch::release(&mut step) {
                     None => {
                         if resource != 0 {
                             step.acquire_resource(resource);
                         }
-                        return (unit, None);
+                        return Ok((unit, None));
                     }
-                    Some(Some(search)) => return (unit, Some(Pause::Search(search))),
+                    Some(Some(search)) => return Ok((unit, Some(Pause::Search(search)))),
                     Some(None) => {}
                 }
             }
-            if matches!(stage, Stage::AfterRelease) {
-                step.install_resource(resource);
-                return (unit, None);
-            }
-            (unit, step.detach_resource(resource).map(Pause::Release))
-        });
+            Ok((unit, step.detach_resource(resource).map(Pause::Release)))
+        })?;
         source = StepUnit::Handle(unit);
         stage = match pause {
-            None => return unit,
+            None => return Ok(unit),
             Some(Pause::Search(search)) => {
                 let waiting = search.waiting_worker(h.world_owner());
                 wake_worker(h, unit, waiting);
