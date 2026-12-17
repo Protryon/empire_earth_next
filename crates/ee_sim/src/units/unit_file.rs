@@ -104,10 +104,10 @@ impl SaveRecords<'_> {
 impl QueueWriter for SaveRecords<'_> {
     type Entry = GoalCall;
     fn write_u32(&mut self, value: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(&mut self.file.file(), value)
+        ee_base::fs::FsWrite::write_u32(&mut self.file.file(), value).code()
     }
     fn write_u8(&mut self, value: u8) -> i32 {
-        ee_base::fs::FsWrite::write_u8(&mut self.file.file(), value)
+        ee_base::fs::FsWrite::write_u8(&mut self.file.file(), value).code()
     }
     fn write_bool(&mut self, value: bool) -> i32 {
         self.write_u8(u8::from(value))
