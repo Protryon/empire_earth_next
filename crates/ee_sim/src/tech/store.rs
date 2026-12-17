@@ -314,8 +314,12 @@ impl<'a> TechEdit<'a> {
         super::nodes::TreeMutation::new(self.0, id)
     }
 
-    pub(super) fn publish_media(self, media: &mut super::node_media::MediaWalk<'_>, player: usize, load: bool) -> bool {
-        media.publish_next(self.0, player, load)
+    pub(super) fn publish_media(
+        self,
+        media: &mut super::node_media::MediaWalk<'_>,
+        load: bool,
+    ) -> Option<super::node_media::MediaStep> {
+        media.publish_next(self.0, load)
     }
 }
 

@@ -1,6 +1,6 @@
 # Simulation output authority audit
 
-Static trace of `4c55bf78cf` for the [deterministic engine plan](ee-sim-deterministic-engine.md). **Turret geometry now survives media unload, and queued draws no longer delay effect unit releases.** Remaining risks include nested class loads skipped without a consumer, live model and tag reads, renderer-held units and shared effect IDs.
+Static trace of `4c55bf78cf` with the round 167 technology media change for the [deterministic engine plan](ee-sim-deterministic-engine.md). **Turret geometry now survives media unload, and queued draws no longer delay effect unit releases.** Remaining risks include calamity asset loads skipped without a consumer, live model and tag reads, renderer-held units and shared effect IDs.
 
 This audit identifies branches and writes in code. It does not establish a first divergent tick or claim a measured checksum difference. Paths start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Dispatch lines refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L654) at this revision.
 
@@ -34,7 +34,7 @@ There are **ten direct turret count reads** under S/units, S/combat and S/world 
 | Barrier and dispatch | What a missing consumer skips |
 | --- | --- |
 | `UpgradeMedia` 702 | G/sim_world.rs:637–652 and S/world/game_hooks.rs:379 run the same `UpgradeDriver` for direct requests. Its steps in S/units/upgrade_media.rs update counts and links and can initiate more class, template, research or sound work. The standalone shortcut covers direct submissions only. |
-| `TechMedia` 716 | S/tech/node_media.rs:60–78 emits ordered class and button work. G/tech_tree/host.rs:18–70 processes area templates, buttons, items, sounds and a sleep. Class paths in G/preload.rs:41–56 and G/gamecpp/mod.rs:614–620 submit further upgrade work. Dropping the outer request also skips these nested submissions. |
+| `TechMedia` 716 | G/tech_tree/host.rs still handles area templates, buttons, items, sounds and a sleep. Round 167 removed the player address and class callbacks. S/tech/node_media.rs submits class and button upgrades directly in order, including replacement classes before sleep. S/tech/nodes.rs now submits the obsolete-class unload before clearing its flag. See [the standalone reference-count regression](../../crates/ee_sim/tests/standalone_tech_media.rs). |
 | `OrderMedia` 699 | G/gamecpp/calamity_objects.rs:355–405 handles retained sounds and camera shake. Its class loader at 511–535 also enters S/units/player_rest.rs:824 for on-demand unit media checks, then loads class and button media. These requests carry live handles. |
 | `SoundMedia` 706–710 | On nonzero loader status G calls S/units/upgrade_media.rs:94–99 to clear a still-matching pending sound slot. No consumer means no failure write. This affects later cues. No combat dependency was established. |
 | `Audio` 698, `ScenarioSound` 712 | Voice control and playback in G/preload_media.rs. No device result is returned to the simulation in these arms. |

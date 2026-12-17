@@ -10,7 +10,6 @@ use super::load;
 use super::objects as ob;
 use crate::gamecpp::P;
 use ee_sim::tech::node_media::cost_string;
-use ee_sim::units::upgrade_media::Request;
 
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
@@ -18,17 +17,15 @@ const TK_OK: i64 = 0;
 pub(crate) fn media(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     areas: &ee_sim::tech::area_records::AreaRecords,
-    player: P,
     what: Media,
     id: i32,
     load: bool,
 ) {
     let id = id as i64;
-    let op = match what {
+    match what {
         Media::Button => {
             let data = owner.inspect(|world| world.data().clone());
             ee_sim::world::unit_class_fields::ButtonHandle::from_index(&data, id as i32).load_media(&data, load);
-            return;
         }
         Media::AreaEffect => {
             // gAEManager's template media (the original's unload called LoadTemplateMedia again)
@@ -36,38 +33,19 @@ pub(crate) fn media(
             areas.template_media(owner, id as u32, load);
             #[cfg(test)]
             let _ = areas;
-            return;
         }
         Media::Item => {
             // EEMedia::Get(id)->LoadMedia() / UnloadMedia()
             let item = crate::preload_media::media_get(id as u32 as u64);
             crate::preload_media::media_load(item, load);
-            return;
         }
         Media::Sound => {
             crate::gamecpp::sound_object_load(id as i32, load);
-            return;
-        }
-        Media::Class => {
-            if load {
-                crate::preload::set_unit_class_media(owner, player, id);
-                return;
-            }
-            Request::Unload
-        }
-        Media::ClassButtons => {
-            if load {
-                Request::LoadButtons
-            } else {
-                Request::UnloadButtons
-            }
         }
         Media::Sleep => {
             ee_base::plat_core::time::sleep(1);
-            return;
         }
-    };
-    crate::gamecpp::player_class_media(owner, player, id as i32, op);
+    }
 }
 
 pub(crate) fn show_epoch_name() {
