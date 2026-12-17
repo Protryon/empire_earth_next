@@ -106,6 +106,9 @@ impl Load {
             valid: false,
         }
     }
+    pub(super) fn container(&self) -> u64 {
+        self.container.object()
+    }
     pub(super) fn unit_tile(&self) -> [i32; 2] {
         self.unit_tile.into()
     }
@@ -1183,7 +1186,7 @@ impl ManifestRead {
                     i64::from(l.valid),
                     l.units.len() as i64,
                 ]);
-                l.container.object() as i64
+                l.container() as i64
             }
         }
     }
