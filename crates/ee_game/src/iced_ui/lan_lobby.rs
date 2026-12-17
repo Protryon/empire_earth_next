@@ -119,7 +119,6 @@ pub struct Texts {
     pub lobby_music: String,
     pub show_games_in_progress: String,
     pub show_confirmations: String,
-    pub default_tab_label: String,
     pub connection_speed_label: String,
     pub connection_speeds: Vec<String>,
     pub username_label: String,
@@ -128,7 +127,6 @@ pub struct Texts {
     pub local_address_label: String,
     pub lan_broadcast_port_label: String,
     pub change_label: String,
-    pub choose_network_adapter: String,
     pub reset_filters: String,
     pub restore_defaults: String,
     pub browser: browser::Labels,
@@ -187,7 +185,6 @@ impl Texts {
             lobby_music: get("LobbyOptions", "LobbyMusic"),
             show_games_in_progress: get("LobbyOptions", "ShowGamesInProgress"),
             show_confirmations: get("LobbyOptions", "ShowConfirmations"),
-            default_tab_label: get("LobbyOptions", "DefaultTab"),
             connection_speed_label: get("LobbyOptions", "ConnectionSpeed"),
             connection_speeds,
             username_label: get("LobbyOptions", "UsernamePrompt"),
@@ -196,7 +193,6 @@ impl Texts {
             local_address_label: get("LobbyOptions", "LocalAddress"),
             lan_broadcast_port_label: get("LobbyOptions", "LANBroadcastPort"),
             change_label: get("LobbyOptions", "Change"),
-            choose_network_adapter: get("LobbyOptions", "ChooseNetworkAdapter"),
             reset_filters: get("LobbyOptions", "ResetFilters"),
             restore_defaults: get("LobbyOptions", "RestoreDefaults"),
             browser: browser::Labels::read(get),
@@ -398,13 +394,11 @@ pub enum Message {
     ConfirmCreateGame,
     CancelCreateGame,
     ToggleOptionFlag(LobbyOptionFlag),
-    CycleDefaultTab,
     CycleConnectionSpeed,
     CycleLanUsername,
     AddLanUsername,
     RemoveLanUsername,
     ChangeLanBroadcastPort,
-    ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
     HelpBack,
@@ -432,12 +426,10 @@ pub enum Action {
     JoinGame { target: info::Target, password: String },
     HostGame { name: String, password: String },
     SetOptionFlag { flag: LobbyOptionFlag, value: bool },
-    SetDefaultTab(String),
     SetConnectionSpeed(usize),
     AddLanUsername,
     RemoveLanUsername,
     ChangeLanBroadcastPort,
-    ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
     HelpAction(HelpAction),
@@ -726,17 +718,6 @@ impl LanLobbyScreen {
                 *slot = !*slot;
                 vec![Action::SetOptionFlag { flag, value: *slot }]
             }
-            Message::CycleDefaultTab => {
-                let t = &self.snapshot.texts;
-                let choices = [&t.title, &t.direct_connect, &t.options_tab, &t.help_tab];
-                let cur = choices
-                    .iter()
-                    .position(|c| c.eq_ignore_ascii_case(&self.snapshot.options.default_tab))
-                    .unwrap_or(0);
-                let next = choices[(cur + 1) % choices.len()].clone();
-                self.snapshot.options.default_tab = next.clone();
-                vec![Action::SetDefaultTab(next)]
-            }
             Message::CycleConnectionSpeed => {
                 let count = self.snapshot.texts.connection_speeds.len().max(1);
                 let next = (self.snapshot.options.connection_speed_index + 1) % count;
@@ -757,7 +738,6 @@ impl LanLobbyScreen {
             Message::AddLanUsername => vec![Action::AddLanUsername],
             Message::RemoveLanUsername => vec![Action::RemoveLanUsername],
             Message::ChangeLanBroadcastPort => vec![Action::ChangeLanBroadcastPort],
-            Message::ChooseNetworkAdapter => vec![Action::ChooseNetworkAdapter],
             Message::ResetFilters => {
                 self.snapshot.server_lists = Default::default();
                 vec![Action::ResetFilters]
@@ -1035,31 +1015,7 @@ impl LanLobbyScreen {
             ));
         }
 
-        // Right column of Common Options: Default Tab, Connection Speed, Username + Add/Remove
-        let default_tab_val = if o.default_tab.is_empty() { t.title.clone() } else { o.default_tab.clone() };
-        let tab_combo: Element<'_, Message, R> =
-            LobbyCombo::new(skin.combo_button.clone(), default_tab_val.clone(), lbl_px, sx, sy, true)
-                .lobby_font(&self.fonts, default, sy)
-                .on_press_maybe(Some(Message::CycleDefaultTab))
-                .into();
-        layers.push(place_design(
-            opt.default_tab_combo,
-            size,
-            ProbeWrap::new("lan_opt_default_tab", default_tab_val, tab_combo),
-        ));
-        layers.push(place_design(
-            opt.default_tab_label,
-            size,
-            container(
-                text(t.default_tab_label.trim_end_matches(':').to_owned())
-                    .size(lbl_px)
-                    .font(normal())
-                    .color(Color::WHITE),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(alignment::Vertical::Center),
-        ));
+        // Right column of Common Options: Connection Speed, Username + Add/Remove
 
         let speed_val = t
             .connection_speeds
@@ -1171,17 +1127,6 @@ impl LanLobbyScreen {
             opt.btn_change_port,
             size,
             ProbeWrap::new("lan_opt_change_port", t.change_label.clone(), change_port_btn),
-        ));
-
-        let adapter_btn: Element<'_, Message, R> = self
-            .option_button(t.choose_network_adapter.clone(), sx, sy)
-            .translucent(true)
-            .on_press(Message::ChooseNetworkAdapter)
-            .into();
-        layers.push(place_design(
-            opt.btn_choose_adapter,
-            size,
-            ProbeWrap::new("lan_opt_adapter", t.choose_network_adapter.clone(), adapter_btn),
         ));
 
         // ---- Bottom-right Reset Filters / Restore Defaults buttons

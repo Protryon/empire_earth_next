@@ -1413,21 +1413,6 @@
       ]
     },
     {
-      "id": "lobby_dialog_adapter_select",
-      "screen": "lobby_dialogs",
-      "form_id": null,
-      "view": "Lobby Dialog — Choose Network Adapter",
-      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Choose Network Adapter...: the lobby's ChooseNetworkAdapterDialog (InitLogic control 3) listing this machine's adapters and the test profile's fake one (EE_TEST_FAKE_ADAPTER, the same on both runs), drawn by the lobby or by iced LobbyDialogs (ChooseNetworkAdapter, its rows read from the lobby's list, Activate selecting the row in it); cancelled",
-      "milestone": "host-dialog-adapter",
-      "exercise": "won",
-      "golden": "lobby_dialog_choose_adapter",
-      "simulator_test": "lobby_dialogs_tests::simulator_choose_network_adapter_and_probes",
-      "exclusion_reason": null,
-      "code": [
-        "lobby_dialog:ChooseNetworkAdapter"
-      ]
-    },
-    {
       "id": "lobby_dialog_password_friend",
       "screen": "lobby_dialogs",
       "form_id": null,

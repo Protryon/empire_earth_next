@@ -124,15 +124,6 @@ fn shell_dialog(dialog: Dialog) -> lobby_dialogs::LobbyDialog {
             let (lan, game) = shell::lan_port_dialog_ports();
             lobby_dialogs::LobbyDialog::LanPort(lobby_dialogs::LanPortDialog::new(lan, game))
         }
-        Dialog::ChooseAdapter { rows, selected } => {
-            let adapters = rows
-                .into_iter()
-                .map(|r| lobby_dialogs::NetworkAdapterEntry { host: r.host, name: r.name, ip_text: r.address })
-                .collect();
-            lobby_dialogs::LobbyDialog::ChooseNetworkAdapter(lobby_dialogs::ChooseNetworkAdapterDialog::from_lobby(
-                adapters, selected,
-            ))
-        }
     }
 }
 
@@ -196,9 +187,6 @@ fn shell_dialog_action(action: lobby_dialogs::Action) {
         lobby_dialogs::Action::SetLanPort(port) => {
             shell::submit_lan_port(port);
         }
-        lobby_dialogs::Action::SelectNetworkAdapter(host) => {
-            shell::choose_adapter(host);
-        }
         lobby_dialogs::Action::ConfirmAccepted
         | lobby_dialogs::Action::CancelStatus
         | lobby_dialogs::Action::DismissDialog => shell::end_dialog(),
@@ -218,7 +206,6 @@ pub fn dialog_name() -> &'static str {
         Some(D::LanPort(_)) => "lan_port",
         Some(D::Password(_)) => "password",
         Some(D::AddFriend(_)) => "add_friend",
-        Some(D::ChooseNetworkAdapter(_)) => "choose_adapter",
         Some(D::ConnectWait(_)) => "connect_wait",
         Some(D::LobbyFile(_)) => "lobby_file",
         Some(D::Status(_)) => "status_wait",

@@ -6,8 +6,9 @@
 
 use core::ffi::c_void;
 
+use ee_render::dx7::api::Gx;
 use ee_render::dx7::api::SurfaceDescription;
-use ee_render::dx7::gx::{RawGx, RawHost};
+use ee_render::dx7::gx::RawHost;
 use ee_render::ge::cppobj::SurfaceShell;
 
 use crate::gamecpp::records;
@@ -27,12 +28,13 @@ pub(crate) fn desc(surface: usize) -> SurfaceDescription {
     surface_shell(surface).surface().desc
 }
 
-pub(crate) fn surface_lock(surface: usize, lock: bool) {
+/// The surface locked (`lock`) or unlocked through the caller's GX.
+pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: usize, lock: bool) {
     let object = surface_shell(surface).surface();
     if lock {
-        object.lock(&mut RawGx, &mut RawHost);
+        object.lock(&mut gx, &mut RawHost);
     } else {
-        object.unlock(&mut RawGx, &mut RawHost);
+        object.unlock(&mut gx, &mut RawHost);
     }
 }
 
@@ -45,9 +47,9 @@ pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
-pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
+pub fn raster_restore_all(mut gx: &mut dyn Gx, rasterizer: usize, screen: u32) -> i32 {
     let dd = rs(rasterizer, screen).with_display(|display| display.display()).expect("screen initialized");
-    ee_render::dx7::screen::restore_all(&mut RawGx, &mut RawHost, dd)
+    ee_render::dx7::screen::restore_all(&mut gx, &mut RawHost, dd)
 }
 /// `GetSecondarySurface(inScreen)`.
 pub fn raster_secondary(rasterizer: usize, screen: u32) -> usize {
@@ -92,6 +94,7 @@ pub fn raster_alpha_ref_zero(_rasterizer: usize, _screen: u32) {
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
 pub fn raster_create_surface(
+    mut gx: &mut dyn Gx,
     rasterizer: usize,
     screen: u32,
     description: &mut SurfaceDescription,
@@ -99,7 +102,7 @@ pub fn raster_create_surface(
 ) -> i32 {
     let mut surface = None;
     let result = rs(rasterizer, screen)
-        .with_display(|display| display.create_surface(&mut RawGx, &mut RawHost, description, &mut surface))
+        .with_display(|display| display.create_surface(&mut gx, &mut RawHost, description, &mut surface))
         .expect("screen initialized");
     *slot = surface.map_or(core::ptr::null_mut(), |s| core::ptr::with_exposed_provenance_mut(s.handle()));
     result
@@ -119,9 +122,9 @@ pub fn surf_height(surface: usize) -> u32 {
 pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
     surface_shell(surface).surface().locked_pixels32()
 }
-/// Copy the requested logical region between two live GE surfaces.
-pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
-    surface_shell(from).copy_to(surface_shell(to), source, destination)
+/// Copy the requested logical region between two live GE surfaces, through the caller's GX.
+pub fn surf_copy(gx: &mut dyn Gx, from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
+    surface_shell(from).copy_to(gx, surface_shell(to), source, destination)
 }
 
 // ---- the mouse (`gMouse`: its record and input lock, made and deleted here)

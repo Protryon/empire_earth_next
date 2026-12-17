@@ -51,6 +51,8 @@ struct World {
     side: i32,
     file: [u32; 3],
     errors: Vec<String>,
+    /// The surface the last successful lock locked.
+    locked: Option<usize>,
 }
 
 thread_local! {
@@ -306,19 +308,22 @@ impl TextureHost for Fake {
         emit(format!("SetLogicalShift {} {shift}", name(surface)));
         with(|w| w.objects.get_mut(&surface).unwrap().surf.as_mut().unwrap().shift = shift);
     }
-    fn surface_lock(&self, surface: usize) -> i32 {
+    fn surface_lock(&self, _gx: &mut dyn Gx, surface: usize) -> i32 {
         let r = answer() as i32;
         emit(format!("Lock {} = {r}", name(surface)));
+        with(|w| w.locked = (r == OK).then_some(surface));
         r
     }
-    fn surface_unlock(&self, surface: usize) -> i32 {
+    fn surface_unlock(&self, _gx: &mut dyn Gx, surface: usize) -> i32 {
         let r = answer() as i32;
         emit(format!("Unlock {} = {r}", name(surface)));
         r
     }
-    fn surface_memory(&self, surface: usize) -> (*mut u8, u32) {
-        // an address the replay recognizes: the stored frames are empty
-        ((surface << 16) as *mut u8, bytes_per_row(&surf(surface).desc))
+    fn with_locked_bytes(&self, surface: usize, f: &mut dyn FnMut(&mut [u8], u32)) {
+        // a scratch image of the locked surface's size: the stored frames are empty
+        let desc = surf(surface).desc;
+        let bytes_per_row = bytes_per_row(&desc);
+        f(&mut vec![0; bytes_per_row as usize * desc.height as usize], bytes_per_row);
     }
     fn surface_description(&self, surface: usize) -> EeGeSurfaceDescription {
         surf(surface).desc
@@ -330,15 +335,15 @@ impl TextureHost for Fake {
         let s = surf(surface);
         (s.desc.width >> s.shift, s.desc.height >> s.shift)
     }
-    fn copy_with_filter(&self, from: usize, to: usize, copy: &EeGeTexCopy) {
+    fn copy_with_filter(&self, _gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy) {
         emit(format!("CopyWithFilter {} {} {} {}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
     }
-    fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
+    fn copy_to(&self, _gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
         let r = answer() as i32;
         emit(format!("CopyTo {} {} {} {} 0 = {r}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
         r
     }
-    fn create_surface(&self, screen: usize, d: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
+    fn create_surface(&self, _gx: &mut dyn Gx, screen: usize, d: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
         if peek().ends_with("= 8") {
             emit(format!("CreateSurface W{screen} {} = 8", desc_text(d)));
             return Err(8);
@@ -351,8 +356,9 @@ impl TextureHost for Fake {
     fn texture_new(&self, manager: usize) -> usize {
         new_texture(manager)
     }
-    fn texture(&self, texture: usize) -> *mut EeGeTexture {
-        tex(texture)
+    fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
+        // SAFETY: a live texture of the fake world, distinct from the caller's
+        unsafe { &mut *tex(texture) }
     }
     fn texture_reference_count(&self, texture: usize) -> u32 {
         with(|w| w.objects[&texture].refs)
@@ -415,7 +421,7 @@ fn state_line(t: usize) -> String {
     let mut l = format!(
         "tex {} r{refs} m{managed} st[{} {} {} {} {} {} {} {}] c({} {}) ft{} d{data:x} uv{} ff{format} f{frame_no} fc{count} fpr{per_row} ml{mips} drop{drop} {compressed}{promoted}{changed}{create} pack{}/{} sur{} scr{screen} fr{}",
         name(t),
-        name(stage.texture as usize),
+        name(stage.texture),
         stage.color_mode,
         stage.alpha_mode,
         stage.texture_addressing_mode,
@@ -454,7 +460,7 @@ fn state_line(t: usize) -> String {
     }
     if frames.is_some() {
         let first = view(t, |x| x.frame_texture_at(0));
-        l += &format!(" gft{} st{}", name(first), name(stage.texture as usize));
+        l += &format!(" gft{} st{}", name(first), name(stage.texture));
     }
     l
 }
@@ -541,7 +547,7 @@ fn act(line: &str) {
         "SetStageTexture" => {
             emit(line.to_string());
             let other = if f[3] == "0" { 0 } else { object(f[3]) };
-            change(t, |x| x.set_stage_texture(other as *mut c_void));
+            change(t, |x| x.set_stage_texture(other));
         }
         "SetFrame" => {
             emit(line.to_string());
@@ -566,16 +572,17 @@ fn act(line: &str) {
         }
         "Lock" => {
             emit(line.to_string());
-            let (r, m, bpr) = match change(t, |x| x.lock()) {
-                Ok((m, bpr)) => (OK, m as usize, bpr),
-                Err(e) => (e, 0, 0),
-            };
+            let r = change(t, |x| x.lock(&mut crate::ge::cppobj::outer_gx()));
+            let mut bpr = 0;
+            if r == OK {
+                change(t, |x| x.with_locked_bytes(&mut |_, b| bpr = b));
+            }
             let surface = view(t, |x| x.surface());
-            emit(format!("= {r} {} {bpr}", (m == surface << 16) as u8));
+            emit(format!("= {r} {} {bpr}", (with(|w| w.locked) == Some(surface)) as u8));
         }
         "Unlock" => {
             emit(line.to_string());
-            let r = change(t, |x| x.unlock());
+            let r = change(t, |x| x.unlock(&mut crate::ge::cppobj::outer_gx()));
             emit(format!("= {r}"));
         }
         "Recreate" => {
@@ -699,7 +706,7 @@ fn a_new_texture_is_one_frame_with_point_filtering_and_clamped_addressing() {
     let t = new_texture(MANAGER_BASE + 1);
     view(t, |x| {
         let stage = *x.stage();
-        assert_eq!(stage.texture as usize, t);
+        assert_eq!(stage.texture, t);
         assert_eq!((stage.color_mode, stage.alpha_mode), (STAGE_OP_TEXTURE, STAGE_OP_TEXTURE));
         assert_eq!((stage.min_filter_mode, stage.mag_filter_mode, stage.mip_filter_mode), (0, 0, 1));
         assert_eq!(x.frame_texture(), t);

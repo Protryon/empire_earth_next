@@ -322,6 +322,128 @@ pub trait Gx {
     }
 }
 
+/// A borrowed GX is a GX: a caller's `&mut dyn Gx` handed on to the generic DX7 functions (`&mut gx`).
+impl Gx for &mut (dyn Gx + '_) {
+    fn create_display(&mut self) -> Result<GxDisplay, GxError> {
+        (**self).create_display()
+    }
+    fn release_display(&mut self, dd: GxDisplay) {
+        (**self).release_display(dd)
+    }
+    fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError> {
+        (**self).direct3d(dd)
+    }
+    fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError> {
+        (**self).display_caps(dd)
+    }
+    fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError> {
+        (**self).available_video_memory(dd, caps)
+    }
+    fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError> {
+        (**self).device_identifier(dd)
+    }
+    fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
+        (**self).devices(direct3d, f)
+    }
+    fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError> {
+        (**self).create_device(direct3d, iid, target)
+    }
+    fn release_device(&mut self, d: GxDevice) {
+        (**self).release_device(d)
+    }
+    fn remove_all_lights(&mut self, d: GxDevice) {
+        (**self).remove_all_lights(d)
+    }
+    fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
+        (**self).begin_scene(d)
+    }
+    fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
+        (**self).end_scene(d)
+    }
+    fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError> {
+        (**self).set_render_target(d, target)
+    }
+    fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError> {
+        (**self).set_viewport(d, v)
+    }
+    fn clear_device(&mut self, d: GxDevice, rect: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError> {
+        (**self).clear_device(d, rect, flags, color, z)
+    }
+    fn display_modes(&mut self, dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError> {
+        (**self).display_modes(dd, f)
+    }
+    fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError> {
+        (**self).display_mode(dd)
+    }
+    fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
+        (**self).set_display_mode(dd, mode)
+    }
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError> {
+        (**self).set_cooperative_level(dd, window, flags)
+    }
+    fn test_cooperative_level(&mut self, dd: GxDisplay) -> Result<(), GxError> {
+        (**self).test_cooperative_level(dd)
+    }
+    fn restore_all_surfaces(&mut self, dd: GxDisplay) -> Result<(), GxError> {
+        (**self).restore_all_surfaces(dd)
+    }
+    fn device_caps(&mut self, d: GxDevice) -> DevCaps {
+        (**self).device_caps(d)
+    }
+    fn texture_formats(&mut self, d: GxDevice, f: &mut dyn FnMut(&PixelFormat) -> bool) -> Result<(), GxError> {
+        (**self).texture_formats(d, f)
+    }
+    fn release_surface(&mut self, s: GxSurface) {
+        (**self).release_surface(s)
+    }
+    fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        (**self).attach_surface(s, o)
+    }
+    fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        (**self).detach_surface(s, o)
+    }
+    fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface> {
+        (**self).attached_surface(s, caps)
+    }
+    fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
+        (**self).fill_surface(s, rect, color)
+    }
+    fn copy_surface(
+        &mut self,
+        target: GxSurface,
+        destination: IRect,
+        source: GxSurface,
+        source_rect: IRect,
+        flags: u32,
+    ) -> Result<(), GxError> {
+        (**self).copy_surface(target, destination, source, source_rect, flags)
+    }
+    fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
+        (**self).flip_surface(s, flags)
+    }
+    fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
+        (**self).lock_surface(s)
+    }
+    fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+        (**self).unlock_surface(s)
+    }
+    fn set_surface_key(&mut self, s: GxSurface, color: u32) {
+        (**self).set_surface_key(s, color)
+    }
+    fn restore_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+        (**self).restore_surface(s)
+    }
+    fn create_surface(&mut self, dd: GxDisplay, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
+        (**self).create_surface(dd, desc)
+    }
+    fn capture_state(&mut self) -> CaptureState {
+        (**self).capture_state()
+    }
+    fn set_capture_state(&mut self, state: CaptureState) {
+        (**self).set_capture_state(state)
+    }
+}
+
 /// The C++ services the plug-in's algorithms call, apart from GX: `PlatSleep`, `ESRecordNativeError`.
 pub trait Host {
     fn sleep(&mut self, milliseconds: u32);

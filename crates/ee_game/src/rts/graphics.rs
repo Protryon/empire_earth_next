@@ -277,7 +277,7 @@ ee_base::seam! {
     fn objects_push(graphics: usize, object: usize) = rust::objects_push;
     fn objects_pop(graphics: usize) = rust::objects_pop;
     fn objects_clear(graphics: usize) = rust::objects_clear;
-    fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_restore_all;
+    fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 = rust::raster_restore_all;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
@@ -345,6 +345,10 @@ mod rust {
     }
     pub fn render(graphics: usize, draw_mouse: bool, show_scene: bool) {
         super::render(&mut Ffi, graphics, draw_mouse, show_scene)
+    }
+    /// The screen's surfaces restored on the graphics thread, which does not hold the system there yet.
+    pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
+        crate::rts::ge_direct::raster_restore_all(&mut ee_render::dx7::gx::RawGx, rasterizer, screen)
     }
     pub fn game_restore_surfaces(graphics: usize) -> i32 {
         game::ee_gamecpp_gfx_restore_surfaces(graphics as *mut c_void)
