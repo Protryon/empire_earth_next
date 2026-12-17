@@ -11,6 +11,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::tech::civ_session::{Replay, ReplayKind};
+#[cfg(test)]
 use ee_sim::tech::civilization::UpgradeBudget;
 
 use crate::gamecpp::persistent::Pf;
@@ -61,30 +62,6 @@ pub fn ee_gamecpp_civ_add_points(owner: &dyn ee_sim::world::game_hooks::GameWorl
 /// `gGameOptions.mAllowCustomCivs` (the lobby's options: off, every upgrade is affordable).
 pub(crate) fn allow_custom() -> bool {
     crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
-}
-
-/// Read the buyer and the rules from the same session. During editor setup
-/// there may be a staged buyer before the game publishes its world records.
-fn current_budget(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> Option<(UpgradeBudget, bool)> {
-    if player == 0 {
-        return None;
-    }
-    let (budget, published) = ee_sim::tech::store::with_in(owner, |_, world| {
-        let budget = UpgradeBudget::snapshot_in(world, player)?;
-        let published =
-            ee_sim::world::WorldView::from_world(world).map(|view| view.lobby_options().get().mAllowCustomCivs);
-        Some((budget, published))
-    })?;
-    Some((budget, published.unwrap_or_else(allow_custom)))
-}
-
-pub fn ee_gamecpp_civ_can_afford_all(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
-    items: &[u32],
-) -> bool {
-    let Some((budget, allow)) = current_budget(owner, player) else { return false };
-    budget.affords_all(items, allow)
 }
 
 #[cfg(not(test))]

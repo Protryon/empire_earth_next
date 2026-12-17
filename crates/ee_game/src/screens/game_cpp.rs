@@ -1918,9 +1918,6 @@ shims! {
     fn ib_goals_empty(unit: usize) -> bool = ui14a_direct::ib_goals_empty;
     fn ib_goal_front_none(unit: usize) -> bool = ui14a_direct::ib_goal_front_none;
     // Network civilization requests (gamecpp/message.rs)
-    fn civf_can_buy() -> bool = civ_direct::civf_can_buy;
-    fn civf_custom_civs() -> bool = civ_direct::civf_custom_civs;
-    fn civf_scenario_game() -> bool = civ_direct::civf_scenario_game;
     fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
     fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
     fn civf_send(message: usize) = civ_direct2::civf_send;

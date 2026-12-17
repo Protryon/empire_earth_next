@@ -761,52 +761,6 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
     });
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    CanBuy,
-    Purchased,
-    AcceptsCustom,
-    Afford,
-    Grant(i32),
-    Refuse,
-}
-
-/// A network upgrade request and the validation steps it visited.
-struct Files {
-    name: Vec<u8>,
-    upgrades: Vec<u32>,
-    log: Vec<Step>,
-    flags: [bool; 4],
-}
-
-impl UpgradeRequest for Files {
-    fn can_buy(&mut self) -> bool {
-        self.log.push(Step::CanBuy);
-        self.flags[0]
-    }
-    fn purchased(&mut self) -> bool {
-        self.log.push(Step::Purchased);
-        self.flags[1]
-    }
-    fn accepts_custom(&mut self) -> bool {
-        self.log.push(Step::AcceptsCustom);
-        self.flags[2]
-    }
-    fn details(&self) -> (&[u8], u32, &[u32]) {
-        (&self.name, self.name.len() as u32 - 1, &self.upgrades)
-    }
-    fn can_afford_all(&mut self) -> bool {
-        self.log.push(Step::Afford);
-        self.flags[3]
-    }
-    fn grant(&mut self, id: i32) {
-        self.log.push(Step::Grant(id))
-    }
-    fn refuse(&mut self) {
-        self.log.push(Step::Refuse)
-    }
-}
-
 #[test]
 fn only_the_premade_filename_selects_a_localized_name() {
     let _fixture = CivFixture::empty();
@@ -828,7 +782,7 @@ fn only_the_premade_filename_selects_a_localized_name() {
 
 #[test]
 fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
-    let _fixture = CivFixture::empty();
+    let mut world = crate::World::new();
     let civs = [EeTechCivEntry {
         mIndex: 1,
         mFileName: name("Ab"),
@@ -836,21 +790,34 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
         mNameID: 55,
         ..Default::default()
     }];
-    with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
-    let grant = |flags: [bool; 4], upgrades: Vec<u32>| {
-        let mut h = Files { name: b"Ab\0".to_vec(), upgrades, log: Vec::new(), flags };
-        let granted = request_upgrades(&mut h);
-        (granted, h.log.last().copied().unwrap())
+    let tables = world.tech_mut().civ_mut();
+    tables.load_premade(&bytes_of(&civs));
+    let mut category = EeTechCivCategory { mCost: 4, ..Default::default() };
+    category.mLevels[6].mBonus = 0.25;
+    tables.add_category(&category);
+    let mut player = Box::new(crate::world::Player::new());
+    player.civilization.mAvailablePoints = 25;
+    let handle = world.register_unplaced_player(player);
+    let mut rules = RequestRules { game: Some(RequestOptions::default()), editor: false, lobby_custom: true };
+    let grant = |world: &crate::World, rules, upgrades: &[u32]| {
+        UpgradeRequest { name: b"Ab\0", upgrades }.validate(world, handle, handle, rules).ok()
     };
-    // premade and matching: granted with its name id
-    assert_eq!(grant([false, false, false, true], vec![7]), (true, Step::Grant(55)));
-    // not matching
-    assert_eq!(grant([false, false, false, true], vec![8]), (false, Step::Refuse));
-    // any civilization: name id 0
-    assert_eq!(grant([false, false, true, true], vec![8]), (true, Step::Grant(0)));
-    // one purchase and done already
-    assert_eq!(grant([true, true, true, true], vec![8]), (false, Step::Refuse));
-    assert_eq!(grant([true, false, true, true], vec![8]), (true, Step::Grant(0)));
-    // not affordable
-    assert_eq!(grant([false, false, true, false], vec![8]), (false, Step::Refuse));
+    assert_eq!(grant(&world, rules, &[7]), Some(55));
+    assert_eq!(grant(&world, rules, &[8]), None);
+    rules.game.as_mut().unwrap().allow_custom = true;
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
+    // The second copy uses the stepped price. Neither quote spends points.
+    assert_eq!(grant(&world, rules, &[7, 7]), None);
+    rules.lobby_custom = false;
+    assert_eq!(grant(&world, rules, &[7, 7]), Some(0));
+    let player = world.player_by_handle_mut(handle).unwrap();
+    assert!(player.civilization.mPurchasedUpgrades.as_slice().is_empty());
+    assert_eq!(player.civilization.mAvailablePoints, 25);
+    player.saved.mCivUpgradesPurchased = true;
+    assert_eq!(grant(&world, rules, &[8]), None);
+    rules.game = Some(RequestOptions { scenario: true, allow_custom: false });
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
+    rules.game = Some(RequestOptions::default());
+    rules.editor = true;
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
 }

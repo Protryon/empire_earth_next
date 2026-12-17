@@ -253,77 +253,49 @@ pub(crate) fn execute_local_civ_request(m: P) {
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]
 pub(crate) fn civ_upgrades_requested(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+    use ee_sim::tech::civ_file::{RequestRules, UpgradeRequest};
     let index = get_byte(m, 1);
-    let mut request = CivRequest {
-        owner,
-        index,
-        player: world_player(i64::from(index)),
-        name: super::mrecord::string(m),
-        upgrades: civ_upgrades(m),
+    let requester = world_player(i64::from(index)) as u64;
+    let local = current() as u64;
+    let name = super::mrecord::string(m);
+    let upgrades = civ_upgrades(m);
+    let request = UpgradeRequest { name: &name, upgrades: &upgrades };
+    let rules = RequestRules {
+        game: crate::screens::civ_direct::request_options(),
+        editor: Ffi.civf_in_scenario_editor(),
+        lobby_custom: crate::civilization::allow_custom(),
     };
-    ee_sim::tech::civ_file::request_upgrades_for(owner, &mut request);
-}
-
-#[cfg(not(test))]
-struct CivRequest<'a> {
-    owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
-    index: u8,
-    player: P,
-    name: std::sync::Arc<[u8]>,
-    upgrades: Vec<u32>,
-}
-
-#[cfg(not(test))]
-impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
-    fn can_buy(&mut self) -> bool {
-        Ffi.civf_can_buy()
-    }
-    fn purchased(&mut self) -> bool {
-        psaved(self.player).mCivUpgradesPurchased
-    }
-    fn accepts_custom(&mut self) -> bool {
-        Ffi.civf_custom_civs() || Ffi.civf_scenario_game() || Ffi.civf_in_scenario_editor()
-    }
-    fn details(&self) -> (&[u8], u32, &[u32]) {
-        (&self.name, ee_base::plat_core::utf8::char_len(&self.name) as u32, &self.upgrades)
-    }
-    fn can_afford_all(&mut self) -> bool {
-        crate::civilization::ee_gamecpp_civ_can_afford_all(self.owner, self.player as u64, &self.upgrades)
-    }
-    fn grant(&mut self, name_id: i32) {
-        use super::mrecord::{new_record, EeGamecppMrValue as V};
-        let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&self.upgrades));
-        let message = new_record(
-            ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
-            &[V::integer(i64::from(self.index)), V::integer(i64::from(name_id)), list, V::string(&self.name)],
-        );
-        if Ffi.civf_multiplayer() {
-            Ffi.civf_send(message);
-        } else {
-            civ_upgrades_purchased(self.owner, message);
-            Ffi.civf_release(message);
+    match owner.inspect(|world| request.validate(world, requester, local, rules)) {
+        Ok(name_id) => {
+            use super::mrecord::{new_record, EeGamecppMrValue as V};
+            let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&upgrades));
+            let message = new_record(
+                ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
+                &[V::integer(i64::from(index)), V::integer(i64::from(name_id)), list, V::string(&name)],
+            );
+            if Ffi.civf_multiplayer() {
+                Ffi.civf_send(message);
+            } else {
+                civ_upgrades_purchased(owner, message);
+                Ffi.civf_release(message);
+            }
         }
-    }
-
-    fn refuse(&mut self) {
-        use crate::screens::scratch::WideSlot as S;
-        use crate::screens::str_direct::scratch;
-        Ffi.civf_strings_clear();
-        Ffi.civf_text_clear();
-        Ffi.civf_refuse_format();
-        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
-        let local = current() as u64;
-        let refusal = self
-            .owner
-            .inspect(|world| ee_sim::units::player_objects::CivRefusal::snapshot(world, self.player as u64, local));
-        let names = [refusal.requester, self.name.to_vec(), refusal.local];
-        use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
-        let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
-        let text = c_format(&format, &args);
-        super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
-        Ffi.civf_chat_type();
-        Ffi.civf_chat();
-        refusal.random.generate_int(0, 1);
+        Err(refusal) => {
+            use crate::screens::scratch::WideSlot as S;
+            use crate::screens::str_direct::scratch;
+            Ffi.civf_strings_clear();
+            Ffi.civf_text_clear();
+            Ffi.civf_refuse_format();
+            let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
+            let names = [refusal.requester.as_slice(), name.as_ref(), refusal.local.as_slice()];
+            use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+            let args: Vec<EeScreensSeltArg> = names.into_iter().map(EeScreensSeltArg::Text).collect();
+            let text = c_format(&format, &args);
+            super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
+            Ffi.civf_chat_type();
+            Ffi.civf_chat();
+            refusal.finish();
+        }
     }
 }
 
