@@ -820,7 +820,7 @@ fn gltf_shared_frames_lods_and_engine_preload_behavior() {
 
     // Multi-LOD CemModel conversion
     let cem = CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 1, frame: 1, sub_model: 0, lod: 2 }),
         name: b"lod_test".to_vec(),
         center: vec![0.5, 0.5, 0.0],

@@ -3,14 +3,14 @@
 //! commit that added the cache, fixtures and retail models, until the GE model went.)
 
 use super::*;
-use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons};
+use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons, ModelError};
 use crate::renderer::model_store::ModelDrawState;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 /// A two-level model with two frames and a second level of detail, and its one sub-model with two frames.
 fn tank() -> CemModel {
     let child_cem = CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 1 }),
         name: b"turret_sub".to_vec(),
         center: vec![0.5, 0.25, 1.0],
@@ -55,7 +55,7 @@ fn tank() -> CemModel {
     };
 
     CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 2, frame: 2, sub_model: 1, lod: 2 }),
         name: b"tank_root".to_vec(),
         center: vec![0.1, 0.2, 0.3],
@@ -369,7 +369,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
 fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
-    let refused = CemModel { result: 9, ..hierarchy() };
+    let refused = CemModel { result: Err(ModelError::Refused), ..hierarchy() };
     assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), None);
     let b = cache.store(&owner.shared.collision, b"b", &hierarchy(), &[]).unwrap();
     let a = cache.store(&owner.shared.collision, b"a", &hierarchy(), &[]).unwrap();

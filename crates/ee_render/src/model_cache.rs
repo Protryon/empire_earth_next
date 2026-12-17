@@ -376,7 +376,7 @@ impl ModelCache {
         } else {
             built.push(BuiltNode::refused());
         }
-        if model.result != OK {
+        if model.result.is_err() {
             return None;
         }
         self.release_retired();
