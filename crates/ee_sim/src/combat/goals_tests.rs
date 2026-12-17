@@ -23,6 +23,14 @@ impl Answers {
 }
 
 impl LocalConditions for Answers {
+    type Surface = Read;
+    fn surface(&mut self, water: bool) -> Self::Surface {
+        if water {
+            Read::WaterImpact
+        } else {
+            Read::GroundImpact
+        }
+    }
     type Aim = FacingCheck;
     type Reach = ReachTest;
     fn reach(&mut self, test: ReachTest) -> Self::Reach {
@@ -83,11 +91,9 @@ impl Triggers for Answers {
     fn targetable(&mut self) -> bool {
         self.answer(Read::Targetable) != 0
     }
-    fn ground_impact(&mut self) -> bool {
-        self.answer(Read::GroundImpact) != 0
-    }
-    fn water_impact(&mut self) -> bool {
-        self.answer(Read::WaterImpact) != 0
+    type Surface = Read;
+    fn finish_impact(&mut self, surface: Self::Surface) -> bool {
+        self.answer(surface) != 0
     }
 }
 fn rec(kind: CombatGoal, event: u32) -> EeCombatConditionIn {
@@ -637,5 +643,27 @@ fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
         let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
         assert_eq!(anim, if stops { 6 } else { 0 });
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, if stops { 1 } else { 3 });
+    }
+}
+
+#[test]
+fn surface_impacts_record_only_after_the_goal_borrow() {
+    for kind in [CombatGoal::Projectile, CombatGoal::Missile, CombatGoal::Torpedo] {
+        for (event, tag) in [(T_PROJECTILE_HIT_GROUND, Read::GroundImpact), (T_PROJECTILE_HIT_WATER, Read::WaterImpact)]
+        {
+            let mut record = rec(kind, event);
+            let mut host = Answers::with(&[(tag, 1)]);
+            let sample = prepare(kind, &mut record, &mut host);
+            assert_eq!(record.reads, 0);
+            assert!(host.asked.is_empty());
+            let out = condition(kind, &mut record, &mut host, sample);
+            let ignored = kind == CombatGoal::Torpedo && event == T_PROJECTILE_HIT_WATER;
+            assert_eq!(out.result, i32::from(!ignored));
+            assert_eq!(record.reads, i32::from(!ignored));
+            if !ignored {
+                assert_eq!(record.log[0].code, tag as i32);
+                assert_eq!(host.asked, [tag]);
+            }
+        }
     }
 }

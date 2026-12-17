@@ -274,6 +274,8 @@ impl ReachTest {
 
 /// Only queries which can share the goal record's borrow.
 pub(super) trait LocalConditions {
+    type Surface;
+    fn surface(&mut self, water: bool) -> Self::Surface;
     type Aim;
     type Reach;
     fn reach(&mut self, test: ReachTest) -> Self::Reach;
@@ -297,8 +299,8 @@ pub(super) trait Triggers {
     fn can_reach_tile(&mut self) -> bool;
     fn impact_unit(&mut self) -> bool;
     fn targetable(&mut self) -> bool;
-    fn ground_impact(&mut self) -> bool;
-    fn water_impact(&mut self) -> bool;
+    type Surface;
+    fn finish_impact(&mut self, surface: Self::Surface) -> bool;
 }
 /// The record and the host: every lazy read goes through here, logged in order.
 struct Reads<'a, H> {
@@ -336,23 +338,30 @@ impl<H> Reads<'_, H> {
     }
 }
 
-pub(super) enum Condition<A, R> {
+pub(super) enum Condition<A, R, S> {
+    Surface { water: bool, sample: S },
     Reach(ReachTest, R),
     Done(bool),
     Facing(FacingCheck, A),
     Deferred,
 }
 
-/// Resolve pure decisions while the records are borrowed. Carry only the
-/// selected aim across the release, before graphics and capture callbacks.
+/// Resolve local decisions while the records are borrowed. Carry the
+/// selected impact, reach or aim into the callback phase.
 pub(super) fn prepare<H: LocalConditions>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
-) -> Condition<H::Aim, H::Reach> {
+) -> Condition<H::Aim, H::Reach, H::Surface> {
     let i = *rec;
     let mut r = Reads { rec, host };
     let result = match (kind, i.event) {
+        (CombatGoal::Projectile | CombatGoal::Missile | CombatGoal::Torpedo, T_PROJECTILE_HIT_GROUND) => {
+            return Condition::Surface { water: false, sample: r.host.surface(false) }
+        }
+        (CombatGoal::Projectile | CombatGoal::Missile, T_PROJECTILE_HIT_WATER) => {
+            return Condition::Surface { water: true, sample: r.host.surface(true) }
+        }
         (CombatGoal::AttackUnit, T_UNIT_IN_WEAPON_RANGE) => {
             let test = if i.convert != 0 && i.crusader != 0 { ReachTest::Range } else { ReachTest::Weapon };
             return Condition::Reach(test, r.host.reach(test));
@@ -407,7 +416,7 @@ pub(super) fn condition<H: Triggers>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
-    pending: Condition<H::Aim, H::Reach>,
+    pending: Condition<H::Aim, H::Reach, H::Surface>,
 ) -> EeCombatConditionOut {
     let mut r = Reads { rec, host };
     match pending {
@@ -416,6 +425,10 @@ pub(super) fn condition<H: Triggers>(
         Condition::Facing(check, aim) => {
             let answer = r.flag(check.tag(), |h| h.faces(check, aim));
             return goal_out(if matches!(check, FacingCheck::Moving) { !answer } else { answer });
+        }
+        Condition::Surface { water, sample } => {
+            let tag = if water { Read::WaterImpact } else { Read::GroundImpact };
+            return goal_out(r.flag(tag, |h| h.finish_impact(sample)));
         }
         Condition::Deferred => {}
     }
@@ -513,11 +526,9 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOu
             i.goal_kind == GOAL_ATTACK_UNIT || r.base() != 0
         }
         T_FLIGHT_TIME_ALARM if !missile => i.flight_time >= i.flight_time_max,
-        T_PROJECTILE_HIT_GROUND => r.flag(Read::GroundImpact, H::ground_impact),
         T_UNIT_TARGET_NO_LONGER_VALID => {
             i.goal_kind == GOAL_ATTACK_UNIT && (i.target_hp < 1 || (i.target_complex != 0 && i.target_container != 0))
         }
-        T_PROJECTILE_HIT_WATER => r.flag(Read::WaterImpact, H::water_impact),
         T_NEW_TARGET_SELECTED => true,
         T_UNIT_HIT_SPACE if missile => false,
         // the base class's test, its `long` returned as it is
@@ -529,7 +540,6 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOu
 /// `EEUCTorpedo::EvaluateCondition` (the other triggers: `EEUCMissile`'s test, a host read).
 fn torpedo<H: Triggers>(r: &mut Reads<'_, H>) -> EeCombatConditionOut {
     let result = match r.rec.event {
-        T_PROJECTILE_HIT_GROUND => i32::from(r.flag(Read::GroundImpact, H::ground_impact)),
         T_PROJECTILE_HIT_WATER => 0,
         _ => r.base(),
     };
