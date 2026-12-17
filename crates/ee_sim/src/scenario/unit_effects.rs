@@ -964,11 +964,25 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     });
     scene.edit(|edit| edit.set_member_stance(0, Stance::Lock(true)));
     assert!(owner.inspect(|w| w.units().get(root).unwrap().complex.mIsLocked));
+    let graphic = owner.update(|w| {
+        drop(w.take_outputs());
+        w.shared.graphic_effects.fixture(
+            ee_data::tables::EeDataGraphicEffectFields { mKind: 0x10, mDetailLevel: 2, ..Default::default() },
+            0,
+        )
+    });
+    assert_eq!(GraphicKind::from_id(0x10), GraphicKind::AreaIcon);
+    let mut icons = 0;
+    assert!(scene.edit(|edit| edit.place_next_icon(0, graphic, &mut icons)));
+    let outputs = owner.update(crate::World::take_outputs).unwrap();
+    assert!(matches!(outputs.as_slice(), [crate::world::outputs::Output::AreaIcon(icon)]
+        if icon.source == id && icon.unit == first && icon.reserved.is_none()));
     owner.update(|w| {
         let store = w.scenario_mut();
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
         store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout class");
     });
+    assert!(!scene.edit(|edit| edit.place_next_icon(0, graphic, &mut icons)));
     assert!(cast().is_none());
     assert!(next().is_none());
     assert_eq!(rename(RenameTarget::Members(0)), RenameResult::EmptySelection);
