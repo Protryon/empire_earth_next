@@ -220,6 +220,14 @@ mod tests {
         assert_eq!(input, &[99]);
         assert_eq!(ai.fields.lists().history, [(42, 7)]);
         assert_eq!(ai.town, [32, -5]);
+        let mut initialized = EeCpFields { mSeed: 7, mLists: Some(Default::default()), ..Default::default() };
+        initialized.lists_mut().history.push((3, 5));
+        initialized.lists_mut().kill.push(42);
+        save::overlay_current(&mut initialized, &ai.fields);
+        assert_eq!(initialized.mSeed, 7);
+        assert_eq!(initialized.lists().kill, [42]);
+        assert_eq!(initialized.lists().history, [(42, 7)]);
+        assert_eq!((initialized.mNextAttackTime, initialized.mNextExpansionTime), (100, 350));
         assert_eq!(ai.engine.as_deref(), Some(b"boom".as_slice()));
         assert_eq!((ai.fields.mNextAttackTime, ai.fields.mNextExpansionTime), (100, 350));
         assert!(ai.strategy.is_none() && ai.units.is_none());
