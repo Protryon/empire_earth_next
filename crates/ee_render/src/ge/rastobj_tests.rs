@@ -6,6 +6,18 @@ use std::sync::Mutex;
 
 use super::*;
 
+/// A screen handle the test hosts only compare and log, never follow.
+fn fake_screen(address: usize) -> ScreenShell {
+    // SAFETY: nothing in these tests dereferences the screen: the hosts are fakes
+    unsafe { ScreenShell::from_handle(address) }.expect("a nonzero address")
+}
+
+/// A surface handle the test hosts only log, never follow.
+fn fake_surface(address: usize) -> SurfaceShell {
+    // SAFETY: as `fake_screen`
+    unsafe { SurfaceShell::from_handle(address) }.expect("a nonzero address")
+}
+
 /// The statics are process-wide: the tests that touch them take this lock.
 static STATICS: Mutex<()> = Mutex::new(());
 
@@ -53,7 +65,7 @@ impl RasterizerHost for Log {
     }
     fn activate(&self, _owner: usize) -> (isize, Vec<EeGeRastScreen>) {
         log(Call::Activate);
-        (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(0x50 as *mut c_void)])
+        (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(fake_screen(0x50))])
     }
     fn surface_release(&self, _surface: usize) {
         log(Call::SurfaceRelease);
@@ -87,21 +99,21 @@ fn rasterizer_releases_drawing_lock_before_its_name() {
 fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rasterizer(0x10);
-    r.screens.push(Box::new(EeGeRastScreen::new(0x40 as *mut c_void)));
+    r.screens.push(Box::new(EeGeRastScreen::new(fake_screen(0x40))));
     let first = std::ptr::from_ref(r.screen(0));
     assert_eq!(r.screen_count(), 1);
     for _ in 0..16 {
-        r.screens.push(Box::new(EeGeRastScreen::new(0x41 as *mut c_void)));
+        r.screens.push(Box::new(EeGeRastScreen::new(fake_screen(0x41))));
     }
     assert_eq!(std::ptr::from_ref(r.screen(0)), first);
     r.screen_mut(1).set_state(EeGeRastState::WaitForVSync, 0);
     assert!(!r.screen(1).wait_for_vsync);
     let s = r.screen_mut(0);
-    assert_eq!(s.screen as usize, 0x40);
+    assert_eq!(s.screen.handle(), 0x40);
     assert!(s.wait_for_vsync && !s.is_screen_activated && !s.has_texture);
     assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (1.0, 0.0, 1.0, 1.0));
     assert_eq!(s.viewport, GeViewport::default());
-    s.primary_surface = 0x51 as *mut c_void;
+    s.primary_surface = Some(fake_surface(0x51));
     s.texture = 0x52 as *mut c_void;
     calls();
     r.deactivate();
@@ -113,7 +125,7 @@ fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces()
 fn the_setters_record_each_state_and_the_fog_range_its_scale() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rasterizer(0x10);
-    r.screens.push(Box::new(EeGeRastScreen::new(0x40 as *mut c_void)));
+    r.screens.push(Box::new(EeGeRastScreen::new(fake_screen(0x40))));
     r.screen_mut(0).set_state(EeGeRastState::ZCompare, 7);
     r.screen_mut(0).set_state(EeGeRastState::FogDensity, 0.25f32.to_bits() as isize);
     r.screen_mut(0).set_state(EeGeRastState::WaitForVSync, 0);
@@ -139,7 +151,7 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     assert_eq!(q.activate(), 0);
     assert_eq!(active() as usize, 0x11);
     // the screens the plug-in found valid are the rasterizer's
-    assert_eq!((q.screen_count(), q.screen(0).screen as usize), (1, 0x50));
+    assert_eq!((q.screen_count(), q.screen(0).screen.handle()), (1, 0x50));
     q.deactivate();
     assert!(active().is_null());
     drop((p, q));

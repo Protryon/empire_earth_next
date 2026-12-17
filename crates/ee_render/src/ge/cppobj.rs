@@ -174,6 +174,11 @@ impl SurfaceShell {
         NonNull::new(std::ptr::with_exposed_provenance_mut::<CppSurface>(handle)).map(Self)
     }
 
+    /// The surface's address (`GESurface*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
+    }
+
     /// The reference-counted header.
     pub fn shared(self) -> Shared {
         Shared(self.0.cast())
@@ -343,6 +348,11 @@ impl ScreenShell {
     /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(handle as *mut GameScreen).map(Self)
+    }
+
+    /// The screen's address (`GEScreen*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
     }
 
     /// The screen, borrowed for the caller's statement.
@@ -610,7 +620,7 @@ pub mod made {
         name: &str,
         attached: bool,
         shares_primary: bool,
-    ) -> *mut c_void {
+    ) -> ScreenShell {
         use crate::dx7::gx::{RawGx, RawHost};
         use crate::dx7::scrobj::EeDx7Screen;
         use crate::dx7::surfobj::GameObjects;
@@ -623,19 +633,16 @@ pub mod made {
         // SAFETY: the screen was just made; its record is borrowed for the constructor only
         let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
         dx7.start(&mut RawGx, &mut RawHost);
-        s.cast()
+        ScreenShell(NonNull::new(s).expect("a box"))
     }
 
     /// `delete (GEScreen*)p`.
     ///
     /// # Safety
-    /// `p` is NULL or from [`screen_make`], not used again.
+    /// `screen` is from [`screen_make`], not used again.
     #[cfg(not(test))]
-    pub unsafe fn screen_free(p: *mut c_void) {
-        if p.is_null() {
-            return;
-        }
-        let mut b = Box::from_raw(p.cast::<GameScreen>());
+    pub unsafe fn screen_free(screen: ScreenShell) {
+        let mut b = Box::from_raw(screen.0.as_ptr());
         if let Some(screen) = b.dx7.take() {
             screen.destroy(&mut crate::dx7::gx::RawGx);
         }

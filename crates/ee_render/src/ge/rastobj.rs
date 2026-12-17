@@ -12,6 +12,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use crate::ge::cppobj::{ScreenShell, SurfaceShell};
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::world::unit::ModelVolumes;
@@ -44,10 +45,10 @@ pub struct EeGeRastFog {
 pub struct EeGeRastScreen {
     pub viewport: GeViewport,
     pub fog: EeGeRastFog,
-    pub screen: *mut c_void,
-    pub primary_surface: *mut c_void,
-    pub secondary_surface: *mut c_void,
-    pub render_target: *mut c_void,
+    pub screen: ScreenShell,
+    pub primary_surface: Option<SurfaceShell>,
+    pub secondary_surface: Option<SurfaceShell>,
+    pub render_target: Option<SurfaceShell>,
     pub texture: *mut c_void,
     pub window: *mut c_void,
     pub alpha_testing_ref_value: f32,
@@ -88,14 +89,14 @@ pub struct EeGeRastScreen {
 impl EeGeRastScreen {
     /// `GERScreenState(inScreen)`: a default viewport and fog, no surfaces, zero statistics, waiting for the vertical
     /// sync. The render states and the alpha reference the original left unset are 0.
-    pub(crate) fn new(screen: *mut c_void) -> EeGeRastScreen {
+    pub(crate) fn new(screen: ScreenShell) -> EeGeRastScreen {
         EeGeRastScreen {
             viewport: GeViewport::default(),
             fog: EeGeRastFog { color: WHITE, kind: 0, density: 1.0, start: 0.0, end: 1.0, scale: 1.0 },
             screen,
-            primary_surface: std::ptr::null_mut(),
-            secondary_surface: std::ptr::null_mut(),
-            render_target: std::ptr::null_mut(),
+            primary_surface: None,
+            secondary_surface: None,
+            render_target: None,
             texture: std::ptr::null_mut(),
             window: std::ptr::null_mut(),
             alpha_testing_ref_value: 0.0,
@@ -379,10 +380,8 @@ impl EeGeRasterizer {
     /// `Deactivate()`: every screen's record deleted (releasing its surfaces and texture), no active rasterizer.
     pub fn deactivate(&mut self) {
         for state in std::mem::take(&mut self.screens) {
-            for surface in [state.primary_surface, state.secondary_surface, state.render_target] {
-                if !surface.is_null() {
-                    self.host.surface_release(surface as usize);
-                }
+            for surface in [state.primary_surface, state.secondary_surface, state.render_target].into_iter().flatten() {
+                self.host.surface_release(surface.handle());
             }
             if !state.texture.is_null() {
                 self.host.texture_dereference(state.texture as usize);

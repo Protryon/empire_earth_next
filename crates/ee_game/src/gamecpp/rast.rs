@@ -113,13 +113,13 @@ impl Rast {
     pub(crate) fn window_handle(self) -> usize {
         self.read_screen(|state| state.window as usize)
     }
-    /// `GetPrimarySurface(screen)`: the screen's primary `GESurface*`.
-    pub(crate) fn primary_surface(self) -> *mut c_void {
+    /// `GetPrimarySurface(screen)`: the screen's primary surface (none before its activation).
+    pub(crate) fn primary_surface(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.primary_surface)
     }
-    /// `GetSecondarySurface(screen)`: the screen's secondary `GESurface*`.
+    /// `GetSecondarySurface(screen)`: the screen's secondary surface (none before its activation).
     #[cfg_attr(test, allow(dead_code))] // (won_glue.rs's game host, not built for the tests)
-    pub(crate) fn secondary_surface(self) -> *mut c_void {
+    pub(crate) fn secondary_surface(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.secondary_surface)
     }
     /// `SetFogType` (only recorded in the screen's state).
@@ -168,9 +168,9 @@ impl Rast {
     pub(crate) fn name(self) -> Vec<u8> {
         ustring_bytes(self.with_base(|base| base.name()) as *const c_void)
     }
-    /// `GetScreen(screen)`: the screen's `GEScreen*`.
+    /// `GetScreen(screen)`: the screen.
     #[cfg(not(test))]
-    pub(crate) fn screen_object(self) -> *mut c_void {
+    fn screen_shell(self) -> cppobj::ScreenShell {
         self.read_screen(|state| state.screen)
     }
     /// Borrow only the display owned by this rasterizer slot. Never retain it
@@ -180,12 +180,10 @@ impl Rast {
         self,
         visit: impl FnOnce(&mut ee_render::dx7::scrobj::EeDx7Screen) -> R,
     ) -> Option<R> {
-        // SAFETY: the slot's live screen (or none), borrowed for the visit only
-        let screen = unsafe { cppobj::ScreenShell::from_handle(self.screen_object() as usize) }?;
-        screen.get().dx7.as_deref_mut().map(visit)
+        self.screen_shell().get().dx7.as_deref_mut().map(visit)
     }
-    /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
-    pub(crate) fn render_target(self) -> *mut c_void {
+    /// `GetRenderTarget(screen)`: the screen's render target (none before its activation).
+    pub(crate) fn render_target(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.render_target)
     }
     /// `GetTotalVideoMemory(screen)`: the bytes, None when the card's memory cannot be read.

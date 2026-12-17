@@ -535,10 +535,12 @@ pub fn activate_screen(
 
 /// The rasterizer's device-enumeration side (`ActivateRasterizer`, `DX7DirectDrawEnumerateExCallback`).
 pub trait EnumerationHost {
-    fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H;
-    fn screen_is_valid(&mut self, screen: H) -> bool; // the GetIsScreenValid virtual
-    fn add_valid_screen(&mut self, screen: H);
-    fn delete_screen(&mut self, screen: H);
+    /// A screen the host makes (a `DX7Screen`).
+    type Screen: Copy;
+    fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> Self::Screen;
+    fn screen_is_valid(&mut self, screen: Self::Screen) -> bool; // the GetIsScreenValid virtual
+    fn add_valid_screen(&mut self, screen: Self::Screen);
+    fn delete_screen(&mut self, screen: Self::Screen);
     fn set_active(&mut self); // GERasterizer::sActiveRasterizer = this
 }
 
@@ -594,8 +596,8 @@ mod tests {
     use core::cell::RefCell;
     use std::rc::Rc;
 
-    fn fresh_state(dd: H) -> ScreenState {
-        ScreenState { screen: dd, ..Default::default() }
+    fn fresh_state(_dd: H) -> ScreenState {
+        ScreenState::default()
     }
 
     const DD: GxDisplay = GxDisplay::of_nonzero(core::num::NonZeroUsize::new(100).unwrap());
@@ -1166,6 +1168,7 @@ mod tests {
     }
 
     impl EnumerationHost for Enumerated {
+        type Screen = H;
         fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H {
             self.log.borrow_mut().push(format!(
                 "new_screen {} {} {attached} {primary}",
