@@ -13,42 +13,40 @@ use requests::External;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl StormSchedule {
-    fn validate(&self, store: &WorldStore, records: &[StormRecord]) -> Result<()> {
+    fn validate(&self, world: &crate::World, records: &[StormRecord]) -> Result<()> {
         if self.max_storms < 0 || ![self.wind, self.target, self.rate].into_iter().all(f32::is_finite) {
             return Err(Error::Failed);
         }
-        store.inspect(|world| {
-            let map = world.map().ok_or(Error::Failed)?;
-            if world.shared.clock.standalone_speed().is_none() || search_terrain(world).is_none() {
+        let map = world.map().ok_or(Error::Failed)?;
+        if world.shared.clock.standalone_speed().is_none() || search_terrain(world).is_none() {
+            return Err(Error::Failed);
+        }
+        let mut ids = BTreeSet::new();
+        let on_map = |&[x, y]: &[i32; 2]| map.tile(i64::from(x), i64::from(y)).is_some();
+        for record in records {
+            let s = &record.state;
+            let f = s.fields;
+            let bounds = s.area.bounds();
+            if record.effect == 0
+                || !ids.insert(record.effect)
+                || !(is_rain(f.mType) || is_snow(f.mType))
+                || !(1..=8).contains(&f.mState)
+                || ![f.mIntensity, f.mTargetIntensity, f.mStep].into_iter().all(f32::is_finite)
+                || bounds.left < 0
+                || bounds.top < 0
+                || bounds.right > map.rts.mSize
+                || bounds.bottom > map.rts.mSize
+                || bounds.left > bounds.right
+                || bounds.top > bounds.bottom
+                || ![s.route.start, s.route.goal, s.center].iter().all(on_map)
+                || !s.path.iter().chain(&s.tiles).all(on_map)
+                || u32::try_from(s.path.len()).is_err()
+                || u32::try_from(s.tiles.len()).is_err()
+            {
                 return Err(Error::Failed);
             }
-            let mut ids = BTreeSet::new();
-            let on_map = |&[x, y]: &[i32; 2]| map.tile(i64::from(x), i64::from(y)).is_some();
-            for record in records {
-                let s = &record.state;
-                let f = s.fields;
-                let bounds = s.area.bounds();
-                if record.effect == 0
-                    || !ids.insert(record.effect)
-                    || !(is_rain(f.mType) || is_snow(f.mType))
-                    || !(1..=8).contains(&f.mState)
-                    || ![f.mIntensity, f.mTargetIntensity, f.mStep].into_iter().all(f32::is_finite)
-                    || bounds.left < 0
-                    || bounds.top < 0
-                    || bounds.right > map.rts.mSize
-                    || bounds.bottom > map.rts.mSize
-                    || bounds.left > bounds.right
-                    || bounds.top > bounds.bottom
-                    || ![s.route.start, s.route.goal, s.center].iter().all(on_map)
-                    || !s.path.iter().chain(&s.tiles).all(on_map)
-                    || u32::try_from(s.path.len()).is_err()
-                    || u32::try_from(s.tiles.len()).is_err()
-                {
-                    return Err(Error::Failed);
-                }
-            }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 
     /// Save between ticks after the path phase. The caller checkpoints
@@ -87,14 +85,22 @@ impl StormSchedule {
         requests: &[(u32, u64)],
         include_land: bool,
     ) -> Result<Vec<u8>> {
-        let environment = store.shared().environment.clone();
+        store.inspect(|world| self.save_routes_in(world, manager, requests, include_land))
+    }
+
+    pub(crate) fn save_routes_in(
+        &self,
+        world: &crate::World,
+        manager: usize,
+        requests: &[(u32, u64)],
+        include_land: bool,
+    ) -> Result<Vec<u8>> {
+        let environment = world.shared.environment.clone();
         let (enabled, records) = environment.checkpoint_storms(manager).ok_or(Error::Failed)?;
-        self.validate(store, &records)?;
-        let (land, pending) = store.inspect(|world| -> Result<_> {
-            let land = if include_land { pm::land::capture(world, true)? } else { None };
-            let pending = Continuation::capture(world, &records, requests, land.is_some())?;
-            Ok((land, pending))
-        })?;
+        self.validate(world, &records)?;
+        let land = if include_land { pm::land::capture(world, true)? } else { None };
+        let pending = Continuation::capture(world, &records, requests, land.is_some())?;
+
         let mut file = MemoryBuffer::new(2048, true, 1);
         if let Some(bytes) = land {
             file.write_value(b"SL01")?;
@@ -183,7 +189,6 @@ impl StormSchedule {
             }
         }
         let schedule = Self::from(&fields);
-        schedule.validate(store, &records)?;
         let continuation = if file.position() as usize == bytes.len() {
             None
         } else {
@@ -194,6 +199,7 @@ impl StormSchedule {
             Some(block)
         };
         let searches = store.inspect(|world| -> Result<_> {
+            schedule.validate(world, &records)?;
             let searches = if let Some(block) = continuation {
                 if super::terrain::routing_hash(world) != Some(block.terrain) {
                     return Err(Error::Failed);
