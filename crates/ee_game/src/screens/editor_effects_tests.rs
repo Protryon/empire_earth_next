@@ -384,7 +384,7 @@ fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     run(&mut m, &mut e, |c| {
         label(c, 3, 20549, 100., 50., 150., 20.);
-        c.align(3, AL_RIGHT);
+        c.align(3, TextAlignment::Right);
         c.locate(Caption, 3, 220., 601.);
         assert_eq!(c.rect(Caption, 3), [220., 601., 370., 621.]);
         {
@@ -392,7 +392,7 @@ fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
             let field = &draft.effect_captions[3];
             assert_eq!(&*field.text, b"S20549");
             assert!(field.visible);
-            assert_eq!(field.alignment, Some(AL_RIGHT));
+            assert_eq!(field.alignment, Some(TextAlignment::Right));
         }
         c.number(3, -423);
         c.hide(Caption, 3);

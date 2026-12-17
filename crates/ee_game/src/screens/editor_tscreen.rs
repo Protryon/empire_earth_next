@@ -345,7 +345,7 @@ pub enum RadioAction {
 pub struct EffectCaption {
     pub rect: [i32; 4],
     pub visible: bool,
-    pub alignment: Option<i32>,
+    pub alignment: Option<ee_render::gestate::TextAlignment>,
     pub text: std::sync::Arc<[u8]>,
 }
 

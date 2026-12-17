@@ -1043,7 +1043,7 @@ fn with_command(
             if w1 == "c" {
                 for caption in x::editor_snapshot().trigger_draft.condition_captions.items {
                     if let Some(value) = caption.alignment {
-                        s += &format!(" {value}");
+                        s += &format!(" {}", value as i32);
                     } else {
                         s += " -";
                     }
@@ -1054,7 +1054,7 @@ fn with_command(
             }
             for caption in &x::editor_snapshot().trigger_draft.effect_captions {
                 if let Some(value) = caption.alignment {
-                    s += &format!(" {value}");
+                    s += &format!(" {}", value as i32);
                 } else {
                     s += " -";
                 }
