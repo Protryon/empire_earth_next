@@ -511,38 +511,53 @@ pub fn execute<'r>(
         slot,
         m: Record::new(message_type, record),
     };
-    if message_type == t::RESIGN {
-        return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
-    }
-    if let Some(speed) = GameSpeed::decode(&b.m) {
-        return Some(AcceptedEdit::Speed(speed));
-    }
-    if message_type == t::INCREMENT_EPIC {
-        return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
-    }
-    if message_type == t::SET_DIPLOMATIC_STANCE {
-        return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, &b.m)));
-    }
-    if message_type == t::REPLANT_FARMS {
-        return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, b.m.u32(1))));
-    }
-    if let Some(input) = AcceptedUnload::from_record(&b.m) {
-        return Some(AcceptedEdit::Unload(input));
-    }
-    if let Some(mut input) = AcceptedSelection::from_record(slot, &b.m, list) {
-        if input.toggles() {
-            input.executing_selection = b.h.executing_selection();
-        }
-        return Some(AcceptedEdit::Selection(input));
-    }
-    if let Some(input) = AcceptedImprovement::decode(&b.m) {
-        return Some(AcceptedEdit::Improve(input));
+    if let Some(edit) = accepted_edit(slot, &b.m, list, || b.h.executing_selection()) {
+        return Some(edit);
     }
     if orders(&mut b, message_type) || units_bodies(&mut b, message_type) {
         return None;
     }
     let order = players(&mut b, message_type)?;
     Some(AcceptedEdit::Player(PlayerEdit { order, record: b.m }))
+}
+
+/// Resolve the same immediate edits for the live queue and standalone
+/// server. The selection flag is sampled only for toggle messages.
+fn accepted_edit<'r>(
+    slot: u8,
+    record: &Record<'_>,
+    list: &[u8],
+    executing_selection: impl FnOnce() -> bool,
+) -> Option<AcceptedEdit<'r>> {
+    let message_type = record.message_type;
+    if message_type == t::RESIGN {
+        return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
+    }
+    if let Some(speed) = GameSpeed::decode(record) {
+        return Some(AcceptedEdit::Speed(speed));
+    }
+    if message_type == t::INCREMENT_EPIC {
+        return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
+    }
+    if message_type == t::SET_DIPLOMATIC_STANCE {
+        return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, record)));
+    }
+    if message_type == t::REPLANT_FARMS {
+        return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, record.u32(1))));
+    }
+    if let Some(input) = AcceptedUnload::from_record(record) {
+        return Some(AcceptedEdit::Unload(input));
+    }
+    if let Some(mut input) = AcceptedSelection::from_record(slot, record, list) {
+        if input.toggles() {
+            input.executing_selection = executing_selection();
+        }
+        return Some(AcceptedEdit::Selection(input));
+    }
+    if let Some(input) = AcceptedImprovement::decode(record) {
+        return Some(AcceptedEdit::Improve(input));
+    }
+    None
 }
 
 #[path = "stance.rs"]
@@ -842,6 +857,9 @@ mod accepted;
 pub(crate) use accepted::linked_unit;
 pub(crate) use accepted::sender as command_sender;
 pub use accepted::AcceptedCommand;
+#[cfg(not(test))]
+#[path = "replay.rs"]
+pub mod replay;
 
 #[path = "improvement.rs"]
 mod improvement;
