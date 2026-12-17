@@ -575,7 +575,7 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     let seed = untouched.random.seed();
     let tick = TickDriver::begin(first.store.as_ref(), 5).unwrap();
     assert_eq!(tick.clock_ms(), 241_000.);
-    assert!(tick.civilization_pending());
+    assert!(tick.needs_civilization_inputs());
     let mut observer = Player::new();
     observer.rts.mObserverMode = true;
     let (resources, notice) =
@@ -854,7 +854,7 @@ fn weak_script_access_cannot_consume_a_physics_tick() {
 fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
     use std::sync::Arc;
 
-    for replace in [false, true] {
+    for (replace, enabled) in [(false, false), (false, true), (true, false)] {
         let store = Arc::new(WorldStore::default());
         let shared = store.shared();
         store.update(|world| {
@@ -870,6 +870,7 @@ fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
                     *world = World::new();
                     world.admit_live_batch(7);
                 } else {
+                    saved.mCivTimerRuns = enabled;
                     saved.mTicksToProcess = 4;
                     saved.mTickStartTime = 12;
                     world.install_legacy_physics(saved);
@@ -884,7 +885,12 @@ fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
             assert_eq!((saved.mGameTime, saved.mTicksToProcess), (0, 7));
             assert_eq!(shared.clock.saved().mTicksToProcess, 1);
         } else {
-            assert_eq!(tick.unwrap().clock_ms(), 500.);
+            let tick = tick.unwrap();
+            assert_eq!(tick.clock_ms(), 500.);
+            assert_eq!(tick.needs_civilization_inputs(), enabled);
+            set_fixture_clock(&store, |clock| clock.mCivTimerRuns = false);
+            let (_, timer) = tick.civilization(CivilizationInputs { local_pending: true, ..Default::default() });
+            assert!(!timer.blink);
             assert_eq!((saved.mPreviousTickStartTime, saved.mTickStartTime, saved.mTicksToProcess), (12, 14, 3));
         }
     }

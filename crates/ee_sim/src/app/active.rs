@@ -478,10 +478,11 @@ enum Phase<'a> {
         start_ms: u32,
         timing: &'a mut Option<PhysicsTick>,
         round_speed: Option<&'a mut f32>,
-        local: Option<&'a mut LocalChoice>,
+        choice: Option<&'a mut CivilizationChoice>,
         resumed: Option<(TickStart, f32)>,
     },
-    Tick(Transfers, Option<&'a mut LocalChoice>),
+    Tick(Transfers, Option<CivilizationCheck<'a>>),
+    Civilization(CivilizationCheck<'a>),
 }
 
 #[cfg(not(test))]
@@ -545,8 +546,9 @@ impl Phase<'_> {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
-                Self::Start { session, start_ms, timing, round_speed, local, resumed } => {
-                    if !std::ptr::eq(*session, world.shared.as_ref()) {
+                Self::Start { session, start_ms, timing, round_speed, choice, resumed } => {
+                    let session = *session;
+                    if !std::ptr::eq(session, world.shared.as_ref()) {
                         return DrainStep::Done;
                     }
                     let Some((start, draw)) = resumed.take() else {
@@ -561,16 +563,25 @@ impl Phase<'_> {
                     if timing.is_none() {
                         return DrainStep::Done;
                     }
-                    Self::Tick(Transfers::default(), local.take())
+                    Self::Tick(Transfers::default(), choice.take().map(|choice| CivilizationCheck { session, choice }))
                 }
-                Self::Tick(pending, local) => {
+                Self::Tick(pending, check) => {
+                    if check.as_ref().is_some_and(|c| !std::ptr::eq(c.session, world.shared.as_ref())) {
+                        return DrainStep::Done;
+                    }
                     if let Some(last) = pending.tick(world) {
                         return DrainStep::Destroy(last);
                     }
-                    // A final holder can run a destructor that changes the seat.
-                    // Sample only after every activation and removal has settled.
-                    if let Some(local) = local {
-                        local.pending = world.player(local.id).is_some_and(needs_civilization);
+                    let Some(check) = check.take() else { return DrainStep::Done };
+                    Self::Civilization(check)
+                }
+                Self::Civilization(check) => {
+                    // Destructors and delivery can change both the clock and seat.
+                    // Resolve the original session only after the last release.
+                    if std::ptr::eq(check.session, world.shared.as_ref()) {
+                        let choice = &mut check.choice;
+                        choice.enabled = world.saved_physics().mCivTimerRuns;
+                        choice.pending = choice.local.and_then(|id| world.player(id)).is_some_and(needs_civilization);
                     }
                     return DrainStep::Done;
                 }
@@ -639,9 +650,17 @@ pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
 }
 
 #[cfg(not(test))]
-struct LocalChoice {
-    id: crate::ids::PlayerId,
-    pending: bool,
+struct CivilizationCheck<'a> {
+    session: &'a crate::world::game_hooks::SharedWorld,
+    choice: &'a mut CivilizationChoice,
+}
+
+#[cfg(not(test))]
+#[derive(Default)]
+pub(crate) struct CivilizationChoice {
+    local: Option<crate::ids::PlayerId>,
+    pub(crate) enabled: bool,
+    pub(crate) pending: bool,
 }
 
 #[cfg(not(test))]
@@ -658,12 +677,12 @@ pub(crate) fn activate_for_turn(
     start_ms: u32,
     local: Option<crate::ids::PlayerId>,
     round_speed: Option<&mut f32>,
-) -> Option<(PhysicsTick, bool)> {
-    let mut choice = local.map(|id| LocalChoice { id, pending: false });
+) -> Option<(PhysicsTick, CivilizationChoice)> {
+    let mut choice = CivilizationChoice { local, ..Default::default() };
     let mut timing = None;
-    Phase::Start { session, start_ms, round_speed, timing: &mut timing, local: choice.as_mut(), resumed: None }
+    Phase::Start { session, start_ms, round_speed, timing: &mut timing, choice: Some(&mut choice), resumed: None }
         .run(owner, None, None);
-    Some((timing?, choice.is_some_and(|choice| choice.pending)))
+    Some((timing?, choice))
 }
 
 /// Drain the old references before optionally rebuilding the active set.
