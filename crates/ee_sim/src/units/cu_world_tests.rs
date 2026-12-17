@@ -1390,3 +1390,27 @@ fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missi
     assert!(owner.update(|w| pass.advance(w)).is_none());
     assert_eq!(owner.inspect(|w| w.units().get(id).unwrap().complex.mNumAreaEffects), 1);
 }
+
+#[test]
+fn area_icon_retirement_requires_the_same_live_count_and_generation() {
+    use super::PendingAreaIcon;
+    let mut world = crate::World::new();
+    let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for count in [0, u32::MAX, 1 << 31] {
+        world.units_mut().get_mut(id).unwrap().complex.mNumAreaEffects = count;
+        assert!(PendingAreaIcon::read(&world, id).is_none());
+    }
+    world.units_mut().get_mut(id).unwrap().complex.mNumAreaEffects = 2;
+    let pending = PendingAreaIcon::read(&world, id).unwrap();
+    let stale = PendingAreaIcon::read(&world, id).unwrap();
+    pending.consume(&mut world);
+    stale.consume(&mut world);
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 1);
+    let retired = PendingAreaIcon::read(&world, id).unwrap();
+    let unit = world.units_mut().remove(id).unwrap().unit;
+    let (next, _) = world.units_mut().insert(unit, false);
+    retired.consume(&mut world);
+    assert_eq!(world.units().get(next).unwrap().complex.mNumAreaEffects, 1);
+    PendingAreaIcon::read(&world, next).unwrap().consume(&mut world);
+    assert_eq!(world.units().get(next).unwrap().complex.mNumAreaEffects, 0);
+}

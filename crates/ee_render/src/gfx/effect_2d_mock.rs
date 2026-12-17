@@ -89,17 +89,16 @@ impl Effect2DHost for Host {
         self.calls.push(format!("area {kind} {x} {y} {player}"));
         self.covered.iter().any(|&(a, b)| (a - x).abs() < 1e-4 && (b - y).abs() < 1e-4)
     }
-    fn area_effects(&mut self) -> i32 {
-        self.pending
-    }
-    fn set_area_effects(&mut self, count: i32) {
-        self.pending = count;
-    }
-    fn icons_selected(&mut self) -> bool {
-        self.selected
-    }
-    fn icons_visible(&mut self, selected: bool) -> bool {
-        self.owner && (selected || self.ghosts > 0)
+    fn icons_step(&mut self) -> crate::gfx::effect_icons::IconStep {
+        use crate::gfx::effect_icons::IconStep;
+        if self.pending > 0 {
+            self.pending -= 1;
+            IconStep::Retire
+        } else if self.owner && (self.selected || self.ghosts > 0) {
+            IconStep::Visible
+        } else {
+            IconStep::Hidden
+        }
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint { has: at.x >= 0.0, point: Ge3DPoint { z: at.z - 1.0, ..at } }

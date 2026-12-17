@@ -21,6 +21,14 @@ use crate::gfx::effect_state::{
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_ONE, BLEND_ZERO, ZBUFFER_TEST_ONLY};
 
+/// Presentation outcome for one living unit's icon step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconStep {
+    Retire,
+    Visible,
+    Hidden,
+}
+
 /// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
 /// How high above the ground the icons are drawn (`GetHeightOffset`).
@@ -215,23 +223,12 @@ pub fn marching<H: Effect2DHost>(
         // 0xe41ef: 7 when the unit is dead or an area effect is pending (counted down); else shown and turned while
         // its built unit is the current player's and its type is selected (or ghost units are placed)
         EeGfxEffect3DOp::Step => {
-            let selected = h.icons_selected();
-            let end = if g.unit_hit_points <= 0 {
-                true
-            } else {
-                let pending = h.area_effects();
-                if pending > 0 {
-                    h.set_area_effects(pending - 1);
-                    true
-                } else {
-                    false
-                }
-            };
-            if end {
+            let step = if g.unit_hit_points <= 0 { IconStep::Retire } else { h.icons_step() };
+            if step == IconStep::Retire {
                 r.marching.visible = false;
                 return 7;
             }
-            if h.icons_visible(selected) {
+            if step == IconStep::Visible {
                 {
                     lay_out(r, g, h);
                     r.marching.visible = true;

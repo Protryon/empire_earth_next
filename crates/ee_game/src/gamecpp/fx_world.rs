@@ -27,10 +27,10 @@ use super::effect_host::{
     ee_gamecpp_fx_emitter_sound, ee_gamecpp_fx_farm_doppelganger, ee_gamecpp_fx_farm_drop_site,
     ee_gamecpp_fx_farm_opacity, ee_gamecpp_fx_glow_area, ee_gamecpp_fx_goal_count, ee_gamecpp_fx_goal_facts,
     ee_gamecpp_fx_goal_player, ee_gamecpp_fx_goal_step, ee_gamecpp_fx_ground_at, ee_gamecpp_fx_ground_point,
-    ee_gamecpp_fx_icons_selected, ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds,
-    ee_gamecpp_fx_set_area_effects, ee_gamecpp_fx_sound_object_load, ee_gamecpp_fx_sound_object_unload,
-    ee_gamecpp_fx_sound_release, ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
-    ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece,
+    ee_gamecpp_fx_icons_step, ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds,
+    ee_gamecpp_fx_sound_object_load, ee_gamecpp_fx_sound_object_unload, ee_gamecpp_fx_sound_release,
+    ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build, ee_gamecpp_fx_wall_gate_posts,
+    ee_gamecpp_fx_wall_piece,
 };
 use super::persistent::Pf;
 use super::P;
@@ -144,13 +144,6 @@ fn tile_blocked(x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
 }
-fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
-    let unit = ask_effect_unit(ask);
-    super::records::read_unit_in(ask.owner, super::records::UnitKey::Handle(unit as P), |world, u| {
-        Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
-    })
-    .expect("live complex unit")
-}
 fn glow_rows() -> u32 {
     super::gfxops_direct::glow_rows()
 }
@@ -195,9 +188,7 @@ fn world() -> EeGfxEffectWorld {
             animation_sound: ee_gamecpp_fx_part_sound,
             effect_visibility,
             tile_blocked,
-            area_effects,
-            set_area_effects: ee_gamecpp_fx_set_area_effects,
-            icons_selected: ee_gamecpp_fx_icons_selected,
+            icons_step: ee_gamecpp_fx_icons_step,
             ground_point: ee_gamecpp_fx_ground_at,
             glow_area: ee_gamecpp_fx_glow_area,
             glow_rows,

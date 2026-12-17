@@ -18,6 +18,7 @@ use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
+use ee_render::gfx::effect_icons::IconStep;
 use ee_render::gfx::effect_obj::{set_transformation_for, EeGfxEffectAsk, EeGfxEffectHead};
 use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord};
@@ -60,7 +61,7 @@ fn head(ask: &EeGfxEffectAsk) -> std::cell::RefMut<'_, EeGfxEffectHead> {
     ask.head()
 }
 
-use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, unit_id_in, with_unit_in, with_unit_mut_in};
+use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, unit_id_in, with_unit_in};
 
 use super::records::unit_player_in;
 
@@ -499,28 +500,45 @@ pub fn ee_gamecpp_fx_part_sound(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32,
     keep_sound(e, node);
 }
 
-/// The unit's area effects count set (`FnE123D` at 0).
-pub fn ee_gamecpp_fx_set_area_effects(ask: &EeGfxEffectAsk, count: i32) {
-    let owner = ask.owner;
-    let cx = crate::gamecpp::records::complex_of_in(owner, head(ask).unit as P);
-    with_unit_mut_in(owner, cx, |unit| unit.complex.mNumAreaEffects = count as u32);
+/// Only living units reach this step. Commit a retirement before the
+/// connected manager advances the next icon on the same unit.
+pub fn ee_gamecpp_fx_icons_step(ask: &EeGfxEffectAsk) -> IconStep {
+    let source = head(ask).unit;
+    icons_step(ask.owner, source)
 }
 
-/// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
-pub fn ee_gamecpp_fx_icons_selected(ask: &EeGfxEffectAsk) -> bool {
-    use super::records::{read_unit_in, UnitKey};
-    let key = UnitKey::Handle(head(ask).unit as P);
-    read_unit_in(ask.owner, key, |world, unit| {
-        let complex = world.units().get(unit.unit.mComplexUnit?)?;
+fn icons_step(owner: &dyn GameWorld, source: u64) -> IconStep {
+    use ee_sim::units::cu_world::PendingAreaIcon;
+    use std::ops::ControlFlow::{Break, Continue};
+
+    fn selected(world: &ee_sim::World, complex: &ee_sim::world::Unit) -> Option<bool> {
         let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
         let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.raw();
-        if group == 0 {
-            return None;
+        let group = world.groups().get_raw(group as u64)?;
+        let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
+        Some(has(kind) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29))))
+    }
+
+    let next = read_unit_in(owner, super::records::UnitKey::Handle(source as P), |world, unit| {
+        let id = unit.unit.mComplexUnit?;
+        if let Some(pending) = PendingAreaIcon::read(world, id) {
+            return Some(Break(pending));
         }
-        let has = |ty| ee_sim::units::group_obj::has_unit_type(world, group as *mut _, ty);
-        Some(has(kind as i64) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29))))
+        let complex = world.units().get(id)?;
+        let viewer = ee_sim::world::WorldView::from_world(world).and_then(|view| view.current_player_in(world));
+        let source = ee_sim::world::UnitView::from_world_handle(world, source);
+        let visible = ee_render::gfx::effect_views::icons_owner(world, source, viewer)
+            && (selected(world, complex).unwrap_or(false) || ee_sim::app::ghosts::count_in(world) != 0);
+        Some(Continue(if visible { IconStep::Visible } else { IconStep::Hidden }))
     })
-    .unwrap_or(false)
+    .expect("live complex unit");
+    match next {
+        Break(pending) => {
+            owner.update(|world| pending.consume(world));
+            IconStep::Retire
+        }
+        Continue(step) => step,
+    }
 }
 
 /// The ground point under `at` when its tile is on the map.
@@ -812,6 +830,27 @@ pub fn ee_gamecpp_fx_memory_file_data(file: ee_base::fs::FileHandle) -> Vec<u8> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_retiring_icon_consumes_one_count_on_its_complex_unit() {
+        let cell = crate::sim_world::WorldCell::isolated();
+        let owner: &dyn GameWorld = &cell;
+        let (id, part, source) = owner.update(|world| {
+            let mut unit = Box::new(ee_sim::world::Unit::new(true));
+            unit.complex.mNumAreaEffects = 2;
+            let (id, _) = world.units_mut().insert(unit, false);
+            let (part, source) = world.units_mut().insert(Box::new(ee_sim::world::Unit::new(false)), false);
+            world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(id);
+            (id, part, source)
+        });
+        for remaining in [1, 0] {
+            assert_eq!(icons_step(owner, source), IconStep::Retire);
+            owner.inspect(|world| {
+                assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, remaining);
+                assert_eq!(world.units().get(part).unwrap().complex.mNumAreaEffects, 0);
+            });
+        }
+    }
 
     #[test]
     fn a_wall_reads_both_gate_posts_in_its_issuing_world() {
