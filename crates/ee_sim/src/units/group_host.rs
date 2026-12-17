@@ -457,66 +457,6 @@ mod live {
         }
     }
 
-    #[cfg(not(test))]
-    impl crate::units::selection::UpgradesHost for OwnedGroups<'_> {
-        fn refresh_next(
-            &mut self,
-            player: u64,
-            cursor: &mut crate::units::selection::UpgradeCursor,
-        ) -> Option<crate::units::selection::UpgradeBatch> {
-            loop {
-                let next =
-                    self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
-                let before = next.before;
-                let Some(media) = next.media else {
-                    continue;
-                };
-                for (slot, value) in media {
-                    crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
-                }
-                let batch = self.update_world(|world| {
-                    let after = next.finish(world);
-                    crate::units::selection::UpgradeBatch::prepare(world, player, before, after)
-                });
-                if batch.is_some() {
-                    return batch;
-                }
-            }
-        }
-        fn upgrade_member(
-            &mut self,
-            unit: u64,
-            before: crate::units::selection::UpgradeValues,
-            after: crate::units::selection::UpgradeValues,
-        ) -> Option<u64> {
-            use crate::units::{selection::MemberUpgrade, step::UnitStep};
-            // Without a hit-point callback the class match and flight update
-            // use the same unit generation.
-            let plan = self.update_world(|world| {
-                let plan = MemberUpgrade::plan(world, unit, before, after)?;
-                if plan.hit_points.is_none() && plan.complex != 0 && before.flight != after.flight {
-                    UnitStep::for_tick(world, plan.complex).rescale_flight_time(before.flight, after.flight);
-                }
-                Some(plan)
-            })?;
-            if let Some(hp) = plan.hit_points {
-                crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(hp));
-                if plan.complex != 0 && before.flight != after.flight {
-                    UnitStep::for_owner(self.world_owner(), plan.complex, |step| {
-                        step.rescale_flight_time(before.flight, after.flight)
-                    });
-                }
-            }
-            (plan.complex != 0).then_some(plan.complex)
-        }
-        fn make_area_effects(&mut self, complex: u64) {
-            crate::units::cu_world::make_area_effects(
-                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
-                complex,
-            );
-        }
-    }
-
     /// `kGoalLocation`
     const GOAL_LOCATION: u8 = 1;
 
