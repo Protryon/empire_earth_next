@@ -413,17 +413,10 @@ pub fn server_queue_pop_front(physics: usize) {
     });
 }
 
-/// Run `body` with the physics' record (`fields(physics)`: the live object, whose prefix the record is, or a
-/// test's record).
+/// Run `body` with the physics' record (`fields(physics)`: the live object's, or a test's object's).
 fn with_fields<C: PhysicsCpp, R>(c: &mut C, physics: usize, body: impl FnOnce(&mut C, &EeRtsPhysicsFields) -> R) -> R {
     let address = c.fields(physics);
-    assert_ne!(address, 0, "a physics record");
-    // SAFETY: `fields` answers the address of a live record: the live `EePhysicsObject` (`repr(C)`, the record
-    // its first member; boxed by `new_physics` and freed only after its thread has stopped) or a test's boxed
-    // record that outlives the call. Only shared references to it are ever made: every member changes through an
-    // atomic or a lock, so this borrow aliases no `&mut`, and it cannot outlive `body`.
-    let record = unsafe { &*core::ptr::with_exposed_provenance::<EeRtsPhysicsFields>(address) };
-    body(c, record)
+    crate::gamecpp::records::with_physics(address, |object| body(c, &object.rts))
 }
 
 /// `RTSPhysics::RTSPhysics`: the events, a stopped timer, the thread (waited for until it starts) and the server
@@ -1067,17 +1060,17 @@ mod tests {
         }
     }
 
-    fn record() -> Box<EeRtsPhysicsFields> {
-        Box::new(EeRtsPhysicsFields {
-            mSpeed: Plain::new(1.0),
-            mTimerInterval: Plain::new(1000),
-            mTicksPerSecond: Plain::new(1),
-            ..Default::default()
-        })
+    /// A physics object with the constructor's timing.
+    fn record() -> Box<crate::physics::EePhysicsObject> {
+        let object = Box::<crate::physics::EePhysicsObject>::default();
+        object.rts.mSpeed.set(1.0);
+        object.rts.mTimerInterval.set(1000);
+        object.rts.mTicksPerSecond.set(1);
+        object
     }
 
     /// A fake whose `fields` is the record.
-    fn fake(f: &EeRtsPhysicsFields) -> Fake {
+    fn fake(f: &crate::physics::EePhysicsObject) -> Fake {
         let mut c = Fake::default();
         c.answer("fields", &[core::ptr::from_ref(f).expose_provenance() as i64; 64]);
         c
@@ -1085,8 +1078,9 @@ mod tests {
 
     #[test]
     fn construction_makes_the_events_timer_thread_and_lock_in_order() {
-        let f = record();
-        let mut c = fake(&f);
+        let object = record();
+        let f = &object.rts;
+        let mut c = fake(&object);
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
         let timer = Arc::new(Timer::new(std::time::Duration::ZERO, true));
@@ -1114,8 +1108,9 @@ mod tests {
 
     #[test]
     fn load_stops_at_the_first_error_and_resets_the_timer() {
-        let f = record();
-        let mut c = fake(&f);
+        let object = record();
+        let f = &object.rts;
+        let mut c = fake(&object);
         c.out("read_ulong", 77).out("read_ulong", 5);
         c.answer("read_bool", &[0, 4]);
         c.out("read_bool", 1);
@@ -1131,8 +1126,8 @@ mod tests {
         assert_eq!(c.count("read_bool"), 2, "the slow playback flag is not read after an error");
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_interval(0)");
         // an error stops the reads
-        let g = record();
-        let mut c2 = fake(&g);
+        let other = record();
+        let mut c2 = fake(&other);
         c2.answer("read_ulong", &[0, 3]);
         let r = load(&mut c2, &mut p, 1, 2);
         assert_eq!(r, 3);
@@ -1141,9 +1136,10 @@ mod tests {
 
     #[test]
     fn save_writes_ten_fields_and_stops_at_an_error() {
-        let f = record();
+        let object = record();
+        let f = &object.rts;
         f.mL28.set(4);
-        let mut c = fake(&f);
+        let mut c = fake(&object);
         c.answer("random_seed", &[99]);
         assert_eq!(save(&mut c, 1, 2), 0);
         let writes: Vec<_> = c.log.iter().filter(|l| l.starts_with("write")).cloned().collect();
@@ -1151,7 +1147,7 @@ mod tests {
         assert_eq!(writes[0], "write_ulong(2, 99)");
         assert_eq!(writes[1], "write_ulong(2, 4)");
         assert_eq!(writes[3], "write_float(2, 1.0)");
-        let mut c2 = fake(&f);
+        let mut c2 = fake(&object);
         c2.answer("write_bool", &[6]);
         assert_eq!(save(&mut c2, 1, 2), 6);
         assert_eq!(c2.log.iter().filter(|l| l.starts_with("write")).count(), 3);
@@ -1159,8 +1155,9 @@ mod tests {
 
     #[test]
     fn set_speed_and_messages() {
-        let f = record();
-        let mut c = fake(&f);
+        let object = record();
+        let f = &object.rts;
+        let mut c = fake(&object);
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
         set_speed(&mut c, &mut p, 1, 0.25);
@@ -1188,7 +1185,8 @@ mod tests {
 
     #[test]
     fn completing_a_tick_after_a_ui_reset_leaves_zero_debt() {
-        let f = record();
+        let object = record();
+        let f = &object.rts;
         f.mTicksOwed.store(2, Ordering::Relaxed);
         f.finish_tick();
         assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 1);
@@ -1199,10 +1197,11 @@ mod tests {
 
     #[test]
     fn the_loop_ticks_twice_at_most_and_stops_on_quit() {
-        let f = record();
+        let object = record();
+        let f = &object.rts;
         f.set_timer_running(true);
         f.mTimerInterval.set(10);
-        let mut c = fake(&f);
+        let mut c = fake(&object);
         c.answer("ee_physics", &[1, 1]);
         c.answer("ticks_to_process", &[5, 5, 5, 5]);
         c.answer("cts_processed", &[3]);
