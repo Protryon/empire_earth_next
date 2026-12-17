@@ -144,6 +144,12 @@ impl NativeSetup {
         if terrain.map.player_count() < self.pending.seats.count as u64 {
             return Err("native terrain missing player visibility");
         }
+        // RunningState validates the installed order terrain. Without a standalone
+        // clock that lookup deliberately falls back to the live game manager.
+        let counters = physics.map(|bytes| world.restore_native_clock(bytes, start.speed)).transpose()?;
+        if !world.standalone_match() {
+            return Err("native paths require a standalone clock");
+        }
         world.install_map(terrain.map);
         world.area_ids = start.area_ids;
         super::native_areas::stage_areas(world, &self.pending, roster)?;
@@ -157,7 +163,6 @@ impl NativeSetup {
         terrain::routes(world, &regions)?;
         pm::install_standalone(world, regions);
         start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
-        let counters = physics.map(|bytes| world.restore_native_clock(bytes, start.speed)).transpose()?;
         self.terrain = Some(TerrainInputs { images: terrain.images, counters });
         Ok(self)
     }
