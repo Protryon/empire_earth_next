@@ -1,10 +1,11 @@
-//! Between-tick land routing. The caller restores the same map, unit roster,
+//! Between-tick land and surface ship routing. The caller restores the same map, unit roster,
 //! transforms and simulation clock first. Preserve the actual open/closed
 //! frontier rather than rerunning searches against potentially moved units.
 use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, SavedSearch};
 use crate::app::capture_record::{fnv, Fnv, FNV_BASIS};
 use crate::astar::{path_search::PathSearch, pm_host};
 use crate::ids::UnitId;
+use crate::units::group::{EE_MOVEMENT_LAND, EE_MOVEMENT_SEA};
 use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 use crate::World;
 use ee_base::fs::{Error, Result};
@@ -91,7 +92,13 @@ fn terrain(world: &World) -> Option<u64> {
     Some(hash.0)
 }
 
-fn walker(world: &World, id: u32) -> Option<(UnitId, u64)> {
+struct Walker {
+    key: UnitId,
+    fingerprint: u64,
+    machine: i32,
+}
+
+fn walker(world: &World, id: u32) -> Option<Walker> {
     let handle = pm_host::stranded_unit(world, id);
     if handle == 0 || pm_host::resolve(world, id) != handle {
         return None;
@@ -100,7 +107,7 @@ fn walker(world: &World, id: u32) -> Option<(UnitId, u64)> {
     let unit = world.units().get_live(key)?;
     let class = unit.unit.mUnitClass?;
     let row = &world.class(class)?.fields;
-    if row.mDomains != 2 || !unit.complex.mBoundedPathTiles.is_empty() {
+    if !unit.complex.mBoundedPathTiles.is_empty() {
         return None;
     }
     let mut hash = Fnv::default();
@@ -115,10 +122,34 @@ fn walker(world: &World, id: u32) -> Option<(UnitId, u64)> {
         hash.f32(unit.physical_model.location.m[i][3]);
     }
     let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats));
+    // Keep land fingerprints byte-compatible. Plain surface ships also
+    // depend on the region grid, water state and epoch for blocker costs.
+    // Submerged, air and mixed-domain walkers require different checks.
+    let machine = match row.mDomains {
+        EE_MOVEMENT_LAND => 1,
+        EE_MOVEMENT_SEA
+            if row.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval as u32
+                && crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), 1) =>
+        {
+            let regions = world.map()?.unit_regions_ref()?;
+            if regions.size() <= 0 {
+                return None;
+            }
+            let owner = world.player(unit.rts.mPlayer?)?;
+            let epoch = owner.objects.mTechnologies.map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
+            hash.u8(row.mDomains);
+            hash.i32(regions.size());
+            hash.u32(regions.count().try_into().ok()?);
+            hash.i32(unit.complex.mWaterState);
+            hash.i32(epoch);
+            2
+        }
+        _ => return None,
+    };
     for tile in 0..17 {
         hash.u8(u8::from(crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), tile)));
     }
-    Some((key, hash.0))
+    Some(Walker { key, fingerprint: hash.0, machine })
 }
 
 /// The graph archive owns the ordered batches. A restored timer must run
@@ -161,7 +192,7 @@ fn supported(manager: &PathManager, graphs: bool) -> bool {
         && (graphs || manager.auto_paths.is_empty())
 }
 
-/// Save all pending searches and completed land waypoints. Reject graph
+/// Save all pending searches and completed surface waypoints. Reject graph
 /// requests here. Their owners belong in the combined storm checkpoint.
 pub fn checkpoint(world: &World) -> Result<Vec<u8>> {
     capture(world, false)?.ok_or(Error::Failed)
@@ -176,8 +207,12 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
     let mut roster = BTreeMap::new();
     for (key, unit) in world.units().iter() {
         let active = unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty());
-        if active && roster.insert(unit.rts.mUnitID, key).is_some() {
-            return Err(Error::Failed);
+        if active {
+            let id = unit.rts.mUnitID;
+            let walker = walker(world, id).ok_or(Error::Failed)?;
+            if walker.key != key || roster.insert(id, walker).is_some() {
+                return Err(Error::Failed);
+            }
         }
     }
     if graphs && !m.updating_regions && roster.is_empty() && m.paths.is_empty() && m.record == PathRecord::default() {
@@ -194,15 +229,11 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
         bytes.put(Item::U32(word));
     }
     bytes.put(Item::U32(roster.len() as u32));
-    for (&id, &key) in &roster {
-        let (live, fingerprint) = walker(world, id).ok_or(Error::Failed)?;
-        if key != live {
-            return Err(Error::Failed);
-        }
-        let u = world.units().get(key).ok_or(Error::NotFound)?;
+    for (&id, walker) in &roster {
+        let u = world.units().get(walker.key).ok_or(Error::NotFound)?;
         let list = u.waypoints.as_deref().ok_or(Error::Failed)?;
         bytes.put(Item::U32(id));
-        bytes.0.extend(fingerprint.to_le_bytes());
+        bytes.0.extend(walker.fingerprint.to_le_bytes());
         bytes.put(Item::I32(u.complex.mNumPathRequests));
         bytes.put(Item::Bool(u.complex.mIsPathDone));
         bytes.put(Item::U32(list.len() as u32));
@@ -223,9 +254,9 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
         if node.request != 0 || node.graph_machine != 0 || !seen.insert(node.unit) {
             return Err(Error::Failed);
         }
-        let key = roster.get(&node.unit).ok_or(Error::Failed)?;
-        let handle = world.units().handle_of(*key).ok_or(Error::Failed)?;
-        let saved = PathSearch::save_land(world, node, handle).ok_or(Error::Failed)?;
+        let walker = roster.get(&node.unit).ok_or(Error::Failed)?;
+        let handle = world.units().handle_of(walker.key).ok_or(Error::Failed)?;
+        let saved = PathSearch::save_route(world, node, handle, walker.machine).ok_or(Error::Failed)?;
         saved.write(&mut bytes);
         bytes.put(Item::I32(node.l34));
     }
@@ -234,7 +265,7 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
 }
 
 struct Route {
-    key: UnitId,
+    walker: Walker,
     count: i32,
     done: bool,
     points: Box<EeUnitsWaypoints>,
@@ -284,8 +315,8 @@ impl Prepared {
         for _ in 0..file.u32()? {
             let id = file.u32()?;
             let hash = u64::from_le_bytes(file.take()?);
-            let (key, expected) = walker(world, id).ok_or(-1)?;
-            if hash != expected || routes.contains_key(&id) {
+            let walker = walker(world, id).ok_or(-1)?;
+            if hash != walker.fingerprint || routes.contains_key(&id) {
                 return Err(-1);
             }
             let count = file.i32()?;
@@ -298,7 +329,7 @@ impl Prepared {
                     start_distance: file.f32()?,
                 });
             }
-            routes.insert(id, Route { key, count, done, points });
+            routes.insert(id, Route { walker, count, done, points });
         }
         let mut searches = Vec::new();
         let mut seen = BTreeSet::new();
@@ -308,8 +339,8 @@ impl Prepared {
                 return Err(-1);
             }
             let route = routes.get(&saved.unit).ok_or(-1)?;
-            let unit = world.units().handle_of(route.key).ok_or(-1)?;
-            let machine = PathSearch::restore_land(world, &saved, unit).ok_or(-1)?;
+            let unit = world.units().handle_of(route.walker.key).ok_or(-1)?;
+            let machine = PathSearch::restore_route(world, &saved, unit, route.walker.machine).ok_or(-1)?;
             let [passes, l04, l20, l24, l28, l2c] = saved.node;
             let node = Node {
                 unit: saved.unit,
@@ -340,7 +371,7 @@ impl Prepared {
             m.updating_regions = true;
         }
         for (mut node, machine) in self.searches {
-            let key = self.routes[&node.unit].key;
+            let key = self.routes[&node.unit].walker.key;
             // Both the queue node and its machine own the walker.
             units.add_holder(key);
             units.add_holder(key);
@@ -349,7 +380,7 @@ impl Prepared {
             m.nodes.push(node);
         }
         for route in self.routes.into_values() {
-            let u = world.units_mut().get_mut(route.key).unwrap();
+            let u = world.units_mut().get_mut(route.walker.key).unwrap();
             u.complex.mNumPathRequests = route.count;
             u.complex.mIsPathDone = route.done;
             u.waypoints = Some(route.points);

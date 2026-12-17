@@ -951,6 +951,63 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
 }
 
 #[test]
+fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
+    use ee_sim::astar::pm::{call, land, PathCall, PathReply};
+    use ee_sim::units::group::EE_MOVEMENT_SEA;
+    let ship = || {
+        let (session, handle) = land_session();
+        session.store.update(|world| {
+            let map = world.map_mut().unwrap();
+            map.init_unit_regions(8, 8);
+            for y in 0..64 {
+                for x in 0..64 {
+                    map.tile_mut(x, y).unwrap().set_terrain_type(1);
+                }
+            }
+            let class = world.units().get_by_handle(handle).unwrap().unit.mUnitClass.unwrap();
+            let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
+            fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval as u32;
+            fields.mDomains = EE_MOVEMENT_SEA;
+            fields.mTerrainTypes[0] = false;
+            fields.mTerrainTypes[1] = true;
+        });
+        (session, handle)
+    };
+    let (source, first) = ship();
+    let (target, second) = ship();
+    assert_ne!(first, second);
+    let holders = |store: &WorldStore, unit| store.inspect(|w| w.units().get_by_handle(unit).unwrap().reference_count);
+    let before = holders(&target.store, second);
+    queue_land(&source.store, first);
+    let pending = source.store.inspect(land::checkpoint).unwrap();
+    target.store.update(|world| {
+        world.units_mut().get_by_handle_mut(second).unwrap().complex.mWaterState = 3;
+        assert!(land::restore(world, &pending).is_err());
+        world.units_mut().get_by_handle_mut(second).unwrap().complex.mWaterState = 0;
+    });
+    assert_eq!(holders(&target.store, second), before);
+    assert_eq!(call(&target.store, PathCall::PathGoal { unit: second }), PathReply::Goal(None));
+    target.store.update(|world| land::restore(world, &pending)).unwrap();
+    assert_eq!(target.store.inspect(land::checkpoint).unwrap(), pending);
+    assert_eq!(holders(&target.store, second), before + 2);
+    for (store, unit) in [(&source.store, first), (&target.store, second)] {
+        advance_land(store, unit);
+        assert_eq!(holders(store, unit), before);
+        store.inspect(|w| {
+            let route = w.units().get_by_handle(unit).unwrap().waypoints.as_ref().unwrap();
+            let end = route.back().expect("delivered ship route");
+            assert_eq!((end.location[0] as i32, end.location[1] as i32), (54, 32));
+        });
+    }
+    let delivered = source.store.inspect(land::checkpoint).unwrap();
+    assert_eq!(target.store.inspect(land::checkpoint).unwrap(), delivered);
+    let (resumed, third) = ship();
+    resumed.store.update(|world| land::restore(world, &delivered)).unwrap();
+    assert_eq!(resumed.store.inspect(land::checkpoint).unwrap(), delivered);
+    assert_eq!(holders(&resumed.store, third), before);
+}
+
+#[test]
 fn weather_and_land_publish_together_without_graph_requests() {
     use ee_sim::app::storm::StormSchedule;
     use ee_sim::astar::pm::{call, PathCall, PathReply};
