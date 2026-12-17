@@ -1,7 +1,7 @@
 //! Portable route inputs. Area handles are local to one World and are
 //! regenerated when the caller installs the same map in a new session.
 use crate::astar::{
-    cm::{EeAStarCmRecord, EeAStarCmTable},
+    cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
     continent_grid::TilePoint,
     hull::EeHullPoint,
     pm,
@@ -126,8 +126,17 @@ pub(super) fn routing_hash(world: &crate::World) -> Option<u64> {
         hash.u16(id);
     }
     let table = terrain.table(EeAStarCmTable::PathSubSectors);
+    if !terrain.valid_free_ids(EeAStarCmFree::SubSectors) {
+        return None;
+    }
     hash.u32(table.len() as u32);
     for &handle in table.iter().skip(1) {
+        if handle == 0 {
+            // Zero cannot name a live node. Preserve every occupied ID's
+            // original position without altering the dense hash format.
+            hash.u16(0);
+            continue;
+        }
         let sub = areas.sub(handle)?;
         let sector = areas.sector(sub.sector)?;
         hash.u16(sub.id);

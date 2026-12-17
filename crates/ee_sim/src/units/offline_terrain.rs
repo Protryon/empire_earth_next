@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     astar::{
-        cm::{EeAStarCmRecord, EeAStarCmTable},
+        cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
         cm_io,
         continent_grid::TilePoint,
         objects, pm, sectors,
@@ -57,15 +57,42 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
     if size < 0 || sectors.len() > usize::from(u16::MAX) + 1 || subs.len() > usize::from(u16::MAX) + 1 {
         return Err("invalid sector dimensions");
     }
+    let paths = terrain.table(EeAStarCmTable::PathAreas);
+    let free = &terrain.tables().free;
+    if !terrain.valid_free_ids(EeAStarCmFree::SubSectors) || !terrain.valid_free_ids(EeAStarCmFree::PathAreas) {
+        return Err("invalid free path IDs");
+    }
+    if size == 0 && (!free[EeAStarCmFree::SubSectors as usize].is_empty() || !paths.is_empty()) {
+        return Err("missing path sector dimensions");
+    }
     if size > 0 {
         let count = sectors::sectors_per_side(side, size);
         if size.checked_mul(size) != Some(terrain.sector_area)
             || (terrain.sectors_x, terrain.sectors_y) != (count, count)
             || sectors.len() != 1 + (count as usize).pow(2)
             || usize::from(terrain.last_sub_sector_id) + 1 != subs.len()
-            || usize::from(terrain.next_path_area_id) != terrain.table(EeAStarCmTable::PathAreas).len()
+            || usize::from(terrain.next_path_area_id) != paths.len()
+            || paths.first() != Some(&0)
         {
             return Err("invalid path sector grid");
+        }
+    }
+    for (id, &handle) in paths.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
+        let path = &areas.path_area(handle).ok_or("missing path area")?.rec;
+        let ids = path.sector_ids();
+        if usize::from(path.id) != id
+            || terrain.continent_of_id(path.continent_id) == 0
+            || ids.is_empty()
+            || ids.windows(2).any(|w| w[0] >= w[1])
+            || ids.iter().any(|&sid| {
+                let sector = terrain.table_at(EeAStarCmTable::PathSectors, usize::from(sid));
+                areas.sector(sector).is_none_or(|s| !s.lists.path_area_ids.contains(&path.id))
+            })
+        {
+            return Err("invalid path area membership");
         }
     }
     let mut parents = vec![0; subs.len()];
@@ -132,6 +159,9 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<
         counts[usize::from(id)] += 1;
     }
     for (id, &handle) in subs.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
         if objects::inspect_sub_in(world, handle, |sub, tiles| {
             let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
             counts[id] > 0
@@ -159,7 +189,7 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let grid = terrain.sub_sector_ids.as_deref().ok_or("missing sector grid")?;
     if (terrain.width, terrain.height) != (side, side)
         || grid.len() != map.grid_len()
-        || grid.iter().any(|&id| id == 0 || usize::from(id) >= subs.len())
+        || grid.iter().any(|&id| terrain.sub_sector_of_id(id) == 0)
         || subs.first() != Some(&0)
         || sectors.first() != Some(&0)
     {
@@ -169,6 +199,9 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let parents = sector_parents(world, terrain, map.rts.mSize)?;
     let known = |h| areas.sub(h).is_some_and(|n| subs.get(usize::from(n.id)) == Some(&h));
     for (id, &handle) in subs.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
         let sub = areas.sub(handle).ok_or("missing storm sub-sector")?;
         if usize::from(sub.id) != id
             || sub.sector == 0
@@ -203,7 +236,7 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
 }
 
 impl<'a> TerrainArchive<'a> {
-    /// Save a dense row-major map installed with StormTerrain. Terrain alone
+    /// Save a dense row-major map and its weather or native path graph. Terrain alone
     /// cannot restore placement, so reject any occupied lists.
     pub fn save(world: &World) -> Result<Vec<u8>> {
         Self::save_grid(world, None)
