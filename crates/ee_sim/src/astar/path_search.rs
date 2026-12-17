@@ -783,19 +783,26 @@ impl Searches {
         Some((release, machine))
     }
 
-    /// Only manager-owned tile searches use this path. Their views need
-    /// no host notification. Keep a last reference intact for the normal
-    /// release callback, which must observe a detached machine.
-    pub(super) fn retire(world: &mut crate::World, h: u64, keep: bool) -> bool {
-        let Some(search) = world.tile_searches.machines.get(h) else { return true };
+    /// Manager-owned tile views need no host notification. Clear the
+    /// search before its final walker release, retaining its map and
+    /// modifiers outside the pool through that callback.
+    pub(super) fn retire(
+        world: &mut crate::World,
+        h: u64,
+        keep: bool,
+    ) -> Option<(crate::units::FinalRelease, Box<PathSearch>)> {
+        let search = world.tile_searches.machines.get(h)?;
         debug_assert!(!search.bounded);
         let walker = search.goal().unit;
-        if !super::pm::release_machine_holder(world, walker) {
-            return false;
+        if let Some(last) = crate::units::FinalRelease::take(world, walker) {
+            let (_, mut search) = world.tile_searches.machines.take(h)?;
+            search.st.reset_nodes();
+            search.m.found = false;
+            return Some((last, Box::new(search)));
         }
         let machines = &mut world.tile_searches.machines;
         if keep {
-            let search = machines.get_mut(h).unwrap();
+            let search = machines.get_mut(h)?;
             search.st.reset_nodes();
             search.m.found = false;
             search.goal_mut().unit = 0;
@@ -803,7 +810,13 @@ impl Searches {
         } else {
             machines.take(h);
         }
-        true
+        None
+    }
+
+    pub(super) fn restore_spare(&mut self, h: u64, mut search: PathSearch) {
+        search.goal_mut().unit = 0;
+        search.reset_unbound();
+        self.machines.restore(h, search);
     }
 
     /// Spare machines have already run Reset and hold no walker.
@@ -1532,19 +1545,20 @@ mod tests {
         machine.m.found = true;
         let h = world.tile_searches.insert(machine);
         for keep in [false, true] {
-            assert!(!Searches::retire(&mut world, h, keep));
+            let (_, machine) = Searches::retire(&mut world, h, keep).expect("last walker");
             assert_eq!(world.units().holders(id), Some(1));
-            let machine = world.tile_searches.machines.get(h).unwrap();
+            assert!(world.tile_searches.machines.get(h).is_none());
             assert_eq!(machine.goal().unit, unit);
-            assert!(machine.m.found);
+            assert!(!machine.m.found);
+            world.tile_searches.machines.restore(h, *machine);
         }
         assert_eq!(world.units_mut().add_holder(id), Some(2));
-        assert!(Searches::retire(&mut world, h, true));
+        assert!(Searches::retire(&mut world, h, true).is_none());
         assert_eq!(world.units().holders(id), Some(1));
         let spare = world.tile_searches.machines.get(h).unwrap();
         assert_eq!(spare.goal().unit, 0);
         assert!(!spare.m.found);
-        assert!(Searches::retire(&mut world, h, false));
+        assert!(Searches::retire(&mut world, h, false).is_none());
         assert!(world.tile_searches.machines.get(h).is_none());
         assert_eq!(world.units().holders(id), Some(1));
     }

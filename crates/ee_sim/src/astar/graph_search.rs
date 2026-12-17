@@ -357,22 +357,30 @@ impl GraphSearch {
         super::pm_apply::finish_request_in(world, request, &path, from);
     }
 
-    /// Only an actual destructor needs the detached reset driver.
-    pub(super) fn retire(world: &mut crate::World, h: u64, keep: bool) -> bool {
-        let Some(search) = world.graph_searches.get(h) else { return true };
-        let walker = search.goal.unit;
-        if !super::pm::release_machine_holder(world, walker) {
-            return false;
+    /// Preserve the detached search until the last walker's destructor
+    /// returns. Its handle is not eligible for reuse during the callback.
+    pub(super) fn retire(
+        world: &mut crate::World,
+        h: u64,
+        keep: bool,
+    ) -> Option<(crate::units::FinalRelease, Box<Self>)> {
+        let walker = world.graph_searches.get(h)?.goal.unit;
+        if let Some(last) = crate::units::FinalRelease::take(world, walker) {
+            let (_, machine) = world.graph_searches.take(h)?;
+            return Some((last, Box::new(machine)));
         }
         if keep {
-            let search = world.graph_searches.get_mut(h).unwrap();
-            search.goal.unit = 0;
-            search.reset();
-            search.m.found = false;
+            world.graph_searches.get_mut(h)?.reset_spare();
         } else {
             world.graph_searches.take(h);
         }
-        true
+        None
+    }
+
+    pub(super) fn reset_spare(&mut self) {
+        self.goal.unit = 0;
+        self.reset();
+        self.m.found = false;
     }
 
     /// Release ordinary holders while the machine is detached. A last
@@ -1193,10 +1201,11 @@ pub(super) mod tests {
         .unwrap();
         host.session().update(|world| {
             for keep in [false, true] {
-                assert!(!GraphSearch::retire(world, h, keep));
-                let walker = world.graph_searches.get(h).unwrap().goal.unit;
-                let id = world.units().id_of_handle(walker).unwrap();
+                let (_, search) = GraphSearch::retire(world, h, keep).expect("last walker");
+                assert!(world.graph_searches.get(h).is_none());
+                let id = world.units().id_of_handle(search.goal.unit).unwrap();
                 assert_eq!(world.units().holders(id), Some(1));
+                world.graph_searches.restore(h, *search);
             }
         });
         host.reset_graph(h);
