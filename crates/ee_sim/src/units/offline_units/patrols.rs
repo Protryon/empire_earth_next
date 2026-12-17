@@ -28,13 +28,7 @@ impl Patrols {
         self.lists.keys().copied()
     }
 
-    pub(super) fn capture(
-        world: &World,
-        ids: &UnitsById,
-        player: Option<PlayerId>,
-        // The route borrows its points. Only a goal targeting a point holds that unit.
-        _extra: &mut BTreeMap<SavedUnitId, (u32, u32)>,
-    ) -> Result<Self, &'static str> {
+    pub(super) fn capture(world: &World, ids: &UnitsById, player: Option<PlayerId>) -> Result<Self, &'static str> {
         let groups = world.patrol_groups();
         let mut saved = Self::default();
         let mut seen = BTreeSet::new();

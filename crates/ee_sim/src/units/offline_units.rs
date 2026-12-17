@@ -174,6 +174,12 @@ pub struct UnitArchive {
     rows: BTreeMap<SavedUnitId, Row>,
 }
 
+// Creation always allocates path points as complex units, even if the
+// content describes their class as ambient. Match uc_create on both legs.
+fn requires_complex_class(idle: Option<&Idle>, kind: u32) -> bool {
+    kind != crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 && idle.is_some_and(|cx| cx.ambient.is_none())
+}
+
 impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
     /// supported seat in a match with other kinds of units.
@@ -333,7 +339,7 @@ impl UnitArchive {
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
-                    if idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && data.mIsComplex == 0 {
+                    if requires_complex_class(idle.as_ref(), data.mUnitType) && data.mIsComplex == 0 {
                         return Err("wrong class for complex unit");
                     }
                     let max_hp = if let Some(stats) = u.unit.mStats {
@@ -400,7 +406,7 @@ impl UnitArchive {
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
-        let patrols = Patrols::capture(world, ids, player, &mut extra)?;
+        let patrols = Patrols::capture(world, ids, player)?;
         for (_, goal) in queued.patrol_goals().chain(selections.patrol_goals()) {
             if let Some(target) = goal.target {
                 let (count, _) = extra.get_mut(&target).ok_or("missing patrol target")?;
