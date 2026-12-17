@@ -1,8 +1,7 @@
 //! Game effects for network messages, invoked between simulation reads.
 use super::mrecord::Framing;
+use ee_sim::netmsg::batch::{FastSelection, SelectionStep};
 use ee_sim::netmsg::bodies::*;
-use ee_sim::netmsg::decisions::DecisionKind;
-use ee_sim::netmsg::execute as decide;
 use std::panic::Location;
 
 use super::message::*;
@@ -212,13 +211,40 @@ impl Network<'_> {
             return;
         }
         let server = self.is_server();
-        let local = if framing == Framing::Selection {
+        let local = framing == Framing::Selection && {
             let current = self.current();
-            Some(self.inspect(|v| v.player_id(sender) == v.player_id(current)))
-        } else {
-            None
+            self.inspect(|v| v.player_id(sender) == v.player_id(current))
         };
-        fast_selection(self, frame, sender, server, local);
+        let mut sequence = FastSelection::new(framing, frame.kind, frame.fast, server, local);
+        let mut frame = Some(frame);
+        while let Some(step) = sequence.next_step() {
+            match step {
+                SelectionStep::Lock => super::msg_direct::fast_selection_lock(true),
+                SelectionStep::Unlock => super::msg_direct::fast_selection_lock(false),
+                SelectionStep::Decision(decision) => decision.record(&self.shared.recording),
+                SelectionStep::CurrentId => sequence.provide_id(with_selection_ids(|current, _| current)),
+                SelectionStep::LastId => {
+                    let index = prts(sender as P).mPlayerID as u8 as usize;
+                    sequence.provide_id(with_selection_ids(|_, ids| ids[index]));
+                }
+                SelectionStep::Remember(id) => {
+                    let index = prts(sender as P).mPlayerID as u8 as usize;
+                    with_selection_ids(|_, ids| ids[index] = id);
+                }
+                SelectionStep::Run { mark_local } => {
+                    let frame = frame.take().expect("one execution per frame");
+                    if mark_local {
+                        let mut groups = ee_sim::units::group_host::GameGroups::for_owner(self.owner);
+                        ee_sim::units::player_body::LocalSelection::Client.execute(&mut groups, || self.apply(frame));
+                    } else {
+                        self.apply(frame);
+                    }
+                }
+                SelectionStep::Copy => copy_local_selection(self.owner, sender as P),
+                SelectionStep::Reset => reset_local_selection(self.owner, sender as P),
+                SelectionStep::DisableJit => disable_player_jit(sender as P),
+            }
+        }
     }
 
     /// Stay inside both selection scopes through the player edit and its
@@ -238,156 +264,9 @@ impl Network<'_> {
     }
 }
 
-/// Fast selection IDs and locking belong to the live client or server.
-/// A local client temporarily redirects the selected group during playback.
-trait FastSelection {
-    fn lock_selection(&mut self, lock: bool);
-    fn run(&mut self, frame: Frame<'_>, mark_local: bool);
-    fn selection_id(&mut self) -> u8;
-    fn last_selection_id(&mut self, player: u64) -> u8;
-    fn set_last_selection_id(&mut self, player: u64, id: u8);
-    fn copy_selection(&mut self, player: u64);
-    fn reset_selection(&mut self, player: u64);
-    fn disable_jit(&mut self, player: u64);
-    fn record(&mut self, kind: DecisionKind, values: &[i64]);
-}
-
-impl FastSelection for Network<'_> {
-    fn record(&mut self, kind: DecisionKind, values: &[i64]) {
-        self.decision(kind, values);
-    }
-    fn lock_selection(&mut self, lock: bool) {
-        super::msg_direct::fast_selection_lock(lock);
-    }
-    fn run(&mut self, frame: Frame<'_>, mark_local: bool) {
-        if mark_local {
-            let mut groups = ee_sim::units::group_host::GameGroups::for_owner(self.owner);
-            ee_sim::units::player_body::LocalSelection::Client.execute(&mut groups, || self.apply(frame));
-        } else {
-            self.apply(frame);
-        }
-    }
-    fn selection_id(&mut self) -> u8 {
-        with_selection_ids(|current, _| current)
-    }
-    fn last_selection_id(&mut self, player: u64) -> u8 {
-        let index = prts(player as P).mPlayerID as u8 as usize;
-        with_selection_ids(|_, ids| ids[index])
-    }
-    fn set_last_selection_id(&mut self, player: u64, id: u8) {
-        let index = prts(player as P).mPlayerID as u8 as usize;
-        with_selection_ids(|_, ids| ids[index] = id);
-    }
-    fn copy_selection(&mut self, player: u64) {
-        copy_local_selection(self.owner, player as P);
-    }
-    fn reset_selection(&mut self, player: u64) {
-        reset_local_selection(self.owner, player as P);
-    }
-    fn disable_jit(&mut self, player: u64) {
-        disable_player_jit(player as P);
-    }
-}
-
-/// A selection frame supplies its locality. Commands check the sender's
-/// most recent selection ID while holding the same lock.
-fn fast_selection(h: &mut impl FastSelection, frame: Frame<'_>, sender: u64, server: bool, selection: Option<bool>) {
-    let Frame { fast, kind, .. } = frame;
-    h.lock_selection(true);
-    if let Some(local) = selection {
-        let marks = decide::selection_marks_local(server, local);
-        h.record(DecisionKind::SelectionMarksLocal, &[server as i64, local as i64, marks as i64]);
-        h.run(frame, marks);
-        let current = h.selection_id();
-        let copies = decide::selection_copies(local, fast, current);
-        h.record(DecisionKind::SelectionCopies, &[local as i64, fast as i64, current as i64, copies as i64]);
-        if copies {
-            h.copy_selection(sender);
-        }
-        h.set_last_selection_id(sender, fast);
-        h.lock_selection(false);
-        h.disable_jit(sender);
-    } else {
-        let last = h.last_selection_id(sender);
-        let runs = decide::command_runs(server, kind, fast, last);
-        h.record(DecisionKind::CommandRuns, &[server as i64, kind as i64, fast as i64, last as i64, runs as i64]);
-        if !runs {
-            h.reset_selection(sender);
-        } else {
-            h.run(frame, false);
-        }
-        h.lock_selection(false);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Default)]
-    struct Trace {
-        events: Vec<&'static str>,
-        decisions: Vec<(DecisionKind, Vec<i64>)>,
-    }
-    impl FastSelection for Trace {
-        fn lock_selection(&mut self, lock: bool) {
-            self.events.push(if lock { "lock" } else { "unlock" });
-        }
-        fn run(&mut self, _: Frame<'_>, mark_local: bool) {
-            self.events.push(if mark_local { "local" } else { "run" });
-        }
-        fn selection_id(&mut self) -> u8 {
-            self.events.push("current");
-            9
-        }
-        fn last_selection_id(&mut self, _: u64) -> u8 {
-            self.events.push("last");
-            4
-        }
-        fn set_last_selection_id(&mut self, _: u64, id: u8) {
-            assert_eq!(id, 9);
-            self.events.push("set");
-        }
-        fn copy_selection(&mut self, _: u64) {
-            self.events.push("copy");
-        }
-        fn reset_selection(&mut self, _: u64) {
-            self.events.push("reset");
-        }
-        fn disable_jit(&mut self, _: u64) {
-            self.events.push("jit off");
-        }
-        fn record(&mut self, kind: DecisionKind, values: &[i64]) {
-            self.decisions.push((kind, values.to_vec()));
-        }
-    }
-
-    fn trace(fast: u8, server: bool, selection: Option<bool>) -> Trace {
-        let mut trace = Trace::default();
-        let frame = Frame { message: 1, kind: 0x48, slot: 0, fast, fields: &mut [], list: &[] };
-        fast_selection(&mut trace, frame, 0x50, server, selection);
-        trace
-    }
-
-    #[test]
-    fn commands_run_or_reset_under_the_selection_lock() {
-        let command = trace(4, false, None);
-        assert_eq!(command.events, ["lock", "last", "run", "unlock"]);
-        assert_eq!(command.decisions, [(DecisionKind::CommandRuns, vec![0, 0x48, 4, 4, 1])]);
-        assert_eq!(trace(5, false, None).events, ["lock", "last", "reset", "unlock"]);
-    }
-
-    #[test]
-    fn local_client_selection_runs_in_the_local_group_then_copies_before_unlocking() {
-        let client = trace(9, false, Some(true));
-        assert_eq!(client.events, ["lock", "local", "current", "copy", "set", "unlock", "jit off"]);
-        assert_eq!(
-            client.decisions,
-            [(DecisionKind::SelectionMarksLocal, vec![0, 1, 1]), (DecisionKind::SelectionCopies, vec![1, 9, 9, 1]),]
-        );
-        assert_eq!(trace(9, true, Some(true)).events, ["lock", "run", "current", "copy", "set", "unlock", "jit off"]);
-        assert_eq!(trace(9, false, Some(false)).events, ["lock", "run", "current", "set", "unlock", "jit off"]);
-    }
 
     #[test]
     fn the_options_are_set_as_the_cpp_set_them() {
