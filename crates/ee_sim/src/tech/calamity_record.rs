@@ -1360,10 +1360,6 @@ impl Calamities {
         }
     }
 
-    fn unit_spell<'a>(&'a self, owner: &'a dyn GameWorld, class: &ClassSnapshot, slot: usize) -> UnitSpell<'a> {
-        owner.inspect(|world| self.unit_spell_in(world, owner, class, slot))
-    }
-
     fn unit_spell_in<'a>(
         &'a self,
         world: &crate::World,
@@ -1389,16 +1385,36 @@ impl Calamities {
     #[cfg(not(test))]
     fn stop_at(&self, owner: &dyn GameWorld, slot: usize) -> Option<usize> {
         use super::calamity_update::kind;
-        let (count, snapshot, disaster_rng) = owner.inspect(|world| {
-            let casts = &world.active_casts;
-            let snapshot = casts.order(slot)?;
-            let random = DISASTERS.contains(&snapshot.1).then(|| world.shared.random.clone());
-            Some((casts.active_count(), snapshot, random))
-        })?;
+        // Only warp and infection resample the live record after Stopping.
+        // Without a capture observer the initial read already has that record.
+        let mut observed = None;
+        let (count, snapshot, disaster_rng, unit_spell) = loop {
+            let (count, snapshot, random, spell, observation) = owner.inspect(|world| {
+                let casts = &world.active_casts;
+                let (count, snapshot) = match observed {
+                    Some(original) => original,
+                    None => (casts.active_count(), casts.order(slot)?),
+                };
+                let (_, kind, _, links) = snapshot;
+                let random = DISASTERS.contains(&kind).then(|| world.shared.random.clone());
+                let observe = observed.is_none() && self.recording.active();
+                let resample = kind == kind::TIME_WARP || INFECTIONS.contains(&kind);
+                let spell = (resample && !observe).then(|| {
+                    let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live unit spell class");
+                    self.unit_spell_in(world, owner, &class, slot)
+                });
+                Some((count, snapshot, random, spell, observe.then_some(resample)))
+            })?;
+            if let Some(resample) = observation {
+                OrderObservation::Stopping { handle: snapshot.0 }.emit(owner);
+                if resample {
+                    observed = Some((count, snapshot));
+                    continue;
+                }
+            }
+            break (count, snapshot, random, spell);
+        };
         let (handle, kind, fields, links) = snapshot;
-        if self.recording.active() {
-            OrderObservation::Stopping { handle }.emit(owner);
-        }
         if let Some(random) = disaster_rng {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live disaster class");
             let mut step = self.disaster_step(owner, &class, slot, snapshot, random);
@@ -1408,19 +1424,17 @@ impl Calamities {
                 _ => {}
             }
             step.commit();
-        } else if INFECTIONS.contains(&kind) {
-            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live infection class");
-            let mut step = self.unit_spell(owner, &class, slot);
-            super::calamity_disease::stop(&mut step);
-            step.commit();
+        } else if let Some(mut step) = unit_spell {
+            if kind == kind::TIME_WARP {
+                super::calamity_warp::stop(&mut step);
+                step.commit();
+                OrderMedia::StopSounds { handle }.emit(owner);
+            } else {
+                super::calamity_disease::stop(&mut step);
+                step.commit();
+            }
         } else if kind == kind::TELEPORT {
             super::calamity_teleport::stop(owner, links.mCasterUnit as u64);
-            OrderMedia::StopSounds { handle }.emit(owner);
-        } else if kind == kind::TIME_WARP {
-            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live warp class");
-            let mut step = self.unit_spell(owner, &class, slot);
-            super::calamity_warp::stop(&mut step);
-            step.commit();
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::CLOAKING {
             super::calamity_cloak::stop(owner, links.mCasterUnit as u64, handle);

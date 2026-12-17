@@ -707,8 +707,10 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         head.fields.mIntPlaceHolder1 = 5;
         head.fields.mBoolPlaceHolder1 = true;
         let saved = db.stage_restore(head, (0, 30)).unwrap();
-        let (handle, _) = owner.update(|w| w.active_casts.activate_order(Box::new(saved), &class));
-        let mut step = db.unit_spell(owner, &class, 0);
+        let (handle, mut step) = owner.update(|w| {
+            let (handle, _) = w.active_casts.activate_order(Box::new(saved), &class);
+            (handle, db.unit_spell_in(w, owner, &class, 0))
+        });
         assert_eq!(step.fields.mTimeAlive, 15.);
         assert_eq!(step.fields.mIntPlaceHolder1, 5);
         owner.update(|w| {
