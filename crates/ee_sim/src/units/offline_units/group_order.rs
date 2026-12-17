@@ -5,8 +5,10 @@ use crate::{
     ids::SavedUnitId,
     units::{
         ag_fields::EeUnitsActiveGroupFields,
+        explore::Explore,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
+        rust_goal::GOAL_EXPLORE,
     },
     world::{group::Group, Goal, GoalKind},
     World,
@@ -15,10 +17,16 @@ use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
+enum Plan {
+    Location(EeUnitsLocationGoal),
+    Explore(Explore),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct GroupOrder {
     pub fields: EeUnitsActiveGroupFields,
     pub destinations: BTreeMap<u32, [f32; 3]>,
-    goal: Option<(GoalBaseSnapshot, EeUnitsLocationGoal)>,
+    goal: Option<(GoalBaseSnapshot, Plan)>,
 }
 
 impl GroupOrder {
@@ -29,14 +37,15 @@ impl GroupOrder {
         } else {
             let base = goal_base_in(w, key).ok_or("missing group goal")?;
             match &w.goals().get_raw(key).unwrap().state {
-                GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, *g)),
+                GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, Plan::Location(*g))),
+                GoalKind::Explore(g) if base.kind == GOAL_EXPLORE => Some((base, Plan::Explore(g.clone()))),
                 _ => return Err("unsupported group goal"),
             }
         };
         Ok(Self { fields: group.fields, goal, destinations: group.destinations.clone() })
     }
     pub fn id(&self) -> Option<u32> {
-        self.goal.map(|(b, _)| b.id)
+        self.goal.as_ref().map(|(b, _)| b.id)
     }
     pub fn valid(&self, members: &[SavedUnitId], finished: bool) -> bool {
         if self.fields.mIsFinished != finished || finished && self.goal.is_some() {
@@ -49,10 +58,13 @@ impl GroupOrder {
             }
         }
         self.fields.values().into_iter().all(f32::is_finite)
-            && self.goal.is_none_or(|(_, g)| g.location.into_iter().all(f32::is_finite) && g.yaw.is_finite())
+            && self.goal.as_ref().is_none_or(|(_, plan)| match plan {
+                Plan::Location(g) => g.location.into_iter().all(f32::is_finite) && g.yaw.is_finite(),
+                Plan::Explore(_) => true,
+            })
     }
     pub fn bind(&self, w: &mut World) -> u64 {
-        let Some((b, location)) = self.goal else { return 0 };
+        let Some((b, ref plan)) = self.goal else { return 0 };
         let key = w.goals_mut().alloc(b.kind, b.b1c, b.creation_time);
         *w.goals_mut().get_mut(key).unwrap() = Goal {
             is_active: b.is_active,
@@ -64,7 +76,10 @@ impl GroupOrder {
             path_attempts: b.path_attempts,
             b1c: b.b1c,
             b1d: b.b1d,
-            state: GoalKind::Location(location),
+            state: match plan {
+                Plan::Location(g) => GoalKind::Location(*g),
+                Plan::Explore(g) => GoalKind::Explore(g.clone()),
+            },
         };
         key.to_raw()
     }
@@ -75,22 +90,38 @@ impl GroupOrder {
         for value in a.values() {
             f.write_f32(value)?;
         }
-        for flag in [a.mIsFinished, a.mIsQueued, a.mMovesTogether, a.mIsSpecialAttack, self.goal.is_some()] {
+        for flag in [a.mIsFinished, a.mIsQueued, a.mMovesTogether, a.mIsSpecialAttack] {
             f.write_u8(u8::from(flag))?;
         }
-        if let Some((b, g)) = self.goal {
+        // The former presence byte remains zero or one for existing saves.
+        f.write_u8(match self.goal {
+            None => 0,
+            Some((_, Plan::Location(_))) => 1,
+            Some((_, Plan::Explore(_))) => 2,
+        })?;
+        if let Some((b, ref plan)) = self.goal {
             for v in [b.id, b.action, b.start_time, b.creation_time] {
                 f.write_u32(v)?;
             }
             f.write_i32(b.path_attempts)?;
-            for value in g.location {
-                f.write_f32(value)?;
+            if let Plan::Location(g) = plan {
+                for value in g.location {
+                    f.write_f32(value)?;
+                }
+                f.write_f32(g.yaw)?;
             }
-            f.write_f32(g.yaw)?;
-            for flag in [b.is_active, b.b1c, b.b1d, g.forced_move, g.should_face, g.auto_waypoint, g.group_movement] {
+            for flag in [b.is_active, b.b1c, b.b1d] {
                 f.write_u8(u8::from(flag))?;
             }
-            f.write_u8(g.group_path_state)?;
+            match plan {
+                Plan::Location(g) => {
+                    for flag in [g.forced_move, g.should_face, g.auto_waypoint, g.group_movement] {
+                        f.write_u8(u8::from(flag))?;
+                    }
+                    f.write_u8(g.group_path_state)?;
+                }
+                Plan::Explore(search) => search.write_checkpoint(f)?,
+            }
         }
         if extended {
             f.write_u32(self.destinations.len() as u32)?;
@@ -126,16 +157,20 @@ impl GroupOrder {
             ..Default::default()
         };
         fields.set_values(&values);
-        let goal = if flag(f)? {
+        let tag = f.read_u8()?;
+        let goal = if tag != 0 {
             let id = f.read_u32()?;
             let action = f.read_u32()?;
             let start_time = f.read_u32()?;
             let creation_time = f.read_u32()?;
             let path_attempts = f.read_i32()?;
-            let location = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
-            let yaw = f.read_f32()?;
+            let point = match tag {
+                1 => Some(([f.read_f32()?, f.read_f32()?, f.read_f32()?], f.read_f32()?)),
+                2 => None,
+                _ => return Err(Error::Failed),
+            };
             let base = GoalBaseSnapshot {
-                kind: GOAL_LOCATION,
+                kind: if point.is_some() { GOAL_LOCATION } else { GOAL_EXPLORE },
                 id,
                 action,
                 start_time,
@@ -147,14 +182,18 @@ impl GroupOrder {
             };
             Some((
                 base,
-                EeUnitsLocationGoal {
-                    location,
-                    yaw,
-                    forced_move: flag(f)?,
-                    should_face: flag(f)?,
-                    auto_waypoint: flag(f)?,
-                    group_movement: flag(f)?,
-                    group_path_state: f.read_u8()?,
+                if let Some((location, yaw)) = point {
+                    Plan::Location(EeUnitsLocationGoal {
+                        location,
+                        yaw,
+                        forced_move: flag(f)?,
+                        should_face: flag(f)?,
+                        auto_waypoint: flag(f)?,
+                        group_movement: flag(f)?,
+                        group_path_state: f.read_u8()?,
+                    })
+                } else {
+                    Plan::Explore(Explore::read_checkpoint(f)?)
                 },
             ))
         } else {

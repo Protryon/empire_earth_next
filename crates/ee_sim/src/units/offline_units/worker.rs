@@ -186,6 +186,9 @@ impl Worker {
         let Some((kind, _)) = self.command else {
             return true;
         };
+        if kind == kActionFindUnexploredArea as u32 {
+            return goal == Some(crate::units::rust_goal::GOAL_EXPLORE);
+        }
         if kind == kActionUnloadTransport as u32 {
             return goal == Some(crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT);
         }
@@ -245,6 +248,7 @@ impl Worker {
             kActionPrepareToMove,
             kActionGetNextMoveWaypoint,
             kActionUnloadTransport,
+            kActionFindUnexploredArea,
             kActionInitialAttackState,
             kActionCheckRange,
             kActionTurnToFaceHealee,

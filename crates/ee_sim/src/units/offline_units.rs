@@ -98,6 +98,7 @@ const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
 const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
+const DETACHED_FROM_AI: u8 = 64;
 // Optional tail of a complex record. Space units accumulate recoil after
 // each eligible shot. Preserve all existing zero-roll encodings.
 const WITH_ROLL: u8 = 4;
@@ -655,6 +656,7 @@ impl UnitArchive {
                         | u8::from(row.binding.stored) << 1
                         | roll
                         | construction
+                        | if row.idle.as_ref().is_some_and(|idle| idle.detached) { DETACHED_FROM_AI } else { 0 }
                         | row.resources.flags(),
                 )
                 .map_err(|_| "cannot write unit kind")?;
@@ -716,15 +718,17 @@ impl UnitArchive {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
                 let has_roll = flags & WITH_ROLL != 0;
                 let has_construction = flags & WITH_CONSTRUCTION != 0;
-                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION) != 0
-                    || ((has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                let detached = flags & DETACHED_FROM_AI != 0;
+                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION | DETACHED_FROM_AI) != 0
+                    || ((detached || has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
                 {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle =
-                        Some(Idle::read(&mut file, has_roll, has_construction).map_err(|_| "invalid idle unit")?);
+                    row.idle = Some(
+                        Idle::read(&mut file, has_roll, has_construction, detached).map_err(|_| "invalid idle unit")?,
+                    );
                     row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
                 }
             }
