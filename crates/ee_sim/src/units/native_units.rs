@@ -29,8 +29,8 @@ impl NativeSetup {
         player_roster::unit_ids(&self.world, u32::from(owner.raw()))
     }
 
-    /// Only the arena, base records and owner links are established here.
-    /// Keep queued actions, live-state overrides and references pending
+    /// Stage owner links and center memberships after arena allocation.
+    /// Keep action starts, live-state overrides and goal references pending
     /// until the corresponding restore passes. No tick can observe a hit
     /// fraction as hit points.
     pub fn stage_units(mut self, roster: &NativeRoster) -> Result<Self, &'static str> {
@@ -48,6 +48,19 @@ impl NativeSetup {
                 allocate(world, owner, base, complex.as_deref())?;
             }
             link(world, owner, order)?;
+        }
+        // A resource center may name another seat. None are resolved
+        // until every arena entry has both its saved ID and live index.
+        for (state, computer) in &self.pending.players {
+            for (base, complex) in &state.staged.units {
+                if let Some(cx) = complex {
+                    let key = world.units().id_by_saved(base.id).ok_or("missing native queue owner")?;
+                    cx.stage_queues(world, key)?;
+                }
+            }
+            if let Some(ai) = computer {
+                ai.stage_centers(world, state.staged.player.player)?;
+            }
         }
         Ok(self)
     }
