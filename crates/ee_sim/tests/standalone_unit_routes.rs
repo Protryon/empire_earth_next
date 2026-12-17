@@ -1573,7 +1573,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         world::unit_class_fields::PhysicsModelHandle,
     };
     let configure = |world: &mut World| {
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let mut map = Box::new(ee_sim::world::Map::new(1.));
         map.rts.mSize = 8;
         map.reserve_tiles(3);
