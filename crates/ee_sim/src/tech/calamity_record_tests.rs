@@ -1328,17 +1328,14 @@ fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut tick = CalamityTick::begin(&db, 10.);
     assert!(tick.update_units(&owner).is_none());
-    assert_eq!(owner.0.lock().unwrap().1, 1);
-    assert_eq!(tick.slot, 3);
+    // The first edit reaches and ages the audible cast before delivery.
+    // The second resumes its target check without a separate list lookup.
+    assert_eq!(tick.slot, 4);
+    assert_eq!(owner.0.lock().unwrap().1, 2);
     assert_eq!(
         (&owner as &dyn GameWorld).inspect(|w| [0, 1, 2, 3].map(|i| w.active_casts.order(i).unwrap().2.mTimeAlive)),
-        [10., 10., 10., 0.]
+        [10.; 4]
     );
-    assert!(tick.update_units(&owner).is_none());
-    assert_eq!(tick.slot, 4);
-    // Publish the audible cast's age before sound, then recheck the target.
-    assert_eq!(owner.0.lock().unwrap().1, 3);
-    assert_eq!((&owner as &dyn GameWorld).inspect(|w| w.active_casts.order(3).unwrap()).2.mTimeAlive, 10.);
 }
 
 #[test]

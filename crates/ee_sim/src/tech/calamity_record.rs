@@ -1599,18 +1599,15 @@ impl CalamityTick {
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_update::kind;
-        while let Some((snapshot, disaster_rng)) = owner.inspect(|world| {
-            let snapshot = world.active_casts.order(self.slot)?;
-            let random = DISASTERS.contains(&snapshot.1).then(|| world.shared.random.clone());
-            Some((snapshot, random))
-        }) {
-            let (handle, kind, mut fields, links) = snapshot;
-            if unit_tick::UnitOrder::select(kind, self.elapsed).is_some() {
-                if let Some(completed) = self.update_units_from(owner, snapshot) {
+        while let Some(next) = self.sweep(owner) {
+            let (snapshot, disaster_rng) = match next {
+                unit_tick::Next::Unit(completed) => {
                     self.finish_order(owner, completed);
+                    continue;
                 }
-                continue;
-            }
+                unit_tick::Next::Outside(snapshot, random) => (snapshot, random),
+            };
+            let (handle, kind, mut fields, links) = snapshot;
             let slot = self.slot;
             let elapsed = self.elapsed;
             let capture = self.db.recording.active();
