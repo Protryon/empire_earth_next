@@ -19,9 +19,9 @@ use crate::tech::calamity_record::CastTarget;
 
 #[path = "offline_effect.rs"]
 mod offline;
-#[cfg(not(test))]
-pub(super) use offline::apply_timed;
 pub use offline::{apply_offline, apply_offline_with_inputs, EffectError};
+#[cfg(not(test))]
+pub(super) use offline::{EffectCall, TimedEffect};
 
 fn trigger_changes(state: u32) -> &'static [super::effect_types::TriggerChange] {
     use super::effect_types::TriggerChange::*;

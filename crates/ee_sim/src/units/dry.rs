@@ -14,7 +14,7 @@ use std::ffi::c_void;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
 use crate::units::host::EE_UNIT_ID_NONE;
-use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef};
+use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupTransfer, Host, HostRef};
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
@@ -498,7 +498,10 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[NEW_GROUP, t as u32]);
         group_ref(t)
     }
-    fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32) {
+    fn form_group(&mut self, player: HostRef, selection: HostRef, formation: Formation) -> Option<HostRef> {
+        let group = self.active_group_new(player);
+        let slot = formation.slot();
+        let sort = formation.by_speed();
         // EEActiveGroup::Fill: the units the store's test takes, in the selection's order (the dry host sorts neither
         // the selection nor the group: the sort is logged)
         let from = &self.groups[tag(selection)];
@@ -506,6 +509,22 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.groups[tag(group)] = taken.iter().map(|&k| from[k as usize]).collect();
         self.log(&[FILL, tag(group) as u32, tag(selection) as u32, sort as u32, slot as u32]);
         Self::log_ids(&mut self.log, &self.groups[tag(group)]);
+        if let Formation::Attack { queued, .. } = formation {
+            self.log(&[QUEUED, tag(group) as u32, u32::from(queued)]);
+        }
+        match formation.transfer(taken.is_empty()) {
+            GroupTransfer::Keep => (),
+            GroupTransfer::Pending => self.pending_push(player, group),
+            GroupTransfer::Release => {
+                self.group_release(group);
+                return None;
+            }
+        }
+        if let Formation::Resource { target, queued } = formation {
+            self.log(&[QUEUED, tag(group) as u32, u32::from(queued)]);
+            self.log(&[SPREAD_RESOURCE, tag(group) as u32, target]);
+        }
+        Some(group)
     }
     fn group_release(&mut self, group: HostRef) {
         self.log(&[RELEASE, tag(group) as u32]);
@@ -582,13 +601,6 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     }
     fn command_unit_type(&mut self, unit: u32) -> i64 {
         self.game.command_unit_type(unit)
-    }
-    fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>) {
-        self.log(&[QUEUED, tag(group) as u32, u32::from(queued)]);
-        if let Some(target) = resource {
-            self.log(&[SPREAD_RESOURCE, tag(group) as u32, target]);
-        }
-        self.group_ids(group, out);
     }
     fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
         self.log(&[SPREAD_TILE, tag(group) as u32, x as u32, y as u32]);

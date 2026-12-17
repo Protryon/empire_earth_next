@@ -1841,12 +1841,10 @@ pub struct ShareView {
 
 /// Apply or withdraw the current wonder bonus in one player roster edit.
 pub fn share_bonus_in(world: &mut crate::World, remove: bool) {
-    let Some(view) = crate::world::WorldView::from_world(world) else { return };
-    let players = view.num_players() as usize;
+    let Some((players, limit)) = super::player_econ::population_settings(world) else { return };
     if players == 0 {
         return;
     }
-    let limit = view.player_population_limit() as i32;
     let bonus = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32);
     apply_share_bonus(world, players, remove, bonus.mFloatValue, bonus.mFloatValue2, limit);
 }

@@ -48171,6 +48171,18 @@ when it answers one.
 - A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
   only a strong count, so allow it at that one function and say why.
 
+## R4 gfx lane round 4: effect entries by enum, effect calls as methods (r4-gfx, 2026-12-17)
+
+- The census's `crust_untyped_fns` counts any function with three or more plain-integer parameters. Swapping
+  `*mut c_void` parameters for `u64`/`usize` can therefore raise it even though the code got safer. The fix that
+  passes is the idiomatic one: one entry that takes an enum of the call's shapes (`EffectSite`), not one function
+  per shape.
+- A scripted rewrite of `module::f(x, ...)` into `x.f(...)` must remove the whole path prefix when the receiver is a
+  variable (`obj::e.attach` does not resolve). It must keep the prefix when the receiver is a call to a function in
+  that module.
+- Free functions with the same names as the new methods (`impact`, `track`, `replace_unit`) can stay. Inside a method
+  body an unqualified call still resolves to the free function.
+
 ## The TCP plug-in's transfer reset kept its slots (won-next, 2026-12-17)
 
 `reset_xfer` emptied `Server::connections`, the list `accept_for_xfer` indexes by client (`clients` keeps its entries).

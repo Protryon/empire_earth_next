@@ -220,24 +220,20 @@ pub fn ee_gamecpp_fx_animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: 
 }
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
-pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool {
+pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk) -> Option<(Ge3DPoint, Ge3DPoint)> {
     let cx = complex_of_in(ask.owner, head(ask).unit as P);
     let class = unit_class_in(ask.owner, cx);
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
-        return false;
+        return None;
     }
     let [a, b] = ask.owner.inspect(|world| {
         [0, 4].map(|index| ee_sim::units::ucn_noted::ee_units_ucn_gate_part(world, class as u64, cx as u64, index) as P)
     });
-    let from = unit_position(a);
-    let to = unit_position(b);
-    *super::records::at_head_mut(first as P, 0) = from;
-    *super::records::at_head_mut(second as P, 0) = to;
-    true
+    Some((unit_position(a), unit_position(b)))
 }
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
-pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool {
+pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32) -> Option<f32> {
     let source = head(ask).unit as P;
     let height = ask.owner.inspect(|world| {
         let units = world.units();
@@ -263,9 +259,7 @@ pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f3
         }
         height
     });
-    let Some(height) = height else { return false };
-    *super::records::at_head_mut(z as P, 0) = height;
-    true
+    height
 }
 
 /// The volcano's model over the record's mesh lists (EEE3DVolcano::BuildModel, 0xfe79d): each tile of its area split
@@ -364,20 +358,16 @@ pub fn ee_gamecpp_fx_volcano_build(
 }
 
 /// The farm's drop site: the first drop site's tile.
-pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool {
+pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk) -> Option<(i32, i32)> {
     let source = head(ask).unit as P;
-    let tile = ask.owner.inspect(|world| {
+    ask.owner.inspect(|world| {
         let units = world.units();
         let farm = units.handle_of_opt(units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit));
         let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm);
         let first = units.get_by_handle(*sites.first()?)?;
         let site = units.get(first.unit.mComplexUnit?)?;
         Some((site.rts.mTileX, site.rts.mTileY))
-    });
-    let Some((tx, ty)) = tile else { return false };
-    *super::records::at_head_mut::<i32>(x as P, 0) = tx;
-    *super::records::at_head_mut::<i32>(y as P, 0) = ty;
-    true
+    })
 }
 
 /// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
@@ -406,9 +396,8 @@ pub fn ee_gamecpp_fx_farm_opacity(
 }
 
 /// The earthquake's ground under a point (EEE3DEarthquake, 0xec6e4..0xed606).
-pub fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint {
-    let g = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
-    super::map::world_ground_point(&g)
+pub fn ee_gamecpp_fx_ground_point(point: &Ge3DPoint) -> Ge3DPoint {
+    super::map::world_ground_point(point)
 }
 
 /// The rain's sounds (EEE3DRain::StartSounds, 0xf8195): the loop at the start or after a load, the thunder `rumble`
@@ -454,14 +443,13 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, r: &EeGfxEffectRecord, st
 pub fn ee_gamecpp_fx_emitter_sound(
     token: ee_render::gfx::effect_reads::EffectScope<'_>,
     ask: &EeGfxEffectAsk,
-    location: *const Ge3DPoint,
+    location: &Ge3DPoint,
     first: bool,
 ) {
     let e = ask;
     let object = token.graphic(head(e).graphic_effect as P).object().map_or(0, |g| g.0);
     if object != 0 {
-        let at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
-        let node = play_animation_sound(&at, object, head(e).sound, 0, first);
+        let node = play_animation_sound(location, object, head(e).sound, 0, first);
         keep_sound(e, node);
     }
 }
@@ -547,7 +535,7 @@ pub fn ee_gamecpp_fx_icons_selected(ask: &EeGfxEffectAsk) -> bool {
 }
 
 /// The ground point under `at` when its tile is on the map.
-pub fn ee_gamecpp_fx_ground_at(_: *mut c_void, at: Ge3DPoint) -> EeGfx2DPoint {
+pub fn ee_gamecpp_fx_ground_at(at: Ge3DPoint) -> EeGfx2DPoint {
     let mut p = EeGfx2DPoint::default();
     if tile_under(at.x, at.y) == 0 {
         return p;
@@ -848,30 +836,6 @@ pub fn ee_gamecpp_fx_doppelganger(owner: &dyn GameWorld, x: i64, y: i64, unit: u
         };
         has_doppelganger_of(world, tile.handle(), source, view.current_player_index())
     })
-}
-
-/// A shooter's weapon point (ee_combat's weapon_point with its CBEW capture): with the tag points at its animation
-/// when `test_list` finds them, else assumed.
-pub fn ee_gamecpp_fx_weapon_point(
-    owner: &dyn GameWorld,
-    unit: u64,
-    site: i32,
-    test_list: bool,
-    tagged: *mut bool,
-) -> Ge3DPoint {
-    let u = unit as P;
-    let model = crate::gamecpp::gameops_direct::unit_model_in(owner, u);
-    let cx = complex_of_in(owner, u);
-    let (anim, index) =
-        with_unit_in(owner, cx, |unit| (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize));
-    let (has, point) = crate::preload_media::with_graphic(model, |graphic| {
-        let list = graphic.mTags.as_ref().and_then(|tags| tags.weapon(anim));
-        let point = list.and_then(|list| list.points().get(index)).map(|point| (point.model, point.index));
-        (list.is_some_and(|list| !list.is_empty()), point)
-    })
-    .unwrap_or_default();
-    *super::records::at_head_mut(tagged as P, 0) = has;
-    super::gfxops_direct::weapon_point(owner, cx, site, model, point, !test_list || has)
 }
 
 /// The initialized contents before the effects capture rewinds or frees its file.

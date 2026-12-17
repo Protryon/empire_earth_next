@@ -57,12 +57,11 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         target.dispatch().map_or(0, |d| crate::units::cls_answers::passable_flags(&d.class.fields, target.stats()))
     }
     fn build_continent(&mut self, [x, y]: Tile) -> u16 {
-        RegisteredManager::in_world(self.0)
-            .record()
+        crate::astar::world_view::search_terrain(self.0)
             .map_or(0, |r| r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }))
     }
     fn build_region(&mut self, id: u16) -> u64 {
-        continent_by_id(RegisteredManager::in_world(self.0).record(), id)
+        continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
     fn selected_region(&mut self, player: u64) -> Option<(u64, u8)> {
         let group = self.0.player_by_handle(player)?.objects.mActiveGroup;
@@ -169,7 +168,7 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
         tile_line(capture, from, to, true, thin)
     }
     fn open_water_tile(&mut self, [ux, uy]: [u32; 2], [x, y]: Tile) -> bool {
-        rec::MapSource::terrain(0).select(self.0).is_some_and(|map| {
+        rec::MapSource::Order.select(self.0).is_some_and(|map| {
             map.terrain.is_valid_tile(ux, uy)
                 && map.terrain.is_space_tile(ux, uy)
                 && !RegisteredManager::in_world(self.0)
@@ -265,7 +264,7 @@ impl super::uu_world::InteractionHost for Session<'_> {
 
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
-        rec::MapSource::terrain(0).select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
+        rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }
     fn group_len(&mut self, group: u64) -> i32 {
         self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32)

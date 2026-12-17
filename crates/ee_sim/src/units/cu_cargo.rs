@@ -1585,13 +1585,19 @@ pub struct RoomCheck {
     pub(super) complex: u64,
 }
 
-struct Passenger {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Passenger {
     index: i64,
     cargo: u64,
     check: Option<RoomCheck>,
 }
 
 impl Passenger {
+    pub(crate) fn aboard(world: &crate::World, carrier: u64, cargo: u64) -> Option<Self> {
+        use super::cu_records::RecordQuery;
+        UnloadSlot::LastMatch(cargo).resolve(world, carrier)
+    }
+
     fn can_unload(self, h: &mut (impl CuHost + ?Sized), unit: u64, transport: bool) -> bool {
         self.check.is_none_or(|check| transport && h.transport_has_room(unit, check))
     }
@@ -1851,24 +1857,62 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
     h.report_unload_failure(unit, transport);
 }
 
-/// `UnloadCargoNow(cargo)`: the cargo unloaded next to the transport (a dead one released): whether it was.
+/// A live passenger needs a placement search. Dead passengers still
+/// occupy a slot and must be released outside the roster borrow.
+pub(crate) struct ImmediateUnload {
+    cargo: u64,
+    index: i64,
+    placement: Option<Placement>,
+}
+
+impl ImmediateUnload {
+    #[cfg(not(test))]
+    pub(crate) fn prepare(world: &mut crate::World, unit: u64, passenger: Passenger) -> Option<Self> {
+        use super::cu_records::RecordQuery;
+        let Passenger { cargo, index, check } = passenger;
+        let transport = UnloadStart.resolve(world, unit);
+        if let Some(check) = check {
+            if !transport || !super::ucn_noted::has_room_in(world, check.class, unit, check.complex) {
+                return None;
+            }
+        }
+        let placement = UnloadSearch { cargo, transport, at: None }.resolve(world, unit);
+        Some(Self { cargo, index, placement })
+    }
+
+    pub(crate) fn run(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64) -> bool {
+        let Some(placement) = self.placement else {
+            h.release_cargo(unit, self.cargo);
+            return true;
+        };
+        let mut matrix = identity();
+        if !h.find_placement(&placement, &mut matrix) {
+            return false;
+        }
+        h.unload_cargo_at(unit, self.index, &matrix);
+        true
+    }
+}
+
+/// `UnloadCargoNow(cargo)`: unload next to the transport or release a dead passenger.
 pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    let mut m = identity();
-    let transport = h.read_record(unit, UnloadStart);
-    let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
-    let index = passenger.index;
-    if !passenger.can_unload(h, unit, transport) {
-        return false;
-    }
-    let Some(p) = h.read_record(unit, UnloadSearch { cargo, transport, at: None }) else {
-        h.release_cargo(unit, cargo);
-        return true;
+    #[cfg(not(test))]
+    let plan = UnitStep::for_owner(h.world_owner(), unit, |step| {
+        let passenger = Passenger::aboard(step.world, unit, cargo)?;
+        ImmediateUnload::prepare(step.world, unit, passenger)
+    });
+    #[cfg(test)]
+    let plan = {
+        let transport = h.read_record(unit, UnloadStart);
+        let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
+        let index = passenger.index;
+        if !passenger.can_unload(h, unit, transport) {
+            return false;
+        }
+        let placement = h.read_record(unit, UnloadSearch { cargo, transport, at: None });
+        Some(ImmediateUnload { cargo, index, placement })
     };
-    if h.find_placement(&p, &mut m) {
-        h.unload_cargo_at(unit, index, &m);
-        return true;
-    }
-    false
+    plan.is_some_and(|request| request.run(h, unit))
 }
 
 #[derive(Clone, Copy)]

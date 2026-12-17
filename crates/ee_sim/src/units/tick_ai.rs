@@ -1,5 +1,5 @@
 //! The AI stage of the shared tick driver. Keep the owner here, outside the
-//! micro scan and strategy decisions. Every call into Lua, capture or file
+//! micro scan and strategy decisions. Every call into Lua, profiling or file
 //! selection happens after the preceding arena edit has released its borrow.
 
 use super::{GameWorld, TickCompletion, TickLog};
@@ -7,7 +7,7 @@ use crate::ai::llm::{Delivery, ReplyReplay, ReplySlot};
 use crate::ai::manifest::Entry;
 pub use crate::ai::next_game::schedule::Request;
 use crate::ai::next_game::{
-    schedule::{Advance, Run, Tick},
+    schedule::{Advance, Run, Tick, TurnInput},
     trace, ScriptInputs,
 };
 use crate::tech::civ_file::Civilization;
@@ -57,14 +57,25 @@ impl<'w> AiTick<'w> {
         civilizations: &BTreeMap<Vec<u8>, Civilization>,
         replies: &mut ReplyReplay,
     ) -> Result<(), &'static str> {
+        self.replay_round(store, catalog, civilizations, replies, None)
+    }
+
+    pub(super) fn replay_round(
+        self,
+        store: &Arc<WorldStore>,
+        catalog: &[Entry],
+        civilizations: &BTreeMap<Vec<u8>, Civilization>,
+        replies: &mut ReplyReplay,
+        victory: Option<crate::units::game_over::OfflineVictory>,
+    ) -> Result<(), &'static str> {
         if !matches!(self.owner.access(std::panic::Location::caller()), Access::Standalone(actual) if std::ptr::eq(actual, store.as_ref()))
         {
             return Err("AI replay belongs to another store");
         }
-        let reply = store.update(|world| self.tick.admit_replay(world, store, catalog, replies))?;
+        let input = TurnInput::Replay { store, catalog, replies, victory };
         let world = self.tick.publication.clone().read_for(store.as_ref());
         let scripts = ScriptInputs::standalone(store, &world, catalog);
-        let Some(mut decisions) = self.start(scripts, reply) else { return Ok(()) };
+        let Some(mut decisions) = self.start(scripts, input)? else { return Ok(()) };
         while let Some(request) = decisions.run() {
             match request {
                 Request::StartProfile => {}
@@ -89,16 +100,21 @@ impl<'w> AiTick<'w> {
         reply: Option<Delivery>,
     ) -> Option<Decisions<'w, 's>> {
         assert!(std::ptr::addr_eq(self.owner, owner), "AI tick belongs to another world");
-        self.start(ScriptInputs::new(owner, token, catalog), reply)
+        self.start(ScriptInputs::new(owner, token, catalog), TurnInput::Live(reply))
+            .expect("only replay admission can fail")
     }
 
     /// Consume this tick's reply exactly once before looking for due work.
     /// An idle scan or skipped seat completes without needing a script VM.
-    fn start<'s>(self, scripts: ScriptInputs<'s>, reply: Option<Delivery>) -> Option<Decisions<'w, 's>> {
-        let mut decisions = Decisions { owner: self.owner, scripts, run: self.tick.start(reply, scripts) };
-        match decisions.advance() {
-            Advance::Work => Some(decisions),
-            Advance::Done => None,
+    fn start<'s>(
+        self,
+        scripts: ScriptInputs<'s>,
+        input: TurnInput<'_>,
+    ) -> Result<Option<Decisions<'w, 's>>, &'static str> {
+        let mut decisions = Decisions { owner: self.owner, scripts, run: self.tick.start(scripts) };
+        match decisions.advance(Some(input))? {
+            Advance::Work => Ok(Some(decisions)),
+            Advance::Done => Ok(None),
             Advance::Profile { .. } => unreachable!("micro scan has no strategy profile"),
         }
     }
@@ -112,8 +128,13 @@ pub struct Decisions<'w, 's> {
 }
 
 impl Decisions<'_, '_> {
-    fn advance(&mut self) -> Advance {
-        self.owner.update(|world| self.run.advance_in(world))
+    fn advance(&mut self, initial: Option<TurnInput<'_>>) -> Result<Advance, &'static str> {
+        self.owner.update(|world| {
+            if let Some(input) = initial {
+                self.run.admit_in(world, input)?;
+            }
+            Ok(self.run.advance_in(world))
+        })
     }
 
     /// Run through all internal decisions. Resume only after an external
@@ -123,7 +144,7 @@ impl Decisions<'_, '_> {
             if let std::ops::ControlFlow::Break(request) = self.run.dispatch(self.scripts) {
                 return request;
             }
-            match self.advance() {
+            match self.advance(None).expect("already admitted") {
                 Advance::Work => {}
                 Advance::Done => return None,
                 Advance::Profile { .. } => unreachable!("profile requires an external clock sample"),
@@ -134,7 +155,7 @@ impl Decisions<'_, '_> {
     /// Resolve the current seat after sampling the clock. Report after
     /// releasing the arena, then commit the cursor on the next edit.
     pub fn report_profile(&mut self, micros: i64) {
-        let Advance::Profile { session, player, time } = self.advance() else {
+        let Advance::Profile { session, player, time } = self.advance(None).expect("already admitted") else {
             unreachable!("AI turn did not request a profile")
         };
         trace::ee_ai_trace_profile(&session, player, time, micros);

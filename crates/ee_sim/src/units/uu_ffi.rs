@@ -275,8 +275,7 @@ pub(super) fn units_of_player(
     source: PlayerSource,
     units: &mut Vec<u64>,
 ) -> i32 {
-    let before = units.len();
-    let Some((index, count, ids, recording)) = super::uu_cases::read_records_in(owner, |reader| {
+    let Some(search) = super::uu_cases::read_records_in(owner, |reader| {
         let world = reader.0;
         let index = match source {
             PlayerSource::Slot(index) => index,
@@ -285,6 +284,29 @@ pub(super) fn units_of_player(
                 crate::units::player::with_player_in(world, player, |pl| pl.raw_id() as i32)?
             }
         };
+        Some(PlayerUnits::collect(world, unit_type, index, units))
+    }) else {
+        units.clear();
+        return 0;
+    };
+    search.record()
+}
+
+/// Resolve the roster and replay IDs on the same borrow as the action
+/// initiating a search. Publish the utility record after that borrow ends.
+#[must_use]
+pub(crate) struct PlayerUnits {
+    recording: Session<'static>,
+    unit_type: i32,
+    index: i32,
+    before: usize,
+    count: i32,
+    ids: Vec<u32>,
+}
+
+impl PlayerUnits {
+    pub(crate) fn collect(world: &crate::World, unit_type: i32, index: i32, units: &mut Vec<u64>) -> Self {
+        let before = units.len();
         let player = if let Some(view) = crate::world::WorldView::from_world(world) {
             view.player(index as usize)
         } else {
@@ -294,16 +316,16 @@ pub(super) fn units_of_player(
                 .and_then(|id| crate::world::PlayerView::from_world(world, id))
         };
         let handles = player.into_iter().flat_map(|p| p.units_in(world)).map(|unit| unit.handle()).filter(|&h| h != 0);
-        let count = uu::player_units_of_type_in(reader, handles, unit_type, units);
+        let count = uu::player_units_of_type_in(&mut super::uu_cases::View(world), handles, unit_type, units);
         let session = Session::from_world(world);
-        Some((index, count, session.unit_ids(world, units), session))
-    }) else {
-        units.clear();
-        return 0;
-    };
-    let n = Note::for_session(40, Some(recording));
-    n.i(unit_type.into()).i(index.into()).appended(ids, before, count);
-    count
+        Self { unit_type, index, before, count, ids: session.unit_ids(world, units), recording: session }
+    }
+
+    pub(crate) fn record(self) -> i32 {
+        let n = Note::for_session(40, Some(self.recording));
+        n.i(self.unit_type.into()).i(self.index.into()).appended(self.ids, self.before, self.count);
+        self.count
+    }
 }
 
 /// Use the utility's initial unit read for both its inputs and its replay id.
@@ -617,7 +639,7 @@ pub fn find_placement_of_in(
 /// Squared distance from the tile centre to the nearest footprint tile.
 pub(crate) fn footprint_distance_in(world: &crate::World, unit: u64, tile: (i32, i32)) -> f32 {
     let record = super::uu_cases::View(world).record(unit);
-    let map = super::rec::MapSource::Published.select(world);
+    let map = super::rec::MapSource::Order.select(world);
     let point = super::uu_adapt::tile_center(tile);
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
@@ -1104,7 +1126,7 @@ pub fn line_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2]: Tile) -> 
 pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
     let (record, map, session) = super::uu_cases::read_records_in(owner, |reader| {
         let (record, session) = recorded_actor(reader.0, unit);
-        let map = super::rec::MapSource::Published
+        let map = super::rec::MapSource::Order
             .select(reader.0)
             .map(|m| uu::PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
             .unwrap_or_default();

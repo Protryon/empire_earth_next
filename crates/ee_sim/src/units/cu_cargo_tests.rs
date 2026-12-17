@@ -237,6 +237,19 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
 }
 
 #[test]
+fn immediate_unload_selects_the_last_matching_live_slot() {
+    let mut world = crate::World::new();
+    let (carrier, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (cargo, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let hold = &mut world.units_mut().get_mut(carrier).unwrap().complex;
+    hold.mCargo = vec![Some(cargo), None, Some(cargo)];
+    let selected = Passenger::aboard(&world, unit, passenger).unwrap();
+    assert_eq!((selected.index, selected.cargo), (2, passenger));
+    world.units_mut().remove(cargo).unwrap();
+    assert!(Passenger::aboard(&world, unit, passenger).is_none());
+}
+
+#[test]
 fn unloading_now_needs_the_cargo_aboard() {
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Read(Query::Cargo(0)), 0, 8);
     assert!(!unload_cargo_now(&mut h, 1, 9));

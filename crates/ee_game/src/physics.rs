@@ -1015,8 +1015,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         let ticks = get!(p, mNumTicksDone) as u32;
         sys::check_store(frame.owner, 0, Some(ticks));
     }
-    session.restore_loaded_seed();
-    for ee_sim::world::game_hooks::RestoreRecord::Dump(path) in session.fixups.records_for(frame.owner) {
+    for ee_sim::world::game_hooks::RestoreRecord::Dump(path) in session.restore_before_input(frame.owner) {
         crate::sim_driver::dump::dump_state(&path);
     }
     report_statistics(frame);

@@ -305,6 +305,15 @@ impl GraphSearch {
         }
     }
 
+    /// A standalone planner-free request on a static graph can be rebuilt
+    /// from its original budget. Influence and wall planners require live
+    /// player state and cannot use this checkpoint path.
+    pub(crate) fn plain_budget(world: &crate::World, machine: u64) -> Option<(i32, i32)> {
+        let search = world.graph_searches.get(machine)?;
+        (search.modifier.is_none() && search.goal.unit == 0 && search.goal.max_revs > 0 && search.goal.rev_limit > 0)
+            .then_some((search.machine_type, search.goal.max_revs))
+    }
+
     pub fn goal(&self) -> EeAStarGraphGoalRec {
         self.goal
     }

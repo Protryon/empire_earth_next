@@ -47,7 +47,7 @@ impl ObjectEdit<'_> {
             }
             Self::FilterParent(owners) => {
                 let object = super::store::ScenarioLists::current(world).object_by_id(id).expect("live object");
-                super::world_views::matching_parent_units(world, view, object, owners)
+                super::world_views::matching_parent_units(world, view, &object.mFields, &object.mUnits.items, owners)
             }
             Self::Rebuild(players, filter) => {
                 super::world_views::matching_player_units(world, view, manager, players, filter)
@@ -73,7 +73,9 @@ impl ObjectEdit<'_> {
 
 /// `kActionResourcesRotting`, `kActionUnitRotting`, `kActionDead`, `kActionResourcesDepleting`: states whose units
 /// are dead (the dead are included).
-const EE_SCENARIO_DEAD_STATES: [u32; 4] = [6001, 6002, 6003, 6004];
+pub(super) fn includes_dead(fields: &EeScenarioObjectFields) -> bool {
+    matches!(fields.mState, 6001..=6004)
+}
 
 /// Only the inputs read before evaluation cross the first callback.
 /// Later filters resolve the element again, including after recursion.
@@ -331,7 +333,7 @@ pub(super) fn evaluate<H: ObjectHost + Members>(h: &mut H, include_dead: bool) -
 }
 
 pub(super) fn evaluate_from<H: ObjectHost>(h: &mut H, include_dead: bool, f: EeScenarioObjectFields) -> bool {
-    let include_dead = include_dead || EE_SCENARIO_DEAD_STATES.contains(&f.mState);
+    let include_dead = include_dead || includes_dead(&f);
     let mut scan = Scan { include_dead, rebuilt: false, index: 0 };
     let mut resume = Resume::Start(f);
     let players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true).1;

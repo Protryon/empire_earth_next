@@ -1070,6 +1070,36 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
 }
 
 #[test]
+fn headerless_wall_reads_the_diagonal_slope_from_the_installed_mesh() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 32;
+    map.terrain.create_flat_mesh(16, 16);
+    map.reserve_tiles(3);
+    map.reset_grid(32 * 32);
+    for x in 15..=17 {
+        let (slot, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(x, x, Some(slot));
+    }
+    map.terrain.set_z(16, 16, 1.);
+    map.terrain.set_z(16, 17, 1.);
+    let handle = world.install_map(map);
+    let tiles = [[15, 15], [16, 16], [17, 17]];
+    assert_eq!(crate::units::uu_cases::View(&world).map_handle(), 0);
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let mut reader = crate::units::uu_cases::View(&world);
+    let map = reader.map_handle();
+    assert_eq!(map, handle);
+    assert_eq!(reader.wall_corners(map, [16, 16]), 2);
+    assert_eq!(reader.mesh_elevation(0, [16, 16]), 1.);
+    assert_eq!(wall_pieces_in(&mut reader, map, &tiles), [0, 12, 0]);
+    let mesh = &mut world.map_mut().unwrap().terrain;
+    mesh.set_z(16, 16, 0.);
+    mesh.set_z(17, 17, 1.);
+    assert_eq!(pick_wall_pieces_in(&world, map, &tiles), [0, 10, 0]);
+}
+
+#[test]
 fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published_maps() {
     use crate::world::{Map, Unit};
     let mut w = crate::World::new();

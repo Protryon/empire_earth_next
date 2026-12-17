@@ -105,6 +105,20 @@ pub enum RoundError {
     Effect(super::effect::EffectError),
 }
 
+/// Both a recorded end request and a standalone round close the same
+/// manager. The next tick still observes the cinematic transition.
+pub(crate) fn end_cinematic(
+    world: &mut crate::World,
+    victory: crate::units::game_over::OfflineVictory,
+) -> Result<bool, RoundError> {
+    let manager = world.scenario().manager(victory.manager).ok_or(RoundError::MissingManager)?;
+    if !victory.cinematic || manager.fields.mIsEndingCinematic {
+        return Ok(false);
+    }
+    super::cinematic::end_offline(world, victory.manager);
+    Ok(true)
+}
+
 impl OfflineRound {
     /// A paused session consumes the completion but waits to show another
     /// message. Ignore stale IDs, including messages from a replaced manager.
@@ -121,12 +135,7 @@ impl OfflineRound {
     /// Request an immediate end. Move timers and drop cinematic messages
     /// once now. The update still runs in cinematic mode until its final step.
     pub fn end_cinematic(&self, world: &mut crate::World) -> Result<bool, RoundError> {
-        let manager = world.scenario().manager(self.victory.manager).ok_or(RoundError::MissingManager)?;
-        if !self.victory.cinematic || manager.fields.mIsEndingCinematic {
-            return Ok(false);
-        }
-        super::cinematic::end_offline(world, self.victory.manager);
-        Ok(true)
+        end_cinematic(world, self.victory)
     }
 
     /// Run one unpaused tick without a published world header. Earlier work
@@ -142,35 +151,51 @@ impl OfflineRound {
     pub fn run_with_inputs(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        inputs: OfflineInputs<'_>,
+        mut inputs: OfflineInputs<'_>,
     ) -> Result<i64, RoundError> {
         use super::trigger_members::{OfflineCheck, OfflineTrigger, TriggerCall};
         use std::ops::ControlFlow::{Break, Continue};
         enum Boundary {
             Trigger(TriggerCall),
-            Effect(ScenarioElementId, bool),
+            Effect(super::effect::EffectCall),
+            Publish,
         }
         let id = self.victory.manager;
         let mut check: Option<OfflineCheck> = None;
         let mut state = None;
-        let mut rejected = None;
+        let mut effect: Option<super::effect::TimedEffect> = None;
         loop {
             // Conditions, random draws and effects can reenter. Keep the
             // cursor, never a reference to a manager, across those calls.
             let work = owner.update(|world| {
+                inputs.population = inputs.population.or(world.population_rules);
                 if check.is_none() {
                     world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
                 }
                 let (_, schedule) = state.get_or_insert_with(|| {
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });
-                if let Some((error, effect)) = rejected.take() {
-                    let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
-                    schedule.cursor.reject(manager, effect);
-                    return Err(RoundError::Effect(error));
-                }
                 let source = Roster::Installed { cinematic: self.victory.cinematic };
                 loop {
+                    if let Some(active) = effect.take() {
+                        let selected = active.id;
+                        match active.advance(
+                            world,
+                            &mut self.victory,
+                            &mut self.time_of_day,
+                            inputs,
+                            Some((self.difficulty, self.speed)),
+                        ) {
+                            Err(error) => {
+                                let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
+                                schedule.cursor.reject(manager, selected);
+                                return Err(RoundError::Effect(error));
+                            }
+                            Ok(Some(call)) => return Ok(Continue(Boundary::Effect(call))),
+                            Ok(None) if world.has_outputs() => return Ok(Continue(Boundary::Publish)),
+                            Ok(None) => {}
+                        }
+                    }
                     if let Some(active) = &mut check {
                         if let Continue(call) = active.advance(world, inputs).map_err(RoundError::Trigger)? {
                             return Ok(Continue(Boundary::Trigger(call)));
@@ -187,8 +212,13 @@ impl OfflineRound {
                             };
                             check = Some(trigger.start(world, index).map_err(RoundError::Trigger)?);
                         }
-                        Selection::Due(Due::Effect(effect, cinematic)) => {
-                            return Ok(Continue(Boundary::Effect(effect, cinematic)))
+                        Selection::Due(Due::Effect(selected, cinematic)) => {
+                            // The scan and direct mutations share one borrow.
+                            // Observers can replace the effect on delivery.
+                            effect = Some(super::effect::TimedEffect::new(selected, cinematic));
+                            if world.has_outputs() {
+                                return Ok(Continue(Boundary::Publish));
+                            }
                         }
                         Selection::Finished(exit) => {
                             if exit {
@@ -208,19 +238,8 @@ impl OfflineRound {
                 Continue(Boundary::Trigger(call)) => {
                     check.as_mut().expect("pending trigger").resume(owner, inputs, call)
                 }
-                Continue(Boundary::Effect(effect, cinematic)) => {
-                    if let Err(error) = super::effect::apply_timed(
-                        owner,
-                        &mut self.victory,
-                        effect,
-                        cinematic,
-                        &mut self.time_of_day,
-                        inputs,
-                        Some((self.difficulty, self.speed)),
-                    ) {
-                        rejected = Some((error, effect));
-                    }
-                }
+                Continue(Boundary::Effect(call)) => effect = call.run(owner, inputs),
+                Continue(Boundary::Publish) => {}
             }
         }
     }

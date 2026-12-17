@@ -322,29 +322,29 @@ pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> boo
 
 /// `HasRoom` (note 10).
 pub fn ee_units_ucn_has_room(owner: &dyn GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
-    let (mut n, r) = super::step::UnitStep::for_owner(owner, unit, |step| {
-        let world = step.world;
-        let mut n = note(world, CaptureTag::HasRoom);
-        if n.is_on() {
-            n.c(world, class).u(world, unit).u(world, cargo);
-        }
-        let room = k::Room::read(world, UnitQueries { class, unit }, cargo);
-        let fits = room.fits(
-            world,
-            |world, player| {
-                super::player_econ::game::population_in(
-                    world,
-                    player,
-                    super::player_views::TotalPopulation { pending: false, garrisoned: false },
-                )
-            },
-            crate::cp::player_game::production_limit,
-        );
-        (n, fits)
-    });
-    n.i(i64::from(r));
+    super::step::UnitStep::for_owner(owner, unit, |step| has_room_in(step.world, class, unit, cargo))
+}
+
+pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo: u64) -> bool {
+    let mut n = note(world, CaptureTag::HasRoom);
+    if n.is_on() {
+        n.c(world, class).u(world, unit).u(world, cargo);
+    }
+    let room = k::Room::read(world, UnitQueries { class, unit }, cargo);
+    let fits = room.fits(
+        world,
+        |world, player| {
+            super::player_econ::game::population_in(
+                world,
+                player,
+                super::player_views::TotalPopulation { pending: false, garrisoned: false },
+            )
+        },
+        crate::cp::player_game::production_limit,
+    );
+    n.i(i64::from(fits));
     n.commit();
-    r
+    fits
 }
 
 /// `SelectUnitToRelease` (note 30).

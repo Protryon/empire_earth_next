@@ -45,7 +45,7 @@ pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
 /// Use the same record members and admission sequence as the server.
 /// The first child starts after a selection and must retain its ID.
-fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, commands: &[CollisionCommand]) -> u32 {
+fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static>> {
     let mut messages = Vec::new();
     let empty = Message {
         slot: 1,
@@ -58,6 +58,12 @@ fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, com
     if tick == 7 {
         messages.push(empty);
     }
+    // The server posts these to the next physics boundary. Tick eight
+    // saves while the snap is pending.
+    if tick == 8 || tick == 9 {
+        let kind = if tick == 8 { EEMessageID::kMessageSnapToDaylight } else { EEMessageID::kMessageToggleDayNight };
+        messages.push(Message { kind: kind as u8, ..empty });
+    }
     for command in commands {
         let mut msg = Message {
             kind: EEMessageID::kMessageToggleCollisionDetection as u8,
@@ -69,12 +75,23 @@ fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, com
         record.set_i32(2, command.mode);
         messages.push(msg);
     }
-    cursor.processed = processed as i32;
-    let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
-    let header = TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 };
-    cursor.play(store, rules, header, &messages).expect("accepted input batch");
-    assert!(cursor.pending_daylight.is_empty());
-    cursor.processed as u32
+    messages
+}
+
+pub(super) fn checkpoint_batch(tick: u32, commands: &[CollisionCommand]) -> Vec<u8> {
+    let mut messages = messages_for(tick, commands);
+    let batch = offline::Batch {
+        header: tick_header(messages.len()),
+        messages: &mut messages,
+        ticks_per_second: 1,
+        cheats_enabled: false,
+    };
+    let turn = offline::Turn { local: PlayerId::new(1), scenario_game: true, ..Default::default() };
+    batch.checkpoint(&turn).expect("fixture batch")
+}
+
+fn tick_header(count: usize) -> TickHeader {
+    TickHeader { inputs: count as u32, ticks: 1, speed_divisor: 1 }
 }
 
 pub(super) struct Driver {
@@ -87,8 +104,8 @@ pub(super) struct Driver {
     ambient: [u64; 2],
     technology: TechNodeId,
     effects: EffectStore,
-    time_of_day: f32,
-    yaw: f32,
+    pub(super) time_of_day: f32,
+    pub(super) yaw: f32,
     next_environment: u32,
 }
 
@@ -272,7 +289,7 @@ impl Driver {
     }
 
     pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
-        self.step_round(connected, commands, None)
+        self.step_round(connected, commands, None, None)
     }
 
     pub(super) fn step_round(
@@ -280,16 +297,33 @@ impl Driver {
         connected: bool,
         commands: &[CollisionCommand],
         mut round: Option<(offline::Inputs<'_>, &mut super::climate::Climate, &mut Cursor)>,
+        restored: Option<offline::RestoredBatch<'_>>,
     ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
         let shared = self.store.shared();
-        assert!(shared.fixups.records_for(self.store.as_ref()).next().is_none(), "unexpected host restore record");
+        // Restore the active list before the fixture queues its own edits.
+        // Otherwise the repair overwrites the tick-nine activation.
+        assert!(restored.is_none() || round.is_some());
+        assert!(shared.restore_before_input(self.store.as_ref()).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         let n = shared.clock.saved().mNumTicksDone + 1;
         if let Some((_, _, cursor)) = round.as_mut() {
-            self.processed = admit(&self.store, cursor, n, self.processed, commands);
+            assert_eq!(cursor.processed as u32, self.processed);
+            if restored.is_none() {
+                for command in cursor.pending_daylight.drain(..) {
+                    if let Some(hour) = command.apply(&shared.clock) {
+                        self.time_of_day = hour;
+                    }
+                }
+                let mut messages = messages_for(n, commands);
+                let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
+                cursor
+                    .play(&self.store, rules, tick_header(messages.len()), &mut messages)
+                    .expect("accepted input batch");
+                self.processed = cursor.processed as u32;
+            }
         } else if !commands.is_empty() {
             self.store.update(|world| {
                 for &command in commands {
@@ -337,102 +371,129 @@ impl Driver {
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
-        let round = round.map(|(inputs, climate, _)| (inputs, climate));
-        let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some((mut inputs, climate)) = round
-        {
-            assert!(!connected);
-            inputs.time_of_day = self.time_of_day;
-            inputs.yaw = self.yaw;
-            inputs.weather = Some(climate.manager());
-            inputs.processed = self.processed as i32;
-            let result = offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick");
-            climate.advance(&result);
-            (
-                result.civilization,
-                result.weather,
-                result.time_of_day,
-                result.resources_due,
-                result.area_due,
-                result.shift_due,
-            )
-        } else {
-            let start = n * 1000;
-            let driver = TickDriver::begin(owner, start).unwrap();
-            let (resources, civ) = owner.inspect(|world| {
-                driver.civilization(CivilizationInputs {
-                    server: true,
-                    local: world.player_by_handle(self.player),
-                    ..Default::default()
-                })
-            });
-            let weather_step = resources.after_civilization();
-            let resources_due = weather_step.resources_due;
-            let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
-            let (paths, update) = storms.advance_storms();
-            assert!(update.is_none());
-            let area = paths.after_weather();
-            let area_due = area.area_due;
-            let players = area.after_area();
-            let shift_due = players.shift_due;
-            let (units, capture) = players.update_units(None);
-            capture.unwrap();
-            let calamities = units.after_effects();
-            // A scripted ignition targets the first passenger. The second
-            // passenger is exposed to the same spread test as a live helper.
-            let fire = ContagionFunctor {
-                fields: EeContagionFunctorFields {
-                    mKind: EE_CALAMITY_FUNCTOR_FIRE,
-                    mUpdates: 1,
-                    mUnitSet: 1,
-                    mChance: 0.75,
-                    mRadius: 2.,
-                    ..Default::default()
-                },
-                effects: [shared.graphic_effects.get(0), 0, 0],
-            };
-            if n.is_multiple_of(8) {
-                let [source, near] = self.passengers;
-                fire.infect(owner, source, Cast::default());
-                let params = fire.fields.params(false);
-                let spread = owner.inspect(|world| {
-                    let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
-                    contagion::infects(
-                        fire.can_infect_in(world, near),
-                        player(source) == player(near),
-                        params.chance,
-                        params.radius * params.radius,
-                        || shared.random.generate(),
-                        || contagion_store::held_distance_in(world, source, near),
-                    )
+        let mut delivered = None;
+        let (civ, weather, time_of_day, resources_due, area_due, shift_due) =
+            if let Some((mut inputs, climate, cursor)) = round {
+                assert!(!connected);
+                cursor.processed = self.processed as i32;
+                let result = if let Some(mut saved) = restored {
+                    // Synthetic ledger reservations and active-list restarts are
+                    // independent of the collision, selection and daylight messages.
+                    let mut server = offline::Server {
+                        cursor: std::mem::take(cursor),
+                        time_of_day: self.time_of_day,
+                        yaw: self.yaw,
+                        weather: Some(climate.manager()),
+                    };
+                    let turn = offline::Turn {
+                        local: inputs.local,
+                        scenario_game: inputs.scenario_game,
+                        scripts: inputs.scripts,
+                        scenario: inputs.scenario,
+                        round: inputs.round,
+                        message_fields: &[],
+                    };
+                    let (batch, turn) = saved.resume(turn);
+                    let step = server.step(&self.store, Some(batch), turn);
+                    assert!(step.skipped_dumps.is_empty());
+                    delivered = Some(step.outputs);
+                    *cursor = server.cursor;
+                    self.processed = cursor.processed as u32;
+                    step.tick.expect("restored server turn").expect("admitted tick")
+                } else {
+                    inputs.time_of_day = self.time_of_day;
+                    inputs.yaw = self.yaw;
+                    inputs.weather = Some(climate.manager());
+                    inputs.processed = self.processed as i32;
+                    offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick")
+                };
+                climate.advance(&result);
+                (
+                    result.civilization,
+                    result.weather,
+                    result.time_of_day,
+                    result.resources_due,
+                    result.area_due,
+                    result.shift_due,
+                )
+            } else {
+                let start = n * 1000;
+                let driver = TickDriver::begin(owner, start).unwrap();
+                let (resources, civ) = owner.inspect(|world| {
+                    driver.civilization(CivilizationInputs {
+                        server: true,
+                        local: world.player_by_handle(self.player),
+                        ..Default::default()
+                    })
                 });
-                if spread.takes {
-                    fire.infect(owner, near, Cast::default());
-                }
-            } else if n % 8 == 1 && n > 1 {
-                let burning = owner.inspect(|world| {
-                    self.passengers
-                        .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
-                });
-                for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
-                    if active {
-                        fire.cure(owner, unit);
+                let weather_step = resources.after_civilization();
+                let resources_due = weather_step.resources_due;
+                let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
+                let (paths, update) = storms.advance_storms();
+                assert!(update.is_none());
+                let area = paths.after_weather();
+                let area_due = area.area_due;
+                let players = area.after_area();
+                let shift_due = players.shift_due;
+                let (units, capture) = players.update_units(None);
+                capture.unwrap();
+                let calamities = units.after_effects();
+                // A scripted ignition targets the first passenger. The second
+                // passenger is exposed to the same spread test as a live helper.
+                let fire = ContagionFunctor {
+                    fields: EeContagionFunctorFields {
+                        mKind: EE_CALAMITY_FUNCTOR_FIRE,
+                        mUpdates: 1,
+                        mUnitSet: 1,
+                        mChance: 0.75,
+                        mRadius: 2.,
+                        ..Default::default()
+                    },
+                    effects: [shared.graphic_effects.get(0), 0, 0],
+                };
+                if n.is_multiple_of(8) {
+                    let [source, near] = self.passengers;
+                    fire.infect(owner, source, Cast::default());
+                    let params = fire.fields.params(false);
+                    let spread = owner.inspect(|world| {
+                        let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                        contagion::infects(
+                            fire.can_infect_in(world, near),
+                            player(source) == player(near),
+                            params.chance,
+                            params.radius * params.radius,
+                            || shared.random.generate(),
+                            || contagion_store::held_distance_in(world, source, near),
+                        )
+                    });
+                    if spread.takes {
+                        fire.infect(owner, near, Cast::default());
+                    }
+                } else if n % 8 == 1 && n > 1 {
+                    let burning = owner.inspect(|world| {
+                        self.passengers
+                            .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
+                    });
+                    for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
+                        if active {
+                            fire.cure(owner, unit);
+                        }
                     }
                 }
-            }
-            let log = calamities.after_calamities();
-            let (completion, ai) = log.after_log(false, &(self.processed as i32));
-            assert!(ai.is_none(), "fixture has no computer seats");
-            let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
-            completion.finish(start + 9);
-            (civ, weather, time_of_day, resources_due, area_due, shift_due)
-        };
+                let log = calamities.after_calamities();
+                let (completion, ai) = log.after_log(false, &(self.processed as i32));
+                assert!(ai.is_none(), "fixture has no computer seats");
+                let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+                completion.finish(start + 9);
+                (civ, weather, time_of_day, resources_due, area_due, shift_due)
+            };
         self.time_of_day = time_of_day;
         self.yaw = weather.yaw;
         if let Some(time) = weather.environment_ms {
             self.next_environment = time + 7000;
         }
 
-        let queued = self.store.update(World::take_outputs);
+        let queued = delivered.or_else(|| self.store.update(World::take_outputs));
         let records = if connected {
             assert!(queued.is_none());
             std::mem::take(&mut *self.delivered.lock().unwrap())
@@ -511,8 +572,11 @@ impl Driver {
     }
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
+        self.checkpoint_state(frame, Archive::clock(frame))
+    }
+
+    pub(super) fn checkpoint_state(&self, frame: &Frame, mut archive: Archive) -> Archive {
         assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
-        let mut archive = Archive::clock(frame);
         archive.write_ulong(frame.processed);
         archive.write_ulong(frame.collision.unit());
         archive.write_ulong(frame.collision.flags());
@@ -538,13 +602,18 @@ impl Driver {
     }
 
     pub(super) fn restore(mut archive: Archive) -> Self {
-        let mut driver = Self::new(1);
+        let driver = Self::new(1);
         let mut clock = EeUnitsPhysicsSaved::default();
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
+        driver.restore_state(archive)
+    }
+
+    pub(super) fn restore_state(self, mut archive: Archive) -> Self {
+        let mut driver = self;
         archive.read_ulong(&mut driver.processed);
         let (mut budget, mut flags, mut period) = (0, 0, 0);
         archive.read_ulong(&mut budget);

@@ -734,6 +734,26 @@ pub(super) fn root_node(d: &Data) -> Option<usize> {
     None
 }
 
+/// The importer turns each non-mesh child of a model into one tag and
+/// descends only through mesh children. Count each weapon tag separately,
+/// including duplicates. Ignore orphan nodes and other scene roots.
+pub(super) fn weapon_count(d: &Data, root: usize) -> Option<u32> {
+    let mut stack = vec![root];
+    let mut count = 0;
+    while let Some(model) = stack.pop() {
+        for &child in &d.nodes[model].children {
+            let index = child as usize - 1;
+            let node = &d.nodes[index];
+            if node.mesh != 0 {
+                stack.push(index);
+            } else if node.name.as_deref().is_some_and(ee_sim::geom::tags::is_weapon_mount) {
+                count += 1;
+            }
+        }
+    }
+    (count > 0).then_some(count)
+}
+
 /// Missing or malformed radii are computed from the vertices by import_model.
 /// Match its frame count and rounding when the asset already supplies them.
 pub(super) fn declared_radius(d: &Data, root: usize) -> Option<f32> {
@@ -745,8 +765,7 @@ pub(super) fn declared_radius(d: &Data, root: usize) -> Option<f32> {
 }
 
 /// A .gltf or .glb -> the imported model (gltf.py `import_`).
-fn import(input: &[u8], mut resolve: Option<&mut Resolver>) -> Result<Model, Failure> {
-    let Ok(mut d) = document::parse(input) else { return fail("not a glTF 2.0 file") };
+fn import(mut d: Data, mut resolve: Option<&mut Resolver>) -> Result<Model, Failure> {
     for b in d.buffers.iter_mut() {
         let Some(uri) = b.uri.as_deref() else { continue };
         if b.data.is_some() || uri.starts_with(b"data:") {
@@ -816,7 +835,16 @@ fn import(input: &[u8], mut resolve: Option<&mut Resolver>) -> Result<Model, Fai
 /// A .gltf or .glb -> the model `GEModel::StoreLoaded` stores (MODEL_FORMATS.md 4.3), with the frames the game
 /// shares (`shared`: frame -> offset, sorted by frame) mapped as the `.cem` reader mapped them.
 pub fn gltf_to_model(input: &[u8], resolve: Option<&mut Resolver>, shared: SharedFrames) -> Result<CemModel, Failure> {
-    let model = import(input, resolve)?;
+    let Ok(doc) = document::parse(input) else { return fail("not a glTF 2.0 file") };
+    document_to_model(doc, resolve, shared)
+}
+
+pub(super) fn document_to_model(
+    doc: Data,
+    resolve: Option<&mut Resolver>,
+    shared: SharedFrames,
+) -> Result<CemModel, Failure> {
+    let model = import(doc, resolve)?;
     let mut poisoned = false;
     Ok(to_cem_model(&model, shared, &mut poisoned))
 }

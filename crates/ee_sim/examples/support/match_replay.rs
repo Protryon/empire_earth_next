@@ -2,7 +2,7 @@
 //! Persist the changing ledger alongside the production manager bytes.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
-use ee_sim::units::tick_driver::offline::Inputs;
+use ee_sim::units::tick_driver::offline::{Inputs, Server};
 pub(super) const END: u32 = 4096;
 
 pub(super) struct Match {
@@ -46,27 +46,20 @@ fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> {
+pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Result<Match> {
     fn section(bytes: &[u8]) -> io::Result<(&[u8], &[u8])> {
         let (len, rest) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
         rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData.into())
     }
-    let mut cursor = Cursor::default();
-    let saved = if let Some(bytes) = saved {
-        let (ids, rest) = bytes.split_first_chunk::<16>().ok_or(io::ErrorKind::InvalidData)?;
-        cursor.selection = *ids;
-        Some(rest)
+    let (saved, ai, restored) = if let Some((bytes, server)) = saved {
+        let (scenario, ai) = section(bytes)?;
+        if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        (Some(scenario), Some(ai), Some(server))
     } else {
-        None
-    };
-    // This driver also supports a connected physics fixture. Remove
-    // publication here so the match can only use installed inputs.
-    driver.store.shared().clock.retire();
-    let (saved, ai, weather) = if let Some(bytes) = saved {
-        let (scenario, rest) = section(bytes)?;
-        let (ai, weather) = section(rest)?;
-        (Some(scenario), Some(ai), Some(weather))
-    } else {
+        driver.store.shared().clock.retire();
         (None, None, None)
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
@@ -132,8 +125,13 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
         };
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
     })?;
+    // The opponent validates restored danger layers against this terrain.
+    let (climate, cursor) = if let Some(server) = restored {
+        (Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? }, server.cursor)
+    } else {
+        (Climate::install(&driver.store, None)?, Cursor::default())
+    };
     let opponent = Opponent::install(&driver.store, ai)?;
-    let climate = Climate::install(&driver.store, weather)?;
     Ok(Match { round, opponent, climate, cursor })
 }
 
@@ -144,19 +142,25 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         bytes.extend(manager_save_bytes(world.scenario_mut(), round.victory.manager).unwrap());
         bytes
     });
-    let mut payload = state.cursor.selection.to_vec();
+    let server = Server {
+        cursor: state.cursor.clone(),
+        weather: Some(state.climate.manager()),
+        time_of_day: driver.time_of_day,
+        yaw: driver.yaw,
+    };
+    let turn = server.checkpoint_turn(&driver.store).map_err(io::Error::other)?;
+    let mut payload = (turn.len() as u32).to_le_bytes().to_vec();
+    payload.extend(turn);
     payload.extend((scenario.len() as u32).to_le_bytes());
     payload.extend(scenario);
-    let ai = state.opponent.save()?;
-    payload.extend((ai.len() as u32).to_le_bytes());
-    payload.extend(ai);
-    payload.extend(state.climate.save(&driver.store)?);
+    payload.extend(state.opponent.save()?);
     Ok(payload)
 }
 
 pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32)) {
     let round = &state.round;
     emit(state.cursor.selection[1].into());
+    emit(state.cursor.pending_daylight.len() as u32);
     state.opponent.observe(&mut emit);
     state.climate.observe(&driver.store, &mut emit);
     driver.store.inspect(|world| {
@@ -188,6 +192,11 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
     let clock = &driver.store.shared().clock;
     assert!(clock.snapshot().is_none());
     assert_eq!(clock.saved().mCurrentTick, tick);
+    assert_eq!(state.cursor.pending_daylight.len(), usize::from(matches!(tick, 8 | 9)));
+    assert_eq!(clock.saved().mTimeOfDayRuns, tick != 9);
+    if tick == 9 {
+        assert_eq!(state.round.time_of_day, 0.35);
+    }
     state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
         let terminal = tick == END;

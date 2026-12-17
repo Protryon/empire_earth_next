@@ -1,0 +1,189 @@
+//! Scenario actions run with installed simulation data and no game header or presentation sink.
+use ee_sim::{
+    app::storm::{new_fields, StormState, STORM_SNOW},
+    ids::{PlayerId, TechNodeId},
+    scenario::{
+        effect::{apply_offline, EffectError},
+        fields::EeScenarioEffectFields,
+        lists::ScenarioElementKind::{Effects, Pending},
+    },
+    units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag, player_objects::HumanPlayerHandle},
+    world::{game_hooks::WorldStore, Player},
+    World,
+};
+
+struct Session {
+    owner: WorldStore,
+    victory: OfflineVictory,
+}
+
+impl Session {
+    fn new() -> Self {
+        let mut world = World::new();
+        for id in [1, 2] {
+            let mut player = Box::new(Player::new());
+            player.kind.mKind = EeUnitsPlayerKindTag::Human;
+            player.rts.mPlayerID = u32::from(id);
+            world.set_player(PlayerId::new(id).unwrap(), player);
+        }
+        world.shared.random.set_seed(73);
+        world.shared.clock.set_standalone_rate(16, 1.);
+        world.shared.clock.update(|clock| clock.mGameTime = 900);
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        store.manager_mut(manager).unwrap().fields.mB234 = false;
+        let victory = OfflineVictory {
+            manager,
+            enabled: false,
+            cinematic: false,
+            scenario: true,
+            local: PlayerId::new(1),
+            wonders: 0,
+        };
+        Self { owner: WorldStore::new(world), victory }
+    }
+
+    fn install_tree(&self, slot: PlayerId) -> TechNodeId {
+        self.owner.update(|world| {
+            let handle = world.player_handle(slot);
+            let tree = world.tech_mut().new_tree();
+            world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+            let tech = world.tech_mut();
+            let epoch = tech.prepare_epoch(tree, 0);
+            tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+            let node = tech.prepare_node(epoch);
+            let d = &mut tech.node_data_mut(node).unwrap().fields;
+            d.mID = 1001;
+            d.mKind = 4;
+            d.mMakesUnit = false;
+            d.mUnitClass = 0;
+            d.mCountsTowardEpoch = false;
+            let f = tech.fields_mut(node);
+            f.mScenEditorObsoleted = true;
+            f.mIsObsolete = true;
+            tech.index_database_node(epoch, 0, node);
+            tech.finish_database(tree, 1);
+            let fields = tech.tree_fields_mut(tree);
+            fields.mPlayer = HumanPlayerHandle::from_raw(handle as usize);
+            fields.mPlayerIndex = i32::from(slot.raw());
+            fields.mEpochsBeforeWonders = 3;
+            node
+        })
+    }
+
+    fn execute(&mut self, fields: EeScenarioEffectFields) -> Result<(), EffectError> {
+        let id = self.owner.update(|world| {
+            let store = world.scenario_mut();
+            let id = store.new_element(Effects);
+            store.element_mut(id).unwrap().as_effect_mut().unwrap().mFields = fields;
+            store.manager_mut(self.victory.manager).unwrap().lists.list_mut(Effects).push(id);
+            id
+        });
+        apply_offline(&self.owner, &mut self.victory, id, false, &mut 0.)
+    }
+
+    fn pending(&self) -> Vec<(i32, bool)> {
+        self.owner.inspect(|world| {
+            let store = world.scenario();
+            store
+                .manager(self.victory.manager)
+                .unwrap()
+                .lists
+                .list(Pending)
+                .iter()
+                .map(|&id| {
+                    let e = store.element(id).unwrap().as_effect().unwrap().mFields;
+                    (e.mTechnology, e.mIsAddTechnology)
+                })
+                .collect()
+        })
+    }
+}
+
+fn technology(add: bool) -> EeScenarioEffectFields {
+    EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: 5,
+        mPlayer: 7,
+        mTechnology: 1001,
+        mIsAddTechnology: add,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn technology_changes_walk_the_player_tree_and_queue_independent_copies() {
+    let mut s = Session::new();
+    let node = s.install_tree(PlayerId::new(1).unwrap());
+    s.execute(technology(true)).unwrap();
+    s.owner.inspect(|world| {
+        let tech = world.tech();
+        let f = tech.fields(node);
+        assert!(f.mIsResearched && f.mIsAvailable);
+        assert!(!f.mIsObsolete && !f.mScenEditorObsoleted);
+        assert_eq!(tech.tree_fields(f.mTree.unwrap()).mEpochsBeforeWonders, 0);
+        assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().stats_store.last(0x13), 1);
+    });
+    assert_eq!(s.pending(), [(1001, true)]);
+    s.execute(technology(false)).unwrap();
+    assert!(s.owner.inspect(|world| world.tech().fields(node).mIsObsolete));
+    assert_eq!(s.pending(), [(1001, true), (1001, false)]);
+}
+
+#[test]
+fn missing_candidate_tree_rejects_before_player_shuffle_or_research() {
+    let mut s = Session::new();
+    let a = s.install_tree(PlayerId::new(1).unwrap());
+    let random_human = EeScenarioEffectFields { mPlayer: 1, ..technology(true) };
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(s.execute(random_human), Err(EffectError::Unsupported { kind: 2, action: 5 }));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    assert!(s.pending().is_empty());
+    assert!(!s.owner.inspect(|world| world.tech().fields(a).mIsResearched));
+    let b = s.install_tree(PlayerId::new(2).unwrap());
+    s.execute(random_human).unwrap();
+    let mut rng = ee_base::random::URandom::new(seed);
+    let first = rng.generate_int(0, 1) == 1;
+    assert_eq!(s.owner.shared().random.seed(), rng.seed);
+    s.owner.inspect(|world| {
+        assert_eq!(world.tech().fields(a).mIsResearched, first);
+        assert_eq!(world.tech().fields(b).mIsResearched, !first);
+    });
+    assert_eq!(s.pending(), [(1001, true)]);
+}
+
+#[test]
+fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
+    let mut s = Session::new();
+    let off = EeScenarioEffectFields { mType: 5, mGameAction: 6, mIsOn: false, ..Default::default() };
+    assert_eq!(s.execute(off), Err(EffectError::Unsupported { kind: 5, action: 6 }));
+    let shared = s.owner.shared();
+    let env = &shared.environment;
+    env.install_manager(1);
+    for manager in [1, 2] {
+        env.add_state(manager, manager * 11, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+    }
+    s.execute(off).unwrap();
+    assert_eq!(env.enabled_manager(), None);
+    assert!(env.storm_handles(1).is_empty());
+    assert_eq!(env.storm_handles(2), [22]);
+    s.execute(EeScenarioEffectFields { mIsOn: true, ..off }).unwrap();
+    assert_eq!(env.enabled_manager(), Some(1));
+    assert!(env.storm_handles(1).is_empty());
+    assert_eq!(env.storm_handles(2), [22]);
+}
+
+#[test]
+fn retired_classic_ai_actions_are_inert_but_unknown_actions_still_fail() {
+    let mut s = Session::new();
+    let seed = s.owner.shared().random.seed();
+    for action in 0..=3 {
+        s.execute(EeScenarioEffectFields { mType: 6, mAIAction: action, mPlayer: 1, ..Default::default() }).unwrap();
+    }
+    assert_eq!(
+        s.execute(EeScenarioEffectFields { mType: 6, mAIAction: 7, ..Default::default() }),
+        Err(EffectError::Unsupported { kind: 6, action: 7 })
+    );
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    assert!(s.pending().is_empty());
+}

@@ -22,6 +22,7 @@ use ee_render::gfx::gobj_media::{self, GraphicMedia};
 use ee_base::fs::ResultCode as _;
 #[cfg(test)]
 use ee_sim::geom::graphic::Tags;
+#[cfg(test)]
 use ee_sim::geom::model_handle::ModelHandle;
 #[cfg(test)]
 use ee_sim::world::unit_fields::EeUnitsWheel;
@@ -114,10 +115,9 @@ fn graphic_new(names: Box<[Box<[u8]>; GRAPHIC_NAMES]>) -> GraphicAllocation {
 }
 
 impl EeGameMusicObject {
-    fn from_record(record: &[u8]) -> Arc<Self> {
-        let record = ee_data::tables::DbMusic::from_bytes(record);
-        let fields = ee_data::tables::music_fields(&record);
-        let mut name = ee_data::tables::music_file_name(&record).0;
+    fn from_record(record: &ee_data::tables::DbMusic) -> Arc<Self> {
+        let fields = ee_data::tables::music_fields(record);
+        let mut name = ee_data::tables::music_file_name(record).0;
         name.extend_from_slice(b".sgt");
         Arc::new(Self {
             media_kind: EE_MEDIA_KIND_MUSIC,
@@ -245,7 +245,7 @@ fn edit_graphic<T>(object: &GraphicRow, edit: impl FnOnce(&mut GraphicMedia<'_>,
 
 const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
     sound_load: |sound| {
-        sound_load_media(sound);
+        let _ = sound_load_media(sound);
     },
     sound_unload: |sound| {
         sound_unload_media(sound);
@@ -362,10 +362,14 @@ impl Sound {
         id
     }
 
-    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> i32 {
-        ee_data::media::acquire(&self.usage, &RustMediaLock, || self.load_sample(load).map(drop).ok_or(9), || {}, false)
-            .err()
-            .unwrap_or(0)
+    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> Result<(), NoSample> {
+        ee_data::media::acquire(
+            &self.usage,
+            &RustMediaLock,
+            || self.load_sample(load).map(drop).ok_or(NoSample),
+            || {},
+            false,
+        )
     }
 
     fn unload_with(&self, unload: impl FnOnce(u32)) {
@@ -534,15 +538,6 @@ pub(crate) fn delete_media_table(session: &ee_sim::world::game_hooks::SharedWorl
     replace_graphics(session, None);
 }
 
-/// `FindTurretPart`: the index of the turret part on `model` (0, the index out) or 3.
-pub fn find_turret_part(object: P, model: Option<ModelHandle>, index: &mut u32) -> i32 {
-    let Some(row) = graphic_row(object) else { return 3 };
-    let storage = row.storage.lock().unwrap();
-    let Some(i) = storage.parts.turrets.iter().position(|part| part.mModel == model) else { return 3 };
-    *index = i as u32;
-    0
-}
-
 // ---- EEGraphicEffect
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
@@ -691,18 +686,29 @@ impl<T> VoicePool<T> {
 pub(crate) struct Voices(VoicePool<Playing>);
 
 /// Resolve through the issuing session before touching native media.
-/// An unavailable sound has the same failure status as a missing file.
-pub(crate) fn sound_media(catalog: &Sounds, handle: usize, load: bool) -> i32 {
-    let Some(record) = catalog.record(handle) else { return if load { 9 } else { 0 } };
-    let Some(sound) = sound_obj(handle).filter(|sound| Arc::ptr_eq(&sound.record, &record)) else {
-        return if load { 9 } else { 0 };
-    };
-    if load {
-        sound.load_with(load_sample)
-    } else {
-        sound.unload_with(unload_sample);
-        0
+/// An unavailable sound fails its load as a missing file does; its unload does nothing.
+pub(crate) fn sound_media(catalog: &Sounds, handle: usize, load: bool) -> Result<(), NoSample> {
+    let record = catalog.record(handle);
+    let sound = record.and_then(|record| sound_obj(handle).filter(|sound| Arc::ptr_eq(&sound.record, &record)));
+    match (sound, load) {
+        (Some(sound), true) => sound.load_with(load_sample),
+        (Some(sound), false) => {
+            sound.unload_with(unload_sample);
+            Ok(())
+        }
+        (None, true) => Err(NoSample),
+        (None, false) => Ok(()),
     }
+}
+
+/// A sound without a sample: it has no file name, is not in the session, or its sample did not load (the media
+/// table's status [`NoSample::STATUS`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoSample;
+
+impl NoSample {
+    /// `kErrorFailed`.
+    pub const STATUS: i32 = 9;
 }
 
 impl Voices {
@@ -761,27 +767,22 @@ impl Voices {
 
 // ---- EEMusicObject
 
-/// `ReadNewMusic`: "Data\Music\New Music.txt" (a score name and four reverb values) as a music record into `out`;
-/// the result of the first failing file call, else 0.
-pub fn read_new_music(out: &mut [u8]) -> i32 {
+/// `ReadNewMusic`: "Data\Music\New Music.txt" (a score name and four reverb values) as a music record, or the
+/// first failing file call's error.
+pub fn read_new_music() -> ee_base::fs::Result<ee_data::tables::DbMusic> {
     use ee_base::fs::spec::TempSpec;
     let mut directory = TempSpec::startup();
     let startup = TempSpec::startup();
     let mut file = TempSpec::new();
     // the original's "Data\Music\\" (sic: "\M" is an M)
     directory.0.directory.append_str("DataMusic\\");
-    let mut result = directory.0.first_file(c"New Music.txt", &mut file.0, &startup.0.volume, &startup.0.directory);
-    if result == Ok(()) {
-        result = file.0.fopen(c"r");
-        if result == Ok(()) {
-            let (name, reverb) = scan_new_music(&file.0.read_stream());
-            let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-            let record = ee_data::tables::new_music_record(&name[..nlen], reverb).to_bytes();
-            out[..record.len()].copy_from_slice(&record);
-            result = file.0.close();
-        }
-    }
-    result.code()
+    directory.0.first_file(c"New Music.txt", &mut file.0, &startup.0.volume, &startup.0.directory)?;
+    file.0.fopen(c"r")?;
+    let (name, reverb) = scan_new_music(&file.0.read_stream());
+    let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+    let record = ee_data::tables::new_music_record(&name[..nlen], reverb);
+    file.0.close()?;
+    Ok(record)
 }
 
 /// `fscanf(file, "%255s\n")` then four `fscanf(file, "%f\n")`: the score's name (at most 255 bytes, NUL-terminated)
@@ -938,12 +939,16 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            // Shared mounts and the first animation radius are simulation
-            // inputs. Ignore unused rows, textures and shadow models.
+            // Install shared turrets, animation weapon counts and part zero's
+            // radius. Skip unused rows, textures and shadow models.
             let geometry = if obj.fields.mMediaIndex == 0 {
                 Default::default()
             } else {
-                definitions.geometry(&owner.names[0], &owner.names[3])
+                definitions.for_graphic(
+                    &owner.names[0],
+                    std::array::from_fn(|i| &owner.names[3 + 2 * i][..]),
+                    &obj.fields,
+                )
             };
             next.push_with_geometry(owner, collision, geometry);
         },
@@ -976,11 +981,16 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
 pub fn load_music(file: FileHandle) -> i32 {
     let size = ee_data::tables::DbMusic::SIZE;
-    let mut record = vec![0u8; size];
     let mut next = MusicCatalog::default();
     music_random().seed = ee_base::time::current_time();
-    let mut result = read_new_music(&mut record);
-    if result != 0 {
+    let override_song = read_new_music();
+    let mut result = 0;
+    if let Ok(record) = &override_song {
+        let song = EeGameMusicObject::from_record(record);
+        for _ in &ee_data::ffi::game_rules().epochs {
+            next.add_epoch([Arc::clone(&song)]);
+        }
+    } else {
         let mut songs = Vec::new();
         result = read_table(
             file,
@@ -988,18 +998,13 @@ pub fn load_music(file: FileHandle) -> i32 {
             |_| true,
             |_, _| {},
             |index, row, ()| {
-                songs.push(EeGameMusicObject::from_record(row));
+                songs.push(EeGameMusicObject::from_record(&ee_data::tables::DbMusic::from_bytes(row)));
                 let flags = ee_data::tables::music_epochs(&ee_data::tables::DbMusic::from_bytes(row));
                 ee_data::ffi::game_rules_mut().set_music_from_flags(index as i32, &flags);
             },
         );
         for epoch in &ee_data::ffi::game_rules().epochs {
             next.add_rows(&songs, &epoch.music);
-        }
-    } else {
-        let song = EeGameMusicObject::from_record(&record);
-        for _ in &ee_data::ffi::game_rules().epochs {
-            next.add_epoch([Arc::clone(&song)]);
         }
     }
     *catalog() = next;
@@ -1012,16 +1017,16 @@ fn lock_sleep() {
     ee_base::plat_core::time::sleep(1);
 }
 
-/// The first user loads the sample. Return 9 if it has no name or fails to load.
-pub fn sound_load_media(sound: P) -> i32 {
-    sound_obj(sound).map_or(9, |row| row.load_with(load_sample))
+/// The first user loads the sample.
+pub fn sound_load_media(sound: P) -> Result<(), NoSample> {
+    sound_obj(sound).ok_or(NoSample)?.load_with(load_sample)
 }
 
-pub fn sound_unload_media(sound: P) -> i32 {
+/// The last user releases the sample.
+pub fn sound_unload_media(sound: P) {
     if let Some(row) = sound_obj(sound) {
         row.unload_with(unload_sample);
     }
-    0
 }
 
 /// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator; `URandomIntegers()`: seed 1, reseeded by the
@@ -1042,15 +1047,6 @@ pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
 }
 
 // ---- the C++ forwards
-
-pub fn ee_preload_find_turret_part(object: u64, model: Option<ModelHandle>, index: &mut u32) -> i32 {
-    let mut found = 0;
-    let result = find_turret_part(object as P, model, &mut found);
-    if result == 0 {
-        *index = found;
-    }
-    result
-}
 
 pub(crate) fn load_music_file(file: FileHandle) -> i32 {
     load_music(file)
@@ -1088,16 +1084,6 @@ pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&EeGameGraphicObj
     Some(read(&storage.record))
 }
 
-pub(crate) fn graphic_part_count(handle: usize, turrets: bool) -> usize {
-    let Some(row) = graphic_row(handle) else { return 0 };
-    let storage = row.storage.lock().unwrap();
-    if turrets {
-        storage.parts.turrets.len()
-    } else {
-        storage.parts.orbitals.len()
-    }
-}
-
 /// `((EESoundObject*)sound)->mSampleID`.
 pub(crate) fn sound_sample_id(sound: usize) -> u32 {
     sound_obj(sound).map_or(0, |row| row.sample())
@@ -1116,7 +1102,7 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     }
     if let Some(row) = sound_obj(handle) {
         if load {
-            return row.load_with(load_sample);
+            return row.load_with(load_sample).map_or(NoSample::STATUS, |()| 0);
         }
         row.unload_with(unload_sample);
         return 0;
@@ -1249,7 +1235,7 @@ mod tests {
         sound.unload_with(|id| released.push(id));
         let remaining = sound.sample();
         sound.unload_with(|id| released.push(id));
-        assert_eq!((first, second), (0, 0));
+        assert_eq!((first, second), (Ok(()), Ok(())));
         assert_eq!((sample, remaining), (71, 71));
         assert_eq!(released, [71]);
         assert_eq!(sound.sample(), 0);
@@ -1264,13 +1250,13 @@ mod tests {
             let count = sound.usage.count();
             let mut released = None;
             sound.unload_with(|id| released = Some(id));
-            assert_eq!((result, count, released), (9, 1, Some(expected)));
+            assert_eq!((result, count, released), (Err(NoSample), 1, Some(expected)));
             assert_eq!(sound.sample(), 0);
         }
     }
 
     fn test_song(name: &[u8]) -> Arc<EeGameMusicObject> {
-        EeGameMusicObject::from_record(&ee_data::tables::new_music_record(name, [0.25, 0.5, 0.75, 1.0]).to_bytes())
+        EeGameMusicObject::from_record(&ee_data::tables::new_music_record(name, [0.25, 0.5, 0.75, 1.0]))
     }
 
     #[test]
@@ -1405,8 +1391,6 @@ mod tests {
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
         assert!(crate::sim_world::shared().graphics.turret(0, 0).is_none());
-        assert_eq!(graphic_part_count(0, true), 0);
-        assert_eq!(graphic_part_count(0, false), 0);
     }
 
     #[test]

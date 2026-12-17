@@ -9,7 +9,7 @@
 #![allow(clippy::unnecessary_cast, clippy::too_many_arguments)] // c_ulong differs per target
 
 use crate::dx7::api::*;
-use crate::dx7::vertex::float_to_long;
+use crate::dx7::vertex::round_to_int;
 use ee_base::plat_winit::WindowOptions;
 
 // kPixelFormat* (rust/render/gestate.h)
@@ -593,8 +593,8 @@ pub fn window_params(
     } else {
         WindowParams {
             create_at: true,
-            x: float_to_long(x),
-            y: float_to_long(y),
+            x: round_to_int(x),
+            y: round_to_int(y),
             width,
             height,
             options: WindowOptions { borderless: true, topmost: true, ..Default::default() },

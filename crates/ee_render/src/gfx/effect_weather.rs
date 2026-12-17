@@ -215,13 +215,13 @@ pub fn weather<H: Effect3DHost>(
     x: &mut DrawList,
 ) -> i32 {
     match op {
-        // 0x4fb0c8 after `ee_gfx_storm_new` took the tiles: centred on them; the rain's first thunder (0xf7394)
+        // 0x4fb0c8 after `init_storm` took the tiles: centred on them; the rain's first thunder (0xf7394)
         EeGfxEffect3DOp::Create => {
             if let Some(p) = with_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Weather(h))) {
                 place(r, h, p);
             }
             if r.kind == EE_GFX_EFFECT_KIND_RAIN {
-                crate::gfx::effect_common::ee_gfx_rain_new(&h.effect_random(), r);
+                r.init_rain(&h.effect_random());
             }
             OK
         }
@@ -247,7 +247,7 @@ pub fn weather<H: Effect3DHost>(
             let rng = h.effect_random();
             if r.kind == EE_GFX_EFFECT_KIND_RAIN {
                 let start = r.storm.elapsed == 0.0 || r.storm.restored;
-                let rumble = crate::gfx::effect_common::ee_gfx_rain_rumble(&rng, r, g.tick_time);
+                let rumble = r.rain_rumble(&rng, g.tick_time);
                 h.rain_sounds(r, start, rumble);
             }
             with_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, &mut Weather(h)))

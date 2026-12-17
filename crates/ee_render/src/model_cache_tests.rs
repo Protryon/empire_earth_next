@@ -370,7 +370,7 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
     let refused = CemModel { result: Err(ModelError::Refused), ..hierarchy() };
-    assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), None);
+    assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), Err(ModelError::Refused));
     let b = cache.store(&owner.shared.collision, b"b", &hierarchy(), &[]).unwrap();
     let a = cache.store(&owner.shared.collision, b"a", &hierarchy(), &[]).unwrap();
     cache.reference(b);

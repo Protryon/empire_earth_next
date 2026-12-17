@@ -129,7 +129,7 @@ mod game {
             let retired = match alert {
                 PlayerAlert::Open(channel) => {
                     let sounds = AlertSounds::load(crate::preload_media::sound_get, |sound| {
-                        crate::preload_media::sound_load_media(sound);
+                        let _ = crate::preload_media::sound_load_media(sound);
                     });
                     self.open(channel, sounds);
                     None

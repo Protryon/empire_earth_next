@@ -438,6 +438,8 @@ impl Metals {
 
 #[path = "player_improvement.rs"]
 mod improvement;
+#[cfg(not(test))]
+pub(super) use improvement::CheckBuy;
 pub(crate) use improvement::Order as ImprovementOrder;
 use improvement::{Offer, Order};
 
@@ -447,6 +449,11 @@ pub struct PlayerEdit<'w> {
     pub(super) player: u64,
 }
 impl PlayerEdit<'_> {
+    #[cfg(not(test))]
+    pub(super) fn refund_technology(&mut self, node: u64, unit_class: i32, fraction: f32) {
+        self.settle(Price { node, unit_class }, Payment::Refund { fraction, improvement: None });
+    }
+
     pub(super) fn run<R>(
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: u64,
