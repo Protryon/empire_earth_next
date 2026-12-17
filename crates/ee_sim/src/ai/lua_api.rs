@@ -132,9 +132,9 @@ pub const LUA_OPLT: i32 = 1;
 
 /// Borrowed handle to a live `lua_State` inside a Lua callback or host method.
 ///
-/// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp` errors.
+/// A callback can also borrow its VM owner. The handle is `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp` errors.
 #[derive(Clone, Copy)]
-pub(crate) struct LuaCtx<'a>(*mut lua_State, std::marker::PhantomData<&'a ()>);
+pub(crate) struct LuaCtx<'a>(*mut lua_State, Option<&'a super::lua_host::BindingOwner>);
 
 macro_rules! lua_methods {
     (
@@ -157,7 +157,15 @@ impl<'a> LuaCtx<'a> {
     /// Wraps a live `lua_State` pointer passed by Lua into a callback.
     #[inline(always)]
     pub(crate) fn from_raw(l: *mut lua_State) -> Self {
-        Self(l, std::marker::PhantomData)
+        Self(l, None)
+    }
+
+    pub(super) fn bind(self, owner: &'a super::lua_host::BindingOwner) -> Self {
+        Self(self.0, Some(owner))
+    }
+
+    pub(super) fn owner(self) -> &'a dyn crate::world::game_hooks::GameWorld {
+        self.1.expect("unit binding requires gameplay").owner()
     }
 
     #[inline(always)]
