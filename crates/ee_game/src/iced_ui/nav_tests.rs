@@ -183,7 +183,7 @@ fn the_intros_labels_backgrounds_groups_and_tab_stop_are_its_models() {
 fn a_screen_request_names_its_screens_form() {
     assert_eq!(ScreenRequest::SwitchTo(ScreenId::Campaign).form(), Some(8));
     assert_eq!(ScreenRequest::Open(ScreenId::CustomCampaign).form(), Some(34));
-    assert_eq!(ScreenRequest::Open(ScreenId::WonDialogs).form(), None);
+    assert_eq!(ScreenRequest::Open(ScreenId::LobbyDialogs).form(), None);
 }
 
 #[test]

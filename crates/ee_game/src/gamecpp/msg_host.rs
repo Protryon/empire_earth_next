@@ -104,9 +104,6 @@ impl MsgHost for Network<'_> {
     fn group(&mut self, player: u64) -> u64 {
         pobj(player as P).mActiveGroup.raw() as u64
     }
-    fn kill(&mut self, unit: u64) {
-        crate::gamecpp::gameops_direct::un_kill(unit as P, &[1, 0, 0], &[]);
-    }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
     }
@@ -115,21 +112,6 @@ impl MsgHost for Network<'_> {
     }
     fn game_message(&mut self, message: u64, body: GameMessage) {
         msg_body(self.owner, body, message as P, self.shared);
-    }
-    fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
-        msg_disband(self.owner, player as P, unit as P, fraction, self.shared);
-    }
-    fn refund(&mut self, quote: DeleteRefund) {
-        super::msg_direct::refund_technology(
-            self.owner,
-            quote.player as P,
-            quote.node.to_raw() as P,
-            0x20,
-            quote.factor,
-        );
-    }
-    fn unit_command(&mut self, unit: u64, command: UnitCommand) {
-        msg_unit_act(self.owner, command, unit as P);
     }
     fn player_command(&mut self, player: u64, command: PlayerCommand) {
         msg_player_act(self.owner, command, player as P, &self.shared.recording);
@@ -164,9 +146,6 @@ impl MsgHost for Network<'_> {
                 0,
             )
         })
-    }
-    fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(self.owner, player, group, order)
     }
 }
 
@@ -229,15 +208,26 @@ impl Network<'_> {
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>) {
         let Frame { message, kind, slot, fields, list, .. } = frame;
-        match execute(self, message, kind, slot, fields, list) {
+        let owner = self.owner;
+        match execute(owner, self, message, kind, slot, fields, list) {
             Some(AcceptedEdit::Player(edit)) => {
                 let notice = self.owner.update(Location::caller(), |world| edit.apply_in(world));
                 if let Some(notice) = notice {
                     notice.deliver(self);
                 }
             }
+            Some(AcceptedEdit::Unload(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Stance(input)) => {
+                if let Some(order) = input.resolve(self.owner) {
+                    let sender = order.players[0];
+                    order.apply_with_redraw(self.owner, super::minimap::redraw_if_installed);
+                    announce_stance(sender as P, message as P);
+                }
+            }
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
+            Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Epoch(input)) => input.apply(self.owner),
             None => {}
         }
     }

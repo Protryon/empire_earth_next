@@ -350,3 +350,153 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
         assert_eq!(world.units().holders(second), Some(3));
     });
 }
+
+#[test]
+fn immediate_unload_releases_a_dead_passenger_only_once_from_a_live_enabled_carrier() {
+    use ee_sim::netmsg::bodies::AcceptedUnload;
+    let session = Session::new();
+    let [carrier, cargo] = session.gates();
+    session.store.update(|world| {
+        let passenger = world.units_mut().get_mut(cargo).unwrap();
+        passenger.unit.mHitPoints = 0;
+        passenger.complex.mContainer = Some(carrier);
+        let hold = &mut world.units_mut().get_mut(carrier).unwrap().complex;
+        hold.mCargo.push(Some(cargo));
+        assert_eq!(world.units_mut().add_holder(cargo), Some(2));
+        assert_eq!(world.units_mut().add_holder(carrier), Some(2));
+    });
+    let unload = || {
+        let kind = EEMessageID::kMessageImmediateCargoUnload as u8;
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(kind, &mut fields);
+        record.set_u32(1, FIRST);
+        record.set_u32(2, SECOND);
+        fields[record_member(kind, 3).offset as usize] = 1;
+        AcceptedUnload::decode(kind, &mut fields).unwrap().apply(&session.store);
+    };
+    for (hp, disabled, aboard) in [(0, false, true), (1, true, true), (1, false, false), (1, false, false)] {
+        session.store.update(|world| {
+            let unit = world.units_mut().get_mut(carrier).unwrap();
+            unit.unit.mHitPoints = hp;
+            unit.complex.mIsDisabled = disabled;
+        });
+        unload();
+        session.store.inspect(|world| {
+            assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), usize::from(aboard));
+            assert_eq!(world.units().get(cargo).unwrap().complex.mContainer, aboard.then_some(carrier));
+            for unit in [carrier, cargo] {
+                assert_eq!(world.units().holders(unit), Some(1 + u32::from(aboard)));
+            }
+        });
+    }
+}
+
+const HEALTH: usize = 9;
+
+fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
+    use ee_data::tables::{upgrade_default, SimulationData};
+    use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
+    use ee_sim::world::{unit_class_fields::UpgradeDataHandle, UnitClassUpgrade};
+
+    let mut data = SimulationData::default();
+    let limit = kWorldUnitImprovementPointsMax as usize;
+    data.world_entries.resize(limit + 1, Default::default());
+    data.world_entries[limit].mLongValue = 10;
+    let mut row = upgrade_default();
+    row.mMaxLevel = 3;
+    row.mFactors[HEALTH].mOffset = 0.1;
+    data.upgrades.push(Some((1, row)));
+    world.install_data(data.into());
+
+    let tech = world.tech_mut();
+    let tree = tech.new_tree();
+    let epoch = tech.prepare_epoch(tree, 0);
+    let node = tech.prepare_node(epoch);
+    let fields = &mut tech.node_data_mut(node).unwrap().fields;
+    fields.mID = 120;
+    fields.mCosts[WOOD] = 7;
+    tech.index_database_node(epoch, 0, node);
+
+    let class = ClassId::new(1);
+    let kind = world.class_mut(class).unwrap();
+    kind.fields.mUnitType = 1;
+    kind.fields.mTechnology = 120;
+    kind.fields.mHitPoints = 50;
+    kind.links.mImprovements = UpgradeDataHandle::from_raw(1);
+    let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
+    let player = world.player_mut(buyer).unwrap();
+    player.objects.mTechnologies = Some(tree);
+    player.objects.upgrades = vec![0, upgrade];
+    player.saved.mResourceCaps[WOOD] = 40;
+}
+
+#[test]
+fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() {
+    use ee_sim::netmsg::bodies::AcceptedImprovement;
+
+    let session = Session::new();
+    let [target, _] = session.gates();
+    let new_owner = PlayerId::new(2).unwrap();
+    let mut bytes = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(EEMessageID::kMessageImproveUnit as u8, &mut bytes);
+    record.set_u32(1, FIRST);
+    record.set_i32(2, HEALTH as i32);
+    let input = AcceptedImprovement::decode(&record).unwrap();
+
+    session.store.update(|world| {
+        prepare_health_improvement(world, new_owner);
+        // The saved ID still belongs to player one's lookup bucket.
+        world.units_mut().get_mut(target).unwrap().rts.mPlayer = Some(new_owner);
+    });
+    input.apply(&session.store);
+    session.store.update(|world| world.units_mut().get_mut(target).unwrap().unit.mHitPoints = 0);
+    input.apply(&session.store);
+    assert_eq!(session.wood(), 5);
+    session.store.inspect(|world| {
+        let buyer = world.player(new_owner).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[WOOD], 33);
+        assert_eq!(buyer.fields.mQueued.map[&1].1, [HEALTH as u32]);
+    });
+}
+
+#[test]
+fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
+    let mut session = Session::new();
+    let [first, second] = session.gates();
+    let sender = PlayerId::new(1).unwrap();
+    let list: Vec<_> = [FIRST, SECOND].into_iter().flat_map(u32::to_le_bytes).collect();
+    session.execute(Framing::Selection, SELECT, 17, [0; EE_NETMSG_RECORD_BYTES], &list);
+    session.store.update(|world| {
+        prepare_health_improvement(world, sender);
+        let queue = &mut world.player_mut(sender).unwrap().fields.mQueued;
+        queue.map.insert(1, (23., vec![9, 9, 9, 2]));
+        world.units_mut().get_mut(second).unwrap().unit.mHitPoints = 0;
+    });
+    let kind = EEMessageID::kMessageRemoveImprovement as u8;
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(kind, &mut fields);
+    record.set_u32(1, FIRST);
+    record.set_i32(2, HEALTH as i32);
+
+    // The dead member cannot cancel a second order. Refund at level three
+    // after removal and leave the running timer alone.
+    session.execute(Framing::Command, kind, 17, fields, &[]);
+    session.store.update(|world| {
+        let player = world.player(sender).unwrap();
+        assert_eq!(player.saved.mResourceCaps[WOOD], 40 + 3 * 7);
+        assert_eq!(player.fields.mQueued.map[&1], (23., vec![9, 9, 2]));
+        world.units_mut().get_mut(second).unwrap().unit.mHitPoints = 50;
+        world.units_mut().get_mut(first).unwrap().unit.mHitPoints = 0;
+    });
+    // A dead click target suppresses the whole selection.
+    session.execute(Framing::Command, kind, 17, fields, &[]);
+    assert_eq!(session.wood(), 61);
+    session.store.update(|world| world.units_mut().get_mut(first).unwrap().unit.mHitPoints = 50);
+    // Two live members now remove the waiting and then running orders.
+    session.execute(Framing::Command, kind, 17, fields, &[]);
+    session.store.inspect(|world| {
+        let player = world.player(sender).unwrap();
+        assert_eq!(player.saved.mResourceCaps[WOOD], 61 + 2 * 7 + 7);
+        assert_eq!(player.fields.mQueued.map[&1], (0., vec![2]));
+    });
+}

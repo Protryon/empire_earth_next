@@ -71,7 +71,7 @@ The counts include tests and generated Rust. The last column summarizes the samp
 - [Arena](../crates/ee_sim/src/arena.rs) uses typed keys and generations to reject stale IDs.
   Its two-entry mutable lookup uses disjoint slice borrows. [Groups](../crates/ee_sim/src/world/group.rs)
   already exposes `get(GroupId) -> Option<&Group>` and a mutable counterpart tied to the store.
-- [Iced UI](../crates/ee_game/src/iced_ui/won_internet.rs) uses enums for connection status,
+- [Iced UI](../crates/ee_game/src/iced_ui/lobby_internet.rs) uses enums for connection status,
   subviews and modal state. Across 82,702 lines in `ee_game/src/iced_ui`, the scan found no
   explicit unsafe blocks, raw pointer types or `ee_*` function definitions.
 - [SceneState](../crates/ee_render/src/renderer/scene_state.rs) owns renderer state and exposes

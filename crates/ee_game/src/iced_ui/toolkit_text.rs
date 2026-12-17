@@ -31,7 +31,7 @@ type MonoKey = (Vec<(char, i32, i32)>, [u8; 4]);
 /// One toolkit font at a pixel size (`GEFont(name, size)`: the em `size` pixels tall).
 pub struct ToolkitFont {
     plat: GlyphFont,
-    /// the same font without smoothing (whole pixels on or off: the WON lobby's text)
+    /// the same font without smoothing (whole pixels on or off: the lobby's text)
     mono: GlyphFont,
     font: Font,
     size: f32,
@@ -112,7 +112,7 @@ impl ToolkitFont {
         PlacedText::new(glyphs, self.font, self.size, self.metrics, color)
     }
 
-    /// The widget drawing `glyphs` in this font without smoothing, whole pixels on or off, as the WON lobby's
+    /// The widget drawing `glyphs` in this font without smoothing, whole pixels on or off, as the lobby's
     /// platform font draws at its own size (`ee_won_gui::platfont`: GDI's `DEFAULT_QUALITY`): the glyphs drawn once
     /// into a picture by the platform font itself. Text with a CJK character draws glyph by glyph (the built-in
     /// faces have none; iced's CJK fallback draws it).

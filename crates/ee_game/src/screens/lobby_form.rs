@@ -1,6 +1,6 @@
 //! Random Map setup (form 26) and its two load screens (form 4). LobbyHost connects the
 //! control model to the game’s slots, options, save headers and messages. The iced screen
-//! draws from the slot state directly. Network staging belongs to the WON lobby.
+//! draws from the slot state directly. Network staging belongs to the lobby.
 //!
 //! The state the original kept in its event objects and statics is a [`LobbyForm`] record: each slot's type menu
 //! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `mSlot`: the left and right click events
@@ -78,7 +78,7 @@ pub const EE_SCREENS_LE_CUSTOM_CIVS: u32 = 0x1a1e;
 pub const EE_SCREENS_LE_LOCK_TEAMS: u32 = 0x1a1f;
 pub const EE_SCREENS_LE_LOCK_SPEED: u32 = 0x1a20;
 pub const EE_SCREENS_LE_CHEAT_CODES: u32 = 0x1a21;
-/// Random Map is opened from the single-player menu. Multiplayer uses WON staging.
+/// Random Map is opened from the single-player menu. Multiplayer uses lobby staging.
 pub const EE_SCREENS_LE_ACTIVATE_SINGLE: u32 = 0x1a25;
 /// The boot question's answers (no event object: the host's callbacks, the slot's copy held by the host).
 pub const EE_SCREENS_LE_BOOT_YES: u32 = 0x1a26;
@@ -108,7 +108,7 @@ pub const EE_SCREENS_OP_LE_HAS_TRIGGER: u32 = 0x1c9; // (control, trigger) -> Ge
 pub const EE_SCREENS_OP_LE_FORM_VISIBLE: u32 = 0x1d0; // (form) -> the manager's IsFormVisible
 pub const EE_SCREENS_GAME_LE_DISCONNECT: u32 = 0x1d5; // NEMClientDisconnectionNotification(false) sent
 pub const EE_SCREENS_GAME_LE_REMOVE_HOST: u32 = 0x1d6; // EEARemovePlayer(0xfe) posted
-pub const EE_SCREENS_GAME_LE_WON_REJOIN: u32 = 0x1d7; // -> WON's room rejoined (true without WON)
+pub const EE_SCREENS_GAME_LE_LOBBY_REJOIN: u32 = 0x1d7; // -> the lobby's room rejoined (true without a lobby)
 pub const EE_SCREENS_GAME_LE_START_SERVER: u32 = 0x1d9; // (humans, players) the server closed for the start
 pub const EE_SCREENS_GAME_LE_START_LOADING: u32 = 0x1da; // (humans, seed) EEMStartLoading sent
 pub const EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS: u32 = 0x1db; // the preferences' SetLastGameOptions(gGameOptions)
@@ -116,7 +116,7 @@ pub const EE_SCREENS_GAME_LE_FULL_PLAYER: u32 = 0x1dd; // (slot) EEMFullPlayerIn
 pub const EE_SCREENS_GAME_LE_RULE: u32 = 0x1df; // (which: LE_RULE_*, argument) -> a value of the rules' tables
 pub const EE_SCREENS_GAME_LE_FIND_GENERATOR: u32 = 0x1e0; // (source) -> its map type's generator's line, bit 31: none
 pub const EE_SCREENS_GAME_LE_BOOT_FREE: u32 = 0x1e1; // the boot question's slot copy freed
-pub const EE_SCREENS_GAME_LE_BOOT_REFUSE: u32 = 0x1e2; // (type) WON's counts and the server's RefuseClient(copy)
+pub const EE_SCREENS_GAME_LE_BOOT_REFUSE: u32 = 0x1e2; // (type) the lobby game's counts and the server's RefuseClient(copy)
 pub const EE_SCREENS_GAME_LE_XFER: u32 = 0x1e3; // (slot, old id) the old transfer aborted, the header's file sent -> id
 pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's mNumPlayers
 pub const EE_SCREENS_GAME_LE_APPLY_SAVED: u32 = 0x1e5; // the loaded header's options applied, EEMFullGameOptions sent
@@ -1711,7 +1711,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             });
         }
         EE_SCREENS_LE_CANCEL => {
-            let close = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_WON_REJOIN, 0, 0) != 0;
+            let close = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0) != 0;
             if op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_IS_CLIENT, 0, 0) != 0 {
                 op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_DISCONNECT, 0, 0);
             } else {

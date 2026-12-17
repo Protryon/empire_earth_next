@@ -85,10 +85,6 @@ mod stubs {
         unreachable!("NewAttackUnit: no C++ in the tests")
     }
 
-    pub(crate) fn uc_action_changed(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcActionChanged: no C++ in the tests")
-    }
-
     pub(crate) fn uc_is_land_building(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UcIsLandBuilding: no C++ in the tests")
     }
@@ -437,17 +433,6 @@ mod imp {
         {
             ee_sim::units::goal_calls::attack_in(owner, b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
         }
-    }
-
-    /// `UcActionChanged`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_action_changed(p: P, a: &[i64], _: &[f32]) -> i64 {
-        ee_sim::units::uck_kinds::game::action_changed_in(
-            crate::sim_world::cell(),
-            p as u64,
-            a.first().copied().unwrap_or(0) as usize as u64,
-        );
-        0
     }
 
     /// `UcIsLandBuilding`.
