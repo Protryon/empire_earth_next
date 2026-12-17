@@ -484,11 +484,10 @@ impl Driver {
         if let Some((_, _, cursor)) = round.as_mut() {
             assert_eq!(cursor.processed as u32, self.processed);
             if restored.is_none() {
-                for command in cursor.pending_daylight.drain(..) {
-                    if let Some(hour) = shared.clock.apply_daylight(&[command]) {
-                        self.time_of_day = hour;
-                    }
+                if let Some(hour) = shared.clock.apply_daylight(&cursor.pending_daylight) {
+                    self.time_of_day = hour;
                 }
+                cursor.pending_daylight.clear();
                 let mut messages = messages_for(n, commands);
                 let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
                 cursor
