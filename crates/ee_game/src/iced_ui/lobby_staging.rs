@@ -10,23 +10,23 @@
 //!
 //! Every text is the lobby's, by the old GUI's ids (`crate::lobby::strings`: [`Texts`]); the lists the
 //! game's option values index are `GameOptionsCtrl`'s, the map types and colours come from the game. A pure-Rust
-//! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
+//! state machine over [`LobbyStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
-use super::won::chat::{parse_chat_commands, with_history, ChatInput, ParsedChat, Recall};
+use super::lobby_screens::chat::{parse_chat_commands, with_history, ChatInput, ParsedChat, Recall};
 use crate::lobby::types::{GameWhisper, InternetTab, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Space};
 
+use super::lobby_screens::fonts::{self as lobby_fonts, LobbyFontId, LobbyFonts};
+use super::lobby_screens::skin::{
+    self, place_design, LobbyButton, LobbyCheck, LobbyCombo, LobbySkinAssets, NineSlicePanel, SunkenFrame3D,
+};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
-use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
-use super::won::skin::{
-    self, place_design, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo, WonSkinAssets,
-};
 
-/// Synthetic form ID for the iced WON/Multiplayer Staging Room screen.
-pub const FORM_WON_STAGING: u32 = 0xEE00_24D0;
+/// Synthetic form ID for the iced Multiplayer Staging Room screen.
+pub const FORM_LOBBY_STAGING: u32 = 0xEE00_24D0;
 
 /// Number of playable slots in Empire Earth multiplayer (`EELobbyGame::mSlots[8]`).
 pub const MAX_PLAYER_SLOTS: usize = 8;
@@ -180,7 +180,7 @@ const TEAM_CHAT_INPUT: [f32; 4] = [21.0, 654.0, 941.0, 675.0];
 const TEAM_CHAT_SEND: [f32; 4] = [942.0, 654.0, 1003.0, 676.0];
 const ENTERING_CHAT_COLOR: Color = Color::from_rgb8(0x99, 0x99, 0x99);
 
-/// Palette constants matching WON Lobby's staging room (`_LobbySkin.cfg`).
+/// Palette constants matching the lobby's staging room (`_LobbySkin.cfg`).
 const MUTED_TEXT: Color = skin::TEXT_DISABLED;
 const SYSTEM_CHAT_COLOR: Color = Color::from_rgb8(0xAA, 0xAA, 0xFF);
 const STATUS_GOOD_COLOR: Color = Color::from_rgb8(110, 225, 130);
@@ -752,7 +752,7 @@ impl ChatEntry {
         if self.is_system {
             return (format!("* {}", self.text), SYSTEM_CHAT_COLOR);
         }
-        let private = super::won_internet::ChatChannel::Whisper.color();
+        let private = super::lobby_internet::ChatChannel::Whisper.color();
         let (template, recipient, color) = match &self.whisper {
             Some(GameWhisper::Incoming(_)) => (&t.whispers_to_you, "", private),
             Some(GameWhisper::Outgoing(name)) => (&t.you_whisper, name.as_str(), private),
@@ -777,7 +777,7 @@ pub enum LaunchBlockReason {
 }
 
 /// Host abstraction for reading staging room state without live sockets.
-pub trait WonStagingHost {
+pub trait LobbyStagingHost {
     fn chat_peers(&mut self) -> Vec<WhisperTarget> {
         Vec::new()
     }
@@ -894,7 +894,7 @@ impl Snapshot {
     }
 
     /// Builds a [`Snapshot`] by querying `host`.
-    pub fn read(host: &mut impl WonStagingHost) -> Snapshot {
+    pub fn read(host: &mut impl LobbyStagingHost) -> Snapshot {
         let mut slots = host.slots();
         while slots.len() < MAX_PLAYER_SLOTS {
             slots.push(PlayerSlot::open(slots.len() as u8));
@@ -1142,24 +1142,24 @@ pub enum Action {
 /// Graphics assets for the Multiplayer Staging Room screen.
 #[derive(Clone)]
 pub struct Assets {
-    pub(super) won: WonSkinAssets,
-    /// The lobby's fonts (the installed translation's `_LobbyResource.cfg` fonts, `won::fonts`).
+    pub(super) skin: LobbySkinAssets,
+    /// The lobby's fonts (the installed translation's `_LobbyResource.cfg` fonts, `lobby_screens::fonts`).
     fonts: LobbyFonts,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { won: WonSkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
+        Assets { skin: LobbySkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
     }
 
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets { won: WonSkinAssets::load()?, fonts: LobbyFonts::installed() })
+        Ok(Assets { skin: LobbySkinAssets::load()?, fonts: LobbyFonts::installed() })
     }
 }
 
 /// Interactive state of the Multiplayer Staging Room screen on the graphics thread.
-pub struct WonStagingScreen {
+pub struct LobbyStagingScreen {
     assets: Assets,
     snapshot: Snapshot,
     chat_input: ChatInput,
@@ -1168,10 +1168,10 @@ pub struct WonStagingScreen {
     fonts: FontCache,
 }
 
-impl WonStagingScreen {
-    /// The lobby's pictures to upload before the first frame ([`WonSkinAssets::preload_images`]).
+impl LobbyStagingScreen {
+    /// The lobby's pictures to upload before the first frame ([`LobbySkinAssets::preload_images`]).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
-        self.assets.won.preload_images()
+        self.assets.skin.preload_images()
     }
 
     /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
@@ -1180,10 +1180,10 @@ impl WonStagingScreen {
         self.fonts.set_render_scale(scale);
     }
 
-    /// The lobby's option button (`OptionButton`) labelled `label` in its MediumFont (`won::fonts::lobby_label`).
-    fn option_button(&self, label: impl Into<String>, sx: f32, sy: f32) -> WonButton<Message> {
+    /// The lobby's option button (`OptionButton`) labelled `label` in its MediumFont (`lobby_screens::fonts::lobby_label`).
+    fn option_button(&self, label: impl Into<String>, sx: f32, sy: f32) -> LobbyButton<Message> {
         let medium = self.assets.fonts.get(LobbyFontId::Medium);
-        WonButton::new(self.assets.won.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
+        LobbyButton::new(self.assets.skin.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
             &self.fonts,
             medium,
             sy,
@@ -1192,7 +1192,7 @@ impl WonStagingScreen {
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        WonStagingScreen {
+        LobbyStagingScreen {
             assets,
             snapshot,
             chat_input: ChatInput::default(),
@@ -1466,7 +1466,7 @@ impl WonStagingScreen {
                 if !slot.is_playing() {
                     return Vec::new();
                 }
-                let vals = &self.assets.won.layout.staging.citizen_values;
+                let vals = &self.assets.skin.layout.staging.citizen_values;
                 let cur = slot.citizens.clamp(1, 20);
                 let next = vals
                     .iter()
@@ -1725,8 +1725,8 @@ impl WonStagingScreen {
         vec![Action::KickPlayer { player_id, ban }]
     }
 
-    /// Helper to render a single-line WON label using the toolkit's font metrics (`toolkit_text`) when available.
-    fn won_label<'a, R: UiRenderer + 'static>(
+    /// Helper to render a single-line lobby label using the toolkit's font metrics (`toolkit_text`) when available.
+    fn heading_label<'a, R: UiRenderer + 'static>(
         &self,
         content: &str,
         font: LobbyFontId,
@@ -1735,7 +1735,7 @@ impl WonStagingScreen {
     ) -> Element<'a, Message, R> {
         let lobby = self.assets.fonts.get(font);
         let (px, bold) = (lobby.px(scale), lobby.bold);
-        if let Some(text) = won_fonts::lobby_text(&self.fonts, lobby, scale, content, color) {
+        if let Some(text) = lobby_fonts::lobby_text(&self.fonts, lobby, scale, content, color) {
             text.into()
         } else {
             let weight = if bold { iced_core::font::Weight::Bold } else { iced_core::font::Weight::Normal };
@@ -1753,7 +1753,7 @@ impl WonStagingScreen {
         width: f32,
     ) -> Element<'a, Message, R> {
         let lobby = self.assets.fonts.get(LobbyFontId::Default);
-        match won_fonts::lobby_paragraph(&self.fonts, lobby, sy, content, color, width, false) {
+        match lobby_fonts::lobby_paragraph(&self.fonts, lobby, sy, content, color, width, false) {
             Some(t) => t.into(),
             None => text(content.to_owned())
                 .size(lobby.px(sy) as f32)
@@ -1770,7 +1770,7 @@ impl WonStagingScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let t = &self.snapshot.texts;
-        let won = &self.assets.won;
+        let skin = &self.assets.skin;
         // the lobby's fonts at the surface's scale (the lobby's surface is 1024 x 768): the text `DefaultFont`, the
         // push and option buttons and the option tabs `MediumFont` (`_LobbySkin.cfg`)
         let fonts = &self.assets.fonts;
@@ -1780,7 +1780,7 @@ impl WonStagingScreen {
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
-        let mut st = won.layout.staging.clone();
+        let mut st = skin.layout.staging.clone();
         // Root tabs keep their native pixel height. On a shorter viewport leave the game title below
         // them and shorten the two scroll areas, keeping their bottom edges aligned with their inputs.
         if sy > 0.0 && sy < 1.0 {
@@ -1790,7 +1790,7 @@ impl WonStagingScreen {
             st.chat_log[1] += offset;
             st.user_list[1] += offset;
             // The banner also keeps its native pixel height.
-            let footer = DESIGN.height - won.layout.root.tab_bg[3];
+            let footer = DESIGN.height - skin.layout.root.tab_bg[3];
             st.bottom_frame[3] -= footer / sy - footer;
         }
 
@@ -1799,7 +1799,7 @@ impl WonStagingScreen {
         layers.push(place_design(
             st.game_label,
             size,
-            self.won_label::<R>(&game_title, LobbyFontId::Bold, sy, Color::WHITE),
+            self.heading_label::<R>(&game_title, LobbyFontId::Bold, sy, Color::WHITE),
         ));
 
         // 2. Top-left GameChat (`GameStagingCtrl.cfg`)
@@ -1955,13 +1955,13 @@ impl WonStagingScreen {
         let tab0_rect = if team_active { BOTTOM_TAB_0_INACTIVE } else { st.bottom_tab_0 };
         let tab1_rect = if team_active { BOTTOM_TAB_1_ACTIVE } else { st.bottom_tab_1 };
         let tab0_btn: Element<'_, Message, R> =
-            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), tab_px, sx, sy)
+            LobbyButton::<Message>::new(skin.option_button.clone(), t.game_options.clone(), tab_px, sx, sy)
                 .translucent(true)
                 .single_line(true)
                 .on_press(Message::SelectTab(StagingTab::GameOptions))
                 .into();
         let tab1_btn: Element<'_, Message, R> =
-            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), tab_px, sx, sy)
+            LobbyButton::<Message>::new(skin.option_button.clone(), t.team_chat.clone(), tab_px, sx, sy)
                 .translucent(true)
                 .single_line(true)
                 .on_press(Message::SelectTab(StagingTab::TeamChat))
@@ -1974,7 +1974,7 @@ impl WonStagingScreen {
         // Inactive tab renders behind the tab frame; active tab renders in front (raised).
         let (inactive_tab, active_tab) = if team_active { (tab0_elem, tab1_elem) } else { (tab1_elem, tab0_elem) };
         layers.push(inactive_tab);
-        layers.push(place_design(st.bottom_frame, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy)));
+        layers.push(place_design(st.bottom_frame, size, NineSlicePanel::new(skin.tab_border.clone(), sx, sy)));
         layers.push(place_design(
             st.bottom_frame,
             size,
@@ -1995,8 +1995,8 @@ impl WonStagingScreen {
 
         if self.snapshot.internet {
             let browse = |tab| Some(Message::Browse(StagingBrowser::Internet(tab)));
-            return skin::won_internet_chrome_tabs(
-                won,
+            return skin::lobby_internet_chrome_tabs(
+                skin,
                 size,
                 &[&t.quick_play_tab, &t.lobby_tab, &t.game_tab, &t.news_tab, &t.options_tab, &t.help_tab],
                 &[Some("ws_quick_play"), Some("ws_lobby"), None, Some("ws_news"), Some("ws_options"), Some("ws_help")],
@@ -2017,8 +2017,8 @@ impl WonStagingScreen {
             );
         }
         let browse = |tab| Some(Message::Browse(StagingBrowser::Lan(tab)));
-        skin::won_root_chrome_tabs(
-            won,
+        skin::lobby_root_chrome_tabs(
+            skin,
             size,
             &[&t.lan_tab, &t.direct_connect_tab, &t.game_tab, &t.options_tab, &t.help_tab],
             &[Some("ws_lan"), Some("ws_direct"), None, Some("ws_options"), Some("ws_help")],
@@ -2042,11 +2042,11 @@ impl WonStagingScreen {
         font_norm: Font,
     ) {
         let t = &self.snapshot.texts;
-        let dy = bottom - self.assets.won.layout.staging.bottom_frame[3];
+        let dy = bottom - self.assets.skin.layout.staging.bottom_frame[3];
         let shift = |[l, t, r, b]: [f32; 4]| [l, t + dy, r, b + dy];
         let mut log = TEAM_CHAT_LOG;
         log[3] += dy;
-        // the team chat's text `DefaultFont`, its Send button `MediumFont` (the lobby's fonts, `won::fonts`)
+        // the team chat's text `DefaultFont`, its Send button `MediumFont` (the lobby's fonts, `lobby_screens::fonts`)
         let lbl_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         let mut lines = column![].spacing(1.0 * sy).width(Length::Fill);
@@ -2111,7 +2111,7 @@ impl WonStagingScreen {
     ) {
         let g = &self.snapshot.settings;
         let t = &self.snapshot.texts;
-        let won = &self.assets.won;
+        let skin = &self.assets.skin;
         let is_host = self.snapshot.is_host;
         // `GameOptionsCtrl.cfg`: the headings `BoldFont`, the values `DefaultFont`
         let lbl_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
@@ -2127,13 +2127,13 @@ impl WonStagingScreen {
             layers.push(place_design(
                 [x0, y0 + 2.0, x0 + 150.0, y0 + 16.0],
                 size,
-                self.won_label::<R>(label, LobbyFontId::Bold, sy, Color::WHITE),
+                self.heading_label::<R>(label, LobbyFontId::Bold, sy, Color::WHITE),
             ));
             let current = options.get(selected).cloned().unwrap_or_default();
             let next_msg =
                 if is_host && !options.is_empty() { Some(on_select((selected + 1) % options.len())) } else { None };
             let combo: Element<'a, Message, R> =
-                WonCombo::new(won.combo_button.clone(), current.clone(), val_px, sx, sy, is_host)
+                LobbyCombo::new(skin.combo_button.clone(), current.clone(), val_px, sx, sy, is_host)
                     .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(next_msg)
                     .into();
@@ -2145,7 +2145,7 @@ impl WonStagingScreen {
 
         let unit_limits = unit_limit_options();
         let wonders_opts = t.wonders_options();
-        let st = &won.layout.staging;
+        let st = &skin.layout.staging;
         let c1 = st.options_col1_x;
         let c2 = st.options_col2_x;
         let c3 = st.options_col3_x;
@@ -2259,7 +2259,7 @@ impl WonStagingScreen {
         }
         for (y0, key, label, checked, msg) in checks {
             let chk: Element<'a, Message, R> =
-                WonCheck::new(won.checkbox.clone(), checked, label.clone(), lbl_px, sx, sy)
+                LobbyCheck::new(skin.checkbox.clone(), checked, label.clone(), lbl_px, sx, sy)
                     .disabled(!is_host)
                     .on_press_maybe(is_host.then_some(msg))
                     .into();
@@ -2296,8 +2296,8 @@ impl WonStagingScreen {
         font_norm: Font,
     ) {
         let t = &self.snapshot.texts;
-        let won = &self.assets.won;
-        let st = &won.layout.staging;
+        let skin = &self.assets.skin;
+        let st = &skin.layout.staging;
         let is_host = self.snapshot.is_host;
         let is_random_map = self.snapshot.settings.game_mode == GameMode::RandomMap;
         // `PlayerOptionsCtrl.cfg`: the headings `BoldFont`, the rows `DefaultFont`
@@ -2310,22 +2310,22 @@ impl WonStagingScreen {
         layers.push(place_design(
             [name_x0, hy + 1.0, name_x1, hy + 18.0],
             size,
-            self.won_label::<R>(&t.players_heading, LobbyFontId::Bold, sy, Color::WHITE),
+            self.heading_label::<R>(&t.players_heading, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         layers.push(place_design(
             [name_x1 + 10.0, hy + 1.0, name_x1 + 49.0, hy + 18.0],
             size,
-            self.won_label::<R>(&t.team_heading, LobbyFontId::Bold, sy, Color::WHITE),
+            self.heading_label::<R>(&t.team_heading, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         layers.push(place_design(
             [845.0, hy + 1.0, 905.0, hy + 18.0],
             size,
-            self.won_label::<R>(&t.citizens_heading, LobbyFontId::Bold, sy, Color::WHITE),
+            self.heading_label::<R>(&t.citizens_heading, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         layers.push(place_design(
             [908.0, hy + 1.0, 984.0, hy + 18.0],
             size,
-            self.won_label::<R>(&t.observe, LobbyFontId::Bold, sy, Color::WHITE),
+            self.heading_label::<R>(&t.observe, LobbyFontId::Bold, sy, Color::WHITE),
         ));
 
         // Keep all eight seats and any observer rows inside the panel above the banner.
@@ -2357,7 +2357,7 @@ impl WonStagingScreen {
             let show_kind_btn = is_host && idx > 0;
             let kind_msg = if is_host && !slot.kind.is_human() { Some(Message::CycleSlotKind(idx)) } else { None };
             let kind_combo: Element<'a, Message, R> =
-                WonCombo::new(won.combo_button.clone(), slot_label.clone(), row_px, sx, sy, show_kind_btn)
+                LobbyCombo::new(skin.combo_button.clone(), slot_label.clone(), row_px, sx, sy, show_kind_btn)
                     .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(kind_msg)
                     .into();
@@ -2372,7 +2372,7 @@ impl WonStagingScreen {
                 // Team combo (`x = 765..801`)
                 let team_label = slot.team.label().to_owned();
                 let team_combo: Element<'a, Message, R> =
-                    WonCombo::new(won.combo_button.clone(), team_label.clone(), row_px, sx, sy, can_edit)
+                    LobbyCombo::new(skin.combo_button.clone(), team_label.clone(), row_px, sx, sy, can_edit)
                         .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                         .on_press_maybe(can_edit.then_some(Message::CycleSlotTeam(idx)))
                         .into();
@@ -2404,11 +2404,17 @@ impl WonStagingScreen {
 
                 // Live per-slot CitizenCombo (`PlayerOptionsCtrl.cfg`: `1..=20`, host-only in RandomMap)
                 let citizens_label = slot.citizens.clamp(1, 20).to_string();
-                let citizens_combo: Element<'a, Message, R> =
-                    WonCombo::new(won.combo_button.clone(), citizens_label.clone(), row_px, sx, sy, can_edit_citizens)
-                        .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
-                        .on_press_maybe(can_edit_citizens.then_some(Message::CycleSlotCitizens(idx)))
-                        .into();
+                let citizens_combo: Element<'a, Message, R> = LobbyCombo::new(
+                    skin.combo_button.clone(),
+                    citizens_label.clone(),
+                    row_px,
+                    sx,
+                    sy,
+                    can_edit_citizens,
+                )
+                .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
+                .on_press_maybe(can_edit_citizens.then_some(Message::CycleSlotCitizens(idx)))
+                .into();
                 layers.push(place_design(
                     [845.0, y0, 895.0, y1],
                     size,
@@ -2419,12 +2425,12 @@ impl WonStagingScreen {
             if let SlotKind::Human { player_id, is_host: target_host, .. } = &slot.kind {
                 if is_host && !*target_host {
                     let kick_btn: Element<'a, Message, R> =
-                        WonButton::new(won.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
+                        LobbyButton::new(skin.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
                             .translucent(true)
                             .on_press(Message::KickPlayer(*player_id))
                             .into();
                     let ban_btn: Element<'a, Message, R> =
-                        WonButton::new(won.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
+                        LobbyButton::new(skin.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
                             .translucent(true)
                             .on_press(Message::BanPlayer(*player_id))
                             .into();
@@ -2439,11 +2445,17 @@ impl WonStagingScreen {
                         ProbeWrap::new(SLOT_BAN_KEYS[idx], t.ban.clone(), ban_btn),
                     ));
                 } else {
-                    let obs: Element<'a, Message, R> =
-                        WonCheck::<Message>::new(won.checkbox.clone(), slot.observing, String::new(), row_px, sx, sy)
-                            .disabled(!slot.kind.is_local())
-                            .on_press_maybe(slot.kind.is_local().then_some(Message::ToggleObserve(idx)))
-                            .into();
+                    let obs: Element<'a, Message, R> = LobbyCheck::<Message>::new(
+                        skin.checkbox.clone(),
+                        slot.observing,
+                        String::new(),
+                        row_px,
+                        sx,
+                        sy,
+                    )
+                    .disabled(!slot.kind.is_local())
+                    .on_press_maybe(slot.kind.is_local().then_some(Message::ToggleObserve(idx)))
+                    .into();
                     layers.push(place_design(
                         [914.0, y0 + 1.0, 934.0, y1 + 1.0],
                         size,
@@ -2460,7 +2472,7 @@ impl WonStagingScreen {
             let is_human_obs = matches!(obs.kind, ObserverKind::Human { .. });
             let kind_msg = if is_host && !is_human_obs { Some(Message::CycleObserverKind(idx)) } else { None };
             let combo: Element<'a, Message, R> =
-                WonCombo::new(won.combo_button.clone(), label.clone(), row_px, sx, sy, is_host)
+                LobbyCombo::new(skin.combo_button.clone(), label.clone(), row_px, sx, sy, is_host)
                     .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(kind_msg)
                     .into();
@@ -2472,11 +2484,11 @@ impl WonStagingScreen {
             if let ObserverKind::Human { player_id, ready, .. } = &obs.kind {
                 if is_host {
                     let kb: Element<'a, Message, R> =
-                        WonButton::new(won.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
+                        LobbyButton::new(skin.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
                             .on_press(Message::KickPlayer(*player_id))
                             .into();
                     let bb: Element<'a, Message, R> =
-                        WonButton::new(won.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
+                        LobbyButton::new(skin.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
                             .on_press(Message::BanPlayer(*player_id))
                             .into();
                     layers.push(place_design(
@@ -2491,7 +2503,7 @@ impl WonStagingScreen {
                     ));
                 }
                 let ready_w: Element<'a, Message, R> =
-                    WonCheck::<Message>::new(won.checkbox.clone(), *ready, String::new(), row_px, sx, sy).into();
+                    LobbyCheck::<Message>::new(skin.checkbox.clone(), *ready, String::new(), row_px, sx, sy).into();
                 layers.push(place_design(
                     [880.0, y0, 904.0, y0 + 20.0],
                     size,
@@ -2518,5 +2530,5 @@ fn transparent_input_style(_theme: &iced_core::Theme, _status: text_input::Statu
 }
 
 #[cfg(test)]
-#[path = "won_staging_tests.rs"]
+#[path = "lobby_staging_tests.rs"]
 mod tests;

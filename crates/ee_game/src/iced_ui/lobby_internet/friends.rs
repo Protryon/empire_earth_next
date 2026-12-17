@@ -112,7 +112,7 @@ impl Panel {
     }
 }
 
-impl<'a> WonInternetLobbyView<'a> {
+impl<'a> InternetLobbyView<'a> {
     pub(super) fn friend_tab<R: UiRenderer + 'static>(
         &self,
         friends: bool,
@@ -120,7 +120,7 @@ impl<'a> WonInternetLobbyView<'a> {
         sy: f32,
     ) -> Element<'a, Message, R> {
         let t = &self.screen.snapshot.texts;
-        let (key, label) = if friends { ("won_friends_tab", &t.friends) } else { ("won_users_tab", &t.users) };
+        let (key, label) = if friends { ("lobby_friends_tab", &t.friends) } else { ("lobby_users_tab", &t.users) };
         ProbeWrap::new(
             key,
             label.clone(),
@@ -161,11 +161,11 @@ impl<'a> WonInternetLobbyView<'a> {
             let join = (friend.status == FriendStatus::InChat).then_some(Edit::Run(Action::JoinRoom(friend.user_id)));
             let mut menu = column![status(friend)].spacing(3.0 * sy);
             for item in [
-                control("won_friend_join", &t.join, join),
-                control("won_friend_locate", &t.locate_menu, locate),
-                control("won_friend_refresh", &t.refresh_menu, refresh),
-                control("won_friend_remove", &t.remove_menu, remove),
-                control("won_friend_cancel", &s.snapshot.texts.cancel, Some(Edit::CloseMenu)),
+                control("lobby_friend_join", &t.join, join),
+                control("lobby_friend_locate", &t.locate_menu, locate),
+                control("lobby_friend_refresh", &t.refresh_menu, refresh),
+                control("lobby_friend_remove", &t.remove_menu, remove),
+                control("lobby_friend_cancel", &s.snapshot.texts.cancel, Some(Edit::CloseMenu)),
             ] {
                 menu = menu.push(container(item).width(Length::Fill).height(26.0 * sy));
             }
@@ -191,10 +191,10 @@ impl<'a> WonInternetLobbyView<'a> {
             list = list.push(iced_widget::mouse_area(entry).on_right_press(Message::Friends(Edit::Menu(id))));
         }
         let controls = row![
-            control("won_friend_add", &t.add, Some(Edit::Run(Action::Add))),
-            control("won_friend_remove", &t.remove, remove),
-            control("won_friend_locate", &t.locate, locate),
-            control("won_friend_refresh", &t.refresh, refresh),
+            control("lobby_friend_add", &t.add, Some(Edit::Run(Action::Add))),
+            control("lobby_friend_remove", &t.remove, remove),
+            control("lobby_friend_locate", &t.locate, locate),
+            control("lobby_friend_refresh", &t.refresh, refresh),
         ]
         .spacing(3.0 * sx)
         .width(Length::Fill)

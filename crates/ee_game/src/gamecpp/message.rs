@@ -635,7 +635,6 @@ pub fn msg_world_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
 ) {
     match command {
-        WorldCommand::BuildGate(order) => order.apply(owner),
         WorldCommand::Edict { edict } => {
             md::voting_propose(edict as u16);
             super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|s| s.mF84 = 0.0);
@@ -871,10 +870,6 @@ pub fn msg_player_act(
                 super::minimap::ee_gamecpp_minimap_redraw();
             }
         }
-        PlayerCommand::IncrementEpic => {
-            // pl->mTechnologies->Walk(AdvanceEpoch)
-            crate::tech_tree::host::tree(crate::tech_tree::objects::player_tree(pl)).advance_epoch();
-        }
         PlayerCommand::UpdateJit => {
             if pl == current() {
                 md::ui_update_jit();
@@ -894,17 +889,9 @@ pub fn msg_player_act(
         PlayerCommand::Acknowledge { unit } => {
             selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64);
         }
-        PlayerCommand::LockCiv => psaved(pl).mCivilizationLocked = true,
         PlayerCommand::Remove => {
             super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, prts(pl).mPlayerID);
             set_game_result(owner, pl, 2);
-        }
-        PlayerCommand::RemoveImprovement { category, item } => {
-            if let Some(refs) = md::player_refs(owner, pl) {
-                let (ty, index) = (category as u32, item as i32);
-                let queued = refs.economy(|e| e.queued(ty, index)) != 0;
-                refs.economy(|e| e.remove_queued(owner, ty, index, queued));
-            }
         }
     }
 }

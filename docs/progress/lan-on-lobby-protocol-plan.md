@@ -246,6 +246,15 @@ set of tests. The staging rules are already in memory and free of the database (
     line) and the game seams' `won_*` calls (`screens/es_direct.rs`); the adapter choice is saved but a session
     still binds adapter 0, and `lobby_options.default_tab` does not pick the first page (both as before); the
     `won_glue` shim in `lib.rs` for `rts/graphics.rs` (renderer glue, owned elsewhere).
+  - The won names, done (2026-12-17), in two commits: `iced_ui/won/` is `iced_ui/lobby_screens/` (the lobby's kit,
+    pump and live hosts; `crate::lobby` stays the shell), `won_internet`, `won_staging` and `won_dialogs` are
+    `lobby_internet`, `lobby_staging` and `lobby_dialogs`, the `Won*` types `Lobby*`, the seams `lobby_net`,
+    `lobby_info_*`, `lobby_rejoin_room`, the goldens `lobby_*`; the widget keys are `lobby_*` and the fixture's lines
+    `lobbyview` and `lobbytext` (`iced_compare.py` still parses an old capture's `wonstate`). Kept: the
+    `iced_compare --exercise won` name and its milestone ids (the frozen references are filed under them; a rename
+    is a removal for the ratchet), the original's record and control names (`gWonNet`, `mWonNetPassword`, the
+    `EEUICWonNet*` boxes), the lobby's data (`Data/WONLobby Resources`, `WONStatus.*`), the retired `ui_iced.won_*`
+    config keys the settings ignore, and the `won_glue` shim.
 
 The order is L1 and L3 in parallel, then L2, then L4 and L5, then L6 (which can be split by crate). Each phase
 leaves the game working: LAN stays on WON until L5 switches it over.

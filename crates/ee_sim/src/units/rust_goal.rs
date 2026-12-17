@@ -887,16 +887,8 @@ impl CalamityHost for OpHost<'_> {
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32) {
         #[cfg(not(test))]
         {
-            let (class, player) =
-                super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |w, caster| {
-                    let class = usize::try_from(unit_class)
-                        .ok()
-                        .and_then(|index| w.unit_classes().handle_at(index))
-                        .unwrap_or(0);
-                    let owner = caster.and_then(|u| u.rts.mPlayer);
-                    (class, super::rec::player_handle_in(w, owner))
-                });
-            super::uu_ffi::step_aside_in(self.owner, 0, class, player, [x, y], true);
+            let site = super::uu_world::ClearanceSite::Volcano { caster: unit, kind: unit_class, at: [x, y] };
+            super::uu_ffi::step_aside_in(self.owner, site);
         }
         #[cfg(test)]
         {

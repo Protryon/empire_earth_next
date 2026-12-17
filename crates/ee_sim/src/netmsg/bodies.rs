@@ -46,12 +46,9 @@ pub enum UnitCommand {
 pub enum PlayerCommand {
     ShowShiftMode { enabled: bool },
     RedrawMinimap,
-    IncrementEpic,
     Cheat { code: i64, arg: i64 },
     Acknowledge { unit: u64 },
-    LockCiv,
     Remove,
-    RemoveImprovement { category: i64, item: i64 },
     UpdateJit,
 }
 /// A gate is built for the player named in the record, independently of
@@ -73,7 +70,6 @@ impl GateOrder {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
-    BuildGate(GateOrder),
     Edict { edict: i64 },
     EndCinematic,
     GameSpeed { speed: f32 },
@@ -236,6 +232,7 @@ pub enum Order {
     AttackGround { x: f32, y: f32 },
     AttackUnit { target: u32, queued: bool, convert: bool },
     BuildUnit { technology: i32, x: i64, y: i64, queued: bool },
+    BuildGate(GateOrder),
     BuildWall { technology: i32, start: (f32, f32), end: (f32, f32) },
     CastCalamity { caster: u32, target: i32, x: i32, y: i32, technology: i32 },
     ClearAirportCommands,
@@ -331,6 +328,7 @@ pub trait MsgHost {
     fn world_command(&mut self, message: u64, command: WorldCommand);
     fn option(&mut self, message: u64, key: i64, value: i64);
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
+    #[cfg(test)]
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
 }
 
@@ -470,11 +468,15 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn body(&mut self, body: GameMessage) {
         self.h.game_message(self.message, body);
     }
-    /// The sender's order on its selection.
-    fn order(&mut self, order: Order) -> OrderResult {
-        let player = self.sender();
-        let group = self.group(player);
-        self.h.order(player, group, order)
+    fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
+        #[cfg(not(test))]
+        {
+            crate::units::ffi::unit_order(self.owner, player, group, order)
+        }
+        #[cfg(test)]
+        {
+            self.h.order(player, group, order)
+        }
     }
 
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
@@ -515,6 +517,9 @@ pub fn execute<'r>(
         slot,
         m: Record::new(message_type, record),
     };
+    if message_type == t::INCREMENT_EPIC {
+        return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
+    }
     if message_type == t::SET_DIPLOMATIC_STANCE {
         return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, &b.m)));
     }
@@ -598,6 +603,7 @@ pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
         t::SMART_FARMERS => Order::SmartFarmers { target: m.i32(1) as u32 },
         t::STOP_ACTIVE_GROUP => Order::StopActiveGroup,
         t::UNLOAD_TRANSPORT => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
+        t::BUILD_GATE => Order::BuildGate(m.gate_order()),
         t::BUILD_WALL => Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) },
         t::SET_RALLY_GOAL => {
             let (x, y) = m.point(1);
@@ -615,24 +621,29 @@ pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
 fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
     let Some(order) = decode_order(&b.m, message_type) else { return false };
     match order {
+        Order::BuildGate(_) => {
+            b.order(0, 0, order);
+        }
         Order::BuildWall { .. } => {
             // A wall uses the selection of the player named in the message.
             let player = b.player(b.m.i32(4) as i64);
             let group = b.group(player);
-            b.h.order(player, group, order);
+            b.order(player, group, order);
         }
         Order::SetRallyGoal { .. } => {
             let sender = b.sender();
-            b.h.order(sender, 0, order);
+            b.order(sender, 0, order);
         }
         Order::HackNewUnit { .. } => {
             let sender = b.sender();
-            if let OrderResult::Created(class) = b.h.order(sender, 0, order) {
+            if let OrderResult::Created(class) = b.order(sender, 0, order) {
                 b.m.set_i32(1, class);
             }
         }
         _ => {
-            if let OrderResult::Moved { x, y } = b.order(order) {
+            let player = b.sender();
+            let group = b.group(player);
+            if let OrderResult::Moved { x, y } = b.order(player, group, order) {
                 b.m.set_f32(2, x);
                 b.m.set_f32(3, y);
             }
@@ -699,32 +710,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let p = b.sender();
             let g = b.group(p);
             b.each_unit(g, false, |b, u| b.unit_command(u, UnitCommand::Halt));
-        }
-        // EEMRemoveImprovement (0x4c45b8): the improvement out of the queue of every living selected building of
-        // the clicked unit's type
-        t::REMOVE_IMPROVEMENT => {
-            let p = b.sender();
-            let g = b.group(p);
-            let id = b.m.i32(1) as u32;
-            if let Some(kind) = b.h.inspect(|v| v.living_type(id)) {
-                let improvement = b.m.i32(2) as i64;
-                b.each_selected(
-                    g,
-                    false,
-                    |v, o| {
-                        let other = v.unit_type(o);
-                        v.hp(o) > 0 && other == kind && v.complex(o) != 0
-                    },
-                    |b, _, matches| {
-                        if matches {
-                            b.h.player_command(
-                                p,
-                                PlayerCommand::RemoveImprovement { category: i64::from(kind), item: improvement },
-                            );
-                        }
-                    },
-                );
-            }
         }
         // EEMReturnToBase (0x4c4e02): the target the home base of the selected aircraft in flight (their flight
         // time reset unless kept); the last one acknowledges
@@ -1149,6 +1134,7 @@ enum PlayerOrder {
     Jit { sender: u64 },
     ChatType { sender: u64 },
     ChatTarget { sender: u64 },
+    LockCivilizations { local: u64 },
     Report { sender: u64 },
     Accepted(AcceptedCommand),
     Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
@@ -1172,6 +1158,7 @@ impl PlayerOrder {
                 player.fields.mJITManufacturing = !player.fields.mJITManufacturing;
                 return Some(PlayerNotice::Jit { sender });
             }
+            Self::LockCivilizations { local } => lock_other_civilizations(world, local),
             Self::ChatType { sender } => world.player_by_handle_mut(sender)?.saved.mChatType = record.u32(1),
             Self::ChatTarget { sender } => {
                 world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
@@ -1189,6 +1176,29 @@ impl PlayerOrder {
             }
         }
         None
+    }
+}
+
+/// Timer and chat delivery may change the local seat. Read the published
+/// roster after both, including staged players. Gaia is never locked.
+fn lock_other_civilizations(world: &mut crate::World, local: u64) {
+    let published = crate::world::view::WorldPublication::from_world(world).read();
+    if let Some(view) = published.view() {
+        let current = view.current_player_index();
+        for i in 1..view.num_players() as i64 {
+            if i != current {
+                let handle = view.player(i as usize).map(|p| p.handle());
+                if let Some(player) = handle.and_then(|h| world.player_by_handle_mut(h)) {
+                    player.saved.mCivilizationLocked = true;
+                }
+            }
+        }
+    } else {
+        for (slot, player) in world.players_mut() {
+            if slot.raw() != 0 && player.as_handle() != local {
+                player.saved.mCivilizationLocked = true;
+            }
+        }
     }
 }
 
@@ -1210,6 +1220,20 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
                 },
             );
             PlayerOrder::Jit { sender: p }
+        }
+        t::CIV_TIMER_EXPIRED => {
+            let local = b.current();
+            if !b.h.inspect(|v| !v.civ_chosen(local) && !v.observer(local)) {
+                return None;
+            }
+            if b.m.u8(1) != 0 {
+                b.sound(MessageSound::ClockTick);
+                b.chat_text(ChatText::RunningOut, false);
+                return None;
+            }
+            b.h.world_command(b.message, WorldCommand::TimerExpired);
+            b.chat_text(ChatText::SelectionExpired, false);
+            PlayerOrder::LockCivilizations { local }
         }
         t::MAKE_WORLD_VISIBLE => PlayerOrder::Visibility { sender: b.sender() },
         t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => {
@@ -1254,6 +1278,26 @@ pub enum AcceptedEdit<'r> {
     Unload(AcceptedUnload),
     Selection(AcceptedSelection),
     Improve(AcceptedImprovement),
+    Epoch(AcceptedEpoch),
+}
+
+/// EEMIncrementEpic (0x4c0150). Bind the sender's live tree before
+/// releasing the roster. Research and its notifications can reenter.
+pub struct AcceptedEpoch {
+    pub slot: u8,
+}
+
+impl AcceptedEpoch {
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use crate::units::player::PlayerQuery;
+        let tree = owner.inspect(|world| {
+            let sender = accepted::sender(world, self.slot)?;
+            crate::tech::nodes::ActiveTree.read(world, sender.as_handle())
+        });
+        if let Some(tree) = tree {
+            tree.walk_in(owner).advance_epoch();
+        }
+    }
 }
 
 #[path = "unload.rs"]
@@ -1311,14 +1355,10 @@ impl PlayerNotice {
 
 fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
     match message_type {
-        // EEMCheatCode (0x4bced6), EEMIncrementEpic (0x4c0150)
+        // EEMCheatCode (0x4bced6)
         t::CHEAT_CODE => {
             let p = b.sender();
             b.h.player_command(p, PlayerCommand::Cheat { code: b.m.i32(1) as i64, arg: b.m.i32(2) as i64 });
-        }
-        t::INCREMENT_EPIC => {
-            let p = b.sender();
-            b.h.player_command(p, PlayerCommand::IncrementEpic);
         }
         // EEMResign (0x4c44bb): the sender out as resigned (observers excepted); the others see it in the chat
         t::RESIGN => {
@@ -1327,27 +1367,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 b.h.player_command(p, PlayerCommand::Remove);
                 if p != b.current() {
                     b.h.world_command(b.message, WorldCommand::ResignText { player: p });
-                }
-            }
-        }
-        // EEMCivTimerExpired (0x4bd008): for a local player still choosing: the warning (a clock tick), or the end
-        // of the choice (the timer-expired event; every other player's civilization locked)
-        t::CIV_TIMER_EXPIRED => {
-            let local = b.current();
-            if b.h.inspect(|v| !v.civ_chosen(local) && !v.observer(local)) {
-                if b.m.u8(1) != 0 {
-                    b.sound(MessageSound::ClockTick);
-                    b.chat_text(ChatText::RunningOut, false);
-                } else {
-                    b.h.world_command(b.message, WorldCommand::TimerExpired);
-                    b.chat_text(ChatText::SelectionExpired, false);
-                    let (current, count) = b.h.inspect(|v| (v.current_index(), v.player_count() as i64));
-                    for i in 1..count {
-                        if i != i64::from(current) {
-                            let pl = b.player(i);
-                            b.h.player_command(pl, PlayerCommand::LockCiv);
-                        }
-                    }
                 }
             }
         }
@@ -1518,7 +1537,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
         }
         // the world's one-call bodies
-        t::BUILD_GATE => b.h.world_command(b.message, WorldCommand::BuildGate(b.m.gate_order())),
         t::EDICT_PROPOSAL => b.h.world_command(b.message, WorldCommand::Edict { edict: b.m.u16(1) as i64 }),
         t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
         t::GAME_SPEED => b.h.world_command(b.message, WorldCommand::GameSpeed { speed: b.m.f32(1) }),
@@ -1552,9 +1570,6 @@ fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool)
     h.decision(DecisionKind::TributeOrder, &v);
     order
 }
-
-#[cfg(not(test))]
-pub use crate::units::ffi::unit_order;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DeleteRefund {
@@ -1604,9 +1619,6 @@ pub trait Simulation {
     fn player_id(&mut self, handle: u64) -> u32;
     fn class_type(&mut self, handle: u64) -> u32;
     fn tile_size(&mut self, handle: u64) -> i32;
-
-    fn player_count(&mut self) -> u64;
-    fn current_index(&mut self) -> i32;
 }
 
 pub struct View<'a>(pub &'a crate::World);
@@ -1763,13 +1775,6 @@ impl Simulation for View<'_> {
     }
     fn tile_size(&mut self, handle: u64) -> i32 {
         self.0.unit_classes().by_handle(handle).map_or(0, |c| c.fields.mTileSize)
-    }
-
-    fn player_count(&mut self) -> u64 {
-        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.num_players())
-    }
-    fn current_index(&mut self) -> i32 {
-        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.fields().get().mCurrentPlayer)
     }
 }
 
@@ -1970,13 +1975,6 @@ mod tests {
         fn tile_size(&mut self, _handle: u64) -> i32 {
             self.answer(Question::Class(ClassField::TileSize)) as i32
         }
-
-        fn player_count(&mut self) -> u64 {
-            0
-        }
-        fn current_index(&mut self) -> i32 {
-            0
-        }
     }
     impl Script {
         fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
@@ -2135,9 +2133,10 @@ mod tests {
             &[(1, &point), (2, &91_i32.to_le_bytes()), (3, &4_i32.to_le_bytes()), (4, &2_i32.to_le_bytes())],
         );
         run(&mut h, t::BUILD_GATE, &mut r, &[]);
+        assert!(h.reads.is_empty());
         assert_eq!(
-            h.world,
-            [WorldCommand::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: 2 })]
+            h.orders,
+            [(0, 0, Order::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: 2 }))]
         );
     }
 
@@ -2379,6 +2378,40 @@ mod tests {
     }
 
     #[test]
+    fn increment_epic_researches_the_senders_next_epoch_and_stops_at_the_end() {
+        let mut host = Script::default();
+        let mut record = record(t::INCREMENT_EPIC, &[]);
+        let Some(AcceptedEdit::Epoch(order)) = execute(&mut host, 1, t::INCREMENT_EPIC, 7, &mut record, &[]) else {
+            panic!("expected increment epic")
+        };
+        let owner = host.simulation_owner();
+        let (tree, next) = owner.update(|world| {
+            let store = world.tech_mut();
+            let tree = store.new_tree();
+            for index in 0..3 {
+                let node = store.prepare_epoch(tree, index);
+                store.node_data_mut(node).unwrap().fields.mID = index as i32;
+            }
+            store.finish_database(tree, 3);
+            let fields = store.tree_fields_mut(tree);
+            fields.mCurrentEpoch = 0;
+            fields.mEndEpoch = 1;
+            let next = fields.epochs()[1];
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = 7;
+            player.objects.mTechnologies = Some(tree);
+            world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+            (tree, next)
+        });
+        AcceptedEpoch { slot: 6 }.apply(owner);
+        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 0);
+        order.apply(owner);
+        assert!(owner.inspect(|world| world.tech().fields(next).mIsResearched));
+        AcceptedEpoch { slot: 7 }.apply(owner);
+        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 1);
+    }
+
+    #[test]
     fn kill_first_does_not_search_past_a_protected_unit() {
         let mut h = selected_pair();
         h.deletable.push(0x22);
@@ -2459,6 +2492,57 @@ mod tests {
         assert!(matches!(orders.next(&mut h), Some(SelectedAction::Delete(0x33, None))));
         assert!(!orders.pending());
         assert!(orders.next(&mut h).is_none());
+    }
+
+    #[test]
+    fn standalone_civilization_expiry_skips_gaia_and_the_local_seat() {
+        let mut world = crate::World::new();
+        let seats = [0, 1, 2].map(|slot| {
+            let id = crate::ids::PlayerId::new(slot).unwrap();
+            world.set_player(id, Box::default());
+            world.player_handle(id)
+        });
+        lock_other_civilizations(&mut world, seats[1]);
+        assert_eq!(seats.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked), [false, false, true]);
+    }
+
+    #[test]
+    fn civilization_expiry_observes_admission_and_the_post_notice_roster() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
+        let kind = t::CIV_TIMER_EXPIRED;
+        for excluded in [PlayerField::CivChosen, PlayerField::Observer] {
+            let mut h = Script::default().on(Question::Player(excluded), 1);
+            let mut r = record(kind, &[(1, &[0])]);
+            assert!(execute(&mut h, 1, kind, 0, &mut r, &[]).is_none());
+            assert!(h.world.is_empty() && h.sounds.is_empty());
+        }
+        let mut h = Script::default();
+        let mut warning = record(kind, &[(1, &[1])]);
+        assert!(execute(&mut h, 1, kind, 0, &mut warning, &[]).is_none());
+        assert_eq!(h.sounds, [MessageSound::ClockTick]);
+        assert!(h.world.is_empty());
+        let mut world = crate::World::new();
+        let mut header = FakeWorld::default();
+        let players = [0, 1, 2, 3].map(|slot| {
+            let mut p = Box::new(Player::new());
+            p.rts.mPlayerID = slot;
+            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(p.as_mut()).cast();
+            world.register_unplaced_player(p)
+        });
+        h.answers.push((Question::Current, players[1] as i64));
+        let mut r = record(kind, &[(1, &[0])]);
+        let Some(AcceptedEdit::Player(edit)) = execute(&mut h, 1, kind, 0, &mut r, &[]) else {
+            panic!("expected civilization expiry");
+        };
+        assert_eq!(h.world, [WorldCommand::TimerExpired]);
+        header.rts.mNumPlayers = 3;
+        header.fields.mCurrentPlayer = 2;
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        assert!(edit.apply_in(&mut world).is_none());
+        assert_eq!(
+            players.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked),
+            [false, true, false, false]
+        );
     }
 
     #[test]

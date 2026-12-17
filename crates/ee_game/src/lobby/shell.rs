@@ -55,7 +55,7 @@ pub enum Dialog {
 }
 
 impl Dialog {
-    /// Its name on the fixture's `wonstate` line.
+    /// Its name on the fixture's `lobbyview` line.
     pub fn name(&self) -> &'static str {
         match self {
             Dialog::Message { .. } => "message_box",

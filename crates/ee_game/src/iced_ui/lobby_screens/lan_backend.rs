@@ -1,6 +1,6 @@
 //! The LAN lobby on the lobby service (docs/progress/lan-on-lobby-protocol-plan.md L4): [`LanBackend`] puts the
 //! LAN mode of `ee_net::lobby::LobbyService` behind the screens' seam ([`LobbyBackend`]), so the staging screen the
-//! Internet uses (`protocol.rs` over `won_staging`) runs LAN games. The state and the staging actions map as the
+//! Internet uses (`protocol.rs` over `lobby_staging`) runs LAN games. The state and the staging actions map as the
 //! Internet's (`service_backend.rs`); what differs:
 //! - there is no account: the screens' "me" is the LAN member (`LobbyState::lan_member`);
 //! - hosting starts the pocket lobby ([`LanSession::host`], or the screens' `HostGame` with the LAN name), and a

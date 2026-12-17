@@ -194,3 +194,66 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         assert!(shared.clock.saved().mGameOver);
     }
 }
+
+#[test]
+fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
+    use ee_sim::ids::SavedUnitId;
+    use ee_sim::scenario::{area::AreaCache, area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas};
+    use ee_sim::world::{Map, Unit};
+
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 3;
+    map.reserve_tiles(9);
+    map.reset_grid(9);
+    for y in 0..3 {
+        for x in 0..3 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    world.install_map(map);
+    let seat = PlayerId::new(2).unwrap();
+    let id = SavedUnitId::from_parts(seat, 5);
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mUnitID = id.raw();
+    unit.rts.mPlayer = Some(seat);
+    unit.rts.mTileX = 2;
+    unit.rts.mTileY = 1;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 2;
+    player.buckets[5].first = handle as usize;
+    player.buckets[5].count = 1;
+    world.set_player(seat, player);
+
+    let store = world.scenario_mut();
+    let active = store.new_manager();
+    let empty = store.new_manager();
+    let area = store.new_element(Areas);
+    let fields = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+    fields.set_anchor(2, 2);
+    fields.set_rectangle(EeScenarioAreaRect { mLeft: 1., mRight: 3., mTop: 1., mBottom: 3. });
+    store.manager_mut(active).unwrap().lists.list_mut(Areas).push(area);
+    assert!(AreaCache::for_manager(&mut world, empty, 0).is_none());
+    world.shared.clock.update(|clock| clock.mCurrentTick = 10);
+    let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
+    assert_eq!(cache.center(), (2, 2));
+    assert!(cache.contains_tile((3, 3)));
+    assert!(cache.contains_unit(id));
+    assert!(!cache.contains_unit(SavedUnitId::from_parts(seat, 133)));
+    let tiles = vec![(1, 1), (1, 2), (2, 1), (2, 2)];
+    assert_eq!(cache.refresh_tiles(), (tiles.clone(), 10));
+
+    // Membership is live. The list of valid tiles only refreshes after
+    // 3000 unread ticks, even when a map slot disappears in the meantime.
+    world.units_mut().get_mut(key).unwrap().rts.mTileX = 0;
+    world.map_mut().unwrap().set_grid_slot(1, 2, None);
+    world.shared.clock.update(|clock| clock.mCurrentTick = 3009);
+    let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
+    assert!(!cache.contains_unit(id));
+    assert_eq!(cache.refresh_tiles(), (tiles, 3009));
+    world.shared.clock.update(|clock| clock.mCurrentTick = 6009);
+    let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
+    assert_eq!(cache.refresh_tiles(), (vec![(1, 1), (2, 1), (2, 2)], 6009));
+}

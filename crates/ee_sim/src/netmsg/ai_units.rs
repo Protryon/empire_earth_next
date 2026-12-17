@@ -2,12 +2,12 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, AcceptedImprovement, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders,
-    Research, SelectedAction, SelectedOrders, UnitCommand, View,
+    decode_order, AcceptedImprovement, DeleteRefund, Footprint, Improvement, Order, Record, ReplantOrders, Research,
+    SelectedAction, SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
-use crate::units::{cu_cargo, rec, uu_adapt, uu_body::Replacement, uu_ffi};
+use crate::units::{cu_cargo, uu_adapt, uu_body::Replacement, uu_ffi};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
 
 #[derive(Default)]
@@ -24,10 +24,6 @@ enum Resume {
     Rejected(Vec<u8>),
     UpdateJit,
     Probe(Replacement, Footprint),
-    Unpacked {
-        old: u64,
-        new: u64,
-    },
     SetPacked {
         unit: u64,
         packed: bool,
@@ -41,15 +37,9 @@ pub(crate) enum Action {
         group: u64,
         order: Order,
     },
-    Gate(GateOrder),
     Improve(Improvement),
     Delete(u64, Option<DeleteRefund>),
     Replace(Replacement, bool),
-    StepAside {
-        unit: u64,
-        class: u64,
-        at: [i32; 2],
-    },
     Research(u64, Research),
     Replant(ReplantOrders),
     /// Deliver queued outputs before reading another member or restoring the slot.
@@ -67,6 +57,7 @@ impl Orders {
     ) -> Option<Action> {
         if let Some(order) = decode_order(record, kind as u8) {
             let actor = match order {
+                Order::BuildGate(_) => None,
                 Order::BuildWall { .. } => roster.player(record.i32(4) as usize),
                 _ => sender,
             };
@@ -77,12 +68,8 @@ impl Orders {
             };
             return Some(Action::Unit { player, group, order });
         }
-        match kind {
-            EEMessageID::kMessageBuildGate => return Some(Action::Gate(record.gate_order())),
-            EEMessageID::kMessageImproveUnit => {
-                return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve)
-            }
-            _ => {}
+        if kind == EEMessageID::kMessageImproveUnit {
+            return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve);
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
         if kind == EEMessageID::kMessageReplantFarms {
@@ -136,14 +123,6 @@ impl Orders {
                     }
                     self.no_room = true;
                 }
-                Resume::Unpacked { old, new } => {
-                    let source = rec::unit_in(world, old).expect("source retained during replacement");
-                    return Some(Action::StepAside {
-                        unit: new,
-                        class: rec::unit_class_handle_in(world, new),
-                        at: [source.rts.mTileX, source.rts.mTileY],
-                    });
-                }
                 Resume::SetPacked { unit, packed } => {
                     world.units_mut().get_by_handle_mut(unit).expect("replacement unit").complex.mIsPacked = packed;
                 }
@@ -175,7 +154,6 @@ impl Orders {
                 // No network message survives to receive created classes or path results.
                 crate::units::ffi::unit_order(owner, player, group, order);
             }
-            Action::Gate(order) => order.apply(owner),
             Action::Improve(order) => {
                 if let Some(reason) = order.purchase(owner) {
                     self.resume = Resume::Rejected(reason);
@@ -189,12 +167,15 @@ impl Orders {
             Action::Replace(request, packed) => {
                 let old = request.unit;
                 let new = crate::units::uu_body::game::replace_for_owner(owner, request);
-                self.resume =
-                    if packed { Resume::SetPacked { unit: new, packed } } else { Resume::Unpacked { old, new } };
-            }
-            Action::StepAside { unit, class, at } => {
-                uu_ffi::step_aside_in(owner, unit, class, self.player(), at, true);
-                self.resume = Resume::SetPacked { unit, packed: false };
+                if !packed {
+                    let site = crate::units::uu_world::ClearanceSite::Unpack {
+                        source: old,
+                        replacement: new,
+                        player: self.player(),
+                    };
+                    uu_ffi::step_aside_in(owner, site);
+                }
+                self.resume = Resume::SetPacked { unit: new, packed };
             }
             Action::Research(unit, change) => {
                 match change {

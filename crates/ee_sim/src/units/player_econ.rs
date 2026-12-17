@@ -54,6 +54,7 @@ enum Trace {
     CountQueued = 14,
     Advance = 15,
     Queue = 16,
+    #[cfg(not(test))]
     Remove = 17,
     Repair = 18,
     Population = 19,
@@ -244,17 +245,6 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         self.p.queue_improvement(ty, index, front, Some(owner));
         s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, 0], 0);
     }
-    pub fn remove_queued(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        ty: u32,
-        index: i32,
-        not_running: bool,
-    ) {
-        let s = Decision::new(self.e);
-        self.p.remove_queued(owner, ty, index, not_running);
-        s.finish(Trace::Remove, &[ty as i32, index, not_running as i32], 0);
-    }
     pub fn can_repair(self, (unit, other): (u64, u64), amount: u32) -> bool {
         let s = Decision::new(self.e);
         let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
@@ -391,6 +381,32 @@ pub mod game {
         }
     }
 
+    // CountQueued and Remove are separate PLEC records. Snapshot the first
+    // balance before settling the refund, and the second one afterwards.
+    fn borrowed_host(world: &crate::World, player: u64) -> GameEcon<'_> {
+        GameEcon {
+            source: BalanceSource::Borrowed(world, player),
+            owner: DecisionContext.read(world, player).recording,
+        }
+    }
+
+    use crate::units::player::ImprovementOrder;
+
+    pub(in crate::units) fn record_waiting(world: &crate::World, player: u64, order: ImprovementOrder, count: i32) {
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).finish(Trace::CountQueued, &[order.unit_type as i32, order.index], count);
+    }
+
+    pub(in crate::units) fn record_removal(
+        world: &crate::World,
+        player: u64,
+        order: ImprovementOrder,
+        not_running: bool,
+    ) {
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).finish(Trace::Remove, &[order.unit_type as i32, order.index, not_running as i32], 0);
+    }
+
     /// Counting pending and garrisoned units is read-only. Reuse the
     /// economy decision scope so a nested population query stays silent.
     pub(crate) fn population_in(
@@ -398,10 +414,7 @@ pub mod game {
         player: u64,
         query: crate::units::player_views::TotalPopulation,
     ) -> i32 {
-        let mut host = GameEcon {
-            source: BalanceSource::Borrowed(world, player),
-            owner: DecisionContext.read(world, player).recording,
-        };
+        let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host);
         let flags = [i32::from(query.pending), i32::from(query.garrisoned)];
         let count = query.read(world, player);
@@ -415,10 +428,7 @@ pub mod game {
     // record. Controller overrides bypass the base trace as before.
     pub(crate) fn affordable(world: &crate::World, player: u64, query: AffordQuery) -> bool {
         let AffordQuery { node, unit_type, count } = query;
-        let mut host = GameEcon {
-            source: BalanceSource::Borrowed(world, player),
-            owner: DecisionContext.read(world, player).recording,
-        };
+        let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host);
         let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
         let (id, ok) = if player == 0 { (-1, false) } else { quote.read(world, player) };

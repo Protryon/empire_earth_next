@@ -128,7 +128,7 @@ pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player:
     super::player_kind::pay(owner, player, node, 0x20, 1.);
 }
 
-pub(super) fn unit_request(
+pub(crate) fn unit_request(
     unit: u64,
     graphic_effect: u64,
     keeps_unit: bool,

@@ -9,8 +9,8 @@ use ee_lobby_api::{GameSummary, Presence, UserSummary};
 use ee_net::lobby::discovery::Announce;
 
 use super::*;
-use crate::iced_ui::won::backend::{FakeBackend, LobbyAction, LobbyNotice, LobbyState};
-use crate::iced_ui::won::server_details::Target;
+use crate::iced_ui::lobby_screens::backend::{FakeBackend, LobbyAction, LobbyNotice, LobbyState};
+use crate::iced_ui::lobby_screens::server_details::Target;
 
 /// The screens' fake backend, with the LAN host and join recorded.
 #[derive(Default)]
@@ -158,7 +158,7 @@ fn join_a_found_game_or_a_saved_address_by_the_lan_name() {
     // a bad saved address and a row gone meanwhile are messages
     lan.action(join(Server::Direct(direct_key(1)), ""), "Max");
     assert!(matches!(lan.dialog(), Some(LanDialog::Message { text, .. }) if text.contains("x:y")));
-    lan.dialogs_action(won_dialogs::Action::DismissDialog);
+    lan.dialogs_action(lobby_dialogs::Action::DismissDialog);
     lan.set_found(Vec::new());
     lan.action(join(Server::Lan(key), ""), "Max");
     assert!(matches!(lan.dialog(), Some(LanDialog::Message { .. })));
@@ -185,15 +185,15 @@ fn host_from_the_form_and_the_other_actions() {
 fn the_direct_connect_dialog_adds_renames_and_refuses() {
     let mut lan = lan(Vec::new());
     lan.action(lan_lobby::Action::AddDirectConnect, "Max");
-    let texts = won_dialogs::Texts::default();
+    let texts = lobby_dialogs::Texts::default();
     let shown = lan.dialogs_snapshot(texts.clone()).unwrap();
-    assert!(matches!(shown.dialog, won_dialogs::WonDialog::DirectConnect(_)));
+    assert!(matches!(shown.dialog, lobby_dialogs::LobbyDialog::DirectConnect(_)));
     // a typed action of another dialog keeps it open
-    lan.dialogs_action(won_dialogs::Action::SubmitPassword("x".into()));
+    lan.dialogs_action(lobby_dialogs::Action::SubmitPassword("x".into()));
     assert_eq!(lan.dialog(), Some(&LanDialog::DirectConnect));
 
     let add =
-        |name: &str, address: &str| won_dialogs::Action::DirectConnect { name: name.into(), address: address.into() };
+        |name: &str, address: &str| lobby_dialogs::Action::DirectConnect { name: name.into(), address: address.into() };
     lan.dialogs_action(add("Bob", "192.168.1.30"));
     assert_eq!(lan.direct(), [entry("Bob", "192.168.1.30")]);
     assert!(lan.take_direct_changed() && !lan.take_direct_changed());
@@ -207,14 +207,14 @@ fn the_direct_connect_dialog_adds_renames_and_refuses() {
     lan.take_direct_changed();
     lan.action(lan_lobby::Action::AddDirectConnect, "Max");
     lan.dialogs_action(add("x", "not an address"));
-    assert!(matches!(lan.dialogs_snapshot(texts).unwrap().dialog, won_dialogs::WonDialog::Error(_)));
+    assert!(matches!(lan.dialogs_snapshot(texts).unwrap().dialog, lobby_dialogs::LobbyDialog::Error(_)));
     assert!(!lan.take_direct_changed());
     assert_eq!(lan.direct().len(), 1);
 
     // Cancel closes it; Remove takes the entry out
-    lan.dialogs_action(won_dialogs::Action::DismissDialog);
+    lan.dialogs_action(lobby_dialogs::Action::DismissDialog);
     lan.action(lan_lobby::Action::AddDirectConnect, "Max");
-    lan.dialogs_action(won_dialogs::Action::DismissDialog);
+    lan.dialogs_action(lobby_dialogs::Action::DismissDialog);
     assert!(!lan.has_dialog());
     lan.action(lan_lobby::Action::RemoveDirectConnect(direct_key(0)), "Max");
     assert!(lan.direct().is_empty() && lan.take_direct_changed());
@@ -227,7 +227,7 @@ fn a_bad_address_says_so_in_the_lobby_strings() {
     };
     let mut lan = LanLobby::new(FakeLan::default(), "en", lookup, Vec::new());
     lan.action(lan_lobby::Action::AddDirectConnect, "Max");
-    lan.dialogs_action(won_dialogs::Action::DirectConnect { name: "x".into(), address: "a b".into() });
+    lan.dialogs_action(lobby_dialogs::Action::DirectConnect { name: "x".into(), address: "a b".into() });
     assert!(
         matches!(lan.dialog(), Some(LanDialog::Message { text, .. }) if text == "The address is invalid.\na b"),
         "{:?}",
@@ -247,21 +247,21 @@ fn the_hosts_saved_game_is_chosen_from_the_list() {
     assert!(!lan.has_dialog());
 
     lan.show_saved_games(vec!["Friday.ees".into(), "Monday.EES".into(), "notes".into()]);
-    let shown = lan.dialogs_snapshot(won_dialogs::Texts::default()).unwrap();
-    let won_dialogs::WonDialog::LobbyFile(list) = shown.dialog else { panic!("the saved-game list") };
+    let shown = lan.dialogs_snapshot(lobby_dialogs::Texts::default()).unwrap();
+    let lobby_dialogs::LobbyDialog::LobbyFile(list) = shown.dialog else { panic!("the saved-game list") };
     assert_eq!(list.files, ["Friday", "Monday", "notes"], "shown without .ees");
 
     // Load with nothing selected and Delete keep the list; Load shares the file by its name
-    assert_eq!(lan.dialogs_action(won_dialogs::Action::LoadSavedGame { index: None }), DialogCommand::None);
-    assert_eq!(lan.dialogs_action(won_dialogs::Action::DeleteSavedGame { index: Some(1) }), DialogCommand::None);
+    assert_eq!(lan.dialogs_action(lobby_dialogs::Action::LoadSavedGame { index: None }), DialogCommand::None);
+    assert_eq!(lan.dialogs_action(lobby_dialogs::Action::DeleteSavedGame { index: Some(1) }), DialogCommand::None);
     assert!(lan.has_dialog());
-    let chosen = lan.dialogs_action(won_dialogs::Action::LoadSavedGame { index: None });
+    let chosen = lan.dialogs_action(lobby_dialogs::Action::LoadSavedGame { index: None });
     assert_eq!(chosen, DialogCommand::ShareSavedGame("Monday.EES".into()), "the selection Delete made");
     assert!(!lan.has_dialog());
 
     // Cancel closes it without a choice
     lan.show_saved_games(vec!["Friday.ees".into()]);
-    assert_eq!(lan.dialogs_action(won_dialogs::Action::DismissDialog), DialogCommand::None);
+    assert_eq!(lan.dialogs_action(lobby_dialogs::Action::DismissDialog), DialogCommand::None);
     assert!(!lan.has_dialog());
     assert_eq!((saved_game_name("a.ees"), saved_game_name(".ees"), saved_game_name("\u{e9}")), ("a", "", "\u{e9}"));
 }
@@ -273,12 +273,12 @@ fn a_game_that_needs_a_password_asks_for_it_and_joins_again() {
     lan.lobby().backend_mut().password_needed = Some((url.clone(), "Max".into()));
     assert!(lan.poll().is_empty());
     assert!(matches!(lan.dialog(), Some(LanDialog::Password { name, .. }) if name == "Max"));
-    let shown = lan.dialogs_snapshot(won_dialogs::Texts::default()).unwrap();
-    assert!(matches!(shown.dialog, won_dialogs::WonDialog::Password(_)));
+    let shown = lan.dialogs_snapshot(lobby_dialogs::Texts::default()).unwrap();
+    assert!(matches!(shown.dialog, lobby_dialogs::LobbyDialog::Password(_)));
     // another dialog's typed action keeps it; the password joins again; Cancel would just close it
-    lan.dialogs_action(won_dialogs::Action::DirectConnect { name: "x".into(), address: "y".into() });
+    lan.dialogs_action(lobby_dialogs::Action::DirectConnect { name: "x".into(), address: "y".into() });
     assert!(lan.has_dialog());
-    lan.dialogs_action(won_dialogs::Action::SubmitPassword("pw".into()));
+    lan.dialogs_action(lobby_dialogs::Action::SubmitPassword("pw".into()));
     assert!(!lan.has_dialog());
     assert_eq!(lan.backend().joined, [(url.to_string(), "Max".to_owned(), "pw".to_owned())]);
 }

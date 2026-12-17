@@ -147,9 +147,6 @@ impl MsgHost for Network<'_> {
             )
         })
     }
-    fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(self.owner, player, group, order)
-    }
 }
 
 pub(super) struct Frame<'a> {
@@ -230,6 +227,7 @@ impl Network<'_> {
             }
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Epoch(input)) => input.apply(self.owner),
             None => {}
         }
     }

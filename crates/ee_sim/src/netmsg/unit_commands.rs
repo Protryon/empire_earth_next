@@ -31,8 +31,10 @@ impl UnitCommand {
                     refs.economy(|economy| economy.refund(owner, technology, kind, fraction));
                 }
                 const DISBAND_EMITTER: u32 = 0xbc;
-                let effect = owner.inspect(|world| world.shared.graphic_effects.get(DISBAND_EMITTER));
-                crate::units::host_fwd::emit_unit_effect(owner, unit, effect as u64, true);
+                owner.update(|world| {
+                    let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
+                    world.emit_effect(crate::units::host_fwd::unit_request(unit, effect as u64, true));
+                });
                 unit_calls::game::kill_for(owner, unit, false, false, false);
             }
             Self::Halt => {
@@ -77,11 +79,8 @@ impl UnitCommand {
                 let request = Replacement { unit, class, player: i64::from(player_id as u32) };
                 let new = crate::units::uu_body::game::replace_for_owner(owner, request);
                 if let Self::Unpack { owner: player, .. } = self {
-                    let (class, tile) = owner.inspect(|world| {
-                        let old = world.units().get_by_handle(unit).expect("source retained during replacement");
-                        (crate::units::rec::unit_class_handle_in(world, new), [old.rts.mTileX, old.rts.mTileY])
-                    });
-                    crate::units::uu_ffi::step_aside_in(owner, new, class, player, tile, true);
+                    let site = crate::units::uu_world::ClearanceSite::Unpack { source: unit, replacement: new, player };
+                    crate::units::uu_ffi::step_aside_in(owner, site);
                 }
                 owner.update(|world| {
                     world.units_mut().get_by_handle_mut(new).expect("replacement unit").complex.mIsPacked =

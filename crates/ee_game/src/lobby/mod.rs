@@ -1,5 +1,5 @@
-//! The multiplayer lobby around its iced screens (`iced_ui::won`, `iced_ui::lan_lobby`, `won_internet`,
-//! `won_staging`, `won_dialogs`): its shell (opened from the main menu, shown in the game's window, driven by the
+//! The multiplayer lobby around its iced screens (`iced_ui::lobby_screens`, `iced_ui::lan_lobby`, `lobby_internet`,
+//! `lobby_staging`, `lobby_dialogs`): its shell (opened from the main menu, shown in the game's window, driven by the
 //! game's pump), its saved settings, its texts, and the network session a launched lobby game is made of. The
 //! Internet page is the lobby service's, the LAN page the pocket lobby's (docs/progress/lan-on-lobby-protocol-plan.md).
 

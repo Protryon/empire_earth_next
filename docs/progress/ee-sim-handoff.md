@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 158, 2026-12-17. Simulation checkpoint `7d40e44a9d`. Fetch `origin/rust`
+Round 159, 2026-12-17. Simulation checkpoint `3ac69e9b4a`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -143,6 +143,7 @@ removed from the count before measuring round 65.
 | 149–155 (`e75fbafcfa`) | 0 | 0 | 0 | 0 | 0 |
 | 156–157 (`4eaff79f4b`) | 0 | 0 | 0 | 0 | 0 |
 | 158 (`7d40e44a9d`) | 0 | 0 | 0 | 0 | 0 |
+| 159 (`3ac69e9b4a`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -584,6 +585,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 149–155 | 42 | 38 | 80 | 1,094 |
 | 156–157 | 42 | 38 | 80 | 1,094 |
 | 158 | 48 | 43 | 91 | 1,101 |
+| 159 | 47 | 44 | 91 | 1,099 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1066,6 +1068,29 @@ a transfer, death or failed placement. The new execution paths added six
 direct inspections and five updates in simulation. Group orders and
 several player edits still pass through the game at this checkpoint.
 
+## Round 159
+
+The game no longer dispatches group orders or gate construction. Gate
+construction reads the named player. Walls use the named selection.
+Path and created-class results still update the record. The simulation
+now locks civilizations after timer notification, advances the sender's
+epoch and cancels selected improvements. The [command inventory](ee-sim-deterministic-engine.md#command-ownership-after-round-159)
+separates remaining game edits from admission and presentation.
+
+Standalone area queries work from installed terrain and roster data.
+Storm endpoints can use borrowed continent records. Full scenario triggers
+still need the published header. Storm path requests and footprints need
+the game path manager. The next proof is a portable match load and restore
+with AI, pending effects, roster, path state and commands.
+
+Static direct sites stayed at 91. Shared clearance input resolution
+removed an inspection, and epoch handling added one. Disband queues an
+effect in an update. The remaining sites are technology 32, units 22,
+network messages 16, app 7, scenario 6, A* 4, cp 2, combat 1 and world 1.
+The plan began after round 125 with 28 direct sites. Moving decisions
+inside simulation expanded this count. Keep counting by source location
+and preserve callback ordering when converting these to borrowed edits.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1126,6 +1151,25 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 159 evidence.** The Linux workspace gate passed 9,003 tests with
+eight ignored. The simulation suite passed 4,656 with one ignored.
+The fixture matched 4b82355e and 1,782 events across three restores and
+all presentation modes. Windows x64 MSVC cross-target Clippy, source
+checks, editor, 28 scenarios and the 686-tick continuation passed.
+All eight reloads met their existing expectations.
+
+All 12 profiles on seed 2 matched 662 golden digests. Units seeds
+3–7 matched 415 more, including the previously divergent TCST cases.
+Of the 577 streams without goldens, 325 also had results in the round
+155 comparison set. All 325 matched. No goldens changed.
+
+The first live two-AI run exited with SIGSEGV. The Linux kernel reported
+a write fault in libvulkan_lvp.so at 08:27:20 UTC on December 17. The
+trigger remains unknown. The same executable passed the full tour, two-AI
+and LAN gate on rerun and ten separate two-AI checks including eight under
+GDB and one with EE_WGPU_BACKEND=gl. No code or expected result changed
+between those runs.
 
 **Round 158 evidence.** Linux workspace gate passed with 8,996 tests and
 eight ignored. The simulation suite passed 4,649 tests. The 4,096-tick

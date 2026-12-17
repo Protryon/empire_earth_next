@@ -1,10 +1,10 @@
-//! The staging screen's live model (`won_staging.rs`): the lobby service's staging room (the Internet page's or the
+//! The staging screen's live model (`lobby_staging.rs`): the lobby service's staging room (the Internet page's or the
 //! LAN page's), its texts through `crate::lobby::strings`, the map types from the game's random map generators
 //! (as the old GUI's map type combo, `EELobbyFillMapTypeCombo`) and the game's player colours.
 
 use crate::lobby::strings;
 
-use super::super::won_staging as ws;
+use super::super::lobby_staging as ws;
 
 /// The number of player colours the staging room offers.
 const PLAYER_COLORS: usize = 16;
@@ -29,7 +29,7 @@ fn colors() -> Vec<[u8; 3]> {
         .collect()
 }
 
-pub(in super::super) fn read_won_staging_snapshot() -> ws::Snapshot {
+pub(in super::super) fn read_lobby_staging_snapshot() -> ws::Snapshot {
     if super::protocol_live::active() {
         if let Some(snap) = super::protocol_live::with(|l| l.staging_snapshot(texts(), map_types(), colors())) {
             return snap;
@@ -43,7 +43,7 @@ pub(in super::super) fn read_won_staging_snapshot() -> ws::Snapshot {
     ws::Snapshot { texts: texts(), ..Default::default() }
 }
 
-pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
+pub(in super::super) fn dispatch_lobby_staging_action(action: ws::Action) {
     if super::protocol_live::active() {
         return super::protocol_live::with(|l| l.staging_action(action));
     }

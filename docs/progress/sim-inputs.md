@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 158. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 159. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,7 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 158
+## Match inputs through round 159
 
 * Weather consumes the installed manager, enabled state, deadline, wind
   and retained storms in reverse order. Carry the returned schedule to
@@ -64,6 +64,14 @@ Keep a decision in the simulation when it affects a future gameplay tick. Move d
   player. For cargo keep the addressed part ID across placement and ignore
   stale failure output if that part has since been replaced. For a deletion
   apply any quoted refund before killing the unit.
+* For storm routing supply the last player slot and continent record.
+  Preserve the random draw order for missing towns and snow terrain.
+  The scenario area cache uses the session tick and installed terrain.
+* Gate construction uses the record player even when the sender differs.
+  Epoch progression resolves the sender's current tree. Timer expiry locks
+  the eligible roster after notification. Improvement cancellation counts
+  waiting entries again for each matching live selected unit, so it can
+  remove a waiting entry before stopping a running one.
 
 ## Rendering plan
 
