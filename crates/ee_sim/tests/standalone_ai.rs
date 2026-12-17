@@ -107,7 +107,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                         local epoch = ai.epoch(0)
                         local tech = ai.techs({id=class.tech})[1]
                         local upgrade = ai.improve_cost(1, "hit_points")
-                        if epoch.required_sol == 4 and tech.available and tech.affordable
+                        local numeric = ai.improve_cost(1, 9)
+                        if ai.improve_cost(1, 16) == nil and numeric and upgrade
+                            and numeric.level == upgrade.level and numeric.wood == upgrade.wood
+                            and epoch.required_sol == 4 and tech.available and tech.affordable
                             and tech.cost.wood == class.cost.wood and upgrade.wood == tech.data_cost.wood
                             and upgrade.level == 1 and upgrade.max == 3 then
                             ai.improve(ids[1], 9)
