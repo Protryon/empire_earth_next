@@ -18,7 +18,6 @@
 )]
 
 use std::ffi::c_void;
-use std::sync::Mutex;
 
 use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
@@ -52,6 +51,8 @@ pub struct EePhysicsMembers {
     pub mLastOutOfSynchChecksum: u32,
     /// the queued save and load requests (Rust's: [`Lists`]; were two `std::vector`s)
     mLists: Box<Lists>,
+    /// Wall-time reporting belongs to the worker issuing local input.
+    report: Option<Report>,
 }
 
 /// The RTS fields remain the prefix. The worker shares its saved record with its own session.
@@ -164,11 +165,6 @@ enum EePhysCpp {
     ProcessLocalInput,
     LogResponse,
     PauseGame,
-    // ---- the world
-    // ---- a player (p: an EEPlayer*)
-    PlayerSavedGroupLast,
-    // ---- the groups (p: an EESelectedGroup*, an EEGroup* for the Group ones)
-    // ---- a unit (p: an EEComplexUnit*)
     // ---- the other systems
     /// `new UWideString`
     /// `gResource->GetString(a0, *(UWideString*)p)`
@@ -263,10 +259,6 @@ mod answers {
                     s.pause_game(true).ok();
                 }
                 0
-            }
-            // unit->mTileNode->mNext
-            O::PlayerSavedGroupLast => {
-                i64::from(gc::world_stats::player_last(crate::sim_world::cell(), p, a[0] as u32 as usize))
             }
             // gUIManager->GetCurrentForm() != NULL && its kind is the main game form's
             O::IsMainGameForm => i64::from(crate::screens::civ_direct::current_form_is_main_game()),
@@ -992,7 +984,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     {
         crate::sim_driver::dump::dump_state(&path);
     }
-    report_statistics(frame);
+    report_statistics(p, frame);
     let mut saved = object(p).shared.clock.saved();
     if saved.mTicksToProcess == 0 {
         drain_input(p, frame);
@@ -1268,52 +1260,46 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
     }
 }
 
-/// The two statistics the current player last reported, and the report clock (`ReportStatistics`' statics).
+/// The two statistics this physics session last sent and its report clock.
 struct Report {
-    last: Option<u32>,
+    last: u32,
     period: u32,
-    first: u32,
-    second: u32,
+    previous: [u32; 2],
 }
 
-static REPORT: Mutex<Report> = Mutex::new(Report { last: None, period: 0, first: 0, second: 0 });
+impl Report {
+    fn new(start: u32, seed: u32) -> Self {
+        let mut rng =
+            ee_base::random::LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        Self { last: start, period: rng.generate_int(2500, 4999) as u32, previous: [0; 2] }
+    }
 
-/// `ReportStatistics`: every 2.5 .. 5 s (a random period drawn once), the current player's two statistics to the
-/// others when they changed.
-fn report_statistics(frame: PhysicsFrame<'_>) {
-    let (first, second) = {
-        let mut report = REPORT.lock().unwrap_or_else(|e| e.into_inner());
-        let last = match report.last {
-            Some(last) => last,
-            None => {
-                let now = time();
-                report.last = Some(now);
-                // the first call also draws the period
-                let mut rng = ee_base::random::LcgRandom {
-                    seed: time(),
-                    multiplier: 0x343fd,
-                    modulus: 0x8000_0000,
-                    increment: 0x269ec3,
-                };
-                report.period = rng.generate_int(2500, 4999) as u32;
-                now
-            }
-        };
-        let now = time();
-        if !(now.wrapping_sub(last) > report.period) {
-            return;
+    fn due(&mut self, now: u32) -> bool {
+        if now.wrapping_sub(self.last) <= self.period {
+            return false;
         }
-        report.last = Some(now);
-        let player = frame.world.current_player().map_or(0, |pl| pl.handle() as P);
-        let first = h(O::PlayerSavedGroupLast, player, &[0x14]) as u32;
-        let second = h(O::PlayerSavedGroupLast, player, &[0x15]) as u32;
-        if first == report.first && second == report.second {
-            return;
-        }
-        report.first = first;
-        report.second = second;
-        (first, second)
-    };
+        self.last = now;
+        true
+    }
+
+    fn changed(&mut self, values: [u32; 2]) -> bool {
+        std::mem::replace(&mut self.previous, values) != values
+    }
+}
+
+/// Sample the wall clock twice on first use before checking the deadline.
+/// Keep the player borrow and the worker's history out of input callbacks.
+fn report_statistics(p: P, frame: PhysicsFrame<'_>) {
+    let report = object(p).members.report.get_or_insert_with(|| Report::new(time(), time()));
+    if !report.due(time()) {
+        return;
+    }
+    let player = frame.world.current_player().map_or(0, |pl| pl.handle() as P);
+    let values = gc::world_stats::player_last(frame.owner, player, [0x14, 0x15]);
+    if !report.changed(values) {
+        return;
+    }
+    let [first, second] = values;
     let message = int_record(
         ee_sim::message_ids::EEMessageID::kMessageReportStatistics,
         &[first as u32 as i64, second as u32 as i64],
@@ -1570,6 +1556,28 @@ pub fn ee_physics_post(p: *mut c_void, message: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_deadlines_and_last_reports_are_session_local() {
+        let mut a = EePhysicsObject::default();
+        let mut b = EePhysicsObject::default();
+        let start = u32::MAX - 5;
+        let first = a.members.report.insert(Report::new(start, 99));
+        assert!((2500..=4999).contains(&first.period));
+        let deadline = start.wrapping_add(first.period);
+        assert!(!first.due(deadline));
+        assert!(first.due(deadline + 1));
+        assert!(!first.changed([0, 0]));
+        assert!(first.changed([7, 8]));
+        assert!(b.members.report.is_none());
+        let second = b.members.report.insert(Report::new(start, 99));
+        assert!(second.due(deadline + 1));
+        assert!(second.changed([7, 8]));
+        assert!(!first.due(deadline + 2));
+        assert!(!first.changed([7, 8]));
+        assert!(first.changed([7, 9]));
+        assert!(!second.changed([7, 8]));
+    }
 
     #[test]
     fn a_wrong_session_or_truncated_counter_block_cannot_arm_a_seed() {
