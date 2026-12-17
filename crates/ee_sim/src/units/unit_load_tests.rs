@@ -513,7 +513,7 @@ fn unit_at_depth(depth: u8) -> Box<Unit> {
 fn arena_load_preserves_fields_across_complex_callbacks() {
     let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(unit_at_depth(2), false).1);
     let mut f = saved(&NOW);
-    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW).0, 0);
+    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW), 0);
     assert_eq!(
         crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
         Some((40, 300, 1.25))
@@ -557,9 +557,9 @@ fn base_fields_share_one_edit_and_stop_at_each_short_read() {
         unit.unit.mHitPoints = 91;
         unit.unit.mResourceAmount = 43;
         let (id, handle) = arena.world.units_mut().insert(unit, false);
-        let (status, pending) = load_with(&mut stream, &mut arena, handle, &NOW);
+        let status = load_with(&mut stream, &mut arena, handle, &NOW);
         assert_eq!((status, stream.reads, arena.visits), (1, failure, 1));
-        assert!(pending.is_none());
+        assert!(arena.world.fixups.is_empty());
         let unit = arena.world.units().get(id).unwrap();
         assert_eq!(unit.rts.mIsEditorSelected, failure < 5);
         let hp = match failure {
@@ -580,7 +580,7 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
         let before = world.units().get(id).unwrap();
         let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
         let mut file = saved(&NOW);
-        assert_eq!(load_with(&mut file, &mut world, handle, &NOW).0, 0);
+        assert_eq!(load_with(&mut file, &mut world, handle, &NOW), 0);
         let after = world.units().get(id).unwrap();
         assert_eq!(after.rts.mTileX, 40);
         assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
@@ -600,7 +600,7 @@ fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
     let mut unit = unit_at_depth(2);
     unit.complex.mInitialContactLocation = Ge3DPoint { x: 9., y: 8., z: 7. };
     let (id, handle) = world.units_mut().insert(unit, false);
-    assert_ne!(load_with(&mut file, &mut world, handle, &NOW).0, 0);
+    assert_ne!(load_with(&mut file, &mut world, handle, &NOW), 0);
     let location = world.units().get(id).unwrap().complex.mInitialContactLocation;
     assert_eq!(location, Ge3DPoint { x: 1.25, y: 8., z: 7. });
 }
@@ -618,14 +618,15 @@ fn live_contacts_are_staged_only_after_the_last_id_is_read() {
             file.data.push_back((72, 0, 0));
         }
         let input = EeUnitsUnitSaveIn { live_state: 1, running_state: 1, ..NOW };
-        let (status, pending) = load_with(&mut file, &mut world, handle, &input);
+        let status = load_with(&mut file, &mut world, handle, &input);
         assert_eq!(status == 0, complete);
-        assert_eq!(pending.is_some(), complete);
         assert!(file.data.is_empty());
         if complete {
+            assert!(!world.fixups.is_empty());
             let id = world.units().get_by_handle(handle).unwrap().rts.mUnitID;
             assert_eq!(world.dop_contacts_loaded, [(handle, id, vec![71, 72])]);
         } else {
+            assert!(world.fixups.is_empty());
             assert!(world.dop_contacts_loaded.is_empty());
         }
     }
