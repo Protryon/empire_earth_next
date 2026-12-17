@@ -139,8 +139,7 @@ impl crate::World {
             }
             return;
         }
-        let time = self.shared.clock.saved().mGameTime;
-        let Some(projectile) = Projectile::from_request(self, request, time) else { return };
+        let Some(projectile) = Projectile::from_request(self, request) else { return };
         let (attachment, target) = match request.place {
             EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, Some(to)),
             EffectPlace::BetweenUnits { to, .. } => (to, None),
