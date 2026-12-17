@@ -56,7 +56,7 @@ impl EeUnitsPhysicsSaved {
         self.mTickTimeMs = lrintf(self.mTickTime);
     }
 
-    fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
+    pub(super) fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
         (self.mTicksPerGameSecond * previous_speed).round() as u32
     }
 

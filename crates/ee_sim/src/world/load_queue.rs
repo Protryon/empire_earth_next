@@ -132,10 +132,7 @@ impl WorldFixup {
                 world.start_offline_projectiles();
                 world.restore_loaded_seed();
             }
-            Self::Clock { tick, seed } => {
-                world.shared.random.set_seed(seed);
-                world.shared.clock.update(|clock| clock.mCurrentTick = tick);
-            }
+            Self::Clock { tick, seed } => world.restore_physics_tick(tick, seed),
             Self::Areas(mut restore) => {
                 if let Some(links) = restore.advance(world) {
                     return Some(OutsideWorld::Areas(restore, links));

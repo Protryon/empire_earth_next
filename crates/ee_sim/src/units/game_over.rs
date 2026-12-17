@@ -534,7 +534,7 @@ impl VictoryCheck {
                     return VictoryEvent::PauseServer;
                 }
                 Phase::StopClock => {
-                    world.shared.clock.update(|clock| clock.mGameOver = true);
+                    world.finish_match();
                     self.phase = Phase::Done;
                     continue;
                 }

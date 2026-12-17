@@ -256,6 +256,48 @@ impl SessionClock {
 }
 
 impl crate::World {
+    /// A rejected proposal still resets the vote timer. The vote and
+    /// timer belong to the same world, even during staged loading.
+    pub(crate) fn propose_edict(&mut self, edict: u16) {
+        crate::app::voting::propose(&mut self.voting, edict, 15);
+        self.shared.clock.update(|saved| saved.mF84 = 0.);
+    }
+
+    /// Apply a deferred tick after replaying the multiplayer seed.
+    pub(crate) fn restore_physics_tick(&mut self, tick: u32, seed: u32) {
+        self.shared.random.set_seed(seed);
+        self.shared.clock.update(|saved| saved.mCurrentTick = tick);
+    }
+
+    /// All references have been validated and rebound. Publish the list
+    /// and its timer before delivering any template loads.
+    pub(crate) fn restore_area_pass(&mut self, active: Vec<crate::ids::AreaEffectHandle>, elapsed_ms: f32) {
+        self.active_area_effects.items = active;
+        self.shared.clock.update(|saved| saved.mAreaEffectsClock = elapsed_ms);
+    }
+
+    /// Only after the server pause has been delivered. This leaves any
+    /// owed terminal tick for the ordinary admission and draw sequence.
+    pub(crate) fn finish_match(&mut self) {
+        self.shared.clock.update(|saved| saved.mGameOver = true);
+    }
+
+    /// A cycle change preserves any fractional daylight already accrued.
+    pub(crate) fn set_scenario_cycle(&mut self, cycle_time: u32) {
+        self.shared.clock.update(|saved| saved.mTimeOfDayRuns = cycle_time > 0);
+    }
+
+    /// Derive the base frequency and change the multiplier on the same
+    /// clock state. An incomplete load can have no usable frequency yet.
+    pub(crate) fn change_cinematic_speed(&mut self, previous: f32, next: f32) {
+        self.shared.clock.update_state(|state| {
+            let rate = state.saved.restored_tick_rate(previous);
+            if rate != 0 {
+                state.configure_rate(rate, next, false);
+            }
+        });
+    }
+
     /// Arm only after a complete multiplayer record. Starting a replacement
     /// record or reinitializing physics cancels the previous seed.
     pub fn set_loaded_seed(&mut self, seed: Option<u32>) {
@@ -447,6 +489,30 @@ mod tests {
         assert!(clock.snapshot().is_none());
         clock.set_time_of_day_running(false);
         assert!(clock.standalone_snapshot().unwrap().mTimeOfDayRuns);
+    }
+
+    #[test]
+    fn a_cinematic_rate_change_preserves_clock_mode_and_daylight_debt() {
+        let mut world = crate::World::new();
+        world.change_cinematic_speed(1., 0.5);
+        assert_eq!(world.shared.clock.saved(), EeUnitsPhysicsSaved::default());
+        world.shared.clock.set_rate(16, 1.5);
+        world.change_cinematic_speed(1.5, 0.5);
+        assert_eq!(world.shared.clock.saved().mTicksPerGameSecond, 32.);
+        assert!(world.shared.clock.standalone_speed().is_none());
+
+        world.shared.clock.set_standalone_rate(16, 1.5);
+        world.shared.clock.update(|clock| clock.mTimeOfDayStep = -0.125);
+        world.set_scenario_cycle(1);
+        world.change_cinematic_speed(1.5, 0.5);
+        let saved = world.shared.clock.standalone_snapshot().unwrap();
+        assert_eq!(world.shared.clock.standalone_speed(), Some(0.5));
+        assert_eq!(saved.mTicksPerGameSecond, 32.);
+        assert!(saved.mTimeOfDayRuns);
+        world.set_scenario_cycle(0);
+        let saved = world.shared.clock.standalone_snapshot().unwrap();
+        assert!(!saved.mTimeOfDayRuns);
+        assert_eq!(saved.mTimeOfDayStep, -0.125);
     }
 
     #[test]
