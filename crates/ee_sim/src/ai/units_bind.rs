@@ -2161,6 +2161,16 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "attack_ground", x, y)
 }
 
+/// Both ends of the harvest order use a gather goal. The group resolves
+/// its target by saved ID and samples the height at its tile centre. A
+/// synthetic map may have grid slots outside the playable mesh.
+fn harvest_target(world: &crate::World, id: i32, target: UnitView<'_>) -> bool {
+    let (x, y) = target.tile_xy();
+    world.unit_store.object_of(id as u32) == Some(target.handle())
+        && target.tile_in(world).is_some()
+        && world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
+}
+
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
 fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (g, s) = match begin_selection(l, input, Test::Citizen, "gather") {
@@ -2175,17 +2185,8 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if target.tile_xy().0 == NO_TILE || !target.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)) {
             return UNEXPLORED;
         }
-        // The order resolves the resource a second time by saved ID. Avoid
-        // taking workers for a missing or replaced object in an installed map.
-        if input.world.is_none() {
-            let (x, y) = target.tile_xy();
-            // A synthetic map can contain grid slots outside the playable
-            // mesh. NewGather samples the height at the resource centre.
-            if world.unit_store.object_of(id as u32) != Some(target.handle())
-                || !world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
-            {
-                return BAD_ARGUMENT;
-            }
+        if input.world.is_none() && !harvest_target(world, id, target) {
+            return BAD_ARGUMENT;
         }
         OK
     });
@@ -2593,19 +2594,27 @@ fn lua_lock(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.dropoff(ids, building)` and `ai.farm(ids, granary or farm, {queue})`
 fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
     let verb = if farm { "farm" } else { "dropoff" };
-    command!(l, input, g, s, false, Test::Citizen, verb);
-    let id = forwarded_arg(l, s, 2);
-    let to = g.own(s, id);
+    // Smart farming still resolves its free fields through the game.
+    if farm && input.world.is_none() {
+        StateRef::of(l, input.player);
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let (g, s) = match begin_selection(l, input, Test::Citizen, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let raw = is_int(l, 2).then(|| int_at(l, 2));
+    let Some(id) = s.read(|world, state| {
+        let id = raw.map_or(0, |id| state.forward_id(id));
+        let target = g.own_in(world, state, id)?;
+        (farm || (target.is_built() && (input.world.is_some() || harvest_target(world, id, target)))).then_some(id)
+    }) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     let m = if farm {
-        if to.is_none() {
-            return result(l, BAD_ARGUMENT, 0, 0);
-        }
         let queue = opt_bool(l, 3, c"queue", false);
         message(EEMessageID::kMessageSmartFarmers, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)])
     } else {
-        if !to.is_some_and(|c| c.is_built()) {
-            return result(l, BAD_ARGUMENT, 0, 0);
-        }
         message(EEMessageID::kMessageDropoffResource, Execution::Selection, &[V::I(id as i64)])
     };
     run(&g, s, &m, true);
