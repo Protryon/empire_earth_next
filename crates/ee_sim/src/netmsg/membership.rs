@@ -303,6 +303,7 @@ mod tests {
         let mut world = World::new();
         let mut add = || {
             let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mHitPoints = 10;
             world.units_mut().insert(unit, false).1
         };
