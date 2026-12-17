@@ -92,7 +92,7 @@ impl Server {
         if !input.0.is_empty() || kind > 2 || (kind == 2) != weather.is_some() {
             return Err("invalid weather configuration");
         }
-        store.update(|world| {
+        let (phase, loads) = store.update(|world| {
             // A map can already be installed while still missing its unit
             // identities. Reject it before replacing clock or RNG state.
             if let Some(units) = placed {
@@ -106,10 +106,12 @@ impl Server {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }
             world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;
-            casts.restore(world).map_err(|_| "invalid cast links")
+            casts.restore(world).map_err(|_| "invalid cast links")?;
+            let phase = world.shared.clock.saved().mAreaEffectsClock.to_bits();
+            let loads = areas.restore(world).map_err(|_| "invalid area links")?;
+            Ok((phase, loads))
         })?;
-        let phase = store.shared().clock.saved().mAreaEffectsClock.to_bits();
-        areas.restore(store).map_err(|_| "invalid area links")?;
+        loads.deliver(store);
         if store.shared().clock.saved().mAreaEffectsClock.to_bits() != phase {
             return Err("inconsistent area clock");
         }

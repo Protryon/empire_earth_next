@@ -4,7 +4,7 @@
 
 #[path = "area_checkpoint.rs"]
 mod checkpoint;
-pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
+pub use checkpoint::{AreaCheckpoint, AreaCheckpointError, AreaLoads};
 
 use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use std::collections::BTreeMap;
