@@ -998,17 +998,17 @@ pub(crate) fn surface_pixels(surface: P) -> Option<Vec<u32>> {
 }
 
 /// Render target pixel format (`ge_direct::desc(render_target(screen)).mPixelFormat`).
-pub(crate) fn target_pixel_format(screen: u32) -> i64 {
+pub(crate) fn target_pixel_format(screen: u32) -> ee_render::gestate::PixelFormatId {
     #[cfg(not(test))]
     {
         let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target();
         let rt = rt.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
-        crate::rts::ge_direct::desc(rt).mPixelFormat as i64
+        crate::rts::ge_direct::desc(rt).mPixelFormat
     }
     #[cfg(test)]
     {
         let _ = screen;
-        0
+        ee_render::gestate::PixelFormatId::A8R8G8B8
     }
 }
 

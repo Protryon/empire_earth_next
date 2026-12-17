@@ -697,7 +697,10 @@ fn dump_screen(s: &mut EeDx7Screen, owner: Serial) {
         s.current_mode
     ));
     for (i, m) in s.modes.iter().enumerate() {
-        trace(format!("  mode {i}: {} {} {} {} {}", m.mWidth, m.mHeight, m.mRefreshRate, m.mBitCount, m.mPixelFormat));
+        trace(format!(
+            "  mode {i}: {} {} {} {} {}",
+            m.mWidth, m.mHeight, m.mRefreshRate, m.mBitCount, m.mPixelFormat as u32
+        ));
     }
     if (s.current_mode as usize) < n {
         let m: VideoMode = s.modes[s.current_mode as usize];
@@ -741,8 +744,8 @@ fn dump_surface(h: Serial) {
              parent {} gx {} scale {:08x} color {:08x} {:08x} {:08x} size {size} attached {}",
             surface_serial(h),
             refs,
-            d.mType,
-            d.mPixelFormat,
+            d.mType as u32,
+            d.mPixelFormat as u32,
             d.mSurfaceVolatility,
             d.mPixelDepth,
             width,
@@ -830,7 +833,7 @@ fn desc(h: Serial) -> SurfaceDescription {
 }
 
 fn colorable(h: Serial) -> bool {
-    desc(h).mPixelFormat < 8
+    (desc(h).mPixelFormat as u32) < 8
 }
 
 fn sized(h: Serial) -> bool {
@@ -869,8 +872,8 @@ fn create_surface(p: &EeDx7Screen, owner: Serial) {
     let transparent = r() % 2 != 0;
     let no_alpha = r() % 3 == 0;
     let mut d = SurfaceDescription {
-        mType: kind,
-        mPixelFormat: format,
+        mType: SurfaceType::from_u32(kind).unwrap(),
+        mPixelFormat: PixelFormatId::from_u32(format).unwrap(),
         mSurfaceVolatility: volatility,
         mWidth: width,
         mHeight: height,
@@ -888,8 +891,8 @@ fn create_surface(p: &EeDx7Screen, owner: Serial) {
         "create surface on {} -> {res} {} desc {} {} {} {} {} {} {} {}",
         screen_serial(owner),
         surface_serial(out),
-        d.mType,
-        d.mPixelFormat,
+        d.mType as u32,
+        d.mPixelFormat as u32,
         d.mSurfaceVolatility,
         d.mWidth,
         d.mHeight,
