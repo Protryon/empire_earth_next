@@ -11,7 +11,7 @@ use ee_sim::tech::area_records::AreaRecords;
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
+use ee_sim::ids::AreaOwnerHandle;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
@@ -223,11 +223,6 @@ pub(crate) fn aes_unit_id(unit: usize) -> u64 {
 /// `effect->mUnit`.
 pub(crate) fn aeh_owner(records: &AreaRecords, effect: usize) -> usize {
     records.effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
-}
-
-/// `effect->mTemplate`.
-pub(crate) fn ae_template(records: &AreaRecords, effect: usize) -> usize {
-    records.effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
 /// `effect->mLocation.mX`.

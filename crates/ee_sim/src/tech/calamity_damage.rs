@@ -400,8 +400,9 @@ mod tests {
         );
         let template = template.unwrap();
         let effect = records.effects.insert(AreaEffectHead {
+            template: Some(template.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectFields { mTemplate: Some(template), ..Default::default() },
+            fields: EeAreaEffectFields::default(),
         });
         world
             .units_mut()

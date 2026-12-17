@@ -469,12 +469,12 @@ fn held_distance_uses_the_complex_link_and_handles_missing_units() {
 
 #[test]
 fn immunity_records_the_block_before_emitting_a_unit_effect() {
-    use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaTemplateHandle};
+    use crate::ids::{AreaEffectHandle, AreaGraphicHandle};
     use crate::tech::area_effect::{
         EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, EE_AREA_EFFECT_CALAMITY_IMMUNITY,
     };
     use crate::world::effects::{EffectPlace, EffectRequest};
-    use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
+    use crate::world::heads::AreaEffectHead;
     use crate::world::outputs::Output;
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
@@ -482,14 +482,14 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
     assert!(!arena.update(|world| w.immune_in(world, record)));
     arena.update(|world| {
         let records = &world.shared.areas;
-        let template = records.templates.insert(AreaEffectTemplateHead {
-            count: Default::default(),
-            fields: EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
-            links: EeAreaEffectTemplateLinks { mGraphicEffect: AreaGraphicHandle::from_raw(77), ..Default::default() },
-        });
+        let template = records.template_from_parts(
+            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
+            EeAreaEffectTemplateLinks { mGraphicEffect: AreaGraphicHandle::from_raw(77), ..Default::default() },
+        );
         let effect = records.effects.insert(AreaEffectHead {
+            template: Some(template.clone().into()),
             count: Default::default(),
-            fields: EeAreaEffectFields { mTemplate: AreaTemplateHandle::from_raw(template), ..Default::default() },
+            fields: EeAreaEffectFields::default(),
         });
         world
             .units_mut()

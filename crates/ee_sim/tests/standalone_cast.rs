@@ -773,25 +773,22 @@ const CLOAK_TEMPLATE: u32 = 0x2e;
 
 impl Session {
     fn with_cloaking() -> Self {
-        use ee_sim::ids::AreaTemplateHandle;
-        use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING};
-        use ee_sim::world::heads::AreaEffectTemplateHead;
+        use ee_sim::tech::area_effect::{EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING};
 
         let session = Self::with_class(0, true, CLOAKING);
         let areas = &session.store.shared().areas;
-        let template = areas.templates.insert(AreaEffectTemplateHead {
-            count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectTemplateFields {
+        let template = areas.template_from_parts(
+            EeAreaEffectTemplateFields {
                 mKind: EE_AREA_EFFECT_CLOAKING,
                 mRadius: 4.,
                 mShape: 2,
                 mMode: 1,
                 ..Default::default()
             },
-            links: Default::default(),
-        });
+            Default::default(),
+        );
         let mut templates = vec![None; CLOAK_TEMPLATE as usize + 1];
-        templates[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
+        templates[CLOAK_TEMPLATE as usize] = Some(template);
         session.store.update(|w| w.area_templates = templates);
         session
     }
@@ -812,14 +809,18 @@ impl Session {
             assert_eq!(holders, if active { [3, 1, 1] } else { [1; 3] });
             let areas = &world.shared.areas;
             let template = world.area_template(CLOAK_TEMPLATE).unwrap();
-            let references = areas.templates.read(template.raw(), |head| head.count.mReferenceCount);
-            assert_eq!(references, 1 + u32::from(active));
+            let references = std::sync::Arc::strong_count(template);
+            assert_eq!(references, 1 + usize::from(active));
             let generated = caster.complex.mAreaEffects.items();
             assert_eq!(generated.len(), usize::from(active));
             if active {
                 let fields = areas.fields(generated[0].raw());
                 assert_eq!(fields.mKind, EE_AREA_EFFECT_CLOAKING);
-                assert_eq!(fields.mTemplate, Some(template));
+                assert!(areas.effects.read(generated[0].raw(), |e| e
+                    .template
+                    .as_ref()
+                    .unwrap()
+                    .read(|t| std::sync::Arc::ptr_eq(t, template))));
                 assert_eq!(fields.mUnit.unwrap().raw() as u64, caster.as_handle());
                 assert_eq!(fields.mPlayer, 1);
             }

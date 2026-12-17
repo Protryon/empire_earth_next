@@ -54,7 +54,7 @@ pub(super) enum MediaStep {
     Published,
     Unit(i32),
     Replacement(i32),
-    Area(std::sync::Arc<super::area_records::AreaRecords>, Option<crate::ids::AreaTemplateHandle>),
+    Area(std::sync::Arc<super::area_records::AreaRecords>, Option<super::area_effect::EeAreaEffectTemplateLinks>),
 }
 
 impl MediaStep {
@@ -121,12 +121,13 @@ impl NodeMedia {
         for index in effects {
             let (_, step) = world.tech().research_step(self.node, Some(index), Some(100000));
             let effect = step.and_then(|step| step.effect);
-            // Pin the session catalog, then traverse it outside the edit. Each
+            // Copy this template’s media links before delivery. Each
             // graphic or sound can re-enter before the next effect is read.
             let step = effect.as_ref().and_then(|e| match e.mKind {
-                2 if e.mAttribute == 0x28 => {
-                    Some(MediaStep::Area(world.shared.areas.clone(), world.area_template(e.mAreaEffect as u32)))
-                }
+                2 if e.mAttribute == 0x28 => Some(MediaStep::Area(
+                    world.shared.areas.clone(),
+                    world.area_template(e.mAreaEffect as u32).map(|t| t.links),
+                )),
                 0x13 => Some(MediaStep::Replacement(e.mNewUnitClass)),
                 _ => None,
             });

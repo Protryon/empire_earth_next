@@ -314,7 +314,7 @@ enum Work {
     Join(LoadKind),
     Relock,
     Member { kind: Media, object: u64, load: bool },
-    Template { template: crate::ids::AreaTemplateHandle, load: bool },
+    Template { template: crate::tech::area_effect::EeAreaEffectTemplateLinks, load: bool },
     Class { assets: super::uc_media::ClassMedia, load: bool },
     Research { asset: super::uc_media::ResearchAsset, data: Arc<ee_data::tables::SimulationData>, load: bool },
     Removed(Option<Box<crate::world::UnitClassUpgrade>>),
@@ -413,7 +413,7 @@ impl MediaCursor {
                     // callback can change the catalog before the next lookup.
                     if let Some(template) = indices.find_map(|index| world.area_template(index as u32)) {
                         self.stage = Stage::Templates { indices, load };
-                        return Work::Template { template, load };
+                        return Work::Template { template: template.links, load };
                     }
                     self.stage = Stage::Class { kind: LoadKind::Media, load };
                 }
@@ -1425,13 +1425,23 @@ mod tests {
         assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 77, load: true }));
         assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Button, object: 1, load: true }));
         world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates = [4, 3, 2, 1];
-        world.area_templates = (0..5).map(crate::ids::AreaTemplateHandle::from_raw).collect();
+        let areas = world.shared.areas.clone();
+        let fixture_template = |id| {
+            Some(areas.template_from_parts(
+                Default::default(),
+                crate::tech::area_effect::EeAreaEffectTemplateLinks {
+                    mMedia: crate::ids::AreaMediaHandle::from_raw(id),
+                    ..Default::default()
+                },
+            ))
+        };
+        world.area_templates = (0..5).map(fixture_template).collect();
         for expected in [4, 9, 2, 1] {
             assert!(
-                matches!(cursor.advance(&mut world), Work::Template { template, load:true } if template.raw()==expected)
+                matches!(cursor.advance(&mut world), Work::Template { template, load:true } if template.mMedia.unwrap().raw()==expected)
             );
             if expected == 4 {
-                world.area_templates[3] = crate::ids::AreaTemplateHandle::from_raw(9);
+                world.area_templates[3] = fixture_template(9);
             }
         }
         assert!(matches!(cursor.advance(&mut world), Work::Class { load: true, .. }));
@@ -1456,7 +1466,7 @@ mod tests {
         }
         for expected in [4, 9, 2, 1] {
             assert!(
-                matches!(cursor.advance(&mut world), Work::Template { template, load:false } if template.raw()==expected)
+                matches!(cursor.advance(&mut world), Work::Template { template, load:false } if template.mMedia.unwrap().raw()==expected)
             );
         }
         assert!(matches!(cursor.advance(&mut world), Work::Class { load: false, .. }));

@@ -988,6 +988,7 @@ fn effect_checksum_wraps_across_both_lists() {
     let world = crate::World::new();
     let effect = |player| {
         AreaEffectHandle::from_raw(world.shared.areas.effects.insert(AreaEffectHead {
+            template: None,
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mPlayer: player, ..Default::default() },
         }))

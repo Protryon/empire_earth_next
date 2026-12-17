@@ -384,9 +384,11 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         });
         // Keep an independent reference to inspect after the manager releases its own.
         let areas = &shared.areas;
-        let id = areas
-            .effects
-            .insert(AreaEffectHead { count: EeAreaEffectCount { mReferenceCount: 1 }, fields: Default::default() });
+        let id = areas.effects.insert(AreaEffectHead {
+            template: None,
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: Default::default(),
+        });
         areas.effects.retain(id);
         store.update(|world| world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap()));
         (store, id)

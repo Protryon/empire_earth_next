@@ -1208,9 +1208,9 @@ fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record
     assert_eq!(result, ee_base::fs::Error::EndOfFile.code());
     let slots = cell.inspect(std::panic::Location::caller(), |w| w.area_templates.clone());
     assert_eq!(slots.len(), 2);
-    let template = slots[0].unwrap();
+    let template = slots[0].as_ref().unwrap();
     assert_eq!(areas.capture_template(template).0.mID, 5);
-    assert_eq!(slots[1], None);
+    assert!(slots[1].is_none());
     cell.update(std::panic::Location::caller(), ee_sim::World::release_area_templates);
 }
 

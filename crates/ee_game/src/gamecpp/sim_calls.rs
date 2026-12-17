@@ -59,12 +59,12 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
     let template = areas
         .make_template(&EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_HEALING, ..Default::default() }, None)
         .unwrap();
-    owner.update(std::panic::Location::caller(), |w| w.area_templates.extend([None, Some(template)]));
+    owner.update(std::panic::Location::caller(), |w| w.area_templates.extend([None, Some(template.clone())]));
     for effects_only in [true, false] {
-        areas.templates.retain(template.raw());
         let effect = areas.effects.insert(AreaEffectHead {
+            template: Some(template.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectFields { mTemplate: Some(template), ..Default::default() },
+            fields: EeAreaEffectFields::default(),
         });
         owner.update(std::panic::Location::caller(), |w| {
             w.active_area_effects.items.push(AreaEffectHandle::from_raw(effect).unwrap())
@@ -73,10 +73,12 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
         owner.inspect(std::panic::Location::caller(), |w| {
             assert!(w.active_area_effects.is_empty());
             if effects_only {
-                assert_eq!(w.area_templates, [None, Some(template)]);
-                assert_eq!(areas.templates.read(template.raw(), |t| t.count.mReferenceCount), 1);
+                assert_eq!(w.area_templates.len(), 2);
+                assert!(std::sync::Arc::ptr_eq(w.area_template(1).unwrap(), &template));
+                assert_eq!(std::sync::Arc::strong_count(&template), 2);
             } else {
                 assert!(w.area_templates.is_empty());
+                assert_eq!(std::sync::Arc::strong_count(&template), 1);
             }
         });
     }

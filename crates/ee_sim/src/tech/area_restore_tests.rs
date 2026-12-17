@@ -24,6 +24,7 @@ fn fixture() -> (World, UnitId, u64) {
 
 fn generated_effect(world: &mut World, key: UnitId, kind: i32) -> AreaEffectHandle {
     let handle = world.shared.areas.effects.insert(AreaEffectHead {
+        template: None,
         count: ae::EeAreaEffectCount { mReferenceCount: 1 },
         fields: ae::EeAreaEffectFields { mKind: kind, ..Default::default() },
     });

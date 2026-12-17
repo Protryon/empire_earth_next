@@ -33,14 +33,9 @@ pub(crate) fn fields(records: &AreaRecords, effect: usize) -> EeAreaEffectFields
     records.effects.read(effect, |e| e.fields)
 }
 
-pub(crate) fn tfields(records: &AreaRecords, t: usize) -> EeAreaEffectTemplateFields {
-    records.templates.read(t, |t| t.fields)
-}
-
 /// The effect's template's numbers.
 fn template_of<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectTemplateFields {
-    let t = c.ae_template(effect);
-    tfields(c.records(), t)
+    c.records().template_fields(effect)
 }
 
 /// `GetStrength`.
@@ -92,17 +87,17 @@ mod tests {
     fn marking_morale_dirty_preserves_links_and_leaves_other_effects_alone() {
         let fake = Fake::default();
         let source = fixture::template(&fake.areas, template(EE_AREA_EFFECT_MORALE_FROM_BUILDINGS));
-        let fields_before = EeAreaEffectFields {
-            mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
-            mTemplate: ee_sim::ids::AreaTemplateHandle::from_raw(source.id),
-            mCount: 3,
-            ..Default::default()
-        };
-        let morale = fixture::effect(&fake.areas, fields_before);
-        let healing =
-            fixture::effect(&fake.areas, EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() });
+        let fields_before =
+            EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, mCount: 3, ..Default::default() };
+        let morale = fixture::effect(&fake.areas, source.clone(), fields_before);
+        let healing = fixture::effect(
+            &fake.areas,
+            source,
+            EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
+        );
         fake.areas.mark_dirty(morale.id);
         fake.areas.mark_dirty(healing.id);
+        assert_eq!(fake.areas.template_fields(morale.id).mKind, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         assert_eq!(fields(&fake.areas, morale.id), EeAreaEffectFields { mDirty: true, ..fields_before });
         assert!(!fields(&fake.areas, healing.id).mDirty);
     }
@@ -112,9 +107,8 @@ mod tests {
         let t = template(EE_AREA_EFFECT_MORALE);
         let e = ae::init(EE_AREA_EFFECT_MORALE, 4, 0);
         let mut fake = Fake::default();
-        let effect = fixture::effect(&fake.areas, e);
         let template = fixture::template(&fake.areas, t);
-        fake.answer("ae_template", &[template.id as i64]);
+        let effect = fixture::effect(&fake.areas, template, e);
         let want = ae::strength(&mut Host { c: &mut Fake::default(), effect: 10, target: 0 }, &e, &t);
         assert_eq!(strength(&mut fake, effect.id), want);
     }
