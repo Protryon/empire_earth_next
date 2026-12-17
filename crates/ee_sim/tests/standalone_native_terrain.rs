@@ -4,7 +4,7 @@
 //! request uses all saved terrain kinds. Texture rules, building images,
 //! unit publication and town installation are outside this fixture.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
-//! and stage neutral, human and first computer player units from the oracle saves.
+//! and stage all players and computer controller records from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
     app::storm::StormSchedule,
@@ -99,11 +99,9 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     assert!(!tail.is_empty());
     if let Some(database) = catalog {
         let catalog = &database.objects;
-        // Stop after the first computer's base record. Its AI extension
-        // must be restored separately before reading any other computers.
-        let computer = seats.local.index() + 1;
-        assert!(computer < seats.count);
-        for index in 0..=computer {
+        let first_computer = seats.local.index() + 1;
+        assert!(first_computer < seats.count);
+        for index in 0..seats.count {
             let before = players;
             let owner = ee_sim::ids::PlayerId::from_index(index).unwrap();
             let state = world_save::NativePlayerState::read(
@@ -119,8 +117,8 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
             let research = state.research.as_ref().unwrap();
             assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
             let player = &staged.player;
-            assert_eq!(player.computer, index == computer);
-            if player.computer {
+            assert_eq!(player.computer, index >= first_computer);
+            if index == first_computer {
                 assert!(staged
                     .units
                     .iter()
@@ -166,8 +164,19 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
             )
             .is_err());
             assert_eq!(short.len(), len);
+            if player.computer {
+                let before = players;
+                let ai = world_save::NativeComputer::read(&mut players, directory.version).unwrap();
+                assert!(ai.running.running && ai.running.favorites_ok);
+                assert!(ai.engine.is_some() && ai.strategy.is_some() && ai.units.is_some());
+                assert!(!ai.centers.is_empty());
+                let mut short = &before[..before.len() - players.len() - 1];
+                let len = short.len();
+                assert!(world_save::NativeComputer::read(&mut short, directory.version).is_err());
+                assert_eq!(short.len(), len);
+            }
         }
-        assert!(!players.is_empty());
+        assert!(players.is_empty());
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
