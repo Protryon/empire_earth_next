@@ -3,9 +3,9 @@
 //! server turn, scenario and AI. An empty optional block means the caller
 //! owns that part of the match. A failed capture is never silently omitted.
 //!
-//! The caller installs fixed definitions and the roster, creates unit
-//! identities (including any separately saved complex units), restores
-//! ordinary properties and terrain, then restores the server turn. Install
+//! Install fixed definitions, roster and upgrade tables, then call
+//! [UnitArchive::install] for an empty seat or [UnitArchive::restore]
+//! for prebuilt identities. Install terrain before the server turn. Install
 //! scenario and AI state after their prerequisites. The input and reply
 //! tapes remain separate. Discard a partially restored destination on error.
 use super::{

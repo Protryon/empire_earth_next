@@ -63,7 +63,9 @@ pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) 
         }
         let id = PlayerId::new(1).unwrap();
         let mut first = Seat::human(id);
-        first.saved = world.player(id).unwrap().saved;
+        let player = world.player(id).unwrap();
+        first.saved = player.saved;
+        first.next_unit = player.rts.mNextUniqueID;
         first.heals_units = true;
         first.saved.mEndOfGameCount = 1;
         let mut second = Seat::computer(

@@ -1,7 +1,8 @@
 //! Portable starting seats for an unpublished match. The roster covers
 //! controller inputs, the player's scalar ledger and team ordering. Units,
 //! technology trees, script state, schedules and the turn are separate.
-//! EERS v1 stores little-endian fields, never group, AI or player addresses.
+//! EERS stores little-endian fields, never group, AI or player addresses.
+//! Version 2 adds the next unit number. Version 1 starts every seat at zero.
 use super::sections::Reader;
 use crate::{
     app::teams_ffi,
@@ -17,6 +18,7 @@ use crate::{
 use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EERS\x01";
+const WITH_CURSORS: &[u8] = b"EERS\x02";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct ComputerSeat {
@@ -32,6 +34,8 @@ pub struct Seat {
     pub id: PlayerId,
     /// Transport slot, independent of the player ID. 0xff means unassigned.
     pub slot: u8,
+    /// The low 24 bits of the next unit ID, independent of surviving units.
+    pub next_unit: u32,
     pub computer: Option<ComputerSeat>,
     pub observer: bool,
     pub sees_all: bool,
@@ -44,6 +48,7 @@ impl Seat {
         Self {
             id,
             slot: id.raw(),
+            next_unit: 0,
             computer: None,
             observer: false,
             sees_all: false,
@@ -60,6 +65,7 @@ impl Seat {
         let handle = player.as_handle();
         player.rts.mPlayerID = u32::from(self.id.raw());
         player.rts.mSlot = self.slot;
+        player.rts.mNextUniqueID = self.next_unit;
         player.rts.mSeesAll = self.sees_all;
         player.rts.mObserverMode = self.observer;
         player.saved = self.saved;
@@ -104,6 +110,9 @@ impl Roster {
                 return Err("expected increasing non-neutral player IDs");
             }
             previous = seat.id.raw();
+            if seat.next_unit > 0xff_ffff {
+                return Err("invalid next unit number");
+            }
             if seat.slot != u8::MAX {
                 let used = slots.get_mut(usize::from(seat.slot)).ok_or("invalid lobby slot")?;
                 if std::mem::replace(used, true) {
@@ -198,6 +207,7 @@ impl Roster {
             seats.push(Seat {
                 id,
                 slot: p.rts.mSlot,
+                next_unit: p.rts.mNextUniqueID,
                 computer,
                 observer: p.rts.mObserverMode,
                 sees_all: p.rts.mSeesAll,
@@ -220,7 +230,8 @@ impl Roster {
 
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         self.validate()?;
-        let mut out = MAGIC.to_vec();
+        let cursors = self.seats.iter().any(|seat| seat.next_unit != 0);
+        let mut out = if cursors { WITH_CURSORS } else { MAGIC }.to_vec();
         out.push(self.seats.len() as u8);
         for seat in &self.seats {
             out.extend([
@@ -237,6 +248,9 @@ impl Roster {
                 out.extend(ai.population_cap.to_le_bytes());
                 out.extend(ai.next_population_time.to_le_bytes());
             }
+            if cursors {
+                out.extend(seat.next_unit.to_le_bytes());
+            }
             write_ledger(&mut out, &seat.saved);
         }
         out.push(self.teams.len() as u8);
@@ -248,7 +262,9 @@ impl Roster {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown roster")?);
+        let cursors = bytes.starts_with(WITH_CURSORS);
+        let magic = if cursors { WITH_CURSORS } else { MAGIC };
+        let mut input = Reader(bytes.strip_prefix(magic).ok_or("unknown roster")?);
         let [count] = input.read()?;
         if usize::from(count) >= PlayerId::MAX_SLOTS {
             return Err("invalid seat count");
@@ -271,7 +287,17 @@ impl Roster {
             } else {
                 None
             };
-            seats.push(Seat { id, slot, computer, observer, sees_all, heals_units, saved: read_ledger(&mut input)? });
+            let next_unit = if cursors { u32::from_le_bytes(input.read()?) } else { 0 };
+            seats.push(Seat {
+                id,
+                slot,
+                next_unit,
+                computer,
+                observer,
+                sees_all,
+                heals_units,
+                saved: read_ledger(&mut input)?,
+            });
         }
         let [count] = input.read()?;
         let mut teams = Vec::new();

@@ -1,4 +1,4 @@
-//! Fixed definitions and the external unit skeleton belong to the caller.
+//! Only fixed definitions belong to the caller for supported off-map units.
 //! The archive restores simulation state in a different, unpublished world.
 use ee_sim::{
     ids::{PlayerId, SavedUnitId, UnitId},
@@ -36,6 +36,7 @@ fn install_unit(world: &mut World) -> UnitId {
 fn source() -> (WorldStore, Server, OfflineRound) {
     let mut world = World::new();
     let mut seat = Seat::human(human());
+    seat.next_unit = 77;
     seat.saved.mResourceCaps[3] = 712;
     Roster { seats: vec![seat], teams: vec![vec![human()]] }.install(&mut world).unwrap();
     let key = install_unit(&mut world);
@@ -81,9 +82,15 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     archive.roster.install(&mut world).unwrap();
     assert_eq!(world.player(human()).unwrap().saved.mResourceCaps[3], 712);
     assert!(units.restore(&mut world).is_err());
-    let key = install_unit(&mut world);
+    units.install(&mut world).unwrap();
+    assert!(units.install(&mut world).is_err());
+    let seat = world.player(human()).unwrap();
+    assert_eq!(seat.rts.mUnitCount, 1);
+    assert_eq!(seat.rts.mNextUniqueID, 77);
+    let unit = world.units().get_by_handle(seat.objects.mFirstUnit.raw() as u64).unwrap();
+    assert_eq!(unit.unit.mHitPoints, 37);
+    assert_eq!(unit.rts.mUnitID, SavedUnitId::from_parts(human(), 1).raw());
     units.restore(&mut world).unwrap();
-    assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 37);
     let destination = WorldStore::new(world);
     let resumed = archive.restore_turn(&destination, None).unwrap();
     let scenario = destination.update(|world| {
@@ -129,7 +136,9 @@ fn truncated_misplaced_and_mismatched_sections_are_rejected() {
     bad[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(MatchArchive::decode(&bad).is_err());
     let two = PlayerId::new(2).unwrap();
-    let other = Roster { seats: vec![Seat::human(two)], teams: vec![vec![two]] }.encode().unwrap();
+    let mut other_seat = Seat::human(two);
+    other_seat.next_unit = 77;
+    let other = Roster { seats: vec![other_seat], teams: vec![vec![two]] }.encode().unwrap();
     bad.clone_from(&bytes);
     assert_eq!(u32::from_le_bytes(bytes[5..9].try_into().unwrap()) as usize, other.len());
     bad[9..9 + other.len()].copy_from_slice(&other);
@@ -140,4 +149,89 @@ fn truncated_misplaced_and_mismatched_sections_are_rejected() {
         bad[start] = 0;
         assert!(MatchArchive::decode(&bad).is_err());
     }
+}
+
+#[test]
+fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        units::tick_driver::offline::UnitArchive,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let class_id = ClassId::new(4);
+    let setup = |world: &mut World| {
+        let mut seat = Seat::human(human());
+        seat.next_unit = 150;
+        Roster { seats: vec![seat], teams: Vec::new() }.install(world).unwrap();
+        let mut class = UnitClass::new();
+        class.fields.mIsComplex = 1;
+        class.fields.mUnitType = 7;
+        world.unit_classes_mut().insert(class_id, class);
+    };
+    let upgrade = |world: &mut World, hp| {
+        let mut stats = UnitClassUpgrade::new(Some(class_id));
+        stats.fields.mMaxHitPoints = hp;
+        let handle = world.register_upgrade(stats);
+        let slots = &mut world.player_mut(human()).unwrap().objects.upgrades;
+        slots.resize(8, 0);
+        slots[7] = handle;
+        StatsHandle::from_u64(handle)
+    };
+    let mut source = World::new();
+    setup(&mut source);
+    let stats = upgrade(&mut source, 100);
+    // Two IDs in the same bucket. List order is the reverse of saved-ID order.
+    let head = install_unit(&mut source);
+    let first = source.units_mut().get_mut(head).unwrap();
+    first.rts.mUnitID = SavedUnitId::from_parts(human(), 129).raw();
+    let id = SavedUnitId::from_parts(human(), 1);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mUnitID = id.raw();
+    unit.rts.mPlayer = Some(human());
+    unit.rts.mPrevious = Some(head);
+    unit.unit.mUnitClass = Some(class_id);
+    unit.unit.mStats = stats;
+    unit.unit.mHitPoints = 78;
+    unit.complex.mReloadTimer = 43;
+    let (tail, handle) = source.units_mut().insert(unit, false);
+    source.units_mut().get_mut(tail).unwrap().unit.mComplexUnit = Some(tail);
+    source.units_mut().get_mut(head).unwrap().rts.mNext = Some(tail);
+    source.units_mut().register_saved_id(id, tail);
+    let seat = source.player_mut(human()).unwrap();
+    seat.rts.mUnitCount = 2;
+    seat.buckets[1].count = 2;
+    seat.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut target = World::new();
+    setup(&mut target);
+    assert!(archive.install(&mut target).is_err());
+    let _ = upgrade(&mut target, 99);
+    assert!(archive.install(&mut target).is_err());
+    assert!(target.units().is_empty());
+    assert_eq!(target.player(human()).unwrap().rts.mUnitCount, 0);
+    let stats = upgrade(&mut target, 100);
+    archive.install(&mut target).unwrap();
+    let player = target.player(human()).unwrap();
+    assert_eq!(player.rts.mUnitCount, 2);
+    assert_eq!(player.rts.mNextUniqueID, 150);
+    assert_eq!(player.buckets[1].count, 2);
+    let root = target.units().id_by_saved(id).unwrap();
+    let unit = target.units().get(root).unwrap();
+    assert_eq!(unit.unit.mStats, stats);
+    assert_eq!(unit.unit.mComplexUnit, Some(root));
+    assert_eq!(unit.complex.mReloadTimer, 43);
+    assert_eq!(unit.unit.mHitPoints, 78);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+}
+
+#[test]
+fn legacy_rosters_start_at_zero_and_invalid_unit_cursors_are_rejected() {
+    let mut roster = Roster { seats: vec![Seat::human(human())], teams: Vec::new() };
+    let bytes = roster.encode().unwrap();
+    assert!(bytes.starts_with(b"EERS\x01"));
+    assert_eq!(Roster::decode(&bytes).unwrap().seats[0].next_unit, 0);
+    roster.seats[0].next_unit = 0x100_0000;
+    assert!(roster.encode().is_err());
 }
