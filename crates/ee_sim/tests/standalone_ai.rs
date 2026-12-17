@@ -51,7 +51,7 @@ fn session_with_micro(
     let mut modules = LuaModules::default();
     modules.insert(
         r"ai\probe.lua".into(),
-        Some(if let Some(body)=micro {
+        Some(if let Some(body) = micro {
             format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
         } else {
             br#"
@@ -1497,8 +1497,12 @@ fn installed_rally_updates_only_the_production_goal_queue() {
 }
 
 fn run_order_probe(store: &Arc<WorldStore>, player: u64, accepted: bool) {
+    run_order_with_manifest(store, player, accepted, false);
+}
+
+fn run_order_with_manifest(store: &Arc<WorldStore>, player: u64, accepted: bool, fills_garrison: bool) {
     let (end, ai) = turn(store, 500);
-    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), fills_garrison, ..Default::default() }];
     ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
     end.finish(501);
     let state = next_save::decode(&script_save(store, player).strategy, 0).unwrap();
@@ -1733,6 +1737,138 @@ fn installed_delete_refunds_only_a_paid_foundation() {
         store.inspect(|world| {
             assert!(world.units().get_by_handle(worker).is_none_or(|u| u.unit.mHitPoints == 0));
             assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps[3], if paid { 14 } else { 7 });
+        });
+        retire(&store, player);
+    }
+}
+
+fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64, u64) {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
+        unit_ids::EEUnitCategory,
+        units::{goals::EeUnitsGoalQueue, group::EE_MOVEMENT_LAND, pm},
+        world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade},
+    };
+    let (store, player, worker) = citizen_with_micro(12, false, Some(script));
+    let carrier = add_producer(&store, player, true);
+    store.update(|world| {
+        install_order_routes(world);
+        let cargo = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
+        cargo.mCanGarrison = true;
+        cargo.mCanEnterLandTransports = true;
+        cargo.mWeight = 1;
+        cargo.mInnerCollisionSphere = 1.;
+        let passenger = world.units_mut().get_by_handle_mut(worker).unwrap();
+        passenger.rts.mTile = Some(TilePos::new(6, 6));
+        passenger.rts.mTileX = 6;
+        passenger.rts.mTileY = 6;
+        passenger.rts.mTileNode = TileNodeHandle::from_u64(1);
+        let class = ClassId::new(52);
+        let row = world.unit_classes_mut().get_mut(class).unwrap();
+        row.fields.mGarrisonCapacity = 4;
+        row.fields.mTransportCapacity = 8;
+        row.fields.mLoadRange = 2.25;
+        row.fields.mUnloadRange = 3.5;
+        row.fields.mUnitType = if garrison { 0x29 } else { 52 };
+        if !garrison {
+            row.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+            row.fields.mIsLandBuildingClass = false;
+            row.fields.mDomains = EE_MOVEMENT_LAND;
+            row.fields.mMaxVelocity = 1.;
+            row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        }
+        let mut stats = UnitClassUpgrade::new(Some(class));
+        stats.fields.mMaxHitPoints = 100;
+        stats.fields.mMaxVelocity = if garrison { 0. } else { 1. };
+        stats.fields.mTerrainMask = 1;
+        let stats = world.register_upgrade(stats);
+        let unit = world.units_mut().get_by_handle_mut(carrier).unwrap();
+        unit.rts.mTileNode = TileNodeHandle::from_u64(2);
+        unit.unit.mStats = StatsHandle::from_u64(stats);
+        unit.complex.mCargoRoom = 8;
+        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: carrier, ..Default::default() }));
+    });
+    (store, player, worker, carrier)
+}
+
+#[test]
+fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
+    use ee_sim::units::boarding::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
+    for (verb, kind) in [("garrison", GOAL_LOAD_GARRISON), ("load", GOAL_LOAD_TRANSPORT)] {
+        let script = format!(
+            r#"
+            local ids = {{0x01000001,0x01000002}}
+            memory.invalid = ai.{verb}(ids,0x01000001) == "refused"
+            local status, _, count = ai.{verb}(ids,0x01000002)
+            memory.order = status == "ok" and count == 1
+        "#
+        );
+        let (store, player, worker, carrier) = boarding_fixture(&script, kind == GOAL_LOAD_GARRISON);
+        run_order_probe(&store, player, true);
+        store.inspect(|world| {
+            let goals = [worker, carrier].map(|handle| {
+                let unit = world.units().get_by_handle(handle).unwrap();
+                let queue = unit.owned_goal_queue(0).unwrap();
+                assert_eq!(queue.goals.len(), 1, "{verb}: {handle}");
+                let goal = queue.goals[0];
+                assert_eq!(world.goals().get_raw(goal).unwrap().kind, kind);
+                goal
+            });
+            assert_ne!(goals[0], goals[1]);
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_unload_sets_a_destination_without_releasing_cargo_early() {
+    use ee_sim::{units::group_obj, world::GoalKind};
+    let (store, player, worker, carrier) = boarding_fixture(
+        r#"
+        memory.invalid = ai.unload({0x01000002},1,1) == "refused"
+        memory.order = ai.unload({0x01000002},6,6) == "ok"
+    "#,
+        false,
+    );
+    store.update(|world| {
+        let passenger = world.units().id_of_handle(worker);
+        let container = world.units().id_of_handle(carrier);
+        let cargo = world.units_mut().get_by_handle_mut(worker).unwrap();
+        cargo.complex.mContainer = container;
+        cargo.rts.mTile = None;
+        cargo.rts.mTileNode = None;
+        let hold = &mut world.units_mut().get_by_handle_mut(carrier).unwrap().complex;
+        hold.mCargo.push(passenger);
+        hold.mCargoRoom = 7;
+    });
+    run_order_probe(&store, player, true);
+    store.inspect(|world| {
+        let owner = world.player_by_handle(player).unwrap();
+        let groups = owner.group_lists.as_ref().unwrap();
+        let group = *groups.pending.iter().chain(&groups.running).next().unwrap();
+        let goal = group_obj::goal_of(world, group);
+        let kind = world.goals().kind_state(goal).unwrap();
+        assert!(matches!(kind, GoalKind::Unload(_)), "{kind:?}");
+        assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.mCargo, [world.units().id_of_handle(worker)]);
+    });
+    retire(&store, player);
+}
+
+#[test]
+fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
+    for allowed in [false, true] {
+        let (store, player, _, carrier) = boarding_fixture(
+            r#"
+            memory.invalid = not ai.garrison_fill(0x01000002,5)
+            memory.order = ai.garrison_fill(0x01000002,2)
+        "#,
+            true,
+        );
+        run_order_with_manifest(&store, player, allowed, allowed);
+        store.inspect(|world| {
+            let hold = &world.units().get_by_handle(carrier).unwrap().complex;
+            assert_eq!(hold.mGarrisonCount, if allowed { 2 } else { 0 });
+            assert_eq!(hold.mGarrisonPopulation, 0);
         });
         retire(&store, player);
     }
