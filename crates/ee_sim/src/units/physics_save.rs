@@ -9,6 +9,9 @@
 
 use crate::units::save_prim::SaveIo;
 
+#[path = "clock_checkpoint.rs"]
+mod checkpoint;
+
 /// `EEPhysics`' plain members (ee/EEPhysics.h), in the class's order.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
