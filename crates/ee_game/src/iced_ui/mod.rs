@@ -174,9 +174,9 @@ pub const FORM_DEBUG_SOUND: u32 = 22;
 pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
 /// The campaign editor screen (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
-/// The LAN lobby screen (`EEFormID::kFormMultiplayer` / `ee_won_lobby` LAN mode).
+/// The LAN lobby screen (`EEFormID::kFormMultiplayer`, the lobby shell's LAN page).
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
-/// The WON Internet lobby & account screens (`ee_won_lobby` Internet/Login mode).
+/// The WON Internet lobby & account screens (the lobby shell's Internet page).
 pub const FORM_WON_INTERNET: u32 = won_internet::FORM_WON_INTERNET;
 /// The generic modal dialog (`EEUIFError`, `screens/dialog.rs`).
 pub const FORM_MODAL_DIALOG: u32 = modal_dialog::FORM_MODAL_DIALOG;

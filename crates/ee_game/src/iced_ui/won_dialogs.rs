@@ -1,7 +1,7 @@
 //! WON Multiplayer Modals, Direct Connect, Launch Wait & Saved-Game File Dialogs
 //! (Phase 2.4c, `docs/progress/iced-migration-plan.md`) in iced.
 //!
-//! Replaces the legacy `ee_won_gui` / `ee_won_lobby` dialog suite with safe Rust iced views.
+//! Replaces the WON lobby's dialog suite with safe Rust iced views.
 //! 1. [`DirectConnectDialog`]: IP/Hostname + Port inputs, Recent/Saved IP history with Add/Remove/Select, Connect & Cancel.
 //! 2. [`LanNameDialog`] and [`LanPortDialog`] collect the player name and validate the broadcast port.
 //! 3. [`PasswordDialog`] & [`AddFriendDialog`]: Masked password prompt & add-friend username prompt.
@@ -31,7 +31,7 @@ pub const FORM_WON_DIALOGS: u32 = 0xEE00_07D1;
 
 /// Default Empire Earth game port (used as default Direct Connect port and LAN port clash check).
 pub const DEFAULT_GAME_PORT: u16 = 33334;
-/// Default WON LAN broadcast port (`ee_won_lobby::prefsobj::EeWonLobbyPrefs::new`: `8585`).
+/// Default WON LAN broadcast port (`crate::lobby::prefs::lan_port`: `8585`).
 pub const DEFAULT_LAN_PORT: u16 = 8585;
 /// Minimum allowed LAN broadcast port.
 pub const MIN_LAN_PORT: u16 = 5000;

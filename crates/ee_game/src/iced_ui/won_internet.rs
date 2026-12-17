@@ -1107,7 +1107,7 @@ pub enum Message {
     Logout,
 }
 
-/// Actions dispatched from the graphics thread back to the UI thread / `ee_won_lobby`.
+/// Actions dispatched from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WonInternetAction {
     Inspect(info::Target, info::Request),

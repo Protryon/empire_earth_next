@@ -776,7 +776,7 @@ pub enum LaunchBlockReason {
     AllSameTeam,
 }
 
-/// Host abstraction for reading staging room state without live sockets or `ee_won_gui`.
+/// Host abstraction for reading staging room state without live sockets.
 pub trait WonStagingHost {
     fn chat_peers(&mut self) -> Vec<WhisperTarget> {
         Vec::new()
@@ -1105,7 +1105,7 @@ pub enum Message {
     LeaveGame,
 }
 
-/// Actions dispatched from the graphics thread back to the UI thread / `ee_won_lobby`.
+/// Actions dispatched from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     SetSlotKind { slot: usize, kind: SlotKind },

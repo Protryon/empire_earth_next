@@ -74,7 +74,7 @@ at a time):
 | the single-instance mutex `MadDocSoftwarePresentsEmpireEarthExpansion` | `EE_TEST_INSTANCE=s<K>` (`lan_game.py`: `s<K>-host`, `s<K>-joiner`) |
 | the TCP protocol's ports 33334/33335 (bound by the local server in single player too) | + 16 (K + 1) (`EE_TEST_PORT_OFFSET` -> `gPlatSimPortOffset`) |
 | the LAN discovery port 8585 (bound with address reuse: every game on it sees every LAN game) and the host's pocket lobby port 8888 | + 16 (K + 1) (`lan_port`; WON's `LobbyTestPortOffset`), so a slot's LAN list shows only its own games; the default game name is `lantest<K>` |
-| the stage (exe, data links, `config.yaml`, `Logs/`, `_wonlobbypersistent.dat`) | `build/fixture_game/stage-s<K>` |
+| the stage (exe, data links, `config.yaml`, `Logs/`) | `build/fixture_game/stage-s<K>` |
 | the evidence directories (named by the start second) | `build/fixture_game/<time>-s<K>`, `build/lan_game/<time>-s<K>` |
 | legacy `game_session.py` | `--instance K+1` (its stage `windowed_f_<K+1>`, the debugger's mutex bypass and port offset, the same 16 (K + 1)) |
 

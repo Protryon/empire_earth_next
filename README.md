@@ -53,7 +53,8 @@ There is no aim to stay compatible with the original's data files, saved games o
   player; "Boom", an economic opener; and "Age of AI", a port of Grille's
   [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
 - **Movies:** none. The game skips them, as the original did when a movie file was missing.
-- **Online:** the original online services are long gone. The lobby works for LAN games.
+- **Online:** the original online services are long gone. Internet games run through our own lobby server
+  (`ee_lobby_server`) and its relay; LAN and Direct Connect games through a lobby the host runs in the game.
 - **UI (`iced` migration)** — All screens use iced by default. Model-backed menus ignore their old
   `ui_iced` settings. The HUD, scenario editor and multiplayer screens still have switches during
   migration. Remove the `ui_iced` block from an older `config.yaml` to restore the defaults.
