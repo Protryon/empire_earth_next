@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 222, 2026-12-17. Simulation checkpoint `7f024c3a5a`. Fetch `origin/rust`
+Round 226, 2026-12-17. Simulation checkpoint `4caf5db683`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -172,6 +172,7 @@ removed from the count before measuring round 65.
 | 215–216 (`5b1c75181d`) | 0 | 0 | 0 | 0 | 0 |
 | 217–218 (`c40ca29552`) | 0 | 0 | 0 | 0 | 0 |
 | 219–222 (`7f024c3a5a`) | 0 | 0 | 0 | 0 | 0 |
+| 223–226 (`4caf5db683`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -642,6 +643,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 215–216 | 22 | 54 | 76 | 1,112 |
 | 217–218 | 20 | 47 | 67 | 1,110 |
 | 219–222 | 19 | 43 | 62 | 1,112 |
+| 223–226 | 19 | 43 | 62 | 1,107 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1635,6 +1637,26 @@ both manifests. After unloading the inner carrier it can move and release
 its own passengers. The loader rejects cycles before changing the roster.
 See [the tick plan](ee-sim-deterministic-engine.md) for remaining gaps.
 
+## Rounds 223–226
+
+The simulation now resolves the editor placement map and the transfer of
+departing aircraft. The game supplies script bytes. The transfer keeps the
+post-conversion aircraft and its original flight timing. A foreign editor
+map handle is rejected. The AI uses the installed controller to identify
+human tribute recipients. The trace path writes enabled lines directly to
+debug output, including early lines previously sent to stderr.
+
+Point patrol checkpoints carry both group and member routes, current target,
+references and direction. An installed land unit can continue the registered
+GetNextPatrolPoint script after restore. The test rejects missing physics and
+compares the next destination. Town holds and empty routes remain unsupported.
+
+Timer reporting belongs to each physics session. A stop acknowledgement follows
+shutdown and debt clearing. Network startup still needs a separate change.
+Effect drawing no longer retains gameplay RNG. Media setup still needs a
+session check and can draw from the game stream. A restored particle can
+resume at its saved headless position instead of its last displayed position.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1696,13 +1718,23 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
+**Rounds 223–226 evidence.** At `4caf5db683` the Linux Rust gate passed
+9,659 tests with eight ignored. The simulation suite passed 5,282 with
+one ignored. Windows x64 cross-target Clippy, the source checks and all
+three 4,096-tick comparisons passed. The physics trace had 1,782 events,
+lockstep 4b82355e and digest a27725ecb25ceb02. Discard the first release
+run because duplicate workers shared its directories.
+
 **Rounds 219–222 evidence.** At `7f024c3a5a` the Linux Rust gate passed
 9,633 tests with eight ignored. The simulation suite passed 5,261 with
 one ignored. Windows x64 cross-target Clippy, ownership checks and three
 4,096-tick comparisons passed. The release build at `ffecedcdf2` differs
 only in two test fixture kinds and documentation. Its Linux tour, two-AI
-game and LAN session passed. Full multi-seed and native Windows checks
-remain outstanding.
+game and LAN session passed. The editor, all 28 scenarios, eight save/load
+comparisons and path continuation passed. All 12 seed-2 profiles matched 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+Full multi-seed and native Windows checks remain outstanding.
 
 **Rounds 217–218 evidence.** On `c40ca29552` the Linux Rust gate passed
 9,616 tests with eight ignored. The simulation suite passed 5,246 with one

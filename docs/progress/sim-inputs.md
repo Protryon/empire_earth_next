@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 222. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 226. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,14 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 222
+## Match inputs through round 226
+
+Restore the land physics and registered script before advancing a patrol.
+Keep route point order, current goal, direction and both group and member
+links. Preserve the initial angle, growth and color motion of scenario units
+without rerolling. Drain outstanding placement and registration work before
+saving. Select editor terrain by session identity. Aircraft departure needs
+the script and class data, and the simulation applies the ownership change.
 
 Tick admission and the one-shot start notification use shared saved-state
 operations. Compare the clock bytes across restore before and after the
