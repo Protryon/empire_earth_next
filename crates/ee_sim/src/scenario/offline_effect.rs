@@ -169,8 +169,7 @@ fn check_object(
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
     match e.mObjectAction {
-        0..=4 | 9 | 10 => {}
-        11 if !e.mUsesPercent => {}
+        0..=4 | 9..=11 => {}
         5 if e.mTaskAction == 2 => {}
         6 if matches!(e.mTaskAction, 0..=2 | 4) => {}
         7 => match e.mStance {
@@ -279,6 +278,24 @@ fn check_object(
                 continue;
             }
             let root = world.units().get_by_handle(unit.complex_handle).ok_or(unsupported)?;
+            if e.mObjectAction == 11 && e.mUsesPercent {
+                // Immediate facing reapplies the root's transform and settles it
+                // on the terrain. A different tile would also trigger relocation.
+                let map = crate::units::rec::MapSource::Order.select(world).ok_or(unsupported)?;
+                let pose = &root.physical_model.location.m;
+                let (x, y) = (root.rts.mTileX, root.rts.mTileY);
+                if root.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
+                    || !pose[0][3].is_finite()
+                    || !pose[1][3].is_finite()
+                    || ee_base::math::um::floor(pose[0][3]) != x
+                    || ee_base::math::um::floor(pose[1][3]) != y
+                    || !map.terrain.is_valid_tile(x as u32, y as u32)
+                    || map.tile(i64::from(x), i64::from(y)).is_none()
+                {
+                    return Err(unsupported);
+                }
+                continue;
+            }
             // A missing primary queue silently drops the newly allocated goal.
             if root.owned_goal_queue(0).is_none() {
                 return Err(unsupported);
