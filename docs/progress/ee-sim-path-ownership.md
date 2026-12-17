@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `0ce862e42e`. All counts are static Rust call sites. File paths
+Inventory at `bcd76eb7fe`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -36,27 +36,29 @@ restores them on success or unwind. No reservation destructor borrows World.
 
 ## Remaining World access
 
-The first slot-free implementation had five direct World edits. The opening
-edit now detaches only when necessary. Queue return and callback publication
-share one generation check and one World edit. Three direct sites remain.
+The first slot-free implementation had five direct World edits in
+`astar/pm.rs`. Two remain. The separate search pool also has one edit
+for ownership of machine storage.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2694` | Resolve inputs, prepare the operation and detach queues for immediate work |
-| `astar/pm.rs:2159` | Complete the command, release a walker, or publish queues for nested work |
-| `astar/pm.rs:2199` | Reclaim queues and restore the reservation after a callback |
+| `astar/pm.rs:2726` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2188` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/search_pool.rs:75` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
 
-There are 15 calls to `during_callback` in `astar/pm.rs`, down from 27.
+There are 15 places that suspend queues for nested work, down from 27.
+Fourteen use `during_callback`. Expansion at line 1050 suspends directly
+so its result can update the next step budget while reclaiming the queues.
 Three other sites publish queues conditionally for a destructor. These
-cover a node holder at line 536, machine and node retirement at line 642,
-and bounded search retirement at line 1060.
+cover a node holder at line 556, machine and node retirement at line 662,
+and bounded search retirement at line 1089.
 
 | Lines | Calls | Action |
 |---|---:|---|
-| 368, 391, 1030 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
-| 678, 686 | 2 | Release on an uninstalled manager or discard storage after a callback |
-| 864–981 | 6 | Start, run or apply a new graph, short or full tile path |
-| 1712, 1770, 1796, 1805 | 4 | Load tile or graph and notify matched or unmatched request owners |
+| 386, 411, 1050 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
+| 698, 706 | 2 | Release on an uninstalled manager or discard storage after a callback |
+| 884–1001 | 6 | Start, run or apply a new graph, short or full tile path |
+| 1741, 1799, 1825, 1834 | 4 | Load tile or graph and notify matched or unmatched request owners |
 
 ## Queued expansion
 
@@ -70,8 +72,10 @@ When a quiet search completes, `QueuePass` carries the spent budget and
 the completed node into delivery. The driver pins the node and applies
 its result without expanding it again. Fresh tile setup, ASRN and ASGR
 still use the detached driver. During the writer, the live queues are
-available for reentry but the active machine is absent. A reset or
-replacement invalidates the old node before rotation or delivery. PMRQ
+available for reentry but the active machine is absent. After a writer
+returns, the manager checks the installation, pool, queued node and machine
+handle before growing the limit. This avoids a second machine edit. A reset
+or replacement invalidates the old node before rotation or delivery. PMRQ
 observes the final queue order after the search writers return.
 
 ## Retirement order
@@ -108,5 +112,5 @@ release or application, reuse of request and machine IDs, abandoned ticks
 and loads, panic recovery, and reinstall between sector output and completion.
 Compare PMRQ and sector capture streams and save/load against the previous tip.
 
-Recount with `rg -n '\.lock\(|\.update\(|\.inspect\(' crates/ee_sim/src/astar/{pm,pm_land}.rs`
-and `rg -n 'during_callback\(' crates/ee_sim/src/astar/pm.rs`.
+Recount with `rg -n '\.lock\(|\.update\(|\.inspect\(' crates/ee_sim/src/astar/{pm,pm_land,search_pool}.rs`
+and `rg -n 'during_callback\(|guard\.0\.suspend\(' crates/ee_sim/src/astar/pm.rs`.
