@@ -120,7 +120,14 @@ impl SessionClock {
     }
 
     pub(crate) fn standalone_speed(&self) -> Option<f32> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).standalone_speed
+        self.standalone_time_and_speed().map(|(_, speed)| speed)
+    }
+
+    /// Sample both fields under one guard. A staged live session has no
+    /// standalone rate even when its saved clock is already populated.
+    pub(crate) fn standalone_time_and_speed(&self) -> Option<(u32, f32)> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.standalone_speed.map(|speed| (state.saved.mGameTime as u32, speed))
     }
 
     pub(super) fn update_rate(&self, speed: f32, standalone: bool, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
