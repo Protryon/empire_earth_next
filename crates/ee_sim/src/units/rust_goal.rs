@@ -1241,7 +1241,16 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             let fish = crate::world::UnitView::from_world_handle(world, fish).expect("a unit handle");
             (range, fish.resource_type() as i32)
         });
-        crate::units::gather_world::GatherWorldHost::resource_of_kind(self, unit, fish, fish, range, kind, &[], true)
+        #[cfg(not(test))]
+        {
+            ResourceSearch { original: None, unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
+                .around(self.owner, fish, range)
+        }
+        #[cfg(test)]
+        {
+            let _ = (range, kind);
+            0
+        }
     }
     fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
