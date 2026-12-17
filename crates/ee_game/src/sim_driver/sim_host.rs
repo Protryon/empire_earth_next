@@ -790,7 +790,7 @@ pub(super) fn end_sweep(
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_render::gfx::effect_sweep::ee_gfx_effects_sweep(token);
+        ee_render::gfx::effect_sweep::sweep(token);
         recording.flush_combat();
         recording.close();
         return;

@@ -175,19 +175,19 @@ impl ManagerHost for Objects<'_> {
         record(e, |r| r.saved = saved)
     }
     fn reference(&mut self, e: effect_store::EffectKey) {
-        obj::ee_gfx_effect_reference(ep(e))
+        ep(e).reference()
     }
     fn release(&mut self, e: effect_store::EffectKey) {
-        obj::ee_gfx_effect_release(ep(e))
+        ep(e).release()
     }
     fn set_up(&mut self, e: effect_store::EffectKey) -> i32 {
-        obj::ee_gfx_effect_set_up(self.token, ep(e))
+        ep(e).set_up(self.token)
     }
     fn step(&mut self, e: effect_store::EffectKey, tick: effect_store::EffectTick) -> i32 {
         step(self.token, ep(e), tick)
     }
     fn repair(&mut self, e: effect_store::EffectKey) -> i32 {
-        obj::ee_gfx_effect_repair(self.token, ep(e))
+        ep(e).repair(self.token)
     }
     fn above_detail(&mut self, e: effect_store::EffectKey) -> bool {
         let g = self.token.graphic(arena::with(ep(e), |fx| fx.head.graphic_effect) as usize);
@@ -195,16 +195,16 @@ impl ManagerHost for Objects<'_> {
         g.fields().mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
     fn new_loaded(&mut self, kind: u32) -> effect_store::EffectKey {
-        ee_gfx_effect_new_loaded(self.m.units, kind).map_or(0, EffectId::key)
+        EffectId::new_loaded(self.m.units, kind).map_or(0, EffectId::key)
     }
     fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         // the manager's own file (the one `file` wraps)
         let file = self.file.expect("the manager's file");
-        obj::ee_gfx_effect_load(self.token, ep(e), file, self.major, self.minor)
+        ep(e).load(self.token, file, self.major, self.minor)
     }
     fn save<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         let file = self.file.expect("the manager's file");
-        obj::ee_gfx_effect_save(self.token, ep(e), file, self.major, self.minor)
+        ep(e).save(self.token, file, self.major, self.minor)
     }
     fn goals_update(&mut self) {
         self.m.goals.borrow_mut().update_in(self.token, self.m.units, &mworld().goals);
@@ -217,14 +217,17 @@ impl ManagerHost for Objects<'_> {
     }
 }
 
-/// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; null for a kind without one).
-pub fn ee_gfx_effect_new_loaded(units: &'static obj::EffectOwner, kind: u32) -> Option<EffectId> {
-    if !crate::gfx::effect_kinds::loadable(kind as i32) {
-        return None;
+impl EffectId {
+    /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; none for a kind without
+    /// one).
+    pub fn new_loaded(units: &'static obj::EffectOwner, kind: u32) -> Option<EffectId> {
+        if !crate::gfx::effect_kinds::loadable(kind as i32) {
+            return None;
+        }
+        let e = EffectId::new(units);
+        e.begin(kind as i32);
+        Some(e)
     }
-    let e = obj::ee_gfx_effect_new(units);
-    obj::ee_gfx_effect_begin(e, kind as i32);
-    Some(e)
 }
 
 // ---- the damage controller's step (its children through the game's manager)
@@ -319,18 +322,18 @@ pub(super) fn goal_destroy(handle: u32) {
 pub(super) fn goal_move_line(handle: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
     let Some(e) = find_current(handle) else { return };
     let (from, to) = (*from, *to);
-    obj::ee_gfx_effect_set_end(e, false, from);
-    obj::ee_gfx_effect_set_end(e, true, to);
+    e.set_end(false, from);
+    e.set_end(true, to);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = from.x;
     t.m[1][3] = from.y;
     t.m[2][3] = from.z;
-    obj::ee_gfx_effect_set_transformation(e, t);
+    e.set_transformation(t);
 }
 
 pub(super) fn goal_move_icon(handle: u32, to: &Ge3DPoint) {
     if let Some(e) = find_current(handle) {
-        obj::ee_gfx_effect_set_location(e, *to);
+        e.set_location(*to);
     }
 }
 
@@ -539,7 +542,7 @@ impl EeGfxEffectManager {
     pub fn replace_unit(&self, old: u64, new: u64) {
         let mut e = self.first();
         while let Some(effect) = e {
-            obj::ee_gfx_effect_replace_unit(effect, old, new);
+            effect.replace_unit(old, new);
             e = self.next(effect);
         }
     }
@@ -551,7 +554,7 @@ impl EeGfxEffectManager {
         let mut e = self.first();
         while let Some(effect) = e {
             e = self.next(effect);
-            obj::ee_gfx_effect_elevation_changed(token, effect, left, top, right, bottom);
+            effect.elevation_changed(token, left, top, right, bottom);
         }
     }
 
@@ -588,7 +591,7 @@ impl EeGfxEffectManager {
             f.write_bool(local_only);
             f.write_bool(saved);
             if saved {
-                obj::ee_gfx_effect_save(token, ep(e), &file, w.save_major, w.save_minor);
+                ep(e).save(token, &file, w.save_major, w.save_minor);
             }
             count += 1;
         }
