@@ -127,6 +127,7 @@ pub fn map_state(state: &service::LobbyState, local: &Local) -> LobbyState {
         staging: state.staging.clone(),
         staging_chat,
         identity: local.identity.clone(),
+        lan_member: state.connection.lan_member().cloned(),
     }
 }
 
