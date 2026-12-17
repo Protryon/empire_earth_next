@@ -715,7 +715,6 @@ pub trait GroupHost {
     fn path_cancel(&mut self, path: u64);
     /// the unit's `SetGroupPathGoals(points)`
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]);
-    fn clear_build_targets(&mut self, unit: u64);
     /// `gUserInterface->PostMessage424Once()`
     fn post_selection(&mut self, owner: &SharedWorld);
     fn post_saved_group(&mut self, owner: &SharedWorld, index: i32);
@@ -1067,6 +1066,15 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
     world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
     assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
+}
+
+/// Wire IDs keep empty slots distinct from stale, nonzero handles.
+pub(super) fn command_id(world: &World, member: u64) -> u32 {
+    if member == 0 {
+        u32::MAX
+    } else {
+        world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
+    }
 }
 
 /// `GetFirstUnit()`: 0 when empty.
@@ -2750,6 +2758,28 @@ impl OrderEnd {
         }
     }
 
+    /// Leave the old goal base and group link visible through its destructor.
+    /// Resume by deallocating that exact generation, even after a replacement.
+    pub(super) fn retire(
+        self,
+        world: &mut World,
+        group: u64,
+        released: Option<u64>,
+    ) -> Option<super::goal_obj::PendingDelete> {
+        if let Some(goal) = released {
+            super::goal_obj::dealloc_in(world, goal);
+        } else {
+            let goal = self.goal(world, group);
+            if let Some(pending) = super::goal_obj::PendingDelete::prepare(world, goal) {
+                return Some(pending);
+            }
+        }
+        if let Some(player) = self.publish(world, group) {
+            group_lists_mut(world, player).finished.push(group);
+        }
+        None
+    }
+
     pub(super) fn publish(self, world: &mut World, group: u64) -> Option<u64> {
         let group = group as G;
         if matches!(self, Self::Clear) {
@@ -2983,11 +3013,34 @@ pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
     }
 }
 
-/// `ResetUnitsPaths()`: every unit's build targets cleared.
-pub fn reset_units_paths<H: GroupHost>(h: &mut H, g: G) {
-    for unit in h.inspect(|world, _| units(world, g)) {
-        if unit != 0 {
-            h.clear_build_targets(unit);
+/// Freeze the original group order. A build-target destructor can change
+/// membership or remove the builder. Resume only the same generation,
+/// leaving any new builder's queue alone.
+pub(super) struct ResetPaths {
+    builders: std::vec::IntoIter<u64>,
+    suspended: Option<crate::ids::UnitId>,
+}
+
+impl ResetPaths {
+    pub(super) fn begin(world: &World, group: G) -> Self {
+        Self { builders: units(world, group).into_iter(), suspended: None }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
+        use super::{cu_world::BuildQueueStep, step::UnitStep};
+        loop {
+            let (builder, phase) = match self.suspended.take() {
+                Some(id) => (UnitStep::retained(world, id), BuildQueueStep::RemoveFront),
+                None => {
+                    let handle = self.builders.find(|&unit| unit != 0)?;
+                    (UnitStep::for_tick(world, handle), BuildQueueStep::Start)
+                }
+            };
+            let key = builder.key;
+            if let Some(last) = builder.drain_targets(phase) {
+                self.suspended = key;
+                return Some(last);
+            }
         }
     }
 }
