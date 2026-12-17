@@ -312,6 +312,31 @@ fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order()
 }
 
 #[test]
+fn member_path_phases_survive_without_the_original_formation() {
+    use ee_sim::world::GoalKind;
+    let (mut world, key) = issued_route();
+    let order = world.units().get(key).unwrap().complex.mActiveGoal.unwrap();
+    for phase in 1..=5 {
+        let GoalKind::Location(goal) = &mut world.goals_mut().get_mut(order).unwrap().state else { unreachable!() };
+        goal.group_path_state = phase;
+        let snapshot = UnitArchive::capture(&world);
+        if phase == 5 {
+            assert!(snapshot.is_err());
+            continue;
+        }
+        let bytes = snapshot.unwrap().encode().unwrap();
+        assert_eq!(&bytes[..4], b"EEU7");
+        let mut fresh = prepared();
+        UnitArchive::decode(&bytes).unwrap().install(&mut fresh).unwrap();
+        let active = fresh.units().get_by_saved(saved()).unwrap().complex.mActiveGoal.unwrap();
+        let GoalKind::Location(goal) = &fresh.goals().get(active).unwrap().state else { unreachable!() };
+        assert_eq!(goal.group_path_state, phase);
+        assert!(!goal.group_movement);
+        assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+    }
+}
+
+#[test]
 fn refuse_partial_shared_or_grouped_orders_and_changed_goal_identity() {
     let (mut world, key) = issued_route();
     let archive = UnitArchive::capture(&world).unwrap();
