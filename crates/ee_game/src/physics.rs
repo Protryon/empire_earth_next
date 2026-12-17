@@ -1581,7 +1581,8 @@ pub fn ee_physics_queue_message(p: *mut c_void, message: P) {
 
 /// UI completion of the displayed message, including explicit dismissal.
 #[cfg(not(test))]
-pub(crate) fn post_dialog_completion(p: *mut c_void, key: usize) -> u32 {
+pub(crate) fn post_dialog_completion(key: usize) -> u32 {
+    let p = crate::gamecpp::globals::get!(gPhysics);
     h(O::ThreadPost, this(p), &[0x508, key as i64]) as u32
 }
 

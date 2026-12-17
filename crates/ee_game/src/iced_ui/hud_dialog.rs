@@ -160,7 +160,7 @@ pub(crate) fn pump() {
 fn finish(key: Option<usize>) -> u32 {
     #[cfg(not(test))]
     {
-        key.map_or(0, |key| crate::physics::post_dialog_completion(crate::gamecpp::globals::get!(gPhysics), key))
+        key.map_or(0, crate::physics::post_dialog_completion)
     }
     #[cfg(test)]
     {
