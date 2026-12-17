@@ -36,6 +36,13 @@ fn empty() -> World {
 
 fn registered() -> WorldStore {
     let mut world = empty();
+    let tree = world.tech_mut().new_tree();
+    world.player_mut(slot()).unwrap().objects.mTechnologies = Some(tree);
+    let epoch = world.tech_mut().prepare_epoch(tree, 0);
+    let citizen = world.tech_mut().prepare_node(epoch);
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().index_database_node(epoch, 0, citizen);
     let owner = world.player_handle(slot());
     let actors = [A, B].map(|id| {
         let mut actor = Box::new(Unit::new(true));
