@@ -181,7 +181,7 @@ impl Opponent {
                 return Err(invalid("invalid opponent strategy"));
             }
             store.update(|world| {
-                if !units_bind::units_load(world, cp, saved.units) {
+                if !units_bind::checkpoint::restore(world, slot(), saved.units) {
                     return Err(invalid("invalid opponent units"));
                 }
                 saved.replies.restore(world, disconnected()).map_err(invalid)
@@ -209,12 +209,14 @@ impl Opponent {
             }
         });
         let mut strategy = Vec::new();
-        let mut units = Vec::new();
         let cp = CpHandle::from(self.player);
         if !next_game::next_save(self.store.as_ref(), cp, &mut strategy) {
             return Err(invalid("opponent save failed"));
         }
-        units_bind::units_save(self.store.as_ref(), cp, &mut units);
+        let units = self
+            .store
+            .inspect(|world| units_bind::checkpoint::save(world, slot()))
+            .ok_or_else(|| invalid("opponent units save failed"))?;
         for block in [strategy, units, replies] {
             let len = u32::try_from(block.len()).map_err(|_| invalid("opponent block too large"))?;
             out.extend(len.to_le_bytes());

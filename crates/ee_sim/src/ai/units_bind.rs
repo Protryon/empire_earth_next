@@ -601,6 +601,36 @@ fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> O
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
 }
 
+fn installed_extent(world: &crate::World) -> (i32, i32) {
+    let Some(map) = world.map() else { return (0, 0) };
+    let size = host_ops::map_size(world, true);
+    // A restored map can precede its path manager. Use the saved
+    // playable extent, or the tile grid for a square fixture.
+    if size != (0, 0) {
+        size
+    } else if map.rts.mL195614 > 0 && map.rts.mL195610 > 0 {
+        (map.rts.mL195614, map.rts.mL195610)
+    } else {
+        (map.rts.mSize, map.rts.mSize)
+    }
+}
+
+/// Allocate only grids supported by installed terrain. The scalar dimensions
+/// are also visible to Lua during map setup, before the tiles are installed.
+fn installed_danger_size(world: &crate::World) -> (i32, i32) {
+    let (w, h) = installed_extent(world);
+    let Some(map) = world.map() else { return (0, 0) };
+    if w <= 0
+        || h <= 0
+        || w > i32::MAX - DANGER_CELL
+        || h > i32::MAX - DANGER_CELL
+        || i64::from(w) * i64::from(h) > map.grid_len() as i64
+    {
+        return (0, 0);
+    }
+    (w, h)
+}
+
 /// `EECPUnitsDangerBuild`: the threat layer from what the player sees and remembers and where its citizens were
 /// hurt, the lost layer, the influence layer
 fn danger_build(
@@ -678,7 +708,7 @@ impl MicroScan {
     pub(super) fn next(&mut self, world: &mut crate::World, now: i32, installed: bool) -> Option<MicroDeadline> {
         let slots = self.slots.get_or_insert_with(|| {
             // Sample both dimensions and the roster on the first seat.
-            self.size = host_ops::map_size(world, true);
+            self.size = if installed { installed_danger_size(world) } else { host_ops::map_size(world, true) };
             let count = if installed {
                 crate::ids::PlayerId::MAX_SLOTS as u64
             } else {
@@ -1002,17 +1032,7 @@ fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if input.world.is_some() || !l.standalone() {
             return host_ops::map_size(world, input.map().is_some());
         }
-        let Some(map) = world.map() else { return (0, 0) };
-        let size = host_ops::map_size(world, true);
-        // A restored map can precede its path manager. Use the saved
-        // playable extent, or the tile grid for a square fixture.
-        if size != (0, 0) {
-            size
-        } else if map.rts.mL195614 > 0 && map.rts.mL195610 > 0 {
-            (map.rts.mL195614, map.rts.mL195610)
-        } else {
-            (map.rts.mSize, map.rts.mSize)
-        }
+        installed_extent(world)
     });
     set_int(l, c"width", w);
     set_int(l, c"height", h);
@@ -3188,6 +3208,10 @@ pub fn units_load(world: &mut crate::World, me: CpHandle, bytes: &[u8]) -> bool 
     }
     LoadUnits(me, bytes).apply_in(world)
 }
+
+/// Portable replay also preserves the last sampled danger layers.
+#[path = "units_checkpoint.rs"]
+pub mod checkpoint;
 
 // the rest of the bindings (lane A round 2)
 #[path = "units_more.rs"]

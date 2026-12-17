@@ -129,6 +129,11 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 8 then
+                    memory.threat = ai.danger(0, 0)
+                    memory.lost = ai.danger(0, 0, "lost")
+                    memory.influence = ai.danger(0, 0, "influence")
+                end
                 if memory.width == 9 then memory.near = ai.enemy_near(2, 2) end
                 if memory.width == 1 then
                     local resources = ai.resources({has_room=true})
@@ -732,6 +737,98 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         }
     }
     retire(&store, player);
+}
+
+#[test]
+fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
+    use ee_sim::{
+        ai::units_bind::checkpoint,
+        ids::ClassId,
+        world::{Map, UnitClass, UnitClassUpgrade},
+    };
+    fn match_with_attack(attack: f32) -> (Arc<WorldStore>, u64) {
+        let (store, player, _) = session(None);
+        store.update(|world| {
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 8;
+            map.reset_grid(64);
+            world.install_map(map);
+            let class = ClassId::new(0);
+            world.unit_classes_mut().insert(class, UnitClass::new());
+            let mut upgrade = UnitClassUpgrade::new(Some(class));
+            upgrade.fields.mAttack = attack;
+            let mut opponent = Box::new(Player::new());
+            install_groups(world, &mut opponent);
+            opponent.rts.mPlayerID = 2;
+            opponent.objects.upgrades = vec![world.register_upgrade(upgrade)];
+            world.set_player(PlayerId::new(2).unwrap(), opponent);
+            let initial = units_save::UnitsSave {
+                memory: vec![units_save::EeAiUnitsRemembered {
+                    id: 42,
+                    player: 2,
+                    hit_points: 10,
+                    ..Default::default()
+                }],
+                trades: vec![[0, 0, 130, 10]],
+                memory_ms: 2000,
+                ..Default::default()
+            };
+            assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&initial)));
+        });
+        (store, player)
+    }
+
+    fn assert_layers(store: &WorldStore, player: u64, threat: i64) {
+        let saved = script_save(store, player);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (name, value) in [("threat", threat), ("influence", -10 * threat), ("lost", 12)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Int(value))),
+                "{name} expected {value}: {values:?}"
+            );
+        }
+    }
+
+    let slot = PlayerId::new(1).unwrap();
+    let (original, player) = match_with_attack(8.);
+    let (parallel, other) = match_with_attack(16.);
+    play(&original, 1, &mut ReplyReplay::default());
+    play(&parallel, 1, &mut ReplyReplay::default());
+    assert_layers(&original, player, 6);
+    assert_layers(&parallel, other, 12);
+    let bytes = original.inspect(|w| checkpoint::save(w, slot)).unwrap();
+    let saved = script_save(&original, player);
+    let replies = original.inspect(ReplyCheckpoint::save).unwrap();
+    let (resumed, restored) = match_with_attack(8.);
+    let cp = CpHandle::from(restored);
+    assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
+    resumed.shared().clock.update(|clock| *clock = original.shared().clock.saved());
+    resumed.shared().random.set_seed(original.shared().random.seed());
+    resumed.update(|world| {
+        let before = checkpoint::save(world, slot).unwrap();
+        for end in [0, 5, 13, bytes.len() - 1] {
+            assert!(!checkpoint::restore(world, slot, &bytes[..end]));
+            assert_eq!(checkpoint::save(world, slot).unwrap(), before);
+        }
+        assert!(checkpoint::restore(world, slot, &bytes));
+        replies.restore(world, config(true)).unwrap();
+        assert_eq!(checkpoint::save(world, slot).unwrap(), bytes);
+    });
+    // Tick 2 reuses the previous sample. Tick 3 ages the remembered enemy.
+    for (tick, threat) in [(2, 6), (3, 2), (4, 2), (5, 0)] {
+        play(&resumed, tick, &mut ReplyReplay::default());
+        play(&parallel, tick, &mut ReplyReplay::default());
+        play(&original, tick, &mut ReplyReplay::default());
+        assert_layers(&parallel, other, 2 * threat);
+        assert_layers(&resumed, restored, threat);
+        assert_eq!(script_save(&resumed, restored), script_save(&original, player));
+        assert_eq!(resumed.inspect(|w| checkpoint::save(w, slot)), original.inspect(|w| checkpoint::save(w, slot)));
+    }
+    retire(&original, player);
+    retire(&parallel, other);
+    retire(&resumed, restored);
 }
 
 #[test]
