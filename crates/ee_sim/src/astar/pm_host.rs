@@ -454,6 +454,7 @@ impl UnitStart {
     /// Sample endpoints and the unit's search policy together. Only a graph
     /// callback can intervene before charging the tile request to the unit.
     fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
+        let unit = step.handle;
         let mut resumed = None;
         let (from, to, graph) = match origin {
             PathOrigin::AfterGraph { endpoints, attempt } => {
@@ -499,7 +500,7 @@ impl UnitStart {
             let (request, missing) = TileRequest::for_step(step, endpoints.tiles[1], attempt)?;
             (UnitSearch::Tile(request), missing)
         };
-        Some((Self { from, raw_to: to, endpoints, search }, missing))
+        Some((Self { unit, from, raw_to: to, endpoints, search }, missing))
     }
 }
 
@@ -527,7 +528,7 @@ pub trait PathUnits {
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
     fn drop_path(&mut self, unit: u64);
     fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart>;
+    fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart>;
     /// Complete the path and sample the waypoints for a possible detour.
     fn path_done(&mut self, unit: u64) -> PathPosition;
 }
@@ -578,8 +579,17 @@ impl PathUnits for PathServices<'_> {
             self.path_done(unit);
         }
     }
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart> {
-        let (start, missing) = UnitStep::for_owner(self.owner, unit, |step| UnitStart::prepare(step, origin))?;
+    fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart> {
+        let source = match walker {
+            PathWalker::Handle(h) => StepUnit::Handle(h),
+            PathWalker::Saved(id) => StepUnit::Saved(id),
+        };
+        let (start, missing) = UnitStep::for_owner(self.owner, source, |step| {
+            if matches!(walker, PathWalker::Saved(_)) && complex_handle(step.world, step.handle) == 0 {
+                return None;
+            }
+            UnitStart::prepare(step, origin)
+        })?;
         missing.emit();
         Some(start)
     }
