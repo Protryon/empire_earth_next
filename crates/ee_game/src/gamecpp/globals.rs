@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 40);
+        assert_eq!(NAMES.len(), 39);
         for retired in [
             "gDataPath",
             "gPhysicsSteppingUnit",
@@ -321,6 +321,7 @@ mod tests {
             "gCameraFollowing",
             "gDeferComputerPlayerRestore",
             "gMousePointer",
+            "gRasterizer",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }
