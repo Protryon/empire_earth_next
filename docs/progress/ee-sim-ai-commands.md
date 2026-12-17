@@ -31,6 +31,12 @@ unit action scripts. The sight spell spends the caster's power once,
 temporarily expands visible terrain, and restores the original radius when
 its lifetime ends. Tiles outside that radius remain explored.
 
+A land transport boards a passenger and unloads it on an adjacent tile.
+Boarding removes the passenger from the map and consumes one cargo slot.
+Unloading restores map occupancy and the slot. The fixture loads a native
+route graph because path requests use sub-sectors while the landing
+search checks the continent of each candidate tile.
+
 A worker approaches a solid capitol from its perimeter. The garrison
 count increases, the worker leaves its tile, and the building's cargo
 stays empty. A separate gather check requires a route grid and samples
