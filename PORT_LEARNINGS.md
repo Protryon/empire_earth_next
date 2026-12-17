@@ -48117,6 +48117,11 @@ type-0 players that are not kept for the computer (`mB36`) as its open players. 
 human and observer of the launch one of those, in order, and reads a null player past the end: two people on an
 Art of Conquest scenario (each has one) crashed both ends in `set_player_name_from_slot`. The lobby now checks the
 scenario's count from its header when sharing and again at Start (an observer can join after the share).
+`EEGameState::Create` itself now walks the seats first (`scenario_seats`, the original's walk with its quirk that
+the first options slot is never skipped) and refuses the load before touching a player when a person would get a
+NULL one: the error text is the lobby's `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY` with the count seated, shown by
+the load's own error path (the game exits back, as for an invalid save). A start that bypasses the lobby's check (a
+second lobby, an old pocket lobby) fails cleanly on both ends instead of crashing.
 
 A multiplayer saved game for a harness run is the first game itself: the pause menu's Save Game from the host
 (`internet_game.py --share-file saved`). Every player of a multiplayer game writes the save, and the save deletes
