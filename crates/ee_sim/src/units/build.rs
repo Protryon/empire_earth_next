@@ -388,8 +388,8 @@ pub trait BuildHost: GoalHost {
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool;
     /// The target and, only for farms, its current worker count.
     fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)>;
-    /// a new gather goal of the resource and storage
-    fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64;
+    /// Replace the worker's front order with a fresh gather goal.
+    fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64);
     /// the unit's `SetGoal(goal, queue, flag)`
     fn set_goal(&mut self, unit: u64, goal: u64, queue: i32, flag: i32);
     /// the unit's player's `GetNearestConstructionSite(unit)`
@@ -891,8 +891,7 @@ fn find_next_work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     let target = u.complex;
     if u.unit_type == UNIT_TYPE_FARM {
         if (users as i32) < 1 {
-            let gather = host.new_gather(t, 0, false);
-            host.set_goal(unit, gather, 0, 0);
+            host.assign_gather(unit, t, 0);
             host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
         } else {
             host.tend_next_farm(unit, target);
@@ -1688,9 +1687,9 @@ pub(crate) mod tests {
             let Held::Object(unit) = get(goal).target else { return None };
             Some((unit, self.build_unit(unit), self.users as u32))
         }
-        fn new_gather(&mut self, r: u64, s: u64, a: bool) -> u64 {
-            self.log.push(format!("new gather {r:x} {s:x} {a}"));
-            0x7777
+        fn assign_gather(&mut self, worker: u64, r: u64, s: u64) {
+            self.log.push(format!("new gather {r:x} {s:x} false"));
+            self.set_goal(worker, 0x7777, 0, 0);
         }
         fn set_goal(&mut self, u: u64, g: u64, q: i32, f: i32) {
             self.log.push(format!("set goal {u:x} {g:x} {q} {f}"));
