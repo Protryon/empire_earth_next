@@ -229,7 +229,7 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_SHOW => {
             c.set_rect(Caption, 3, 405.0, 666.0, 20.0, 20.0);
             c.text_id(3, IDS_TO);
-            c.align(3, AL_CENTER);
+            c.align(3, TextAlignment::Center);
             c.show(Caption, 3);
             let x = c.right(Caption, 3) + 10.0;
             label(c, 4, IDS_SE_PLAYER, x, 641.0, 175.0, 20.0);

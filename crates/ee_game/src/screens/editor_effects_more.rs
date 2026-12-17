@@ -209,7 +209,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             let x2 = c.right(Slider, 0) + 1.0;
             c.set_rect(Caption, 8, x2, y, 49.0, 20.0);
             c.show(Caption, 8);
-            c.align(8, AL_RIGHT);
+            c.align(8, TextAlignment::Right);
             let v = c.slider(0);
             c.number(8, v);
             let (x, y) = (c.left(Caption, 7), c.bottom(Caption, 8) + 5.0);
@@ -348,11 +348,11 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
             c.fields.mDaylightHour = v as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.align(2, AL_LEFT);
+            c.align(2, TextAlignment::Left);
             c.hide(Caption, 2);
             c.hide(Slider, 0);
             c.set_role(0, SliderRole::None);
-            c.align(3, AL_LEFT);
+            c.align(3, TextAlignment::Left);
             c.hide(Caption, 3);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -366,7 +366,7 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
         EE_SCREENS_SEET_SHOW => {
             c.set_rect(Caption, 2, 220.0, 641.0, 100.0, 20.0);
             c.text_id(2, if speed { IDS_MSG_GAME_SPEED } else { IDS_24_HOUR_TIME });
-            c.align(2, AL_CENTER);
+            c.align(2, TextAlignment::Center);
             c.show(Caption, 2);
             let y = c.bottom(Caption, 2) + 5.0;
             c.range(0, 0, if speed { 0x1d } else { 0x17 });
@@ -377,7 +377,7 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
             c.set_rect(Caption, 3, x, y, if speed { 40.0 } else { 20.0 }, 20.0);
             let v = c.slider(0);
             c.number(3, v);
-            c.align(3, AL_CENTER);
+            c.align(3, TextAlignment::Center);
             c.show(Caption, 3);
         }
         _ => {}
@@ -392,7 +392,7 @@ fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.fields.mCycleTime = v as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.align(2, AL_LEFT);
+            c.align(2, TextAlignment::Left);
             c.hide(Caption, 2);
             c.hide_amount();
             c.hide(Caption, 3);
@@ -404,7 +404,7 @@ fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_SHOW => {
             c.set_rect(Caption, 2, 220.0, 641.0, 200.0, 20.0);
             c.text_id(2, IDS_TRIGGER_EDITOR_DAY_NIGHT_CYCLE_TIME);
-            c.align(2, AL_CENTER);
+            c.align(2, TextAlignment::Center);
             c.show(Caption, 2);
             let (x, y) = (c.left(Caption, 2) + 50.0, c.bottom(Caption, 2) + 3.0);
             c.set_amount(0);
@@ -637,7 +637,7 @@ impl AiTypes {
                 c.hide_check(0);
                 c.hide(Caption, 4);
                 c.hide(Caption, 5);
-                c.align(5, AL_LEFT);
+                c.align(5, TextAlignment::Left);
                 c.model.lock().trigger_draft.military.visible = false;
             }
             EE_SCREENS_SEET_LOAD => {
@@ -670,7 +670,7 @@ impl AiTypes {
                 let x = c.right(Caption, 4) + 1.0;
                 c.set_rect(Caption, 5, x, 616.0, 195.0, 20.0);
                 c.text_id(5, IDS_OBJECTS_ADDED);
-                c.align(5, AL_RIGHT);
+                c.align(5, TextAlignment::Right);
                 c.show(Caption, 5);
                 c.model.lock().trigger_draft.military.visible = true;
             }
@@ -708,13 +708,13 @@ impl AiTypes {
                     c.hide(Caption, k);
                 }
                 for k in [6, 9, 12] {
-                    c.align(k, AL_LEFT);
+                    c.align(k, TextAlignment::Left);
                 }
                 for k in [5, 8, 11] {
                     c.hide(Caption, k);
                 }
                 for k in [5, 8, 11] {
-                    c.align(k, AL_LEFT);
+                    c.align(k, TextAlignment::Left);
                 }
                 for k in 0..3 {
                     c.hide(Slider, k);
@@ -773,7 +773,7 @@ impl AiTypes {
                     let x2 = c.right(Caption, title) + 1.0;
                     c.set_rect(Caption, range, x2, EffectHelp::TOP as f32, 49.0, 20.0);
                     c.show(Caption, range);
-                    c.align(range, AL_RIGHT);
+                    c.align(range, TextAlignment::Right);
                     let y = c.bottom(Caption, title) + 1.0;
                     c.set_rect(Slider, k, x, y, 125.0, 20.0);
                     c.show(Slider, k);
@@ -781,7 +781,7 @@ impl AiTypes {
                     let x2 = c.right(Slider, k) + 1.0;
                     c.set_rect(Caption, value, x2, y, 49.0, 20.0);
                     c.show(Caption, value);
-                    c.align(value, AL_RIGHT);
+                    c.align(value, TextAlignment::Right);
                 }
             }
             _ => {}
