@@ -385,7 +385,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     let player = PlayerId::new(1).unwrap();
     let content = |recycle, roster: &Roster| {
         let (mut w, units) = fixture(recycle);
-        w.shared.clock.retire();
+        w.retire_clock();
         roster.install(&mut w).unwrap();
         let class = ClassId::new(1);
         let row = w.unit_classes_mut().get_mut(class).unwrap();

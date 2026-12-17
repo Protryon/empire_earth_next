@@ -96,7 +96,13 @@ impl EePhysicsObject {
     /// The worker has finished and the global has been cleared. Release the save
     /// lock before the engine's thread and events, then drop the owned queues.
     pub(crate) fn destroy(mut self: Box<Self>) {
-        self.shared.clock.retire();
+        if std::sync::Arc::ptr_eq(&self.shared, &self.owner.shared()) {
+            let _guard = gc::WorldReadGuard::acquire();
+            self.owner.update(std::panic::Location::caller(), ee_sim::World::retire_clock);
+        } else {
+            // A detached physics object must not clear another world's pending load.
+            self.shared.clock.retire();
+        }
         self.members.mSaveGameLock = None;
         #[cfg(not(test))]
         crate::rts::physics::physics_destruct(core::ptr::from_mut(&mut *self) as usize);
@@ -556,11 +562,8 @@ fn set_clock(saved: &mut EeUnitsPhysicsSaved, value: f32, display: &gc::globals:
     display.store(value);
 }
 
-fn begin_load(
-    physics: &EePhysicsObject,
-    destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-) -> Result<(), i32> {
-    if !std::sync::Arc::ptr_eq(&physics.shared, destination) {
+fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<(), i32> {
+    if !std::sync::Arc::ptr_eq(&physics.shared, &destination.shared) {
         return Err(ee_base::fs::Error::Failed.code());
     }
     destination.set_loaded_seed(None);
@@ -589,7 +592,12 @@ pub(crate) fn load_multiplayer(
     if p == 0 {
         return Err(ee_base::fs::Error::Failed.code());
     }
-    begin_load(object(p), destination)?;
+    let owner = object(p).owner;
+    if !std::sync::Arc::ptr_eq(&owner.shared(), destination) {
+        return Err(ee_base::fs::Error::Failed.code());
+    }
+    // Neither the arena nor a physics object is borrowed across the RTS read.
+    owner.update(std::panic::Location::caller(), |world| begin_load(object(p), world))?;
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
@@ -602,7 +610,7 @@ pub(crate) fn load_multiplayer(
     }
     let seed = random_seed(p);
     let counters = network_counters(&mut c)?;
-    destination.set_loaded_seed(Some(seed));
+    owner.update(std::panic::Location::caller(), |world| world.set_loaded_seed(Some(seed)));
     Ok(counters)
 }
 
@@ -615,7 +623,10 @@ pub fn physics_save(p: usize, file: ee_base::fs::FileHandle) -> i32 {
 
 /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
 fn init(p: P) {
-    object(p).shared.set_loaded_seed(None);
+    {
+        let _guard = gc::WorldReadGuard::acquire();
+        object(p).owner.update(std::panic::Location::caller(), |world| world.set_loaded_seed(None));
+    }
     let r = p;
     set!(r, mCurrentTick, 0);
     set!(r, mNumTicksDone, 0);
@@ -1018,7 +1029,9 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         let ticks = get!(p, mNumTicksDone) as u32;
         sys::check_store(frame.owner, 0, Some(ticks));
     }
-    for ee_sim::world::game_hooks::RestoreRecord::Dump(path) in session.restore_before_input(frame.owner) {
+    for ee_sim::world::game_hooks::RestoreRecord::Dump(path) in
+        ee_sim::world::game_hooks::LoadQueue::records_for(frame.owner)
+    {
         crate::sim_driver::dump::dump_state(&path);
     }
     report_statistics(frame);
@@ -1639,35 +1652,35 @@ mod tests {
                 0
             }
         }
-        let physics = EePhysicsObject::default();
-        let destination = physics.shared.clone();
+        let mut destination = ee_sim::World::new();
+        let physics = EePhysicsObject { shared: destination.shared.clone(), ..Default::default() };
         destination.set_loaded_seed(Some(77));
-        assert!(begin_load(&physics, &Default::default()).is_err());
+        assert!(begin_load(&physics, &mut ee_sim::World::new()).is_err());
         destination.restore_loaded_seed();
-        assert_eq!(destination.random.seed(), 77);
+        assert_eq!(destination.shared.random.seed(), 77);
         destination.set_loaded_seed(Some(88));
-        begin_load(&physics, &destination).unwrap();
+        begin_load(&physics, &mut destination).unwrap();
         for len in 0..8 {
             assert_eq!(network_counters(&mut Counters(len)), Err(17));
         }
         destination.restore_loaded_seed();
-        assert_eq!(destination.random.seed(), 77);
+        assert_eq!(destination.shared.random.seed(), 77);
         assert_eq!(network_counters(&mut Counters(8)), Ok([8, 7, 6, 5, 4, 3, 2, 1]));
     }
 
     #[test]
     fn a_loaded_seed_is_pending_until_spent() {
-        let physics = EePhysicsObject::default();
-        let other = EePhysicsObject::default();
-        physics.shared.set_loaded_seed(Some(77));
+        let mut physics = ee_sim::World::new();
+        let mut other = ee_sim::World::new();
+        physics.set_loaded_seed(Some(77));
         physics.shared.random.generate();
-        other.shared.restore_loaded_seed();
+        other.restore_loaded_seed();
         assert_eq!(other.shared.random.seed(), 1);
-        physics.shared.restore_loaded_seed();
+        physics.restore_loaded_seed();
         assert_eq!(physics.shared.random.seed(), 77);
         physics.shared.random.generate();
         let advanced = physics.shared.random.seed();
-        physics.shared.restore_loaded_seed();
+        physics.restore_loaded_seed();
         assert_eq!(physics.shared.random.seed(), advanced);
         assert_ne!(advanced, 77);
     }

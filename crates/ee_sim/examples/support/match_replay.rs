@@ -167,8 +167,8 @@ pub(super) fn resume(
 }
 
 pub(super) fn setup(driver: &Driver) -> io::Result<Match> {
-    driver.store.shared().clock.retire();
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
+        world.retire_clock();
         // The arena allocation and player roster each held a reference.
         // Leave only the roster and any live step-list references, exactly
         // as the child gets from fresh installation.

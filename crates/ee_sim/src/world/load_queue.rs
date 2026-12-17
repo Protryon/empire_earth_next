@@ -11,15 +11,6 @@ use crate::units::world_save::SavedSchedule;
 use crate::units::world_save::{Pending, StepRestore, WorldPause};
 use crate::{astar::pm, cp::save::PlayerRestore};
 
-impl super::SharedWorld {
-    /// Consume the multiplayer seed before any delayed repair can draw.
-    /// Apply the same order even for an idle turn before a new batch.
-    pub fn restore_before_input<'a>(&'a self, owner: &'a dyn GameWorld) -> impl Iterator<Item = RestoreRecord> + 'a {
-        self.restore_loaded_seed();
-        LoadQueue::records_for(owner)
-    }
-}
-
 /// An ordered diagnostic request for the host. Gameplay restoration
 /// completes inside the receiving simulation.
 pub enum RestoreRecord {
@@ -139,7 +130,7 @@ impl WorldFixup {
             Self::ServerStart(victory) => {
                 world.bind_offline_round(victory);
                 world.start_offline_projectiles();
-                world.shared.restore_loaded_seed();
+                world.restore_loaded_seed();
             }
             Self::Clock { tick, seed } => {
                 world.shared.random.set_seed(seed);
@@ -344,6 +335,8 @@ impl LoadQueue {
         Self::records(owner, Some(WorldFixup::ServerStart(victory)))
     }
 
+    /// Replay the multiplayer seed in the first repair edit, even on an
+    /// idle turn. A load started by a repair belongs to the following turn.
     /// Handle each yielded host record before advancing. Detach the next phase
     /// only after the last callback from the current phase has finished.
     pub fn records_for(owner: &dyn GameWorld) -> impl Iterator<Item = RestoreRecord> + '_ {
@@ -367,6 +360,10 @@ impl LoadQueue {
                 // detaching the restore list. A reentrant addition then waits.
                 if !started {
                     tasks = world.fixups.take(phases.next().expect("restore phase"));
+                    // ServerStart restores the seed after installing projectiles.
+                    if resume.is_none() {
+                        world.restore_loaded_seed();
+                    }
                     started = true;
                 }
                 loop {
@@ -448,6 +445,29 @@ fn same_thread_queues_preserve_owner_order_and_reentrant_phase_boundaries() {
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), [5]);
     LoadQueue::run(&mut b);
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), [6]);
+}
+
+#[test]
+fn a_seed_armed_during_repair_waits_until_the_next_input_pass() {
+    let owner = super::WorldStore::default();
+    owner.update(|world| {
+        world.set_loaded_seed(Some(17));
+        world.fixups.after_load_world(Box::new(|world| {
+            assert_eq!(world.shared.random.seed(), 17);
+            world.shared.random.set_seed(23);
+        }));
+        world.fixups.restore(RestoreRecord::Dump("inspect".into()));
+    });
+    let mut pass = LoadQueue::records_for(&owner);
+    assert!(matches!(pass.next(), Some(RestoreRecord::Dump(_))));
+    owner.update(|world| world.set_loaded_seed(Some(37)));
+    assert!(pass.next().is_none());
+    assert_eq!(owner.shared().random.seed(), 23);
+    assert!(LoadQueue::records_for(&owner).next().is_none());
+    assert_eq!(owner.shared().random.seed(), 37);
+    owner.shared().random.set_seed(44);
+    assert!(LoadQueue::records_for(&owner).next().is_none());
+    assert_eq!(owner.shared().random.seed(), 44);
 }
 
 #[test]
