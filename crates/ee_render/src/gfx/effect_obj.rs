@@ -20,7 +20,6 @@ use crate::gfx::effect_arena as arena;
 use crate::gfx::effect_reads::EffectScope;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::c_void;
 use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
@@ -234,7 +233,7 @@ pub struct EeGfxEffectWorld {
     pub doppelganger:
         fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, x: i64, y: i64, unit: u64, complex: bool) -> bool,
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
-    pub in_view: fn(point: *const Ge3DPoint, radius: f32) -> bool,
+    pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
     /// the tick's facts
     pub tick: fn() -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
@@ -246,10 +245,9 @@ pub struct EeGfxEffectWorld {
         unit: u64,
         site: i32,
         test_list: bool,
-        tagged: *mut bool,
-    ) -> Ge3DPoint,
+    ) -> (Ge3DPoint, bool),
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
-    pub height: fn(point: *const Ge3DPoint) -> f32,
+    pub height: fn(point: &Ge3DPoint) -> f32,
     /// the map's terrain (`gWorld.mMap->mTerrainMesh`'s data)
     pub terrain: fn() -> &'static ee_sim::terrain::TerrainField,
     /// the raster table (`gEERustRaster`)
@@ -266,9 +264,8 @@ pub struct EeGfxEffectWorld {
 /// The 3D kinds' answers the C++ gives (`EeGfxEffect3DHost`'s entries of the same names).
 pub struct EeGfxEffectAnswers3D {
     pub animation_sound: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, frame: u32, changed: bool),
-    pub wall_gate_posts:
-        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool,
-    pub wall_piece: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool,
+    pub wall_gate_posts: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(Ge3DPoint, Ge3DPoint)>,
+    pub wall_piece: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32) -> Option<f32>,
     pub volcano_build: fn(
         token: crate::gfx::effect_reads::EffectScope<'_>,
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
@@ -278,7 +275,7 @@ pub struct EeGfxEffectAnswers3D {
     ) -> i32,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
-    pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool,
+    pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(i32, i32)>,
     pub farm_set_variant: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, variant: i32),
     pub farm_doppelganger_any: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
     pub farm_doppelganger: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
@@ -287,12 +284,12 @@ pub struct EeGfxEffectAnswers3D {
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
         opacity: f32,
     ) -> f32,
-    pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
+    pub ground_point: fn(point: &Ge3DPoint) -> Ge3DPoint,
     pub rain_sounds: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rumble: i32),
     pub emitter_sound: fn(
         token: crate::gfx::effect_reads::EffectScope<'_>,
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        location: *const Ge3DPoint,
+        location: &Ge3DPoint,
         first: bool,
     ),
 }
@@ -313,14 +310,14 @@ pub struct EeGfxEffectAnswers2D {
     pub animation_sound:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, location: Ge3DPoint, frame: u32, changed: bool, part0: bool),
     pub effect_visibility: fn() -> EffectVisibility,
-    pub tile_blocked: fn(context: *mut c_void, x: i32, y: i32) -> bool,
+    pub tile_blocked: fn(x: i32, y: i32) -> bool,
 
     pub area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
     pub set_area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, count: i32),
     pub icons_selected: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
-    pub ground_point: fn(context: *mut c_void, at: Ge3DPoint) -> EeGfx2DPoint,
+    pub ground_point: fn(at: Ge3DPoint) -> EeGfx2DPoint,
     pub glow_area: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> crate::gfx::effect_glow::EeGfxGlowArea,
-    pub glow_rows: fn(context: *mut c_void) -> u32,
+    pub glow_rows: fn() -> u32,
 }
 
 static WORLD: parking_lot::RwLock<Option<&'static EeGfxEffectWorld>> = parking_lot::RwLock::new(None);
@@ -1541,11 +1538,11 @@ pub(crate) fn with_key_record<R>(key: usize, f: impl FnOnce(&mut EeGfxEffectReco
 }
 
 /// the terrain mesh's height at a point (`GetMeshZ`)
-fn a_terrain_z(_: *mut c_void, x: f32, y: f32) -> f32 {
+pub(crate) fn a_terrain_z(x: f32, y: f32) -> f32 {
     (world().terrain)().mesh_z(x, y)
 }
 /// the terrain mesh's tile is a space tile (`GetIsSpaceTile`)
-fn a_space_tile(_: *mut c_void, x: u32, y: u32) -> bool {
+pub(crate) fn a_space_tile(x: u32, y: u32) -> bool {
     (world().terrain)().is_space_tile(x as _, y as _)
 }
 
@@ -1622,9 +1619,6 @@ pub fn ee_gfx_particle_ground() -> crate::gfx::effect_common::EeGfxParticleGroun
         mesh_normal: g_mesh_normal,
     }
 }
-fn a_particle_ground(_: *mut c_void) -> crate::gfx::effect_common::EeGfxParticleGround {
-    ee_gfx_particle_ground()
-}
 
 /// the emitter on a unit (`EEE3DParticleEmitter`'s unit constructor): at its complex unit's location unless it follows
 /// the tag point (the identity then); a unit without a complex unit at its tile's centre on the map (0 off it)
@@ -1664,13 +1658,10 @@ fn host3d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> EeGfxEffect3DHos
     let w = world();
     let c = &w.answers3d;
     EeGfxEffect3DHost {
-        context: ask as *const EeGfxEffectAsk as *mut c_void,
         unit,
         call: ask,
         refs: refs(ask),
         animation_sound: c.animation_sound,
-        terrain_z: a_terrain_z,
-        space_tile: a_space_tile,
         wall_gate_posts: c.wall_gate_posts,
         wall_piece: c.wall_piece,
         volcano_build: c.volcano_build,
@@ -1683,7 +1674,6 @@ fn host3d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> EeGfxEffect3DHos
         ground_point: c.ground_point,
         storm: w.storm,
         rain_sounds: c.rain_sounds,
-        particle_ground: a_particle_ground,
         emitter_sound: c.emitter_sound,
     }
 }
@@ -1692,15 +1682,12 @@ fn host3d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> EeGfxEffect3DHos
 fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -> EeGfxEffect2DHost<'a> {
     let c = &world().answers2d;
     EeGfxEffect2DHost {
-        context: ask as *const EeGfxEffectAsk as *mut c_void,
         unit,
         is_confirm,
         call: ask,
         refs: refs(ask),
         confirm_goal: c.confirm_goal,
-        terrain_z: a_terrain_z,
         animation_sound: c.animation_sound,
-        draw_blood: |_| (world().answers2d.effect_visibility)().blood,
         tile_blocked: c.tile_blocked,
         area_effects: c.area_effects,
         set_area_effects: c.set_area_effects,
@@ -1708,15 +1695,13 @@ fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -
         ground_point: c.ground_point,
         glow_area: c.glow_area,
         glow_rows: c.glow_rows,
-        particle_ground: a_particle_ground,
     }
 }
 
 /// the unit's weapon tag point (site 3: the list assumed; sites 1 and 2, the 2D projectile's, test it)
 pub(super) fn a_weapon_point(ask: &EeGfxEffectAsk, site: i32) -> Ge3DPoint {
-    let mut tagged = false;
     let unit = ask.head().unit;
-    (world().weapon_point)(ask.owner, unit, site, site <= 2, &mut tagged)
+    (world().weapon_point)(ask.owner, unit, site, site <= 2).0
 }
 
 fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<'a> {
@@ -1879,7 +1864,7 @@ impl QueuedEffect {
                             .iter()
                             .map(|offset| {
                                 let at = Ge3DPoint { x: loc.x + offset.x, y: loc.y + offset.y, z: loc.z + offset.z };
-                                ground_fn(std::ptr::null_mut(), at)
+                                ground_fn(at)
                             })
                             .collect()
                     }

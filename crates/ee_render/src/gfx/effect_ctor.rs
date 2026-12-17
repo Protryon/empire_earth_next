@@ -134,9 +134,7 @@ fn pick_point(e: EffectId, unit: u64) -> Ge3DPoint {
 /// The shooter's weapon point (`EECombatEffectWeaponPoint` at `site`: with the tag points at its animation when
 /// `test_list` finds them, else assumed) and whether its model has such points.
 fn weapon_point(e: EffectId, unit: u64, site: i32, test_list: bool) -> (Ge3DPoint, bool) {
-    let mut tagged = false;
-    let p = (world().weapon_point)(obj::effect_units(e), unit, site, test_list, &mut tagged);
-    (p, tagged)
+    (world().weapon_point)(obj::effect_units(e), unit, site, test_list)
 }
 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.

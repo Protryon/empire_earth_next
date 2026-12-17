@@ -101,7 +101,7 @@ fn tile_seen(x: i64, y: i64) -> i32 {
 fn doppelganger(_: &dyn ee_sim::world::game_hooks::GameWorld, _: i64, _: i64, _: u64, _: bool) -> bool {
     false
 }
-fn in_view(_: *const Ge3DPoint, radius: f32) -> bool {
+fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
     radius < 100.0
 }
 fn tick() -> EeGfxEffectTick {
@@ -110,7 +110,7 @@ fn tick() -> EeGfxEffectTick {
 fn screen(_: bool) -> u32 {
     0
 }
-fn height(_: *const Ge3DPoint) -> f32 {
+fn height(_: &Ge3DPoint) -> f32 {
     0.0
 }
 fn terrain() -> &'static ee_sim::terrain::TerrainField {

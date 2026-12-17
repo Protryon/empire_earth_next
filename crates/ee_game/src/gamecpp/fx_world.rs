@@ -61,10 +61,9 @@ fn regions() -> usize {
     }
     crate::rts::map::map(map).effect_regions_handle()
 }
-fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
+fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();
-    let pt = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
-    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), pt, radius)
+    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
 /// `(uint32_t)(unsigned long)gPhysics->mGameTime` from its `(int64_t)` widening.
@@ -97,9 +96,7 @@ fn screen(preferences: bool) -> u32 {
     let _ = preferences;
     super::rast::screen_index()
 }
-fn height(point: *const Ge3DPoint) -> f32 {
-    // SAFETY: the caller's point
-    let at = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
+fn height(at: &Ge3DPoint) -> f32 {
     crate::gamecpp::map::world_terrain().mesh_z(at.x, at.y)
 }
 fn terrain() -> &'static ee_sim::terrain::TerrainField {
@@ -144,7 +141,7 @@ fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
         battlefield: p.mDisplayBattlefieldAmbients,
     })
 }
-fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
+fn tile_blocked(x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
 }
@@ -155,7 +152,7 @@ fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
     })
     .expect("live complex unit")
 }
-fn glow_rows(_: *mut c_void) -> u32 {
+fn glow_rows() -> u32 {
     super::gfxops_direct::glow_rows()
 }
 

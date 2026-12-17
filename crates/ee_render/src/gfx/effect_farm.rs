@@ -263,11 +263,9 @@ fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut D
 
     // SAFETY: as above
     r.bounding_radius = radius;
-    let (mut tx, mut ty) = (0, 0);
-    let kind = if h.farm_drop_site(&mut tx, &mut ty) {
-        TILE_VARIANT[((tx >> 1) & 3) as usize][((ty >> 1) & 3) as usize]
-    } else {
-        0
+    let kind = match h.farm_drop_site() {
+        Some((tx, ty)) => TILE_VARIANT[((tx >> 1) & 3) as usize][((ty >> 1) & 3) as usize],
+        None => 0,
     };
     h.farm_set_variant(kind);
     let texture = h.texture_at(CROP_KIND[kind as usize]);
