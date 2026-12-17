@@ -185,7 +185,7 @@ impl RallyOrder {
         Some(Self { goal, rally, last: index + 1 == entries.len() })
     }
 
-    fn first(world: &crate::World, unit: u64) -> Option<Rally> {
+    pub(super) fn first(world: &crate::World, unit: u64) -> Option<Rally> {
         Self::read(world, unit, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally)
     }
 }
@@ -281,32 +281,17 @@ fn select<H: UcHost + UcbRust + ?Sized>(h: &mut H, unit: u64, naval: bool) -> bo
 }
 
 pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(h: &mut H, unit: u64, choice: Departure) {
-    let Departure { cargo, refresh, mut rally, .. } = choice;
-    if refresh {
-        #[cfg(not(test))]
-        {
-            let owner = h.action_owner();
-            super::goals::clear_queue_in(owner, cargo, 0);
-            rally = super::step::UnitStep::for_owner(owner, cargo, |step| {
-                super::goals::refresh_both_in(step.world, cargo);
-                RallyOrder::first(step.world, cargo)
-            });
-        }
-        #[cfg(test)]
-        {
-            h.clear_orders(cargo, true);
-            rally = h.queued_order(cargo, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally);
-        }
-    }
+    let Departure { cargo, refresh, rally, .. } = choice;
+    #[cfg(not(test))]
+    let rally = super::goals::QueuePass::clear_passenger(h.action_owner(), cargo, unit, refresh, rally);
+    #[cfg(test)]
+    let rally = if refresh {
+        h.clear_orders(cargo, true);
+        h.queued_order(cargo, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally)
+    } else {
+        rally
+    };
     if let Some(rally) = rally {
-        #[cfg(not(test))]
-        {
-            let owner = h.action_owner();
-            super::goals::clear_queue_in(owner, cargo, 0);
-            super::step::UnitStep::for_owner(owner, cargo, |step| {
-                UnitEdit::ExitingUnit(step.id as i32).apply_in(step.world, unit);
-            });
-        }
         #[cfg(test)]
         {
             h.clear_orders(cargo, false);
