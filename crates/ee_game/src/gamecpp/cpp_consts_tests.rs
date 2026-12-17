@@ -83,8 +83,6 @@ fn effect_host_rs_constants() {
         ("kGoalUnloadTransport", 8),
         ("kGoalLoadGarrison", 12),
         ("kTechEpochAtomicWW2", 10),
-        ("kPixelFormatA8R8G8B8", 0),
-        ("kSurfaceSystemMemory", 4),
     ]);
 }
 
@@ -178,7 +176,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND", 5865),
         ("IDS_ERROR_CANT_RUN_16EA", 5866),
         ("kSoundHotKeyAlarm", 0x3c2),
-        ("kPixelFormatZPrefer16", 12),
     ]);
     assert_eq!(core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(), 56);
 }

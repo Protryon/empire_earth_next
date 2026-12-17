@@ -898,8 +898,8 @@ pub fn ee_gamecpp_db_animal_unload() {
 use ee_render::dx7::api::SurfaceDescription;
 
 /// `kSurfaceSystemMemory`, `kPixelFormatA8R8G8B8`.
-const DC_SYSTEM_MEMORY: u32 = 4;
-const DC_A8R8G8B8: u32 = 0;
+const DC_SYSTEM_MEMORY: u32 = ee_render::gestate::SurfaceType::SystemMemory as u32;
+const DC_A8R8G8B8: u32 = ee_render::gestate::PixelFormatId::A8R8G8B8 as u32;
 /// The colour palette's components to 0..1 (the original's constant 1/255).
 const DC_COLOR_SCALE: f32 = 1.0 / 255.0;
 

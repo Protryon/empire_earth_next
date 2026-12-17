@@ -76,39 +76,40 @@ pub enum CullMode {
     Ccw = 2,
 }
 
+/// The variants are the original's `kPixelFormat...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GEPixelFormatID {
+pub enum PixelFormatId {
     /// DX7Screen gPixelFormats[0] RGB|ALPHAPIXELS 32: 00ff0000/0000ff00/000000ff/ff000000 (provisional name)
-    kPixelFormatA8R8G8B8 = 0,
+    A8R8G8B8 = 0,
     /// DX7Screen gPixelFormats[1] RGB 32: 00ff0000/0000ff00/000000ff (provisional name)
-    kPixelFormatX8R8G8B8 = 1,
+    X8R8G8B8 = 1,
     /// DX7Screen gPixelFormats[2] RGB|ALPHAPIXELS 16: 0f00/00f0/000f/f000 (provisional name)
-    kPixelFormatA4R4G4B4 = 2,
+    A4R4G4B4 = 2,
     /// DX7Screen gPixelFormats[3] RGB|ALPHAPIXELS 16: 7c00/03e0/001f/8000 (provisional name)
-    kPixelFormatA1R5G5B5 = 3,
+    A1R5G5B5 = 3,
     /// DX7Screen gPixelFormats[4] RGB|ALPHAPIXELS 16: f800/07c0/003e/0001 (provisional name)
-    kPixelFormatR5G5B5A1 = 4,
+    R5G5B5A1 = 4,
     /// DX7Screen gPixelFormats[5] RGB 16: 7c00/03e0/001f (provisional name)
-    kPixelFormatX1R5G5B5 = 5,
+    X1R5G5B5 = 5,
     /// DX7Screen gPixelFormats[6] RGB 16: f800/07c0/003e (provisional name)
-    kPixelFormatR5G5B5X1 = 6,
+    R5G5B5X1 = 6,
     /// DX7Screen gPixelFormats[7] RGB 16: f800/07e0/001f (provisional name)
-    kPixelFormatR5G6B5 = 7,
+    R5G6B5 = 7,
     /// DX7Screen gPixelFormats[8] FOURCC DXT1 (provisional name)
-    kPixelFormatDXT1 = 8,
+    Dxt1 = 8,
     /// DX7Screen gPixelFormats[9] ZBUFFER 32 (provisional name)
-    kPixelFormatZ32 = 9,
+    Z32 = 9,
     /// DX7Screen gPixelFormats[10] ZBUFFER 24 (provisional name)
-    kPixelFormatZ24 = 10,
+    Z24 = 10,
     /// DX7Screen gPixelFormats[11] ZBUFFER 16 (provisional name)
-    kPixelFormatZ16 = 11,
+    Z16 = 11,
     /// CreateSurface type 3: tries 0xb (16), then 0xa (24), then 9 (32) (provisional name)
-    kPixelFormatZPrefer16 = 12,
+    ZPrefer16 = 12,
     /// CreateSurface type 3: tries 9 (32), then 0xa (24), then 0xb (16) (provisional name)
-    kPixelFormatZPrefer32 = 13,
+    ZPrefer32 = 13,
     /// EnumVideoModeCallback: default when no gPixelFormats entry matches the mode (provisional name)
-    kPixelFormatUnknown = 14,
+    Unknown = 14,
 }
 
 /// GETStage::mColorMode / mAlphaMode (GETexture::SetStageColorMode / SetStageAlphaMode): DX7Rasterizer::SetTexture
@@ -127,25 +128,26 @@ pub enum StageOperation {
     ModulateCurrent = 3,
 }
 
+/// The variants are the original's `kSurface...` names without the prefix.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GESurfaceType {
+pub enum SurfaceType {
     /// DX7Screen::CreateSurface 0x1000d7e4: 0 -> DDSCAPS_PRIMARYSURFACE (provisional name)
-    kSurfacePrimary = 0,
+    Primary = 0,
     /// DX7Screen::CreateSurface 0x1000d7e4: 1 -> DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY (provisional name)
-    kSurfaceOffscreen = 1,
+    Offscreen = 1,
     /// DX7Screen::CreateSurface 0x1000d7e4: 2 -> DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX, back buffer count (provisional name)
-    kSurfaceFlippingPrimary = 2,
+    FlippingPrimary = 2,
     /// DX7Screen::CreateSurface 0x1000d7e4: 3 -> DDSCAPS_ZBUFFER (provisional name)
-    kSurfaceZBuffer = 3,
+    ZBuffer = 3,
     /// DX7Screen::CreateSurface 0x1000d7e4: 4 -> DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY (provisional name)
-    kSurfaceSystemMemory = 4,
+    SystemMemory = 4,
     /// DX7Screen::CreateSurface 0x1000d7e4: 5 -> DDSCAPS_TEXTURE (provisional name)
-    kSurfaceTexture = 5,
+    Texture = 5,
     /// DX7Screen::CreateSurface 0x1000d7e4: 6 -> DDSCAPS_TEXTURE | DDSCAPS_COMPLEX | DDSCAPS_MIPMAP (provisional name)
-    kSurfaceMipMappedTexture = 6,
+    MipMappedTexture = 6,
     /// DX7Screen::CreateSurface 0x1000d7e4: 7 -> the attached flip surfaces of a type-2 surface get type 7 (provisional name)
-    kSurfaceBackBuffer = 7,
+    BackBuffer = 7,
 }
 
 /// GERasterizer::SetZBuffer state bits: DX7Rasterizer::SetZBuffer 0x1000c84a writes D3DRENDERSTATE_ZWRITEENABLE = bit 0,
@@ -185,8 +187,8 @@ mod tests {
         for (value, original) in [
             (BlendFactor::BothInvSrcAlpha as u32, 12),
             (CompareFunction::Always as u32, 7),
-            (GEPixelFormatID::kPixelFormatUnknown as u32, 14),
-            (GESurfaceType::kSurfaceBackBuffer as u32, 7),
+            (PixelFormatId::Unknown as u32, 14),
+            (SurfaceType::BackBuffer as u32, 7),
             (ZBufferMode::TestAndWrite as u32, 3),
             (GETextAlignment::kTextAlignRight as u32, 2),
         ] {

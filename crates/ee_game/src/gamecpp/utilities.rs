@@ -191,7 +191,7 @@ pub fn display_clear() {
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
 pub fn ee_gamecpp_enumerate_display_devices() {
     let mut last = EeGamecppVideoMode {
-        pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32,
+        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8 as u32,
         ..EeGamecppVideoMode::default()
     };
     use ee_render::ge::rastobj::{active, list};
