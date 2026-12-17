@@ -1367,6 +1367,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_lobby_pocket"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "ee_lobby_api",
+ "ee_lobby_client",
+ "ee_lobby_rooms",
+ "futures-util",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "time",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "ee_lobby_rooms"
 version = "0.1.0"
 dependencies = [
