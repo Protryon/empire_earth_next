@@ -61,12 +61,7 @@ pub fn create(m: &mut Map, width: i32, height: i32, players: u32, create_tiles: 
     let mut left = height - 1;
     let mut left_shrinking = true;
     let mut right_growing = true;
-    m.rts.mL195608 = height - 1;
-    m.rts.mL195614 = width;
-    m.rts.mSize = width + height;
-    m.rts.mL195610 = height;
-    m.rts.mU19561C = players;
-    m.rts.mL19560C = m.rts.mSize + width - 1;
+    m.configure_dimensions(width, height, players);
     m.rts.mB195620 = true;
     m.rts.mF1955F8 = 84.0;
     m.rts.mF1955FC = 42.0;
