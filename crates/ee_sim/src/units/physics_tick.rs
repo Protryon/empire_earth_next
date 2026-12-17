@@ -34,18 +34,18 @@ pub struct Autosave {
 impl crate::World {
     /// Change the frequency and multiplier without changing the clock mode.
     pub fn set_physics_rate(&mut self, ticks_per_second: u32, speed: f32) {
-        self.shared.clock.configure_rate(ticks_per_second, speed, false);
+        self.configure_rate(ticks_per_second, speed, false);
     }
 
     /// Configure timing without a game header. Storm movement can use
     /// the installed map. Supply the original speed when restoring a match.
     pub fn set_standalone_rate(&mut self, ticks_per_second: u32, speed: f32) {
-        self.shared.clock.configure_rate(ticks_per_second, speed, true);
+        self.configure_rate(ticks_per_second, speed, true);
     }
 
     /// Record completion after pending outputs have reached the driver.
     pub fn finish_physics_tick(&mut self, end_ms: u32) -> bool {
-        self.shared.clock.update(|saved| saved.finish_tick(end_ms))
+        self.update_physics(|saved| saved.finish_tick(end_ms))
     }
 
     /// A live header's timer can reenter after debt admission. Only the
@@ -65,12 +65,15 @@ impl crate::World {
     /// Count every enabled server interval, including time spent in a
     /// cinematic or dialog. Reset only when the caller should post a save.
     pub fn take_autosave(&mut self, input: Autosave) -> bool {
-        self.shared.clock.update(|saved| {
+        let showing_dialog = input
+            .manager
+            .and_then(|id| self.scenario().manager(id))
+            .map(|manager| manager.fields.mShowingDialog.is_some());
+        self.update_physics(|saved| {
             if !saved.autosave_due(input.interval_ms, input.threshold_ms.get()) || input.cinematic {
                 return false;
             }
-            let manager = input.manager.and_then(|id| self.scenario().manager(id)).expect("live scenario manager");
-            if manager.fields.mShowingDialog.is_some() {
+            if showing_dialog.expect("live scenario manager") {
                 return false;
             }
             saved.mAutoSaveClock = 0;
@@ -82,7 +85,7 @@ impl crate::World {
     /// timer as one destination edit. No old repair can reseed the new game.
     pub fn reset_physics(&mut self, start: i32, previous: i32) {
         self.set_loaded_seed(None);
-        self.shared.clock.update(|saved| saved.reset_match(start, previous));
+        self.update_physics(|saved| saved.reset_match(start, previous));
     }
 }
 
@@ -324,33 +327,33 @@ impl PhysicsTick {
 #[cfg(not(test))]
 impl crate::World {
     pub(super) fn civilization_timer(&mut self, server: bool, can_buy: bool, pending: bool) -> CivTimer {
-        self.shared.clock.update(|saved| saved.civilization(server, can_buy, can_buy && pending))
+        self.update_physics(|saved| saved.civilization(server, can_buy, can_buy && pending))
     }
 
     pub(super) fn resource_timer_due(&mut self, delay_seconds: i32) -> bool {
-        self.shared.clock.update(|saved| saved.resource_timer_due(delay_seconds))
+        self.update_physics(|saved| saved.resource_timer_due(delay_seconds))
     }
 
     pub(super) fn area_check_due(&mut self) -> bool {
-        self.shared.clock.update(EeUnitsPhysicsSaved::area_check_due)
+        self.update_physics(EeUnitsPhysicsSaved::area_check_due)
     }
 
     pub(super) fn shift_check_due(&mut self) -> bool {
-        self.shared.clock.update(EeUnitsPhysicsSaved::shift_check_due)
+        self.update_physics(EeUnitsPhysicsSaved::shift_check_due)
     }
 
     pub(super) fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
-        self.shared.clock.update(|saved| saved.prepare_weather(current, deadline))
+        self.update_physics(|saved| saved.prepare_weather(current, deadline))
     }
 }
 
 impl crate::World {
     pub(crate) fn start_physics_tick(&mut self) -> Option<TickStart> {
-        self.shared.clock.update(EeUnitsPhysicsSaved::start_tick)
+        self.update_physics(EeUnitsPhysicsSaved::start_tick)
     }
 
     pub(crate) fn consume_physics_tick(&mut self, start: TickStart, start_ms: u32, draw: f32) -> Option<PhysicsTick> {
-        self.shared.clock.update(|saved| saved.consume_tick(start_ms, lrintf(draw)));
+        self.update_physics(|saved| saved.consume_tick(start_ms, lrintf(draw)));
         (!start.game_over).then_some(PhysicsTick { clock_ms: start.clock_ms })
     }
 }

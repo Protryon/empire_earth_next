@@ -50,8 +50,7 @@ impl World {
     pub fn restore_clock(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
         let image = ClockImage::decode(bytes)?;
         self.check_pending_load()?;
-        let clock = &self.shared.clock;
-        clock.try_update_state(|state| state.restore_timing(clock.published_time.game_ms().is_some(), image.timing))?;
+        self.try_update_timing(|state, published| state.restore_timing(published, image.timing))?;
         self.shared.random.set_seed(image.seed);
         self.shared.effect_random.set_random_seed(image.effects);
         self.shared.effect_random.jitter().seed = image.jitter;
@@ -235,8 +234,7 @@ impl World {
     pub fn restore_native_clock(&mut self, multiplayer: &[u8], speed: f32) -> Result<[u32; 8], &'static str> {
         self.check_pending_load()?;
         let mut input = Multiplayer { fields: crate::units::save_prim::NativeFields(multiplayer), seed: 0 };
-        let clock = &self.shared.clock;
-        let mut saved = clock.saved();
+        let mut saved = self.saved_physics();
         if super::load(&mut input, &mut saved, 0, 250) != 0 {
             return Err("invalid native physics record");
         }
@@ -248,7 +246,7 @@ impl World {
             return Err("trailing native multiplayer bytes");
         }
         let timing = StandaloneTiming::checked(saved, speed)?;
-        clock.try_update_state(|state| state.restore_timing(clock.published_time.game_ms().is_some(), timing))?;
+        self.try_update_timing(|state, published| state.restore_timing(published, timing))?;
         self.shared.random.set_seed(input.seed);
         Ok(counters)
     }
@@ -278,14 +276,14 @@ mod tests {
     #[test]
     fn only_a_successful_clock_install_updates_the_capture_step() {
         let mut world = World::new();
-        world.shared.clock.set_standalone_rate(16, 1.5);
-        world.shared.clock.update(|saved| saved.mNumTicksDone = 37);
+        world.set_standalone_rate(16, 1.5);
+        world.update_physics(|saved| saved.mNumTicksDone = 37);
         let step = world.shared.clock.capture_step.clone();
         // A distinct sentinel detects even republication of the unchanged record.
         step.store(91, Ordering::Release);
         let image = world.checkpoint_clock().unwrap();
         assert_eq!(step.load(Ordering::Acquire), 91);
-        world.shared.clock.update(|saved| saved.mNumTicksDone = 10);
+        world.update_physics(|saved| saved.mNumTicksDone = 10);
         world.shared.clock.publish();
         step.store(91, Ordering::Release);
         let mut invalid = image.clone();

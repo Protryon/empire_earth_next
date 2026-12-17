@@ -131,7 +131,7 @@ impl crate::World {
         if commands.is_empty() {
             return None;
         }
-        self.shared.clock.update(|saved| {
+        self.update_physics(|saved| {
             let mut hour = None;
             for &command in commands {
                 if let Some(next) = command.apply(saved) {
