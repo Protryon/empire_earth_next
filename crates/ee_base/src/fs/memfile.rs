@@ -6,18 +6,19 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::codec::compression;
+use crate::ustring::UString;
 
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use std::ffi::CStr;
 
 use crate::fs::error::{Error, Result};
-use crate::fs::spec::{record_native, EeFsSpec, EeFsString, TempSpec};
+use crate::fs::spec::{record_native, FileSpec, TempSpec};
 use crate::plat_sys::game_file;
 
 const COMPRESS_MINIMUM: usize = 12;
 const OUTPUT_TOO_SMALL: i32 = compression::CODE_OUTPUT_TOO_SMALL;
 
-pub struct EeFsMemFile {
+pub struct MemoryBuffer {
     buffer: Option<Box<[u8]>>,
     end: usize,
     current: usize,
@@ -27,11 +28,11 @@ pub struct EeFsMemFile {
     text_decoding: TextDecoding,
 }
 
-impl EeFsMemFile {
+impl MemoryBuffer {
     /// `FSMemoryFile(inBlockSize, inGrowByDoubling, inBlockCount)`: open, with `block * count` bytes of capacity.
     pub fn new(block_size: usize, grow_by_doubling: bool, block_count: usize) -> Self {
         let block_size = block_size.max(1);
-        let mut file = EeFsMemFile {
+        let mut file = MemoryBuffer {
             buffer: None,
             end: 0,
             current: 0,
@@ -49,7 +50,7 @@ impl EeFsMemFile {
     /// `FSMemoryFile(inData, inLength, inBlockSize, inGrowByDoubling)`: open at the start of `data`.
     pub fn over(data: Box<[u8]>, block_size: usize, grow_by_doubling: bool) -> Self {
         let end = data.len();
-        EeFsMemFile {
+        MemoryBuffer {
             buffer: Some(data),
             end,
             current: 0,
@@ -359,7 +360,7 @@ const ORIGIN_END: u32 = 1;
 const ORIGIN_CURRENT: u32 = 2;
 
 // Lets a memory file be the source or target of another (the C++ scenarios do exactly that through `FSFile&`).
-impl FsFile for EeFsMemFile {
+impl FsFile for MemoryBuffer {
     fn text_decoding(&self) -> TextDecoding {
         self.text_decoding
     }
@@ -369,7 +370,7 @@ impl FsFile for EeFsMemFile {
     }
 }
 
-impl FsWrite for EeFsMemFile {
+impl FsWrite for MemoryBuffer {
     fn write_bytes(&mut self, data: &[u8]) -> Result<usize> {
         self.write(data)
     }
@@ -377,10 +378,10 @@ impl FsWrite for EeFsMemFile {
 
 // ---- FSMemoryFile's disk copies
 
-impl EeFsMemFile {
+impl MemoryBuffer {
     /// `FSMemoryFile::Close`: the memory file closed; an `FOpen` stream (in `spec`) closed and its temporary file
     /// deleted.
-    pub(super) fn close_disk(&mut self, spec: &mut EeFsSpec, temporary: &EeFsString) -> Result<()> {
+    pub(super) fn close_disk(&mut self, spec: &mut FileSpec, temporary: &UString) -> Result<()> {
         let result = self.close();
         if !spec.has_stream() {
             return result;
@@ -409,7 +410,7 @@ impl EeFsMemFile {
     }
 
     /// Both disk copies return the legacy Compact status and rewind on success.
-    fn write_contents(&mut self, output: &mut EeFsSpec) -> Result<()> {
+    fn write_contents(&mut self, output: &mut FileSpec) -> Result<()> {
         self.compact()?;
         output.write_stream(self.contents());
         Ok(())
@@ -418,7 +419,7 @@ impl EeFsMemFile {
     /// `FSMemoryFile::FOpen(inMode)`: the contents copied to a new temporary file (`EE_` in the temporary
     /// directory), reopened with `mode` into `spec` (its name in `temporary`); `Native` (the platform's error
     /// recorded) when that fails. The memory file is open while the stream is.
-    pub(super) fn fopen_disk(&mut self, mode: &CStr, spec: &mut EeFsSpec, temporary: &mut EeFsString) -> Result<()> {
+    pub(super) fn fopen_disk(&mut self, mode: &CStr, spec: &mut FileSpec, temporary: &mut UString) -> Result<()> {
         // Reopening replaces both the stream and its backing file. Release
         // the previous pair while the old file name is still available.
         if spec.has_stream() {
@@ -466,13 +467,13 @@ pub(crate) mod tests {
 
     #[test]
     fn a_zero_block_size_is_one() {
-        let file = EeFsMemFile::new(0, false, 1);
+        let file = MemoryBuffer::new(0, false, 1);
         assert_eq!(file.capacity(), 1);
     }
 
     #[test]
     fn delete_nulls_the_data() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(b"ab");
         assert!(file.data().is_some());
         file.delete();
@@ -483,10 +484,10 @@ pub(crate) mod tests {
 
     #[test]
     fn impossible_capacity_does_not_wrap_or_discard_old_data() {
-        let mut file = EeFsMemFile::new(usize::MAX, false, 2);
+        let mut file = MemoryBuffer::new(usize::MAX, false, 2);
         assert!(!file.is_open());
         assert_eq!(file.open(), Err(Error::Failed));
-        let mut file = EeFsMemFile::over(Box::new([1, 2]), usize::MAX, false);
+        let mut file = MemoryBuffer::over(Box::new([1, 2]), usize::MAX, false);
         assert_eq!(file.write(&[3; 4]), Err(Error::Failed));
         assert_eq!(file.contents(), &[1, 2]);
         assert_eq!(file.position(), 0);
@@ -494,11 +495,11 @@ pub(crate) mod tests {
 
     #[test]
     fn write_grows_by_doubling_and_by_blocks() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(&[1; 4]);
         let _ = file.write(&[2; 8]);
         assert_eq!(file.capacity(), 16);
-        let mut file = EeFsMemFile::new(4, false, 1);
+        let mut file = MemoryBuffer::new(4, false, 1);
         let _ = file.write(&[1; 3]);
         let _ = file.write(&[2; 2]); // 5 > 4: capacity grows by one block
         assert_eq!(file.capacity(), 8);
@@ -509,7 +510,7 @@ pub(crate) mod tests {
 
     #[test]
     fn writing_while_positioned_keeps_the_rest_and_end() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(&[1, 2, 3, 4]);
         let _ = file.set_position(1, ORIGIN_BEGIN);
         let _ = file.write(&[9]);
@@ -519,7 +520,7 @@ pub(crate) mod tests {
 
     #[test]
     fn set_position_edges_and_origins() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(&[1, 2, 3, 4]);
         assert_eq!(file.set_position(-1, ORIGIN_BEGIN), Err(Error::BeyondEnd));
         assert_eq!(file.set_position(5, ORIGIN_BEGIN), Err(Error::BeyondEnd));
@@ -532,7 +533,7 @@ pub(crate) mod tests {
 
     #[test]
     fn open_closed_file_with_data_rewinds() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(&[1, 2]);
         let _ = file.close();
         assert_eq!(file.close(), Err(Error::NotOpen));
@@ -544,7 +545,7 @@ pub(crate) mod tests {
 
     #[test]
     fn load_error_empties_and_closes_the_file() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(&[1, 2, 3]);
         let mut source = ScriptFile::with(vec![1]);
         assert_eq!(file.load(&mut source, 4), Err(Error::EndOfFile));
@@ -554,7 +555,7 @@ pub(crate) mod tests {
 
     #[test]
     fn incomplete_reads_do_not_publish_partially_initialized_contents() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let mut source = ScriptFile::with(vec![1, 2]);
         source.short_reads = true;
         assert_eq!(file.load(&mut source, u32::MAX as usize), Err(Error::EndOfFile));
@@ -576,7 +577,7 @@ pub(crate) mod tests {
                 Ok(2)
             }
         }
-        let mut file = EeFsMemFile::new(16, true, 1);
+        let mut file = MemoryBuffer::new(16, true, 1);
         assert_eq!(file.write(b"abc"), Ok(3));
         assert_eq!(file.save(&mut Short, 4), Err(Error::BeyondEnd));
         assert_eq!(file.save(&mut Short, 3), Err(Error::Failed));
@@ -584,7 +585,7 @@ pub(crate) mod tests {
 
     #[test]
     fn save_prefixed_writes_length_then_data_ignoring_the_length_result() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(&[5, 6]);
         let mut target = ScriptFile::failing_at(0);
         // the length write fails, the data write is still done and its result returned
@@ -594,11 +595,11 @@ pub(crate) mod tests {
 
     #[test]
     fn compress_short_and_compressible_cases() {
-        let mut short = EeFsMemFile::new(8, true, 1);
+        let mut short = MemoryBuffer::new(8, true, 1);
         let _ = short.write(&[1; 12]);
         assert_eq!(short.compress(0x1000), Ok(12));
         assert!(!short.is_open());
-        let mut long = EeFsMemFile::new(8, true, 1);
+        let mut long = MemoryBuffer::new(8, true, 1);
         let _ = long.write(&[7; 1000]);
         let length = long.compress(0x1000).unwrap();
         assert!(length < 1000 && compression::is_compressed(long.contents()));
@@ -610,7 +611,7 @@ pub(crate) mod tests {
 
     #[test]
     fn decompress_of_plain_data_stays_open_and_unmoved() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let _ = file.write(&[1, 2, 3]);
         let _ = file.set_position(2, ORIGIN_BEGIN);
         assert_eq!(file.decompress(), Ok(3));
@@ -621,8 +622,8 @@ pub(crate) mod tests {
     /// The interpreter of `golden_fs.txt`'s "mem" lines (the C++ driver has its twin).
     pub(crate) fn run_scenario(ops: &str) -> String {
         let t: Vec<&str> = ops.split_whitespace().collect();
-        let mut f: Option<EeFsMemFile> = None;
-        let mut o = EeFsMemFile::new(16, true, 1);
+        let mut f: Option<MemoryBuffer> = None;
+        let mut o = MemoryBuffer::new(16, true, 1);
         let mut r = String::new();
         let mut i = 0;
         let hex = |s: &str| -> Vec<u8> {
@@ -641,13 +642,13 @@ pub(crate) mod tests {
             i += 1;
             let item = match c {
                 "new" => {
-                    f = Some(EeFsMemFile::new(num(t[i]), num(t[i + 1]) != 0, num(t[i + 2])));
+                    f = Some(MemoryBuffer::new(num(t[i]), num(t[i + 1]) != 0, num(t[i + 2])));
                     i += 3;
                     "new".to_string()
                 }
                 "adopt" => {
                     let v = hex(t[i]);
-                    f = Some(EeFsMemFile::over(v.into_boxed_slice(), num(t[i + 1]), num(t[i + 2]) != 0));
+                    f = Some(MemoryBuffer::over(v.into_boxed_slice(), num(t[i + 1]), num(t[i + 2]) != 0));
                     i += 3;
                     "adopt".to_string()
                 }
@@ -791,7 +792,7 @@ pub(crate) mod tests {
 
     #[test]
     fn reopening_removes_the_previous_temporary_file() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let mut temporary = crate::ustring::UString::with_capacity(16);
         let mut spec = TempSpec::new();
         assert_eq!(file.write(b"first"), Ok(5));
@@ -810,7 +811,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_memory_file_is_copied_to_disk_and_opened_as_a_stream() {
-        let mut file = EeFsMemFile::new(8, true, 1);
+        let mut file = MemoryBuffer::new(8, true, 1);
         let dir = std::env::temp_dir().join(format!("ee_fs_mem_disk_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = CString::new(dir.join("copy.bin").to_str().unwrap()).unwrap();
@@ -819,7 +820,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(dir.join("copy.bin")).unwrap(), b"hello");
         assert_eq!(file.copy_to_disk(&path, true), Err(Error::AlreadyExists));
         assert_eq!(file.position(), 0);
-        let empty = EeFsString::unallocated();
+        let empty = UString::unallocated();
         assert_eq!(
             crate::fs::spec::read_text_file(&empty, &empty, path.as_bytes()).as_deref(),
             Some(b"hello".as_slice())

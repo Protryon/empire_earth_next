@@ -20,7 +20,7 @@ use std::thread::{self, ThreadId};
 use crate::fs::error::Result;
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::game_file::GameFile;
-use crate::fs::spec::{EeFsSpec, MemoryFile, TempSpec};
+use crate::fs::spec::{FileSpec, MemoryFile, TempSpec};
 
 /// A file's number (0: no file). `Copy`: passing it on never moves the file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -31,7 +31,7 @@ enum Held {
     /// The table's own file, freed with its slot.
     Owned(Box<TempSpec>),
     /// A lent file, given back to its lender when the loan ends.
-    Lent(Box<EeFsSpec>),
+    Lent(Box<FileSpec>),
 }
 
 impl Held {
@@ -46,7 +46,7 @@ impl Held {
     fn address(&self) -> usize {
         match self {
             Held::Owned(spec) => std::ptr::from_ref::<TempSpec>(spec).addr(),
-            Held::Lent(spec) => std::ptr::from_ref::<EeFsSpec>(spec).addr(),
+            Held::Lent(spec) => std::ptr::from_ref::<FileSpec>(spec).addr(),
         }
     }
 }
@@ -168,7 +168,7 @@ impl FileHandle {
     /// by the same number.
     pub fn lend<R>(file: &mut GameFile, body: impl FnOnce(FileHandle) -> R) -> R {
         let at = std::ptr::from_ref::<GameFile>(file).addr();
-        let spec = std::mem::replace(file.spec_mut(), EeFsSpec::inert());
+        let spec = std::mem::replace(file.spec_mut(), FileSpec::inert());
         let me = Some(thread::current().id());
         let raw = {
             let mut files = table();
@@ -184,7 +184,7 @@ impl FileHandle {
     }
 
     /// [`FileHandle::lend`] of a spec.
-    pub fn lend_spec<R>(spec: &mut EeFsSpec, body: impl FnOnce(FileHandle) -> R) -> R {
+    pub fn lend_spec<R>(spec: &mut FileSpec, body: impl FnOnce(FileHandle) -> R) -> R {
         Self::lend(GameFile::of_spec(spec), body)
     }
 
@@ -341,10 +341,10 @@ impl FsWrite for FileHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fs::EeFsMemFile;
+    use crate::fs::MemoryBuffer;
 
     fn memory() -> MemoryFile {
-        MemoryFile::new(EeFsMemFile::new(16, true, 1))
+        MemoryFile::new(MemoryBuffer::new(16, true, 1))
     }
 
     #[test]

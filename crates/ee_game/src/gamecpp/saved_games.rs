@@ -4,7 +4,7 @@
 
 use std::ffi::CStr;
 
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
+use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::time::{current_time, TimeOfDay};
 use ee_base::ustring::startup_path;
 
@@ -37,7 +37,7 @@ pub fn saved_games_verdict(status: i64) -> &'static str {
 
 /// A line of the conversion log, flushed at once (`fputs` then `fflush`): a conversion that crashes the game keeps the
 /// lines naming the file it was on.
-fn puts(log: &mut EeFsSpec, text: &[u8]) {
+fn puts(log: &mut FileSpec, text: &[u8]) {
     if log.has_stream() {
         let bytes: Vec<u8> = text.iter().copied().filter(|&b| b != 0).collect();
         log.write_stream(&bytes);
@@ -66,7 +66,7 @@ fn convert(
 }
 
 /// Finish enumeration before a conversion creates or deletes files in this folder.
-fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
+fn matching_names(search: &mut FileSpec, pattern: &CStr) -> Vec<Vec<u8>> {
     let mut file = TempSpec::startup();
     let mut names = Vec::new();
     let mut status = search.first_file(pattern, &mut file.0, &startup_path(false), &startup_path(true));
@@ -85,7 +85,7 @@ fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
 fn folder(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    log: &mut EeFsSpec,
+    log: &mut FileSpec,
     directory: &[u8],
     pattern: &CStr,
 ) {

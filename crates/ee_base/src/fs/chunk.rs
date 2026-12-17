@@ -3,14 +3,14 @@
 
 use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite};
-use crate::fs::memfile::EeFsMemFile;
+use crate::fs::memfile::MemoryBuffer;
 
 const SAVE_COMPRESS_LEVEL: u32 = 0x1000;
 const MAX_CHUNK_SIZE: u32 = 0x8000_0000;
 
 /// `FSChunk`'s state. `data` is the payload; dropped with the chunk.
-pub struct EeFsChunk {
-    pub data: Option<Box<EeFsMemFile>>,
+pub struct Chunk {
+    pub data: Option<Box<MemoryBuffer>>,
     pub tag: i32,
     pub chunk_size: u32,
     pub major: u32,
@@ -20,10 +20,10 @@ pub struct EeFsChunk {
     pub decompressed: bool,
 }
 
-impl EeFsChunk {
+impl Chunk {
     /// `FSChunk()`: empty, no header or data loaded.
     pub fn new() -> Self {
-        EeFsChunk {
+        Chunk {
             data: None,
             tag: 0,
             chunk_size: 0,
@@ -35,17 +35,17 @@ impl EeFsChunk {
         }
     }
 
-    fn data(&mut self) -> Option<&mut EeFsMemFile> {
+    fn data(&mut self) -> Option<&mut MemoryBuffer> {
         self.data.as_deref_mut()
     }
 
     /// Shared reference to the chunk's payload, if loaded or allocated.
-    pub fn payload(&self) -> Option<&EeFsMemFile> {
+    pub fn payload(&self) -> Option<&MemoryBuffer> {
         self.data.as_deref()
     }
 
     /// Mutable reference to the chunk's payload, if loaded or allocated.
-    pub fn payload_mut(&mut self) -> Option<&mut EeFsMemFile> {
+    pub fn payload_mut(&mut self) -> Option<&mut MemoryBuffer> {
         self.data()
     }
 
@@ -84,7 +84,7 @@ impl EeFsChunk {
             return Ok(());
         }
         let chunk_size = self.chunk_size as usize;
-        let data = self.data.insert(Box::new(EeFsMemFile::new(chunk_size, false, 0)));
+        let data = self.data.insert(Box::new(MemoryBuffer::new(chunk_size, false, 0)));
         data.load(file, chunk_size)?;
         let length = data.decompress()?;
         self.decompressed = true;
@@ -109,11 +109,11 @@ impl EeFsChunk {
 
     /// `SavePersistentToChunk`, part one: a fresh payload for the persistent's `Save`; `None` when one exists
     /// already (the C++ returned `kErrorOK` without saving).
-    pub fn begin_save_mut(&mut self) -> Option<&mut EeFsMemFile> {
+    pub fn begin_save_mut(&mut self) -> Option<&mut MemoryBuffer> {
         if self.data.is_some() {
             return None;
         }
-        self.data = Some(Box::new(EeFsMemFile::new(1000, true, 1)));
+        self.data = Some(Box::new(MemoryBuffer::new(1000, true, 1)));
         self.data()
     }
 
@@ -158,7 +158,7 @@ impl EeFsChunk {
     }
 }
 
-impl Default for EeFsChunk {
+impl Default for Chunk {
     fn default() -> Self {
         Self::new()
     }

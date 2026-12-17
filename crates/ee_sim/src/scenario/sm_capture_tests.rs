@@ -33,7 +33,7 @@ struct Files {
 impl CaptureFiles for Files {
     fn new_file(&mut self) -> MemoryFile {
         self.made += 1;
-        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
+        MemoryFile::new(MemoryBuffer::new(1000, true, 1))
     }
 
     fn finish_file(&mut self, file: MemoryFile) {

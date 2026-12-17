@@ -921,10 +921,10 @@ mod tests {
 
     #[test]
     fn scan_manager_effects_reads_effect_media_without_touching_world() {
-        use ee_base::fs::{EeFsMemFile, FsWrite};
+        use ee_base::fs::{FsWrite, MemoryBuffer};
 
         struct MemWriter<'a> {
-            mem: &'a mut EeFsMemFile,
+            mem: &'a mut MemoryBuffer,
             strings: Vec<Vec<u8>>,
         }
         impl Stream for MemWriter<'_> {
@@ -969,8 +969,8 @@ mod tests {
             }
         }
 
-        let mut mem = EeFsMemFile::new(1024, true, 1);
-        let write_u32 = |m: &mut EeFsMemFile, v: u32| assert_eq!(m.write_u32(v), Ok(()));
+        let mut mem = MemoryBuffer::new(1024, true, 1);
+        let write_u32 = |m: &mut MemoryBuffer, v: u32| assert_eq!(m.write_u32(v), Ok(()));
         // 0 triggers, 0 conditions, 1 effect (`mType = 2`, `mMediaAction = 0`, `mFileName = "horn.wav"`)
         write_u32(&mut mem, 0);
         write_u32(&mut mem, 0);

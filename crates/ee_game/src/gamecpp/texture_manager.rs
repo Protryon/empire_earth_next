@@ -2,7 +2,7 @@
 //! lives at a stable address until the last operation has released the owner.
 //! Never hold the publication lock across a renderer or filesystem callback.
 
-use ee_base::fs::{path_obj::SharedPath, spec::EeFsSpec, FileHandle};
+use ee_base::fs::{path_obj::SharedPath, spec::FileSpec, FileHandle};
 use ee_render::ge::{
     texobj::{EeGeTextureDescription, TextureManager},
     texobj_tex,
@@ -94,7 +94,7 @@ impl Manager {
         }
     }
 
-    pub(super) fn dump(&self, file: &mut EeFsSpec) {
+    pub(super) fn dump(&self, file: &mut FileSpec) {
         self.apply(Update::Dump(file));
     }
 }
@@ -132,7 +132,7 @@ pub(super) fn stop() {
 }
 
 enum Update<'a> {
-    Dump(&'a mut EeFsSpec),
+    Dump(&'a mut FileSpec),
     Clear,
     Refresh,
     Filter(u32),

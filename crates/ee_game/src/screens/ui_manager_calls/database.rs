@@ -165,8 +165,8 @@ mod tests {
     }
 
     fn from_memory(bytes: Vec<u8>) -> Result<Option<FormSpec>, i32> {
-        use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, EeFsMemFile, GameFile};
-        let data = EeFsMemFile::over(bytes.into_boxed_slice(), 1000, true);
+        use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, GameFile, MemoryBuffer};
+        let data = MemoryBuffer::over(bytes.into_boxed_slice(), 1000, true);
         let mut spec = MemoryFile::new(data).into_spec();
         let file = GameFile::of_temp(&mut spec);
         let result = hud_layout(file, 11);

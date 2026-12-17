@@ -1,20 +1,20 @@
 //! Archive members and persistent chunk I/O.
 
-use crate::fs::archive_obj::EeFsArchiveObj;
-use crate::fs::chunk::EeFsChunk;
+use crate::fs::archive_obj::ArchiveFile;
+use crate::fs::chunk::Chunk;
 use crate::fs::error::{Error, Result};
-use crate::fs::memfile::EeFsMemFile;
+use crate::fs::memfile::MemoryBuffer;
 use crate::fs::persistent_list::PersistentList;
-use crate::fs::spec::EeFsString;
+use crate::ustring::UString;
 
-impl EeFsChunk {
+impl Chunk {
     /// Missing data (`AlreadyExists`, the C++ facade's code 2) leaves the output untouched. Once created, the object
     /// belongs to the caller even when its load reports an error.
     pub fn load_persistent<T>(
         &mut self,
         list: &PersistentList<T>,
         out: &mut Option<T>,
-        load: impl FnOnce(&mut T, u32, u32, &mut EeFsMemFile) -> Result<()>,
+        load: impl FnOnce(&mut T, u32, u32, &mut MemoryBuffer) -> Result<()>,
     ) -> Result<()> {
         let (major, minor, tag) = (self.major, self.minor, self.tag);
         let Some(data) = self.payload_mut() else { return Err(Error::AlreadyExists) };
@@ -29,7 +29,7 @@ impl EeFsChunk {
         &mut self,
         major: u32,
         minor: u32,
-        save: impl FnOnce(&mut EeFsMemFile) -> Result<i32>,
+        save: impl FnOnce(&mut MemoryBuffer) -> Result<i32>,
     ) -> Result<()> {
         let Some(data) = self.begin_save_mut() else { return Ok(()) };
         let tag = save(data)?;
@@ -40,10 +40,7 @@ impl EeFsChunk {
 
 /// `FSArchive::FindFile`: the member of the lower-cased name, decompressed into a new `FSMemoryFile` named after
 /// the archive, and whether the decompression succeeded (the file is made on any hit); `None` on a miss.
-pub fn archive_find_file(
-    a: &EeFsArchiveObj,
-    name: &EeFsString,
-) -> Option<(crate::fs::path_obj::FoundFile, Result<()>)> {
+pub fn archive_find_file(a: &ArchiveFile, name: &UString) -> Option<(crate::fs::path_obj::FoundFile, Result<()>)> {
     let mut lower = crate::ustring::UString::from_bytes(name.bytes());
     lower.change_case(false);
     let (member, result) = a.find_member(lower.bytes())?;

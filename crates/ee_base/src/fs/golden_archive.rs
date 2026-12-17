@@ -56,7 +56,7 @@ struct Replay {
     volume: Str,
     directory: Str,
     #[allow(clippy::vec_box)] // (boxed: records the archives point into stay put)
-    archives: Vec<Box<EeFsArchiveObj>>,
+    archives: Vec<Box<ArchiveFile>>,
 }
 
 impl Replay {
@@ -75,7 +75,7 @@ impl Replay {
         })
     }
 
-    fn spec_text(&self, s: &EeFsSpec) -> String {
+    fn spec_text(&self, s: &FileSpec) -> String {
         format!("{}|{}|{}", self.hex(s.volume.bytes()), self.hex(s.directory.bytes()), self.hex(s.file.bytes()))
     }
 
@@ -89,10 +89,10 @@ impl Replay {
         s
     }
 
-    fn archive_named(&self, file: &str) -> Box<EeFsArchiveObj> {
+    fn archive_named(&self, file: &str) -> Box<ArchiveFile> {
         let mut spec = self.dir("");
         spec.0.file.assign_bytes(file.as_bytes());
-        Box::new(EeFsArchiveObj::new(Some(&spec.0)))
+        Box::new(ArchiveFile::new(Some(&spec.0)))
     }
 
     fn wipe(&self) {
@@ -241,7 +241,7 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
             let root = r.dir(DIRS[n(2) as usize]);
             let count = n(3) as usize;
             let names: Vec<Str> = (0..count).map(|j| Str::new(&unhex(w[4 + j]))).collect();
-            let raw: Vec<EeFsString> = names.iter().map(|s| s.0.clone()).collect();
+            let raw: Vec<UString> = names.iter().map(|s| s.0.clone()).collect();
             let result = r.archives[k].create_list(&root.0, &raw, 0x1000);
             format!("{} = {}", w[..4 + count].join(" "), status_code(&result))
         }

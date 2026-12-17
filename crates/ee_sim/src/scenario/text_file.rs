@@ -4,7 +4,7 @@ use super::text::*;
 use super::{fields::EeScenarioEffectFields, lists::ScenarioElementKind, world_views};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::wide_text::WideText;
-use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::spec::FileSpec;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ErrorArgs<'a> {
@@ -17,7 +17,7 @@ pub enum ErrorArgs<'a> {
 pub struct Transfer<'a> {
     view: Option<crate::world::WorldView<'a>>,
     manager: ScenarioManagerId,
-    file: &'a mut EeFsSpec,
+    file: &'a mut FileSpec,
     action: Action,
     import: Import,
 }
@@ -31,7 +31,7 @@ struct Document<'a> {
     world: &'a mut crate::World,
     view: Option<crate::world::WorldView<'a>>,
     manager: ScenarioManagerId,
-    file: &'a mut EeFsSpec,
+    file: &'a mut FileSpec,
     eof: bool,
 }
 
@@ -39,7 +39,7 @@ impl<'a> Transfer<'a> {
     pub fn new(
         view: Option<crate::world::WorldView<'a>>,
         manager: Option<ScenarioManagerId>,
-        file: &'a mut EeFsSpec,
+        file: &'a mut FileSpec,
         action: Action,
     ) -> Self {
         let manager = manager.or_else(|| world_views::published_manager(view)).expect("live text manager");
@@ -81,7 +81,7 @@ impl<'a> Document<'a> {
         world: &'a mut crate::World,
         view: Option<crate::world::WorldView<'a>>,
         manager: ScenarioManagerId,
-        file: &'a mut EeFsSpec,
+        file: &'a mut FileSpec,
         message: Option<Vec<u8>>,
     ) -> Self {
         if let Some(mut message) = message {

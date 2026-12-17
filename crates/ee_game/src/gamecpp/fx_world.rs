@@ -279,7 +279,7 @@ fn goal_player_count(owner: &dyn GameWorld) -> u32 {
     owner.inspect(|world| ee_sim::world::WorldView::from_world(world).expect("live marker world").num_players() as u32)
 }
 fn memory_file() -> EeGfxEffectFile {
-    file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::EeFsMemFile::new(1000, true, 1)).raw() as *mut c_void)
+    file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)).raw() as *mut c_void)
 }
 fn memory_file_rewind(context: *mut c_void) {
     super::cpp_file_rewind(handle(context));

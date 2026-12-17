@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(c_string(0), None);
         let mut empty = UWideString::unallocated();
         let address = std::ptr::from_mut(&mut empty) as P;
-        let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::EeFsMemFile::new(16, true, 1)).into_spec();
+        let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::MemoryBuffer::new(16, true, 1)).into_spec();
         let file = ee_base::fs::GameFile::of_temp(&mut spec);
         assert_eq!(load(address, file), ee_base::fs::Error::Failed.code());
         assert_eq!(save(address, file), ee_base::fs::Error::Failed.code());

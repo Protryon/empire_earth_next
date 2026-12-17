@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use std::ffi::CString;
 use std::sync::{Mutex, OnceLock};
 
-use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::spec::FileSpec;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
@@ -66,7 +66,7 @@ pub(crate) fn civm_file_close(file: usize) {
 
 // The civilization save/load spec lives for the process. Keep the mutable
 // borrow of its disk record scoped to a single operation.
-fn with_global_spec<R>(f: impl FnOnce(&mut EeFsSpec) -> R) -> R {
+fn with_global_spec<R>(f: impl FnOnce(&mut FileSpec) -> R) -> R {
     static SPEC: OnceLock<Mutex<usize>> = OnceLock::new();
     let handle = SPEC.get_or_init(|| Mutex::new(Ffi.spec_new())).lock().unwrap_or_else(|e| e.into_inner());
     FileHandle::from_raw(*handle).with(|file| f(file.spec_mut()))
@@ -102,7 +102,7 @@ pub(crate) fn cbh_f_open_write() -> i32 {
 }
 
 pub(crate) fn cbh_f_close() -> i32 {
-    with_global_spec(EeFsSpec::close).code()
+    with_global_spec(FileSpec::close).code()
 }
 
 pub(crate) fn cbh_f_delete() -> i32 {
@@ -110,7 +110,7 @@ pub(crate) fn cbh_f_delete() -> i32 {
 }
 
 pub(crate) fn cbh_f_create() -> i32 {
-    with_global_spec(EeFsSpec::create).code()
+    with_global_spec(FileSpec::create).code()
 }
 
 pub(crate) fn cbh_f_write(t: EeScreensShimText) -> i32 {

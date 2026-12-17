@@ -3,7 +3,7 @@
 //! (`Users\<player>\<campaign><checksum>.ssa`), and the civilization a campaign scenario starts with.
 
 use ee_base::fs::path_obj::FsPath;
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
+use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::ustring::UString;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
@@ -205,7 +205,7 @@ fn split_found(found: Result<P, i32>) -> (P, i32) {
 
 /// Match FSArchive::FindFile's case conversion. The returned file owns
 /// the decompressed bytes, even after the archive is closed.
-fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::EeFsMemFile, i32> {
+fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::MemoryBuffer, i32> {
     let mut lower = UString::from_bytes(name.to_bytes());
     lower.change_case(false);
     match crate::screens::file_archive::with(archive, |a| a.find_member(lower.bytes())) {
@@ -221,7 +221,7 @@ fn archive_names<'a>(names: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<UStrin
     names.into_iter().map(|s| UString::from_bytes(list_name(s))).collect()
 }
 
-fn create_archive<'a>(archive: P, directory: &EeFsSpec, names: impl IntoIterator<Item = &'a Vec<u8>>) -> i32 {
+fn create_archive<'a>(archive: P, directory: &FileSpec, names: impl IntoIterator<Item = &'a Vec<u8>>) -> i32 {
     let owners = archive_names(names);
     crate::screens::file_archive::with(archive, |a| a.create_list(directory, &owners, 0x1000)).code()
 }
@@ -1314,7 +1314,7 @@ mod tests {
 
     #[test]
     fn scenario_lines_round_trip_and_ignore_an_incomplete_last_record() {
-        let mut file = ee_base::fs::EeFsMemFile::new(8, true, 1);
+        let mut file = ee_base::fs::MemoryBuffer::new(8, true, 1);
         for name in ["灯台.scn", "two.scn\0tail", ""] {
             assert_eq!(write_scenario_line(&mut file, name.as_bytes()), ERROR_OK);
         }

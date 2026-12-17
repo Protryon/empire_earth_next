@@ -291,7 +291,7 @@ pub(crate) fn load_session_sound(out_of_synch: bool) {
     load_sound(&name[..name.len() - 1]);
 }
 
-// ---- the files (FSFileSpec: its Rust record EeFsSpec at the object's address)
+// ---- the files (FSFileSpec: its Rust record FileSpec at the object's address)
 
 /// `name.GetIndexedSubstring(length - 4, length)`'s text: the last four characters.
 pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {

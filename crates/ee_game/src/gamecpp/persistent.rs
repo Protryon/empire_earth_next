@@ -541,7 +541,7 @@ impl MemFile {
     }
 
     pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
-        let state = ee_base::fs::EeFsMemFile::new(block_size, growable, block_count);
+        let state = ee_base::fs::MemoryBuffer::new(block_size, growable, block_count);
         MemFile(ee_base::fs::path_obj::new_memory_file(state))
     }
 
@@ -551,7 +551,7 @@ impl MemFile {
     }
 
     /// `body` over the memory file's state.
-    pub(crate) fn with_state<R>(&mut self, body: impl FnOnce(&mut ee_base::fs::EeFsMemFile) -> R) -> R {
+    pub(crate) fn with_state<R>(&mut self, body: impl FnOnce(&mut ee_base::fs::MemoryBuffer) -> R) -> R {
         self.0.with(|f| body(f.as_memory_mut().expect("a memory file").state_mut()))
     }
 
@@ -585,12 +585,12 @@ impl Drop for MemFile {
 /// before the file closes, including on error returns and unwinding.
 struct ChunkFile<'a> {
     file: MemoryFile,
-    payload: &'a mut ee_base::fs::EeFsMemFile,
+    payload: &'a mut ee_base::fs::MemoryBuffer,
 }
 
 impl<'a> ChunkFile<'a> {
-    fn new(payload: &'a mut ee_base::fs::EeFsMemFile) -> Self {
-        let mut file = MemoryFile::new(ee_base::fs::EeFsMemFile::new(1, false, 0));
+    fn new(payload: &'a mut ee_base::fs::MemoryBuffer) -> Self {
+        let mut file = MemoryFile::new(ee_base::fs::MemoryBuffer::new(1, false, 0));
         std::mem::swap(payload, file.state_mut());
         Self { file, payload }
     }
@@ -608,7 +608,7 @@ impl Drop for ChunkFile<'_> {
 }
 
 /// The borrowed file is always dropped before the chunk is finalized.
-pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: u32, item: P) -> i32 {
+pub(super) fn save_chunk(chunk: &mut ee_base::fs::Chunk, major: u32, minor: u32, item: P) -> i32 {
     (chunk.save_persistent(major, minor, |payload| {
         let mut file = ChunkFile::new(payload);
         let status = file.lend(|file| persistent_io(item as *mut c_void, major, minor, file, None));
@@ -617,13 +617,13 @@ pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: 
     .code()
 }
 
-pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P, destination: LoadDestination<'_>) -> i32 {
+pub(super) fn load_chunk(chunk: &mut ee_base::fs::Chunk, out: &mut P, destination: LoadDestination<'_>) -> i32 {
     load_registered_chunk(&TYPES, chunk, out, destination)
 }
 
 fn load_registered_chunk(
     types: &ee_base::fs::persistent_list::PersistentList<LoadItem>,
-    chunk: &mut ee_base::fs::EeFsChunk,
+    chunk: &mut ee_base::fs::Chunk,
     out: &mut P,
     destination: LoadDestination<'_>,
 ) -> i32 {
@@ -657,7 +657,7 @@ mod tests {
         let world = ee_sim::World::new();
         let session = &world.shared;
         let before = Arc::strong_count(&session.environment);
-        let mut chunk = ee_base::fs::EeFsChunk::new();
+        let mut chunk = ee_base::fs::Chunk::new();
         chunk.tag = PS_TAG_ENVIRONMENT as i32;
         // Zero storms, then a missing manager state.
         let payload = chunk.begin_save_mut().unwrap();
@@ -686,7 +686,7 @@ mod tests {
     fn successful_load_transfers_the_chunk_to_the_caller() {
         let types = ee_base::fs::persistent_list::PersistentList::new();
         types.register(PS_TAG_SEED as i32, || LoadItem::Ready(new_seed(0)));
-        let mut chunk = ee_base::fs::EeFsChunk::new();
+        let mut chunk = ee_base::fs::Chunk::new();
         chunk.tag = PS_TAG_SEED as i32;
         let payload = chunk.begin_save_mut().unwrap();
         assert_eq!(payload.write(&0x1234_5678u32.to_le_bytes()), Ok(4));
@@ -729,7 +729,7 @@ mod tests {
 
     #[test]
     fn seed_chunk_keeps_the_tag_version_and_little_endian_payload_after_release() {
-        let mut chunk = ee_base::fs::EeFsChunk::new();
+        let mut chunk = ee_base::fs::Chunk::new();
         let seed = new_seed(0x1234_5678);
         let status = save_chunk(&mut chunk, 3, 4, seed);
         delete_handle(seed);
@@ -741,7 +741,7 @@ mod tests {
 
     #[test]
     fn dropping_a_borrowed_file_keeps_the_chunk_open_at_the_written_position() {
-        let mut payload = ee_base::fs::EeFsMemFile::new(16, true, 1);
+        let mut payload = ee_base::fs::MemoryBuffer::new(16, true, 1);
         {
             let mut wrapper = ChunkFile::new(&mut payload);
             assert_eq!(wrapper.file.state_mut().write(b"chunk"), Ok(5));
@@ -753,7 +753,7 @@ mod tests {
 
     #[test]
     fn chunk_payload_is_restored_during_unwind() {
-        let mut payload = ee_base::fs::EeFsMemFile::new(16, true, 1);
+        let mut payload = ee_base::fs::MemoryBuffer::new(16, true, 1);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut wrapper = ChunkFile::new(&mut payload);
             let _ = wrapper.file.state_mut().write(b"partial");

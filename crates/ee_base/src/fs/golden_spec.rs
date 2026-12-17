@@ -171,11 +171,11 @@ impl Replay {
         s
     }
 
-    fn spec_mut(&mut self, k: usize) -> &mut EeFsSpec {
+    fn spec_mut(&mut self, k: usize) -> &mut FileSpec {
         &mut self.slots[k].as_mut().unwrap().0
     }
 
-    fn spec_pair_mut(&mut self, k: usize, j: usize) -> (&mut EeFsSpec, &mut EeFsSpec) {
+    fn spec_pair_mut(&mut self, k: usize, j: usize) -> (&mut FileSpec, &mut FileSpec) {
         assert_ne!(k, j);
         if k < j {
             let (lo, hi) = self.slots.split_at_mut(j);
@@ -443,8 +443,8 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
         r.drop_slot(k);
     }
     r.remove_root();
-    free(std::mem::replace(&mut r.volume, EeFsString::unallocated()));
-    free(std::mem::replace(&mut r.directory, EeFsString::unallocated()));
+    free(std::mem::replace(&mut r.volume, UString::unallocated()));
+    free(std::mem::replace(&mut r.directory, UString::unallocated()));
     Ok(sequences)
 }
 

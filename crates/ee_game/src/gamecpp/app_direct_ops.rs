@@ -99,7 +99,7 @@ mod imp {
     use core::ffi::c_void;
     use core::ptr::addr_of;
 
-    use ee_base::fs::spec::{EeFsString, TempSpec};
+    use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::{RawGx, RawHost};
@@ -130,7 +130,7 @@ mod imp {
         core::ptr::with_exposed_provenance(h)
     }
 
-    fn startup(directory: bool) -> EeFsString {
+    fn startup(directory: bool) -> UString {
         startup_path(directory)
     }
 

@@ -11,7 +11,7 @@ use crate::plat_core::utf8;
 
 use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite};
-use crate::fs::memfile::EeFsMemFile;
+use crate::fs::memfile::MemoryBuffer;
 
 /// cbindgen:ignore
 pub const ARCHIVE_IDENTIFIER: u32 = 0x7373_6172; // 'ssar'
@@ -326,11 +326,11 @@ impl Archive {
     /// `ReadFATFile`: a memory file for one archive member, decompressed when compressed. An entry outside the view
     /// fails with an empty file (C++ read past the mapping); the error of a failed decompression is returned with
     /// the (partial) file, as C++ did.
-    pub fn read_member(view: &[u8], entry: FatEntry) -> (EeFsMemFile, Result<()>) {
+    pub fn read_member(view: &[u8], entry: FatEntry) -> (MemoryBuffer, Result<()>) {
         let start = entry.start as u32 as usize;
         let length = entry.length as u32 as usize;
         let Some(data) = start.checked_add(length).and_then(|end| view.get(start..end)) else {
-            return (EeFsMemFile::over(Vec::new().into_boxed_slice(), 1000, true), Err(Error::Failed));
+            return (MemoryBuffer::over(Vec::new().into_boxed_slice(), 1000, true), Err(Error::Failed));
         };
         let (result, buffer) = if compression::is_compressed(data) {
             let (_, size) = compression::decompressed_size(data);
@@ -340,7 +340,7 @@ impl Archive {
         } else {
             (Ok(()), data.to_vec().into_boxed_slice())
         };
-        (EeFsMemFile::over(buffer, 1000, true), result)
+        (MemoryBuffer::over(buffer, 1000, true), result)
     }
 
     /// `ListFiles`' selection: the names matching a `*` pattern, in order.
@@ -384,18 +384,18 @@ mod tests {
         archive.set_tag(b"Empty", b"");
         archive.set_tag(b"Zeta", b"9");
         for (name, data) in files {
-            let mut f = EeFsMemFile::new(1000, true, 1);
+            let mut f = MemoryBuffer::new(1000, true, 1);
             f.write(data).unwrap();
             let length = f.compress(level).unwrap();
             archive.fat_insert(name.as_bytes(), FatEntry { start: 0, end: 0, length: length as i32 });
         }
         archive.set_file_offsets(archive.tags_size() + archive.fat_size() + 12);
-        let mut out = EeFsMemFile::new(1000, true, 1);
+        let mut out = MemoryBuffer::new(1000, true, 1);
         assert_eq!(archive.write_header(&mut out), Ok(()));
         assert_eq!(archive.write_fat(&mut out), Ok(()));
         assert_eq!(archive.write_tags(&mut out), Ok(()));
         for (name, data) in files {
-            let mut f = EeFsMemFile::new(1000, true, 1);
+            let mut f = MemoryBuffer::new(1000, true, 1);
             f.write(data).unwrap();
             let length = f.compress(level).unwrap();
             assert_eq!(length as i32, archive.fat_find(name.as_bytes()).unwrap().length);
@@ -431,7 +431,7 @@ mod tests {
         for (name, g) in [("rec4k", 3usize), ("flat1k", 2), ("txt2k", 2)] {
             let bytes = hex(&golden("arch-file", name)[0][2]);
             let mut archive = Archive::new();
-            let mut f = EeFsMemFile::over(bytes.clone().into_boxed_slice(), 1000, true);
+            let mut f = MemoryBuffer::over(bytes.clone().into_boxed_slice(), 1000, true);
             assert_eq!(archive.read_header(&mut f), Ok(()));
             assert_eq!(archive.read_fat(&mut f), Ok(()));
             assert_eq!(archive.read_tags(&mut f), Ok(()));

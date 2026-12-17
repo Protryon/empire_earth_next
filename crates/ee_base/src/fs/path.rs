@@ -2,12 +2,13 @@
 //! the directories first, in order, then in the archives; `ListFiles` lists the archives' members and the files
 //! under each directory (relative to it).
 
+use crate::ustring::UString;
 use std::ffi::{CStr, CString};
 
-use crate::fs::archive_obj::EeFsArchiveObj;
+use crate::fs::archive_obj::ArchiveFile;
 use crate::fs::error::{Error, Result};
-use crate::fs::memfile::EeFsMemFile;
-use crate::fs::spec::{EeFsSpec, EeFsString, TempSpec};
+use crate::fs::memfile::MemoryBuffer;
+use crate::fs::spec::{FileSpec, TempSpec};
 
 /// `FindFile(name, outFile, outDirectory)`'s search: the directories in order (each searched by a copy of its spec,
 /// so no search handle is shared between threads), then the archives (the name lower-cased). A file found in a
@@ -16,14 +17,14 @@ use crate::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 #[allow(clippy::too_many_arguments)]
 pub fn path_find(
     directories: &[TempSpec],
-    archives: &[Box<EeFsArchiveObj>],
-    name: &EeFsString,
-    found: &mut EeFsSpec,
-    out_directory: &mut EeFsSpec,
-    out_member: &mut Option<EeFsMemFile>,
+    archives: &[Box<ArchiveFile>],
+    name: &UString,
+    found: &mut FileSpec,
+    out_directory: &mut FileSpec,
+    out_member: &mut Option<MemoryBuffer>,
     out_archive: &mut usize,
-    startup_volume: &EeFsString,
-    startup_directory: &EeFsString,
+    startup_volume: &UString,
+    startup_directory: &UString,
 ) -> Result<()> {
     let Ok(pattern) = CString::new(name.bytes()) else {
         return Err(Error::NotFound);
@@ -57,8 +58,8 @@ pub fn path_list_directories(
     pattern: &CStr,
     previous: Result<()>,
     sink: &mut impl FnMut(&CStr),
-    startup_volume: &EeFsString,
-    startup_directory: &EeFsString,
+    startup_volume: &UString,
+    startup_directory: &UString,
 ) -> Result<()> {
     let mut result = previous;
     let mut file = TempSpec::new();

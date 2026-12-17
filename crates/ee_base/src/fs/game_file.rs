@@ -1,7 +1,7 @@
 //! `FSFile`'s virtual dispatch ([`FsFileRef`], [`FsFileMut`]) and [`GameFile`], implementing [`FsFile`] and
 //! [`FsWrite`].
 //!
-//! Each `FSFile` is an [`EeFsSpec`]: a file on disk ([`crate::fs::spec`]) or, with its memory state, an
+//! Each `FSFile` is an [`FileSpec`]: a file on disk ([`crate::fs::spec`]) or, with its memory state, an
 //! `FSMemoryFile` ([`crate::fs::memfile`]).
 
 use std::ffi::CStr;
@@ -10,7 +10,8 @@ use bytemuck::TransparentWrapper;
 
 use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
-use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef, MemoryFile, TempSpec};
+use crate::fs::spec::{FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
+use crate::ustring::UString;
 
 // ---- Safe by-kind methods on FsFileRef / FsFileMut (FSFile virtual dispatch) ----
 
@@ -144,9 +145,9 @@ impl FsFileMut<'_> {
     pub fn first_file(
         &mut self,
         pattern: &CStr,
-        out: &mut EeFsSpec,
-        startup_volume: &EeFsString,
-        startup_directory: &EeFsString,
+        out: &mut FileSpec,
+        startup_volume: &UString,
+        startup_directory: &UString,
     ) -> Result<()> {
         match self {
             FsFileMut::Mem(_) => Err(Error::Failed),
@@ -155,7 +156,7 @@ impl FsFileMut<'_> {
     }
 
     /// `FSFile::GetNextFile(out)` by kind (a memory file: `Failed`).
-    pub fn next_file(&mut self, out: &mut EeFsSpec) -> Result<()> {
+    pub fn next_file(&mut self, out: &mut FileSpec) -> Result<()> {
         match self {
             FsFileMut::Mem(_) => Err(Error::Failed),
             FsFileMut::Spec(s) => s.next_file(out),
@@ -166,21 +167,21 @@ impl FsFileMut<'_> {
 // ---- GameFile ----
 
 /// A file (`FSFile`, any subclass: a file on disk or a memory file) as the save and load code reads and writes it.
-/// It is the file's [`EeFsSpec`] seen through its typed reads and writes, always used by reference: `&mut GameFile`
+/// It is the file's [`FileSpec`] seen through its typed reads and writes, always used by reference: `&mut GameFile`
 /// borrows the file (from a spec, a [`TempSpec`] or a [`MemoryFile`]), and a [`crate::fs::FileHandle`] names one for
 /// the code that still passes files as numbers.
 #[repr(transparent)]
 #[derive(bytemuck::TransparentWrapper)]
-pub struct GameFile(EeFsSpec);
+pub struct GameFile(FileSpec);
 
 impl GameFile {
     /// The file a spec is.
-    pub fn of_spec(spec: &mut EeFsSpec) -> &mut GameFile {
+    pub fn of_spec(spec: &mut FileSpec) -> &mut GameFile {
         Self::wrap_mut(spec)
     }
 
     /// The file a spec is, to read.
-    pub fn of_spec_ref(spec: &EeFsSpec) -> &GameFile {
+    pub fn of_spec_ref(spec: &FileSpec) -> &GameFile {
         Self::wrap_ref(spec)
     }
 
@@ -195,12 +196,12 @@ impl GameFile {
     }
 
     /// The file's spec (its names and state).
-    pub fn spec(&self) -> &EeFsSpec {
+    pub fn spec(&self) -> &FileSpec {
         &self.0
     }
 
     /// The file's spec, to change.
-    pub fn spec_mut(&mut self) -> &mut EeFsSpec {
+    pub fn spec_mut(&mut self) -> &mut FileSpec {
         &mut self.0
     }
 
@@ -317,7 +318,7 @@ impl AsMut<GameFile> for TempSpec {
     }
 }
 
-impl AsMut<GameFile> for EeFsSpec {
+impl AsMut<GameFile> for FileSpec {
     fn as_mut(&mut self) -> &mut GameFile {
         GameFile::of_spec(self)
     }

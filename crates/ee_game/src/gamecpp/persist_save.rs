@@ -211,11 +211,11 @@ pub(super) fn set_scenario(owner: &crate::sim_world::WorldCell, st: P, manager: 
 
 /// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a
 /// `std::vector<FSChunk>`), its data freed when it goes.
-pub(crate) struct Chunk(ee_base::fs::EeFsChunk);
+pub(crate) struct Chunk(ee_base::fs::Chunk);
 
 impl Chunk {
     pub(crate) fn new() -> Chunk {
-        Chunk(ee_base::fs::EeFsChunk::new())
+        Chunk(ee_base::fs::Chunk::new())
     }
     /// Serialize one persistent from the save list and write its chunk only on success.
     pub(crate) fn write_persistent(&mut self, item: P, mut file: FileHandle) -> i64 {
@@ -354,7 +354,7 @@ pub fn ee_gamecpp_ps_save_game(
 
 /// OpenSaveFile: a file spec pointed at the startup directory plus a subdirectory and name and opened (recreated
 /// first for a save); the load/save error message set on failure.
-fn open_save_file(file: &mut ee_base::fs::spec::EeFsSpec, loading: bool, name: &[u8], directory: &[u8]) -> i64 {
+fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &[u8], directory: &[u8]) -> i64 {
     let mut r = PF_OK;
     file.directory.append_bytes(directory);
     file.file.assign_bytes(name);
@@ -493,7 +493,7 @@ fn load_into_game(file: FileHandle, reload: bool, state: P) -> i64 {
 
 /// SaveGameToFile: the game written into memory, then to the file (the old text twin deleted first), and "Game saved."
 /// or an error reported; the first error.
-fn save_to_file(spec: &mut ee_base::fs::spec::EeFsSpec, time: u32) -> i64 {
+fn save_to_file(spec: &mut ee_base::fs::spec::FileSpec, time: u32) -> i64 {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
     delete_text_twin(spec);
     let mut r = write_save(spec.file.bytes(), time, memory.handle(), memory.handle());
@@ -1053,7 +1053,7 @@ fn text_twin_path(volume: &[u8], directory: &[u8], file: &[u8]) -> Option<Vec<u8
 
 /// DeleteSaveTextTwin: the old text twin (".txt") of a save deleted, as the original's unused debug file's Delete did
 /// (FSBasicFile::Delete: a path longer than PLAT_MAX_PATH is left alone, a failure records the native error).
-fn delete_text_twin(s: &ee_base::fs::spec::EeFsSpec) {
+fn delete_text_twin(s: &ee_base::fs::spec::FileSpec) {
     let path = text_twin_path(s.volume.bytes(), s.directory.bytes(), s.file.bytes());
     #[cfg(not(test))]
     if let Some(path) = path {

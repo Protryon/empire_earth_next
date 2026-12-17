@@ -4,9 +4,9 @@ use crate::fs::Error;
 #[test]
 fn chunk_load_preserves_missing_and_failed_output_contracts() {
     let list = PersistentList::new();
-    let mut chunk = EeFsChunk::new();
+    let mut chunk = Chunk::new();
     let mut out = Some(99);
-    let load = |value: &mut i32, major, minor, data: &mut EeFsMemFile| {
+    let load = |value: &mut i32, major, minor, data: &mut MemoryBuffer| {
         assert_eq!((major, minor), (3, 4));
         assert_eq!(data.length(), 0);
         *value += 1;
@@ -26,7 +26,7 @@ fn chunk_load_preserves_missing_and_failed_output_contracts() {
 
 #[test]
 fn failed_save_keeps_the_partial_payload_without_publishing_a_header() {
-    let mut chunk = EeFsChunk::new();
+    let mut chunk = Chunk::new();
     let result = chunk.save_persistent(3, 4, |data| {
         assert_eq!(data.position(), 0);
         assert_eq!(data.write(b"partial"), Ok(7));

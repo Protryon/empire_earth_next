@@ -1,8 +1,8 @@
 //! The screens' file calls Rust answers itself (LLE/UI round 12): the calls of
 //! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= fs_direct::name` in game_cpp.rs, each a one-statement shim of
 //! `UI Events/EEScreens.cpp` on a C++ `FSFileSpec`, `FSPath` or `FSArchive`: the classes are their Rust records
-//! (ee_base fs spec.rs `EeFsSpec`, path_obj.rs `FsPath` behind the path's reference count, archive_obj.rs
-//! `EeFsArchiveObj`), so the member calls are ee_base's own functions on them. The archives the screens make and
+//! (ee_base fs spec.rs `FileSpec`, path_obj.rs `FsPath` behind the path's reference count, archive_obj.rs
+//! `ArchiveFile`), so the member calls are ee_base's own functions on them. The archives the screens make and
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do); the
 //! file specs the shims kept in scratch slots are made in place by [`make_spec`], as `FSFileSpec()`.
 

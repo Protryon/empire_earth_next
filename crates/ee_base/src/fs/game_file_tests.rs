@@ -138,9 +138,9 @@ fn the_logging_double_reads_and_writes_its_bytes() {
 
 #[test]
 fn a_memory_file_reads_a_short_scalar_as_the_end_of_file() {
-    use crate::fs::memfile::EeFsMemFile;
+    use crate::fs::memfile::MemoryBuffer;
     use crate::fs::spec::MemoryFile;
-    let mut o = MemoryFile::new(EeFsMemFile::new(16, true, 1));
+    let mut o = MemoryFile::new(MemoryBuffer::new(16, true, 1));
     let f = GameFile::of_memory(&mut o);
     assert_eq!(f.write_u8(1), Ok(()));
     assert_eq!(f.as_file_mut().set_position(0, 0, false), Ok(()));
@@ -152,9 +152,9 @@ fn a_memory_file_reads_a_short_scalar_as_the_end_of_file() {
 
 #[test]
 fn a_memory_file_is_read_and_written_by_its_kind() {
-    use crate::fs::memfile::EeFsMemFile;
+    use crate::fs::memfile::MemoryBuffer;
     use crate::fs::spec::MemoryFile;
-    let mut o = MemoryFile::new(EeFsMemFile::new(16, true, 1)).into_spec();
+    let mut o = MemoryFile::new(MemoryBuffer::new(16, true, 1)).into_spec();
     let f = GameFile::of_temp(&mut o);
     assert!(f.is_open());
     assert_eq!(f.write_u32(0x0403_0201), Ok(()));
@@ -176,7 +176,7 @@ fn a_memory_file_is_read_and_written_by_its_kind() {
 fn dropping_an_open_memory_file_removes_its_temporary_copy() {
     use crate::fs::spec::{FsFileMut, MemoryFile};
     use crate::plat_sys::game_file::exists as file_exists;
-    let mut owner = MemoryFile::new(crate::fs::EeFsMemFile::new(16, true, 1));
+    let mut owner = MemoryFile::new(crate::fs::MemoryBuffer::new(16, true, 1));
     assert_eq!(owner.state_mut().write(b"payload"), Ok(7));
     assert_eq!(FsFileMut::Mem(&mut owner).fopen(c"rb"), Ok(()));
     let path = owner.temporary_file_name().to_vec();

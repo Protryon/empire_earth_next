@@ -1,4 +1,4 @@
-//! The engine's File System (`docs/RUST_PLAN.md` R3.5), whole in Rust: a file is an [`spec::EeFsSpec`] (on disk, or
+//! The engine's File System (`docs/RUST_PLAN.md` R3.5), whole in Rust: a file is an [`spec::FileSpec`] (on disk, or
 //! in memory: [`spec::MemoryFile`]), read and written as a [`GameFile`] (or named by a [`FileHandle`]); a search path ([`path_obj::FsPath`],
 //! shared as [`path_obj::SharedPath`]) finds files in its directories and archives ([`archive_obj`]).
 //!
@@ -26,12 +26,12 @@ pub mod spec;
 // the platform layer's files, which `spec` calls by their C names (linked into the tests here)
 
 pub use archive::{tokenize_star, Archive, FatEntry, ARCHIVE_IDENTIFIER, ARCHIVE_RESERVED, ARCHIVE_VERSION};
-pub use chunk::EeFsChunk;
+pub use chunk::Chunk;
 pub use error::{status_and_count, status_code, Error, Result, ResultCode};
 pub use file::{FileIo, FsFile, FsWrite, TextDecoding};
 pub use game_file::GameFile;
 pub use handle::FileHandle;
-pub use memfile::EeFsMemFile;
+pub use memfile::MemoryBuffer;
 
 #[cfg(test)]
 mod golden;

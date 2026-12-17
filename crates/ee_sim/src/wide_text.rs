@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn a_saved_text_loads_back() {
-        let mut file = ee_base::fs::EeFsMemFile::new(64, true, 1);
+        let mut file = ee_base::fs::MemoryBuffer::new(64, true, 1);
         assert_eq!(WideText::from_bytes(b"Start").save(&mut file), Ok(()));
         file.rewind();
         let mut back = WideText::new();

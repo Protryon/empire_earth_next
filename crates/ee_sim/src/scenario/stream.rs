@@ -688,9 +688,9 @@ mod tests {
     }
 
     fn scenario_file(scenario: bool, test: impl FnOnce(&mut EeScenarioStream<'_>, ScenarioManagerId)) {
-        use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
+        use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
         let owner = crate::scenario::world_views::TestOwner::new();
-        let mut memory = MemoryFile::new(EeFsMemFile::new(1024, true, 1)).into_spec();
+        let mut memory = MemoryFile::new(MemoryBuffer::new(1024, true, 1)).into_spec();
         FileHandle::lend_spec(&mut memory.0, |mut file| {
             // The non-reentrant fixture catches any attempt to reacquire the World
             // during scalar, child record, or manager I/O.

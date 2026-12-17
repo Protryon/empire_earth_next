@@ -2,8 +2,9 @@
 use super::db_media::{self, EeGameCliff, EeGameTerrain};
 use super::map_more as mx;
 use super::records as rec;
-use ee_base::fs::spec::{EeFsString, TempSpec};
+use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
+use ee_base::ustring::UString;
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
@@ -18,7 +19,7 @@ struct RmapWorld<'a> {
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
-fn startup(directory: bool) -> EeFsString {
+fn startup(directory: bool) -> UString {
     startup_path(directory)
 }
 

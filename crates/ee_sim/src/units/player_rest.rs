@@ -709,7 +709,7 @@ impl TechTreeReload {
             skip_research,
             epoch_range: (0, 0),
             media: Vec::new(),
-            file: MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1)),
+            file: MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1)),
             step: ReloadStep::Capture,
         }
     }

@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn interleaved_saves_decode_header_and_chunk_text_from_their_own_files() {
-        use crate::fs::{spec::MemoryFile, EeFsChunk, EeFsMemFile, GameFile, TextDecoding};
+        use crate::fs::{spec::MemoryFile, Chunk, GameFile, MemoryBuffer, TextDecoding};
         let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
         // The same bytes encode one UTF-8 character or two Windows-1252
@@ -73,7 +73,7 @@ mod tests {
                 data.extend(word.to_le_bytes());
             }
             data.extend([2, 0, 0, 0, 0xc3, 0xa9]);
-            let mut file = EeFsMemFile::over(data.into_boxed_slice(), 64, false);
+            let mut file = MemoryBuffer::over(data.into_boxed_slice(), 64, false);
             file.set_text_decoding(mode);
             MemoryFile::new(file)
         };
@@ -87,8 +87,8 @@ mod tests {
         assert_eq!(ustring_load(&mut name, new_file), Ok(()));
         assert_eq!(name.as_bytes(), "é".as_bytes());
 
-        let mut old_chunk = EeFsChunk::new();
-        let mut new_chunk = EeFsChunk::new();
+        let mut old_chunk = Chunk::new();
+        let mut new_chunk = Chunk::new();
         assert_eq!(old_chunk.load_from_file(old_file), Ok(()));
         assert_eq!(new_chunk.load_from_file(new_file), Ok(()));
         let mut text = WideRecord::new();

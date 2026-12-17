@@ -769,7 +769,7 @@ fn assignment_copies_each_kinds_fields() {
 #[test]
 fn memory_file_round_trip_needs_only_the_selected_tree() {
     use crate::units::player_save::SaveCtx;
-    use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
+    use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     let mut world = crate::World::new();
     let id = {
         let id = world.tech_mut().new_tree();
@@ -780,7 +780,7 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
         tree.mEpochsBeforeWonders = 3;
         id
     };
-    let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
+    let mut file = MemoryFile::new(MemoryBuffer::new(1000, true, 1));
     assert_eq!(
         ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(&mut world, id, SaveCtx::of(h))),
         0
@@ -815,7 +815,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
-    use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
+    use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     use std::sync::Mutex;
 
     struct TestOwner(Mutex<WorldAccess>);
@@ -988,7 +988,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
 
     // Transfer directly through each session borrow. A nested acquisition
     // here would reenter the owning test session.
-    let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
+    let mut file = MemoryFile::new(MemoryBuffer::new(1000, true, 1));
     assert_eq!(
         first_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
             world,
