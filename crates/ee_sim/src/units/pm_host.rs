@@ -160,21 +160,6 @@ pub struct Game<'a> {
 }
 
 impl PmHost for Game<'_> {
-    fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
-        let installed = self.owner.gameplay_random();
-        let (original, kind, gate, pinned) = crate::units::unit_queries::UnitQueries { unit: obj, class: 0 }
-            .inspect_link_for(self.owner, |world, unit| {
-                let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
-                (
-                    unit.map(|u| u.physical_model.location).unwrap_or_default(),
-                    class.map_or(0, |c| c.fields.mUnitType),
-                    class.is_some_and(|c| c.fields.mCategory == super::pm::CATEGORY_GATE),
-                    installed.is_none().then(|| world.shared.random.clone()),
-                )
-            });
-        let random = installed.or(pinned.as_deref()).expect("collapse stream");
-        (super::pm_ground::collapse_pose(original, kind, step, epsilon, || random.generate()), gate)
-    }
     fn noting(&mut self) -> bool {
         self.recording.is_some()
     }
@@ -579,9 +564,6 @@ impl PmHost for Game<'_> {
     }
     fn air_route(&mut self, obj: u64) -> crate::units::pm::AirRoute {
         UnitQueries { unit: obj, class: 0 }.inspect_target_for(self.owner, crate::units::pm::AirRoute::read)
-    }
-    fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.collapse(transform, gate))
     }
 }
 
