@@ -609,8 +609,7 @@ impl PmHost for Game<'_> {
         Some(CarrierDeck { deck: point(2), start: (!mounts.is_empty()).then(|| point(0)) })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
-        let class = crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.orient_on_deck(orientation));
-        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, obj)
+        super::cls_move_host::RoutePlan::OrientAndDock(orientation).apply(self.owner, obj);
     }
     fn air_route(&mut self, obj: u64) -> crate::units::pm::AirRoute {
         UnitQueries { unit: obj, class: 0 }.inspect_target_for(self.owner, crate::units::pm::AirRoute::read)

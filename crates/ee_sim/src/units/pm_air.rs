@@ -757,7 +757,7 @@ pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 impl crate::units::step::UnitStep<'_> {
     /// Tile updates may change the unit or its class. Reacquire the current
     /// unit, apply the deck orientation and copy the route receiver.
-    pub(super) fn orient_on_deck(self, orientation: GeOrientation) -> u64 {
+    pub(super) fn orient_on_deck(&mut self, orientation: GeOrientation) -> u64 {
         self.world.unit_diagnostics.physics.deck_walk();
         let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else {
             return 0;

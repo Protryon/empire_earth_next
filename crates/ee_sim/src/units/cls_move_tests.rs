@@ -604,13 +604,13 @@ fn detour_and_advance_record_collision_state_on_the_same_unit() {
     }
     u.waypoints = Some(old);
     let (id, unit) = world.units_mut().insert(u, true);
-    RouteEdit::Detour { path, trim: true }.install(UnitStep::for_tick(&mut world, unit));
+    RouteEdit::Detour { path, trim: true }.install(&mut UnitStep::for_tick(&mut world, unit));
     let u = world.units().get(id).unwrap();
     assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[4., 5., 1.], [6., 5., 1.]]);
     assert_eq!(u.complex.mCollisionResolutionCount, 0.);
     assert_eq!(u.complex.mCollisionState, 1);
     assert!(!u.complex.mHasArrived);
-    RouteEdit::Advance { blocked: true }.install(UnitStep::for_tick(&mut world, unit));
+    RouteEdit::Advance { blocked: true }.install(&mut UnitStep::for_tick(&mut world, unit));
     let u = world.units().get(id).unwrap();
     assert_eq!(u.waypoints.as_deref().unwrap().locations(), [[6., 5., 1.]]);
     assert_eq!(u.complex.mCollisionState, 2);
