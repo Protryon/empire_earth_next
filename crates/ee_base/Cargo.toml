@@ -29,7 +29,7 @@ raw-window-handle = "0.6"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 rfd = "0.15"
 open = "5"
-# fs: GameFile, TempSpec and MemoryFile seen as the EeFsSpec they wrap (repr(transparent) casts, checked)
+# fs: GameFile, TempSpec and MemoryFile seen as the FileSpec they wrap (repr(transparent) casts, checked)
 bytemuck = { version = "1.22.0", features = ["derive"] }
 
 [build-dependencies]
