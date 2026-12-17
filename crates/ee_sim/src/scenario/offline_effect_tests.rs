@@ -1,6 +1,6 @@
 use super::*;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
-use crate::world::{game_hooks::WorldStore, Player};
+use crate::world::{game_hooks::WorldStore, unit_arrays::VecMember, Player};
 
 fn fixture(fields: EeScenarioEffectFields) -> (WorldStore, OfflineVictory, ScenarioElementId) {
     let mut world = crate::World::new();
