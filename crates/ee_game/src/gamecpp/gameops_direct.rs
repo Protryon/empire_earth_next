@@ -41,10 +41,6 @@ mod stubs {
         unreachable!("UnGetModel: no C++ in the tests")
     }
 
-    pub(crate) fn un_kill(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UnKill: no C++ in the tests")
-    }
-
     pub(crate) fn cx_location(_: P) -> ee_base::math::types::GeTransformation {
         unreachable!("CxLocation: no C++ in the tests")
     }
@@ -328,17 +324,6 @@ mod imp {
     pub(crate) fn un_get_model(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         unit_model_in(crate::sim_world::cell(), p) as i64
-    }
-
-    /// `UnKill`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_kill(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            ee_sim::units::unit_calls::game::kill_for(crate::sim_world::cell(), p as u64, b(a[0]), b(a[1]), b(a[2]));
-            0
-        }
     }
 
     /// `CxLocation`.
