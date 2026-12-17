@@ -64,7 +64,6 @@ mod stubs {
     pub(crate) fn w_create_influence_table(_: P, _: P) {}
     pub(crate) fn st_delete_effects(_: P) {}
     pub(crate) fn w_set_effect_manager(_: P, _: P) {}
-    pub(crate) fn tech_apply_saved(_: P) {}
     pub(crate) fn pref_set_rasterizer_name() {}
     pub(crate) fn rasterizer_is_preferred() -> bool {
         false
@@ -154,7 +153,6 @@ mod imp {
         WCreateInfluenceTable(P, P),
         StDeleteEffects(P),
         WSetEffectManager(P, P),
-        TechApplySaved(P),
         PrefSetRasterizerName,
         RasterizerIsPreferred,
         RastActivateScreen(bool, u32),
@@ -290,10 +288,6 @@ mod imp {
                     if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
                         active.activate();
                     }
-                    0
-                }
-                AppCmd::TechApplySaved(p) => {
-                    crate::tech_tree::host::tree(p).apply_saved_state(rec::g_fields().mLoadingSavedGame, true);
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
@@ -490,9 +484,6 @@ mod imp {
     }
     pub(crate) fn w_set_effect_manager(w: P, mgr: P) {
         exec(AppCmd::WSetEffectManager(w, mgr));
-    }
-    pub(crate) fn tech_apply_saved(p: P) {
-        exec(AppCmd::TechApplySaved(p));
     }
     pub(crate) fn pref_set_rasterizer_name() {
         exec(AppCmd::PrefSetRasterizerName);

@@ -359,9 +359,10 @@ impl<'a> TechEdit<'a> {
     pub(super) fn publish_media(
         self,
         media: &mut super::node_media::MediaWalk<'_>,
+        player: usize,
         load: bool,
-    ) -> Option<super::node_media::MediaStep> {
-        media.publish_next(self.0, load)
+    ) -> super::node_media::MediaProgress {
+        media.advance(self.0, player, load)
     }
 }
 

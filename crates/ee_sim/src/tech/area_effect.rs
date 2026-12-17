@@ -13,7 +13,7 @@
 // the records keep the C++ member names; c_long is 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, AreaTemplateHandle};
+use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle};
 use crate::tech::ftol;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
@@ -205,8 +205,6 @@ pub struct EeAreaEffectFields {
     pub mDirty: bool,
     /// The location (= 0, 0; `EEUnitAreaEffectList::MoveAndUpdate` assigns it).
     pub mLocation: Ge2DPoint,
-    /// The template (referenced; `EEE2DMarchingIcons` reads its kind and icon count).
-    pub mTemplate: Option<AreaTemplateHandle>,
     /// The owner unit (referenced; NULL until `SetUnit`).
     pub mUnit: Option<AreaOwnerHandle>,
 }
@@ -268,7 +266,7 @@ impl EeAreaEffectList {
 }
 
 /// Database indices stay stable across missing templates.
-pub type EeAreaEffectTemplateList = Vec<Option<AreaTemplateHandle>>;
+pub type EeAreaEffectTemplateList = Vec<Option<crate::world::heads::AreaTemplate>>;
 
 /// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -279,13 +277,6 @@ pub struct EeAreaEffectTemplateLinks {
     pub mGraphicEffect18: Option<AreaGraphicHandle>,
     /// +0x1c
     pub mMedia: Option<AreaMediaHandle>,
-}
-
-/// `EEAEManager`'s members (the game's `gAEManager`): the templates by index and the active effects.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EeAreaEffectManagerFields {
-    pub mTemplates: EeAreaEffectTemplateList,
-    pub mEffects: EeAreaEffectList,
 }
 
 /// The host calls. "Target" is the unit the slot was given (the covered, cloaked unit), "owner" the

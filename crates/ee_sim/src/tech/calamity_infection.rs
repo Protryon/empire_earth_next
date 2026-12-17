@@ -1,7 +1,7 @@
 //! A live helper borrows one cast for the duration of its operation. The
 //! stored game handles remain archive identities and are never dereferenced.
 
-use super::calamity_record::{InfectionStep, OrderObservation};
+use super::calamity_record::{OrderObservation, UnitSpell};
 use super::contagion_functor::ContagionFunctor;
 use super::contagion_store::{self, ContagionRuntime, ContagionSession, ContagionSnapshot, InfectionSource};
 
@@ -12,13 +12,13 @@ struct Infection<'a, 's> {
     functor: ContagionFunctor,
     #[cfg(not(test))]
     cast: super::contagion_functor::Cast,
-    updating: Option<&'a mut InfectionStep<'s>>,
+    updating: Option<&'a mut UnitSpell<'s>>,
     #[cfg(test)]
     log: Vec<String>,
 }
 
 impl Infection<'_, '_> {
-    fn read(step: &InfectionStep<'_>) -> Self {
+    fn read(step: &UnitSpell<'_>) -> Self {
         Self {
             flags: step.class.class_flags,
             functor: step.class.functor.expect("contagion class"),
@@ -68,26 +68,26 @@ impl ContagionRuntime for Infection<'_, '_> {
     }
 }
 
-pub(super) fn install_empty(world: &mut crate::World, step: &InfectionStep<'_>) -> i32 {
+pub(super) fn install_empty(world: &mut crate::World, step: &UnitSpell<'_>) -> i32 {
     let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
     world.contagions.install_empty(source, Infection::read(step).flags)
 }
 
 pub(super) fn create_in(
     world: &mut crate::World,
-    step: &InfectionStep<'_>,
+    step: &UnitSpell<'_>,
 ) -> (i32, Option<contagion_store::ActiveHelper>) {
     let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
     contagion_store::create_in(world, source, Infection::read(step).flags, step.links.mTargetUnit as u64)
 }
 
 #[cfg(test)]
-pub(super) fn create(step: &InfectionStep<'_>, target: u64) -> i32 {
+pub(super) fn create(step: &UnitSpell<'_>, target: u64) -> i32 {
     let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
     contagion_store::create(&mut ContagionSession::new(step.owner, Infection::read(step)), source, target)
 }
 
-pub(super) fn infect(step: &InfectionStep<'_>, active: &contagion_store::ActiveHelper, unit: u64) {
+pub(super) fn infect(step: &UnitSpell<'_>, active: &contagion_store::ActiveHelper, unit: u64) {
     ContagionSession::new(step.owner, Infection::read(step)).infect(
         active.helper.functor,
         unit,
@@ -96,11 +96,11 @@ pub(super) fn infect(step: &InfectionStep<'_>, active: &contagion_store::ActiveH
 }
 
 #[cfg(test)]
-pub(super) fn add_target(step: &InfectionStep<'_>, id: i32, target: u64) {
+pub(super) fn add_target(step: &UnitSpell<'_>, id: i32, target: u64) {
     contagion_store::add_target(&mut ContagionSession::new(step.owner, Infection::read(step)), id, target);
 }
 
-pub(super) fn destroy(step: &InfectionStep<'_>, id: i32) {
+pub(super) fn destroy(step: &UnitSpell<'_>, id: i32) {
     contagion_store::destroy(&mut ContagionSession::new(step.owner, Infection::read(step)), id);
 }
 
@@ -116,7 +116,7 @@ pub(super) fn begin(world: &mut crate::World, id: i32) -> Option<Update> {
 /// A nested helper sees the old slot until every observation has finished.
 /// The caller restores the held list before advancing the cast age.
 pub(super) fn update(
-    step: &mut InfectionStep<'_>,
+    step: &mut UnitSpell<'_>,
     id: i32,
     elapsed: f32,
     pending: Option<Update>,
@@ -170,7 +170,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let mut step = InfectionStep::fixture(owner, &class, CalamityHead::empty().links);
+        let mut step = UnitSpell::fixture(owner, &class, CalamityHead::empty().links);
         step.handle = 76;
         let id = create(&step, unit);
         add_target(&step, id, unit);

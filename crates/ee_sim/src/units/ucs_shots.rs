@@ -151,8 +151,7 @@ pub(crate) trait ShotHost: PlacementHost {
         }
     }
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
-    fn first_cargo(&mut self, unit: u64) -> u64;
-    fn unload(&mut self, unit: u64, cargo: u64);
+    fn unload_first(&mut self, unit: u64) -> u64;
     fn launch_cargo(&mut self, launch: CargoLaunch);
     #[cfg(test)]
     fn tile(&mut self, unit: u64) -> u64;
@@ -290,8 +289,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u
         return;
     }
     let (target, location) = s.h.find_drop(unit);
-    let cargo = s.h.first_cargo(unit);
-    s.h.unload(unit, cargo);
+    let cargo = s.h.unload_first(unit);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo });
     s.h.play_animation(cargo, ANIMATION_FLIGHT);
     s.h.start_unit_action(cargo, ACTION_ADVANCE);
@@ -341,7 +339,7 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::units::{rec, uc_body::game::SessionGame};
+    use crate::units::uc_body::game::SessionGame;
     impl ShotHost for SessionGame<'_> {
         fn resolve_arc(
             &mut self,
@@ -363,17 +361,8 @@ mod game {
             let target = crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, &mut at);
             (target, at)
         }
-        fn first_cargo(&mut self, unit: u64) -> u64 {
-            crate::world::RecordRead::scope_for(self.records.owner, |t| {
-                rec::unit_view(t, unit).map_or(0, |u| u.cargo_handle(0))
-            })
-        }
-        fn unload(&mut self, unit: u64, cargo: u64) {
-            crate::units::cu_cargo::unload_cargo_now(
-                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                unit,
-                cargo,
-            );
+        fn unload_first(&mut self, unit: u64) -> u64 {
+            crate::units::cu_cargo::unload_stored(self.records.owner, unit)
         }
         fn launch_cargo(&mut self, launch: CargoLaunch) {
             let CargoLaunch { class, unit, target, at, cargo } = launch;

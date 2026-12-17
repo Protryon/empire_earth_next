@@ -32,6 +32,7 @@ struct Mock {
     graphic: Option<(u64, u32)>,
     created: EffectCreated,
     old_handle: EffectHandle,
+    heal_changes: Vec<(u64, EffectHandle)>,
     requests: Vec<EffectRequest<'static>>,
     emitted: Vec<EffectRequest<'static>>,
 
@@ -132,12 +133,17 @@ impl Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
-    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
-        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
-            return Some(EffectCreated::default());
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) {
+        let Some(graphic) = self.graphic else { return };
+        let created = if let Some(request) = heal_request(unit, graphic, || self.heal_target(goal)) {
+            self.requests.push(request);
+            self.created
+        } else {
+            EffectCreated::default()
         };
-        self.requests.push(request);
-        Some(self.created)
+        if let Some(effect) = replacement_heal_effect(created, self.old_handle) {
+            self.heal_changes.push((unit, effect));
+        }
     }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         self.queries.push((class, unit, sound));
@@ -253,10 +259,6 @@ impl UcHost for Mock {
     fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
         self.emitted.push(request);
     }
-    fn active_heal_effect(&self, _: u64) -> EffectHandle {
-        self.old_handle
-    }
-
     fn cinematic(&self) -> bool {
         false
     }
@@ -389,7 +391,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         [EffectRequest { graphic_effect: 30, place: EffectPlace::BetweenUnits { from: 1, to: 10 } }]
     );
     assert!(h.emitted.is_empty());
-    assert_eq!(h.edits, [(1, UnitEdit::HealEffect(55))]);
+    assert_eq!(h.heal_changes, [(1, EffectHandle(55))]);
     assert_eq!(h.animations, [(1, 3)]);
     let mut h = base(0x2c);
     h.old_handle = EffectHandle(55);
@@ -401,17 +403,17 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
             place: EffectPlace::Unit { unit: 10, keeps_unit: false, tag_point: 0, goal_index: 0 }
         }]
     );
-    assert!(h.edits.is_empty(), "the same handle is not stored again");
+    assert!(h.heal_changes.is_empty(), "the same handle is not stored again");
     let mut h = base(0x14);
     h.created.result = 1;
     heal(&mut h, 100, 1);
     assert_eq!(h.requests.len(), 1);
-    assert!(h.edits.is_empty(), "a failed creation keeps the old handle");
+    assert!(h.heal_changes.is_empty(), "a failed creation keeps the old handle");
     let mut h = base(0x11);
     h.old_handle = EffectHandle(99);
     heal(&mut h, 100, 1);
     assert!(h.requests.is_empty());
-    assert_eq!(h.edits, [(1, UnitEdit::HealEffect(0))]);
+    assert_eq!(h.heal_changes, [(1, EffectHandle(0))]);
 }
 
 #[test]
@@ -945,4 +947,31 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
     assert!(!emit_trail_if_due(&mut world, handle, unit));
     assert!(world.take_outputs().is_none());
+}
+
+#[test]
+fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
+    use crate::units::step::UnitStep;
+    use crate::world::graphic_effects::EffectRow;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let base = crate::world::UnitClass::new();
+    let handle = base.as_handle();
+    world.unit_classes_mut().insert(class, base);
+    let mut healer = Box::new(crate::world::Unit::new(true));
+    healer.unit.mUnitClass = Some(class);
+    healer.complex.mHealEffect.mValue = 42;
+    let (key, unit) = world.units_mut().insert(healer, false);
+    UnitStep::for_tick(&mut world, unit).install_heal_effect(0);
+    assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 42);
+    world.shared.graphic_effects.replace(vec![Some(EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x11, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    })]);
+    let effect = world.shared.graphic_effects.get(0);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = GraphicEffectHandle::from_raw(effect);
+    UnitStep::for_tick(&mut world, unit).install_heal_effect(0);
+    assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 0);
 }

@@ -406,3 +406,74 @@ fn replacing_a_resource_keeps_the_link_through_the_last_release() {
         assert_eq!(world.units_mut().resource_users(next), 1);
     }
 }
+
+#[test]
+fn departure_rechecks_effects_after_each_destructor_before_stowing() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut row = UnitClass::new();
+    row.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
+    world.unit_classes_mut().insert(class, row);
+    let mut piece = Box::new(Unit::new(true));
+    piece.unit.mUnitClass = Some(class);
+    piece.complex.mCollisionState = 5;
+    piece.complex.mConversionEffect.mValue = 11;
+    piece.complex.mHealEffect.mValue = 12;
+    piece.complex.mFireEffect.mValue = 13;
+    piece.complex.mIsTinted = true;
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut departure = Departure::Begin;
+    let next = |stage: &mut Departure, world: &mut crate::World| {
+        stage.advance(UnitStep::for_tick(world, unit), OffMap::Detached)
+    };
+    assert!(matches!(next(&mut departure,&mut world),DepartureCall::Deselect(part) if part==unit));
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
+    // Deselect can move the part. The retained height is the new one.
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = 10.;
+    assert!(matches!(next(&mut departure,&mut world),DepartureCall::Move(part,z) if part==unit && z==10.));
+    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(cx.mConversionEffect.mValue, 11);
+    cx.mHealEffect.mValue = 22;
+    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
+    assert!(cx.mIsTinted);
+    cx.mFireEffect.mValue = 23;
+    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(23))]));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, u32::MAX);
+    assert!(!cx.mIsTinted);
+    assert_eq!(cx.mFireEffect.mValue, 23);
+    assert!(matches!(next(&mut departure, &mut world), DepartureCall::Done(None)));
+    assert_eq!(world.units().get(id).unwrap().complex.mFireEffect.mValue, 0);
+}
+
+#[test]
+fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
+    use crate::units::{
+        cu_cargo::Stow, player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle, step::UnitStep,
+    };
+    let mut world = crate::World::new();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut piece = Box::new(crate::world::Unit::new(true));
+    piece.rts.mPlayer = Some(owner);
+    let (_, unit) = world.units_mut().insert(piece, true);
+    let mut player = Box::new(crate::world::Player::new());
+    player
+        .lists
+        .get_or_insert_with(Default::default)
+        .off_map
+        .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
+    world.set_player(owner, player);
+    for (destination, reason) in [(OffMap::Spell(3), 3), (OffMap::Cargo { carrier: 0, method: Stow::Garrison }, 7)] {
+        let result = Departure::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
+        assert!(matches!(result, DepartureCall::Done(None)));
+        assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[0].mReason, reason);
+    }
+}

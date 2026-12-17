@@ -81,33 +81,10 @@ pub(super) fn debit_stock(world: &mut crate::World, player: u64, index: i32, amo
     });
 }
 
-/// `EEPlayer::CanProduce`.
+/// Charge an order that enters without an existing player edit.
 #[cfg(not(test))]
-pub(crate) fn approved_production(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
-    order: (i32, i32, i32),
-    check: bool,
-    wonder: i32,
-    reason: Option<&mut ee_base::ustring::UWideString>,
-) -> Option<i32> {
-    crate::units::player::refs_of(owner, p)?.economy(|e| e.approved_production(order, check, wonder, reason))
-}
-
-/// `EEPlayer::Pay`.
-pub fn own_pay(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, tech: u64, unit_type: i32, fraction: f32) {
-    #[cfg(not(test))]
-    if let Some(refs) = crate::units::player::refs_of(owner, p) {
-        refs.economy(|e| e.pay(tech, unit_type, fraction));
-    }
-}
-
-/// `EEPlayer::PayImprovement`.
-pub fn own_pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, class: u64, improvement: i32) {
-    #[cfg(not(test))]
-    if let Some(refs) = crate::units::player::refs_of(owner, p) {
-        refs.economy(|e| e.pay_improvement(class, improvement));
-    }
+pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
+    super::player::PlayerEdit::run(owner, player, |edit| cp::pay_in(edit.world, player, tech, unit_type, fraction));
 }
 
 /// Base bookkeeping also used by computer players before their AI notifications.
@@ -213,10 +190,25 @@ pub fn can_produce(
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
-    if let Some(cp) = cp::Cp::controller(owner, p) {
-        cp::can_produce(cp, tech_cls_cnt, check_cost, wonder_mode, reason)
+    super::player::PlayerEdit::run(owner, p, |edit| {
+        can_produce_in(edit.world, p, tech_cls_cnt, check_cost, wonder_mode, reason)
+    })
+}
+
+/// Use the live kind tag even if a computer link is still staged.
+#[cfg(not(test))]
+pub(super) fn can_produce_in(
+    world: &mut crate::World,
+    player: u64,
+    order: (i32, i32, i32),
+    check_cost: bool,
+    wonder_mode: i32,
+    reason: Option<&mut ee_base::ustring::UWideString>,
+) -> bool {
+    if world.player_by_handle(player).is_some_and(|p| p.is_computer()) {
+        cp::can_produce_in(world, player, order, check_cost, wonder_mode, reason)
     } else {
-        approved_production(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason).is_some()
+        super::player_econ::game::approved_production(world, player, order, check_cost, wonder_mode, reason).is_some()
     }
 }
 
@@ -269,9 +261,6 @@ impl super::player::PlayerMutation for Stranded {
         player.computer_mut().expect("computer player").fields.lists_mut().kill.push(id);
     }
 }
-
-#[cfg(not(test))]
-pub use crate::cp::player_game::{epoch_media, pay, pay_improvement};
 
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]

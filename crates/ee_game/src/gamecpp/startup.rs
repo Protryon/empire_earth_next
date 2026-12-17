@@ -1162,11 +1162,13 @@ fn load_unit_set(cell: &crate::sim_world::WorldCell, f: FileHandle) -> i32 {
 }
 /// Decode one row at a time. Even a short read contributes its zero-filled
 /// remainder and the last read determines the result, as in EEAEManager::Load.
-fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, file: FileHandle) -> i32 {
+fn load_area_effect(cell: &crate::sim_world::WorldCell, file: FileHandle) -> i32 {
     use super::persistent::Pf;
     use ee_sim::ids::AreaMediaHandle;
     use ee_sim::tech::area_effect::EeAreaEffectData;
 
+    let areas = &cell.shared().areas;
+    let mut slots = Vec::new();
     let _ = super::db_text::file_open_read(file);
     let mut count = 0;
     let mut result = Pf(file).read_ulong(&mut count);
@@ -1178,8 +1180,9 @@ fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, file: FileH
             let media = data
                 .media_index()
                 .and_then(|index| AreaMediaHandle::from_raw(crate::preload_media::media_get(u64::from(index))));
-            areas.append_template(&data, media);
+            slots.push(areas.make_template(&data, media));
         }
+        cell.update(std::panic::Location::caller(), |w| w.area_templates.extend(slots));
     }
     let _ = super::db_text::file_close(file);
     result as i32
@@ -1191,22 +1194,23 @@ fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record
     use ee_sim::tech::area_effect::EeAreaEffectData;
     use std::mem::{offset_of, size_of};
 
-    let areas = ee_sim::tech::area_records::AreaRecords::default();
+    let cell = crate::sim_world::WorldCell::isolated();
+    let areas = &cell.shared().areas;
     let mut row = [0; size_of::<EeAreaEffectData>()];
     let id = offset_of!(EeAreaEffectData, mID);
     row[id..id + 4].copy_from_slice(&5_i32.to_le_bytes());
     let mut bytes = 2_u32.to_le_bytes().to_vec();
     bytes.extend_from_slice(&row);
     let file = new_memory_file(MemoryBuffer::over(bytes.into_boxed_slice(), 1000, true));
-    let result = load_area_effect(&areas, file);
+    let result = load_area_effect(&cell, file);
     file.free();
     assert_eq!(result, ee_base::fs::Error::EndOfFile.code());
-    let slots = std::mem::take(&mut areas.manager.lock().unwrap().mTemplates);
+    let slots = cell.inspect(std::panic::Location::caller(), |w| w.area_templates.clone());
     assert_eq!(slots.len(), 2);
-    let template = slots[0].unwrap();
+    let template = slots[0].as_ref().unwrap();
     assert_eq!(areas.capture_template(template).0.mID, 5);
-    assert_eq!(slots[1], None);
-    areas.release_template(template);
+    assert!(slots[1].is_none());
+    cell.update(std::panic::Location::caller(), ee_sim::World::release_area_templates);
 }
 
 fn load_cp_behavior(f: FileHandle) -> i32 {
@@ -1325,7 +1329,7 @@ fn ee_gamecpp_startup_database(
     k += 3;
     load_table(k, |f| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f), 1090);
     load_table(k + 1, |file| load_unit_set(cell, file), 1098);
-    load_table(k + 2, |f| load_area_effect(&shared.areas, f), 1106);
+    load_table(k + 2, |f| load_area_effect(cell, f), 1106);
     k += 3;
     for (load, line) in TABLES_4 {
         load_table(k, load, line);
@@ -1415,17 +1419,13 @@ pub fn ee_gamecpp_startup_game_objects(
     super::globals::set!(gCheatCodes, Box::into_raw(Box::new(super::cheats::ee_gamecpp_cheats_new())).cast());
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
     *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
-    let areas = session.shared.areas.clone();
-    register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell, &areas));
+    register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell));
     generators
 }
 
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
-fn ee_gamecpp_startup_delete_game_objects(
-    owner: &crate::sim_world::WorldCell,
-    areas: &ee_sim::tech::area_records::AreaRecords,
-) {
+fn ee_gamecpp_startup_delete_game_objects(owner: &crate::sim_world::WorldCell) {
     if let Some(timer) = game_timer().take() {
         let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
     }
@@ -1436,7 +1436,7 @@ fn ee_gamecpp_startup_delete_game_objects(
     super::mouse_delete();
     super::world::clear_g_world(owner);
     crate::rts::minimap::remove(&owner.shared().minimap);
-    crate::gamecpp::sim_calls::ae_clear(owner, areas, false);
+    crate::gamecpp::sim_calls::ae_clear(owner, false);
     crate::gamecpp::sim_calls::game_state_clear(owner);
 }
 

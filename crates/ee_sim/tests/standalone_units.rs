@@ -210,7 +210,8 @@ fn idle_timers_and_registration_resume_on_new_complex_handles() {
     assert_eq!(heal_countdown(unit.complex.mHealSearchTimer, 125.), Some(0.125));
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let mut damaged = bytes;
-    *damaged.last_mut().unwrap() |= 0x80;
+    // A unit cannot be both an ambient actor and a land worker.
+    *damaged.last_mut().unwrap() |= 0x60;
     assert!(UnitArchive::decode(&damaged).is_err());
     damaged.pop();
     assert!(UnitArchive::decode(&damaged).is_err());

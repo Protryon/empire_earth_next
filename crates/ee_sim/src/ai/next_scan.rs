@@ -56,13 +56,13 @@ pub(super) fn living<'w>(
 /// Only a running standalone session can use installed seats directly.
 /// During game setup a staged player must wait for roster publication.
 #[derive(Clone, Copy)]
-pub(super) enum Roster<'w> {
+pub(crate) enum Roster<'w> {
     Published(crate::world::WorldView<'w>),
     Installed(&'w World),
 }
 
 impl<'w> Roster<'w> {
-    pub(super) fn current(world: &'w World) -> Option<Self> {
+    pub(crate) fn current(world: &'w World) -> Option<Self> {
         if let Some(view) = crate::world::WorldView::from_world(world) {
             return Some(Self::Published(view));
         }
@@ -108,16 +108,20 @@ impl<'w> Roster<'w> {
 /// Memory and Lua targets resolve a player's current hash bucket. Saved
 /// IDs may refer to another generation of the unit while a map reloads.
 pub(super) fn roster_unit(world: &World, id: i32) -> Option<UnitView<'_>> {
-    let id = crate::ids::SavedUnitId::new(id as u32);
-    let roster = Roster::current(world)?;
-    let slot = id.player_slot();
-    if u64::from(slot) >= roster.num_players() {
-        return None;
+    Roster::current(world)?.unit(world, crate::ids::SavedUnitId::new(id as u32))
+}
+
+impl Roster<'_> {
+    pub(crate) fn unit<'w>(self, world: &'w World, id: crate::ids::SavedUnitId) -> Option<UnitView<'w>> {
+        let slot = id.player_slot();
+        if u64::from(slot) >= self.num_players() {
+            return None;
+        }
+        let player = self.player(usize::from(slot))?;
+        let bucket = player.player().buckets[id.raw() as usize & 0x7f];
+        let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, id.raw());
+        UnitView::from_world_handle(world, handle as u64)
     }
-    let player = roster.player(usize::from(slot))?;
-    let bucket = player.player().buckets[id.raw() as usize & 0x7f];
-    let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, id.raw());
-    UnitView::from_world_handle(world, handle as u64)
 }
 
 #[test]

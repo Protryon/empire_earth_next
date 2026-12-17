@@ -234,7 +234,6 @@ pub enum UnitEdit {
         roll: Option<f32>,
         velocity: ee_base::math::types::GeOrientation,
     },
-    HealEffect(u32),
     Camouflaged(bool),
     SpecialAttack(bool),
     Formation {
@@ -394,7 +393,6 @@ impl UnitEdit {
                 }
                 c.mAngularVelocity = velocity;
             }
-            Self::HealEffect(v) => c.mHealEffect.mValue = v,
             Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
             Self::SpecialAttack(v) => c.mIsSpecialAttack = v,
             Self::Formation { slot, rank } => {
@@ -970,8 +968,9 @@ pub trait UcHost {
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
+    #[cfg(test)]
     fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
-        crate::units::goal_calls::attack_ground_in(self.action_owner(), false, location)
+        panic!("unexpected ground attack at {location:?}")
     }
     fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
         #[cfg(not(test))]
@@ -984,14 +983,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected goal {goal} on {unit}");
     }
+    #[cfg(test)]
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
-        #[cfg(not(test))]
-        crate::units::u12a_small::set_owner(
-            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            shot,
-            owner,
-        );
-        #[cfg(test)]
         panic!("unexpected projectile {shot} owned by {owner}");
     }
     fn muzzle_flash(&mut self, unit: u64) -> Option<u64> {
@@ -1001,8 +994,9 @@ pub trait UcHost {
         })
         .flatten()
     }
-    fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::goal_calls::attack_in(self.action_owner(), false, unit, target, false)
+    #[cfg(test)]
+    fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3]) {
+        crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot);
     }
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]
@@ -1374,10 +1368,6 @@ pub trait UcHost {
     fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
         crate::world::outputs::MediaRequest::effect(request).submit(self.action_owner());
     }
-    fn active_heal_effect(&self, unit: u64) -> EffectHandle {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| EffectHandle(u.complex.mHealEffect.mValue))
-            .unwrap_or_default()
-    }
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         #[cfg(not(test))]
         crate::units::eu_body::game::set_hit_points_in(self.action_owner(), unit, i64::from(hit_points));
@@ -1482,21 +1472,8 @@ pub trait UnitActionHost: UcHost {
             Some((location, ground, graphic))
         })
     }
-    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-            let healer = step.world.units().get(step.key?)?;
-            let graphic = step.world.class(healer.unit.mUnitClass?)?.links.mHealEffect.raw() as u64;
-            if graphic == 0 {
-                return None;
-            }
-            let fields = step.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
-            let request =
-                heal_request(unit, (graphic, fields.mKind as u32), || match step.world.goals().kind_state(goal) {
-                    Some(crate::world::GoalKind::Heal(h)) => h.target,
-                    _ => 0,
-                });
-            Some(request.map_or_else(EffectCreated::default, |req| step.world.create_effect(req)))
-        })
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.install_heal_effect(goal));
     }
     fn transfer_passengers(&mut self, from: u64, to: u64) {
         #[cfg(not(test))]
@@ -1615,10 +1592,11 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     h.play_animation(unit, 3);
     // The animation may have replaced either participant. Resolve the
     // graphic and target again before reserving the effect.
-    let Some(created) = h.start_heal_effect(unit, goal) else { return };
-    if created.result == 0 && h.active_heal_effect(unit) != created.handle {
-        h.edit_unit(unit, UnitEdit::HealEffect(created.handle.0));
-    }
+    h.start_heal_effect(unit, goal);
+}
+
+fn replacement_heal_effect(created: EffectCreated, old: EffectHandle) -> Option<EffectHandle> {
+    (created.result == 0 && created.handle != old).then_some(created.handle)
 }
 
 fn heal_request(
@@ -1637,6 +1615,33 @@ fn heal_request(
 }
 
 impl super::step::UnitStep<'_> {
+    /// Effect reservation only queues output. Compare and install the result
+    /// against the same healer generation after the animation callback.
+    fn install_heal_effect(self, goal: u64) {
+        let Some(key) = self.key else { return };
+        let Some(class) =
+            self.world.units().get(key).and_then(|healer| healer.unit.mUnitClass).and_then(|id| self.world.class(id))
+        else {
+            return;
+        };
+        let graphic = class.links.mHealEffect.raw() as u64;
+        if graphic == 0 {
+            return;
+        }
+        let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
+        let request =
+            heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
+                Some(crate::world::GoalKind::Heal(h)) => h.target,
+                _ => 0,
+            });
+        let created = request.map_or_else(EffectCreated::default, |req| self.world.create_effect(req));
+        let Some(healer) = self.world.units_mut().get_mut(key) else { return };
+        let handle = &mut healer.complex.mHealEffect.mValue;
+        if let Some(replacement) = replacement_heal_effect(created, EffectHandle(*handle)) {
+            *handle = replacement.0;
+        }
+    }
+
     fn begin_heal(mut self) -> Option<u64> {
         let goal = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world).current_goal();
         let healing = goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit);
@@ -1852,18 +1857,20 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(h: &mut H, plan: DeathSpawn, uni
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = if let Some(id) = owner {
-        let new_unit = h.spawn_on_tile(spawn, None, tile, id as i32);
-        h.complex_handle(new_unit)
-    } else {
-        0
+    let shot = owner.map_or(0, |id| h.spawn_on_tile(spawn, None, tile, id as i32));
+    #[cfg(not(test))]
+    let created = super::uc_create::Projectile::Death.arm(h.action_owner(), unit, shot, point);
+    #[cfg(test)]
+    let created = {
+        let created = if owner.is_some() { h.complex_handle(shot) } else { 0 };
+        let goal = h.ground_attack(point);
+        h.edit_unit(created, UnitEdit::Velocity(0.));
+        h.edit_unit(created, UnitEdit::OwnLauncher);
+        h.set_projectile_owner(created, unit);
+        h.edit_unit(created, UnitEdit::ProjectileStart(point));
+        h.assign_unit_goal(created, goal);
+        created
     };
-    let goal = h.ground_attack(point);
-    h.edit_unit(created, UnitEdit::Velocity(0.));
-    h.edit_unit(created, UnitEdit::OwnLauncher);
-    h.set_projectile_owner(created, unit);
-    h.edit_unit(created, UnitEdit::ProjectileStart(point));
-    h.assign_unit_goal(created, goal);
     h.start_unit_action(created, ACTION_ADVANCE);
     h.unit_action_changed(created);
     if let Some(flash) = h.muzzle_flash(created) {

@@ -284,6 +284,40 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
 }
 
 #[test]
+fn a_location_order_snaps_during_delivery_and_only_notifies_for_a_taken_route() {
+    use crate::astar::path_splice::EePathPoint;
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::units::pm::{MotionAim, MotionGoal};
+    use crate::units::unit_queries::UnitQueries;
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let at = [5.5, 3.5, 2.];
+    world.goals_mut().set_kind_state(
+        goal.to_raw(),
+        crate::world::GoalKind::Location(EeUnitsLocationGoal { location: at, ..Default::default() }),
+    );
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mGoalState = Some(goal);
+    unit.waypoints = Some(Box::default());
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let initial = [EePathPoint { x: 5., y: 3., z: 0. }];
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, handle).publish_path(PathDelivery::Found(&initial)),
+        Snap::Ready(None)
+    ));
+    assert_eq!(world.units().get(id).unwrap().waypoints.as_ref().unwrap().locations(), [at]);
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, handle).publish_path(PathDelivery::AfterReset),
+        Snap::Ready(Some(_))
+    ));
+    let target = UnitQueries { unit: handle, class: 0 }.resolve(&world);
+    let (sample, call) = MotionGoal::read(target, MotionAim::Turn { with_tile: true, calamity: false });
+    assert!(call.is_none());
+    assert_eq!([sample.location.x, sample.location.y, sample.location.z], at);
+}
+
+#[test]
 fn snapping_rechecks_the_current_goal_after_the_location_callback() {
     let mut world = crate::World::new();
     let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
@@ -291,11 +325,11 @@ fn snapping_rechecks_the_current_goal_after_the_location_callback() {
     unit.complex.mGoalState = Some(goal);
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);
-    assert!(matches!(Snap::prepare(&world, handle, true), Snap::Ready(Some(_))));
-    assert!(matches!(Snap::prepare(&world, handle, false), Snap::Ready(None)));
+    assert!(matches!(Snap::prepare(UnitStep::for_tick(&mut world, handle), true), Snap::Ready(Some(_))));
+    assert!(matches!(Snap::prepare(UnitStep::for_tick(&mut world, handle), false), Snap::Ready(None)));
     let mut step = UnitStep::new(&mut world, handle, false);
     assert!(step.edit_path(PathEdit::Add { at: [4.1, 2., 0.], snap: true }));
-    assert!(matches!(Snap::prepare(&world, handle, true), Snap::Location(_call)));
+    assert!(matches!(Snap::prepare(UnitStep::for_tick(&mut world, handle), true), Snap::Location(_call)));
     // Resolving the location cleared the goal. The final waypoint still
     // snaps, but there is no goal left to receive PathTaken.
     world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
@@ -354,6 +388,25 @@ fn group_delivery_resolves_the_live_goal_again_after_each_insertion() {
 }
 
 #[test]
+fn advancing_flight_clears_collision_state_before_the_next_probe() {
+    let mut world = crate::World::new();
+    let mut aircraft = Box::new(crate::world::Unit::new(true));
+    aircraft.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    aircraft.complex.mCollisionResolutionCount = 4.;
+    let mut path = Box::<EeUnitsWaypoints>::default();
+    path.add([1., 2., 3.], [0.; 3]);
+    path.add([4., 5., 6.], [0.; 3]);
+    aircraft.waypoints = Some(path);
+    let (key, unit) = world.units_mut().insert(aircraft, false);
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    step.next_flight_waypoint();
+    assert_eq!(step.flight_target(), Some([4., 5., 6.]));
+    assert_eq!(step.world.units().get(key).unwrap().complex.mCollisionResolutionCount, 0.);
+    step.next_flight_waypoint();
+    assert_eq!(step.flight_target(), None);
+}
+
+#[test]
 fn empty_paratrooper_bomber_skips_the_flight_target_until_loaded() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(4);
@@ -401,7 +454,7 @@ fn group_completion_rechecks_route_length_before_unit_completion() {
     use crate::units::{cls_condition::WaypointCheck, group_obj::PathRequest};
     use WaypointResult::{Answer, Wait};
     let mut world = crate::World::new();
-    let request = crate::astar::request::from_record_in(&mut world, &Default::default());
+    let request = crate::astar::request::from_record_in(&mut world, Default::default());
     let mut group = crate::world::group::Group::default();
     group.requests.insert(1, PathRequest { path: request, unit_ids: vec![8], ..Default::default() });
     let group = world.groups_mut().alloc(group);

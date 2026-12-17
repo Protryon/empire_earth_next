@@ -26,7 +26,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[path = "player_wonders.rs"]
-pub(super) mod wonders;
+pub(crate) mod wonders;
 
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
@@ -345,6 +345,40 @@ impl EditorPending {
         if let Some(unit) = pending_unit(w, self.player, self.index) {
             super::placement::Change::Queue(0).apply_in(w, unit);
         }
+    }
+}
+
+/// Resume after the previous slot owner has been released. New players
+/// inherit the scenario epochs unless their tree came from a save.
+/// Replacements keep their existing range and pass no scenario epochs.
+pub struct PlayerStartup {
+    tree: crate::tech::nodes::BoundTree,
+    epochs: Option<(i32, i32)>,
+    pending: PendingPlacements,
+    after_effects: Option<u64>,
+}
+
+impl PlayerStartup {
+    pub fn new(player: u64, tree: crate::tech::nodes::BoundTree, epochs: Option<(i32, i32)>) -> Self {
+        Self { tree, epochs, pending: PendingPlacements::new(player), after_effects: None }
+    }
+
+    /// Run area effects for the returned unit before resuming. Those
+    /// callbacks can append pending units or change the player's epoch.
+    pub fn resume_in(&mut self, world: &mut crate::World, map: u64, effects: bool) -> Option<u64> {
+        if let Some((start, end)) = self.epochs.take() {
+            self.tree.initialize_range(world, start, end);
+        }
+        if let Some(unit) = self.after_effects.take() {
+            super::placement::queue_in(world, unit, 0);
+        }
+        self.after_effects = self.pending.queue_in(world, map, effects);
+        self.after_effects
+    }
+
+    /// Replay research after pending units, map restrictions and fog.
+    pub fn apply_saved(self, owner: &dyn crate::world::game_hooks::GameWorld, loading_saved_game: bool) {
+        self.tree.walk_in(owner).apply_saved_state(loading_saved_game, true);
     }
 }
 
@@ -1139,41 +1173,6 @@ fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, 
         count_placed(&mut step.world.player_by_handle_mut(player).expect("placement owner").fields, u);
     }
     Some((u.complex, foundation))
-}
-
-/// Logic bomb removal examines the disabled complex part. Restoration
-/// uses the original target's player and its current complex link.
-#[derive(Clone, Copy)]
-pub enum WonderEffect {
-    Disable(u64),
-    Restore(u64),
-}
-
-impl WonderEffect {
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        use super::player::PlayerQuery;
-        let (Self::Disable(unit) | Self::Restore(unit)) = self;
-        let mut pending: Option<wonders::Pending> = None;
-        loop {
-            let call = super::step::UnitStep::for_owner(owner, unit, |step| {
-                let world = step.world;
-                let change = pending.take().or_else(|| {
-                    let player = Roster::OwnerOf(unit).resolve(world);
-                    match self {
-                        Self::Disable(part) => (player != 0 && super::player::RemovedWonder(part).read(world, player))
-                            .then(|| wonders::Pending::removed(player, part)),
-                        Self::Restore(target) => {
-                            let part = super::rec::complex_handle_in(world, target);
-                            Some(wonders::Pending::added(player, part, false))
-                        }
-                    }
-                })?;
-                change.advance(world)
-            });
-            let Some(call) = call else { return };
-            pending = Some(call.resume(owner));
-        }
-    }
 }
 
 /// Placement skips a foundation. Completion updates gates immediately.

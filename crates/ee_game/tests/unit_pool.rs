@@ -1,10 +1,10 @@
 //! The real game hooks must be able to resolve units until teardown finishes.
 use ee_game::{gamecpp::sim_calls, sim_world};
-use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle, AreaTemplateHandle};
+use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle};
 use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields};
 use ee_sim::units::cu_fwd_view::{release_unit_ref_in, unit_reference_in};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
+use ee_sim::world::heads::AreaEffectHead;
 
 fn create_complex(cell: &sim_world::WorldCell) -> u64 {
     let unit = ee_sim::units::u12a_small::game::create_unit(cell);
@@ -33,19 +33,12 @@ fn shutdown_releases_retained_pool_entries() {
     let owner = create_complex(cell);
     unit_reference_in(cell, owner);
     let retained = create_complex(cell);
-    let template = areas.templates.insert(AreaEffectTemplateHead {
-        count: EeAreaEffectCount { mReferenceCount: 2 },
-        fields: Default::default(),
-        links: Default::default(),
-    });
-    let template = AreaTemplateHandle::from_raw(template).unwrap();
+    let template = areas.template_from_parts(Default::default(), Default::default());
+
     let effect = areas.effects.insert(AreaEffectHead {
+        template: Some(template.clone().into()),
         count: EeAreaEffectCount { mReferenceCount: 2 },
-        fields: EeAreaEffectFields {
-            mTemplate: Some(template),
-            mUnit: AreaOwnerHandle::from_raw(owner as usize),
-            ..Default::default()
-        },
+        fields: EeAreaEffectFields { mUnit: AreaOwnerHandle::from_raw(owner as usize), ..Default::default() },
     });
     let effect = AreaEffectHandle::from_raw(effect).unwrap();
     sim_world::with_world_mut(|world| {
@@ -57,7 +50,7 @@ fn shutdown_releases_retained_pool_entries() {
     });
     sim_calls::cu_release_pool(cell);
     assert!(sim_world::with_world(|world| world.units().is_empty()));
-    assert_eq!(areas.templates.read(template.raw(), |t| t.count.mReferenceCount), 1);
-    areas.release_template(template);
+    assert_eq!(std::sync::Arc::strong_count(&template), 1);
+    drop(template);
     sim_world::write_unlock();
 }

@@ -158,13 +158,13 @@ pub struct OutputBatch<'a> {
 
 impl crate::tech::calamity_record::OrderMedia {
     pub(crate) fn emit(self, owner: &dyn GameWorld) {
-        owner.deliver_order(Output::OrderMedia(self));
+        owner.deliver_immediate(Output::OrderMedia(self));
     }
 }
 
 impl crate::tech::calamity_record::OrderObservation {
     pub(crate) fn emit(self, owner: &dyn GameWorld) {
-        owner.deliver_order(Output::ObserveOrder(self));
+        owner.deliver_immediate(Output::ObserveOrder(self));
     }
 }
 
@@ -198,10 +198,10 @@ impl dyn GameWorld + '_ {
     /// Observations between edits refer to live compatibility records. Send
     /// under the usual guard after any earlier deferred messages. A standalone
     /// session must never retain the address beyond this delivery point.
-    fn deliver_order(&self, output: Output) {
+    pub(crate) fn deliver_immediate(&self, output: Output) {
         if let Access::Connected { store, sink } = self.access(Location::caller()) {
             let guard = store.arena.lock();
-            let records = guard.ready_outputs(vec![output]).expect("synchronous cast delivery");
+            let records = guard.ready_outputs(vec![output]).expect("synchronous output delivery");
             sink.deliver(OutputBatch { _guard: guard, records });
         }
     }

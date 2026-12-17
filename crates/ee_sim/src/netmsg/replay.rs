@@ -4,9 +4,9 @@
 #[path = "replay_checkpoint.rs"]
 mod checkpoint;
 use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
-use super::{t, DaylightCommand, PlayerOrder, PlayerStep, Simulation, UnitCommand, View};
+use super::{t, DaylightCommand, PlayerOrder, PlayerStep, View};
 use crate::netmsg::{
-    batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader},
+    batch::{FastSelection, Framing, Input, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
 };
 use crate::tech::{civ_file::Civilization, civ_session::GrantRules};
@@ -28,6 +28,7 @@ pub struct Rules {
 pub struct LocalInputs<'a> {
     pub player: Option<crate::ids::PlayerId>,
     pub fields: &'a [Supplement<'a>],
+    pub dialog: Option<crate::scenario::round::DialogCompletion>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -57,10 +58,12 @@ pub struct Message<'a> {
     pub list: &'a [u8],
 }
 
+const SEATS: usize = 16;
+
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Cursor {
     pub processed: i32,
-    pub selection: [u8; 16],
+    pub selection: [u8; SEATS],
     /// Deliver in order at the recorded physics queue boundary.
     pub pending_daylight: Vec<DaylightCommand>,
 }
@@ -105,22 +108,8 @@ impl Cursor {
         let batch = header.begin(clock.saved().mCurrentTick);
         clock.update(|p| batch.install(p));
         clock.set_standalone_rate(rules.ticks_per_second, batch.speed);
-        for (input, message) in batch.zip(messages) {
-            input.record(message.target, &mut self.processed);
-            for step in input.steps(message.kind) {
-                match step {
-                    Step::Log(_) => {} // Packet logging belongs to the transport.
-                    Step::Execute(frame) => {
-                        self.execute_with_local(store, rules, input.index, frame, message, local)?
-                    }
-                    Step::RemovePlayer => {
-                        let removal = Removal::from(*message.fields.first_chunk::<4>().unwrap());
-                        store.update(|world| removal.apply_in(world));
-                    }
-                }
-            }
-        }
-        Ok(())
+        let frames = batch.zip(messages).map(|(input, message)| (Admission::Batch(input), message));
+        self.drain(store, rules, local, frames)
     }
 
     pub fn execute(
@@ -143,56 +132,147 @@ impl Cursor {
         message: &mut Message<'_>,
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
+        self.drain(store, rules, local, std::iter::once((Admission::Direct(index, frame), message)))
+    }
+
+    /// Only callbacks need to release the standalone world. Run adjacent
+    /// record edits, including departures, under the same borrow. Count
+    /// broadcasts on admission so an error leaves later frames untouched.
+    fn drain<'a, 'data: 'a>(
+        &mut self,
+        store: &WorldStore,
+        rules: Rules,
+        local: LocalInputs<'_>,
+        frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
+    ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
-        let extra = local.fields.get(index as usize).copied().unwrap_or_default();
-        use SelectionStep::*;
-        let (slot, kind, fast) = (message.slot, message.kind, message.fast);
-        let mut sequence = FastSelection::new(frame, kind, fast, true, false);
-        let mut actor = None;
-        loop {
-            // Admission, actor lookup and the first edit use one generation.
-            // Selection callbacks may mutate the roster before DisableJit.
-            let work = store.update(|world| {
-                if frame != Framing::Raw && actor.is_none() {
-                    let Some(sender) = command_sender(world, slot) else { return Ok(None) };
-                    let id = usize::from(sender.rts.mPlayerID as u8);
-                    if id >= self.selection.len() {
-                        return Err(Error::InvalidPlayer { index, slot });
-                    }
-                    actor = Some((sender.as_handle(), id));
+        let mut pending: Option<(_, Option<super::UnitPass>)> = None;
+        let mut frames = frames.peekable();
+        // Completions are host inputs, never network messages. They precede
+        // the first frame and must run even in a zero-input, zero-tick batch.
+        let mut dialog = local.dialog.zip(rules.victory);
+        while dialog.is_some() || pending.is_some() || frames.peek().is_some() {
+            let next = store.update(|world| loop {
+                if let Some((completion, victory)) = dialog.take() {
+                    completion.apply(world, victory);
                 }
-                while let Some(step) = sequence.next_step() {
-                    match step {
-                        Lock | Unlock => {}
-                        CurrentId => sequence.provide_id(0),
-                        LastId => sequence.provide_id(self.selection[actor.unwrap().1]),
-                        Decision(d) => d.record(&world.shared.recording),
-                        Run { mark_local } => {
-                            debug_assert!(!mark_local);
-                            let work = message
-                                .begin(world, rules, &mut self.pending_daylight, player, extra)
-                                .map_err(|()| Error::Unsupported { index, kind })?;
-                            if work.is_some() {
-                                return Ok(work);
+                let (mut current, resume) = if let Some(continuation) = pending.take() {
+                    continuation
+                } else {
+                    let Some((admission, message)) = frames.next() else { return Ok(None) };
+                    let (index, frame) = match admission {
+                        Admission::Direct(index, frame) => (index, frame),
+                        Admission::Batch(input) => {
+                            input.record(message.target, &mut self.processed);
+                            let step = input.steps(message.kind).find(|step| !matches!(step, Step::Log(_)));
+                            match step {
+                                Some(Step::Execute(frame)) => (input.index, frame),
+                                Some(Step::RemovePlayer) => {
+                                    Removal::from(*message.fields.first_chunk::<4>().unwrap()).apply_in(world);
+                                    continue;
+                                }
+                                _ => unreachable!("one execution step per input"),
                             }
                         }
-                        Remember(id) => self.selection[actor.unwrap().1] = id,
-                        Copy => unreachable!("remote selection has no local preview"),
-                        Reset => return Ok(Some(Work::Reset(actor.unwrap().0))),
-                        DisableJit => {
-                            let _ = FastSelection::disable_jit(world, actor.unwrap().0);
-                        }
+                    };
+                    let Some(current) = Execution::begin(world, index, frame, message)? else { continue };
+                    (current, None)
+                };
+                if let Some(pass) = resume {
+                    if let Some(work) = pass.advance(world).and_then(Work::unit) {
+                        return Ok(Some((current, work)));
                     }
                 }
-                Ok(None)
+                let extra = local.fields.get(current.index as usize).copied().unwrap_or_default();
+                if let Some(work) = current.advance(world, self, rules, player, extra)? {
+                    return Ok(Some((current, work)));
+                }
             })?;
-            let Some(work) = work else { return Ok(()) };
-            work.finish(store, message);
-            // Remote commands have only an empty unlock after execution.
-            if frame != Framing::Selection {
-                return Ok(());
+            let Some((current, work)) = next else { break };
+            let resume = work.finish(store, current.message);
+            // Preserve the original actor across callbacks, including the
+            // final fast-selection bookkeeping after the command completes.
+            if resume.is_some() || current.frame == Framing::Selection {
+                pending = Some((current, resume));
             }
         }
+        Ok(())
+    }
+}
+
+enum Admission {
+    Batch(Input),
+    Direct(u32, Framing),
+}
+
+struct Execution<'a, 'data> {
+    index: u32,
+    frame: Framing,
+    message: &'a mut Message<'data>,
+    sequence: FastSelection,
+    actor: Option<(u64, usize)>,
+}
+
+impl<'a, 'data> Execution<'a, 'data> {
+    fn begin(
+        world: &crate::World,
+        index: u32,
+        frame: Framing,
+        message: &'a mut Message<'data>,
+    ) -> Result<Option<Self>, Error> {
+        let slot = message.slot;
+        let actor = if frame == Framing::Raw {
+            None
+        } else {
+            let Some(sender) = command_sender(world, slot) else { return Ok(None) };
+            let id = usize::from(sender.rts.mPlayerID as u8);
+            if id >= SEATS {
+                return Err(Error::InvalidPlayer { index, slot });
+            }
+            Some((sender.as_handle(), id))
+        };
+        let sequence = FastSelection::new(frame, message.kind, message.fast, true, false);
+        Ok(Some(Self { index, frame, message, sequence, actor }))
+    }
+
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        cursor: &mut Cursor,
+        rules: Rules,
+        player: Option<crate::ids::PlayerId>,
+        extra: Supplement<'_>,
+    ) -> Result<Option<Work>, Error> {
+        use SelectionStep::*;
+        let sequence = &mut self.sequence;
+        let actor = self.actor;
+        let index = self.index;
+        let kind = self.message.kind;
+        while let Some(step) = sequence.next_step() {
+            match step {
+                Lock | Unlock => {}
+                CurrentId => sequence.provide_id(0),
+                LastId => sequence.provide_id(cursor.selection[actor.unwrap().1]),
+                Decision(d) => d.record(&world.shared.recording),
+                Run { mark_local } => {
+                    debug_assert!(!mark_local);
+                    let work = self
+                        .message
+                        .begin(world, rules, &mut cursor.pending_daylight, player, extra)
+                        .map_err(|()| Error::Unsupported { index, kind })?;
+                    if work.is_some() {
+                        return Ok(work);
+                    }
+                }
+                Remember(id) => cursor.selection[actor.unwrap().1] = id,
+                Copy => unreachable!("remote selection has no local preview"),
+                Reset => return Ok(Some(Work::Reset(actor.unwrap().0))),
+                DisableJit => {
+                    let _ = FastSelection::disable_jit(world, actor.unwrap().0);
+                }
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -207,18 +287,23 @@ fn local_handle(world: &crate::World, local: Option<crate::ids::PlayerId>) -> Op
 enum Work {
     Reset(u64),
     Player(PlayerStep),
-    Replant(super::AcceptedReplant),
-    Unload(super::AcceptedUnload),
-    Selection(super::AcceptedSelection),
+    Unit(super::UnitWork),
     Cheat(crate::app::cheats::CheatPlan),
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
-    Members(super::unit_walk::Members),
     Group(u64, u64, super::Order),
-    Jit(JitWalk, u64),
 }
 
 impl Work {
-    fn finish(self, store: &WorldStore, message: &mut Message<'_>) {
+    /// Replacement flags, tinting and final JIT toggles already committed
+    /// during admission. Live feedback alone need not split the replay edit.
+    fn unit(work: super::UnitWork) -> Option<Self> {
+        if matches!(&work, super::UnitWork::Members(members) if !members.has_action()) {
+            return None;
+        }
+        Some(Self::Unit(work))
+    }
+
+    fn finish(self, store: &WorldStore, message: &mut Message<'_>) -> Option<super::UnitPass> {
         match self {
             Self::Reset(sender) => FastSelection::reset(store, sender),
             Self::Player(PlayerStep::Notice(_)) => {}
@@ -226,30 +311,19 @@ impl Work {
                 order.finish(store, |map| map.expect("installed stance").request_redraw())
             }
             Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store),
-            Self::Player(PlayerStep::Improve(order)) => order.purchase(store),
-            Self::Replant(order) => order.apply(store),
-            Self::Unload(order) => order.apply(store),
-            Self::Selection(order) => order.apply(store),
+            Self::Unit(work) => return work.deliver(store).0,
             Self::Cheat(mut plan) => while plan.advance(store).is_some() {},
             Self::Grant(seat, choice, grant) => {
                 if let Some(application) = choice.accept(store, seat, grant) {
                     application.finish();
                 }
             }
-            Self::Members(orders) => orders.finish(store),
             Self::Group(player, group, order) => {
                 let mut record = Record::new(message.kind, &mut message.fields);
                 crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
             }
-            Self::Jit(mut walk, first) => {
-                let record = Record::new(message.kind, &mut message.fields);
-                let mut next = Some(first);
-                while let Some(target) = next {
-                    let _ = UnitCommand::Jit.apply(store, target);
-                    next = store.update(|world| walk.advance(world, &record));
-                }
-            }
         }
+        None
     }
 }
 
@@ -266,15 +340,19 @@ impl Message<'_> {
         let record = Record::new(self.kind, &mut self.fields);
         match accepted_edit(slot, &record, self.list, || false) {
             Some(AcceptedEdit::Speed(speed)) => speed.apply(&world.shared.clock, rules.ticks_per_second, None),
-            Some(AcceptedEdit::Replant(order)) => return Ok(Some(Work::Replant(order))),
-            Some(AcceptedEdit::Unload(order)) => return Ok(Some(Work::Unload(order))),
-            Some(AcceptedEdit::Selection(order)) => return Ok(Some(Work::Selection(order))),
+            Some(AcceptedEdit::Replant(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
+            Some(AcceptedEdit::Unload(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
+            Some(AcceptedEdit::Selection(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
             Some(AcceptedEdit::Player(order)) => return Ok(order.apply_in(world).map(Work::Player)),
             Some(AcceptedEdit::Daylight(command)) => pending.push(command),
             Some(AcceptedEdit::Cheat(order)) => return Ok(order.resolve(world, rules.cheats_enabled).map(Work::Cheat)),
             Some(AcceptedEdit::Resign(order)) => {
                 let victory = rules.victory.ok_or(())?;
                 order.apply_offline(world, victory.input(world));
+            }
+            None if self.kind == t::MIGRATION_SLOT_INFO => {
+                let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
+                migration.replay(world, rules.victory.ok_or(())?.input(world));
             }
             // Only a recorded server approval commits the upgrades.
             None if self.kind == t::CIV_UPGRADES_REQUESTED => {}
@@ -300,8 +378,7 @@ impl Message<'_> {
             }
             None if matches!(
                 self.kind,
-                t::JIT_MANUFACTURING
-                    | t::PAY_TRIBUTE
+                t::PAY_TRIBUTE
                     | t::SELECT_CUSTOM_PLAYER_FOR_CHAT
                     | t::SELECT_PLAYER_CHAT_TYPE
                     | t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE
@@ -309,10 +386,10 @@ impl Message<'_> {
             {
                 return apply_player(world, slot, &record, extra)
             }
-            None if super::unit_walk::supported(self.kind) => {
-                return Ok(super::unit_walk::Members::begin(world, slot, &record).map(Work::Members));
-            }
             None => {
+                if let Some(pass) = super::unit_walk::Pass::decode(&record, slot, super::PlacementMap::Active) {
+                    return Ok(super::UnitPass::Members(pass).advance(world).and_then(Work::unit));
+                }
                 if let Some(order) = decode_order(&record, self.kind) {
                     return Ok(order
                         .route(&record)
@@ -392,27 +469,6 @@ fn apply_local(
     true
 }
 
-/// Keep the initial count. Each unit can alter the group before the next index.
-struct JitWalk {
-    sender: u64,
-    group: u64,
-    members: std::ops::Range<u32>,
-}
-
-impl JitWalk {
-    fn advance(&mut self, world: &mut crate::World, record: &Record<'_>) -> Option<u64> {
-        let mut view = View(world);
-        for index in self.members.by_ref() {
-            let unit = view.group_unit(self.group, index);
-            if let Some(target) = super::jit_target(&mut view, unit) {
-                return Some(target);
-            }
-        }
-        let _ = PlayerOrder::Jit { sender: self.sender }.apply_in(world, record);
-        None
-    }
-}
-
 fn apply_player(
     world: &mut crate::World,
     slot: u8,
@@ -421,10 +477,6 @@ fn apply_player(
 ) -> Result<Option<Work>, ()> {
     let Some((sender, group)) = OrderRoute::SenderGroup.resolve(world, slot) else { return Ok(None) };
     let order = match record.message_type {
-        t::JIT_MANUFACTURING => {
-            let mut walk = JitWalk { sender, group, members: 0..View(world).group_count(group) };
-            return Ok(walk.advance(world, record).map(|target| Work::Jit(walk, target)));
-        }
         t::PAY_TRIBUTE => {
             let amounts = super::tribute_amounts(record);
             let Some((to, _)) = OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot) else {

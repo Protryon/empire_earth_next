@@ -74,7 +74,7 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
         emit(timer as u32);
         emit(holders);
     }
-    for (hp, deletable, fire) in frame.passengers {
+    for (hp, deletable, fire) in frame.passengers.into_iter().flatten() {
         emit(hp as u32);
         emit(deletable.into());
         emit(fire);
@@ -88,6 +88,11 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
                 emit(*slot as u32);
                 emit(handle.0);
             }
+            Event::SeatOut(id) => {
+                emit(3);
+                emit(*id);
+            }
+            Event::LocalPlayerOut => emit(4),
             Event::Finish(handle) => {
                 emit(2);
                 emit(handle.0);
@@ -179,7 +184,7 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
         compare(tick, &expected, &actual);
         let sampled = delayed.step_with_commands(true, commands);
         compare(tick, &expected, &sampled);
-        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        let live = expected.passengers.iter().flatten().filter(|(_, _, handle)| *handle != 0).count();
         assert_eq!(reference.present(tick * 1000, expected.events.iter().copied()), live);
         inbox.extend(sampled.events);
         if tick.is_multiple_of(13) || tick == ticks {
@@ -253,6 +258,8 @@ fn main() -> std::io::Result<()> {
     let (trace, events, checksum) = replay(4096, &checkpoints);
     process::verify(4096, &checkpoints, false)?;
     process::verify(match_replay::END, &[8, 12, 24, 1027, 3072], true)?;
+    match_replay::verify_server(match_replay::END)?;
+    println!("standalone server PASS | 4096 ticks | ordered batches only | complete match bytes every tick");
     println!(
         "standalone scenario PASS | 4096 ticks | two seats | AI | weather | delayed effects | fresh process to victory"
     );

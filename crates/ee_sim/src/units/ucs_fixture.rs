@@ -33,11 +33,9 @@ impl ShotHost for Mock {
     fn find_drop(&mut self, _: u64) -> (u64, [f32; 3]) {
         (self.shots.drop_target, [0.; 3])
     }
-    fn first_cargo(&mut self, _: u64) -> u64 {
+    fn unload_first(&mut self, _: u64) -> u64 {
+        self.shots.events.push(Event::Unload(self.shots.cargo));
         self.shots.cargo
-    }
-    fn unload(&mut self, _: u64, cargo: u64) {
-        self.shots.events.push(Event::Unload(cargo));
     }
     fn launch_cargo(&mut self, launch: super::CargoLaunch) {
         let super::CargoLaunch { class, unit, target, at, cargo } = launch;

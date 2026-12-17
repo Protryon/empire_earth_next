@@ -303,7 +303,7 @@ pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool)
 }
 
 #[cfg(not(test))]
-impl<G: super::entry::ScenarioGame> ConditionHost for EeScenarioHost<'_, G> {
+impl ConditionHost for EeScenarioHost<'_> {
     fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
         self.scene.records(|records| records.matches_technology(players, technology, any))
     }

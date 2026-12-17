@@ -203,87 +203,29 @@ mod game {
     use crate::units::{step::UnitStep, uu_ffi::footprint_note};
     use crate::world::{game_hooks::GameWorld, UnitView};
 
-    pub(crate) enum Destination {
-        Tile(i32, i32),
-        Unit(u64),
-    }
-
-    enum ReachResult {
-        Done(bool),
-        Planet(u64),
-    }
-
-    /// Only planet assignment needs a subsequent edit for read-only callers.
-    /// The outer CNTQ stays open until the answer has been appended.
-    pub(crate) struct ReachCheck {
-        result: ReachResult,
-        to: (i32, i32),
-        query: Query,
-    }
-    impl ReachCheck {
-        pub(crate) fn read(world: &crate::World, unit: u64, to: (i32, i32)) -> Self {
-            let input = ReachInput::read(world, unit).expect("a live unit");
-            let query = Query::in_world(world, Kind::CanGetTo);
-            query.i(i64::from(input.id));
-            query.tile(i64::from(to.0), i64::from(to.1));
-            let result = match input.decide(world, to) {
-                ReachDecision::Done(result) => ReachResult::Done(result),
-                ReachDecision::AssignPlanet(unit) => ReachResult::Planet(unit),
-                ReachDecision::Footprint { unit, kind } => {
-                    let mut tiles = Vec::new();
-                    // The production UUTL sink is a file. Finish it before the
-                    // nested region queries, with no recording lock held.
-                    drop(footprint_note(world, unit, &mut tiles));
-                    ReachResult::Done(footprint_matches(world, &tiles, to, kind))
-                }
-            };
-            Self { result, to, query }
-        }
-
-        fn resolve(self, assign: impl FnOnce(u64, (i32, i32)) -> bool) -> bool {
-            let result = match self.result {
-                ReachResult::Done(value) => value,
-                ReachResult::Planet(unit) => assign(unit, self.to),
-            };
-            self.query.i(result as i64);
-            result
-        }
-
-        pub(crate) fn finish(self, owner: &dyn GameWorld) -> bool {
-            self.resolve(|unit, to| UnitStep::for_owner(owner, unit, |step| assign_and_check(step.world, unit, to)))
-        }
-
-        /// The landing search owns a mutable world throughout. Finish each
-        /// CNTQ (including a possible planet assignment) before the next probe.
-        pub(crate) fn in_world(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
-            Self::read(world, unit, to).resolve(|complex, tile| assign_and_check(world, complex, tile))
-        }
-    }
-
-    /// A vanished target does not emit a CNTQ record. Assign the planet
-    /// in the same edit that determined the complex unit needs one.
-    pub(crate) fn can_get_to_unit_safe(owner: &dyn GameWorld, unit: u64, destination: Destination) -> bool {
-        let check = UnitStep::for_owner(owner, unit, |step| {
-            let world = step.world;
-            let tile = match destination {
-                Destination::Tile(x, y) => (x, y),
-                Destination::Unit(target) => {
-                    let target = world.units().get_by_handle(target)?;
-                    (target.rts.mTileX, target.rts.mTileY)
-                }
-            };
-            let mut check = ReachCheck::read(world, unit, tile);
-            if let ReachResult::Planet(complex) = check.result {
-                check.result = ReachResult::Done(assign_and_check(world, complex, tile));
+    /// End the outer CNTQ only after any footprint and planet edits finish.
+    pub(crate) fn can_get_to_in(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
+        let input = ReachInput::read(world, unit).expect("a live unit");
+        let query = Query::in_world(world, Kind::CanGetTo);
+        query.i(i64::from(input.id));
+        query.tile(i64::from(to.0), i64::from(to.1));
+        let result = match input.decide(world, to) {
+            ReachDecision::Done(value) => value,
+            ReachDecision::AssignPlanet(complex) => assign_and_check(world, complex, to),
+            ReachDecision::Footprint { unit, kind } => {
+                let mut tiles = Vec::new();
+                // Commit UUTL before the nested region queries.
+                drop(footprint_note(world, unit, &mut tiles));
+                footprint_matches(world, &tiles, to, kind)
             }
-            Some(check)
-        });
-        check.is_some_and(|check| check.finish(owner))
+        };
+        query.i(i64::from(result));
+        result
     }
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
     pub fn can_get_to_unit(owner: &dyn GameWorld, unit: u64, x: i32, y: i32) -> bool {
-        can_get_to_unit_safe(owner, unit, Destination::Tile(x, y))
+        UnitStep::for_owner(owner, unit, |step| can_get_to_in(step.world, unit, (x, y)))
     }
 
     /// `EEAIContinentManager::UpdateWallUnit(unit, now)` with its CNTQ record (kind 24, the unit's id, `now`, the

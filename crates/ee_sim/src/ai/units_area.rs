@@ -279,6 +279,49 @@ impl<'w> Areas<'w> {
         });
         Some(tiles.len())
     }
+
+    /// Expand the saved shore once per tile, rank visible deep and shallow
+    /// water by distance then row and column, and copy only the requested prefix.
+    pub fn water_sites(
+        &self,
+        map: crate::world::MapView<'_>,
+        [x, y]: [i32; 2],
+        player: usize,
+        sees_all: bool,
+        st: &mut super::units_state::UnitsState,
+        out: &mut [(i32, i32)],
+    ) -> usize {
+        let n = st.tiles.len();
+        for k in 0..n {
+            let (sx, sy) = st.tiles[k];
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    st.tiles.push((sx + dx, sy + dy));
+                }
+            }
+        }
+        st.tiles.drain(..n);
+        st.tiles.sort();
+        st.tiles.dedup();
+        st.sites.clear();
+        let (w, h) = (self.cm.width as i32, self.cm.height as i32);
+        for &(tx, ty) in &st.tiles {
+            if tx < 0 || ty < 0 || tx >= w || ty >= h {
+                continue;
+            }
+            let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
+            // explored, deep or shallow water
+            if !(tile.visibility(player) > 0 || sees_all) || !matches!(tile.terrain_type(), 1 | 10) {
+                continue;
+            }
+            st.sites.push((d2(tx, ty, x, y), ty, tx));
+        }
+        st.sites.sort(); // the distance, then the tile: the same order on every machine
+        for (slot, &(_, ty, tx)) in out.iter_mut().zip(&st.sites) {
+            *slot = (tx, ty);
+        }
+        out.len().min(st.sites.len())
+    }
 }
 
 /// Entry zero is reserved. A Lua integer must fit the index type before
@@ -420,6 +463,39 @@ mod tests {
         assert_eq!(pick(Feature::Choke, 1, 0), Pick { total: 2, found: 1, point: Some((0, 1)) });
         assert_eq!(pick(Feature::Choke, 2, -1), Pick { total: 2, found: 2, point: Some((1, 0)) });
         assert_eq!(pick(Feature::Choke, 0, 0), Pick { total: 2, found: 2, point: Some((1, 0)) });
+    }
+
+    #[test]
+    fn overlapping_shore_sites_obey_fog_stable_ties_and_the_requested_limit() {
+        let (mut world, cm) = fixture(2);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 2;
+        map.reserve_tiles(4);
+        map.reset_grid(4);
+        for (x, y, terrain) in [(0, 0, 0), (0, 1, 10), (1, 0, 1), (1, 1, 1)] {
+            let (slot, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+            let tile = map.tile_mut(x as i64, y as i64).unwrap();
+            tile.set_terrain_type(terrain);
+            if y == 1 {
+                tile.resize_visibility(1);
+                tile.set_visibility_word(0, 1 << 16);
+            }
+        }
+        world.install_map(map);
+        let map = crate::world::MapView::from_world(&world).unwrap();
+        let areas = Areas { world: &world, cm: &cm };
+        let mut st = crate::ai::units_state::UnitsState::default();
+        let mut sites = [(-1, -1); 4];
+        for (all, limit, expected) in [
+            (false, 4, &[(0, 1), (1, 1)][..]),
+            (true, 2, &[(1, 0), (0, 1)][..]),
+            (true, 4, &[(1, 0), (0, 1), (1, 1)][..]),
+        ] {
+            areas.water_shore(0, 0, &mut st.tiles).unwrap();
+            let n = areas.water_sites(map, [0, 0], 1, all, &mut st, &mut sites[..limit]);
+            assert_eq!(&sites[..n], expected);
+        }
     }
 
     #[test]

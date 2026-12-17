@@ -604,6 +604,52 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
 }
 
 #[test]
+fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    use std::sync::{Arc, Mutex};
+    let mut world = crate::World::new();
+    world.reload_range = Some((1., 1.));
+    let id = crate::ids::ClassId::new(1);
+    let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mCanFireOverWalls = true;
+    stats.fields.mReloadTime = 1001;
+    let mut shooter = Box::new(crate::world::Unit::new(true));
+    shooter.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    shooter.unit.mUnitClass = Some(id);
+    shooter.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let (key, unit) = world.units_mut().insert(shooter, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let random = world.shared.random.clone();
+    random.set_seed(1);
+    let session = Arc::new(TestOwner(Mutex::new(world)));
+    let observer = session.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let owner: &dyn GameWorld = observer.as_ref();
+        owner.update(|w| {
+            let shooter = w.units_mut().get_mut(key).unwrap();
+            assert_eq!(shooter.complex.mReloadTimer, 0);
+            shooter.complex.mIsFiringHigh = true;
+        });
+    })));
+    let owner: &dyn GameWorld = session.as_ref();
+    let shot = || ShotTrigger::Direct { class }.timing(owner, unit);
+    assert_eq!(shot(), (0, Some(ShotLaunch { class, tags: Some(0) })));
+    assert_eq!(random.seed(), 1_210_316_419);
+    let timer = || owner.inspect(|w| w.units().get(key).unwrap().complex.mReloadTimer);
+    assert_eq!(timer(), 1502);
+    // A running timer skips the ordinary draw but still receives the high-shot multiplier.
+    let _ = shot();
+    assert_eq!(timer(), 2253);
+    let seed = random.seed();
+    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mIsFiringHigh = false);
+    let _ = shot();
+    assert_eq!(timer(), 2253);
+    assert_eq!(random.seed(), seed);
+}
+
+#[test]
 fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     use crate::geom::{
         graphic::GraphicGeometry,
@@ -898,4 +944,22 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     assert!(crate::combat::damage::tile_occupants(&world, -1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.
     stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false);
+}
+
+#[test]
+fn a_failed_search_resets_the_tile_even_when_the_destination_was_the_origin() {
+    let Approach::Search(path, range) = Approach::search((4, 5), (0, 0), 4., 1., 0, 16) else {
+        panic!("expected search")
+    };
+    let (mut x, mut y) = (-2, 4);
+    let unavailable = AttackRoute { target: TARGET, reachable: false, tile: None };
+    assert_eq!(unavailable.write_tile(&mut x, &mut y), [(-2i32) as u32, 4, 0]);
+    assert_eq!((x, y), (-2, 4));
+    let failed = AttackRoute::from_search(TARGET, path, range, None);
+    assert!(!failed.reachable);
+    assert_eq!(failed.write_tile(&mut x, &mut y), [0; 3]);
+    assert_eq!((x, y), (0, 0));
+    let reached = AttackRoute::from_search(TARGET, path, range, Some((2, 0)));
+    assert!(reached.reachable);
+    assert_eq!(reached.write_tile(&mut x, &mut y), [2, 0, 0]);
 }

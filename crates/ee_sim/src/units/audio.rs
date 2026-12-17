@@ -299,7 +299,7 @@ impl Sounds {
         if self.record(handle).is_none() {
             return false;
         }
-        MediaRequest::sound(handle, load, None).submit(owner);
+        MediaRequest::sound(handle, load).submit(owner);
         true
     }
 

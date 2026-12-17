@@ -41,6 +41,7 @@ pub mod next_game;
 mod next_resources;
 pub mod next_save;
 mod next_scan;
+pub(crate) use next_scan::Roster as MatchRoster;
 pub mod next_state;
 mod next_sync;
 pub use next_sync::checksum;

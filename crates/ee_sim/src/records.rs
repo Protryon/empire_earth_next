@@ -30,8 +30,8 @@ pub use crate::scenario::fields::{
 };
 pub use crate::scenario::manager::EeScenarioManagerFields;
 pub use crate::tech::area_effect::{
-    EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields, EeAreaEffectTemplateFields,
-    EeAreaEffectTemplateLinks, EeAreaEffectTemplateList,
+    EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks,
+    EeAreaEffectTemplateList,
 };
 pub use crate::tech::calamity_class::EeCalamityClassFields;
 pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks, EeCalamityTail, EeCalamityTile};

@@ -25,7 +25,7 @@ pub struct StormState {
     pub center: [i32; 2],
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct StormOutput {
     pub end_effect: bool,
     pub reset_color: bool,
@@ -212,6 +212,31 @@ impl StormState {
         15000.
     }
 
+    /// Request reissue, pause draws and recorded tile candidates do not
+    /// need a world. Only clipping consults the map after the candidate.
+    pub(crate) fn prepare_step(
+        &mut self,
+        time: u32,
+        recording: &Recording,
+    ) -> std::ops::ControlFlow<StormAction, StormInput> {
+        use std::ops::ControlFlow::{Break, Continue};
+        match self.fields.mState {
+            3 if self.fields.mNextMoveTime <= time => {
+                let Some(index) = self.start_motion().checked_sub(1) else {
+                    return Break(StormAction::Draw { moved: false });
+                };
+                if recording.active() {
+                    Break(StormAction::Tile(index))
+                } else {
+                    Continue(StormInput::Clip { index, at: self.candidate(recording, index) })
+                }
+            }
+            4 => Break(StormAction::Draw { moved: false }),
+            8 => Break(StormAction::Request),
+            _ => Continue(StormInput::Start),
+        }
+    }
+
     pub(crate) fn advance_in(
         &mut self,
         world: &mut crate::World,
@@ -232,19 +257,7 @@ impl StormState {
             StormInput::Requested => {}
             StormInput::Start => match self.fields.mState {
                 2 => self.resolve_route(world),
-                3 if self.fields.mNextMoveTime <= time => {
-                    let n = self.start_motion();
-                    if n == 0 {
-                        return StormAction::Draw { moved: false };
-                    }
-                    let index = n - 1;
-                    if recording.active() {
-                        return StormAction::Tile(index);
-                    }
-                    return self.clip(world, recording, index, self.candidate(recording, index));
-                }
                 3 if self.tiles.len() < 45 => self.fields.mState = 5,
-                4 => return StormAction::Draw { moved: false },
                 5 => {
                     intensity = 0.;
                     self.fields.mState = 6;
@@ -254,7 +267,6 @@ impl StormState {
                     output.end_effect = true;
                 }
                 7 if self.fields.mNextMoveTime <= time => self.fields.mState = 5,
-                8 => return StormAction::Request,
                 _ => {}
             },
         }

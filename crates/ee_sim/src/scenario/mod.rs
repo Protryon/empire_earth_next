@@ -53,7 +53,7 @@ pub mod condition;
 pub mod create;
 pub mod effect;
 pub mod effect_ai;
-pub mod effect_bindings;
+mod effect_technology;
 #[cfg(test)]
 mod effect_trace;
 pub mod effect_types;

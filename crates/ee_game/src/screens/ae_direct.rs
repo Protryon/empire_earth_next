@@ -1,30 +1,10 @@
-//! The area effects' objects and containers owned by Rust, and the world calls EEAEManager.cpp's shims made
-//! (player/tech round 8; the unit is gone). An effect (`EEAreaEffect`) and a template (`EEAreaEffectTemplate`) are
-//! Rust-made objects (ee_sim world heads.rs `AreaEffectHead`, `AreaEffectTemplateHead`: their reference count, then
-//! their records; no vtable), freed by their last dereference; the lists (a unit's own and affecting effects, the
-//! manager's active list) and the manager's templates are `Vec` parts in their records (`EeAreaEffectList`,
-//! `EeAreaEffectTemplateList`). Each function below answers one call of `game_cpp.rs`'s shim list (`= ae_direct::x`)
-//! as its C++ shim did: the containers and records directly, the other C++ objects through the game host's
-//! operations (`gamecpp::h`), the units through ee_sim's views.
+//! Read-only area effect and unit queries for the game. The simulation owns
+//! the indexed catalog, active list and their reference lifetimes.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp::records::{read_unit_in, UnitKey};
 use crate::sim_world::WorldCell;
-use ee_sim::ids::{AreaEffectHandle, AreaTemplateHandle};
-use ee_sim::tech::area_effect::{EeAreaEffectList, EeAreaEffectManagerFields, UnitEffectList};
-use ee_sim::tech::area_records::AreaRecords;
-
-// ---- the objects
-
-/// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
-fn effect_dereference(owner: Option<&WorldCell>, records: &AreaRecords, effect: AreaEffectHandle) {
-    records.release(owner.expect("area effect release requires world owner"), effect);
-}
-
-/// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
-pub(crate) fn ae_template_dereference(records: &AreaRecords, t: usize) {
-    records.release_template(AreaTemplateHandle::from_raw(t).expect("live template"));
-}
+use ee_sim::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
 
@@ -63,50 +43,6 @@ pub(crate) fn aes_affecting_count(owner: Option<&WorldCell>, unit: usize) -> usi
 
 pub(crate) fn aes_affecting_at(owner: Option<&WorldCell>, unit: usize, index: usize) -> usize {
     ael_at(owner, EffectList(unit, UnitEffectList::Affecting), index)
-}
-
-/// Stable identity used by the remaining template and media passes.
-pub(crate) fn aem_manager(records: &AreaRecords) -> usize {
-    std::ptr::from_ref(records) as usize
-}
-
-fn with_manager<R>(records: &AreaRecords, m: usize, f: impl FnOnce(&mut EeAreaEffectManagerFields) -> R) -> R {
-    assert_eq!(m, std::ptr::from_ref(records) as usize);
-    let mut manager = records.manager.lock().unwrap();
-    f(&mut manager)
-}
-
-pub(crate) fn aem_effects_count(records: &AreaRecords, m: usize) -> usize {
-    with_manager(records, m, |manager| manager.mEffects.len())
-}
-
-pub(crate) fn aem_effects_at(records: &AreaRecords, m: usize, index: usize) -> usize {
-    with_manager(records, m, |manager| manager.mEffects.items[index].raw())
-}
-
-pub(crate) fn aem_effects_release(owner: Option<&WorldCell>, records: &AreaRecords, m: usize) {
-    for effect in with_manager(records, m, |manager| manager.mEffects.items.clone()) {
-        effect_dereference(owner, records, effect);
-    }
-    aem_effects_erase(records, m);
-}
-
-/// `mEffects.mItems.clear()` (after the release: already empty).
-pub(crate) fn aem_effects_erase(records: &AreaRecords, m: usize) {
-    with_manager(records, m, |manager| manager.mEffects.clear());
-}
-
-pub(crate) fn aem_templates_count(records: &AreaRecords, m: usize) -> usize {
-    with_manager(records, m, |manager| manager.mTemplates.len())
-}
-
-pub(crate) fn aem_template_at(records: &AreaRecords, m: usize, index: usize) -> usize {
-    with_manager(records, m, |manager| AreaTemplateHandle::opt_raw(manager.mTemplates[index]))
-}
-
-/// `mTemplates.clear()` (each was dereferenced first).
-pub(crate) fn aem_templates_clear(records: &AreaRecords, m: usize) {
-    with_manager(records, m, |manager| manager.mTemplates.clear());
 }
 
 // ---- the units through ee_sim's views

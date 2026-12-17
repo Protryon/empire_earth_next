@@ -100,6 +100,15 @@ impl QueuedEndpoints {
 }
 
 impl crate::World {
+    /// Each flight owns one attachment and optionally one target. A beam
+    /// aimed at its own source holds that generation twice. Include pending
+    /// cancellations until the stepping pass actually releases the units.
+    pub(crate) fn projectile_holders(&self) -> impl Iterator<Item = UnitId> + '_ {
+        self.offline_projectiles.iter().flat_map(|session| {
+            session.holders.values().flat_map(|held| std::iter::once(held.attachment).chain(held.target))
+        })
+    }
+
     /// Pending setup commands precede the first server step. Leave their
     /// presentation outputs intact and never scan them again on an idle step.
     pub fn start_offline_projectiles(&mut self) {
@@ -139,8 +148,7 @@ impl crate::World {
             }
             return;
         }
-        let time = self.shared.clock.saved().mGameTime;
-        let Some(projectile) = Projectile::from_request(self, request, time) else { return };
+        let Some(projectile) = Projectile::from_request(self, request) else { return };
         let (attachment, target) = match request.place {
             EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, Some(to)),
             EffectPlace::BetweenUnits { to, .. } => (to, None),
@@ -172,8 +180,14 @@ impl crate::World {
 }
 
 enum Pending {
-    DamageCheck,
-    Release { target: Option<(u64, UnitId)>, graphic: Graphic, attachment: Option<(u64, UnitId)> },
+    Draw(crate::units::cls_status::Recoil),
+    Destroy { handle: u64, id: UnitId, tail: Option<(Graphic, UnitId)> },
+}
+
+/// release_holder leaves the final reference intact for the destructor.
+/// A stale generation can be skipped, including after target teardown.
+fn release(world: &mut crate::World, id: UnitId) -> Option<u64> {
+    (world.units_mut().release_holder(id)? == 0).then(|| world.units().handle_of(id).expect("last holder"))
 }
 
 /// Keep the queue and the target transform in one snapshot. Only damage
@@ -192,35 +206,52 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
                         });
                     }
                 }
-                return Some(Pending::DamageCheck);
+                if let Some(draw) = update
+                    .complete(None)
+                    .and_then(|id| world.units().get(id))
+                    .and_then(|unit| crate::units::cls_status::Recoil::prepare(world, unit))
+                {
+                    return Some(Pending::Draw(draw));
+                }
             }
             EffectAction::Release(key) => {
                 let Some(held) = projectiles.release(key) else { continue };
-                let resolve = |id| world.units().handle_of(id).map(|handle| (handle, id));
-                return Some(Pending::Release {
-                    target: held.target.and_then(resolve),
-                    graphic: held.graphic,
-                    attachment: resolve(held.attachment),
-                });
+                if let Some(id) = held.target {
+                    if let Some(handle) = release(world, id) {
+                        return Some(Pending::Destroy { handle, id, tail: Some((held.graphic, held.attachment)) });
+                    }
+                }
+                drop(held.graphic);
+                if let Some(handle) = release(world, held.attachment) {
+                    return Some(Pending::Destroy { handle, id: held.attachment, tail: None });
+                }
             }
         }
     }
 }
 
-pub(crate) fn update(owner: &dyn GameWorld, elapsed: f32) {
-    let mut update = EffectUpdate::new(EffectTick { tick_time: elapsed, ..Default::default() });
-    while let Some(action) = owner.update(|world| prepare(world, &mut update)) {
+pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
+    let mut update = EffectUpdate::new(tick);
+    let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
+    let mut attachment = None;
+    while let Some(action) = owner.update(|world| {
+        if let Some(roll) = roll.take() {
+            roll.apply_in(world);
+        }
+        if let Some(id) = attachment.take() {
+            if let Some(handle) = release(world, id) {
+                return Some(Pending::Destroy { handle, id, tail: None });
+            }
+        }
+        prepare(world, &mut update)
+    }) {
         match action {
-            Pending::DamageCheck => update.finish_step(owner, None),
-            Pending::Release { target, graphic, attachment } => {
-                // The target destructor may retire or replace the attachment.
-                // Revalidate each generation when releasing its holder.
-                if let Some((handle, id)) = target {
-                    owner.release_generation(handle, id);
-                }
-                drop(graphic);
-                if let Some((handle, id)) = attachment {
-                    owner.release_generation(handle, id);
+            Pending::Draw(draw) => roll = Some(draw.draw()),
+            Pending::Destroy { handle, id, tail } => {
+                owner.release_generation(handle, id);
+                if let Some((graphic, next)) = tail {
+                    drop(graphic);
+                    attachment = Some(next);
                 }
             }
         }

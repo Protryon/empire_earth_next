@@ -166,6 +166,12 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
         (GOAL_ATTACK_UNIT, GoalAction::NewAttack { convert }, None) => {
             GoalSeed::Attack { attacker: plan.a, target: plan.b, convert }
         }
+        (GOAL_BUILD_REPAIR, GoalAction::NewBuild, None) => GoalSeed::Build { player: plan.a, target: plan.b },
+        (GOAL_CAST_CALAMITY, GoalAction::NewCalamity, None) => GoalSeed::Cast(super::calamity::Cast::new(
+            (plan.a, plan.b),
+            [plan.i[0] as i32, plan.i[1] as i32],
+            plan.i[2] as i32,
+        )),
         (GOAL_HEAL_UNIT, GoalAction::NewHeal, None) => GoalSeed::Heal(plan.a),
         (GOAL_GATHER, GoalAction::NewGather, None) => GoalSeed::Gather { resource: plan.a, storage: plan.b },
         (GOAL_ATTACK_GROUND, GoalAction::NewGround, None) => GoalSeed::Ground([x, y, z]),

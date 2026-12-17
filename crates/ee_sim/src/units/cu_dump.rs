@@ -390,6 +390,7 @@ mod tests {
             (id, unit, a, b, w.shared.areas.clone())
         });
         let effect = areas.effects.insert(crate::world::heads::AreaEffectHead {
+            template: None,
             count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
             fields: crate::tech::area_effect::EeAreaEffectFields {
                 mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),

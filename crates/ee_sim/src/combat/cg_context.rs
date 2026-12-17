@@ -32,19 +32,6 @@ pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
 }
 
-pub(super) fn retaliate(owner: &dyn GameWorld, object: u64, target: u64, location: Option<[f32; 3]>) -> u64 {
-    let goal = if let Some(location) = location {
-        crate::units::goal_calls::goal_new_location_in(
-            owner,
-            false,
-            crate::units::location::EeUnitsLocationGoal { location, ..Default::default() },
-        )
-    } else {
-        crate::units::goal_calls::attack_in(owner, false, object, target, false)
-    };
-    crate::units::goals::unit_set_goal_in(owner, object, crate::units::goals::QueueEntry { index: 0, goal }, true);
-    goal
-}
 pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
     let clone = crate::units::goal_obj::clone_goal_in(owner, goal);
     // GetStartAction only queries the cloned goal. Resolve it outside the
