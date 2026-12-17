@@ -575,6 +575,13 @@ impl World {
         self.tick_count
     }
 
+    /// The AI reply cursor uses the unit tick, which is distinct from the
+    /// physics clock and is not restored by the physics save block.
+    #[cfg(not(test))]
+    pub(crate) fn restore_replay_tick(&mut self, tick: u64) {
+        self.tick_count = tick;
+    }
+
     /// Advances the world's tick counter (called by the simulation tick entry point).
     pub fn note_tick(&mut self) {
         self.tick_count = self.tick_count.wrapping_add(1);

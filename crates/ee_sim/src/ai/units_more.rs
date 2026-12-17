@@ -936,7 +936,7 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
         l.pop(1);
         let extra = table_text(l, 1, c"extra");
-        state.notify(crate::ai::llm::Configure {
+        state.notify(crate::ai::llm::ClientConfig {
             url,
             key,
             model,
