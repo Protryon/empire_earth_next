@@ -297,3 +297,97 @@ fn deadlines_follow_the_explicit_rate_of_each_standalone_session() {
         assert_eq!(scene.store.shared().clock.saved().mTickTime, 500.);
     }
 }
+
+#[derive(Debug, PartialEq)]
+struct SearchRun {
+    original: Vec<[i32; 2]>,
+    moved: Vec<[i32; 2]>,
+    seed: u32,
+}
+
+/// A connected three-sector row with water in the west and land in the
+/// east. Every endpoint is sampled through its continent's sparse tile set.
+fn run_search(kind: i32) -> SearchRun {
+    use ee_sim::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+    use ee_sim::astar::continent_grid::TilePoint;
+    use ee_sim::astar::hull::EeHullPoint;
+    use ee_sim::astar::pm;
+    use ee_sim::ids::PlayerId;
+    let session = Session::new();
+    let owner = &session.store;
+    let terrain = owner.update(|world| {
+        let mut terrain = EeAStarCmRecord::new();
+        terrain.width = 12;
+        terrain.height = 12;
+        let continents = EeAStarCmTable::Continents;
+        let table = &mut terrain.tables_mut().tables[continents as usize];
+        table.push(0);
+        for (id, category, x) in [(1u16, 1, 10), (2, 2, 2)] {
+            let (_, handle) = world.areas_mut().alloc(continents);
+            let area = world.areas_mut().continent_mut(handle).unwrap();
+            area.rec.id = id;
+            area.rec.category = category;
+            area.base.tiles.set.create(&[TilePoint { x, y: 6 }]);
+            table.push(handle);
+        }
+        // The saved grid is column-major. Each sub-sector spans four columns.
+        let subs = EeAStarCmTable::PathSubSectors;
+        let table = &mut terrain.tables_mut().tables[subs as usize];
+        table.push(0);
+        for (id, x) in [(1u16, 2), (2, 6), (3, 10)] {
+            let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
+            let (_, sub) = world.areas_mut().alloc(subs);
+            let center = EeHullPoint::new(x, 6);
+            world.areas_mut().sector_mut(sector).unwrap().center = center;
+            let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+            rec.id = id;
+            rec.kind = 1;
+            rec.location = center;
+            rec.sector = sector;
+            table.push(sub);
+        }
+        for pair in table[1..].windows(2) {
+            world.areas_mut().sub_mut(pair[0]).unwrap().rec.lists.neighbors.push(pair[1]);
+            world.areas_mut().sub_mut(pair[1]).unwrap().rec.lists.neighbors.push(pair[0]);
+        }
+        terrain.sub_sector_ids = Some((0..144).map(|i| 1 + i / 48).collect());
+        pm::install_standalone(world, terrain)
+    });
+    let shared = owner.shared();
+    shared.random.set_seed(27);
+    let climate = kind.into();
+    let route = StormRoute::choose_standalone(owner, climate, &shared.random, PlayerId::new(1).unwrap(), &terrain);
+    assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
+    let footprint = route.footprint(owner, climate, &shared.random);
+    assert_eq!(footprint.handle, 1);
+    assert!(footprint.tiles.len() > 1);
+    assert!(footprint.tiles.iter().all(|[x, y]| (0..12).contains(x) && (0..12).contains(y)));
+    let mut storm = StormState { fields: new_fields(kind), route, ..Default::default() };
+    storm.begin(owner, footprint.tiles);
+    assert_ne!(storm.request, 0);
+    assert_eq!(storm.fields.mState, 2);
+    let request = storm.request;
+    let original = storm.tiles.clone();
+    shared.environment.install_manager(1);
+    shared.environment.add_state(1, 11, storm);
+    let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
+    let ready = session.advance(1, 1, &mut schedule);
+    let state = &ready[0].state;
+    assert!(!ready[0].moved);
+    assert_eq!(state.fields.mState, 3);
+    assert_eq!(state.request, 0);
+    assert_eq!(state.path, [[10, 6], [6, 6], [2, 6]]);
+    assert!(owner.update(|world| ee_sim::astar::request::take_completed(world, request)).is_none());
+    let moved = session.advance(1, 2, &mut schedule);
+    assert!(moved[0].moved);
+    let state = &moved[0].state;
+    assert_ne!(state.tiles, original);
+    SearchRun { original, moved: state.tiles.clone(), seed: shared.random.seed() }
+}
+
+#[test]
+fn standalone_search_replays_footprint_graph_and_first_move_without_a_renderer() {
+    for kind in [STORM_RAIN, STORM_SNOW] {
+        assert_eq!(run_search(kind), run_search(kind));
+    }
+}
