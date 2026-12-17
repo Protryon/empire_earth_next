@@ -60,10 +60,7 @@ impl GeStart for GameStart {
             let owner = core::ptr::from_mut(record);
             record.rust =
                 Box::into_raw(EeGeRasterizer::new(&GameRasterizerHost, owner as usize, "Direct3D Hardware TnL"));
-            // SAFETY: the record just made, its Rust rasterizer live
-            unsafe {
-                record.dx7 = crate::ge::game_hosts::new_dx7_rasterizer(owner.cast(), record.rust, true);
-            }
+            record.dx7 = crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, record.rust, true);
             owner as usize
         });
         game_rasterizer(record).expect("the T&L rasterizer's record")

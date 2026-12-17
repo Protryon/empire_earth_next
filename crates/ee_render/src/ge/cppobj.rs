@@ -355,13 +355,12 @@ pub mod made {
     }
 
     /// `new GETexture(surface, manager)`.
-    ///
-    /// # Safety
-    /// `surface` is a live `GESurface*`.
     #[cfg(not(test))]
-    pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
+    pub fn texture_make_on_surface(surface: SurfaceShell, manager: *mut c_void) -> *mut c_void {
         let b = texture_make(manager);
-        TextureShell::from_handle(b as usize).expect("a texture").get().construct_on_surface(surface as usize);
+        // SAFETY: the texture just made, one reference held
+        let texture = unsafe { TextureShell::from_handle(b as usize) }.expect("a texture");
+        texture.get().construct_on_surface(surface.handle());
         b
     }
 

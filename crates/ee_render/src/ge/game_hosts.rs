@@ -1,5 +1,5 @@
 //! The game's constructors of the GE objects that need its hosts: the texture manager over [`GameManagerHost`]
-//! (crate::ge::texobj), the DX7 rasterizer and the game window the DX7 screen makes.
+//! (crate::ge::texobj) and the game window the DX7 screen makes.
 //!
 //! [`GameManagerHost`]: crate::ge::texobj::GameManagerHost
 
@@ -37,31 +37,32 @@ unsafe fn probe_new_window(window: *mut c_void, width: u32, height: u32, style: 
 
 /// `DX7Screen::CreateAWindow` for the game window (uses `SIM_MODE`, `ESDebugOut` error logging, and Rust
 /// `GEWindow` allocation).
-///
-/// # Safety
-/// `out_window` is a valid pointer.
 #[cfg(not(test))]
-pub unsafe fn create_game_window(
+pub fn create_game_window(
     x: f32,
     y: f32,
     width: u32,
     height: u32,
     title: &str,
     style: u32,
-    out_window: *mut *mut c_void,
+    out_window: &mut *mut c_void,
 ) -> i32 {
-    crate::dx7::scrobj::ee_dx7sc_create_window(
-        ee_base::plat_core::sim::SIM_MODE.get() != 0,
-        x,
-        y,
-        width,
-        height,
-        title,
-        style,
-        out_window,
-        probe_new_window,
-        dx7_window_error,
-    )
+    let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+    // SAFETY: `out_window` is a live slot; the two callbacks are the game's window maker and error log
+    unsafe {
+        crate::dx7::scrobj::ee_dx7sc_create_window(
+            sim,
+            x,
+            y,
+            width,
+            height,
+            title,
+            style,
+            out_window,
+            probe_new_window,
+            dx7_window_error,
+        )
+    }
 }
 
 /// Deletes a Rust-allocated `GEWindow*` (from `create_game_window` / `probe_new_window`).
@@ -73,17 +74,4 @@ pub unsafe fn delete_game_window(win: *mut c_void) {
     if !win.is_null() {
         drop(Box::from_raw(*Box::from_raw(win as *mut *mut crate::ge::smallobj::GameWindow)));
     }
-}
-
-/// `GERasterizer(name, tnl)`'s DX7 half over the game's Rust hosts.
-///
-/// # Safety
-/// `owner` and `base` are live.
-#[cfg(not(test))]
-pub unsafe fn new_dx7_rasterizer(
-    owner: *mut c_void,
-    base: *mut crate::ge::rastobj::EeGeRasterizer,
-    tnl: bool,
-) -> *mut crate::dx7::rastobj::EeDx7Rasterizer {
-    crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, base, tnl)
 }
