@@ -233,7 +233,7 @@ pub trait LoadHost: GoalHost {
 
     fn restore_manifest(&mut self, goal: u64, kind: u8) -> i32 {
         use super::goal_obj::GoalMutation;
-        RestoreManifest { goal, kind }.commit_for(self.world_owner())
+        ManifestKey { goal, kind }.commit_for(self.world_owner())
     }
     /// the unit's class's fields; the unit's
     fn load_class(&mut self, unit: u64) -> LoadClass;
@@ -519,20 +519,106 @@ fn transport_rendezvous(l: &mut Load, host: &mut dyn LoadHost) {
 
 /// The transport's `ComputeLoadDistance`: the load range plus half the first unit's inner sphere, squared, rounded
 /// up.
-fn transport_distance(l: &mut Load, host: &mut dyn LoadHost) {
+fn transport_distance(l: &mut Load, mut class: impl FnMut(u64) -> LoadClass) {
     let half = match l.units.first() {
-        Some(u) => host.load_class(*u).inner_sphere * 0.5f32,
+        Some(u) => class(*u).inner_sphere * 0.5f32,
         None => 0.0f32,
     };
-    let range = host.load_class(l.container.object()).load_range;
+    let range = class(l.container.object()).load_range;
     let sum = (f64::from(range) + f64::from(half)) as f32;
     l.distance = um_ceil(sum * sum) as f32;
+}
+
+/// Installing holders has no external callbacks. Publish the complete list
+/// before the class chooses the rendezvous tiles, preserving the original
+/// manifest snapshot across any reentrant edits during that choice.
+pub(super) struct NewManifest {
+    pub(super) goal: u64,
+    load: Option<Load>,
+}
+impl NewManifest {
+    pub(super) fn install(world: &mut crate::World, goal: u64, container: u64, units: &[u64]) -> Self {
+        let kind = world.goals().kind_id(goal).0;
+        #[cfg(test)]
+        if !world.goals().executes_orders() {
+            return Self { goal, load: None };
+        }
+        if !is_load(kind) {
+            return Self { goal, load: None };
+        }
+        let manifest = ManifestKey { goal, kind };
+        world.install(goal, Load { container: Held::of(container), ..Load::empty(kind) });
+        world.retain(container);
+        for &unit in units {
+            world.board(&manifest, unit);
+        }
+        Self { goal, load: state_in(world, goal).map(Arc::unwrap_or_clone) }
+    }
+
+    pub(super) fn rendezvous(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let Some(load) = &mut self.load else { return };
+        let table = super::rust_goal::EeUnitsGoalHost::default();
+        let mut host = super::rust_goal::OpHost::with_owner(&table, owner);
+        if load.garrison() {
+            garrison_initialize(load, &mut host);
+        } else {
+            transport_rendezvous(load, &mut host);
+        }
+    }
+    /// Read the two class fields after rendezvous and publish the selected
+    /// tiles in that same borrow, still addressing the original generation.
+    pub(super) fn publish(self, world: &mut crate::World) -> u64 {
+        let Some(mut load) = self.load else { return self.goal };
+        if world.goals().get_raw(self.goal).is_none() {
+            return self.goal;
+        }
+        if !load.garrison() {
+            transport_distance(&mut load, |unit| {
+                if unit == 0 {
+                    return LoadClass::default();
+                }
+                let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+                super::rust_goal::load_class_in(world, &view)
+            });
+        }
+        world.install(self.goal, load);
+        self.goal
+    }
+}
+
+/// Existing orders append in command order. An absent unit retains the old
+/// zero placeholder. A stale or unrelated goal cannot acquire a holder.
+pub(crate) enum AddPassengers<'a> {
+    Registered(u64, &'a [u32]),
+    Handles(u64, &'a [u64]),
+}
+impl super::goal_obj::GoalMutation for AddPassengers<'_> {
+    type Pending = u64;
+    fn prepare_in(self, world: &mut crate::World) -> u64 {
+        let resolved;
+        let (goal, units) = match self {
+            Self::Registered(goal, ids) => {
+                resolved = super::uh_body::units_in(world, ids);
+                (goal, resolved.as_slice())
+            }
+            Self::Handles(goal, handles) => (goal, handles),
+        };
+        let kind = world.goals().kind_id(goal).0;
+        if is_load(kind) {
+            let manifest = ManifestKey { goal, kind };
+            for &unit in units {
+                world.board(&manifest, unit);
+            }
+        }
+        goal
+    }
 }
 
 /// The list constructors (`EEUGLoadTransport` / `EEUGLoadGarrison(container, units, arg)`; the C++ sorted the list
 /// by id and dropped its duplicates): the container referenced, the units added, then the class's rendezvous and
 /// distance (and the garrison's upgrade).
-pub fn create(goal: u64, kind: u8, container: u64, units: &[u64], host: &mut dyn LoadHost) {
+#[cfg(test)]
+fn create(goal: u64, kind: u8, container: u64, units: &[u64], host: &mut dyn LoadHost) {
     put_for(host, goal, Load { container: Held::of(container), ..Load::empty(kind) });
     host.reference(container);
     for u in units {
@@ -543,7 +629,7 @@ pub fn create(goal: u64, kind: u8, container: u64, units: &[u64], host: &mut dyn
         garrison_initialize(&mut l, host);
     } else {
         transport_rendezvous(&mut l, host);
-        transport_distance(&mut l, host);
+        transport_distance(&mut l, |unit| host.load_class(unit));
     }
     put_for(host, goal, l);
 }
@@ -1089,9 +1175,9 @@ pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
     host.restore_manifest(goal, kind)
 }
 
-/// Saved manifests only acquire references. No unit destruction or callbacks
+/// New and saved manifests only acquire references. No unit destruction or callbacks
 /// can occur between publishing the container and adding its passengers.
-struct RestoreManifest {
+struct ManifestKey {
     goal: u64,
     kind: u8,
 }
@@ -1100,7 +1186,7 @@ trait ManifestLinks {
     fn resolve(&mut self, id: u32) -> Option<u64>;
     fn install(&mut self, goal: u64, state: Load);
     fn retain(&mut self, unit: u64);
-    fn board(&mut self, manifest: &RestoreManifest, unit: u64);
+    fn board(&mut self, manifest: &ManifestKey, unit: u64);
 }
 
 impl ManifestLinks for crate::World {
@@ -1115,7 +1201,7 @@ impl ManifestLinks for crate::World {
             self.units_mut().add_holder(id);
         }
     }
-    fn board(&mut self, manifest: &RestoreManifest, unit: u64) {
+    fn board(&mut self, manifest: &ManifestKey, unit: u64) {
         if let GoalEffect::Reference(handle) =
             (Edit::Add { kind: manifest.kind, unit }).apply_in(self.goals_mut(), manifest.goal)
         {
@@ -1124,7 +1210,7 @@ impl ManifestLinks for crate::World {
     }
 }
 
-impl super::goal_obj::GoalMutation for RestoreManifest {
+impl super::goal_obj::GoalMutation for ManifestKey {
     type Pending = i32;
     fn prepare_in(self, world: &mut crate::World) -> i32 {
         let load = state_in(world, self.goal).map(Arc::unwrap_or_clone).unwrap_or_else(|| Load::empty(self.kind));
@@ -1132,7 +1218,7 @@ impl super::goal_obj::GoalMutation for RestoreManifest {
     }
 }
 
-impl RestoreManifest {
+impl ManifestKey {
     fn link(self, mut load: Load, links: &mut impl ManifestLinks) -> i32 {
         let ids = std::mem::take(&mut load.unit_ids);
         let Some(container) = links.resolve(load.container.saved_id()) else {
@@ -1211,9 +1297,6 @@ pub fn body(
         return read.run(&state, (a, b), io, host);
     }
     match op {
-        GoalAction::NewLoad => {
-            create(goal, kind, a, &io.list, host);
-        }
         GoalAction::LoadNewEmpty => put_for(host, goal, Load::empty(kind)),
         GoalAction::Destroy => destroy(goal, host),
 
@@ -1395,13 +1478,13 @@ mod tests {
         fn retain(&mut self, unit: u64) {
             self.reference(unit);
         }
-        fn board(&mut self, manifest: &RestoreManifest, unit: u64) {
+        fn board(&mut self, manifest: &ManifestKey, unit: u64) {
             add_unit(manifest.goal, manifest.kind, unit, self);
         }
     }
     impl LoadHost for World {
         fn restore_manifest(&mut self, goal: u64, kind: u8) -> i32 {
-            RestoreManifest { goal, kind }.link(state_or(self, goal, kind), self)
+            ManifestKey { goal, kind }.link(state_or(self, goal, kind), self)
         }
         fn load_class(&mut self, u: u64) -> LoadClass {
             self.classes.get(&u).copied().unwrap_or_default()
@@ -1604,7 +1687,7 @@ mod tests {
         world.goals_mut().set_kind_state(goal, GoalKind::Load(load.into()));
         let keys = [ship_id, first_id, second_id];
         let counts = keys.map(|id| world.units().holders(id).unwrap());
-        assert_eq!(RestoreManifest { goal, kind }.prepare_in(&mut world), 0);
+        assert_eq!(ManifestKey { goal, kind }.prepare_in(&mut world), 0);
         let load = state_in(&world, goal).unwrap();
         assert_eq!(load.container, Held::Object(ship));
         assert_eq!(load.units, [second, first]);

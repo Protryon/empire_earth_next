@@ -1014,7 +1014,13 @@ pub mod game {
             href(UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_goal(kind)))
         }
         fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
-            crate::units::goal_calls::add_load_order(self.owner, goal.0 as u64, units)
+            if units.is_empty() {
+                return;
+            }
+            crate::units::goal_calls::append_load_order(
+                self.owner,
+                crate::units::load::AddPassengers::Registered(goal.0 as u64, units),
+            );
         }
         fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef {
             href(crate::units::goal_calls::load_order(self.owner, kind, flag, carrier, units))
