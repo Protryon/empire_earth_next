@@ -4,7 +4,7 @@
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
-    units::{group::EE_MOVEMENT_LAND, pm, script},
+    units::{group::EE_MOVEMENT_LAND, hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
     world::{unit_fields::EeUnitsComplexUnitFields as Fields, Unit, UnitClass},
     World,
 };
@@ -41,6 +41,7 @@ pub(super) struct Worker {
     next_frame: i32,
     paused: bool,
     citizen: bool,
+    moved: bool,
     ai_state: i32,
     variables: Vec<i32>,
 }
@@ -53,6 +54,14 @@ fn supports(class: &UnitClass) -> bool {
 }
 
 impl Worker {
+    pub(super) fn hidden_flags(&self) -> u8 {
+        if self.moved {
+            EE_UNITS_HIDDEN_MOVED
+        } else {
+            0
+        }
+    }
+
     pub(super) fn capture(world: &World, u: &Unit) -> std::result::Result<Option<Box<Self>>, &'static str> {
         let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| supports(c)) else {
             return Ok(None);
@@ -92,6 +101,7 @@ impl Worker {
             next_frame: cx.mNextFrame,
             paused: cx.mIsAnimationPaused,
             citizen: cx.mIsCitizen,
+            moved: u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
         };
@@ -180,7 +190,12 @@ impl Worker {
     }
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> Result<()> {
-        f.write_u8(u8::from(self.command.is_some()) | (u8::from(self.paused) << 1) | (u8::from(self.citizen) << 2))?;
+        f.write_u8(
+            u8::from(self.command.is_some())
+                | (u8::from(self.paused) << 1)
+                | (u8::from(self.citizen) << 2)
+                | (u8::from(self.moved) << 3),
+        )?;
         if let Some((kind, hash)) = self.command {
             f.write_u32(kind)?;
             f.write_u32(hash as u32)?;
@@ -219,7 +234,7 @@ impl Worker {
 
     pub(super) fn read(f: &mut MemoryBuffer) -> Result<Self> {
         let flags = f.read_u8()?;
-        if flags > 7 {
+        if flags > 15 {
             return Err(Error::Failed);
         }
         let command = if flags & 1 != 0 {
@@ -253,6 +268,7 @@ impl Worker {
             next_frame: f.read_i32()?,
             paused: flags & 2 != 0,
             citizen: flags & 4 != 0,
+            moved: flags & 8 != 0,
             ai_state: f.read_i32()?,
             variables: (0..f.read_u8()?).map(|_| f.read_i32()).collect::<Result<_>>()?,
         };

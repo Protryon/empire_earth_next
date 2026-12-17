@@ -157,7 +157,14 @@ fn worker_content(world: &mut World, arrival: bool) {
 
 #[test]
 fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
-    use ee_sim::{ids::ActionHandle, units::script};
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
+            script,
+        },
+    };
+    use std::sync::atomic::Ordering::Relaxed;
     for name in [b"PrepareToMove".as_slice(), b"Advance"] {
         let (mut source, key) = actor();
         worker_content(&mut source, true);
@@ -177,6 +184,7 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         cx.mLastMapPosition.y = 4.;
         cx.mPushVelocityX = 0.125;
         cx.mUnitVariables = vec![2, -1, 8];
+        unit.hidden_flags.store(EE_UNITS_HIDDEN_MOVED, Relaxed);
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
         let archive = UnitArchive::decode(&bytes).unwrap();
         let mut target = prepared();
@@ -185,12 +193,15 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         let unit = target.units().get_by_saved(saved()).unwrap();
         assert_ne!(unit.complex.mCommand, ActionHandle::from_u64(handle));
         assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(action as u32));
+        assert_eq!(unit.hidden_flags.load(Relaxed), EE_UNITS_HIDDEN_MOVED);
         assert_eq!(unit.complex.mVelocity, 0.875);
         assert_eq!(unit.complex.mAngularVelocity.yaw, 0.125);
         assert_eq!(unit.complex.mUnitVariables, [2, -1, 8]);
         assert_eq!(unit.owned_goal_queue(1).unwrap().time_left(7), 18);
         assert_eq!(unit.waypoints.as_ref().unwrap().path_start(), Some(([6., 8., 0.], 7.)));
         assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        unit.hidden_flags.fetch_or(EE_UNITS_HIDDEN_HIDDEN, Relaxed);
+        assert!(UnitArchive::capture(&target).is_err());
         let (mut changed, dest) = actor();
         worker_content(&mut changed, false);
         changed.units_mut().get_mut(dest).unwrap().unit.mHitPoints = 1;

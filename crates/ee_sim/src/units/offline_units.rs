@@ -209,10 +209,14 @@ impl UnitArchive {
                 {
                     None
                 }
-                (EE_OBJECT_COMPLEX_UNIT, true, Some(root))
-                    if root == key && u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) == 0 =>
-                {
-                    Some(Idle::capture(world, u)?)
+                (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
+                    let idle = Idle::capture(world, u)?;
+                    if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
+                        != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
+                    {
+                        return Err("unsupported unit visibility flags");
+                    }
+                    Some(idle)
                 }
                 _ => return Err("unsupported unit allocation or links"),
             };
@@ -399,6 +403,10 @@ impl Row {
         u.physical_model.scale = self.scale;
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
+            u.hidden_flags.store(
+                idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             u.complex = idle.fields(command);
             idle.orders.apply(u);
         }
