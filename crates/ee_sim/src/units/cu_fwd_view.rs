@@ -114,10 +114,6 @@ fn owner_and_type(world: &crate::World, unit: u64) -> (u64, i32) {
     (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
 }
 
-pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
-    crate::units::rec::ClassRef::Handle(class).resolve(world).is_some_and(crate::units::cls_dispatch::is_aircraft)
-}
-
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
@@ -139,17 +135,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             player as u64,
             0,
         );
-    }
-    fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
-        (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(self.world_owner(), |t| match selected
-        {
-            Some(cls) => is_aircraft_in(t.world, cls.get()),
-            None => t
-                .unit()
-                .and_then(|u| u.unit.mUnitClass)
-                .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(t.world))
-                .is_some_and(crate::units::cls_dispatch::is_aircraft),
-        })
     }
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;

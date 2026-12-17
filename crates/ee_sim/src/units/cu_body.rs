@@ -289,7 +289,6 @@ pub trait UnitServices {
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
     fn player_update_selection(&mut self, part: u64, player: i64);
     fn player_clear_selected_viewed(&mut self, part: u64, player: i64);
-    fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     #[cfg(test)]
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
     #[cfg(test)]
@@ -1317,28 +1316,67 @@ impl RecordQuery for RemovingWorld {
     }
 }
 
-#[derive(Clone, Copy)]
-struct CitizenChoice(i32);
+/// Admission reads no callbacks. Resolve the aircraft capacity and citizen
+/// eligibility together before drawing, then reread availability on a hit.
+struct Product {
+    scale: f32,
+    citizen: bool,
+}
 
-impl RecordQuery for CitizenChoice {
-    type Value = Option<super::cu_records::PendingDraw>;
+impl Product {
+    fn citizen(world: &crate::World, unit: u64, kind: i32) -> bool {
+        let class = Query::LookupClass(kind).get(world, unit) as u64;
+        Query::SelectedClass(class, ClassField::UnsignedType).get(world, unit) == UNIT_TYPE_CITIZEN
+    }
 
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let class = Query::LookupClass(self.0).get(world, unit) as u64;
-        (Query::SelectedClass(class, ClassField::UnsignedType).get(world, unit) == UNIT_TYPE_CITIZEN)
-            .then(|| super::cu_records::PendingDraw::Stream(world.shared.random.clone()))
+    fn admit(t: super::unit_queries::Target<'_>, node: u64) -> Option<Self> {
+        use super::rec::ClassRef;
+        let world = t.world;
+        let unit = t.handle;
+        let Some((kind, class, scale)) = super::tech_cases::ProductStats(node).resolve(world, unit) else {
+            return Some(Self { scale: 1., citizen: false });
+        };
+        let selected = if class != 0 {
+            Some(ClassRef::Handle(class))
+        } else {
+            t.unit().and_then(|u| u.unit.mUnitClass).map(ClassRef::Slot)
+        };
+        if selected.and_then(|id| id.resolve(world)).is_some_and(crate::units::cls_dispatch::is_aircraft) {
+            let weight = Query::SelectedClass(class, ClassField::Weight).get(world, unit) as i32;
+            if weight > Query::AtcCargoRoom(class).get(world, unit) as i32 {
+                return None;
+            }
+        }
+        Some(Self { scale, citizen: Self::citizen(world, unit, kind) })
+    }
+
+    #[cfg(not(test))]
+    fn start(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<(f32, bool)> {
+        let (scale, random) =
+            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |t| {
+                let world = t.world;
+                let item = Self::admit(t, node)?;
+                Some((item.scale, item.citizen.then(|| world.shared.random.clone())))
+            })?;
+        Some((scale, random.is_some_and(|rng| rng.generate() >= 0.5)))
     }
 
     #[cfg(test)]
-    fn recorded(
-        self,
-        peer: Option<u64>,
-        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
-    ) -> Self::Value {
-        use super::cu_records::{PendingDraw, Trace};
-        let class = Query::LookupClass(self.0).recorded(peer, &mut read) as u64;
-        let kind = Query::SelectedClass(class, ClassField::UnsignedType).recorded(peer, &mut read);
-        (kind == UNIT_TYPE_CITIZEN).then(|| PendingDraw::Recorded(f32::from_bits(read(Trace::Random, 0, 0) as u32)))
+    fn start(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<(f32, bool)> {
+        use super::cu_records::Trace;
+        let Some((kind, class, scale)) = h.read_record(unit, super::tech_cases::ProductStats(node)) else {
+            return Some((1., false));
+        };
+        if h.record(Trace::ClassIsAircraft, unit, class, 0, 0, &mut [0.; 4]) != 0 {
+            let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight)) as i32;
+            if weight > h.read_record(unit, Query::AtcCargoRoom(class)) as i32 {
+                return None;
+            }
+        }
+        let selected = h.read_record(unit, Query::LookupClass(kind)) as u64;
+        let citizen =
+            h.read_record(unit, Query::SelectedClass(selected, ClassField::UnsignedType)) == UNIT_TYPE_CITIZEN;
+        Some((scale, citizen && f32::from_bits(h.record(Trace::Random, unit, 0, 0, 0, &mut [0.; 4]) as u32) >= 0.5))
     }
 }
 
@@ -1400,7 +1438,7 @@ fn edit_production(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, edit: F
 /// `StartProduction()`: the build queue's first available entry started (its effect, the production time, the
 /// JIT notice); unavailable entries are dropped and refunded.
 pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    use super::tech_cases::{ProductStats, ProductionFront, ProductionTime};
+    use super::tech_cases::{ProductionFront, ProductionTime};
     loop {
         let Some(front) = h.read_record(unit, ProductionFront::Start) else { return };
         let mut technology = front.tech;
@@ -1409,19 +1447,10 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             if !h.can_produce(unit, technology) {
                 return;
             }
-            let mut scale = 1.0;
-            if let Some((kind, class, time_scale)) = h.read_record(unit, ProductStats(node)) {
-                scale = time_scale;
-                if h.class_is_aircraft(unit, std::num::NonZeroU64::new(class)) {
-                    let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight)) as i32;
-                    if weight > h.read_record(unit, Query::AtcCargoRoom(class)) as i32 {
-                        return;
-                    }
-                }
-                if h.read_record(unit, CitizenChoice(kind)).is_some_and(|draw| draw.generate() >= 0.5) {
-                    if let Some(female) = h.read_record(unit, FemaleCitizen) {
-                        technology = female;
-                    }
+            let Some((scale, try_female)) = Product::start(h, unit, node) else { return };
+            if try_female {
+                if let Some(female) = h.read_record(unit, FemaleCitizen) {
+                    technology = female;
                 }
             }
             h.play_effect(unit, technology);

@@ -344,6 +344,24 @@ fn start_production_starts_the_first_available_entry() {
 }
 
 #[test]
+fn aircraft_admission_precedes_the_citizen_draw() {
+    let mut host = Mock::default()
+        .answer(Trace::NodeMakesUnit, 40, 1)
+        .answer(Trace::NodeUnitClass, 40, 12)
+        .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
+        .answer(Trace::BuildTimeScale, 0, bits(1.5))
+        .answer(Trace::ClassIsAircraft, 120, 1)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::Weight)), 120, 4)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::UnsignedType)), 120, UNIT_TYPE_CITIZEN)
+        .answer(Trace::Random, 0, bits(0.5))
+        .sequence(Trace::Read(Query::AtcCargoRoom(0)), 120, &[3, 4]);
+    assert_eq!(Product::start(&mut host, 1, 40), None);
+    assert_eq!(host.count(Trace::Random), 0);
+    assert_eq!(Product::start(&mut host, 1, 40), Some((1.5, true)));
+    assert_eq!(host.count(Trace::Random), 1);
+}
+
+#[test]
 fn start_production_refunds_unavailable_entries() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Built), 0, 1)
@@ -658,7 +676,7 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
 #[test]
 fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let mut world = crate::World::new();
-    let mut expected = ee_base::random::URandom::new(17);
+    let expected = ee_base::random::URandom::new(17);
     world.shared.random.set_seed(expected.seed);
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = UNIT_TYPE_CITIZEN as u32;
@@ -667,12 +685,13 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let mut unit = crate::world::Unit::new(true);
     unit.unit.mUnitClass = Some(id);
     let handle = world.units_mut().insert(Box::new(unit), true).1;
-    assert!(CitizenChoice(4).resolve(&world, 0).is_none());
-    let selected = CitizenChoice(3).resolve(&world, handle).unwrap();
-    let fallback = CitizenChoice(4).resolve(&world, handle).unwrap();
-    assert_eq!(world.shared.random.seed(), expected.seed);
-    assert_eq!(selected.generate().to_bits(), expected.generate().to_bits());
-    assert_eq!(fallback.generate().to_bits(), expected.generate().to_bits());
+    assert!(!Product::citizen(&world, 0, 4));
+    assert!(Product::citizen(&world, handle, 3));
+    assert!(Product::citizen(&world, handle, 4));
+    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let ordinary = Product::admit(query.resolve(&world), 0).unwrap();
+    assert_eq!(ordinary.scale, 1.);
+    assert!(!ordinary.citizen);
     assert_eq!(world.shared.random.seed(), expected.seed);
 }
 
