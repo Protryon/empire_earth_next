@@ -20,7 +20,7 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison, clippy::nonminimal_bool)]
 
-use crate::gamecpp::{cpf, pobj};
+use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
@@ -443,15 +443,10 @@ pub fn ee_gamecpp_world_sight_all(owner: &crate::sim_world::WorldCell, w: *mut c
 
 /// The civilization's effects (including game-owned media) must run before
 /// any player repairs. Failed upgrades do not abort pointer repair.
-fn repair_loaded_player(
-    owner: &crate::sim_world::WorldCell,
-    player: u64,
-    version: (u32, u32),
-    pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
-) {
+fn repair_loaded_player(owner: &crate::sim_world::WorldCell, player: u64, roster: &mut pb::RosterRepair) {
     crate::civilization::reapply_purchased(owner, player);
     use ee_sim::units::player_body::game::{LoadedPlayerRepair, RepairProgress};
-    let mut repair = LoadedPlayerRepair::new(owner, player, version, pending);
+    let mut repair = LoadedPlayerRepair::new(owner, player, roster);
     loop {
         let step = owner.update(std::panic::Location::caller(), |world| repair.advance(world));
         match step.resume() {
@@ -515,7 +510,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         load_foundations(owner, new);
     }
     load_unit_media(owner, new, true);
-    repair_loaded_player(owner, new as u64, (major, minor), None);
+    repair_loaded_player(owner, new as u64, &mut pb::RosterRepair::individual((major, minor)));
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -1123,31 +1118,21 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         i += 1;
     }
     super::app_direct_ops::pl_add_pending_units(owner, player(w, 0), false, false);
+    let version = (major as u32, minor as u32);
     if loaded {
-        // port (saves from 0.260 on): the computer players' managers are restored once every player is repaired
-        // (their tasks name other players' towns, rebuilt by those players' RepairPointers;
-        // EEComputerPlayer::RestoreManagers), unless a computer player is replaced on load (the original order then)
-        let mut defer = ee_sim::save_versions::EESaveHasTowns(major as u32, minor as u32);
-        let mut i: i64 = 0;
-        while (i as usize) < super::state::players_len() && defer {
-            let cp = pobj(super::state::player(i as usize)).mComputerPlayer.raw();
-            defer = cp == 0 || !cpf(cp).mReplaceOnLoad;
-            i += 1;
-        }
-        let mut pending = defer.then(ee_sim::cp::player_game::DeferredManagers::default);
-        let mut i: i64 = 0;
-        while (i as usize) < super::state::players_len() {
-            let pl = super::state::player(i as usize);
-            repair_loaded_player(owner, pl as u64, (major as u32, minor as u32), pending.as_mut());
-            let cp = pobj(pl).mComputerPlayer.raw();
-            if cp != 0 && cpf(cp).mReplaceOnLoad {
-                world_replace_player(owner, w, i as u32, major as u32, minor as u32, sf(st).mMap as *mut c_void);
+        let players: Vec<_> = (0..super::state::players_len()).map(|i| super::state::player(i) as u64).collect();
+        let mut roster =
+            owner.inspect(std::panic::Location::caller(), |world| pb::RosterRepair::new(world, version, &players));
+        let mut i = 0;
+        while i < super::state::players_len() {
+            let pl = super::state::player(i) as u64;
+            repair_loaded_player(owner, pl, &mut roster);
+            if owner.inspect(std::panic::Location::caller(), |world| pb::RosterRepair::needs_replacement(world, pl)) {
+                world_replace_player(owner, w, i as u32, version.0, version.1, sf(st).mMap as *mut c_void);
             }
             i += 1;
         }
-        if let Some(managers) = pending {
-            managers.restore_in(owner, (major as u32, minor as u32));
-        }
+        roster.finish(owner);
     }
     ee_sim::units::placement::flush_in(owner);
     if sf(st).mInScenarioEditor == true {
@@ -1156,7 +1141,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
-        repair_loaded_player(owner, pl as u64, (major as u32, minor as u32), None);
+        repair_loaded_player(owner, pl as u64, &mut pb::RosterRepair::individual(version));
         super::player_alloc::delete(owner, super::state::loaded(i as usize));
         i += 1;
     }
