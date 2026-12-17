@@ -40,6 +40,8 @@ enum Outcome {
     Friends(Vec<UserSummary>),
     Games(Vec<GameSummary>),
     Staging(Box<Staging>),
+    /// Hosted or joined: the new game's staging.
+    Entered(Box<Staging>),
     LeftGame(Id),
     /// A file held: shared (with the staging that names it) or fetched.
     File {
@@ -396,10 +398,10 @@ impl LobbyService {
                 live.run(kind, |client| async move { client.games(&query).await.map(Outcome::Games) })
             }
             LobbyAction::Host(request) => live.run(kind, |client| async move {
-                client.host_game(&request).await.map(|staging| Outcome::Staging(Box::new(staging)))
+                client.host_game(&request).await.map(|staging| Outcome::Entered(Box::new(staging)))
             }),
             LobbyAction::Join { game, request } => live.run(kind, |client| async move {
-                client.join_game(&game, &request).await.map(|staging| Outcome::Staging(Box::new(staging)))
+                client.join_game(&game, &request).await.map(|staging| Outcome::Entered(Box::new(staging)))
             }),
             other => {
                 let Some(game) = game else {
@@ -562,6 +564,7 @@ impl LobbyService {
                 self.state.touch();
             }
             Outcome::Staging(staging) => self.state.set_staging(*staging),
+            Outcome::Entered(staging) => self.state.enter_game(*staging),
             Outcome::LeftGame(game) => self.state.leave_game(&game),
             Outcome::File { sha256, data, staging } => {
                 self.state.files.insert(sha256, data);

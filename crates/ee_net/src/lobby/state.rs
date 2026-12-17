@@ -90,6 +90,9 @@ pub struct LobbyState {
     pub launch: Option<Launch>,
     /// The scenarios and saved games this session holds (shared as the host, or fetched), by their hash.
     pub files: BTreeMap<Sha256, FileData>,
+    /// The game last left: a staging for it that arrives late (an event or a list loaded before the leave) is
+    /// dropped, until the player hosts or joins it again.
+    left: Option<Id>,
     /// Bumped on every change: a view can skip rebuilding when it has not moved.
     pub revision: u64,
 }
@@ -107,6 +110,7 @@ impl LobbyState {
             staging: None,
             launch: None,
             files: BTreeMap::new(),
+            left: None,
             revision: 0,
         }
     }
@@ -166,6 +170,9 @@ impl LobbyState {
 
     /// A new staging state: kept unless it is older than the one held for the same game.
     pub(crate) fn set_staging(&mut self, staging: Staging) {
+        if self.left.as_ref() == Some(&staging.game.id) {
+            return;
+        }
         if let Some(held) = &self.staging {
             if held.game.id == staging.game.id && held.revision > staging.revision {
                 return;
@@ -175,8 +182,15 @@ impl LobbyState {
         self.touch();
     }
 
+    /// In a game the player hosted or joined (again).
+    pub(crate) fn enter_game(&mut self, staging: Staging) {
+        self.left = None;
+        self.set_staging(staging);
+    }
+
     /// Out of the current game (left, dissolved, removed).
     pub(crate) fn leave_game(&mut self, game: &Id) {
+        self.left = Some(game.clone());
         if self.game_id() == Some(game) {
             self.staging = None;
         }
@@ -441,4 +455,18 @@ mod tests {
         assert!(state.files.is_empty(), "files belong to the session");
     }
 
+    #[test]
+    fn a_late_staging_for_a_left_game_is_dropped_until_it_is_entered_again() {
+        let mut state = signed_in();
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0001", 1)})));
+        state.leave_game(&id("game_0001"));
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0001", 2)})));
+        assert!(state.staging.is_none(), "queued before the leave, applied after it");
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0002", 1)})));
+        assert_eq!(state.game_id(), Some(&id("game_0002")), "another game is not held back");
+        state.leave_game(&id("game_0002"));
+        let again: Staging = serde_json::from_value(staging("game_0002", 3)).unwrap();
+        state.enter_game(again);
+        assert_eq!(state.game_id(), Some(&id("game_0002")), "joined again");
+    }
 }

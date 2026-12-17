@@ -66,6 +66,12 @@ pub fn internet_connect_status(connected: bool) {
     won::internet_launch::connect_status(connected);
 }
 
+/// Back in the lobby after a game: an Internet game is left on the lobby service.
+#[cfg(not(test))]
+pub fn internet_game_returned() {
+    won::internet_launch::returned();
+}
+
 /// The Internet lobby service behind its screens (once, at the network start-up).
 pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle) {
     #[cfg(not(test))]
