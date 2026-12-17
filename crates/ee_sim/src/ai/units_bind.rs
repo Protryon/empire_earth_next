@@ -345,17 +345,6 @@ struct KnownUnit<'t> {
     gaia: u64,
 }
 
-impl<'t> Game<'t> {
-    /// `EECPUnitsAlive`
-    fn alive(&self, id: i32) -> Option<UnitView<'t>> {
-        if id <= 0 {
-            return None;
-        }
-        let u = UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))?;
-        (u.valid() && u.hit_points() > 0 && u.class().is_some()).then_some(u)
-    }
-}
-
 impl<'t> Seat<'t> {
     fn lookup_in(&self, world: &crate::World, id: i32) -> Option<UnitView<'t>> {
         if id <= 0 {
@@ -1918,7 +1907,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (matches!(test, Test::Citizen | Test::Mobile | Test::Building)
+            if (!matches!(test, Test::Gate)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -2146,8 +2135,26 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.attack_ground(ids, x, y)`
 fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::CanAttack, "attack_ground");
-    let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let (g, s) = match begin_selection(l, input, Test::CanAttack, "attack_ground") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    if !is_int(l, 2) || !is_int(l, 3) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let (x, y) = (int_at(l, 2), int_at(l, 3));
+    // AttackGround samples mesh height before forming groups. An installed
+    // rectangular grid can include cells outside the playable diamond.
+    if x < 0
+        || y < 0
+        || !s.read(|world, _| {
+            order_tiles(world, &g, &[(x, y)]).is_some()
+                && (input.world.is_some()
+                    || world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32)))
+        })
+    {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
     run(
         &g,
         s,
@@ -2293,11 +2300,21 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.repair(ids, target)` and `ai.heal(ids, target)`: an own or allied unit
 fn repair_heal(l: LuaCtx<'_>, input: BindingWorld<'_>, heal: bool) -> i32 {
     let verb = if heal { "heal" } else { "repair" };
-    command!(l, input, g, s, false, if heal { Test::Any } else { Test::Citizen }, verb);
-    let id = forwarded_arg(l, s, 2);
-    if !g.alive(id).and_then(|t| t.player()).is_some_and(|p| g.is_ally(&p)) {
+    let (g, s) = match begin_selection(l, input, if heal { Test::Any } else { Test::Citizen }, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let raw = is_int(l, 2).then(|| int_at(l, 2));
+    let Some(id) = s.read(|world, state| {
+        let id = state.forward_id(raw?);
+        let target = g.alive_in(world, id)?;
+        if !g.is_ally(&target.player_in(world)?) {
+            return None;
+        }
+        (input.world.is_some() || world.unit_store.object_of(id as u32) == Some(target.handle())).then_some(id)
+    }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
-    }
+    };
     let m = if heal {
         message(EEMessageID::kMessageHealUnit, Execution::Selection, &[V::I(id as i64)])
     } else {

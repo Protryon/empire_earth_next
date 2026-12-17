@@ -118,6 +118,16 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 28 then
+                    memory.invalid = ai.repair({0x01000001}, 0x02000004) == "refused"
+                    memory.order = ai.repair({0x01000001}, 0x01000002, {queue=true}) == "ok"
+                elseif memory.width == 30 then
+                    memory.invalid = ai.heal({0x01000001}, 0x02000004) == "refused"
+                    memory.order = ai.heal({0x01000001}, 0x01000002) == "ok"
+                elseif memory.width == 32 then
+                    memory.invalid = ai.attack_ground({0x01000001}, 1, 1) == "refused"
+                    memory.order = ai.attack_ground({0x01000001}, 16, 15) == "ok"
+                end
                 if memory.width == 26 then
                     local buildings = {0x01000002}
                     memory.rally = ai.rally(buildings, 10, 9) == "ok"
@@ -1468,6 +1478,64 @@ fn installed_rally_updates_only_the_production_goal_queue() {
         assert_eq!([location.location[0], location.location[1]], [10.5, 9.5]);
     });
     retire(&store, player);
+}
+
+fn run_order_probe(store: &Arc<WorldStore>, player: u64) {
+    let (end, ai) = turn(store, 500);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+    end.finish(501);
+    let state = next_save::decode(&script_save(store, player).strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for name in ["order", "invalid"] {
+        assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Bool(true))), "{values:?}");
+    }
+}
+
+#[test]
+fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        units::group_obj,
+        world::GoalKind,
+    };
+    for width in [28, 30, 32] {
+        let (store, player, worker) = citizen_session(width, false);
+        let target = add_producer(&store, player, true);
+        store.update(|world| {
+            let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
+            class.mCanAttackGround = true;
+            let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
+            actor.rts.mTile = Some(TilePos::new(14, 14));
+            actor.rts.mTileX = 14;
+            actor.rts.mTileY = 14;
+        });
+        run_order_probe(&store, player);
+        store.inspect(|world| {
+            if width == 28 {
+                let actor = world.units().get_by_handle(worker).unwrap();
+                assert!(actor.complex.mHasShiftQueuedBuild);
+                let queue = &actor.complex.mCitizenBuildQueue;
+                assert_eq!(queue.len(), 1);
+                assert_eq!(world.units().get(queue[0].unwrap()).unwrap().as_handle(), target);
+                return;
+            }
+            let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            let group = *groups.pending.iter().chain(&groups.running).next().expect("group order");
+            assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
+            let goal = group_obj::goal_of(world, group);
+            match world.goals().kind_state(goal).unwrap() {
+                GoalKind::Heal(heal) if width == 30 => assert_eq!(heal.target, target),
+                GoalKind::AttackGround(attack) if width == 32 => {
+                    let [x, y, _] = attack.target.map(f32::from_bits);
+                    assert_eq!([x, y], [16.5, 15.5]);
+                }
+                other => panic!("unexpected goal {other:?}"),
+            }
+        });
+        retire(&store, player);
+    }
 }
 
 fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
