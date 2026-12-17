@@ -226,10 +226,6 @@ fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
     crate::ai::names_db::class_name(session, i64::from(t))
 }
 
-fn experiment(session: &Session, player: u32, name: &CStr) -> bool {
-    session.switches().experiment(u64::from(player), name.to_str().unwrap_or(""))
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads
 

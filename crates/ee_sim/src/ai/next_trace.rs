@@ -346,6 +346,7 @@ fn five(v: &[i32]) -> String {
 /// All list and goal lookups in a report use one roster. Only numeric
 /// observations survive the read, so logging and economy capture run later.
 pub(super) struct Activity {
+    trace_spending: bool,
     id: u32,
     cap: i32,
     limit: i32,
@@ -568,6 +569,11 @@ impl Activity {
         }
         Self {
             id: player.id(),
+            trace_spending: player
+                .player()
+                .ai_session()
+                .switches_for(world.data().clone())
+                .experiment(u64::from(player.id()), "spending"),
             cap: player.computer_fields().get().mPopulationCap,
             limit: crate::units::player_econ::base_population_limit(world, player.player()),
             epoch,
@@ -648,6 +654,7 @@ impl Activity {
     }
     pub(super) fn write(self, session: &Session, me: CpHandle, population: i64) {
         let Activity {
+            trace_spending,
             id,
             cap,
             limit,
@@ -735,7 +742,7 @@ impl Activity {
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
         );
-        if experiment(session, id, c"spending") {
+        if trace_spending {
             // TEST ONLY: what was bought since the last line
             const KINDS: [&str; 8] =
                 ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];
