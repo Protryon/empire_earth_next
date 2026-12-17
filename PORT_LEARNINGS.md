@@ -48009,8 +48009,9 @@ an `RwLock` global read by copy. Do not hold a guard across calls that read it a
 
 ## Typed handles for shells another crate deletes (r4-ge round 2, 2026-12-16)
 
-- A shell whose header another crate reads cannot lose `repr(C)`: ee_base's refcount `release` reads the kind word
-  and the count of `CppCounted` and `CppSurface` and deletes by kind. What can go is the per-call cast. A
+- (Round 2, base 2966a255b9.) There, ee_base's refcount `release` read the kind word and the count of `CppCounted`
+  and `CppSurface`, so they kept `repr(C)`; on rust the header is an `Arc` only cppobj reads, and round 3 dropped
+  `repr(C)` and `CppSurface` (below). What could go even then was the per-call cast. A
   `NonNull` newtype per kind (`cppobj::Shared`, `TextureShell`, `SurfaceShell`, `ScreenShell`) with one `unsafe fn
   from_handle` and one audited dereference turns every host method into safe calls on the handle. A record nobody
   outside Rust reads (`GameScreen`) drops `repr(C)` outright.
@@ -48089,3 +48090,28 @@ the original did. Say so in the commit; check that no screenshot set covers it b
 A trait whose implementations differ in what a handle is (the tests' numbers, the game's `ScreenShell`) takes an
 associated type (`EnumerationHost::Screen`) instead of a raw pointer: the algorithm only passes it back, the game
 side needs no unchecked conversion, and the fakes keep their numbers.
+
+## R4 gfx lane round 3: the effect manager by reference (r4-gfx, 2026-12-16)
+
+- A manager whose items call back into it (an effect step creates linked effects through the game's current
+  manager) cannot hand out `&mut self` safely. Put its containers in cells, each borrowed only between item calls,
+  and take `&self` everywhere. The raw pointer existed only to dodge that aliasing.
+- A C++ shell's one Rust word can be typed directly. Because `Option<Box<T>>` has the null niche, the slot is still
+  one pointer-sized word, and `as_deref()` replaces the `*mut T` null check.
+- A test-only thread-local standing in for renderer state can go into the test's own target (here the recorder's
+  log), with the test build's global accessor made unreachable.
+- `UnitId::from_raw` is `None` for generation 0: test ids need a nonzero high word (`1 << 32 | n`).
+
+
+## One counted type instead of a header prefix (r4-ge round 3, 2026-12-17)
+
+- Two `Arc` types sharing a header by layout (`CppSurface` with `CppCounted` at offset 0, read as a `CppCounted`
+  through the same handle) need `repr(C)` and a kind check before every `Arc` call. Check what the extra fields hold
+  before keeping the second type. A surface's logical width and height were never set, so only its logical shift
+  remained. It moved into the one counted type, and `CppSurface`, `repr(C)` and the kind branches all went.
+- A golden that interleaves two crates' code over one random stream (the visible-terrain golden: the renderer's
+  terrain plan plus ee_sim's viewport and model visibility) stays in the crate that can run both, beside the code
+  most of its cases test. Moving only the other crate's sections would change the golden's bytes and repeat its
+  generator.
+- A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
+  only a strong count, so allow it at that one function and say why.

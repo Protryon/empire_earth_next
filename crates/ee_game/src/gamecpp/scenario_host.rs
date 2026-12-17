@@ -60,9 +60,9 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
     }
 }
 
-fn window_size(win: usize, height: bool) -> u32 {
-    // SAFETY: the game owns the live window during the size query.
-    unsafe { (*super::cppobj_plain::<ee_render::ge::smallobj::GameWindow>(win)).size(height) }
+fn window_size(height: bool) -> u32 {
+    let window = super::game_window().and_then(ee_render::ge::cppobj::Slot::get);
+    window.expect("the game window").size(height)
 }
 
 use ee_sim::scenario::entry::ScenarioSession;
@@ -149,9 +149,8 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         crate::rts::mouse::with(|m| m.set_pointer(index));
     }
     fn center_mouse() {
-        let win = g::get!(gGameWindow) as usize;
-        let x = (window_size(win, false) / 2) as f32;
-        let y = (window_size(win, true) / 2) as f32;
+        let x = (window_size(false) / 2) as f32;
+        let y = (window_size(true) / 2) as f32;
         crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
     }
 }

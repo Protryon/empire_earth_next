@@ -36,19 +36,11 @@ pub(crate) fn register() {
     ONCE.call_once(|| {
         set_test_layout(EeGfxObjectLayout {
             size: std::mem::size_of::<EeGfxObjectLayout>() as u64,
-            gobj_fields: offset_of!(FGobj, fields) as u64,
-            gobj_models: offset_of!(FGobj, mModels) as u64,
-            gobj_textures: offset_of!(FGobj, mTextures) as u64,
-            gobj_tags: offset_of!(FGobj, mTags) as u64,
-            gobj_model: offset_of!(FGobj, mModel) as u64,
-            gobj_default_point: offset_of!(FGobj, mDefaultPoint) as u64,
-            gobj_top_point: offset_of!(FGobj, mTopPoint) as u64,
             complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(EeUnitsComplexUnitFields, mTurretAngles))
                 as u64,
             stats_model: (offset_of!(FStats, links)
                 + offset_of!(ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks, mModel))
                 as u64,
-            ..Default::default()
         });
     });
 }

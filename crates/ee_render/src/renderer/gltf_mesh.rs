@@ -13,8 +13,8 @@ use ee_base::png::Failure;
 
 use super::models::{MeshData, MeshHasher, MeshId, MeshKey, MeshTable, ModelVertex};
 use super::textures::MaterialTexture;
-use crate::ge::model_store::{CemModel, SharedFrames};
 use crate::openformats::{gltf_to_model, Resolver};
+use ee_sim::geom::model_store::{CemModel, SharedFrames};
 
 /// Identity 4x4 transform matrix (rows, column vectors).
 pub const IDENTITY_TRANSFORM: [[f32; 4]; 4] =

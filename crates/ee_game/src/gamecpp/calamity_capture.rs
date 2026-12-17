@@ -655,17 +655,9 @@ fn start_state(owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record,
     let (count, next_id) = owner.inspect(|w| (w.contagions.helpers().len(), w.contagions.next_id));
     r.u32(count as u32);
     r.i32(next_id);
-    let effects = !super::records::g_fields().mEffectManager.is_null();
-    // the effect manager's only member, its Rust manager
-    // SAFETY: the live effect manager's first word
-    let fx = || {
-        *super::records::at_head_mut::<*const ee_render::gfx::manager_obj::EeGfxEffectManager>(
-            super::records::g_fields().mEffectManager as P,
-            0,
-        )
-    };
-    r.u32(if effects { ee_render::gfx::manager_obj::ee_gfx_manager_count(fx(), false) } else { 0 });
-    r.u32(if effects { ee_render::gfx::manager_obj::ee_gfx_manager_count(fx(), true) } else { 0 });
+    let effects = super::fx_world::current();
+    r.u32(effects.map_or(0, |m| m.count(false)));
+    r.u32(effects.map_or(0, |m| m.count(true)));
 }
 
 /// EECalamityCaptureStartEventHook: a world call of the start or stop being recorded.

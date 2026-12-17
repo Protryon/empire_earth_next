@@ -3,9 +3,9 @@
 //! commit that added the cache, fixtures and retail models, until the GE model went.)
 
 use super::*;
-use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons, ModelError};
 use crate::renderer::model_store::ModelDrawState;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemPolygons, ModelError};
 
 /// A two-level model with two frames and a second level of detail, and its one sub-model with two frames.
 fn tank() -> CemModel {

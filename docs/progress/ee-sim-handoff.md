@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 159, 2026-12-17. Simulation checkpoint `3ac69e9b4a`. Fetch `origin/rust`
+Round 161, 2026-12-17. Simulation checkpoint `ecbc5de991`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -144,6 +144,7 @@ removed from the count before measuring round 65.
 | 156–157 (`4eaff79f4b`) | 0 | 0 | 0 | 0 | 0 |
 | 158 (`7d40e44a9d`) | 0 | 0 | 0 | 0 | 0 |
 | 159 (`3ac69e9b4a`) | 0 | 0 | 0 | 0 | 0 |
+| 160–161 (`ecbc5de991`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -586,6 +587,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 156–157 | 42 | 38 | 80 | 1,094 |
 | 158 | 48 | 43 | 91 | 1,101 |
 | 159 | 47 | 44 | 91 | 1,099 |
+| 160–161 | 47 | 45 | 92 | 1,100 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1091,6 +1093,24 @@ The plan began after round 125 with 28 direct sites. Moving decisions
 inside simulation expanded this count. Keep counting by source location
 and preserve callback ordering when converting these to borrowed edits.
 
+## Rounds 160–161
+
+LoadQueue::records_for drives first-tick repairs for live and standalone
+play. Drain it before any commands. Restore has to finish before resolution
+detaches. The shared loop adds one explicit World update site in ee_sim.
+Deferred terrain restoration uses the destination's published map during
+a staged load. Headerless sessions use their installed map. The game still
+reads and applies the initial tile data when decoding the save.
+
+The replay fixture now restores its seed through the queue. Live physics
+checks that the multiplayer chunk belongs to its destination session and
+only arms the seed after all eight counters load. A truncated counter block
+cannot leave the seed pending. Earlier clock reads can still partially apply.
+
+Next move World and Areas records out of the game. Keep diagnostic dumps
+external. The [first-tick notes](ee-sim-deterministic-engine.md#first-tick-after-load)
+cover the order of reentrant releases and the remaining session locks.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1151,6 +1171,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 160–161 evidence.** Linux workspace gate passed 9,006 tests
+with eight ignored. The 4,096-tick fixture retained checksum 4b82355e,
+1,782 ordered events and three restores. Windows x64 MSVC cross-target
+Clippy, source checks, 28 scenarios, editor, live tour, two-AI and LAN
+passed. Units, calamity and scenario seed 2 matched 222 goldens and all
+106 other streams from round 159. The 686-tick continuation was identical.
+All eight reloads in calamity, oracle, late and next continued identically.
 
 **Round 159 evidence.** The Linux workspace gate passed 9,003 tests with
 eight ignored. The simulation suite passed 4,656 with one ignored.

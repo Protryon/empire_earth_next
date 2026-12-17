@@ -18,7 +18,7 @@ use ee_base::fs::ResultCode as _;
 use ee_render::gfx::effect_obj::{self, EffectId};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::effect_storm::ArchivedStorm;
-use ee_render::gfx::manager_obj::{ee_gfx_manager_find, EeGfxEffectManager};
+use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
 /// `kGraphicEffectRain`, `kGraphicEffectSnow`.
 const EFFECT_RAIN: i64 = 0x54;
@@ -125,14 +125,10 @@ fn storm_load(state: &mut StormState, link: &mut StormVisual, f: Pf) {
 /// A dangling archive link is still invalid, as in older saves.
 pub(super) fn restore_geometry(manager: P, effects: P) {
     let Some(env) = owner(manager) else { return };
-    let source = if effects == 0 {
-        std::ptr::null_mut()
-    } else {
-        *super::records::at_head_mut::<*mut EeGfxEffectManager>(effects, 0)
-    };
+    let source = super::fx_world::manager_in(effects);
     for s in env.storm_handles(manager) {
         let archive_handle = with_link(s, |link| link.archive_handle);
-        let archived = if source.is_null() { None } else { ee_gfx_manager_find(source, archive_handle) };
+        let archived = source.and_then(|m| m.find(archive_handle));
         let restored = archived.and_then(|archived| {
             ee_render::gfx::effect_obj::with_record(archived, |record| {
                 if !ee_render::gfx::effect_weather::is_weather(record.kind) {
@@ -389,8 +385,7 @@ pub fn ee_gamecpp_env_repair(world: &dyn ee_sim::world::game_hooks::GameWorld, m
             env.remove_storm(m, i).cancel(world);
             StormVisual::release(s);
         } else {
-            let manager = super::fx_world::current();
-            let id = if manager.is_null() { None } else { super::records::ref_of(manager).visual(archive_handle) };
+            let id = super::fx_world::current().and_then(|m| m.visual(archive_handle));
             let state = env.storm_state(m, s).expect("restored storm");
             with_link(s, |link| link.attach(id, state.path.is_empty().then_some(false)));
         }

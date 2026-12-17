@@ -257,3 +257,53 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
     assert_eq!(cache.refresh_tiles(), (vec![(1, 1), (2, 1), (2, 2)], 6009));
 }
+
+#[test]
+fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
+    use ee_sim::units::world_save::{restore_terrain, terrain_runs};
+    fn install(world: &mut World, initial: i32) -> u64 {
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        let handle = world.install_map(map);
+        restore_terrain(world, handle, &[initial]);
+        handle
+    }
+
+    let mut header = Box::<Header>::default();
+    let mut live = World::new();
+    let published = install(&mut live, 1);
+    let staging = install(&mut live, 2);
+    header.rts.mMap = std::ptr::with_exposed_provenance_mut(published as usize);
+    let publication = PublishedWorld {
+        records: WorldRecords {
+            object: address(header.as_ref()),
+            rts: address(&header.rts),
+            fields: address(&header.fields),
+            game_options: address(&header.options),
+            lobby_options: address(&header.lobby),
+        },
+        clock: live.shared.clock.clone(),
+    };
+    GameSession::publish(&mut live, publication);
+    let live = WorldStore::new(live);
+    let offline = WorldStore::default();
+    let other = offline.update(|world| install(world, 3));
+    let terrain = |owner: &WorldStore, map| owner.inspect(|w| terrain_runs(w, map).1);
+    for store in [&live, &offline] {
+        store.shared().fixups.restore_terrain(vec![7]);
+    }
+    offline.shared().fixups.discard();
+    assert!(live.shared().fixups.records_for(&live).next().is_none());
+    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    assert_eq!(terrain(&live, published), [(1, 7)]);
+    assert_eq!(terrain(&live, staging), [(1, 2)]);
+    assert_eq!(terrain(&offline, other), [(1, 3)]);
+    offline.shared().fixups.restore_terrain(vec![9]);
+    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    assert_eq!(terrain(&offline, other), [(1, 9)]);
+    assert_eq!(terrain(&live, published), [(1, 7)]);
+}
