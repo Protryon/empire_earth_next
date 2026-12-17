@@ -295,8 +295,6 @@ pub trait UnitServices {
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
     #[cfg(test)]
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
-    fn sight_on(&mut self, unit: u64, tile: (i64, i64));
-    fn sight_off(&mut self, unit: u64, tile: (i64, i64));
     fn kill_part(&mut self, part: u64, killed: bool);
     fn kill_unit(&mut self, other: u64);
     fn unit_kill(&mut self, unit: u64, flags: i64);
@@ -398,7 +396,6 @@ pub trait UnitActions {
     #[cfg(test)]
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
-    fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
     #[cfg(test)]
     fn show_on_minimap(&mut self, unit: u64);
     #[cfg(test)]
@@ -467,7 +464,6 @@ pub trait UnitActions {
     fn abandon_goal(&mut self, unit: u64, index: usize);
     #[cfg(test)]
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
-    fn sight_ready(&mut self, unit: u64) -> bool;
     #[cfg(test)]
     fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
     #[cfg(test)]

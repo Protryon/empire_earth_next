@@ -370,14 +370,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
         self.record(Trace::SCaptureCanReach, unit, target, i64::from(result), 0, &mut [0.0; 4]);
     }
 
-    fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
-        let (x, y) = tile;
-        self.record(Trace::SightOn, unit, 0, x, y, &mut [0.0; 4]);
-    }
-    fn sight_off(&mut self, unit: u64, tile: (i64, i64)) {
-        let (x, y) = tile;
-        self.record(Trace::SightOff, unit, 0, x, y, &mut [0.0; 4]);
-    }
     fn kill_part(&mut self, part: u64, killed: bool) {
         self.record(Trace::KillPart, 0, part, i64::from(killed), 0, &mut [0.0; 4]);
     }
@@ -622,9 +614,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         let (old, new) = replacement;
         self.record(Trace::GoalReplace, unit, goal, old as i64, new as i64, &mut [0.0; 4]);
     }
-    fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
-        self.record(Trace::MoveSightCircle, unit, 0, 0, 0, path);
-    }
     fn show_on_minimap(&mut self, unit: u64) {
         self.record(Trace::ShowOnMinimap, unit, 0, 0, 0, &mut [0.0; 4]);
     }
@@ -777,9 +766,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn queue_abandon_front(&mut self, unit: u64, index: usize) {
         self.record(Trace::QueueAbandonFront, unit, 0, index as i64, 0, &mut [0.0; 4]);
-    }
-    fn sight_ready(&mut self, unit: u64) -> bool {
-        self.record(Trace::SightReady, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
     fn install_area_effect(&mut self, unit: u64, template: super::AreaTemplate) {
         let effect = self.record(Trace::CreateAreaEffect, unit, 0, i64::from(template.index), 0, &mut [0.0; 4]) as u64;

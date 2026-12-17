@@ -486,25 +486,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             [unit as i64, 0, 0],
         );
     }
-    fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        use super::player::PlayerQuery;
-        use crate::units::tile_sight_host as ts;
-        let (player, radius, publication) =
-            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-                let view = target.view();
-                let player = view.as_ref().and_then(|v| v.player_in(target.world)).map_or(0, |p| p.handle());
-                let radius = view.as_ref().map_or(0.0, crate::units::unit_geom::line_of_sight);
-                (player, radius, ts::SightPublication.read(target.world, player))
-            });
-        let token = publication.read_for(owner);
-        ts::circle(
-            &mut ts::OwnedGame { owner, token: &token },
-            crate::app::sight_capture::Sight::CircleMove,
-            player,
-            [path[0], path[1], path[2], path[3], radius],
-        );
-    }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),
@@ -533,9 +514,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)
-    }
-    fn sight_ready(&mut self, unit: u64) -> bool {
-        crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0
     }
     fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
         other.assets.graphics.turret_count(other.handle)

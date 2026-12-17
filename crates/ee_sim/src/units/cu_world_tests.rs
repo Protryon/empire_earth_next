@@ -152,17 +152,49 @@ fn replace_units_renames_the_build_targets_once_using_the_first_match() {
 
 #[test]
 fn the_sight_moves_or_is_added_and_removed() {
-    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1).answer(Trace::Read(Query::HitPoints), 0, 0, 5);
-    sight_moved(&mut h, U, 2, 3, 4, 5);
-    let m = h.log.iter().find(|e| e.0 == Trace::MoveSightCircle).unwrap();
-    assert_eq!(m.4, [2.5, 3.5, 4.5, 5.5]);
-    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
-    sight_moved(&mut h, U, OFF_MAP, OFF_MAP, 4, 5);
-    assert_eq!(h.ops(), [Trace::Read(Query::Class(ClassField::TileSize)), Trace::SightReady, Trace::SightOn]);
-    // a dead unit: on at the new tile, off at the old
-    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
-    sight_moved(&mut h, U, 2, 3, 4, 5);
-    assert_eq!(&h.ops()[2..], [Trace::Read(Query::HitPoints), Trace::SightOn, Trace::SightOff]);
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut w = crate::World::new();
+    let player = PlayerId::new(1).unwrap();
+    let mut owner = Box::new(Player::new());
+    owner.rts.mSaveVisMap = true;
+    owner.rts.mPlayerID = 1;
+    w.set_player(player, owner);
+    let handle = w.player_handle(player);
+    let class = ClassId::new(1);
+    let mut fields = UnitClass::new();
+    fields.fields.mTileSize = 1;
+    w.unit_classes_mut().insert(class, fields);
+    let mut u = Box::new(Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.mPlayer = Some(player);
+    u.unit.mUnitClass = Some(class);
+    u.unit.mHitPoints = 5;
+    u.complex.mSight = 3.;
+    let (key, unit) = w.units_mut().insert(u, true);
+    let plan = |world: &crate::World, from, to| SightChange::Move { from, to }.plan(world, unit);
+    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [2.5, 3.5, 4.5, 5.5, 3.] }));
+    w.class_mut(class).unwrap().fields.mTileSize = 4;
+    assert_eq!(plan(&w, (2, 3), (4, 5)), Some(SightPlan::Circle { player: handle, path: [4., 5., 6., 7., 3.] }));
+    assert_eq!(
+        plan(&w, (OFF_MAP as i32, OFF_MAP as i32), (4, 5)),
+        Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: None })
+    );
+    assert_eq!(
+        plan(&w, (2, 3), (OFF_MAP, OFF_MAP)),
+        Some(SightPlan::Footprint { at: Some((2, 3)), on: false, remove: None })
+    );
+    w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert_eq!(
+        plan(&w, (2, 3), (4, 5)),
+        Some(SightPlan::Footprint { at: Some((4, 5)), on: true, remove: Some((2, 3)) })
+    );
+    w.sight_updates_enabled = false;
+    assert_eq!(plan(&w, (2, 3), (4, 5)), None);
+    assert_eq!(
+        SightChange::Toggle { at: Some((2, 3)), on: false }.plan(&w, unit),
+        Some(SightPlan::Footprint { at: Some((2, 3)), on: false, remove: None })
+    );
 }
 
 #[test]
