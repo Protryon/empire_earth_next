@@ -147,5 +147,5 @@ mod archive;
 pub use archive::{MatchArchive, MatchSections, MatchUnits};
 
 #[path = "offline_terrain.rs"]
-mod terrain;
+pub(crate) mod terrain;
 pub use terrain::TerrainArchive;

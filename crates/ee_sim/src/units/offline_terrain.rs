@@ -349,7 +349,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
     Ok(())
 }
 
-fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
+pub(crate) fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let map = world.map().ok_or("missing terrain map")?;
     let side = map.rts.mSize as u32;
     let sectors = terrain.table(EeAStarCmTable::PathSectors);

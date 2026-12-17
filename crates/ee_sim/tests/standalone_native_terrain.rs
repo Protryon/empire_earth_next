@@ -255,7 +255,19 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             load(chunk, &database.engines).unwrap().stage(World::new(), &directory).err(),
             Some("native players require a fresh class world")
         );
-        let setup = all.stage(database.world(), &directory).unwrap().stage_units(&roster).unwrap();
+        let terrain = world_save::NativeTerrain::decode(map.as_ref().unwrap().contents(), tail).unwrap();
+        let side = terrain.map().size();
+        let setup = all
+            .stage(database.world(), &directory)
+            .unwrap()
+            .stage_terrain(terrain, &roster, &header, physics.as_deref())
+            .unwrap()
+            .stage_units(&roster)
+            .unwrap();
+        assert_eq!(setup.map().unwrap().size(), side);
+        assert!(setup.map().unwrap().unit_regions_ref().is_some());
+        assert!(setup.transport_counters().is_some());
+        eprintln!("Restored {} native tile images", setup.staged_image_count());
         for (state, controller) in &setup.pending().players {
             let input = &state.staged.player;
             let id = input.player;
@@ -410,6 +422,52 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
     map.fields.mU19565C = file.read_u32().unwrap();
     assert_eq!(file.position() as usize, file.contents().len());
     map
+}
+
+#[test]
+fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
+    use ee_base::fs::field_io::BufferIo;
+    use world_save::NativeTerrain;
+    let mut grid = BufferIo::writer();
+    for value in [2u32, 2, 3] {
+        grid.bytes.extend(value.to_le_bytes());
+    }
+    for tile in 0..12u32 {
+        for value in [(tile as f32).to_bits(), tile, 100 + tile, 0] {
+            grid.bytes.extend(value.to_le_bytes());
+        }
+    }
+    let mesh_at = grid.bytes.len();
+    grid.position = mesh_at;
+    let mut field = Map::new(1.);
+    field.terrain.create_flat_mesh(2, 2);
+    field.terrain.save(&mut grid).unwrap();
+    for value in [5u32, 6, 7] {
+        grid.bytes.extend(value.to_le_bytes());
+    }
+    // Two playable cells on the first and last rows, four on each middle row.
+    let mut world = vec![9, 8, 7];
+    for value in [4i32, 1, -1, 2, 3, 1, -1, 8, 4, 1, -1, 2, 5, 1, -1] {
+        world.extend(value.to_le_bytes());
+    }
+    world.extend([0; 6]);
+    let terrain = NativeTerrain::decode(&grid.bytes, &world).unwrap();
+    let map = terrain.map();
+    assert_eq!(map.fields.mNextTile, 12);
+    assert_eq!(map.fields.mMapCharacteristics, 6);
+    assert!(map.tile_by_grid_index(0).is_none());
+    let last = map.tile_by_grid_index(14).unwrap();
+    assert_eq!((last.height(), last.terrain_type()), (11., 5));
+    assert_eq!(last.visibility_words(), &[11, 111]);
+    for cutoff in [0, 12, mesh_at, grid.bytes.len() - 1] {
+        assert!(NativeTerrain::decode(&grid.bytes[..cutoff], &world).is_err());
+    }
+    let mut wrong = grid.bytes.clone();
+    wrong[mesh_at] = 3;
+    assert_eq!(NativeTerrain::decode(&wrong, &world).err(), Some("native mesh dimensions disagree"));
+    let run = world.len() - 14;
+    world[run] = 0;
+    assert_eq!(NativeTerrain::decode(&grid.bytes, &world).err(), Some("invalid native tile run"));
 }
 
 #[test]
