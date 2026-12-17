@@ -36,6 +36,9 @@ impl UnitArchive {
         }) {
             return Err("unit seat already populated");
         }
+        if !super::Activity::capture(world, self.player)?.is_empty() {
+            return Err("destination has pending unit activity");
+        }
         if let Some(order) = &self.placement {
             order.check_empty(world)?;
         }
@@ -121,6 +124,9 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         self.publish_units(world);
+        if !self.activity.is_empty() {
+            self.activity.restore(world);
+        }
         Ok(())
     }
 
