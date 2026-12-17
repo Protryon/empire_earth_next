@@ -2,7 +2,12 @@
 //! operation has released the owner. Never hold the publication lock across a renderer or filesystem callback.
 
 use ee_base::fs::{path_obj::SharedPath, spec::FileSpec, FileHandle};
-use ee_render::ge::{cppobj::ManagerShell, game_hosts::OwnedManager, texobj::EeGeTextureDescription, texobj_tex};
+use ee_render::ge::{
+    cppobj::{ManagerShell, TextureShell},
+    game_hosts::OwnedManager,
+    texobj::EeGeTextureDescription,
+    texobj_tex,
+};
 use ee_render::renderer::texture_files::TexturePack;
 use std::{
     ffi::CStr,
@@ -71,8 +76,7 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                // the old UI holds the texture by its `GETexture*`
-                *texture = lend(|gx| manager.load(gx, name.to_bytes(), desc)).map_or(0, |t| t.shared().handle());
+                *texture = lend(|gx| manager.load(gx, name.to_bytes(), desc));
                 0
             }
             Update::Reload(name, desc) => code(lend(|gx| manager.reload(gx, name.to_bytes(), desc))),
@@ -177,7 +181,7 @@ enum Update<'a> {
     Refresh,
     Filter(u32),
     Path,
-    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut usize),
+    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut Option<TextureShell>),
     Reload(&'a CStr, &'a EeGeTextureDescription),
     SetPack(&'a [u8], i32, i32),
     ReadPack(&'a mut TexturePack),
@@ -207,8 +211,8 @@ pub(super) fn set_data_path() {
     }
 }
 
-pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> usize {
-    let mut texture = 0;
+pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> Option<TextureShell> {
+    let mut texture = None;
     if let Some(manager) = current() {
         manager.apply(Update::Load(name, desc, &mut texture));
     }

@@ -313,17 +313,11 @@ pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraT
 // ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)
 
 /// `texture->SetStage...(value, -1)` for each setting, in order.
-pub(crate) fn set_texture_stages(texture: usize, settings: &[StageSetting]) {
-    // SAFETY: a live texture of the game's, not borrowed elsewhere during the calls
-    let texture = unsafe { cppobj::TextureShell::from_handle(texture) }.expect("a texture").get();
+pub(crate) fn set_texture_stages(texture: cppobj::TextureShell, settings: &[StageSetting]) {
+    let texture = texture.get();
     for &setting in settings {
         texture.set_stage(setting);
     }
-}
-
-/// `texture->Reference()`.
-pub(crate) fn tex_reference(texture: usize) {
-    super::reference_counted(texture);
 }
 
 /// The active and staged maps can coexist. Their drawing resources belong

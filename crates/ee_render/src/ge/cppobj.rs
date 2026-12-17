@@ -190,6 +190,31 @@ impl TextureShell {
     }
 }
 
+/// One reference to a texture, owned, held where a shell can't go: the old UI's tables and the graphics thread's
+/// release queue, which other threads reach. The texture's address is published in an atomic; the reference is
+/// given back with [`HeldTexture::dereference`] (dropping it keeps the texture alive).
+#[derive(Debug)]
+pub struct HeldTexture(std::sync::atomic::AtomicPtr<CppCounted>);
+
+impl HeldTexture {
+    /// `texture->Reference()`: one more reference to `texture`, held here.
+    pub fn reference(texture: TextureShell) -> Self {
+        texture.0.reference();
+        Self(std::sync::atomic::AtomicPtr::new(texture.0 .0.as_ptr()))
+    }
+
+    /// The texture (live while the reference is held).
+    pub fn shell(&self) -> TextureShell {
+        let header = NonNull::new(self.0.load(Ordering::Acquire)).expect("a held texture");
+        TextureShell(Shared(header))
+    }
+
+    /// `texture->Dereference()` (GETexture's own): the held reference given back.
+    pub fn dereference(self, gx: &mut dyn Gx) {
+        self.shell().dereference(gx);
+    }
+}
+
 /// A `GESurface*` a host holds: its header, its logical shift and its Rust surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceShell(Shared);
