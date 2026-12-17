@@ -76,6 +76,7 @@ pub enum Output {
     ShowEpochName,
     TechMedia(crate::tech::node_media::Media),
     ScenarioSound(std::num::NonZeroUsize),
+    #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
     SoundMedia {
@@ -111,6 +112,7 @@ impl Output {
 pub(crate) struct MediaRequest(Output);
 
 impl MediaRequest {
+    #[cfg(test)]
     pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
         Self(Output::UpgradeMedia(request))
     }
@@ -133,27 +135,7 @@ impl MediaRequest {
 
     #[track_caller]
     pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
-        // A standalone store retains ordinary output records, but has no
-        // consumer to complete an upgrade transaction before the next call.
-        #[cfg(not(test))]
-        let request = if let Output::UpgradeMedia(request) = self.0 {
-            use super::game_hooks::Access;
-            match owner.access(std::panic::Location::caller()) {
-                Access::Standalone(store) => return store.apply_upgrade(request),
-                Access::StandaloneVm(store) => {
-                    return store.upgrade().expect("closed Lua session").apply_upgrade(request)
-                }
-                Access::Connected { .. } => {}
-                #[cfg(feature = "test-world")]
-                Access::Fixture => {}
-            }
-            Self::upgrade(request)
-        } else {
-            self
-        };
-        #[cfg(test)]
-        let request = self;
-        owner.update(|world| request.queue(world));
+        owner.update(|world| self.queue(world));
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {

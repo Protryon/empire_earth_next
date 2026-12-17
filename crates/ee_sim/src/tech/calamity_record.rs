@@ -312,7 +312,7 @@ impl CastAdmission {
 
     pub fn finish(self, owner: &dyn GameWorld) -> bool {
         let Some(start) = self.pending else { return self.accepted };
-        owner.flush_before_cast();
+        owner.flush_before_transaction();
         use super::calamity_update::kind;
         let Some((db, mut prepared)) = CastBinding::New(&start).acquire(owner) else { return false };
         let class = prepared.class;

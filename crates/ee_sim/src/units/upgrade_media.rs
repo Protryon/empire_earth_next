@@ -751,7 +751,28 @@ impl UpgradeRequest {
 
     #[track_caller]
     pub fn submit(self, owner: &dyn GameWorld) {
+        #[cfg(test)]
         crate::world::outputs::MediaRequest::upgrade(self).submit(owner);
+        #[cfg(not(test))]
+        {
+            // Resolve the live slot after earlier notifications. Each edit
+            // delivers its sound before advancing to the next slot. Neither
+            // loader waits nor callbacks may hold the arena borrow.
+            owner.flush_before_transaction();
+            let mut driver = UpgradeDriver::new(self);
+            while let Some(phase) = driver.phase() {
+                match phase {
+                    MediaPhase::Prepare | MediaPhase::Wait => {
+                        owner.inspect(|world| driver.read(world));
+                        driver.resume();
+                    }
+                    MediaPhase::Advance => {
+                        let delivery = owner.update(|world| driver.advance(world));
+                        driver.deliver(owner, delivery);
+                    }
+                }
+            }
+        }
     }
 
     /// Resolve the original handle once. The button pass remembers the
@@ -817,23 +838,18 @@ impl MediaJob {
             .domain
             .map(|kind| self.locks.enter(if kind == LoadKind::Media { Lock::Database } else { Lock::Upgrade }));
     }
-    fn advance(&mut self, world: &mut crate::World) -> Delivery {
-        Delivery(self.cursor.advance(world))
-    }
 }
-
-pub struct Delivery(Work);
 
 /// Both connected and standalone sessions execute the same cursor.
 /// Only the owner knows how to commit an edit and deliver its outputs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MediaPhase {
+enum MediaPhase {
     Prepare,
     Wait,
     Advance,
 }
 
-pub struct UpgradeDriver {
+struct UpgradeDriver {
     next: Option<UpgradeRequest>,
     job: Option<MediaJob>,
     phase: Option<MediaPhase>,
@@ -841,17 +857,17 @@ pub struct UpgradeDriver {
 }
 
 impl UpgradeDriver {
-    pub fn new(request: UpgradeRequest) -> Self {
+    fn new(request: UpgradeRequest) -> Self {
         Self { next: Some(request), job: None, phase: Some(MediaPhase::Prepare), joining: false }
     }
 
-    pub fn phase(&self) -> Option<MediaPhase> {
+    fn phase(&self) -> Option<MediaPhase> {
         self.phase
     }
 
     /// A wait refreshes only the signal. Never rebind a slot that could
     /// have been replaced while another thread was finishing its load.
-    pub fn read(&mut self, world: &crate::World) {
+    fn read(&mut self, world: &crate::World) {
         match self.phase {
             Some(MediaPhase::Prepare) => {
                 (self.job, self.next) = self.next.take().expect("pending upgrade").prepare(world);
@@ -866,7 +882,7 @@ impl UpgradeDriver {
 
     /// Called after releasing the read borrow. A joining load has already
     /// acquired its reference and only needs the final lock round trip.
-    pub fn resume(&mut self) {
+    fn resume(&mut self) {
         let Some(job) = self.job.as_mut() else {
             self.finish();
             return;
@@ -884,8 +900,9 @@ impl UpgradeDriver {
         }
     }
 
-    pub fn advance(&mut self, world: &mut crate::World) -> Delivery {
-        self.job.as_mut().expect("active upgrade").advance(world)
+    #[cfg(not(test))]
+    fn advance(&mut self, world: &mut crate::World) -> Work {
+        self.job.as_mut().expect("active upgrade").cursor.advance(world)
     }
 
     fn finish(&mut self) {
@@ -915,11 +932,11 @@ pub mod game {
 
     impl UpgradeDriver {
         /// Called only after the world edit and its sound outputs have returned.
-        pub fn deliver(&mut self, owner: &dyn GameWorld, delivery: Delivery) {
+        pub(super) fn deliver(&mut self, owner: &dyn GameWorld, delivery: Work) {
             let job = self.job.as_mut().expect("active upgrade");
             let assets = &job.assets;
             let cursor = &mut job.cursor;
-            match delivery.0 {
+            match delivery {
                 Work::Unlock => drop(job.guard.take()),
                 Work::Join(kind) => {
                     debug_assert_eq!(job.domain, Some(kind));
