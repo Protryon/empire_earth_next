@@ -596,7 +596,6 @@ impl Calamities {
         (handle, slot)
     }
 
-    #[cfg(not(test))]
     fn order(&self, slot: usize) -> Option<(usize, i32, EeCalamityFields, EeCalamityLinks)> {
         let list = self.active.read().unwrap();
         let record = list.get(slot)?;
