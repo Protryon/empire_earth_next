@@ -22,7 +22,6 @@ pub struct Host {
     pub unit: EeGfxIconUnit,
     /// the points under an area effect
     pub covered: Vec<(f32, f32)>,
-    pub pending: i32,
     pub selected: bool,
     pub owner: bool,
     pub ghosts: u32,
@@ -89,16 +88,8 @@ impl Effect2DHost for Host {
         self.calls.push(format!("area {kind} {x} {y} {player}"));
         self.covered.iter().any(|&(a, b)| (a - x).abs() < 1e-4 && (b - y).abs() < 1e-4)
     }
-    fn icons_step(&mut self) -> crate::gfx::effect_icons::IconStep {
-        use crate::gfx::effect_icons::IconStep;
-        if self.pending > 0 {
-            self.pending -= 1;
-            IconStep::Retire
-        } else if self.owner && (self.selected || self.ghosts > 0) {
-            IconStep::Visible
-        } else {
-            IconStep::Hidden
-        }
+    fn icons_visible(&mut self) -> bool {
+        self.owner && (self.selected || self.ghosts > 0)
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint { has: at.x >= 0.0, point: Ge3DPoint { z: at.z - 1.0, ..at } }

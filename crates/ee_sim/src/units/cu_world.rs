@@ -662,10 +662,10 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
 }
 
 /// One live marching or square icon may consume one pending retirement.
-/// The connected effects manager still determines when these steps run.
+/// The effect list determines their order, independently of drawing.
 /// Keep the signed test used by the original icon step, including on load.
 #[must_use]
-pub struct PendingAreaIcon {
+pub(crate) struct PendingAreaIcon {
     unit: crate::ids::UnitId,
     count: u32,
 }

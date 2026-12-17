@@ -181,7 +181,7 @@ fn world_once() {
                 animation_sound: unused(),
                 effect_visibility: unused(),
                 tile_blocked: unused(),
-                icons_step: unused(),
+                icons_visible: unused(),
                 ground_point: unused(),
                 glow_area: unused(),
                 glow_rows: unused(),

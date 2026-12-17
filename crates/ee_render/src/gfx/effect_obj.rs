@@ -319,7 +319,7 @@ pub struct EeGfxEffectAnswers2D {
     pub effect_visibility: fn() -> EffectVisibility,
     pub tile_blocked: fn(x: i32, y: i32) -> bool,
 
-    pub icons_step: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> crate::gfx::effect_icons::IconStep,
+    pub icons_visible: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
     pub ground_point: fn(at: Ge3DPoint) -> EeGfx2DPoint,
     pub glow_area: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> crate::gfx::effect_glow::EeGfxGlowArea,
     pub glow_rows: fn() -> u32,
@@ -1343,6 +1343,7 @@ fn facts_at(
 ) -> EeGfxGraphicFacts {
     let mut f = EeGfxGraphicFacts {
         projectile: tick.projectile,
+        retire_icon: tick.retire_icon,
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
         game_time_bits: tick.game_time_bits,
@@ -1356,7 +1357,7 @@ fn facts_at(
     // initialization and the fire and farm visibility passes. The later draw
     // passes use prepared opacity and visibility, never the live unit.
     let needs_health = match op {
-        EeGfxEffect3DOp::Step => true,
+        EeGfxEffect3DOp::Step => !ee_sim::world::graphic_effects::GraphicKind(kind).is_area_icon(),
         EeGfxEffect3DOp::SetUp => kind == crate::gfx::effect_follow::EE_GFX_EFFECT_KIND_SHIELD,
         EeGfxEffect3DOp::Queue => matches!(kind, kind::FARM | crate::gfx::effect_parts::EE_GFX_EFFECT_KIND_FIRE),
         _ => false,
@@ -1750,7 +1751,7 @@ fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -
         confirm_goal: c.confirm_goal,
         animation_sound: c.animation_sound,
         tile_blocked: c.tile_blocked,
-        icons_step: c.icons_step,
+        icons_visible: c.icons_visible,
         ground_point: c.ground_point,
         glow_area: c.glow_area,
         glow_rows: c.glow_rows,

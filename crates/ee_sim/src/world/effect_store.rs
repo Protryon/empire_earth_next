@@ -200,6 +200,7 @@ pub struct EffectStore {
     by_handle: BTreeMap<u32, EffectKey>,
     links: BTreeMap<EffectKey, Link>,
     projectiles: BTreeMap<EffectKey, (u32, tracer::Projectile)>,
+    icons: BTreeMap<EffectKey, IconBinding>,
     head: EffectKey,
     destroyed: VecDeque<u32>,
 }
@@ -257,6 +258,13 @@ impl EffectStore {
         handle
     }
 
+    /// Fresh creations already hold the unit. Loaded effects bind only
+    /// after pointer repair, when their source is a live generation again.
+    pub fn bind_icon(&mut self, effect: EffectKey, handle: u32, attachment: Option<crate::ids::UnitId>) {
+        debug_assert!(self.links.contains_key(&effect));
+        self.icons.insert(effect, IconBinding { handle, attachment });
+    }
+
     /// Call after saved IDs resolve or a holder transfers to another unit.
     /// Preserve elapsed flight and any already-created linked impact.
     pub fn rebind_projectile(
@@ -274,6 +282,7 @@ impl EffectStore {
     pub fn unlink(&mut self, effect: EffectKey) {
         let Some(l) = self.links.remove(&effect) else { return };
         self.projectiles.remove(&effect);
+        self.icons.remove(&effect);
         if l.prev != 0 {
             if let Some(p) = self.links.get_mut(&l.prev) {
                 p.next = l.next;
@@ -348,6 +357,8 @@ impl EffectStore {
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EffectTick {
+    /// The authoritative icon step has retired this attachment.
+    pub retire_icon: bool,
     /// Set by EffectUpdate for the current projectile only.
     pub projectile: Option<tracer::ProjectileFrame>,
     pub linked_impact: Option<tracer::LinkedImpact>,
@@ -427,10 +438,24 @@ pub enum EffectAction {
     UpdateGoals,
     Release(EffectKey),
     Step(EffectKey, EffectTick),
+    AreaIcon(EffectKey),
+}
+
+impl GraphicKind {
+    pub fn is_area_icon(self) -> bool {
+        matches!(self.0, 0xf | 0x10)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct IconBinding {
+    handle: u32,
+    attachment: Option<crate::ids::UnitId>,
 }
 
 #[derive(Clone, Copy)]
 enum Phase {
+    AreaIcon { effect: EffectKey, next: EffectKey, icon: IconBinding },
     Goals,
     Drain,
     Walk(EffectKey),
@@ -466,7 +491,7 @@ impl EffectUpdate {
                 store.head()
             }
             Phase::Walk(effect) => effect,
-            Phase::Stepping { .. } => panic!("missing effect step result"),
+            Phase::AreaIcon { .. } | Phase::Stepping { .. } => panic!("missing effect step result"),
             Phase::Finished { effect, handle, next } => {
                 store.erase(handle);
                 store.unlink(effect);
@@ -482,6 +507,10 @@ impl EffectUpdate {
             self.phase = Phase::Walk(0);
             return None;
         }
+        if let Some(&icon) = store.icons.get(&effect) {
+            self.phase = Phase::AreaIcon { effect, next: store.next(effect), icon };
+            return Some(EffectAction::AreaIcon(effect));
+        }
         let (projectile, victim, retire, linked_impact) = match store.projectiles.get_mut(&effect) {
             Some((handle, projectile)) => {
                 let (frame, victim, impact) = projectile.advance(self.tick.tick_time);
@@ -491,6 +520,35 @@ impl EffectUpdate {
         };
         self.phase = Phase::Stepping { effect, next: store.next(effect), victim, retire };
         Some(EffectAction::Step(effect, EffectTick { projectile, linked_impact, ..self.tick }))
+    }
+
+    /// Resolve this icon after prior effects and both their releases, but
+    /// before any presentation work. A dead part retires without consuming
+    /// the complex unit's counter. Duplicates consume newest first.
+    fn resolve_icon(&mut self, world: &crate::World) -> Option<crate::units::cu_world::PendingAreaIcon> {
+        let Phase::AreaIcon { effect, next, icon } = self.phase else { panic!("unexpected icon step") };
+        let alive = icon
+            .attachment
+            .and_then(|key| world.units().get(key))
+            .filter(|unit| unit.unit.mHitPoints > 0)
+            .and_then(|unit| unit.unit.mComplexUnit)
+            .filter(|&id| world.units().get(id).is_some());
+        let pending = alive.and_then(|id| crate::units::cu_world::PendingAreaIcon::read(world, id));
+        self.phase = if alive.is_none() || pending.is_some() {
+            Phase::Finished { effect, handle: icon.handle, next }
+        } else {
+            Phase::Walk(next)
+        };
+        pending
+    }
+
+    /// No store borrow spans world access. A surviving icon is projected
+    /// only after the simulation has advanced the cursor.
+    pub fn step_icon(&mut self, owner: &dyn super::game_hooks::GameWorld) -> EffectTick {
+        if let Some(pending) = owner.inspect(|world| self.resolve_icon(world)) {
+            owner.update(|world| pending.consume(world));
+        }
+        EffectTick { retire_icon: matches!(self.phase, Phase::Finished { .. }), ..self.tick }
     }
 
     /// Complete any linked placement before settlement. A disconnected
@@ -763,6 +821,51 @@ mod tests {
         }
         assert_eq!(store.projectiles.len(), 1);
         assert!(store.projectiles.contains_key(&2));
+    }
+
+    #[test]
+    fn icons_resolve_newest_first_after_destroy_repair_and_swap_without_a_visual_step() {
+        use EffectAction::*;
+        let mut world = crate::World::new();
+        let mut insert = |points| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.unit.mHitPoints = points;
+            world.units_mut().insert(unit, false).0
+        };
+        let base = insert(1);
+        let old = insert(1);
+        let live = insert(1);
+        let dead = insert(0);
+        for id in [old, live, dead] {
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(if id == old { old } else { base });
+        }
+        world.units_mut().get_mut(base).unwrap().complex.mNumAreaEffects = 1;
+        world.units_mut().get_mut(old).unwrap().complex.mNumAreaEffects = 1;
+        let owner = super::super::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let mut store = EffectStore::new();
+        for (key, id) in [(1, live), (2, old), (3, dead), (4, live)] {
+            let handle = store.add(key, false, key as u32);
+            store.bind_icon(key, handle, Some(id));
+        }
+        store.bind_icon(2, 2, Some(live));
+        store.queue_destroy(4);
+        let mut update = EffectUpdate::new(EffectTick::default());
+        assert_eq!(update.advance(&mut store), Some(UpdateGoals));
+        for key in [4, 3, 2] {
+            if key != 4 {
+                assert_eq!(update.advance(&mut store), Some(AreaIcon(key)));
+                assert!(update.step_icon(&owner).retire_icon);
+            }
+            assert_eq!(update.advance(&mut store), Some(Release(key)));
+            assert_eq!(update.advance(&mut store), Some(Release(key)));
+        }
+        assert_eq!(update.advance(&mut store), Some(AreaIcon(1)));
+        assert!(!update.step_icon(&owner).retire_icon);
+        assert_eq!(update.advance(&mut store), None);
+        assert_eq!(store.count(), 1);
+        let world = owner.0.lock().unwrap();
+        assert_eq!(world.units().get(base).unwrap().complex.mNumAreaEffects, 0);
+        assert_eq!(world.units().get(old).unwrap().complex.mNumAreaEffects, 1);
     }
 
     #[test]
