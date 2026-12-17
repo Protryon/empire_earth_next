@@ -77,7 +77,13 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 fn made(kind: i32, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(kind);
     r.shot.path.start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    r.shot.location = end;
+    if kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+        r.shot.location = end;
+    } else {
+        let start = r.shot.path.start;
+        r.shot.path.direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
+        r.shot.speed = ShotFlight::launch(&r.shot.path, facts().duration).speed;
+    }
     r.shot.position = 9.0;
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), h);
     r
@@ -110,10 +116,13 @@ fn made_it_faces_along_its_path_at_the_duration_rate() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACERS);
     r.shot.color = EeGfxColor { red: 1.0, green: 0.0, blue: 0.5 };
-    r.shot.location = Ge3DPoint { x: 0.0, y: 0.0, z: 4.0 };
+    r.shot.path.direction = GeVector { x: 0.0, y: 0.0, z: 4.0 };
+    // The admitted shot's speed survives a different visual duration.
+    r.shot.speed = ShotFlight::launch(&r.shot.path, 25_000).speed;
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
     assert_eq!((r.shot.scale, r.shot.glow_scale, r.shot.color.blue), (0.0, 0.0, 0.5));
-    assert_eq!(r.shot.speed, 0.5 / 4.0);
+    assert_eq!(r.shot.speed, 0.25 / 4.0);
+    assert_eq!(r.shot.path.direction.z, 4.0);
 }
 
 #[test]

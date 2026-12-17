@@ -91,6 +91,7 @@ mod tests {
     use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
     use crate::ids::StatsHandle;
     use crate::world::effect_store::{
+        projectile::ProjectileView,
         tracer::{ProjectileLaunch, ShotFlight, ShotStep},
         EffectEntry,
     };
@@ -98,15 +99,7 @@ mod tests {
     use crate::world::{unit_class_fields::GraphicObjectHandle, Unit, UnitClassUpgrade};
     use ee_base::math::types::{Ge3DLine, GeTransformation, GeVector};
 
-    #[test]
-    fn muzzle_uses_the_installed_chain_without_render_models() {
-        use crate::geom::{
-            graphic::GraphicGeometry,
-            model_info::{self, ModelInfo},
-        };
-        let (asset, shared) = model_info::tests::sample();
-        let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&asset, &shared));
-        let mut world = crate::World::new();
+    fn install_model(world: &mut crate::World, geometry: crate::geom::graphic::GraphicGeometry) -> Option<StatsHandle> {
         let mut table = GraphicTable::default();
         let mut row = GraphicAllocation {
             record: Default::default(),
@@ -118,9 +111,21 @@ mod tests {
         drop(world.shared.graphics.replace(table, |_| {}));
         let mut stats = UnitClassUpgrade::new(None);
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        StatsHandle::from_u64(world.register_upgrade(stats))
+    }
+
+    #[test]
+    fn muzzle_uses_the_installed_chain_without_render_models() {
+        use crate::geom::{
+            graphic::GraphicGeometry,
+            model_info::{self, ModelInfo},
+        };
+        let (asset, shared) = model_info::tests::sample();
+        let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&asset, &shared));
+        let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = 2;
-        unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = install_model(&mut world, geometry);
         unit.physical_model.location = GeTransformation::IDENTITY;
         unit.physical_model.location.m[1][3] = 5.;
         unit.physical_model.scale = 2.;
@@ -129,6 +134,55 @@ mod tests {
         let shooter = UnitView::from_world_id(&world, id).unwrap();
         // (1,2,3) plus two half-unit x translations, scaled before the world offset.
         assert_eq!(weapon_point(&world, &shooter, WeaponSite::MuzzleFlash), (Ge3DPoint::new(4., 9., 6.), true));
+    }
+
+    #[test]
+    fn beam_samples_the_session_clock_after_preparation() {
+        use crate::geom::{
+            graphic::GraphicGeometry,
+            model_info::{self, ModelInfo},
+        };
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        use crate::world::graphic_effects::EffectRow;
+        use ee_data::tables::EeDataGraphicEffectFields;
+
+        let mut world = crate::World::new();
+        let (mut asset, shared) = model_info::tests::sample();
+        asset.sub_models[0].tag_point_names[0] = b"attack_alt".to_vec();
+        let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&asset, &shared));
+        let stats = install_model(&mut world, geometry);
+        let [from, to] = std::array::from_fn(|_| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = 2;
+            unit.unit.mStats = stats;
+            let (id, _) = world.units_mut().insert(unit, true);
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            id
+        });
+        let from = UnitView::from_world_id(&world, from).unwrap();
+        let to = UnitView::from_world_id(&world, to).unwrap();
+        let table = &world.shared.graphic_effects;
+        table.replace(vec![
+            None,
+            Some(EffectRow {
+                fields: EeDataGraphicEffectFields { mKind: 0x40, mDuration: 10, ..Default::default() },
+                object: 0,
+                linked: [0; 3],
+            }),
+        ]);
+        let request = EffectRequest {
+            graphic_effect: table.get(1) as u64,
+            place: EffectPlace::BetweenUnits { from: from.handle(), to: to.handle() },
+        };
+        let launch =
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x40), Some(&from), Some(&to))
+                .unwrap();
+        world.shared.clock.set_presentation_ms(2);
+        for (time, expected) in [(0, Ge3DPoint::new(1.5, 0., 0.)), (1, Ge3DPoint::new(2., 2., 3.))] {
+            world.shared.clock.update(|clock| clock.mGameTime = time);
+            let (_, view) = launch.resolve(&world, request).unwrap();
+            assert_eq!(view, ProjectileView::Beam { tag: 0, point: expected });
+        }
     }
 
     #[test]
@@ -203,7 +257,15 @@ mod tests {
         let request =
             EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: from.handle(), to: to.handle() } };
         let mut store = EffectStore::new();
-        let shot = Projectile::from_request(&world, request, 1200).unwrap();
+        let shot = Projectile::from_request(&world, request).unwrap();
+        let launch =
+            ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x21), Some(&from), Some(&to))
+                .unwrap();
+        let (live, view) = launch.resolve(&world, request).unwrap();
+        assert_eq!(live, shot);
+        let ProjectileView::Shot { path: visible, flight, .. } = view else { panic!("shot") };
+        assert_eq!(visible, path);
+        assert_eq!(flight, ShotFlight::launch(&path, 50_000));
         store.admit(1, true, 0, Some(shot));
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut seen = Vec::new();
