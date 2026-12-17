@@ -196,7 +196,7 @@ impl Gx for RawGx {
         gxffi::dd_set_display_mode(direct_draw(dd), mode.width, mode.height, mode.bits);
         Ok(())
     }
-    fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError> {
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError> {
         gxffi::dd_set_cooperative_level(direct_draw(dd), window, flags);
         Ok(())
     }

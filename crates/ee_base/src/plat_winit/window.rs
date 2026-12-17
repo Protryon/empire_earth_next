@@ -407,9 +407,9 @@ impl GameWindow {
         });
     }
 
-    /// The client area in physical pixels.
+    /// The client area in physical pixels (0 x 0 for a stale handle).
     pub fn client_size(self) -> (i32, i32) {
-        let size = snapshot().as_ref().map(|info| info.size).unwrap_or_default();
+        let size = snapshot().as_ref().filter(|info| info.id == self.0).map(|info| info.size).unwrap_or_default();
         (size.width as i32, size.height as i32)
     }
 
@@ -423,9 +423,9 @@ impl GameWindow {
         display_size(false, true)
     }
 
-    /// The renderer borrows these handles for the lifetime of the window.
+    /// The renderer borrows these handles for the lifetime of the window (None for a stale handle).
     pub fn native(self) -> Option<NativeWindow> {
-        snapshot().as_ref().and_then(|info| info.native).map(Native::export)
+        snapshot().as_ref().filter(|info| info.id == self.0).and_then(|info| info.native).map(Native::export)
     }
 }
 
@@ -531,6 +531,9 @@ mod tests {
         assert_ne!(next, window);
         window.destroy();
         assert_eq!(GameWindow::current(), Some(next));
+        // ... nor answer for it.
+        assert_eq!((window.client_size(), next.client_size()), ((0, 0), (640, 480)));
+        assert!(window.native().is_none());
         next.destroy();
         assert!(GameWindow::current().is_none());
         SIM_MODE.set(0);

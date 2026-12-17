@@ -1,11 +1,10 @@
 //! Test doubles: a [`Backend`] that records its calls and a [`Platform`] driven by fields.
 #![allow(clippy::type_complexity)]
 
+use ee_base::plat_winit::GameWindow;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_void;
 
-use crate::gx::abi::NativeWindow;
 use crate::gx::gx::*;
 use crate::gx::modes::DisplayInfo;
 use crate::gx::surface::SurfaceId;
@@ -29,18 +28,11 @@ impl Platform for FakePlatform {
     fn log(&self, line: &str) {
         self.logs.borrow_mut().push(line.to_owned());
     }
-    fn client_size(&self, _window: *mut c_void) -> (i32, i32) {
+    fn client_size(&self, _window: GameWindow) -> (i32, i32) {
         self.client
     }
     fn display_info(&self) -> DisplayInfo {
         DisplayInfo { logical: self.logical, pixels: self.pixels }
-    }
-    fn native_window(&self, _window: *mut c_void) -> NativeWindow {
-        NativeWindow {
-            kind: crate::gx::abi::NativeKind::Win32,
-            display: std::ptr::dangling_mut(),
-            window: 2 as *mut c_void,
-        }
     }
     fn now_ms(&self) -> u64 {
         self.now_ms.get()
@@ -68,14 +60,11 @@ impl Platform for PlatformBase {
     fn log(&self, line: &str) {
         crate::gx::plat::gx_log(line);
     }
-    fn client_size(&self, _window: *mut c_void) -> (i32, i32) {
+    fn client_size(&self, _window: GameWindow) -> (i32, i32) {
         (0, 0)
     }
     fn display_info(&self) -> DisplayInfo {
         DisplayInfo { logical: None, pixels: self.pixels }
-    }
-    fn native_window(&self, _window: *mut c_void) -> NativeWindow {
-        NativeWindow::default()
     }
     fn now_ms(&self) -> u64 {
         ee_base::plat_core::time::milliseconds64()

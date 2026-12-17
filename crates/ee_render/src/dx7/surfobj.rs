@@ -175,16 +175,17 @@ impl Objects {
         self.call(EeDx7ObjOp::WindowDelete, window, 0, 0);
     }
 
-    /// A `GEWindow`'s platform window.
+    /// A `GEWindow`'s platform window (none: a window without one).
     ///
     /// # Safety
     /// `window` is a live `GEWindow`.
-    pub unsafe fn window_os(self, window: H) -> H {
-        if cfg!(test) {
-            self.call(EeDx7ObjOp::WindowOs, window, 0, 0) as H
+    pub unsafe fn window_os(self, window: H) -> Option<GameWindow> {
+        let raw = if cfg!(test) {
+            self.call(EeDx7ObjOp::WindowOs, window, 0, 0) as usize
         } else {
-            (*crate::ge::cppobj::plain::<crate::ge::smallobj::EeGeWin>(window.expose_provenance())).os_window()
-        }
+            (*crate::ge::cppobj::plain::<crate::ge::smallobj::EeGeWin>(window.expose_provenance())).os_window().addr()
+        };
+        GameWindow::from_raw(raw)
     }
 
     /// `TSThread::DispatchWindowEvents()`.

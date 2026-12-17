@@ -277,9 +277,10 @@ impl Gx for ReplayGx {
         trace(format!("gx dd mode {} {width} {height} {bits} -> {:08x}", dd.get(), res as u32));
         GxError::check(res)
     }
-    fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError> {
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError> {
         let res = result(8);
-        trace(format!("gx dd coop {} window {} {flags:08x} -> {:08x}", dd.get(), window as usize as i32, res as u32));
+        let window = window.map_or(0, GameWindow::to_raw) as i32;
+        trace(format!("gx dd coop {} window {window} {flags:08x} -> {:08x}", dd.get(), res as u32));
         GxError::check(res)
     }
     fn test_cooperative_level(&mut self, _dd: GxDisplay) -> Result<(), GxError> {

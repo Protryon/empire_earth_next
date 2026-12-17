@@ -4,7 +4,6 @@
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
 
 use crate::dx7::screen::CaptureState;
-use std::ffi::c_void;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
 
@@ -243,7 +242,7 @@ pub fn dd_set_display_mode(dd: DirectDrawId, width: u32, height: u32, bits: u32)
     })
 }
 
-pub fn dd_set_cooperative_level(dd: DirectDrawId, window: *mut c_void, flags: u32) {
+pub fn dd_set_cooperative_level(dd: DirectDrawId, window: Option<ee_base::plat_winit::GameWindow>, flags: u32) {
     with(|display| {
         let object = display.displays.get_mut(dd.index());
         object.window = window;
@@ -285,10 +284,10 @@ pub fn dd_create_device(target: SurfaceId) -> DeviceId {
 pub fn surface_release(surface: SurfaceId) -> u32 {
     let guard = system::lock();
     let mut display = guard.display.borrow_mut();
-    let window = display.gx.s(surface).is_primary.then_some(display.gx.s(surface).native);
+    let window = display.gx.s(surface).window.filter(|_| display.gx.s(surface).is_primary);
     let left = display.gx.release(surface);
-    if let Some(window) = window.filter(|w| left == 0 && !w.window.is_null()) {
-        guard.presenter.borrow_mut().forget(&window);
+    if let Some(window) = window.filter(|_| left == 0) {
+        guard.presenter.borrow_mut().forget(window);
     }
     left
 }

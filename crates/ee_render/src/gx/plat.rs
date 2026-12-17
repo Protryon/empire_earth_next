@@ -3,7 +3,6 @@
 use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::gx::abi::NativeWindow;
 use crate::gx::gx::Platform;
 use crate::gx::modes::DisplayInfo;
 
@@ -34,16 +33,12 @@ impl Platform for RealPlatform {
         gx_log(line);
     }
 
-    fn client_size(&self, _window: *mut c_void) -> (i32, i32) {
-        GameWindow::current().map_or((0, 0), GameWindow::client_size)
+    fn client_size(&self, window: GameWindow) -> (i32, i32) {
+        window.client_size()
     }
 
     fn display_info(&self) -> DisplayInfo {
         DisplayInfo { logical: primary_display_logical_size(), pixels: primary_display_size() }
-    }
-
-    fn native_window(&self, window: *mut c_void) -> NativeWindow {
-        GameWindow::from_raw(window.addr()).and_then(GameWindow::native).unwrap_or_default()
     }
 
     fn now_ms(&self) -> u64 {

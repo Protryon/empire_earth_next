@@ -1,7 +1,5 @@
 //! `GXDirectDraw` (IDirectDraw7 + IDirect3D7): the display object, its modes and `CreateSurface`.
 
-use std::ffi::c_void;
-
 use crate::gx::abi::*;
 use crate::gx::device::Device;
 use crate::gx::format::Format;
@@ -11,7 +9,7 @@ use crate::gx::surface::{Surface, SurfaceId};
 
 pub struct DirectDraw {
     pub references: u32,
-    pub window: *mut c_void,
+    pub window: Option<ee_base::plat_winit::GameWindow>,
     pub cooperative_flags: u32,
     pub mode_width: u32,
     pub mode_height: u32,
@@ -22,14 +20,7 @@ impl DirectDraw {
     /// A display object at the desktop's size in 32 bits.
     pub fn new(info: &modes::DisplayInfo) -> DirectDraw {
         let (mode_width, mode_height) = modes::desktop_size(info);
-        DirectDraw {
-            references: 1,
-            window: std::ptr::null_mut(),
-            cooperative_flags: 0,
-            mode_width,
-            mode_height,
-            mode_bits: 32,
-        }
+        DirectDraw { references: 1, window: None, cooperative_flags: 0, mode_width, mode_height, mode_bits: 32 }
     }
 
     pub fn display_mode(&self) -> GxSurfaceDesc {
@@ -90,9 +81,6 @@ pub fn create_surface<B: Backend, P: Platform>(
         s.height = dd.mode_height;
         s.pixel_format = mode_format(dd.mode_bits);
         s.window = dd.window;
-        if !dd.window.is_null() {
-            s.native = gx.plat.native_window(dd.window);
-        }
     } else {
         s.width = desc.dwWidth as u32;
         s.height = desc.dwHeight as u32;

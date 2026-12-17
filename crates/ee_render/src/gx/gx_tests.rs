@@ -51,7 +51,7 @@ fn drained(g: &mut G) -> Vec<Call> {
 
 fn primary(g: &mut G) -> SurfaceId {
     let mut display = dd();
-    display.window = std::ptr::dangling_mut();
+    display.window = GameWindow::from_raw(1);
     g.plat.client = (1024, 768);
     directdraw::create_surface(
         g,
@@ -502,7 +502,7 @@ fn setup_present(g: &mut G) -> (SurfaceId, SurfaceId) {
 fn flip_presents_the_last_attached_non_z_surface() {
     let mut g = gx();
     let mut display = dd();
-    display.window = std::ptr::dangling_mut();
+    display.window = GameWindow::from_raw(1);
     g.plat.client = (1024, 768);
     let p = directdraw::create_surface(
         &mut g,

@@ -165,7 +165,7 @@ fn smoke_test() -> i32 {
         eprintln!("smoke test: no wgpu device (no GPU adapter)");
         return 2;
     };
-    gx::dd_set_cooperative_level(dd, std::ptr::without_provenance_mut(window.to_raw()), GXSCL_NORMAL);
+    gx::dd_set_cooperative_level(dd, Some(window), GXSCL_NORMAL);
     let surface = |caps: u32, width: u32, height: u32| {
         let mut desc = GxSurfaceDesc {
             dwSize: std::mem::size_of::<GxSurfaceDesc>() as _,

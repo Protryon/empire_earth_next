@@ -1,10 +1,9 @@
 //! A DirectDraw surface's plain data and its CPU-side operations (the copy in the pixel format, CPUBlt). GPU work goes
 //! through `gx::Gx`.
 
-use std::ffi::c_void;
-
 use crate::gx::abi::*;
 use crate::gx::format::Format;
+use ee_base::plat_winit::GameWindow;
 
 pub type SurfaceId = usize;
 
@@ -17,8 +16,8 @@ pub struct Surface {
     pub height: u32,
     pub pixel_format: GxPixelFormat,
     pub format: Format,
-    pub window: *mut c_void,
-    pub native: NativeWindow,
+    /// The window a primary surface shows in (its display's cooperative-level window).
+    pub window: Option<GameWindow>,
     pub is_primary: bool,
     pub is_z: bool,
     pub is_texture: bool,
@@ -56,8 +55,7 @@ impl Default for Surface {
             height: 0,
             pixel_format: GxPixelFormat::default(),
             format: Format::default(),
-            window: std::ptr::null_mut(),
-            native: NativeWindow::default(),
+            window: None,
             is_primary: false,
             is_z: false,
             is_texture: false,

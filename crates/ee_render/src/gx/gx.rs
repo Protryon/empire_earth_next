@@ -2,7 +2,6 @@
 //! tracking and presentation. Everything that talks to a GPU goes through [`Backend`], so all of this runs against a fake
 //! in `cargo test`; the real backend is thin (`gpu.rs`).
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -13,6 +12,7 @@ use crate::gx::modes::{self, DisplayInfo};
 use crate::gx::stats::DrawStats;
 use crate::gx::surface::{cpu_blt, CpuView, Surface, SurfaceId};
 use crate::gx::uniform::{self, BlitUniform};
+pub use ee_base::plat_winit::GameWindow;
 
 pub const UNIFORM_RING_SIZE: u64 = 8 << 20;
 pub const UNIFORM_BINDING: u64 = 2048;
@@ -114,9 +114,8 @@ pub struct LiveCounts {
 pub trait Platform {
     fn env(&self, name: &str) -> Option<String>;
     fn log(&self, line: &str);
-    fn client_size(&self, window: *mut c_void) -> (i32, i32);
+    fn client_size(&self, window: GameWindow) -> (i32, i32);
     fn display_info(&self) -> DisplayInfo;
-    fn native_window(&self, window: *mut c_void) -> NativeWindow;
     fn now_ms(&self) -> u64;
     fn now_us(&self) -> u64;
     fn sleep_us(&self, microseconds: u64);
@@ -135,7 +134,7 @@ pub struct PresentRequest {
 /// A frame ready for its window (`Gx::prepare_present`): the presenter's inputs.
 #[derive(Clone, Copy, Debug)]
 pub struct PresentFrame {
-    pub window: NativeWindow,
+    pub window: GameWindow,
     /// the window's client area, in pixels
     pub client: (u32, u32),
     /// the surface whose texture is the frame (None: none, the frame is white)
@@ -183,7 +182,7 @@ impl PendingText {
     /// The drawing target of the callback.
     pub fn font_target(&mut self) -> PlatFontTarget {
         PlatFontTarget {
-            mPixels: self.bits.as_mut_ptr() as *mut c_void,
+            mPixels: self.bits.as_mut_ptr() as *mut std::ffi::c_void,
             mPitch: self.pitch,
             mWidth: self.width as i32,
             mHeight: self.height as i32,
@@ -882,9 +881,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
 
     /// A present of `source` on the window of `primary` would run if it has a window; the caller runs the hook.
     pub fn request_present(&self, primary: SurfaceId, source: SurfaceId, wait: bool) -> Option<PresentRequest> {
-        if self.s(primary).window.is_null() {
-            return None;
-        }
+        self.s(primary).window?;
         Some(PresentRequest { primary, source, wait })
     }
 
@@ -932,7 +929,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     pub fn prepare_present(&mut self, request: &PresentRequest) -> Option<PresentFrame> {
         let PresentRequest { primary, source, wait } = *request;
         self.last_present_source = Some(source);
-        let (client_width, client_height) = self.plat.client_size(self.s(primary).window);
+        let window = self.s(primary).window?;
+        let (client_width, client_height) = self.plat.client_size(window);
         if client_width <= 0 || client_height <= 0 {
             return None;
         }
@@ -952,7 +950,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         }
         self.submit();
         Some(PresentFrame {
-            window: self.s(primary).native,
+            window,
             client: (client_width as u32, client_height as u32),
             texture: self.sampled_texture(source),
             wait,
@@ -1209,7 +1207,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let source_rect = source_rect.unwrap_or_else(|| self.s(source).whole());
         let (width, height) = (source_rect.right - source_rect.left, source_rect.bottom - source_rect.top);
         let (client_width, client_height) =
-            if self.s(primary).window.is_null() { (0, 0) } else { self.plat.client_size(self.s(primary).window) };
+            self.s(primary).window.map_or((0, 0), |window| self.plat.client_size(window));
         let frame = source_rect.left == 0
             && source_rect.top == 0
             && width == self.s(source).width as i32

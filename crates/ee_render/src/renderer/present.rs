@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ee_base::plat_ui::window::{NativeKind, NativeWindow};
+use ee_base::plat_winit::GameWindow;
 use wgpu::{PresentMode, SurfaceTargetUnsafe, TextureFormat};
 
 use crate::gx::gx::PresentHook;
@@ -123,7 +124,7 @@ impl FrameLimiter {
 
 /// A frame for a window.
 pub struct Present<'a> {
-    pub window: NativeWindow,
+    pub window: GameWindow,
     /// the window's client area, in pixels
     pub client: (u32, u32),
     /// the frame and its texture's size
@@ -281,7 +282,7 @@ impl CopyPass {
 
 /// The game's presents: one swap chain per window, the capture hook, the frame pacing.
 pub struct Presenter {
-    swaps: HashMap<usize, Swap>,
+    swaps: HashMap<GameWindow, Swap>,
     copy: Option<CopyPass>,
     /// the GPU work of the last presented frames, oldest first
     frames: VecDeque<Arc<AtomicBool>>,
@@ -312,9 +313,9 @@ impl Presenter {
         }
     }
 
-    /// The window (its platform handle, [`NativeWindow::window`]) is gone: its swap chain goes with it.
-    pub fn forget(&mut self, window: &NativeWindow) {
-        self.swaps.remove(&window.window.addr());
+    /// The window is gone: its swap chain goes with it.
+    pub fn forget(&mut self, window: GameWindow) {
+        self.swaps.remove(&window);
     }
 
     /// Shows `present.frame` in its window; false when nothing was shown (no surface for the window, or no image
@@ -322,10 +323,11 @@ impl Presenter {
     pub fn present(&mut self, gpu: &Gpu, present: &Present<'_>) -> bool {
         let no_vsync = *self.no_vsync.get_or_insert_with(|| std::env::var_os("EE_GX_NOVSYNC").is_some());
         let unthrottled = !present.wait || present.frame_limit != 0 || no_vsync;
-        let swap = match self.swaps.entry(present.window.window.addr()) {
+        let swap = match self.swaps.entry(present.window) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let Some(surface) = create_swap_surface(&gpu.instance, &present.window) else { return false };
+                let Some(native) = present.window.native() else { return false };
+                let Some(surface) = create_swap_surface(&gpu.instance, &native) else { return false };
                 entry.insert(Swap { surface, state: SwapState::default() })
             }
         };

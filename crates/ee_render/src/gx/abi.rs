@@ -166,8 +166,6 @@ pub struct PlatFontTarget {
 /// `PLAT_FONT_TARGET_PREMULTIPLIED`.
 pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
 
-pub use ee_base::plat_ui::window::{NativeKind, NativeWindow};
-
 #[cfg(test)]
 mod tests {
     use super::*;
