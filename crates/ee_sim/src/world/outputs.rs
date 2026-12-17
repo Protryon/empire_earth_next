@@ -81,6 +81,8 @@ pub enum Output {
     ShowEpochName,
     TechMedia(crate::tech::node_media::Media),
     ScenarioSound(std::num::NonZeroUsize),
+    /// One-shot file request. No sample or device instance is returned.
+    ScenarioSoundFile(Vec<u8>),
     #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
@@ -120,6 +122,10 @@ impl MediaRequest {
     #[cfg(test)]
     pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
         Self(Output::UpgradeMedia(request))
+    }
+
+    pub(crate) fn scenario_sound_file(prefix: &[u8], filename: &[u8]) -> Self {
+        Self(Output::ScenarioSoundFile([b"Sounds\\".as_slice(), prefix, filename].concat()))
     }
 
     pub(crate) fn audio(request: crate::units::audio::Audio) -> Self {

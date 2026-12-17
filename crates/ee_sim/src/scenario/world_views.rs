@@ -217,6 +217,16 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Self { world, view, offline: None }
     }
 
+    /// Dialogue speakers are resolved against the currently installed
+    /// player roster after the object evaluation returns.
+    pub(super) fn dialogue(
+        &self,
+        effect: crate::ids::ScenarioElementId,
+        object: crate::ids::ScenarioElementId,
+    ) -> super::media_effects::DialogueMedia {
+        super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
+    }
+
     pub(super) fn manager(self, id: crate::ids::ScenarioManagerId) -> Option<&'a mut super::store::ScenarioManager> {
         self.world.scenario_mut().manager_mut(id)
     }
@@ -911,16 +921,6 @@ impl<'a> ScenarioRecords<'a> {
         ids.map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(self.world, id)))
     }
 
-    /// Dialogue speakers are resolved against the currently installed
-    /// player roster after the object evaluation returns.
-    pub(super) fn dialogue(
-        &self,
-        effect: crate::ids::ScenarioElementId,
-        object: crate::ids::ScenarioElementId,
-    ) -> super::media_effects::DialogueMedia {
-        super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
-    }
-
     pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {
         super::event::EventTargets::new(self.world)
     }
@@ -1489,7 +1489,6 @@ impl ScenarioRecords<'_> {
 /// stable world address and read individual fields at the point of use.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
-    #[cfg(not(test))]
     pub(super) inputs: super::round::OfflineInputs<'w>,
     #[cfg(not(test))]
     pub(super) offline_speed: Option<f32>,

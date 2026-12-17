@@ -736,6 +736,9 @@ impl WorldCell {
                         self.update(Location::caller(), |world| source.failed(world));
                     }
                 }
+                Output::ScenarioSoundFile(path) => {
+                    crate::gamecpp::startup::load_sound(&path, true);
+                }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
                 }

@@ -500,7 +500,13 @@ pub mod game {
         Resolved(i64),
     }
 
-    impl<G: ScenarioGame> Round<'_, G> {
+    impl<'w, G: ScenarioGame> Round<'w, G> {
+        /// Snapshot the campaign prefix at the same boundary as the tick inputs.
+        pub fn with_sound_prefix(mut self, prefix: &'w [u8]) -> Self {
+            self.host.scene.inputs.sound_prefix = prefix;
+            self
+        }
+
         /// Assemble capture before the world is released, including any
         /// trigger that just returned from a reentrant condition callback.
         fn advance(&mut self, world: &mut crate::World) -> (round::Work, sm_capture::RoundRecords) {
@@ -846,6 +852,11 @@ pub mod game {
             }
         }
 
+        /// Pending effects use the same prefix as ordinary scenario rounds.
+        pub fn with_sound_prefix(mut self, prefix: &'w [u8]) -> Self {
+            self.scene.inputs.sound_prefix = prefix;
+            self
+        }
         /// Pin the original manager before releasing its previous media.
         pub fn prepare_media(&mut self) -> mc::MediaRelease {
             let manager = self.scene.manager().expect("live manager");
