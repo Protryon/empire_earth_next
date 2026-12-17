@@ -386,6 +386,34 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
             assert!(w.graph_searches.get(graph).is_none());
             assert_eq!(super::super::path_search::tile_info_in(w, tile, false).machine_type, 0);
         });
+
+        for queue in [Queue::Graph, Queue::Tile] {
+            let node = m.new_node(host, 0, 0);
+            match queue {
+                Queue::Graph => m.node_mut(node).graph_machine = host.new_graph(1, 5),
+                Queue::Tile => m.node_mut(node).path_machine = host.new_tile(TileSpec { map: 0x77, kind: 1 }),
+            }
+            let action = Expansion::prepare(m, queue, node, false).unwrap();
+            queue.entries(m).push_back(node);
+            m.active.push((action.pool, node));
+            m.reset(host);
+            let replacement = m.new_node(host, 0, 0);
+            assert_eq!(node, replacement);
+            m.node_mut(replacement).tile = (9, 7);
+            probe.writes.store(0, Ordering::Relaxed);
+            assert!(action.invalidated(m, host));
+            assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+            assert!(m.spare_paths.is_empty() && m.spare_graphs.is_empty() && m.free.is_empty());
+            assert_eq!(m.node(replacement).tile, (9, 7));
+            owner.inspect(|w| match queue {
+                Queue::Graph => assert!(w.graph_searches.get(action.machine).is_none()),
+                Queue::Tile => {
+                    assert_eq!(super::super::path_search::tile_info_in(w, action.machine, false).machine_type, 0)
+                }
+            });
+            m.active.pop();
+            m.reset(host);
+        }
     })
     .unwrap();
 }
