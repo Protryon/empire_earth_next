@@ -97,18 +97,13 @@ mod imp {
     use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationA;
     use windows_sys::Win32::System::Com::CoUninitialize;
     use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringA;
-    use windows_sys::Win32::System::SystemInformation::{GetVersion, GetWindowsDirectoryA};
+    use windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryA;
     use windows_sys::Win32::System::Threading::CreateMutexA;
     use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA;
 
     pub fn language() -> u16 {
         // SAFETY: no arguments.
         unsafe { GetUserDefaultLangID() }
-    }
-
-    pub fn version() -> u32 {
-        // SAFETY: no arguments.
-        unsafe { GetVersion() }
     }
 
     pub fn shutdown() {
@@ -202,10 +197,6 @@ mod imp {
         language_id(locale.as_deref())
     }
 
-    pub fn version() -> u32 {
-        0x0a00_000a
-    }
-
     pub fn shutdown() {}
 
     pub fn machine_id() -> Option<u32> {
@@ -277,11 +268,6 @@ pub fn system_language_id() -> u16 {
     imp::language()
 }
 
-/// The system's version as Win32's `GetVersion` packs it.
-pub fn system_version() -> u32 {
-    imp::version()
-}
-
 /// The system's part of the game's shutdown (Windows: COM).
 pub fn system_shutdown() {
     imp::shutdown()
@@ -320,25 +306,24 @@ pub fn debug_output(text: &CStr) {
 /// Rust's and the native libraries', go to it.
 pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
     let file = std::fs::File::create(path)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::IntoRawHandle;
-        use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
-        // SAFETY: the handle is a file this process owns; it is handed to the process's standard error, which
-        // keeps it open for the rest of the run
-        if unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) } == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-    }
     #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        // SAFETY: both descriptors are open; descriptor 2 becomes a copy of the file's, which then closes
-        if unsafe { libc::dup2(file.as_raw_fd(), 2) } < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+    use std::os::fd::AsRawFd;
+    #[cfg(windows)]
+    use {std::os::windows::io::IntoRawHandle, windows_sys::Win32::System::Console::*};
+    // SAFETY: the file is open and this process's. Windows: its handle becomes standard error's, which keeps it
+    // open for the rest of the run. POSIX: descriptor 2 becomes a copy of the file's, which then closes.
+    let replaced = unsafe {
+        #[cfg(windows)]
+        let replaced = SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) != 0;
+        #[cfg(unix)]
+        let replaced = libc::dup2(file.as_raw_fd(), 2) >= 0;
+        replaced
+    };
+    if replaced {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -426,7 +411,6 @@ mod tests {
     #[test]
     fn system_facts() {
         let _ = system_language_id();
-        assert_ne!(system_version(), 0);
         assert!(machine_id().is_some(), "machine id found");
     }
 
