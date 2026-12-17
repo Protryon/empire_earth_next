@@ -505,7 +505,7 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
         world::{GoalKind, Map},
     };
     let slot = PlayerId::new(1).unwrap();
-    for (action, task) in [(5, 2), (6, 0), (6, 2)] {
+    for (action, task) in [(5, 2), (6, 0), (6, 2), (7, 0)] {
         let mut s = Session::new();
         let stats = install_upgrades(&s);
         s.owner.update(|world| {
@@ -580,20 +580,69 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
             assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
             world.initialize_player_groups(slot);
         });
+        assert_eq!(
+            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+            Err(EffectError::Unsupported { kind: 1, action })
+        );
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), 37);
+            let source = world.units_mut().get_mut(s.key).unwrap();
+            assert!(!source.complex.mIsDetachedFromAI);
+            ee_sim::units::goals::grow_unit_goal_queues(source, 1);
+        });
         apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
         s.owner.inspect(|world| {
             assert!(WorldView::from_world(world).is_none());
             let source = world.units().get(s.key).unwrap();
-            assert!(source.complex.mIsDetachedFromAI && source.complex.mIsDeletable);
+            let queued = source.owned_goal_queue(0).unwrap().goal(0).expect("installed member order");
+            let order = &world.goals().get_raw(queued).unwrap().state;
             let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
             assert_eq!(groups.pending.len(), 1);
             let group = world.groups().get_raw(groups.pending[0]).unwrap();
             assert_eq!(group.units, [world.units().handle_of(s.key).unwrap()]);
-            let GoalKind::Location(goal) = &world.goals().get_raw(group.goal).unwrap().state else {
-                panic!("move goal")
-            };
+            let plan = &world.goals().get_raw(group.goal).unwrap().state;
+            if action == 7 {
+                assert!(matches!(plan, GoalKind::Explore(_)));
+                assert!(matches!(order, GoalKind::Explore(_)));
+                return;
+            }
+            assert!(source.complex.mIsDetachedFromAI && source.complex.mIsDeletable);
+            assert!(matches!(order, GoalKind::Location(_)));
+            let GoalKind::Location(goal) = plan else { panic!("move goal") };
             assert_eq!(goal.location, [3., 4., 0.]);
             assert_eq!(goal.forced_move, task == 0);
         });
     }
+}
+
+#[test]
+fn gradual_facing_queues_a_turn_at_the_current_position() {
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    s.owner.update(|world| {
+        world.upgrade_mut(stats).unwrap().fields.mMaxAngularVelocity = 1.;
+        let unit = world.units_mut().get_mut(s.key).unwrap();
+        unit.physical_model.location.m[0][3] = 2.5;
+        unit.physical_model.location.m[1][3] = 3.5;
+        unit.physical_model.location.m[2][3] = 1.;
+        ee_sim::units::goals::grow_unit_goal_queues(unit, 1);
+    });
+    let face =
+        s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 11, mAttributeAmount: 90, ..Default::default() });
+    apply_offline(&s.owner, &mut s.round.victory, face, false, &mut 0.).unwrap();
+    s.owner.inspect(|world| {
+        let unit = world.units().get(s.key).unwrap();
+        let goal = unit.owned_goal_queue(0).unwrap().goal(0).expect("turn");
+        let ee_sim::world::GoalKind::Location(turn) = &world.goals().get_raw(goal).unwrap().state else {
+            panic!("turn location")
+        };
+        assert!(turn.forced_move && turn.should_face);
+        assert_eq!(turn.location, [2.5, 3.5, 1.]);
+        assert!((turn.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    });
+    let stop = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 7, mStance: 1, ..Default::default() });
+    apply_offline(&s.owner, &mut s.round.victory, stop, false, &mut 0.).unwrap();
+    s.owner.inspect(|world| {
+        assert!(world.units().get(s.key).unwrap().owned_goal_queue(0).unwrap().is_empty());
+    });
 }
