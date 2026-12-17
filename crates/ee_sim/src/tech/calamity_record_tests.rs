@@ -465,9 +465,22 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
     use crate::tech::calamity_update::kind;
     for version in [(0, 29), (0, 30), (1, 0)] {
         let db = Calamities::default();
-        for (handle, kind) in [(1, kind::FIRE), (2, kind::VOLCANO), (3, kind::PLAGUE), (4, kind::LEPROSY)] {
-            db.restore(handle, kind, version);
-        }
+        let rows = [kind::FIRE, kind::VOLCANO, kind::PLAGUE, kind::LEPROSY];
+        db.replace_classes(
+            rows.into_iter()
+                .enumerate()
+                .map(|(i, kind)| Some(ClassSnapshot { handle: i as u64 + 1, kind, ..Default::default() }))
+                .collect(),
+        );
+        let slots = [1, 2, 3, 4].map(|handle| {
+            let mut record = CalamityHead::empty();
+            record.links.mClass = handle;
+            let Some(saved) = db.stage_restore(record, version) else { return 0 };
+            let restored = saved.links.mClass;
+            db.add_active(restored, rows[restored - 1]);
+            restored
+        });
+        assert_eq!(slots, if version == (0, 29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] });
         let expected = if version == (0, 29) { vec![2] } else { vec![1, 2, 3, 4] };
         assert_eq!(db.active_handles(), expected);
     }

@@ -433,13 +433,11 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
     ee_sim::tech::calamity_record::checksum(cal(c), [at.x, at.y, at.z], tile)
 }
 
-/// `Restore`: the loaded calamities (`list`, the calamity chunk's; nulls skipped) replace the active ones; saves
-/// before 0.30 drop kinds 7, 8 and 10 (not deleted).
+/// Install every repaired record. Rejected file slots were left empty
+/// before the contagion manager resolved its links.
 pub fn calamity_restore(
     owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
-    major: u32,
-    minor: u32,
     list: &mut [P],
 ) {
     let index = &env.calamities;
@@ -455,7 +453,7 @@ pub fn calamity_restore(
             // box without moving the address used by restored links.
             index.activate_order(super::take_boxed(c), &class);
         } else {
-            index.restore(c, class.kind, (major, minor));
+            index.add_active(c, class.kind);
         }
     }
 }
@@ -864,7 +862,7 @@ mod tests {
         };
         let mut list = [make(), 0, make()];
         let expected = [list[0], list[2]];
-        calamity_restore(&owner, env, 0, 30, &mut list);
+        calamity_restore(&owner, env, &mut list);
         assert_eq!(list, [0; 3]);
         assert_eq!(db.active_handles(), expected);
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
