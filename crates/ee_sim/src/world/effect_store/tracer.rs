@@ -367,6 +367,19 @@ impl ProjectileClock {
         };
         Projectile { clock: self, victim, impact: None }
     }
+    pub(super) fn beam(beam: &Tracer, fields: &ee_data::tables::EeDataGraphicEffectFields, has_impact: bool) -> Self {
+        Self::Beam(BeamClock::new(
+            beam,
+            &TracerTick {
+                duration: fields.mDuration,
+                hit_age: fields.mParam5,
+                impact_age: fields.mParam7,
+                has_impact,
+                ..Default::default()
+            },
+        ))
+    }
+
     /// Admission follows setup (or file load), even if setup reported a
     /// media error. Use the record's kind, since a borrowed table row can
     /// revert to a different kind after construction.
@@ -379,18 +392,11 @@ impl ProjectileClock {
     ) -> Option<Self> {
         match kind.0 {
             0x21 | 0x26 => Some(Self::Shot(shot)),
-            0x40 => {
-                let tick = table
-                    .read(graphic, |row| TracerTick {
-                        duration: row.fields.mDuration,
-                        hit_age: row.fields.mParam5,
-                        impact_age: row.fields.mParam7,
-                        has_impact: row.linked[0] != 0,
-                        ..Default::default()
-                    })
-                    .unwrap_or_default();
-                Some(Self::Beam(BeamClock::new(beam, &tick)))
-            }
+            0x40 => Some(
+                table
+                    .read(graphic, |row| Self::beam(beam, &row.fields, row.linked[0] != 0))
+                    .unwrap_or_else(|| Self::Beam(BeamClock::new(beam, &TracerTick::default()))),
+            ),
             _ => None,
         }
     }

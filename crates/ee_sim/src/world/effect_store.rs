@@ -9,6 +9,7 @@ pub mod launch;
 pub mod lifetime;
 pub mod particle;
 pub mod plume;
+pub mod projectile;
 pub mod smoke;
 pub mod tracer;
 pub mod wall;

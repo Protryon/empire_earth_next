@@ -165,7 +165,7 @@ impl ManagerHost for Objects<'_> {
     fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
         record(e, |r| r.handle)
     }
-    fn registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::Projectile>) {
+    fn loaded_registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::Projectile>) {
         use effect_store::tracer::{ProjectileClock, ShotFlight};
         arena::with(ep(e), |fx| {
             let r = &fx.record;
@@ -462,8 +462,15 @@ impl EeGfxEffectManager {
         if !plan.create {
             return (plan.result, None);
         }
-        let e = effect_ctor::construct(self.units, token, args, &g, geometry);
-        effect_manager::create(&mut Store(self), &mut Objects::of(token, self), e.key(), plan.saved, reserved)
+        let (e, projectile) = effect_ctor::construct(self.units, token, args, &g, geometry);
+        effect_manager::create(
+            &mut Store(self),
+            &mut Objects::of(token, self),
+            e.key(),
+            plan.saved,
+            reserved,
+            projectile,
+        )
     }
 
     /// An entry point (`CreateUnitEffect` .. `CreateWeatherEffect`): its result and the new effect's handle

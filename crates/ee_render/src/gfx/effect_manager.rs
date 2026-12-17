@@ -4,6 +4,7 @@
 //! can enqueue work and create more effects in this same manager.
 
 use crate::gfx::effect_state::EffectFile;
+use ee_sim::world::effect_store::tracer::Projectile;
 use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
 
 /// `kNoEffectHandle`.
@@ -19,7 +20,7 @@ pub trait StoreAccess {
 pub trait ManagerHost {
     fn kind(&mut self, e: EffectPtr) -> i32;
     fn handle(&mut self, e: EffectPtr) -> u32;
-    fn registration(&mut self, e: EffectPtr) -> (u32, Option<ee_sim::world::effect_store::tracer::Projectile>) {
+    fn loaded_registration(&mut self, e: EffectPtr) -> (u32, Option<Projectile>) {
         (self.handle(e), None)
     }
     fn set_handle(&mut self, e: EffectPtr, handle: u32);
@@ -44,8 +45,13 @@ pub trait ManagerHost {
 }
 
 /// `AddEffect`: the effect first in the list, indexed under a new handle (`new_handle`) or its own, referenced.
-pub fn add_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, new_handle: bool) {
-    let (own, projectile) = h.registration(e);
+fn add_effect<S: StoreAccess, H: ManagerHost>(
+    s: &mut S,
+    h: &mut H,
+    e: EffectPtr,
+    new_handle: bool,
+    (own, projectile): (u32, Option<Projectile>),
+) {
     let handle = s.with(|s| s.admit(e, new_handle, own, projectile));
     h.set_handle(e, handle);
     h.reference(e);
@@ -65,6 +71,7 @@ pub fn create<S: StoreAccess, H: ManagerHost>(
     e: EffectPtr,
     saved: bool,
     reserved: Option<u32>,
+    projectile: Option<Projectile>,
 ) -> (i32, Option<u32>) {
     if e == 0 {
         return (0, None);
@@ -76,7 +83,8 @@ pub fn create<S: StoreAccess, H: ManagerHost>(
     if let Some(handle) = reserved {
         h.set_handle(e, handle);
     }
-    add_effect(s, h, e, reserved.is_none());
+    let own = h.handle(e);
+    add_effect(s, h, e, reserved.is_none(), (own, projectile));
     (result, Some(h.handle(e)))
 }
 
@@ -149,7 +157,8 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
             result = h.load(e, file);
             let handle = h.handle(e);
             let new_handle = major == 0 && minor <= 0xc8 && (handle == NO_HANDLE || handle > last);
-            add_effect(s, h, e, new_handle);
+            let registration = h.loaded_registration(e);
+            add_effect(s, h, e, new_handle, registration);
         }
         i += 1;
     }
@@ -476,7 +485,7 @@ mod tests {
             false,
             false,
         );
-        create(s, h, e, p.saved, None);
+        create(s, h, e, p.saved, None, None);
         e
     }
 
@@ -484,9 +493,9 @@ mod tests {
     fn creation_sets_up_then_adds_under_a_new_handle() {
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(create(&mut s, &mut h, 0, true, None), (0, None));
+        assert_eq!(create(&mut s, &mut h, 0, true, None, None), (0, None));
         let a = h.new_fx(Fx { kind: 0x3b, saved: true, handle: 77, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, a, false, None), (0x3b, Some(1)));
+        assert_eq!(create(&mut s, &mut h, a, false, None, None), (0x3b, Some(1)));
         assert_eq!(h.log, vec![format!("unsaved {a}"), format!("setup {a}")]);
         assert!(!h.fx[&a].saved);
         assert_eq!(h.fx[&a].refs, 2);
@@ -496,12 +505,28 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_visual_setup_does_not_change_a_projectile_deadline() {
+        use ee_sim::world::effect_store::tracer::{ProjectileClock, ShotFlight};
+        let mut s = Plain(EffectStore::new());
+        let mut h = Host::default();
+        let e = h.new_fx(Fx { kind: 0x21, ..Fx::default() });
+        let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.5 }).bind(None, None);
+        assert_eq!(create(&mut s, &mut h, e, true, None, Some(shot)), (0x21, Some(1)));
+        let owner = &crate::gfx::effect_obj::tests::MockUnits;
+        for count in [1, 1, 0] {
+            update(owner, &mut s, &mut h, EffectTick { tick_time: 1., ..Default::default() });
+            assert_eq!(s.0.count(), count);
+        }
+        assert!(!h.fx.contains_key(&e));
+    }
+
+    #[test]
     fn a_reserved_effect_keeps_its_handle_even_on_setup_failure() {
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
         s.0.set_last_handle(12);
         let fx = h.new_fx(Fx { kind: 3, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, fx, true, Some(12)), (3, Some(12)));
+        assert_eq!(create(&mut s, &mut h, fx, true, Some(12), None), (3, Some(12)));
         assert_eq!(s.0.find(12), fx);
         let next = made(&mut s, &mut h, 5);
         assert_eq!(h.fx[&next].handle, 13);
@@ -528,7 +553,7 @@ mod tests {
         update(&crate::gfx::effect_obj::tests::MockUnits, &mut s, &mut h, EffectTick::default());
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
-            create(&mut s, &mut h, e, true, None);
+            create(&mut s, &mut h, e, true, None, None);
         }
         assert_eq!(
             h.log,
