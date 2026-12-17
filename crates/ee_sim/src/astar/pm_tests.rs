@@ -1461,6 +1461,9 @@ fn tile_delivery_publishes_only_after_completing_a_live_failed_search() {
         writes: AtomicUsize,
     }
     impl GameWorld for Probe {
+        fn read(&self, caller: &'static std::panic::Location<'static>, inspect: &mut dyn FnMut(&crate::World)) {
+            self.cell.read(caller, inspect);
+        }
         fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
             self.cell.write(caller, edit);
             self.writes.fetch_add(1, Ordering::Relaxed);

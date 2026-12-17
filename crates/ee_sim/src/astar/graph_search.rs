@@ -7,6 +7,7 @@
 //! Each expansion borrows one world for all topology, terrain and planner reads.
 //! Only final unit releases and path delivery can reenter during a graph edit.
 
+use super::pm_apply::{RouteAction, UnitRoute};
 use super::search_pool::{Machine, Pool};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::flood::capture_graph_storage;
@@ -18,6 +19,8 @@ use crate::astar::pm_host::{neighbors, sector};
 use crate::astar::pm_record::PathRecord;
 use crate::astar::search_note::*;
 use crate::world::game_hooks::GameWorld;
+use std::ops::ControlFlow;
+use std::sync::Weak;
 
 const KIND_GATE: i64 = 0xe;
 /// The goal's flags (`mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`).
@@ -896,6 +899,95 @@ pub struct GraphLoad<'a> {
     pub storage: &'a [u8],
 }
 
+/// The first waypoint is prepared before any host call. Only an actual
+/// goal or movement notification needs to hold the graph outside World.
+pub(super) struct GraphDelivery {
+    generation: Option<Weak<()>>,
+    machine: u64,
+    search: GraphSearch,
+    unit: u64,
+    route: UnitRoute,
+}
+
+impl GraphDelivery {
+    fn reached(world: &crate::World, search: &GraphSearch) -> bool {
+        i32::from(sector(world, search.goal.to).id as u16) == search.m.sector
+    }
+
+    fn begin(
+        world: &mut crate::World,
+        machine: u64,
+        mut search: GraphSearch,
+        target: GraphTarget,
+    ) -> (Option<GraphSearch>, ControlFlow<bool, (Self, RouteAction)>) {
+        let path = search.path();
+        let unit = target.unit;
+        if unit != 0 {
+            if let Some(mut route) = UnitRoute::begin(world, unit, path) {
+                if let Some(action) = route.next(world) {
+                    let generation = world.path_manager.as_ref().map(Installed::generation);
+                    let delivery = Self { generation, machine, search, unit, route };
+                    return (None, ControlFlow::Continue((delivery, action)));
+                }
+            }
+        } else if target.request != 0
+            && !super::pm_apply::finish_request_in(world, target.request, &path, search.goal.from as u64)
+        {
+            return (Some(search), ControlFlow::Break(false));
+        }
+        let reached = Self::reached(world, &search);
+        (Some(search), ControlFlow::Break(reached))
+    }
+
+    pub(super) fn prepare(world: &mut crate::World, machine: u64, target: GraphTarget) -> Option<(Self, RouteAction)> {
+        let (_, search) = world.graph_searches.take(machine)?;
+        let (quiet, result) = Self::begin(world, machine, search, target);
+        if let Some(search) = quiet {
+            world.graph_searches.restore(machine, search);
+        }
+        result.continue_value()
+    }
+
+    fn resume(self, owner: &dyn GameWorld) -> ControlFlow<bool, (Self, RouteAction)> {
+        let Self { generation, machine, search, unit, mut route } = self;
+        GraphSearch::phase(
+            owner,
+            |world| {
+                // The callback may have installed a different arena with
+                // exactly the same numeric graph and unit handles.
+                match (&generation, &world.path_manager) {
+                    (Some(saved), Some(current)) if saved.ptr_eq(&current.generation()) => {}
+                    (None, None) => {}
+                    _ => return None,
+                }
+                Some((machine, search))
+            },
+            |world, _, search| {
+                if let Some(action) = route.next(world) {
+                    let delivery = Self { generation: generation.clone(), machine, search, unit, route };
+                    return (None, ControlFlow::Continue((delivery, action)));
+                }
+                let reached = Self::reached(world, &search);
+                (Some(search), ControlFlow::Break(reached))
+            },
+        )
+        .unwrap_or(ControlFlow::Break(false))
+    }
+
+    pub(super) fn run(mut self, owner: &dyn GameWorld, mut action: RouteAction) -> bool {
+        loop {
+            if self.generation.as_ref().is_some_and(|g| g.strong_count() == 0) {
+                return false;
+            }
+            action.deliver(owner, self.unit);
+            match self.resume(owner) {
+                ControlFlow::Break(reached) => return reached,
+                ControlFlow::Continue(next) => (self, action) = next,
+            }
+        }
+    }
+}
+
 pub trait GraphMachines {
     /// Return the claimed handle even on bad storage, so normal retirement
     /// can reclaim its slot and preserve the spare queue order.
@@ -995,41 +1087,14 @@ impl<T: GraphWorld> GraphMachines for T {
         .unwrap_or((args.tiles, GraphBudget::Fixed(0)))
     }
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool {
-        // Return the machine in the edit that consumes its path unless a
-        // unit callback must run first. The callback sees a detached search.
-        let mut detached = None;
-        let mut route = None;
-        loop {
-            let result = GraphSearch::phase(
-                self.session(),
-                |world| detached.take().or_else(|| world.graph_searches.take(h)),
-                |world, handle, mut search| {
-                    if route.is_none() {
-                        let path = search.path();
-                        if target.unit != 0 {
-                            route = super::pm_apply::UnitRoute::begin(world, target.unit, path);
-                        } else if target.request != 0
-                            && !super::pm_apply::finish_request_in(
-                                world,
-                                target.request,
-                                &path,
-                                search.goal.from as u64,
-                            )
-                        {
-                            return (Some(search), (false, None));
-                        }
-                    }
-                    if let Some(action) = route.as_mut().and_then(|r| r.next(world)) {
-                        return (None, (false, Some(((handle, search), action))));
-                    }
-                    let reached = i32::from(sector(world, search.goal.to).id as u16) == search.m.sector;
-                    (Some(search), (reached, None))
-                },
-            );
-            let Some((reached, pending)) = result else { return false };
-            let Some((machine, action)) = pending else { return reached };
-            detached = Some(machine);
-            action.deliver(self.session(), target.unit);
+        match GraphSearch::phase(
+            self.session(),
+            |world| world.graph_searches.take(h),
+            |world, handle, search| GraphDelivery::begin(world, handle, search, target),
+        ) {
+            Some(ControlFlow::Continue((delivery, action))) => delivery.run(self.session(), action),
+            Some(ControlFlow::Break(reached)) => reached,
+            None => false,
         }
     }
     fn save_graph(&mut self, node: &Node) -> Option<SavedGraph> {
@@ -1295,18 +1360,14 @@ pub(super) mod tests {
         row
     }
 
-    #[test]
-    fn unit_route_keeps_the_forced_order_but_reads_each_sector_after_the_previous_goal() {
-        use crate::astar::pm_apply::{RouteAction, UnitRoute};
+    fn route_unit(world: &mut crate::World) -> (u64, crate::ids::GoalId, crate::units::location::EeUnitsLocationGoal) {
         use crate::units::goals::EeUnitsGoalQueue;
         use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
         use crate::world::goal::GoalKind;
 
-        let mut world = crate::World::new();
-        let sectors = install_row(&mut world, 4);
         world.goals_mut().enable_fixture_orders();
         let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
-        let mut order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
+        let order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
         world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(order));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
@@ -1317,6 +1378,15 @@ pub(super) mod tests {
             goals: vec![original.to_raw()],
             ..Default::default()
         }));
+        (handle, original, order)
+    }
+
+    #[test]
+    fn unit_route_keeps_the_forced_order_but_reads_each_sector_after_the_previous_goal() {
+        use crate::world::goal::GoalKind;
+        let mut world = crate::World::new();
+        let sectors = install_row(&mut world, 4);
+        let (handle, original, mut order) = route_unit(&mut world);
         let mut route = UnitRoute::begin(&mut world, handle, vec![1, 2, 3, 4]).unwrap();
         let point = |world: &mut crate::World, route: &mut UnitRoute| {
             let Some(RouteAction::Set(entry)) = route.next(world) else { panic!("expected a waypoint") };
@@ -1332,6 +1402,47 @@ pub(super) mod tests {
         assert_eq!(point(&mut world, &mut route), [31.5, 9.5, 0.]);
         assert!(matches!(route.next(&mut world), Some(RouteAction::PrepareMove)));
         assert!(route.next(&mut world).is_none());
+    }
+
+    #[test]
+    fn goal_delivery_never_returns_a_detached_search_to_a_replacement_arena() {
+        for replace in [false, true] {
+            let row = Row { owner: Default::default(), n: 5 };
+            let owner = row.session();
+            let (delivery, retained) = owner.update(|world| {
+                install(world);
+                let sectors = install_row(world, 5);
+                let (unit, _, _) = route_unit(world);
+                let machine = queued_search(world, &sectors);
+                assert_eq!(machine, 1);
+                GraphSearch::resume_queued(world, machine, true).unwrap();
+                let (delivery, action) =
+                    GraphDelivery::prepare(world, machine, GraphTarget { unit, request: 0 }).unwrap();
+                assert!(matches!(action, RouteAction::Set(_)));
+                assert!(world.graph_searches.get(machine).is_none());
+                // Simulate replacement during this goal's callback. Keep the
+                // old installation alive to make a liveness-only check fail.
+                let retained = replace.then(|| {
+                    let old = world.path_manager.take().unwrap();
+                    install(world);
+                    world.graph_searches = Default::default();
+                    assert_eq!(world.graph_searches.insert(GraphSearch::new(77, 5)), machine);
+                    old
+                });
+                (delivery, retained)
+            });
+            match delivery.resume(owner) {
+                ControlFlow::Break(false) if replace => {
+                    assert_eq!(graph_search_info(owner, 1).machine_type, 77);
+                }
+                ControlFlow::Continue((delivery, RouteAction::Set(_))) if !replace => {
+                    assert_eq!(delivery.machine, 1);
+                    assert!(owner.inspect(|w| w.graph_searches.get(1).is_none()));
+                }
+                _ => panic!("unexpected graph continuation"),
+            }
+            drop(retained);
+        }
     }
 
     fn queued_search(world: &mut crate::World, row: &[Obj]) -> u64 {
