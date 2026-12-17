@@ -79,6 +79,7 @@ fn start_walk(driver: &Driver) {
         unit.unit.mHitPoints = 50;
         unit.complex.mIsBuilt = true;
         unit.complex.mIsCommandable = true;
+        unit.complex.mIsDeletable = true;
         unit.complex.mCurrentPhysicsAction = 3;
         // Action changes release both optional effects. The complex-unit
         // constructor uses the all-ones sentinel for an absent handle.
@@ -574,19 +575,82 @@ fn admitted_batches_restore_worker_selection_formation_and_opponent_trade() {
     verify_server(40).unwrap();
 }
 
+#[cfg(test)]
+use ee_sim::{
+    message_ids::EEMessageID,
+    netmsg::{
+        batch::TickHeader,
+        bodies::{replay::Message, Record},
+        records::{record_member, EE_NETMSG_RECORD_BYTES},
+    },
+    units::tick_driver::offline::{Batch, Turn},
+};
+
+#[cfg(test)]
+fn compare_orders(
+    reference: &mut MatchRun,
+    replay: &mut MatchRun,
+    tick: u32,
+    messages: &mut [Message<'_>],
+) -> io::Result<()> {
+    let turn = Turn { local: WORKER.player(), scenario_game: true, ..Default::default() };
+    let batch = Batch {
+        header: TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 },
+        messages,
+        ticks_per_second: 1,
+        cheats_enabled: false,
+    };
+    let bytes = batch.checkpoint(&turn).map_err(io::Error::other)?;
+    let a = reference.advance(&bytes)?;
+    let b = replay.advance(&bytes)?;
+    assert_eq!(a.outputs, b.outputs, "order outputs at {tick}");
+    compare_turn(&a.tick.unwrap().unwrap(), &b.tick.unwrap().unwrap(), tick);
+    assert_eq!(reference.lockstep(tick), replay.lockstep(tick), "order checksum at {tick}");
+    Ok(())
+}
+
+#[test]
+fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::Result<()> {
+    let mut reference = run_server(40)?;
+    let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
+    let delete = Message {
+        slot: 1,
+        target: u8::MAX,
+        kind: EEMessageID::kMessageKillUnit as u8,
+        fast: 8,
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &[],
+    };
+    compare_orders(&mut reference, &mut replay, 41, &mut [delete])?;
+    for line in [&reference, &replay] {
+        line.driver.store.inspect(|world| {
+            let p = &world.player(WORKER.player().unwrap()).unwrap().objects;
+            assert!(world.groups().get_raw(p.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+            assert_eq!(world.units().get_by_saved(WORKER).unwrap().unit.mHitPoints, 50);
+        });
+    }
+    let mut recall = Message { kind: EEMessageID::kMessageSavedGroupSelect as u8, fast: 9, ..delete };
+    recall.fields[record_member(recall.kind, 1).offset as usize] = 3;
+    compare_orders(&mut reference, &mut replay, 42, &mut [recall])?;
+    let bytes = save(&replay.driver, &replay.state)?;
+    assert_eq!(bytes, save(&reference.driver, &reference.state)?);
+    replay = MatchRun::load(&bytes)?;
+    replay.driver.store.inspect(|world| check_selection(world, 42));
+    compare_orders(&mut reference, &mut replay, 43, &mut [Message { fast: 9, ..delete }])?;
+    for line in [&reference, &replay] {
+        line.driver.store.inspect(|world| {
+            assert!(world.units().get_by_saved(WORKER).is_none_or(|worker| worker.unit.mHitPoints == 0));
+            let other = world.player(opponent()).unwrap().objects.mFirstUnit.raw() as u64;
+            assert_eq!(world.units().get_by_handle(other).unwrap().unit.mHitPoints, 10);
+        });
+    }
+    Ok(())
+}
+
 // A new route must be planned by the restored selection. The worker
 // starts idle at the river, with its initial scripted order retired.
 #[test]
 fn recalled_worker_returns_to_camp_across_a_mid_route_restore() -> io::Result<()> {
-    use ee_sim::{
-        message_ids::EEMessageID,
-        netmsg::{
-            batch::TickHeader,
-            bodies::{replay::Message, Record},
-            records::{record_member, EE_NETMSG_RECORD_BYTES},
-        },
-        units::tick_driver::offline::{Batch, Turn},
-    };
     let mut reference = run_server(40)?;
     let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
     let kind = EEMessageID::kMessagePathTo as u8;
@@ -596,21 +660,9 @@ fn recalled_worker_returns_to_camp_across_a_mid_route_restore() -> io::Result<()
     record.set_f32(3, 1.5);
     fields[record_member(kind, 4).offset as usize] = 1; // forced move
     let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
-    let turn = Turn { local: WORKER.player(), scenario_game: true, ..Default::default() };
     for tick in 41..=96 {
         let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
-        let batch = Batch {
-            header: TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 },
-            messages,
-            ticks_per_second: 1,
-            cheats_enabled: false,
-        };
-        let bytes = batch.checkpoint(&turn).map_err(io::Error::other)?;
-        let a = reference.advance(&bytes)?;
-        let b = replay.advance(&bytes)?;
-        assert_eq!(a.outputs, b.outputs, "return outputs at {tick}");
-        compare_turn(&a.tick.unwrap().unwrap(), &b.tick.unwrap().unwrap(), tick);
-        assert_eq!(reference.lockstep(tick), replay.lockstep(tick), "return checksum at {tick}");
+        compare_orders(&mut reference, &mut replay, tick, messages)?;
         if matches!(tick, 54 | 96) {
             let expected = save(&reference.driver, &reference.state)?;
             let actual = save(&replay.driver, &replay.state)?;

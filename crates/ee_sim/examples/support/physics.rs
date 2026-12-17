@@ -70,6 +70,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     let mut class = UnitClass::new();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
     class.fields.mIsComplex = 1;
+    class.fields.mIsDeletable = true;
     class.fields.mUnitType = u32::from(id.raw());
     class.fields.mDomains = EE_MOVEMENT_LAND;
     class.fields.mTileSize = 1;
