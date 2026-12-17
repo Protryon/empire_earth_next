@@ -276,7 +276,7 @@ impl<A: SystemAccess> Gx for A {
     }
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
         self.system(|g| g.display.surface_lock(id(s), None, 0))
-            .map(|locked| SurfaceLock { memory: locked.memory.cast(), pitch: locked.pitch })
+            .map(|locked| SurfaceLock { memory: locked.memory, pitch: locked.pitch })
             .map_err(GxError)
     }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {

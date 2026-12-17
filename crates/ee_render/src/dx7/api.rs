@@ -163,7 +163,7 @@ impl GxError {
 /// A locked surface's memory and row pitch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceLock {
-    pub memory: *mut c_void,
+    pub memory: *mut u8,
     pub pitch: i32,
 }
 
@@ -171,7 +171,7 @@ pub struct SurfaceLock {
 #[derive(Clone, Copy, Debug)]
 pub struct Locked {
     pub result: i32,
-    pub memory: *mut c_void,
+    pub memory: *mut u8,
     pub pitch: i32,
 }
 
@@ -717,7 +717,8 @@ pub(crate) mod test_recorder {
             self.line(format!("surface_lock {}", hx(s)));
             let result = self.result("lock");
             let ok = result == GX_OK;
-            Locked { result, memory: if ok { 0x1000 as H } else { NULL }, pitch: if ok { 1280 } else { 0 } }
+            let memory = if ok { core::ptr::without_provenance_mut(0x1000) } else { core::ptr::null_mut() };
+            Locked { result, memory, pitch: if ok { 1280 } else { 0 } }
         }
         fn surface_unlock(&mut self, s: H) -> i32 {
             self.line(format!("surface_unlock {}", hx(s)));
