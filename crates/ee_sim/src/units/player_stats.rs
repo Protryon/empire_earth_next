@@ -228,6 +228,9 @@ pub fn load(stats: &mut EeUnitsPlayerStats, end_time: &mut u32, prim: &mut impl 
             result = prim.read_ulong(&mut points);
         }
         if result == 0 {
+            if prim.remaining_bytes().is_some_and(|n| points as usize > n / 8) {
+                return 1;
+            }
             s.points.resize(points as usize, EeUnitsStatPoint::default());
         }
         let mut p: u32 = 0;

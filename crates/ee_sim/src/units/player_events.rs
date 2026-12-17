@@ -379,7 +379,7 @@ impl EeUnitsPlayerEvents {
 }
 
 /// `EEPPlayerEvent::Load`: the source, type, time, flag, location and text, each read stopping at the first error.
-fn load_event(e: &mut EeUnitsPlayerEvent, prim: &mut impl SaveIo) -> i32 {
+pub(super) fn load_event(e: &mut EeUnitsPlayerEvent, prim: &mut impl SaveIo) -> i32 {
     let (mut x, mut y): (i32, i32) = (0, 0);
     let mut r = prim.read_long(&mut x);
     if r != 0 {

@@ -3,8 +3,8 @@
 //! This isolates the native mesh and graph from a running match. The graph
 //! request uses all saved terrain kinds. Texture rules, building images,
 //! unit publication and town installation are outside this fixture.
-//! With EE_SIM_DATA_ROOT pointing at Data, also compile the real dbobjects
-//! table and stage the first player's upgrades and unit bases.
+//! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
+//! and stage neutral and human players from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
     app::storm::StormSchedule,
@@ -99,38 +99,71 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     assert!(!tail.is_empty());
     if let Some(database) = catalog {
         let catalog = &database.objects;
-        let before = players;
-        let owner = ee_sim::ids::PlayerId::new(0).unwrap();
-        let staged =
-            world_save::StagedPlayer::read(&mut players, directory.version, catalog, owner, &roster.players[0])
-                .unwrap();
-        let unit_end = players.len();
-        assert!(staged.has_tech_tree);
-        let research = world_save::NativeResearch::read(&mut players, &database.tech).unwrap();
-        assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
-        let player = &staged.player;
-        assert_eq!(player.upgrades.len(), catalog.class_count());
-        assert_eq!(staged.units.len(), player.unit_count as usize);
-        let mut complex = 0;
-        for (base, record) in &staged.units {
-            assert!(player.upgrades.contains_key(&base.class));
-            assert!(base.hit_fraction.is_finite());
-            assert_eq!(base.complex, record.is_some());
-            if let Some(record) = record {
-                assert!(record.scale.is_finite());
-                complex += 1;
+        // The oracle saves have two full base players before the first
+        // computer. No computer-specific state is skipped to reach either.
+        for index in 0..=seats.local.index() {
+            let before = players;
+            let owner = ee_sim::ids::PlayerId::from_index(index).unwrap();
+            let state = world_save::NativePlayerState::read(
+                &mut players,
+                directory.version,
+                catalog,
+                &database.tech,
+                owner,
+                &roster,
+            )
+            .unwrap();
+            let staged = &state.staged;
+            let research = state.research.as_ref().unwrap();
+            assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
+            let player = &staged.player;
+            assert!(!player.computer);
+            assert_eq!(player.upgrades.len(), catalog.class_count());
+            assert_eq!(staged.units.len(), player.unit_count as usize);
+            let mut complex = 0;
+            for (base, record) in &staged.units {
+                assert!(player.upgrades.contains_key(&base.class));
+                assert!(base.hit_fraction.is_finite());
+                assert_eq!(base.complex, record.is_some());
+                if let Some(record) = record {
+                    assert!(record.scale.is_finite());
+                    complex += 1;
+                }
             }
+            eprintln!(
+                "Player {index} staged {} upgrades, {} units ({complex} complex), {} herds",
+                player.upgrades.len(),
+                staged.units.len(),
+                state.herds.len()
+            );
+            assert!(complex > 0);
+            if index == 0 {
+                assert!(!state.herds.is_empty());
+            }
+            for group in &state.groups {
+                assert!(group.members.iter().all(|id| id.player() == Some(owner)));
+            }
+            let mut short = &before[..before.len() - players.len() - 1];
+            let len = short.len();
+            assert!(world_save::NativePlayerState::read(
+                &mut short,
+                directory.version,
+                catalog,
+                &database.tech,
+                owner,
+                &roster
+            )
+            .is_err());
+            assert_eq!(short.len(), len);
         }
-        eprintln!("Staged {} upgrades and {} units ({complex} complex)", player.upgrades.len(), staged.units.len());
-        assert!(complex > 0);
-        // The observer, goal counter and technology flag follow all units.
-        // Truncating the final unit must retain the entire player's cursor.
-        let mut short = &before[..before.len() - unit_end - 7];
-        let len = short.len();
-        assert!(
-            world_save::StagedPlayer::read(&mut short, directory.version, catalog, owner, &roster.players[0]).is_err()
-        );
-        assert_eq!(short.len(), len);
+        // Confirm the next boundary independently from its controller,
+        // catalog, ID and the roster size in the other chunk.
+        if seats.local.index() + 1 < seats.count {
+            let next = world_save::NativePlayer::read(&mut players, catalog).unwrap();
+            assert!(next.computer);
+            assert_eq!(next.player.index(), seats.local.index() + 1);
+            next.units(&roster.players[next.player.index()], catalog).unwrap();
+        }
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
