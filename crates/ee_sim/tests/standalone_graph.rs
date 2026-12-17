@@ -251,9 +251,9 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
             assert_ne!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 1 }), 0);
             assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
 
+            target.set_standalone_rate(1, 1.);
+            target.storms.install_manager(1);
             let store = WorldStore::new(target);
-            store.shared().clock.set_standalone_rate(1, 1.);
-            store.update(|w| w.storms.install_manager(1));
             let request = pm::call(
                 &store,
                 pm::PathCall::RequestPath {
@@ -355,7 +355,7 @@ fn region_deadline_requires_the_matching_pending_tiles() {
             record.tables_mut().add_sector_tile(1, EeHullPoint::new(x, y));
         }
         pm::install_standalone(&mut world, record);
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         world
     };
     let source = WorldStore::new(installed(Some((1, 1))));
@@ -369,7 +369,7 @@ fn region_deadline_requires_the_matching_pending_tiles() {
     let land = source.inspect(pm::land::checkpoint).unwrap();
     assert!(land.starts_with(b"LR02"));
     let mut target = World::new();
-    target.shared.clock.set_standalone_rate(1, 1.);
+    target.set_standalone_rate(1, 1.);
     let terrain = source.inspect(TerrainArchive::save).unwrap();
     TerrainArchive::decode(&terrain).unwrap().install(&mut target).unwrap();
     pm::land::restore(&mut target, &land).unwrap();
@@ -403,7 +403,7 @@ fn native_running_block_preserves_history_repair_and_allocator_through_replay() 
             record.tables_mut().add_sector_tile(1, EeHullPoint::new(1, 1));
         }
         pm::install_standalone(&mut world, record);
-        world.shared.clock.set_standalone_rate(16, 1.);
+        world.set_standalone_rate(16, 1.);
         world
     };
     let mut native = Vec::new();

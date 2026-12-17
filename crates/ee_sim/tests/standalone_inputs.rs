@@ -655,7 +655,7 @@ fn replay_group_orders_write_back_only_after_fast_selection_admission() {
 fn headerless_path_replay_projects_onto_installed_terrain_and_writes_only_the_destination() {
     use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
     let session = Session::new();
-    session.store.shared().clock.set_standalone_rate(2, 1.);
+    session.store.update(|world| world.set_standalone_rate(2, 1.));
     let [gate, _] = session.gates();
     install_order_terrain(&session.store);
     let mut cursor = Cursor::default();
@@ -802,8 +802,8 @@ fn land_session() -> (Session, u64) {
     use ee_sim::astar::continent_grid::TilePoint;
     let session = Session::new();
     let store = &session.store;
-    store.shared().clock.set_standalone_rate(2, 1.);
     store.update(|world| {
+        world.set_standalone_rate(2, 1.);
         let mut map = Box::new(ee_sim::world::Map::new(1.));
         map.rts.mSize = 64;
         map.rts.mL195608 = 32;

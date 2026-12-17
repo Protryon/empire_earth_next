@@ -235,7 +235,7 @@ fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize, dead
                 assert_eq!(running.next_region_time, deadline + 100 * (repairs - remaining) as u32);
             }
             let mut replay = World::new();
-            replay.shared.clock.set_standalone_rate(1, 1.);
+            replay.set_standalone_rate(1, 1.);
             let record = TerrainArchive::decode(&graph).unwrap().install(&mut replay).unwrap();
             assert_eq!(record.tables().sector_tiles.len(), remaining);
             pm::land::restore(&mut replay, &land).unwrap();
@@ -300,7 +300,7 @@ fn a_gate_requires_a_static_pass_mask_while_the_search_is_pending() {
         }
         .install(&mut world)
         .unwrap();
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         world.storms.install_manager(1);
         let store = WorldStore::new(world);
         let request = issue(&store, (0, 0), (5, 5), permit);

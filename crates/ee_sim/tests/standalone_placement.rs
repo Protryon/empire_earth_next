@@ -46,7 +46,7 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
     let mut ring = Vec::new();
     assert!(site.displacement(&mut world, actor, &mut ring).is_none());
 
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut parts = Vec::new();
     site.collect_units(&world, &world.shared.recording, &mut parts);
     assert_eq!(parts, [actor]);

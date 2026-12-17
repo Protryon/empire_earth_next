@@ -40,8 +40,10 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let storms = weather.save(&source).unwrap();
 
     let target = Arc::new(WorldStore::new(World::new()));
-    target.shared().clock.set_standalone_rate(1, 1.);
-    target.update(|world| world.install_legacy_physics(source.shared().clock.saved()));
+    target.update(|world| {
+        world.set_standalone_rate(1, 1.);
+        world.install_legacy_physics(source.shared().clock.saved());
+    });
     target.shared().random.set_seed(source.shared().random.seed());
     let archive = TerrainArchive::decode(&terrain).unwrap();
     target.update(|world| archive.install(world)).unwrap();

@@ -220,7 +220,7 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
         FindPlacement { point: [0.; 3], unit: 0, class, x: 7, y: 6, size: 2, rings: 1, flags: [false; 4], target: 0 };
     let mut matrix = [[0.; 4]; 4];
     assert!(!find_placement_of_in(&store, &request, &mut matrix));
-    store.shared().clock.set_standalone_rate(10, 1.);
+    store.update(|world| world.set_standalone_rate(10, 1.));
     assert!(find_placement_of_in(&store, &request, &mut matrix));
     let [x, y] = [matrix[0][3] as i32, matrix[1][3] as i32];
     assert!((6..=9).contains(&x) && (5..=8).contains(&y));
@@ -257,8 +257,8 @@ fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
     unit.complex.mCurrentResearch = 100000;
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    source.set_standalone_rate(10, 1.);
     let store = Arc::new(WorldStore::new(source));
-    store.shared().clock.set_standalone_rate(10, 1.);
     with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), handle, true));
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
     (store, handle)
@@ -395,8 +395,8 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     let (mut dest, _) = definitions(&stock);
     training_ground(&mut dest);
     UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    dest.set_standalone_rate(10, 1.);
     let restored = Arc::new(WorldStore::new(dest));
-    restored.shared().clock.set_standalone_rate(10, 1.);
     let points = [store, restored].map(|session| {
         production_step(&session);
         session.inspect(|world| {
@@ -421,7 +421,7 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
 #[test]
 fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     let (store, handle) = training_session();
-    store.shared().clock.set_standalone_rate(1, 1.);
+    store.update(|world| world.set_standalone_rate(1, 1.));
     let slot = PlayerId::new(1).unwrap();
     let mut host = Game::for_owner(store.as_ref());
     queue_research(&mut host, handle, 1130, false);
