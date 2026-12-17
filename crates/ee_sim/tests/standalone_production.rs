@@ -331,3 +331,52 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     });
     assert_eq!(points[0], points[1]);
 }
+
+#[test]
+fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
+    let (store, handle) = training_session();
+    store.shared().clock.set_standalone_rate(1, 1.);
+    let slot = PlayerId::new(1).unwrap();
+    let mut host = Game::for_owner(store.as_ref());
+    queue_research(&mut host, handle, 1130, false);
+    start_production(&mut host, handle);
+    store.update(|world| {
+        let map = world.map_mut().unwrap();
+        for y in 5..=8 {
+            for x in 6..=9 {
+                map.tile_mut(x, y).unwrap().set_terrain_type(1);
+            }
+        }
+    });
+    production_step(&store);
+    let bytes = store.inspect(|world| {
+        let cx = &world.units().get_by_handle(handle).unwrap().complex;
+        assert_eq!(cx.mCurrentResearch, 1130);
+        assert_eq!(cx.mProductionTime, 5000);
+        let seat = world.player(slot).unwrap();
+        assert_eq!(seat.saved.mResourceCaps[3], 13);
+        assert_eq!(seat.rts.mNextUniqueID, 8);
+        UnitArchive::capture(world).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    store.update(|world| {
+        archive.restore(world).unwrap();
+        // Opening a tile must not bypass the five-second production retry.
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+    });
+    for remaining in [4000, 3000, 2000, 1000] {
+        production_step(&store);
+        store.inspect(|world| {
+            assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mProductionTime, remaining);
+            assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 8);
+        });
+    }
+    production_step(&store);
+    store.inspect(|world| {
+        let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, 8)).unwrap();
+        assert_eq!((child.rts.mTileX, child.rts.mTileY), (7, 5));
+        let seat = world.player(slot).unwrap();
+        assert_eq!(seat.saved.mResourceCaps[3], 13);
+        assert_eq!(seat.rts.mNextUniqueID, 9);
+    });
+}
