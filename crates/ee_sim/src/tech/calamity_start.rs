@@ -194,14 +194,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::CLOAKING => {
-            // the cloak's area effect on the caster, its sound; a capitol cloaks its group
-            if step(h, s, 1).ok {
-                step(h, s, 2);
-            }
-            step(h, s, 3);
-            true
-        }
         kind::DROP_OBJECT => {
             let mut at = [0.0; 3];
             if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
@@ -277,12 +269,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
                 _ => VERIFY_MIND_CONTROL,
             };
             destroy_helper(h, s, helper, line);
-        }
-        kind::CLOAKING => {
-            // the cloak's area effect off the caster, its sound, the cloak flag
-            step(h, s, 4);
-            stop_sounds(h, s, false);
-            step(h, s, 5);
         }
         kind::DROP_OBJECT => {
             // the dropped unit, next to a target while the caster lives

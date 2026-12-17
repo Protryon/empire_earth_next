@@ -496,16 +496,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             }
             result
         }
-        kind::CLOAKING => {
-            let mut result = time_alive(h, s, p, elapsed, -1);
-            if has(EE_CALAMITY_SOUND) {
-                sound(h, s, 0, -1.0, 4.0, true);
-            }
-            if s.time_alive >= p.lifetime {
-                result = 7;
-            }
-            result
-        }
         kind::METEOR_STORM => {
             let time = s.time_alive + elapsed;
             s.time_alive = time;
@@ -782,17 +772,6 @@ mod tests {
 
     #[test]
     fn plain_classes_age_and_end() {
-        let p = EeCalamityParams {
-            class_enum: kind::CLOAKING,
-            lifetime: 1000.0,
-            flags: EE_CALAMITY_SOUND,
-            ..Default::default()
-        };
-        let mut s = EeCalamityState { time_alive: 950.0, ..Default::default() };
-        let mut h = Host::default();
-        assert_eq!(update(&mut h, &mut s, &p, 40.0), 0);
-        assert_eq!(h.ops(), vec![EeCalamityOp::Sound]);
-        assert_eq!(update(&mut h, &mut s, &p, 40.0), 7);
         let p = EeCalamityParams { class_enum: kind::PLAGUE, lifetime: 1000.0, ..Default::default() };
         let mut s = EeCalamityState { int1: 5, ..Default::default() };
         let mut h = Host::default();

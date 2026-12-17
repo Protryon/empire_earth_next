@@ -30,7 +30,7 @@ use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_sim::world::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::{cptr, pa, position, ptr, set_position, P};
 use ee_sim::tech::area_records::AreaRecords;
@@ -54,17 +54,13 @@ mod kind {
     pub(crate) const CAL_K_AE_EXTRA_DAMAGE: i32 = 17;
     pub(crate) const CAL_K_AE_MIND_CONTROL: i32 = 19;
     pub(crate) const CAL_K_DROP_OBJECT: i32 = 22;
-    pub(crate) const CAL_K_CLOAKING: i32 = 23;
 }
 
 /// The C++ constants the steps pass (EEGameOps.cpp `static_assert`s each).
 mod k {
-    pub(crate) const CAL_C_ACTION_CALAMITY_PRE_CAST: i64 = 2030;
     pub(crate) const CAL_C_ACTION_IDLE: i64 = 5000;
     pub(crate) const CAL_C_MOVEMENT_AIR: u8 = 1;
     pub(crate) const CAL_C_MOVEMENT_SEA: u8 = 4;
-    pub(crate) const CAL_C_UNIT_TYPE_CAPITOL: u64 = 0x29;
-    pub(crate) const CAL_C_GOAL_CAST_CALAMITY: i64 = 11;
     pub(crate) const CAL_C_EFFECT_2D_LIGHTNING: i64 = 0x8;
     pub(crate) const CAL_C_EFFECT_3D_DISEASE: i64 = 0x23;
     pub(crate) const CAL_C_EFFECT_3D_TRACER_BEAM: i64 = 0x40;
@@ -110,11 +106,6 @@ fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
 fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     // SAFETY: as rts
     crate::gamecpp::records::un(u)
-}
-
-fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: a live complex unit's record, as rts
-    crate::gamecpp::records::cx(cx)
 }
 
 fn ucf<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
@@ -830,65 +821,6 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
     ee_sim::units::uu_body::game::update_tile(owner, meteor as u64, &t.m);
 }
 
-/// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
-/// topped up to the cost first.
-fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
-    let goal = crate::gamecpp::records::cx(cx).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
-    if !(uf(cx).mHitPoints > 0)
-        || (goal != 0 && (crate::gamecpp::goal_kind(owner, goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
-    {
-        return;
-    }
-    let cost = klass(super::records::cal_links(c).mClass).mCost;
-    if cf(cx).mPower < cost && cf(cx).mPower != cost {
-        cf(cx).mPower = cost;
-    }
-    let (x, y) = (rts(cx).mTileX, rts(cx).mTileY);
-    let goal =
-        crate::gamecpp::gameops_direct::new_cast_calamity(owner, cx, &[0, x as i64, y as i64, 0x43d, 1], &[]) as usize;
-    crate::gamecpp::gameops_direct::cx_set_goal(owner, cx, &[pa(goal), 0, 0], &[]);
-    start_action(owner, cx, k::CAL_C_ACTION_CALAMITY_PRE_CAST);
-}
-
-/// EECCCloaking::CloakGroup 0xafb38: the player's capitols chained within twice the cloak radius of the caster, each
-/// other one cloaked too (a capitol near several members is listed more than once).
-fn cloak_group(run: &Run<'_>, cx: P, area_effect: P) {
-    let (host, c, areas) = (run.host, run.c, run.areas);
-    let v = host_scratch(host);
-    let player = player_id(unit_player(cx));
-    ee_sim::units::uu_ffi::player_units_of_type_in(run.owner, k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
-    let candidates = v.clone();
-    let range = crate::gamecpp::gameops_direct::ae_radius_f(areas, area_effect) * 2.0;
-    let mut group: Vec<P> = vec![cx];
-    loop {
-        let mut added = false;
-        for &cand in &candidates {
-            let cand = crate::gamecpp::gameops_direct::un_cast_complex(cand as P, &[], &[]) as usize;
-            if group.contains(&cand) {
-                continue;
-            }
-            let cl = unit_position(cand);
-            let size = group.len();
-            for m in 0..size {
-                let ml = unit_position(group[m]);
-                if (cl.x - ml.x).abs() <= range && (cl.y - ml.y).abs() <= range {
-                    group.push(cand);
-                    added = true;
-                }
-            }
-        }
-        if !added {
-            break;
-        }
-    }
-    for &m in &group {
-        let m = crate::gamecpp::gameops_direct::un_cast_complex(m, &[], &[]) as usize;
-        if m != cx {
-            cloak_unit(run.owner, c, m);
-        }
-    }
-}
-
 /// The run's objects.
 struct Run<'a> {
     owner: &'a crate::sim_world::WorldCell,
@@ -1017,43 +949,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         crate::gamecpp::gameops_direct::cx_set_velocity(complex(u), &[], &[0.0]);
         crate::gamecpp::gameops_direct::cx_set_projectile_start(complex(u), &[cptr(&at)], &[]);
         crate::gamecpp::gameops_direct::cx_set_height(complex(u), &[], &[at.z]);
-    } else if is(kind::CAL_K_CLOAKING, 1) {
-        // the cloak's area effect on the caster, the target its position, the sound, the cloak flag; a capitol's
-        // group
-        // Resolve the caster and its variant together. A modified template
-        // can use the morale bonus, and loading media can re-enter the game.
-        let (cx, variant) = r.owner.inspect(std::panic::Location::caller(), |world| {
-            use ee_sim::tech::area_records::AreaVariant;
-            use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
-            let Some(unit) = super::records::UnitKey::Handle(caster_unit).resolve(world) else {
-                return (0, AreaVariant::capture(world, 0));
-            };
-            let kind = unit.rts.mObjectKind.mValue as usize;
-            let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
-            (cx, AreaVariant::capture(world, ee_sim::world::view::game_variant_id(world)))
-        });
-        let area_effect = r.areas.install_generated(r.owner, 0x2e, cx as u64, variant).expect("live unit");
-        super::records::cal_links(c).mTargetLocation = unit_position(cx);
-        let sound = klass(kl).mSound as P;
-        let node = play_node(sound, volume(sound), 0.0, 1.0);
-        keep_sound(c, node, false);
-        cf(cx).mCloaked = 1;
-        ch(r.host).pending = area_effect.raw();
-        out.ok = ucf(unit_class(cx)).mUnitType as u64 == k::CAL_C_UNIT_TYPE_CAPITOL;
-    } else if is(kind::CAL_K_CLOAKING, 2) {
-        let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
-        cloak_group(r, cx, ch(r.host).pending);
-    } else if is(kind::CAL_K_CLOAKING, 3) {
-        eff_unit(caster_unit, effect(kl, 1), None);
-    } else if is(kind::CAL_K_CLOAKING, 4) {
-        crate::gamecpp::gameops_direct::cx_area_effects_remove(
-            r.owner,
-            r.areas,
-            crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize,
-            8,
-        );
-    } else if is(kind::CAL_K_CLOAKING, 5) {
-        cf(crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize).mCloaked = 0;
     } else {
         return false;
     }
@@ -1447,7 +1342,6 @@ mod tests {
             kind::CAL_K_HURRICANE * 8 + 1,
             kind::CAL_K_DROP_OBJECT * 8 + 2,
             kind::CAL_K_AREA_EFFECT * 8 + 1,
-            kind::CAL_K_CLOAKING * 8 + 5,
         ];
         let mut sorted = keys.to_vec();
         sorted.sort();
