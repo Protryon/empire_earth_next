@@ -383,6 +383,7 @@ use crate::gamecpp::records::g_world as world;
 #[derive(Clone, Copy)]
 struct PhysicsFrame<'t> {
     owner: &'static crate::sim_world::WorldCell,
+    #[cfg(not(test))]
     token: &'t ee_sim::world::WorldRead<'t>,
     world: WorldView<'t>,
 }
@@ -390,6 +391,7 @@ impl<'t> PhysicsFrame<'t> {
     fn for_scope(scope: &'t WorldScope) -> Self {
         Self {
             owner: scope.owner.expect("physics world owner"),
+            #[cfg(not(test))]
             token: scope.token(),
             world: scope.view().expect("the world's layout"),
         }
