@@ -17,6 +17,34 @@ use ee_sim::{
     World,
 };
 
+#[test]
+fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
+    use ee_sim::units::uu_ffi::units_near_in;
+    let mut w = World::new();
+    let mut map = Box::new(ee_sim::world::Map::new(1.));
+    map.rts.mSize = 8;
+    map.init_unit_regions(1, 8);
+    let mut add = |x: f32, y: f32| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.mTileX = x as i32;
+        u.rts.mTileY = y as i32;
+        u.physical_model.location.m[0][3] = x;
+        u.physical_model.location.m[1][3] = y;
+        let (_, handle) = w.units_mut().insert(u, false);
+        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        handle
+    };
+    let boundary = add(5.5, 3.);
+    let inside = add(3., 4.);
+    add(5., 5.);
+    w.install_map(map);
+    let center = [3., 3., 10.];
+    assert!(units_near_in(&w, center, 2.5).is_empty());
+    w.shared.clock.set_standalone_rate(2, 1.);
+    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary]);
+}
+
 fn load_areas(file: &mut impl ee_sim::tech::calamity_record::CalamityIo, target: &WorldStore) -> i32 {
     match EeAreaEffectRunning::load_from(file) {
         Ok(state) => {
