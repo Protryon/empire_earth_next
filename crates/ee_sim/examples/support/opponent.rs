@@ -52,6 +52,22 @@ pub(super) struct Opponent {
     replies: ReplyReplay,
 }
 
+pub(super) fn install_unit(world: &mut ee_sim::World) {
+    // One ordinary, non-complex unit keeps the seat active without
+    // adding another physics timer or changing active-list order.
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    unit.rts.mUnitID = 0x0200_0001;
+    unit.rts.mPlayer = Some(slot());
+    unit.unit.mHitPoints = 10;
+    let (_, head) = world.units_mut().insert(unit, false);
+    let seat = world.player_mut(slot()).unwrap();
+    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    seat.objects.mLastUnit = seat.objects.mFirstUnit;
+    seat.buckets[1].first = head as usize;
+    seat.buckets[1].count = 1;
+}
+
 impl Opponent {
     pub(super) fn install(store: &Arc<WorldStore>, bytes: Option<&[u8]>) -> io::Result<Self> {
         let saved = bytes.map(offline::AiCheckpoint::decode).transpose().map_err(invalid)?;
@@ -80,19 +96,10 @@ impl Opponent {
             let tree = world.tech_mut().new_tree();
             world.tech_mut().prepare_epoch(tree, 0);
             world.tech_mut().finish_database(tree, 1);
-            // One ordinary, non-complex unit keeps the seat active without
-            // adding another physics timer or changing active-list order.
-            let mut unit = Box::new(Unit::new(false));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-            unit.rts.mUnitID = 0x0200_0001;
-            unit.rts.mPlayer = Some(slot());
-            unit.unit.mHitPoints = 10;
-            let (_, head) = world.units_mut().insert(unit, false);
+            if world.player(slot()).unwrap().objects.mFirstUnit.raw() == 0 {
+                install_unit(world);
+            }
             let seat = world.player_mut(slot()).unwrap();
-            seat.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
-            seat.objects.mLastUnit = seat.objects.mFirstUnit;
-            seat.buckets[1].first = head as usize;
-            seat.buckets[1].count = 1;
             seat.objects.mTechnologies = Some(tree);
             if saved.is_none() {
                 schedule::restore_installed_players(world, SavedSchedule::default()).map_err(invalid)?;

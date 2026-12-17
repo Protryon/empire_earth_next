@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x07";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x08";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -66,6 +66,12 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         let (roster, rest) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
         let roster = ee_sim::units::tick_driver::offline::Roster::decode(roster).map_err(io::Error::other)?;
         let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(invalid)?;
+        let (units, rest) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
+        let units = ee_sim::units::tick_driver::offline::UnitArchive::decode(units).map_err(io::Error::other)?;
+        if units.player() != ee_sim::ids::PlayerId::new(2) {
+            return Err(invalid());
+        }
+        let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(invalid)?;
         let (turn, state) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
         let driver = Driver::new(1);
         driver.store.shared().clock.retire();
@@ -73,8 +79,14 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             .store
             .update(|world| roster.install_with_human(world, ee_sim::ids::PlayerId::new(1).unwrap()))
             .map_err(io::Error::other)?;
-        // The fixture has no shots or casts attached to the opponent.
-        // All other units and terrain must be installed before turn restore.
+        // Install every target identity before restoring live casts and shots.
+        driver
+            .store
+            .update(|world| {
+                super::opponent::install_unit(world);
+                units.restore(world)
+            })
+            .map_err(io::Error::other)?;
         driver.store.update(super::climate::install_map);
         super::climate::install_terrain(&driver.store);
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);

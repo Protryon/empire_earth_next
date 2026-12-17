@@ -2,7 +2,7 @@
 //! supplies the map, class definitions, unit layout and AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
-use ee_sim::units::tick_driver::offline::{ComputerSeat, Inputs, Roster, Seat, Server};
+use ee_sim::units::tick_driver::offline::{ComputerSeat, Inputs, Roster, Seat, Server, UnitArchive};
 pub(super) const END: u32 = 4096;
 
 pub(super) struct Match {
@@ -153,6 +153,12 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
     let turn = server.checkpoint_turn(&driver.store).map_err(io::Error::other)?;
     let mut payload = (roster.len() as u32).to_le_bytes().to_vec();
     payload.extend(roster);
+    let units = driver
+        .store
+        .inspect(|world| UnitArchive::capture_player(world, opponent())?.encode())
+        .map_err(io::Error::other)?;
+    payload.extend((units.len() as u32).to_le_bytes());
+    payload.extend(units);
     payload.extend((turn.len() as u32).to_le_bytes());
     payload.extend(turn);
     payload.extend((scenario.len() as u32).to_le_bytes());
@@ -175,6 +181,8 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
     driver.store.inspect(|world| {
         let roster = Roster::capture(world).expect("installed seats");
         block("roster", &roster.encode().expect("player ledger"));
+        let units = UnitArchive::capture_player(world, opponent()).expect("ordinary opponent units");
+        block("units", &units.encode().expect("ordinary unit state"));
     });
     state.opponent.observe(|word| sample("AI", word));
     state.climate.observe(&driver.store, |word| sample("weather", word));
