@@ -85,17 +85,14 @@ impl PlayerArchive for Driver<'_> {
     fn copy_database(&mut self, id: Self::Technology) {
         tree::copy_database_in(self.owner, id);
     }
-    fn load_patrol(&mut self) -> i32 {
+    fn load_patrol(&mut self) -> ee_base::fs::Result<()> {
         let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file);
-        match self.records(|records, _| records.publish_route(route)) {
-            Ok(()) => 0,
-            Err((group, status)) => {
-                patrol_group::game_dereference(self.owner, group);
-                status
-            }
-        }
+        self.records(|records, _| records.publish_route(route)).map_err(|(group, status)| {
+            patrol_group::game_dereference(self.owner, group);
+            status
+        })
     }
-    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
+    fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()> {
         patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file)
     }
     fn release_wonders(&mut self, mut releases: WonderReleases) {

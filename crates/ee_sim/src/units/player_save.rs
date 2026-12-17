@@ -163,8 +163,8 @@ pub trait PlayerArchive {
     fn end_upgrades(&mut self);
     fn delete_tech(&mut self, tree: Self::Technology);
     fn copy_database(&mut self, tree: Self::Technology);
-    fn load_patrol(&mut self) -> i32;
-    fn save_patrol(&mut self, patrol: PatrolSave) -> i32;
+    fn load_patrol(&mut self) -> ee_base::fs::Result<()>;
+    fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()>;
     fn release_wonders(&mut self, releases: WonderReleases);
 }
 /// Only file primitives and borrowed arena operations belong here. Lifecycle
@@ -369,7 +369,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         });
         if load_patrols {
             for _ in 0..count {
-                if h.load_patrol() != OK {
+                if h.load_patrol().is_err() {
                     break;
                 }
             }
@@ -658,7 +658,8 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         if result != OK {
             break;
         }
-        result = h.save_patrol(patrol);
+        // the route's result joins the stream's status numbers
+        result = h.save_patrol(patrol).err().map_or(OK, ee_base::fs::Error::code);
     }
     let (herds, first) = h.records(|h, saved| {
         h.save_saved_groups();
