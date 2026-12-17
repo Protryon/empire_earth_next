@@ -481,7 +481,6 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     let second = MatchArchive::decode(&after).unwrap();
     let (mut rebuilt, stale) = content(false, &second.roster);
     for (key, _) in stale {
-        let rebuilt_key = rebuilt.units().id_by_saved(ids[1]).unwrap();
         rebuilt.units_mut().remove(key).unwrap();
     }
     second.units.unwrap().install(&mut rebuilt).unwrap();
