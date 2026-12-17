@@ -55,7 +55,14 @@ pub fn post_resume() {
 
 /// `gGraphics->PostSetRasterizer(gRasterizer, screen)` (message 0x407).
 pub fn post_set_rasterizer(screen: i32) {
-    let _ = crate::rts::graphics::post_direct(graphics(), 0x407, (get!(gRasterizer) as usize, screen as u32 as usize));
+    let _ = crate::rts::graphics::post_direct(
+        graphics(),
+        0x407,
+        (
+            crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address),
+            screen as u32 as usize,
+        ),
+    );
 }
 
 /// `gGraphics->PostReleaseScene()` (message 0x504).

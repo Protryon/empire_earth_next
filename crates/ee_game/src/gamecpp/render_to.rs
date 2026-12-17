@@ -31,8 +31,6 @@ const RT_MINUS_HALF: f64 = -0.5;
 const RT_HALF: f64 = 0.5;
 const RT_TILE_FACTOR: f64 = 0.707_106_77_f32 as f64;
 const RT_ONE: f64 = 1.0;
-/// `kSurfaceSystemMemory`.
-const RT_SURFACE_SYSTEM_MEMORY: u32 = ee_render::gestate::SurfaceType::SystemMemory as u32;
 
 /// `UMCeil`: rounds to nearest, then steps up when that went down.
 fn um_ceil(value: f32) -> i32 {
@@ -292,8 +290,8 @@ pub(crate) fn render_to(
 
         let capture_width = capture.width;
         let mut description = SurfaceDescription {
-            mType: RT_SURFACE_SYSTEM_MEMORY,
-            mPixelFormat: super::target_pixel_format(screen as u32) as u32,
+            mType: ee_render::gestate::SurfaceType::SystemMemory,
+            mPixelFormat: super::target_pixel_format(screen as u32),
             mSurfaceVolatility: 0,
             mWidth: capture_width as u32,
             mHeight: (capture_width as f64 * aspect * cos) as u32,

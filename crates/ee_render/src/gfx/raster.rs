@@ -153,8 +153,6 @@ impl EeGfxTexture {
     }
 }
 
-/// `kStageOpModulate` (a texture stage's colour and alpha operations).
-pub(crate) const STAGE_OP_MODULATE: u32 = 2;
 /// `kMipFilterPoint`.
 pub(crate) const MIP_FILTER_POINT: u32 = 1;
 /// `kAddressingClamp`.
@@ -180,8 +178,8 @@ pub struct EeGfxTextureLoad {
     /// `mHasAlpha`, `mCreateMIPMaps`
     pub has_alpha: bool,
     pub mip_maps: bool,
-    pub alpha_mode: u32,
-    pub color_mode: u32,
+    pub alpha_mode: crate::gestate::StageOperation,
+    pub color_mode: crate::gestate::StageOperation,
     pub min_filter: u32,
     pub mag_filter: u32,
     pub mip_filter: u32,
@@ -201,8 +199,8 @@ impl EeGfxTextureLoad {
             use_pack: true,
             has_alpha: true,
             mip_maps: true,
-            alpha_mode: STAGE_OP_MODULATE,
-            color_mode: STAGE_OP_MODULATE,
+            alpha_mode: crate::gestate::StageOperation::Modulate,
+            color_mode: crate::gestate::StageOperation::Modulate,
             min_filter: 1,
             mag_filter: 1,
             mip_filter: MIP_FILTER_POINT,

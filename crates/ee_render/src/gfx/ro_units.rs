@@ -22,8 +22,7 @@ use crate::gfx::mesh::{
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
     EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA,
-    BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE,
-    ZBUFFER_TEST_ONLY,
+    BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::ro_media::{self, RoMedia};
 use crate::gfx::units::{
@@ -263,7 +262,7 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
     set_texture(x, SELECTION_TEXTURE, selection);
     set_texture(x, AREA_TEXTURE, area);
-    debug_assert_eq!(load.alpha_mode, STAGE_OP_MODULATE);
+    debug_assert_eq!(load.alpha_mode, crate::gestate::StageOperation::Modulate);
     let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a, sub_models: 0 }, "area effect", 1);
     let r = area_effect_ring();
     let vertices: Vec<_> = (0..0x1a)

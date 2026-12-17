@@ -291,6 +291,25 @@ set of tests. The staging rules are already in memory and free of the database (
     is a removal for the ratchet), the original's record and control names (`gWonNet`, `mWonNetPassword`, the
     `EEUICWonNet*` boxes), the lobby's data (`Data/WONLobby Resources`, `WONStatus.*`), the retired `ui_iced.won_*`
     config keys the settings ignore, and the `won_glue` shim.
+  - Default Tab, removed (2026-12-17, owner's request): the Options tab's Default Tab combo (`lan_opt_default_tab`)
+    and its `lobby_options.default_tab` value went (nothing read it: the LAN page always opens on its LAN tab); an
+    old `config.yaml`'s value is ignored and Restore Defaults clears it. The `lan_lobby_options` golden changed;
+    the `won/host-lobby-options` frozen B needs a refreeze (owner's approval).
+  - The network adapter choice, removed (2026-12-17, owner's request): the Options tab's Choose Network Adapter...
+    (`lan_opt_adapter`), its dialog (`LobbyDialog::ChooseNetworkAdapter`, the shell's `Dialog::ChooseAdapter`), the
+    saved `lobby_options.network_adapter` and the test profile's `EE_TEST_FAKE_ADAPTER` went: a session always
+    binds adapter 0 (`launch.rs`'s `default_adapter`), so the choice only changed the Options tab's shown address
+    and the default LAN name, now this machine's first non-loopback address. An old `config.yaml`'s value is
+    ignored and Restore Defaults clears it. The game's own `mNetworkAdapter` record stays. The
+    `won/host-dialog-adapter` milestone and its references go with the dialog (owner's approval).
+  - **Pending on Windows: refreeze the Options tab's captures** (approved by the owner 2026-12-17). Both removals
+    change the Options tab, so frozen B of `won/host-lobby-options`, and of `won/host-dialog-lan-name` and
+    `won/host-dialog-lan-port` if they drift (the tab shows behind those dialogs), must be re-frozen. The `won`
+    reference exercise does not run on Linux (the fixture rejects its load hold), so it was not done here. On
+    Windows: `python -I tools/iced_compare.py --reference --exercise won`; for the milestones that fail only on
+    the Options tab's change, `--freeze --rebaseline-b <milestone>` from that run's B and blank-glyph B; commit the
+    new files with `Owner-approved: re-freezing won/host-lobby-options[, ...] (the Options tab lost its unused
+    Default Tab and network adapter settings; approved 2026-12-17)` and the old and new PNGs in its merge notes.
 
 The order is L1 and L3 in parallel, then L2, then L4 and L5, then L6 (which can be split by crate). Each phase
 leaves the game working: LAN stays on WON until L5 switches it over.

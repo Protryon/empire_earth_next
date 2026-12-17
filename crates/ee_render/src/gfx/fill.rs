@@ -605,9 +605,15 @@ impl EeGfxUnitOpacityFacts {
     }
 }
 
+/// A unit's opacity this frame and whether it is drawn translucent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnitOpacity {
+    pub opacity: f32,
+    pub translucent: bool,
+}
+
 /// `GetUnitOpacity`: a unit's opacity this frame (the see-through modes, its own fade, a land building fading in
 /// front of the near clipping plane) and whether it is drawn translucent.
-#[allow(clippy::too_many_arguments)]
 pub fn unit_opacity_from_facts(
     facts: &EeGfxUnitOpacityFacts,
     free_camera: impl FnOnce() -> bool,
@@ -615,12 +621,11 @@ pub fn unit_opacity_from_facts(
     orthographic: bool,
     viewport: &crate::ge::viewport::GeViewport,
     host: &mut impl OpacityHost,
-    opacity: &mut f32,
-) -> bool {
+) -> UnitOpacity {
     let mut result = facts.translucent;
-    *opacity = if result { EE_GFX_FILL_SEE_THROUGH } else { 1.0 };
+    let mut opacity = if result { EE_GFX_FILL_SEE_THROUGH } else { 1.0 };
     if let Some((appearance, _, _)) = facts.complex {
-        result = appearance.apply(result, opacity, free_camera);
+        result = appearance.apply(result, &mut opacity, free_camera);
     }
     if facts.land_building && !in_cinematic && !orthographic {
         let (center, scale, frame, index);
@@ -642,7 +647,7 @@ pub fn unit_opacity_from_facts(
         }
         let radius = host.model_radius(facts.unit_handle, index, frame);
         let point = ee_base::math::types::Ge3DPoint { x: center[0], y: center[1], z: center[2] };
-        (result, *opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, *opacity);
+        (result, opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, opacity);
     }
-    result
+    UnitOpacity { opacity, translucent: result }
 }

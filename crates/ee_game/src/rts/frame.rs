@@ -2,13 +2,20 @@
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
+use ee_render::gx::ffi::settings;
 use ee_render::renderer::system::{draw_into_frame, log_line, with_renderer};
 use ee_render::renderer::Pass;
 
-/// The graphics thread's frame begins.
+/// The graphics thread's frame begins. A map destroyed since the last frame has its dynamic/procedural CPU/GPU
+/// meshes and model descriptions dropped first, so content-hashed procedural meshes do not accumulate across games
+/// while persistent static (glTF/CEM) models stay cached.
 pub fn begin() {
     ee_render::model_cache::cache().release_retired();
+    let map_released = settings().take_map_released();
     with_renderer(|r| {
+        if map_released {
+            r.clear_dynamic_meshes();
+        }
         let size = r.last_size();
         r.begin_frame(size);
     });
@@ -16,17 +23,18 @@ pub fn begin() {
 
 /// The frame ends: the renderer's stats line when one is due (`EE_RENDER_STATS`).
 pub fn end() {
-    if let Some(line) = with_renderer(|r| r.end_frame()) {
+    let every = settings().stats_every();
+    if let Some(line) = with_renderer(|r| {
+        r.set_stats_every(every);
+        r.end_frame()
+    }) {
         log_line(&line);
     }
 }
 
-/// Drops dynamic/procedural CPU/GPU meshes and model descriptions on active map teardown so content-hashed procedural
-/// meshes do not accumulate across games while persistent static (glTF/CEM) models stay cached.
-pub fn clear_dynamic_meshes() {
-    ee_render::model_cache::cache().release_retired();
-    #[cfg(not(test))]
-    with_renderer(|r| r.clear_dynamic_meshes());
+/// The active map is destroyed: the graphics thread's next frame drops the dynamic meshes it made ([`begin`]).
+pub fn release_map() {
+    settings().release_map();
 }
 
 /// Runs `pass` on the wgpu renderer into the current frame's targets.

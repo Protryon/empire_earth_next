@@ -15,7 +15,7 @@
 
 use ee_base::math::types::GeVector;
 
-use crate::gfx::capture::{ground_circle, object_place, object_scale, sway_fraction, sway_tick, GroundHeights};
+use crate::gfx::capture::{ground_circle, object_place, object_scale, sway_fraction, GroundHeights, SwayClock};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::scene::{
     daylight, letterbox, start_fade, start_letterbox, step, step_clocks, EeGfxDaylightTables, EeGfxSceneClocks,
@@ -77,7 +77,7 @@ fn scene_replays_the_cpp() {
     let mut first_step = true;
     let mut tables = EeGfxDaylightTables::default();
     let (mut steps, mut lights, mut objects, mut ticks, mut rings) = (0, 0, 0, 0, 0);
-    let (mut clock, mut last) = (0u32, 0u32);
+    let mut sway = SwayClock::default();
     for (n, line) in GOLDEN.lines().enumerate() {
         let w: Vec<&str> = line.split(' ').collect();
         match w[0] {
@@ -181,8 +181,13 @@ fn scene_replays_the_cpp() {
                 objects += 1;
             }
             "W" => {
-                sway_tick(&mut clock, &mut last, w[1].parse().unwrap());
-                assert_eq!(line.split(" | ").nth(1).unwrap(), format!("{clock} {last}"), "line {}", n + 1);
+                sway.tick(w[1].parse().unwrap());
+                assert_eq!(
+                    line.split(" | ").nth(1).unwrap(),
+                    format!("{} {}", sway.clock, sway.last),
+                    "line {}",
+                    n + 1
+                );
                 ticks += 1;
             }
             "R" => {

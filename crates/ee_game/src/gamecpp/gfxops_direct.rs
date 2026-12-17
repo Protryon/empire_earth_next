@@ -23,7 +23,7 @@ mod stubs {
     pub(crate) fn light_set_color(_: [f32; 3]) {}
     pub(crate) fn light_set_intensity(_: f32) {}
     pub(crate) fn light_set_direction(_: [f32; 3]) {}
-    pub(crate) fn rast_light(_: bool) {}
+    pub(crate) fn rast_light(_: &mut ee_render::renderer::Renderer, _: bool) {}
     pub(crate) fn window_size(_: bool) -> u32 {
         0
     }
@@ -72,7 +72,6 @@ mod imp {
     use std::ffi::{c_void, CStr};
 
     use super::super::global_objects as gobj;
-    use super::super::globals;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::GeRectangle;
@@ -80,7 +79,7 @@ mod imp {
     use ee_render::gfx::effect_reads::Gobj;
 
     fn rasterizer() -> usize {
-        globals::get!(gRasterizer) as usize
+        crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address)
     }
 
     /// The scene's one light (made on first use) and its slot in the renderer's scene lights (`LIGHT_SLOTS`: none).
@@ -117,18 +116,16 @@ mod imp {
     }
 
     /// `AddLight(light)` (its slot kept) or `UpdateLight(slot, light)` on the renderer's scene lights.
-    pub(crate) fn rast_light(update: bool) {
+    pub(crate) fn rast_light(r: &mut ee_render::renderer::Renderer, update: bool) {
         use ee_render::renderer::lights::LIGHT_SLOTS;
         with_light(|l, slot| {
             let light = l.scene_light();
-            ee_render::gx::ffi::with_renderer(|r| {
-                let lights = r.scene_lights_mut();
-                if update {
-                    lights.update(*slot, light);
-                } else {
-                    *slot = lights.add(light).unwrap_or(LIGHT_SLOTS as u32);
-                }
-            });
+            let lights = r.scene_lights_mut();
+            if update {
+                lights.update(*slot, light);
+            } else {
+                *slot = lights.add(light).unwrap_or(LIGHT_SLOTS as u32);
+            }
         });
     }
 

@@ -431,11 +431,53 @@ fn build_viewport(r: &mut Rng, cam: u32, m: &Mesh) -> (GeTransformation, GeViewp
     (t, GeViewport::new(view, ortho_rect, t, front, rear, fov), ortho)
 }
 
+/// The viewport's 162 floats in `GEViewport`'s member order (the driver dumped its 0x288 bytes as words).
 fn dump_viewport(s: &mut Section, v: &GeViewport) {
-    // SAFETY: the viewport is 0x288 bytes of f32s
-    let words = unsafe { std::slice::from_raw_parts(v as *const GeViewport as *const u32, 0x288 / 4) };
-    for &w in words {
-        s.ou(w);
+    let mut words = Vec::with_capacity(0x288 / 4);
+    for r in [v.orthographic_rectangle, v.view_rectangle] {
+        words.extend([r.bottom, r.left, r.right, r.top]);
+    }
+    for p in [v.front_plane, v.rear_plane, v.left_plane, v.right_plane, v.top_plane, v.bottom_plane] {
+        words.extend([p.point.x, p.point.y, p.point.z, p.normal.x, p.normal.y, p.normal.z]);
+    }
+    for t in [
+        v.camera,
+        v.camera_inverse,
+        v.orthographic_denormalization,
+        v.perspective_denormalization,
+        v.orthographic_projection,
+        v.perspective_projection,
+    ] {
+        words.extend(t.m.into_iter().flatten());
+    }
+    let look = v.camera_look_at_vector;
+    words.extend([
+        look.x,
+        look.y,
+        look.z,
+        v.orthographic_scale,
+        v.orthographic_depth_scale,
+        v.orthographic_depth_offset,
+        v.perspective_scale,
+        v.perspective_depth_scale,
+        v.perspective_depth_offset,
+        v.aspect_ratio,
+        v.aspect_ratio_multiplier,
+        v.field_of_view,
+        v.field_of_view_multiplier,
+        v.front_clipping_distance,
+        v.half_height,
+        v.half_width,
+        v.rear_clipping_distance,
+        v.x_center,
+        v.y_center,
+        v.y_clipping_plane,
+        v.near_depth,
+        v.far_depth,
+    ]);
+    assert_eq!(words.len(), 0x288 / 4);
+    for w in words {
+        s.ou(w.to_bits());
     }
 }
 

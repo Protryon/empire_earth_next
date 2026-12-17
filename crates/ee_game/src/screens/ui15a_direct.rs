@@ -1079,15 +1079,13 @@ pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
 }
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
-    let mut first = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::first_selected_unit(
+    let first = crate::gamecpp::utilities::first_selected_unit(
         call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner),
-        &mut first,
     );
-    if found {
-        call.o.mFirst = r::arena_unit_id(first as u64);
+    if let Some(first) = first {
+        call.o.mFirst = r::arena_unit_id(first);
     }
-    found
+    first.is_some()
 }
 
 pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32) -> f32 {
@@ -1231,7 +1229,7 @@ pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead) {
 
 pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
     let scr = super::obj_direct::screen_index();
-    crate::rts::ge_direct::rs(get!(gRasterizer) as usize, scr).frames_per_second()
+    crate::gamecpp::rast::rast_on(scr).frames_per_second()
 }
 
 pub(crate) fn mff_read_bool(mut file: FileHandle, field: &mut bool) -> i64 {
@@ -1380,12 +1378,7 @@ pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32) {
     let Some(owner) = call.owner.or(call.scope.owner) else { return };
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
-    crate::gamecpp::utilities::order_at_cursor(
-        owner,
-        &session,
-        core::ptr::from_ref(&p).cast(),
-        ptr(r::unit_handle_opt_in(owner, call.o.mPicked)),
-    );
+    crate::gamecpp::utilities::order_at_cursor(owner, &session, &p, ptr(r::unit_handle_opt_in(owner, call.o.mPicked)));
 }
 
 pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
@@ -1393,7 +1386,7 @@ pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
     let cx = ptr(r::complex_of_in(owner, r::unit_handle_opt_in(owner, call.o.mPicked)));
-    crate::gamecpp::utilities::order_at_cursor(owner, &session, core::ptr::from_ref(&p).cast(), cx);
+    crate::gamecpp::utilities::order_at_cursor(owner, &session, &p, cx);
 }
 
 pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
@@ -1403,7 +1396,7 @@ pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
     crate::gamecpp::utilities::make_click_effect(
         owner,
         &session,
-        core::ptr::from_ref(&p).cast(),
+        &p,
         ptr(r::unit_handle_opt_in(owner, call.o.mPicked)),
     );
 }
@@ -1824,8 +1817,7 @@ pub(crate) fn verify_rasterizer_deactivated(result: i32) {
 
 /// `gRasterizer = GERasterizer::GetRasterizer(index)`.
 pub(crate) fn rasterizer_select(index: i32) {
-    let r = ee_render::ge::rastobj::list::rasterizer(index as usize);
-    crate::gamecpp::globals::set!(gRasterizer, r);
+    crate::gamecpp::rast::select(ee_render::ge::rastobj::list::get(index as usize));
 }
 
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.

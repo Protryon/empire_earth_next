@@ -128,8 +128,9 @@ pub struct EeGfxGoalHost {
         unit: u32,
         on_tile: bool,
     ) -> Ge3DPoint,
-    /// a target's outer part when placed; a land building's centre written into `to`: the target as resolved
-    pub target: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, target: UnitId, to: &mut Ge3DPoint) -> UnitId,
+    /// a target's outer part when placed, and the goal's point `to` (a land building's: moved to its centre)
+    pub target:
+        fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, target: UnitId, to: Ge3DPoint) -> (UnitId, Ge3DPoint),
     /// the ground point under `point` when its tile is on the map
     pub ground: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, point: &Ge3DPoint) -> Option<Ge3DPoint>,
 }
@@ -144,7 +145,7 @@ pub trait GoalHost {
     fn goal(&mut self, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep;
     fn goal_location(&mut self, unit: u32, queue: u32, goal: u32) -> Option<Ge3DPoint>;
     fn unit_location(&mut self, unit: u32, on_tile: bool) -> Ge3DPoint;
-    fn target(&mut self, target: UnitId, to: &mut Ge3DPoint) -> UnitId;
+    fn target(&mut self, target: UnitId, to: Ge3DPoint) -> (UnitId, Ge3DPoint);
     fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint>;
     fn create(&mut self, kind: u32, player: u32) -> u32;
     fn destroy(&mut self, effect: u32);
@@ -186,7 +187,7 @@ impl GoalHost for Markers<'_> {
     fn unit_location(&mut self, unit: u32, on_tile: bool) -> Ge3DPoint {
         (self.host.unit_location)(self.owner, self.group, unit, on_tile)
     }
-    fn target(&mut self, target: UnitId, to: &mut Ge3DPoint) -> UnitId {
+    fn target(&mut self, target: UnitId, to: Ge3DPoint) -> (UnitId, Ge3DPoint) {
         (self.host.target)(self.owner, target, to)
     }
     fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint> {
@@ -322,7 +323,9 @@ impl EeGfxGoalMarkers {
                         target = None;
                     }
                     if let Some(t) = target {
-                        target = Some(h.target(t, &mut to));
+                        let (resolved, at) = h.target(t, to);
+                        target = Some(resolved);
+                        to = at;
                     }
                     for t in 0..EE_GFX_MARKER_GOAL_TYPES {
                         let mut offset = Ge3DPoint { x: 0.0, y: 0.0, z: EE_GFX_MARKER_GOAL_HEIGHT };
@@ -527,9 +530,9 @@ mod tests {
                 pt(2.0, 2.0, 0.5)
             }
         }
-        fn target(&mut self, target: UnitId, to: &mut Ge3DPoint) -> UnitId {
+        fn target(&mut self, target: UnitId, mut to: Ge3DPoint) -> (UnitId, Ge3DPoint) {
             to.x += 100.0;
-            target
+            (target, to)
         }
         fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint> {
             (point.x >= 0.0).then_some(pt(point.x, point.y, -1.0))

@@ -22,7 +22,6 @@ pub trait PlayerLifecycle {
     ) -> Option<ee_sim::ids::TechTreeId>;
     fn player_delete(&mut self, player: usize);
     fn player_clear(&mut self, player: usize);
-    fn player_checksum(&mut self, player: usize, checksum: usize);
 }
 
 #[cfg(test)]
@@ -30,14 +29,12 @@ ee_base::seam! {
     trait PlayerLifecycle;
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = rust::player_clear;
-    fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
 }
 
 ee_base::seam! {
     trait WorldCpp;
     fn fields(world: usize) -> usize = rust::fields;
     fn map_delete(map: usize) = rust::map_delete;
-    fn checksum_add_world(checksum: usize, players: u32) = rust::checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
 }
 
@@ -54,30 +51,21 @@ mod rust {
             unreachable!("owned WorldHost deletes maps ({map:#x})");
         }
     }
-    struct Checksum(usize);
-
-    impl Checksum {
-        fn target(&mut self) -> &mut ee_base::error::checksum::ErrorChecksum {
-            // SAFETY: RTSWorld supplies a live ESChecksum whose first member
-            // points to the output. Each borrow ends before any game callback.
-            unsafe { &mut **(self.0 as *const *mut ee_base::error::checksum::ErrorChecksum) }
-        }
-    }
-    pub fn checksum_add_world(checksum: usize, players: u32) {
-        Checksum(checksum).target().add(b"RTSWorld", players);
-    }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
     pub fn update_population_limit(world: usize, recount: bool) {
         super::update_population_limit(crate::sim_world::cell(), world, recount)
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
-    pub fn player_checksum(owner: &crate::sim_world::WorldCell, player: usize, checksum: usize) {
-        let mut output = Checksum(checksum);
+    pub fn player_checksum(
+        owner: &crate::sim_world::WorldCell,
+        player: usize,
+        checksum: &mut ee_base::error::checksum::ErrorChecksum,
+    ) {
         let pending = owner.inspect(std::panic::Location::caller(), |world| {
-            ee_sim::units::player_rest::checksum(world, player as u64, output.target())
+            ee_sim::units::player_rest::checksum(world, player as u64, checksum)
         });
         for (label, value) in pending.verified() {
-            output.target().add(label, value);
+            checksum.add(label, value);
         }
     }
 }
@@ -213,16 +201,20 @@ pub fn reset<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
 }
 
 /// `RTSWorld::GetChecksum`: every player's, then ("RTSWorld", the player count) (the map's was empty).
-pub fn checksum<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize, checksum: usize) {
+pub fn checksum<C: WorldCpp>(
+    c: &mut C,
+    world: usize,
+    checksum: &mut ee_base::error::checksum::ErrorChecksum,
+    mut player_checksum: impl FnMut(usize, &mut ee_base::error::checksum::ErrorChecksum),
+) {
     for i in 0..count(c, world) as usize {
         let p = player(c, world, i);
         if p != 0 {
-            c.player_checksum(p, checksum);
+            player_checksum(p, checksum);
         }
     }
     // (the map adds nothing: RTSMap's GetChecksum was empty)
-    let n = count(c, world);
-    c.checksum_add_world(checksum, n);
+    checksum.add(b"RTSWorld", count(c, world));
 }
 
 /// `RTSWorld::GetPlayerIndex`: the last index of the player among the counted ones, -1 if absent.
@@ -333,9 +325,6 @@ pub(crate) mod ffi {
             drop(old);
             tree
         }
-        fn player_checksum(&mut self, player: usize, checksum: usize) {
-            rust::player_checksum(self.0, player, checksum);
-        }
         fn player_delete(&mut self, player: usize) {
             crate::gamecpp::player_alloc::delete(self.0, player);
         }
@@ -353,9 +342,6 @@ pub(crate) mod ffi {
                 crate::gamecpp::app_direct_ops::st_delete_map(self.0, map);
             }
         }
-        fn checksum_add_world(&mut self, checksum: usize, players: u32) {
-            Ffi.checksum_add_world(checksum, players);
-        }
         fn update_population_limit(&mut self, world: usize, recount: bool) {
             super::update_population_limit(self.0, world, recount);
         }
@@ -372,8 +358,11 @@ pub(crate) mod ffi {
     }
 
     /// `RTSWorld::GetChecksum`.
-    pub fn checksum_direct(world: usize, checksum: usize) {
-        super::checksum(&mut WorldHost(crate::sim_world::cell()), world, checksum)
+    pub fn checksum_direct(world: usize, checksum: &mut ee_base::error::checksum::ErrorChecksum) {
+        let owner = crate::sim_world::cell();
+        super::checksum(&mut WorldHost(owner), world, checksum, |player, checksum| {
+            rust::player_checksum(owner, player, checksum);
+        })
     }
 
     /// `RTSWorld::SetPlayer`.
@@ -456,10 +445,13 @@ mod tests {
         assert_eq!(player_index(&mut c, 1, 13), 3);
         assert_eq!(player_index(&mut c, 1, 99), -1);
         let mut c = fake(&mut w);
-        checksum(&mut c, 1, 9);
-        let names: Vec<&str> =
-            c.log.iter().map(|l| l.split('(').next().unwrap()).filter(|n| n.contains("checksum")).collect();
-        assert_eq!(names, ["player_checksum", "player_checksum", "player_checksum", "checksum_add_world"]);
+        let mut sum = ee_base::error::checksum::ErrorChecksum::new(true);
+        let mut players = Vec::new();
+        checksum(&mut c, 1, &mut sum, |player, _| players.push(player));
+        assert_eq!(players.len(), 3);
+        assert_eq!(sum.entries.len(), 1);
+        assert_eq!(sum.entries[0].description, b"RTSWorld");
+        assert_eq!(sum.total(), count(&mut c, 1));
         let mut c = fake(&mut w);
         set_player(&mut c, 1, 3, 13, TreeBinding::Bind);
         assert_eq!(c.count("player_delete"), 0);

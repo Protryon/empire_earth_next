@@ -3,7 +3,7 @@
 //! load order; the GE texture's own facts after a load are pinned in `ge/texobj_tex_tests.rs`).
 
 use super::*;
-use crate::ge::managers::{surface_format, test_globals};
+use crate::ge::managers::surface_format;
 
 #[test]
 fn the_stem_drops_the_last_extension_only_of_sst_names() {
@@ -78,14 +78,6 @@ fn pack_sizes_give_the_callers_drop_back_and_the_logical_shift() {
     assert_eq!(p.pack_sizes(0, 1), (0, 1));
     assert_eq!(p.pack_sizes(2, 2), (0, 0));
     assert_eq!(p.pack_sizes(2, 3), (0, 0)); // a shift below zero is zero
-}
-
-#[test]
-fn the_global_pack_is_shared() {
-    let _globals = test_globals();
-    with_pack(|p| p.set(b"packdir", 3, 1));
-    assert_eq!(with_pack(|p| p.logical_shift()), 2);
-    with_pack(|p| p.set(b"", 0, 0));
 }
 
 fn request(pixel_depth: u32, has_alpha: bool, mip_maps: bool, drop_levels: i32) -> TextureRequest {

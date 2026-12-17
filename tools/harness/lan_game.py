@@ -43,8 +43,6 @@ from ai_game import GAME
 from fixture_driver import MAIN
 
 LEGACY_GAME_FORM = 30        # the retired lobby return form must stay off the stack
-# TEST ONLY (test profile, ctlgame.rs adapter_list): one more adapter after this machine's, the same on both ends
-FAKE_ADAPTER = 'Fixture Adapter,10.11.12.13'
 
 
 def parse_lannet(text):
@@ -205,7 +203,6 @@ LOBBY_VIEW_KEYS = {'lan_password_prompt': {'lan_join_password', 'lan_join_confir
                    'message_box': {'lobby_error_back'},
                    'lan_name': {'lobby_lan_name_input', 'lobby_lan_name_ok', 'lobby_lan_name_cancel'},
                    'lan_port': {'lobby_lan_port_input', 'lobby_lan_port_ok', 'lobby_lan_port_cancel'},
-                   'choose_adapter': {'lobby_adapter_ok', 'lobby_adapter_cancel'},
                    'direct_connect': {'lobby_dc_name', 'lobby_dc_address', 'lobby_dc_add', 'lobby_dc_cancel'}}
 
 
@@ -239,7 +236,7 @@ def close_lobby_dialog(g, kind, cancel_key):
 
 
 def capture_lan_name_port(g):
-    """Open, capture and cancel the name, port and adapter dialogs on the Options tab."""
+    """Open, capture and cancel the name and port dialogs on the Options tab."""
     g.iclick('lan_opt_user_add', 'Add (LAN name)')
     g.wait_lobby(lambda s: s.get('lobby_dialog') == 'lan_name', 'the LAN name dialog', 30)
     time.sleep(1)
@@ -250,12 +247,6 @@ def capture_lan_name_port(g):
     time.sleep(1)
     g.capture('dialog-lan-port', view=lobby_view)
     close_lobby_dialog(g, 'lan_port', 'lobby_lan_port_cancel')
-    # Choose Network Adapter...: the lobby's adapter dialog (the test profile's fake adapter after this machine's)
-    g.iclick('lan_opt_adapter', 'Choose Network Adapter')
-    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'choose_adapter', 'the adapter dialog', 30)
-    time.sleep(1)
-    g.capture('dialog-adapter', view=lobby_view)
-    close_lobby_dialog(g, 'choose_adapter', 'lobby_adapter_cancel')
 
 
 def capture_staging_team_chat(host, joiner):
@@ -469,7 +460,7 @@ def net_dialog_closed(g, what, timeout=30):
 
 def net_lobby_tabs(g):
     """From the LAN screen: the Direct Connect tab and its Add dialog (the LAN page's), Options with the lobby's
-    name, port and adapter dialogs, Help; back to the LAN tab."""
+    name and port dialogs, Help; back to the LAN tab."""
     g.iclick('lan_tab_direct', 'Direct Connect tab')
     g.iced_widget('lan_dc_add', 'Direct Connect tab shown')
     g.capture('direct-connect')
@@ -867,7 +858,6 @@ def main():
     a = ap.parse_args()
     a.time_factor = None
     a.seed = MP_SEED if a.launch_holds else None
-    a.extra_env = {'EE_TEST_FAKE_ADAPTER': FAKE_ADAPTER}
     a.no_render = False
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()

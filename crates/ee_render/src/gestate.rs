@@ -77,9 +77,10 @@ pub enum CullMode {
 
 /// The variants are the original's `kPixelFormat...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PixelFormatId {
     /// DX7Screen gPixelFormats[0] RGB|ALPHAPIXELS 32: 00ff0000/0000ff00/000000ff/ff000000 (provisional name)
+    #[default]
     A8R8G8B8 = 0,
     /// DX7Screen gPixelFormats[1] RGB 32: 00ff0000/0000ff00/000000ff (provisional name)
     X8R8G8B8 = 1,
@@ -111,13 +112,40 @@ pub enum PixelFormatId {
     Unknown = 14,
 }
 
+impl PixelFormatId {
+    /// Every format, by value (`ALL[n] as u32 == n`).
+    pub const ALL: [Self; 15] = [
+        Self::A8R8G8B8,
+        Self::X8R8G8B8,
+        Self::A4R4G4B4,
+        Self::A1R5G5B5,
+        Self::R5G5B5A1,
+        Self::X1R5G5B5,
+        Self::R5G5B5X1,
+        Self::R5G6B5,
+        Self::Dxt1,
+        Self::Z32,
+        Self::Z24,
+        Self::Z16,
+        Self::ZPrefer16,
+        Self::ZPrefer32,
+        Self::Unknown,
+    ];
+
+    /// The format numbered `value`, if there is one.
+    pub fn from_u32(value: u32) -> Option<Self> {
+        Self::ALL.get(value as usize).copied()
+    }
+}
+
 /// GETStage::mColorMode / mAlphaMode (GETexture::SetStageColorMode / SetStageAlphaMode): DX7Rasterizer::SetTexture
 /// 0x1000bec0 sets the stage-0 D3DTSS_COLOROP/ALPHAOP and arguments per mode. Names are provisional from the D3D setup.
 /// The variants are the original's `kStageOp...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StageOperation {
     /// DX7Rasterizer::SetTexture: 0 -> D3DTOP_SELECTARG2, arg2 D3DTA_DIFFUSE (provisional name)
+    #[default]
     Diffuse = 0,
     /// DX7Rasterizer::SetTexture: 1 -> D3DTOP_SELECTARG1, arg1 D3DTA_TEXTURE (provisional name)
     Texture = 1,
@@ -129,9 +157,10 @@ pub enum StageOperation {
 
 /// The variants are the original's `kSurface...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SurfaceType {
     /// DX7Screen::CreateSurface 0x1000d7e4: 0 -> DDSCAPS_PRIMARYSURFACE (provisional name)
+    #[default]
     Primary = 0,
     /// DX7Screen::CreateSurface 0x1000d7e4: 1 -> DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY (provisional name)
     Offscreen = 1,
@@ -147,6 +176,25 @@ pub enum SurfaceType {
     MipMappedTexture = 6,
     /// DX7Screen::CreateSurface 0x1000d7e4: 7 -> the attached flip surfaces of a type-2 surface get type 7 (provisional name)
     BackBuffer = 7,
+}
+
+impl SurfaceType {
+    /// Every type, by value (`ALL[n] as u32 == n`).
+    pub const ALL: [Self; 8] = [
+        Self::Primary,
+        Self::Offscreen,
+        Self::FlippingPrimary,
+        Self::ZBuffer,
+        Self::SystemMemory,
+        Self::Texture,
+        Self::MipMappedTexture,
+        Self::BackBuffer,
+    ];
+
+    /// The type numbered `value`, if there is one.
+    pub fn from_u32(value: u32) -> Option<Self> {
+        Self::ALL.get(value as usize).copied()
+    }
 }
 
 /// GERasterizer::SetZBuffer state bits: DX7Rasterizer::SetZBuffer 0x1000c84a writes D3DRENDERSTATE_ZWRITEENABLE = bit 0,
@@ -195,5 +243,19 @@ mod tests {
             assert_eq!(value, original);
         }
         assert_eq!(std::mem::size_of::<BlendFactor>(), 4);
+    }
+
+    #[test]
+    fn from_u32_is_the_value() {
+        for (i, f) in PixelFormatId::ALL.iter().enumerate() {
+            assert_eq!(PixelFormatId::from_u32(i as u32), Some(*f));
+            assert_eq!(*f as u32, i as u32);
+        }
+        assert_eq!(PixelFormatId::from_u32(15), None);
+        for (i, t) in SurfaceType::ALL.iter().enumerate() {
+            assert_eq!(SurfaceType::from_u32(i as u32), Some(*t));
+            assert_eq!(*t as u32, i as u32);
+        }
+        assert_eq!(SurfaceType::from_u32(8), None);
     }
 }

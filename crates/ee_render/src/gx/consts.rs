@@ -51,15 +51,5 @@ pub const GXDEVCAPS_HWRASTERIZATION: u32 = 0x0008_0000;
 pub const GXCLEAR_TARGET: u32 = 1;
 pub const GXCLEAR_ZBUFFER: u32 = 2;
 
-pub const GXTADDRESS_WRAP: u32 = 1;
-pub const GXTADDRESS_MIRROR: u32 = 2;
-pub const GXTADDRESS_CLAMP: u32 = 3;
-pub const GXTFG_POINT: u32 = 1;
-pub const GXTFG_LINEAR: u32 = 2;
-pub const GXTFN_POINT: u32 = 1;
-pub const GXTFN_LINEAR: u32 = 2;
-pub const GXTFP_NONE: u32 = 1;
-pub const GXTFP_LINEAR: u32 = 3;
-
 /// `GXIID_Direct3D7`.
 pub const GXIID_DIRECT3D7: u32 = 1;

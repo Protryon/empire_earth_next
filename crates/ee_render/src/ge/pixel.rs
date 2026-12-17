@@ -23,7 +23,7 @@ pub fn pack(format: u32, red: u32, green: u32, blue: u32, alpha: u32) -> u32 {
 #[derive(Clone, Copy, Debug)]
 pub struct StoreTarget {
     pub pixel_depth: u32,
-    pub pixel_format: u32,
+    pub pixel_format: crate::gestate::PixelFormatId,
     pub no_alpha: bool,
     pub pixel_width: u32,
     pub pixel_height: u32,
@@ -67,7 +67,7 @@ pub fn store_frame(target: &StoreTarget, width: u32, height: u32, channels: u32,
                 let blue = pixels[src + 2] as u32;
                 let alpha = if has_alpha { pixels[src + 3] as u32 } else { 0xff };
                 src += bytes_per_pixel;
-                let packed = pack(target.pixel_format, red, green, blue, alpha) as u16;
+                let packed = pack(target.pixel_format as u32, red, green, blue, alpha) as u16;
                 memory[dst..dst + 2].copy_from_slice(&packed.to_le_bytes());
                 dst += 2;
             }
@@ -122,7 +122,7 @@ mod tests {
     fn target(depth: u32, format: u32, no_alpha: bool, w: u32, h: u32, pitch: u32) -> StoreTarget {
         StoreTarget {
             pixel_depth: depth,
-            pixel_format: format,
+            pixel_format: crate::gestate::PixelFormatId::from_u32(format).unwrap(),
             no_alpha,
             pixel_width: w,
             pixel_height: h,

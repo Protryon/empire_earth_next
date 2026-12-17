@@ -377,7 +377,7 @@ pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, maj
 fn args<'a>(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs<'a> {
     EeGfxEffectArgs {
         entry,
-        graphic_effect: graphic as u64,
+        graphic_effect: ee_render::gfx::effect_reads::GraphicEffectId::from_handle(graphic),
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
         ..Default::default()
     }
@@ -458,7 +458,7 @@ fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs<'_> {
     EeGfxEffectArgs {
         tiles,
         entry: EffectEntry::Weather,
-        graphic_effect: graphic as u64,
+        graphic_effect: ee_render::gfx::effect_reads::GraphicEffectId::from_handle(graphic),
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
         ..Default::default()
     }
@@ -481,7 +481,7 @@ mod tests {
         let a = weather_args(&tiles, 0x10);
         assert_eq!(a.tiles, tiles);
         assert!(weather_args(&[], 0).tiles.is_empty());
-        assert_eq!(a.graphic_effect, 0x10);
+        assert_eq!(a.graphic_effect, ee_render::gfx::effect_reads::GraphicEffectId::from_handle(0x10));
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit == 0 && !a.keeps_unit);
     }

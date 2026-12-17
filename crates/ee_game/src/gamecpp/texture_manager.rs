@@ -7,6 +7,7 @@ use ee_render::ge::{
     texobj::{EeGeTextureDescription, TextureManager},
     texobj_tex,
 };
+use ee_render::renderer::texture_files::TexturePack;
 use std::{
     ffi::{c_void, CStr},
     ptr,
@@ -32,7 +33,9 @@ impl Manager {
         let path = super::startup::data_path();
         let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(path.clone()) });
         // The address is stable for the lifetime of the manager; GE holds its own reference to the startup path.
-        let renderer = ee_render::ge::game_hosts::new_texture_manager(manager.address(), path.as_ref());
+        // It loads through the texture pack the settings ask for (EESetTextureResolution's).
+        let pack = super::preferences::settings_texture_pack();
+        let renderer = ee_render::ge::game_hosts::new_texture_manager(manager.address(), path.as_ref(), pack);
         manager.slot.store(renderer, Ordering::Release);
         manager
     }
@@ -63,8 +66,8 @@ impl Manager {
                 FileHandle::lend_spec(file, |file| manager.dump(file));
                 0
             }
-            Update::Clear => code(manager.remove_all()),
-            Update::Refresh => code(manager.refresh_all()),
+            Update::Clear => code(manager.remove_all(&mut ee_render::ge::cppobj::outer_gx())),
+            Update::Refresh => code(manager.refresh_all(&mut ee_render::ge::cppobj::outer_gx())),
             Update::Filter(mode) => {
                 manager.update_mip_filter(mode);
                 0
@@ -76,10 +79,20 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                *texture = manager.load(name.to_bytes(), desc).unwrap_or(0);
+                *texture = manager.load(&mut ee_render::ge::cppobj::outer_gx(), name.to_bytes(), desc).unwrap_or(0);
                 0
             }
-            Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
+            Update::Reload(name, desc) => {
+                code(manager.reload(&mut ee_render::ge::cppobj::outer_gx(), name.to_bytes(), desc))
+            }
+            Update::SetPack(directory, shift, drop) => {
+                manager.pack_mut().set(directory, shift, drop);
+                0
+            }
+            Update::ReadPack(pack) => {
+                pack.clone_from(manager.pack());
+                0
+            }
             Update::Find(name, spec) => {
                 let Some(path) = path.as_ref() else { return ee_base::fs::Error::NotFound.code() };
                 let found = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
@@ -105,7 +118,7 @@ impl Drop for Manager {
         if !renderer.is_null() {
             // SAFETY: only the last owner frees the renderer, while its slot
             // is still alive for the cache's release callbacks.
-            unsafe { drop(Box::from_raw(renderer)) };
+            unsafe { Box::from_raw(renderer) }.destroy(&mut ee_render::ge::cppobj::outer_gx());
         }
     }
 }
@@ -139,6 +152,8 @@ enum Update<'a> {
     Path,
     Load(&'a CStr, &'a EeGeTextureDescription, &'a mut usize),
     Reload(&'a CStr, &'a EeGeTextureDescription),
+    SetPack(&'a [u8], i32, i32),
+    ReadPack(&'a mut TexturePack),
     Find(&'a CStr, &'a mut FileHandle),
 }
 
@@ -173,6 +188,26 @@ pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> usize {
     texture
 }
 
+/// `SetTexturePack` on the live manager (a manager made later reads the settings' pack).
+pub(super) fn set_pack(directory: &[u8], scale_shift: i32, mip_levels_to_drop: i32) {
+    if let Some(manager) = current() {
+        manager.apply(Update::SetPack(directory, scale_shift, mip_levels_to_drop));
+    }
+}
+
+/// The live manager's texture pack; the settings' before the manager is made.
+#[cfg(not(test))]
+pub(super) fn pack() -> TexturePack {
+    match current() {
+        Some(manager) => {
+            let mut pack = TexturePack::default();
+            manager.apply(Update::ReadPack(&mut pack));
+            pack
+        }
+        None => super::preferences::settings_texture_pack(),
+    }
+}
+
 pub(super) fn reload(name: &CStr, desc: &EeGeTextureDescription) -> i32 {
     current().map_or(ee_base::fs::Error::NotFound.code(), |manager| manager.apply(Update::Reload(name, desc)))
 }
@@ -200,5 +235,20 @@ mod tests {
         assert_eq!(retained.lookup(address, c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
         assert_eq!(retained.apply(Update::Filter(2)), 0);
         assert_eq!(retained.apply(Update::Clear), 0);
+    }
+
+    #[test]
+    fn the_manager_loads_through_its_own_pack() {
+        let manager = Manager::new();
+        let read = |manager: &Manager| {
+            let mut pack = TexturePack::default();
+            manager.apply(Update::ReadPack(&mut pack));
+            pack
+        };
+        assert_eq!(read(&manager).enabled_pack_name(b"textures\\x"), None, "the settings' resolution 0: no pack");
+        manager.apply(Update::SetPack(b"textures-4x", 2, 1));
+        let pack = read(&manager);
+        assert_eq!(pack.enabled_pack_name(b"textures\\x").as_deref(), Some(&b"textures-4x\\x"[..]));
+        assert_eq!(pack.logical_shift(), 1);
     }
 }

@@ -98,6 +98,9 @@ struct Replay {
     world: World,
     mgr: *mut EeGeTextureManager<Mock>,
     last_dump: usize,
+    /// The driver's texture pack (`ext pack`), carried from sequence to sequence as the original's statics were;
+    /// the manager loads through it from its next call.
+    pack: TexturePack,
 }
 
 thread_local! {
@@ -123,7 +126,7 @@ fn unum(t: &[u8]) -> u64 {
 fn desc_text(d: &EeGeSurfaceDescription) -> Vec<u8> {
     format!(
         "{},{},{},{},{},{}",
-        d.pixel_format,
+        d.pixel_format as u32,
         d.surface_volatility,
         d.pixel_depth,
         d.is_3d_renderable as u8,
@@ -210,7 +213,7 @@ impl Replay {
                     let (_, dir, after) = split_named(line);
                     let dir = if dir == b"(null)" { Vec::new() } else { dir };
                     let (s, m) = (num(after[0]) as i32, num(after[1]) as i32);
-                    with_pack(|k| k.set(&dir, s, m));
+                    self.pack.set(&dir, s, m);
                 }
                 _ => {}
             },
@@ -301,7 +304,7 @@ impl Replay {
             self.fail("expected the load's result");
         }
         let v: Vec<u64> = t[3].split(|&c| c == b',').map(unum).collect();
-        d.pixel_format = v[0] as u32;
+        d.pixel_format = PixelFormatId::from_u32(v[0] as u32).unwrap();
         d.surface_volatility = v[1] as u32;
         d.pixel_depth = v[2] as u32;
         d.is_3d_renderable = v[3] != 0;
@@ -331,26 +334,28 @@ impl Replay {
         let t = words(&line);
         let me = self as *mut Replay as usize;
         if t[1] == b"new" {
-            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, MockPath::of(t[2]).as_ref()));
+            let pack = self.pack.clone();
+            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, MockPath::of(t[2]).as_ref(), pack));
             self.expect(b"ret");
             return;
         }
         // SAFETY: the replay's manager, made by its `new` call and live until its `free` call
         let m = unsafe { &mut *self.mgr };
+        m.pack_mut().clone_from(&self.pack);
         let code = |r: Result<(), i32>| r.err().unwrap_or(OK).to_string().into_bytes();
         let ret: Vec<u8> = match t[1] {
             b"free" => {
                 // SAFETY: the manager's last use
-                drop(unsafe { Box::from_raw(self.mgr) });
+                unsafe { Box::from_raw(self.mgr) }.destroy(&mut crate::ge::cppobj::outer_gx());
                 Vec::new()
             }
             b"load" | b"reload" => {
                 let (_, name, after) = split_named(&line);
                 let d = Self::description(&after);
                 if t[1] == b"load" {
-                    tok(m.load(&name, &d).unwrap_or(0))
+                    tok(m.load(&mut crate::ge::cppobj::outer_gx(), &name, &d).unwrap_or(0))
                 } else {
-                    code(m.reload(&name, &d))
+                    code(m.reload(&mut crate::ge::cppobj::outer_gx(), &name, &d))
                 }
             }
             b"make" => tok(m.make(id(t[2]))),
@@ -358,9 +363,9 @@ impl Replay {
                 m.promote(id(t[2]));
                 b"0".to_vec()
             }
-            b"refresh_all" => code(m.refresh_all()),
-            b"remove" => code(m.remove(id(t[2]))),
-            b"remove_all" => code(m.remove_all()),
+            b"refresh_all" => code(m.refresh_all(&mut crate::ge::cppobj::outer_gx())),
+            b"remove" => code(m.remove(&mut crate::ge::cppobj::outer_gx(), id(t[2]))),
+            b"remove_all" => code(m.remove_all(&mut crate::ge::cppobj::outer_gx())),
             b"set_path" => {
                 m.set_path(MockPath::of(t[2]).as_ref());
                 Vec::new()
@@ -542,12 +547,13 @@ impl ManagerHost for Mock {
     fn dump_text(&self, file: usize, text: &[u8]) {
         replay().world.dumps.entry(file).or_default().extend_from_slice(text);
     }
-    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, i32> {
+    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, FindError> {
         let path = path.map_or(0, |path| path.id);
         let r = replay().expect_answer(&cat(&[b"TexFindFile ", &tok(path), b" [", name, b"]"]));
+        // The golden's statuses: 0, else a missing file.
         match num(&r[0]) as i32 {
             OK => Ok(id(&r[1])),
-            e => Err(e),
+            _ => Err(FindError::NotFound),
         }
     }
     fn free_file(&self, file: usize) {
@@ -565,15 +571,15 @@ impl ManagerHost for Mock {
     fn texture_reference(&self, texture: usize) {
         replay().expect(&cat(&[b"Reference ", &tok(texture)]));
     }
-    fn texture_release(&self, texture: usize) {
+    fn texture_release(&self, _gx: &mut dyn Gx, texture: usize) {
         replay().expect(&cat(&[b"BaseDereference ", &tok(texture)]));
     }
-    fn texture_dereference(&self, texture: usize) {
+    fn texture_dereference(&self, _gx: &mut dyn Gx, texture: usize) {
         let r = replay();
         r.expect(&cat(&[b"TexDereference ", &tok(texture)]));
         r.nested();
     }
-    fn texture_load(&self, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
+    fn texture_load(&self, _gx: &mut dyn Gx, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
         replay().load(texture, load, screen)
     }
     fn texture_facts(&self, texture: usize) -> TextureFacts {
@@ -641,13 +647,13 @@ impl ManagerHost for Mock {
         let r = replay();
         let surface = r.t(texture).surface;
         let s = r.world.surf[&surface];
-        d.pixel_format = s[0] as u32;
+        d.pixel_format = PixelFormatId::from_u32(s[0] as u32).unwrap();
         d.pixel_depth = s[1] as u32;
         d.surface_volatility = s[2] as u32;
         d.is_3d_renderable = s[3] != 0;
         d.is_transparency_enabled = s[4] != 0;
     }
-    fn texture_recreate(&self, texture: usize, screen: usize) -> i32 {
+    fn texture_recreate(&self, _gx: &mut dyn Gx, texture: usize, screen: usize) -> i32 {
         let r = replay().expect_answer(&cat(&[b"TexRecreate ", &tok(texture), b" ", &tok(screen)]));
         num(&r[0]) as i32
     }
@@ -664,19 +670,20 @@ fn the_texture_managers_golden_sequences_replay() {
     assert!(seqs.len() >= 40);
     let _globals = managers::test_globals();
     let mut lines_replayed = 0;
+    let mut pack = TexturePack::default();
     for (n, lines) in seqs {
         let count = lines.len();
-        let mut r = Replay { lines, at: 0, world: World::default(), mgr: std::ptr::null_mut(), last_dump: 0 };
+        let mut r = Replay { lines, at: 0, world: World::default(), mgr: std::ptr::null_mut(), last_dump: 0, pack };
         REPLAY.with(|c| c.set(&mut r));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| replay().sequence()));
         REPLAY.with(|c| c.set(std::ptr::null_mut()));
+        pack = r.pack;
         if let Err(e) = result {
             let what = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
             panic!("sequence {n}: {}", what.unwrap_or_default());
         }
         lines_replayed += count;
     }
-    with_pack(|k| k.set(b"", 0, 0));
     assert!(lines_replayed > 10000, "{lines_replayed}");
 }
 
@@ -693,10 +700,10 @@ fn the_surface_description_follows_the_texture_description() {
         create_mipmaps: true,
         use_texture_pack: true,
     };
-    let mut d = EeGeSurfaceDescription { kind: 6, width: 9, ..Default::default() };
+    let mut d = EeGeSurfaceDescription { kind: SurfaceType::MipMappedTexture, width: 9, ..Default::default() };
     surface_description_for(&t, &mut d);
-    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, managers::FORMAT_A8R8G8B8, true));
+    assert_eq!((d.pixel_depth, d.pixel_format, d.no_alpha), (32, PixelFormatId::A8R8G8B8, true));
     assert_eq!((d.surface_volatility, d.is_3d_renderable, d.is_transparency_enabled), (2, true, false));
-    assert_eq!((d.kind, d.width), (6, 9), "the rest as it was");
+    assert_eq!((d.kind, d.width), (SurfaceType::MipMappedTexture, 9), "the rest as it was");
     assert_eq!(buffered(vec![b'a'; 100], 64).len(), 63, "the text a 64-byte C buffer holds");
 }
