@@ -2238,7 +2238,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
                 Err(EffectError::Unsupported { kind: 5, action: 2 })
             );
             assert_eq!(shared.random.seed(), 37);
-            assert_eq!(db.active_count(), 0);
+            assert_eq!(s.owner.inspect(|w| w.active_casts.active_count()), 0);
         };
         reject(&mut s);
         let mut rows = vec![None; 9];
@@ -2261,8 +2261,8 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(world);
         });
         assert_eq!(s.round.run(&s.owner), Ok(0));
-        assert!(db.is_active(kind), "class {kind}, area {area}");
-        assert_eq!(db.active_count(), 1);
+        assert!(s.owner.inspect(|w| w.active_casts.is_active(kind)), "class {kind}, area {area}");
+        assert_eq!(s.owner.inspect(|w| w.active_casts.active_count()), 1);
         let flags = || {
             s.owner.inspect(|world| {
                 assert!(WorldView::from_world(world).is_none());
@@ -2277,7 +2277,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         assert_eq!(flags(), class_flags(kind));
         CalamityTick::begin(db, 12.).advance(&s.owner);
         assert_eq!(flags(), 0);
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(s.owner.inspect(|w| w.active_casts.active_count()), 0);
         assert_eq!(s.owner.inspect(|world| world.units().holders(s.key)), Some(1));
     }
 }

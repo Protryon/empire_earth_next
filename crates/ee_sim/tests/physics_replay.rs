@@ -566,7 +566,7 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = sight.handle as usize;
         head.fields.mTimeAlive = age;
-        db.activate_order(head, &sight)
+        store.update(|w| w.active_casts.activate_order(head, &sight))
     };
 
     // Delivery changes the elapsed time and installs a cast. A second
@@ -585,7 +585,7 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     // Two retirements shift the survivor into slot zero. The log takes
     // the new game time only once the simulation finishes the sweep.
     let log = phase.after_calamities();
-    assert_eq!(db.active_handles(), [survivor]);
+    assert_eq!(store.inspect(|w| w.active_casts.active_handles()), [survivor]);
     shared.clock.update(|clock| clock.mGameTime = 800);
     assert_eq!(log.time(), 750);
     let (completion, ai) = log.after_log(false, &0);
@@ -605,10 +605,10 @@ fn replay_retires_a_restored_conscription_before_the_log_phase() {
         db.replace_classes(vec![Some(class)]);
         let mut record = Box::new(CalamityHead::empty());
         record.links.mClass = class.handle as usize;
-        db.activate_order(record, &class);
+        driver.store.update(|w| w.active_casts.activate_order(record, &class));
         let expected = Driver::new(123).step(connected);
         assert_eq!(driver.step(connected), expected);
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(driver.store.inspect(|w| w.active_casts.active_count()), 0);
     }
 }
 

@@ -281,12 +281,12 @@ fn conscription_charges_once_and_applies_to_the_living_parent_without_delivery()
         let db = session.store.shared().environment.calamities.clone();
         session.issue(target, true);
         let remaining = if paid { stock - PRICE } else { stock };
-        assert!(db.is_active(CONSCRIPTION));
+        assert!(session.store.inspect(|w| w.active_casts.is_active(CONSCRIPTION)));
         session.check(remaining, paid, if target == PART { [2, 1, 2] } else { [2, 2, 1] });
 
         let mut tick = CalamityTick::begin(&db, 16.);
         tick.advance(&session.store);
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(session.store.inspect(|w| w.active_casts.active_count()), 0);
         session.check(remaining, paid, [1; 3]);
     }
 }
@@ -297,16 +297,16 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     let second = Session::new(PRICE, true);
     let db = first.store.shared().environment.calamities.clone();
     first.issue(0x0100_0004, false);
-    assert_eq!(db.active_count(), 0);
+    assert_eq!(first.store.inspect(|w| w.active_casts.active_count()), 0);
     first.check(PRICE, false, [1; 3]);
 
     first.issue(TARGET, true);
     first.issue(PART, true);
     second.issue(PART, true);
-    assert_eq!(db.active_count(), 2);
+    assert_eq!(first.store.inspect(|w| w.active_casts.active_count()), 2);
     first.check(0, true, [3, 2, 2]);
     db.destroy_orders(&first.store);
-    assert_eq!(db.active_count(), 0);
+    assert_eq!(first.store.inspect(|w| w.active_casts.active_count()), 0);
     first.check(0, true, [1; 3]);
     second.check(0, true, [2, 1, 2]);
     second.store.shared().environment.calamities.destroy_orders(&second.store);
@@ -341,7 +341,7 @@ fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     let original = repaired.handles()[0] as usize;
     assert_ne!(original, 0);
     repaired.install(&session.store, &db);
-    assert_eq!(db.active_handles(), [original]);
+    assert_eq!(session.store.inspect(|w| w.active_casts.active_handles()), [original]);
 }
 
 #[test]
@@ -398,9 +398,9 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         })
     };
     assert_eq!(state(), ([2, 3], [1, 1]));
-    assert_eq!(db.active_count(), 0);
+    assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 0);
     repaired.install(&owner, db);
-    assert_eq!(db.active_handles(), [ids[1] as usize, ids[4] as usize]);
+    assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [ids[1] as usize, ids[4] as usize]);
     db.destroy_orders(&owner);
     assert_eq!(state(), ([1, 1], [0, 0]));
 }
@@ -414,7 +414,7 @@ fn restored_conscription_releases_repaired_links_without_repeating_start() {
 
     let mut tick = CalamityTick::begin(&db, 16.);
     tick.advance(&session.store);
-    assert_eq!(db.active_count(), 0);
+    assert_eq!(session.store.inspect(|w| w.active_casts.active_count()), 0);
     session.check(PRICE, false, [1; 3]);
 }
 
@@ -426,7 +426,7 @@ fn clearing_a_match_discards_unexpired_orders_before_reusing_the_arena() {
     session.check(0, true, [2, 1, 2]);
     let mut tick = CalamityTick::begin(&db, 16.);
     session.store.update(World::clear);
-    assert_eq!(db.active_count(), 0);
+    assert_eq!(session.store.inspect(|w| w.active_casts.active_count()), 0);
     assert_eq!(db.class_count(), 1);
     tick.advance(&session.store);
     session.store.inspect(|world| assert_eq!(world.unit_count(), 0));
@@ -475,7 +475,7 @@ impl Session {
 
     fn check_sight(&self, bonus: f32, outer: u32, active: bool) {
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             assert_eq!(db.is_active(LINE_OF_SIGHT), active);
             assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
             assert_eq!(world.units().get(self.ids[0]).unwrap().complex.mSight, 1. + bonus);
@@ -549,9 +549,9 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
             })
         };
         check(false);
-        assert_eq!(db.active_count(), 1);
+        assert_eq!(session.store.inspect(|w| w.active_casts.active_count()), 1);
         CalamityTick::begin(&db, 16.).advance(&session.store);
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(session.store.inspect(|w| w.active_casts.active_count()), 0);
         check(issued);
     }
 }
@@ -568,7 +568,7 @@ impl Session {
 
     fn check_morale(&self, counts: [i32; 2], casts: u32) {
         self.store.inspect(|world| {
-            assert_eq!(world.shared.environment.calamities.active_count(), casts as usize);
+            assert_eq!(world.active_casts.active_count(), casts as usize);
             let holders = self.ids.map(|id| world.units().holders(id).unwrap());
             assert_eq!(holders, [1 + casts, 1, 1 + casts]);
             // Casts hold a part, but modify the complex parent.
@@ -679,7 +679,7 @@ impl Session {
 
     fn check_bomb(&self, held: Option<u32>, reason: Option<u32>) {
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             assert_eq!(db.active_count(), usize::from(held.is_some()));
             let holders = self.ids.map(|id| world.units().holders(id).unwrap());
             assert_eq!(
@@ -797,7 +797,7 @@ impl Session {
         use ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING;
 
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             assert_eq!(db.active_count(), usize::from(active));
             assert_eq!(db.is_active(CLOAKING), active);
             let [caster, target, part] = self.ids.map(|id| world.units().get(id).unwrap());
@@ -938,7 +938,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
 impl Session {
     fn check_drop(&self, active: bool) {
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             assert_eq!(db.active_count(), usize::from(active));
             assert_eq!(db.is_active(DROP_OBJECT), active);
             assert_eq!(world.units().len(), self.ids.len());
@@ -1027,7 +1027,7 @@ impl Session {
 
     fn check_teleport(&self, active: bool, disabled: bool, hp: i32) {
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             assert_eq!(db.is_active(TELEPORT), active);
             assert_eq!(db.active_count(), usize::from(active));
             let caster = world.units().get(self.ids[0]).unwrap();
@@ -1097,7 +1097,7 @@ fn teleport_remembers_the_departure_point_and_holds_the_caster_once() {
     session.store.shared().environment.calamities.destroy_orders(&session.store);
     session.store.inspect(|world| {
         assert!(!world.units().get(session.ids[0]).unwrap().complex.mIsDisabled);
-        assert_eq!(world.shared.environment.calamities.active_count(), 0);
+        assert_eq!(world.active_casts.active_count(), 0);
     });
 }
 
@@ -1136,7 +1136,7 @@ impl Session {
 
     fn check_warp(&self, active: bool, disabled: Option<u32>, tinted: bool) {
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             assert_eq!(db.is_active(TIME_WARP), active);
             assert_eq!(db.active_count(), usize::from(active));
             let holders = self.ids.map(|id| world.units().holders(id).unwrap());
@@ -1254,7 +1254,7 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
     });
     session.advance_casts(4.);
     session.store.inspect(|world| {
-        assert_eq!(world.shared.environment.calamities.active_count(), 0);
+        assert_eq!(world.active_casts.active_count(), 0);
         assert_eq!(world.units().holders(session.ids[0]), Some(1));
         assert_eq!(world.units().holders(session.ids[2]), Some(1));
         let target = world.units().get(session.ids[1]).unwrap();
@@ -1265,7 +1265,7 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
 impl Session {
     fn check_contagion(&self, kind: i32, age: Option<f32>, infected: bool) {
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             let active = age.is_some();
             assert_eq!(db.is_active(kind), active);
             assert_eq!(db.active_count(), usize::from(active));
@@ -1354,7 +1354,7 @@ impl Session {
             expected.generate();
         }
         self.store.inspect(|world| {
-            let db = &world.shared.environment.calamities;
+            let db = &world.active_casts;
             assert_eq!(db.is_active(kind), active);
             assert_eq!(db.active_count(), usize::from(active));
             assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
@@ -1667,7 +1667,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     assert_eq!(counts(), [(1, 1), (1, 1)]);
     session.store.update(|world| world.units_mut().get_by_handle_mut(caster).unwrap().rts.mPlayer = PlayerId::new(2));
     assert!(db.release_order(&session, 0));
-    db.remove_active(0);
+    session.store.update(|w| w.active_casts.remove_active(0));
     assert!(phase.take_pending().is_none());
     let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
     let sound = |load| Output::SoundMedia { handle: 10, load };
