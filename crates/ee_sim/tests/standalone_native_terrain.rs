@@ -292,6 +292,15 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 if let Some(cx) = complex {
                     assert_eq!(unit.pending_load_refs.as_ref(), Some(&cx.refs));
                     assert_eq!(unit.physical_model.frame, cx.frame);
+                    let class = source.class(base.class).unwrap();
+                    let expected = match cx.action {
+                        0 if script::class_action(source, class, 0) != 0 => Some(script::action_id(b"Idle") as u32),
+                        0 | u32::MAX => None,
+                        action => Some(action),
+                    };
+                    assert_eq!(setup.action(base.id), expected);
+                    assert_eq!(unit.complex.mCamouflageTimer, cx.fields.mCamouflageTimer);
+                    assert_eq!(unit.complex.mU32C, cx.fields.mU32C);
                     assert_eq!(unit.goal_queues().len(), cx.queues.len());
                     for (index, saved) in cx.queues.iter().enumerate() {
                         let queue = unit.owned_goal_queue(index).unwrap();

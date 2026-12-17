@@ -6,14 +6,14 @@ use super::{
     NativeSetup,
 };
 use crate::{
-    ids::{PlayerId, SavedUnitId, StatsHandle},
+    ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
     save_versions::LoadSource,
     units::{
         dop_records::{RecordEdit, RecordUpdate},
         eu_more,
         player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
         player_roster::{self, PlayerOrder},
-        player_units, us_fill,
+        player_units, script, unit_load, us_fill,
     },
     world::Unit,
     World,
@@ -22,6 +22,10 @@ use crate::{
 impl NativeSetup {
     pub fn unit(&self, id: SavedUnitId) -> Option<&Unit> {
         self.world.units().get_by_saved(id)
+    }
+
+    pub fn action(&self, id: SavedUnitId) -> Option<u32> {
+        script::registered_command(&self.world, self.unit(id)?.complex.mCommand)
     }
 
     pub fn owner_order(&self, owner: PlayerId) -> Vec<u32> {
@@ -83,6 +87,23 @@ fn allocate(
     {
         return Err("incompatible native unit class");
     }
+    // SavedPose starts the action before the remainder of the stream
+    // overwrites cloak flags, its timer and mU32C. Bind the command without
+    // repeating that transition against the already restored fields.
+    let mut command = None;
+    if let Some(cx) = complex {
+        let find = |id: u32| script::class_action(world, class, id as i32);
+        match unit_load::saved_action(cx.action, |id| find(id) != 0) {
+            Some(action) => {
+                command = ActionHandle::from_u64(find(action as u32));
+                if command.is_none() {
+                    return Err("missing native idle action");
+                }
+            }
+            None if matches!(cx.action, 0 | u32::MAX) => {}
+            None => return Err("unknown saved unit action"),
+        }
+    }
     let class = class.as_handle();
     let handle = if complex.is_some() {
         let unit = eu_more::publish_complex(world);
@@ -109,6 +130,7 @@ fn allocate(
     unit.unit.mHitPoints = base.hit_fraction.to_bits() as i32;
     if let Some(cx) = complex {
         unit.complex.clone_from(&cx.fields);
+        unit.complex.mCommand = command;
         unit.physical_model.location = cx.location;
         unit.physical_model.frame = cx.frame;
         unit.pending_load_refs = Some(cx.refs.clone());
