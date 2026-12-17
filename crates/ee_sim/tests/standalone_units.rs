@@ -418,3 +418,41 @@ fn a_mixed_chain_restores_only_tiled_members_to_the_combat_region() {
     source.units_mut().add_holder(a);
     assert!(UnitArchive::capture(&source).is_err());
 }
+
+#[test]
+fn roster_registration_is_republished_with_the_destination_handle() {
+    use ee_sim::units::{
+        ffi::UnitLookup,
+        player::{refs_of, with_ref},
+    };
+    use ee_sim::world::game_hooks::WorldStore;
+    let id = SavedUnitId::from_parts(seat(), 9);
+    let empty = || {
+        let (mut world, player, _, _) = content(false);
+        world.set_player(seat(), player);
+        world
+    };
+    let mut source = empty();
+    let mut u = Box::new(Unit::new(false));
+    u.rts.mPlayer = Some(seat());
+    u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    u.rts.mUnitID = id.raw();
+    let (key, handle) = source.units_mut().insert(u, false);
+    let owner = source.player_handle(seat());
+    let store = WorldStore::new(source);
+    with_ref(&refs_of(&store, owner).unwrap(), |p| p.add_unit(&store, handle, true));
+    let bytes = store.update(|source| {
+        assert!(UnitArchive::capture(source).is_err());
+        assert_eq!(source.units_mut().release_holder(key), Some(1));
+        UnitArchive::capture(source).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut target = empty();
+    archive.install(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
+    assert_ne!(live, handle);
+    assert_eq!(target.units().get_by_saved(id).unwrap().as_handle(), live);
+    assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+}

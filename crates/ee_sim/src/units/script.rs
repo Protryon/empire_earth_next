@@ -409,6 +409,7 @@ fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
 /// Match a simple command against its class script. The archive can bind a
 /// leaf action by script name and kind. Actions with linked triggers or a
 /// departure callback require a wider definition than this pair.
+#[cfg(not(test))]
 pub(super) fn leaf_command<'w>(
     world: &'w crate::World,
     class: &crate::world::UnitClass,
