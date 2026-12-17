@@ -5,6 +5,8 @@ use core::ptr::{addr_of, null_mut};
 
 use ee_base::math::types::Ge3DPoint;
 
+use super::fx_world::EffectSite;
+
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::app_direct;
 use crate::gamecpp::camera_io;
@@ -374,15 +376,15 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         crate::preload_media::effect_unload(graphic);
     }
     fn weather(tiles: &[[i32; 2]], graphic: usize) {
-        super::fx_world::weather(tiles, graphic);
+        super::fx_world::create(graphic, EffectSite::Weather(tiles));
     }
     fn placed(point: &Ge3DPoint, graphic: usize) {
-        super::fx_world::placed(point, graphic);
+        super::fx_world::create(graphic, EffectSite::Placed(*point));
     }
     fn between(units: [u64; 2], graphic: usize) {
-        super::fx_world::between_units(units[0], units[1], graphic);
+        super::fx_world::create(graphic, EffectSite::BetweenUnits { from: units[0], to: units[1] });
     }
     fn on_unit(unit: u64, graphic: usize) {
-        super::fx_world::unit_effect(unit, graphic, false, 0, 0);
+        super::fx_world::create(graphic, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 });
     }
 }

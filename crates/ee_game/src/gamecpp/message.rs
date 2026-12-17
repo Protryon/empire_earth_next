@@ -1013,7 +1013,10 @@ pub fn msg_disband(
     let tech = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as i32);
     md::refund_technology(owner, pl, crate::tech_tree::objects::handle_of(tech), unit_type as i32, factor);
     let effect = shared.graphic_effects.get(EFFECT_DISBAND as u32);
-    crate::gamecpp::fx_world::unit_effect(u as u64, effect, true, 0, 0);
+    crate::gamecpp::fx_world::create(
+        effect,
+        crate::gamecpp::fx_world::EffectSite::Unit { unit: u as u64, keeps_unit: true, goal_index: 0 },
+    );
     crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
 }
 
@@ -1233,7 +1236,7 @@ pub(super) fn disable_player_jit(pl: P) {
 /// The command captured the queue and destination. Only effect attachments
 /// need a live generation, never the current group or its replacement goals.
 pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::units::ag::GroupMarker) {
-    use crate::gamecpp::fx_world;
+    use crate::gamecpp::fx_world::{self, EffectSite};
     use ee_sim::units::ag::MarkerPlacement;
     if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
         return;
@@ -1257,9 +1260,9 @@ pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::
     }
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
-        fx_world::unit_to_point(unit, &Ge3DPoint { x, y, z }, effect, queue)
+        fx_world::create(effect, EffectSite::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: queue })
     } else {
-        fx_world::unit_effect(unit, effect, false, 0, queue)
+        fx_world::create(effect, EffectSite::Unit { unit, keeps_unit: false, goal_index: queue })
     };
     fx_world::set_local(made.handle.and_then(fx_world::find), marker.player_id as i32);
 }

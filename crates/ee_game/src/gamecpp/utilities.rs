@@ -361,7 +361,10 @@ pub fn ee_gamecpp_make_click_effect(
         }
         graphic
     };
-    let made = super::fx_world::unit_to_point(u as u64, &at, graphic, 0);
+    let made = super::fx_world::create(
+        graphic,
+        super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+    );
     let flare = super::fx_world::find(made.handle.unwrap_or(0));
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;

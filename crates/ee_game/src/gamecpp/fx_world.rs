@@ -398,37 +398,39 @@ pub struct Made {
     pub handle: Option<u32>,
 }
 
-/// The entry on the game's manager (none: nothing made).
-fn create(a: &EeGfxEffectArgs) -> Made {
+/// Where an entry puts its effect (EEEffectManager's `Create*` methods).
+#[derive(Clone, Copy, Debug)]
+pub enum EffectSite<'a> {
+    /// CreateUnitEffect: on a unit (`keeps_unit`: the light glow's; `goal_index`: the confirmation's goal queue).
+    Unit { unit: u64, keeps_unit: bool, goal_index: u32 },
+    /// CreateEffectBetweenUnits: from a unit to a unit.
+    BetweenUnits { from: u64, to: u64 },
+    /// CreateEffect: from a unit to a point.
+    UnitToPoint { unit: u64, at: Ge3DPoint, goal_index: u32 },
+    /// CreatePlacedEffect: at a point.
+    Placed(Ge3DPoint),
+    /// Weather over tile pairs (copied synchronously).
+    Weather(&'a [[i32; 2]]),
+}
+
+/// The entry for the graphic effect `graphic` at `site` on the game's manager (none: nothing made).
+pub fn create(graphic: usize, site: EffectSite<'_>) -> Made {
+    let a = match site {
+        EffectSite::Unit { unit, keeps_unit, goal_index } => {
+            EeGfxEffectArgs { unit, keeps_unit, goal_index, ..args(EffectEntry::Unit, graphic) }
+        }
+        EffectSite::BetweenUnits { from, to } => {
+            EeGfxEffectArgs { unit: from, to_unit: to, ..args(EffectEntry::BetweenUnits, graphic) }
+        }
+        EffectSite::UnitToPoint { unit, at, goal_index } => {
+            EeGfxEffectArgs { unit, at, goal_index, ..args(EffectEntry::UnitToPoint, graphic) }
+        }
+        EffectSite::Placed(at) => EeGfxEffectArgs { at, ..args(EffectEntry::Placed, graphic) },
+        EffectSite::Weather(tiles) => weather_args(tiles, graphic),
+    };
     let Some(m) = current() else { return Made::default() };
-    let (result, handle) = crate::sim_world::WorldScope::with_current(|scope| m.create(scope.token(), a, None));
+    let (result, handle) = crate::sim_world::WorldScope::with_current(|scope| m.create(scope.token(), &a, None));
     Made { result, handle }
-}
-
-/// CreateUnitEffect: on a unit (`keeps_unit`: the light glow's; `tag_point`: the emitter's; `goal_index`: the
-/// confirmation's goal queue).
-pub fn unit_effect(unit: u64, graphic: usize, keeps_unit: bool, tag_point: i32, goal_index: u32) -> Made {
-    create(&EeGfxEffectArgs { unit, keeps_unit, tag_point, goal_index, ..args(EffectEntry::Unit, graphic) })
-}
-
-/// CreateEffectBetweenUnits: from a unit to a unit.
-pub fn between_units(from: u64, to: u64, graphic: usize) -> Made {
-    create(&EeGfxEffectArgs { unit: from, to_unit: to, ..args(EffectEntry::BetweenUnits, graphic) })
-}
-
-/// CreateEffect: from a unit to a point.
-pub fn unit_to_point(unit: u64, at: &Ge3DPoint, graphic: usize, goal_index: u32) -> Made {
-    create(&EeGfxEffectArgs { unit, at: *at, goal_index, ..args(EffectEntry::UnitToPoint, graphic) })
-}
-
-/// CreatePlacedEffect: at a point.
-pub fn placed(at: &Ge3DPoint, graphic: usize) -> Made {
-    create(&EeGfxEffectArgs { at: *at, ..args(EffectEntry::Placed, graphic) })
-}
-
-/// Weather creation copies the tile pairs synchronously.
-pub fn weather(tiles: &[[i32; 2]], graphic: usize) -> Made {
-    create(&weather_args(tiles, graphic))
 }
 
 /// DestroyEffect: the effect with `handle` (none without a manager).
