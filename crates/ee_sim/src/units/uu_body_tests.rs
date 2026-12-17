@@ -609,7 +609,8 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     matrix[0][3] = -1.5;
     let (update, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
     assert_eq!(update.tile, [x, y]);
-    assert!(matches!(movement, TileMove::Snap(_)));
+    let TileMove::Snap(origin) = movement else { panic!("expected cross-tile snap") };
+    assert_eq!(origin.coords, (6, 6));
     assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
     assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
     let point = [4., 5., 6.];
