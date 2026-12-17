@@ -15,7 +15,7 @@ use crate::World;
 
 /// Slot zero in the player table is Gaia. A published roster takes precedence
 /// while loading. Standalone worlds can also use their installed players.
-pub(super) fn sender(world: &World, slot: u8) -> Option<&Player> {
+pub(crate) fn sender(world: &World, slot: u8) -> Option<&Player> {
     if let Some(roster) = WorldView::from_world(world) {
         return (1..roster.num_players() as usize)
             .filter_map(|i| roster.player(i))
@@ -27,7 +27,7 @@ pub(super) fn sender(world: &World, slot: u8) -> Option<&Player> {
 
 /// Resolve a saved unit at execution time. Staged published slots take
 /// precedence over the installed roster during load.
-pub(super) fn linked_unit(world: &World, id: u32) -> Option<u64> {
+pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
     if WorldView::from_world(world).is_some() {
         use super::Simulation;
         let handle = super::View(world).unit_by_id(id);

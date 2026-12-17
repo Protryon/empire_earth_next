@@ -856,6 +856,9 @@ impl SelectionEdit {
 
 #[path = "accepted.rs"]
 mod accepted;
+#[cfg(not(test))]
+pub(crate) use accepted::linked_unit;
+pub(crate) use accepted::sender as command_sender;
 pub use accepted::AcceptedCommand;
 
 #[path = "improvement.rs"]

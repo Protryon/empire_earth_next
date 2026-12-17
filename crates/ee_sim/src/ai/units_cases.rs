@@ -76,7 +76,7 @@ pub(super) fn block_takes(
 /// Selection, dispatch and slot restoration are one program. Continue in
 /// the same edit until a group or order actually needs a callback.
 struct Command<'a, 't> {
-    g: &'a Game<'t>,
+    g: &'a Seat<'t>,
     selection: Option<CommandSelection>,
     message: &'a EeAiUnitsMessage,
     record: Record<'a>,
@@ -97,11 +97,11 @@ impl PlayerMutation for &mut Command<'_, '_> {
             self.selection = None;
         }
         let action = if let Some(slot) = self.slot.take() {
-            match slot.begin(world, self.message.mode, &self.record) {
+            match slot.begin(world, self.message.mode, &self.record, Some(self.g.t)) {
                 CommandStep::Complete(group) => return Break(group),
                 CommandStep::Dispatch { sender, restore } => {
                     self.restore = restore;
-                    self.orders.start_in(world, self.g.world, sender, self.message.kind, &self.record)
+                    self.orders.start_in(world, self.g.t.view(), sender, self.message.kind, &self.record)
                 }
             }
         } else {
@@ -114,7 +114,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
     }
 }
 
-pub(super) fn exec(g: &Game<'_>, state: StateRef, m: &EeAiUnitsMessage, selection: Option<CommandSelection>) {
+pub(super) fn exec(g: &Seat<'_>, state: StateRef, m: &EeAiUnitsMessage, selection: Option<CommandSelection>) {
     let owner = state.owner;
     if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup) {
         return;
@@ -130,7 +130,7 @@ pub(super) fn exec(g: &Game<'_>, state: StateRef, m: &EeAiUnitsMessage, selectio
         selection,
         message: m,
         record,
-        slot: Some(CommandSlot { roster: Some(g.world), player: g.me_ptr.0 }),
+        slot: Some(CommandSlot { roster: g.t.view(), player: g.me_ptr.0 }),
         restore: None,
         orders: Orders::default(),
     };
