@@ -108,8 +108,8 @@ mod mod_tests;
 pub(crate) mod nav;
 mod runtime;
 
-pub use runtime::draw_frame;
 pub(crate) use runtime::release_graphics_runtime;
+pub use runtime::{draw_frame, FrameLeftovers};
 
 #[cfg(test)]
 use std::collections::BTreeSet;
