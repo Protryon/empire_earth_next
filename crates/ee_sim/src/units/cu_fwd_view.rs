@@ -335,7 +335,7 @@ impl Relocation for OwnedLiveUnit<'_> {
                 .map_or(0, |r| r.size() as i32);
             Some((
                 within_region(origin.coords, to, size)
-                    && crate::world::WorldView::from_world(w).is_some_and(|v| !v.rts().get().mMap.is_null())
+                    && crate::units::eu_body::movement_map_ready(w)
                     && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some(),
                 class,
             ))
