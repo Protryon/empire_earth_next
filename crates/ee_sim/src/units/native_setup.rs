@@ -50,6 +50,7 @@ pub struct NativeSetup {
     counters: [u32; 8],
     phase: Phase,
     version: (u32, u32),
+    unit_order: Option<super::Pending>,
     pending_trim: Vec<SavedUnitId>,
     pending_event_sight: Vec<(PlayerId, [i32; 2])>,
     world: World,
@@ -238,6 +239,7 @@ impl NativePlayers {
             terrain: None,
             counters,
             version: header.version,
+            unit_order: Some(start.units.clone()),
             pending_trim: Vec::new(),
             pending_event_sight: Vec::new(),
         })

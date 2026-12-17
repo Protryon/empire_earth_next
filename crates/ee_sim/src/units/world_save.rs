@@ -652,12 +652,9 @@ pub fn chain_ids(world: &crate::World) -> Vec<u32> {
     placed_units(world).map(|unit| unit.expect("saved unit").rts.mUnitID).collect()
 }
 
-fn checked_chain(count: usize, saved: &[u32], lookup: impl Fn(u32) -> Option<(u64, i32)>) -> Option<Vec<u64>> {
-    if count != saved.len() {
-        return None;
-    }
+fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(u64, i32)>) -> Option<Vec<u64>> {
     let mut last_x = i32::MIN;
-    let mut units = Vec::with_capacity(count);
+    let mut units = Vec::with_capacity(saved.len());
     for &id in saved {
         let (unit, x) = lookup(id)?;
         if x < last_x {
@@ -672,7 +669,10 @@ fn checked_chain(count: usize, saved: &[u32], lookup: impl Fn(u32) -> Option<(u6
 /// Validate against the loading world's own player buckets. No links change
 /// until every saved ID resolves to a placed unit in nondecreasing X order.
 pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
-    let order = checked_chain(placed_units(world).count(), saved, |id| {
+    if placed_units(world).count() != saved.len() {
+        return false;
+    }
+    let order = checked_chain(saved, |id| {
         let handle = restored_unit(world, id);
         let unit = world.units().get_by_handle(handle)?;
         let placed =
@@ -680,12 +680,16 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
         placed.then_some((handle, unit.rts.mTileX))
     });
     let Some(order) = order else { return false };
+    link_chain(world, order);
+    true
+}
+
+fn link_chain(world: &mut crate::World, order: Vec<u64>) {
     let mut previous = super::placement::HEAD;
     for handle in order {
         super::placement::link_in(world, handle, previous);
         previous = handle as usize;
     }
-    true
 }
 
 /// Forest renewals and the immediately following AI cursor belong to the
@@ -1103,6 +1107,52 @@ impl StepRestore {
 }
 
 impl Pending {
+    /// The native candidate has owner buckets and detached complex nodes,
+    /// but no initial placement sweep. Validate every row before linking
+    /// anything. A chain entry borrows its node and acquires no holder.
+    pub(super) fn stage_unit_order(self, world: &mut crate::World) -> Result<(), &'static str> {
+        let Self::UnitOrder(chain, lists) = self else { return Err("missing native unit order") };
+        if world.units().first_placed().is_some()
+            || !world.update_order.is_empty()
+            || !world.active_lists.active.is_empty()
+            || !world.active_lists.activate.is_empty()
+            || !world.active_lists.deactivate.is_empty()
+        {
+            return Err("native unit order requires fresh lists");
+        }
+        let order = checked_chain(&chain, |id| {
+            let handle = restored_unit(world, id);
+            let key = world.unit_id_of_handle(handle)?;
+            let unit = world.units().get(key)?;
+            let node = unit.tile_node?;
+            (unit.rts.mIsValid
+                && unit.rts.mTileNode == crate::ids::TileNodeHandle::from_u64(key.to_raw())
+                && node.prev == 0
+                && node.next == 0)
+                .then_some((handle, unit.rts.mTileX))
+        })
+        .ok_or("invalid native unit chain")?;
+        if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
+            return Err("duplicate native chain member");
+        }
+        let mut steps = Vec::with_capacity(lists.len());
+        for (list, ids) in StepList::SAVE_ORDER.into_iter().zip(&lists) {
+            let change = ListChange::begin(world, list, ids, &mut String::new());
+            if change.order.len() != ids.len() {
+                return Err("invalid native stepped unit");
+            }
+            steps.push(change);
+        }
+        link_chain(world, order);
+        // No previous members can require a last release or a callback.
+        for mut change in steps {
+            if change.advance(world).is_some() {
+                return Err("unexpected native unit release");
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply(self, world: &mut crate::World) -> Option<WorldPause> {
         let mut warnings = String::new();
         match self {

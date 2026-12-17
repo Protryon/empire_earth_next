@@ -402,6 +402,39 @@ fn loaded(ids: &[u32]) -> crate::World {
 }
 
 #[test]
+fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
+    let mut w = loaded(&[2, 5, 12, 9]);
+    let keys = [2, 5, 9, 12].map(|id| {
+        let handle = restored_unit(&w, id);
+        let key = w.unit_id_of_handle(handle).unwrap();
+        crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
+        w.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+        key
+    });
+    // A detached node can have an active entry even while off the map.
+    w.units_mut().get_mut(keys[3]).unwrap().rts.mTileX = -10000;
+    let chain = vec![5, 2, 9];
+    let lists = [vec![12, 2], vec![5], vec![2]];
+    for bad in [
+        Pending::UnitOrder(vec![5, 5, 9], lists.clone()),
+        Pending::UnitOrder(vec![9, 5], lists.clone()),
+        Pending::UnitOrder(vec![2, 7], lists.clone()),
+        Pending::UnitOrder(chain.clone(), [vec![2], vec![5], vec![77]]),
+        Pending::UnitOrder(chain.clone(), [vec![2, 2], vec![], vec![]]),
+    ] {
+        assert!(bad.stage_unit_order(&mut w).is_err());
+        assert!(chain_ids(&w).is_empty());
+        assert_eq!(keys.map(|key| w.units().holders(key)), [Some(1); 4]);
+    }
+    let saved = Pending::UnitOrder(chain.clone(), lists.clone());
+    saved.clone().stage_unit_order(&mut w).unwrap();
+    assert!(saved.stage_unit_order(&mut w).is_err());
+    assert_eq!(OrderSection::Units.capture(&w), SavedOrder::Units { chain, steps: lists });
+    assert_eq!(keys.map(|key| w.units().holders(key)), [Some(4), Some(2), Some(1), Some(3)]);
+    assert_eq!(w.active_lists.active, [2, 12].into_iter().collect());
+}
+
+#[test]
 fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
     use crate::world::game_hooks::{LoadQueue, TestOwner};
     let mut w = loaded(&[5, 2, 9]);
