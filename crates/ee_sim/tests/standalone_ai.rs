@@ -3025,7 +3025,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     };
     let order = r#"
         if memory.issued == nil then
-            memory.issued = ai.move({0x01000001}, 5, 9, {forced=true})
+            local status, why, count = ai.move({0x01000001}, 5, 9, {forced=true})
+            memory.issued = status == "ok" and why == "none" and count == 1
         end
     "#;
     let (live, player, actor) = citizen_with_micro(12, false, Some(order));
@@ -3083,6 +3084,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (mut a, mut b) = (ReplyReplay::default(), ReplyReplay::default());
     let mut visited = Vec::new();
     let mut routed = false;
+    let mut progress = Vec::new();
     for tick in 1..=150 {
         play(&live, tick, &mut a);
         play(&resumed, tick, &mut b);
@@ -3092,10 +3094,20 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         if visited.last() != Some(&sample.sub) {
             visited.push(sample.sub);
         }
+        let step = (sample.tile, sample.action, sample.requests, sample.goals);
+        if progress.last() != Some(&step) {
+            progress.push(step);
+        }
         routed |= sample.requests > 0 && !sample.waypoints.is_empty() && sample.goals > 0;
     }
-    assert_eq!(visited, [1, 2]);
-    assert!(routed);
+    for (store, handle) in [(&live, player), (&resumed, other)] {
+        let state = next_save::decode(&script_save(store, handle).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(values.contains(&(OwnedKey::Str(b"issued".to_vec()), Value::Bool(true))), "{values:?}");
+    }
+    assert_eq!(visited, [1, 2], "{progress:?}");
+    assert!(routed, "{progress:?}");
     let Walk { tile, speed, action, waypoints, goals, .. } = observe(&resumed, copy, &second);
     assert_eq!(tile, TilePoint { x: 5, y: 9 });
     assert_eq!(speed, 0.);
