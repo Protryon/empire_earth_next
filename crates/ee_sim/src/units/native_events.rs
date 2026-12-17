@@ -73,6 +73,40 @@ fn install(
     Ok(sight)
 }
 
+/// Restore the owner and each sharing ally before the local terrain reference.
+/// Repeated alerts contribute separate counts even on an already visible tile.
+pub(super) fn restore_sight(
+    world: &mut World,
+    owner: PlayerId,
+    local: PlayerId,
+    tiles: &[[i32; 2]],
+) -> Result<(), &'static str> {
+    use crate::units::{dm_body::ShownTile, rec::MapSource, tile_sight, tile_sight_host};
+    let player = world.player(owner).ok_or("missing native alert owner")?.as_handle();
+    let viewer = world.player(local).ok_or("missing native alert viewer")?.as_handle();
+    let display = tile_sight::shows(world, viewer, player);
+    for &at in tiles {
+        let [x, y] = at;
+        let map = world.map().ok_or("missing native alert map")?;
+        // Conversion alerts can point off the diamond. A missing tile
+        // contributes neither visibility nor a terrain reference.
+        let Some(tile) = map.tile(x.into(), y.into()) else { continue };
+        if display && !map.terrain.is_valid_tile(x as u32, y as u32) {
+            return Err("missing native alert terrain");
+        }
+        let mut change = tile_sight::Change::player(true, true, player, Some(tile.as_handle()), at);
+        while let Some((handle, recipient)) = change.restore_next(world) {
+            if let Some(images) = ShownTile::prepare(world, handle, recipient, (x.into(), y.into())) {
+                images.retire_native(world)?;
+            }
+        }
+        if display {
+            tile_sight_host::terrain_sight(world, MapSource::Active(0), at, true);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +141,62 @@ mod tests {
             assert_eq!(list.events[index], (index as u64 + 1, event));
             assert_eq!(list.next_event(), Some(event));
         }
+    }
+
+    #[test]
+    fn native_attack_sight_counts_repeats_without_replaying_statistics_or_retiring_unrelated_images() {
+        use crate::{
+            ids::ClassId,
+            units::{dop_more, player_diplomacy},
+            world::{Map, UnitClass},
+        };
+        let mut world = World::new();
+        let [owner, local, other] = [1, 2, 3].map(|index| PlayerId::new(index).unwrap());
+        let seats = [owner, local, other].map(|id| {
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(id.raw());
+            player.saved.mSharedLOS = id != other;
+            player.lists = Some(Box::default());
+            world.set_player(id, player);
+            world.player_handle(id) as usize
+        });
+        player_diplomacy::restore_shared_sight(&mut world, &seats);
+        let mut map = Box::new(Map::new(1.));
+        map.configure_dimensions(4, 4, 4);
+        map.terrain.create_flat_mesh(4, 4);
+        map.reserve_tiles(1);
+        map.reset_grid(64);
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(4, 3, Some(index));
+        map.terrain.set_tile_reference_count(4, 3, 5);
+        map.tile_mut(4, 3).unwrap().visibility_words_mut()[1] = 3;
+        world.install_map(map);
+
+        let class = ClassId::new(1);
+        let mut row = UnitClass::new();
+        row.fields.mTileSize = 1;
+        world.unit_classes_mut().insert(class, row);
+        let mut source = Box::new(Unit::new(false));
+        let saved = SavedUnitId::from_parts(owner, 9);
+        source.rts.mUnitID = saved.raw();
+        source.unit.mUnitClass = Some(class);
+        let (key, _) = world.units_mut().insert(source, false);
+        world.units_mut().register_saved_id(saved, key);
+        let [seen, unseen] = [local, other]
+            .map(|viewer| dop_more::install_native(&mut world, index, saved, viewer, None).unwrap().unwrap());
+        assert_eq!(world.units().holders(key), Some(3));
+        restore_sight(&mut world, owner, local, &[[4, 3], [-10000, 8], [4, 3]]).unwrap();
+        let map = world.map().unwrap();
+        let tile = map.tile(4, 3).unwrap();
+        assert_eq!([1, 2, 3].map(|id| tile.visibility(id)), [3, 5, 0]);
+        assert_eq!(map.terrain.tile(4, 3).reference_count, 7);
+        assert_eq!(world.player(owner).unwrap().stats_store.last(0x18), 0);
+        assert_eq!(tile.doppelgangers(), &[unseen]);
+        assert!(world.doppelganger(seen).is_none());
+        assert_eq!(world.units().holders(key), Some(2));
+        restore_sight(&mut world, other, local, &[[4, 3]]).unwrap();
+        assert_eq!(world.map().unwrap().terrain.tile(4, 3).reference_count, 7);
+        assert_eq!(world.units().holders(key), Some(1));
     }
 
     #[test]
