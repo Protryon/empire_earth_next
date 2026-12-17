@@ -126,13 +126,7 @@ impl OfflineRound {
     /// A paused session consumes the completion but waits to show another
     /// message. Ignore stale IDs, including messages from a replaced manager.
     pub fn complete_dialog(&self, world: &mut crate::World, dialog: DialogId, paused: bool) -> bool {
-        if !dialog.complete(world, self.victory.manager) {
-            return false;
-        }
-        if !paused {
-            offline_dialog(world, self.victory.manager, self.victory.cinematic);
-        }
-        true
+        DialogCompletion { id: dialog, paused }.apply(world, self.victory)
     }
 
     /// Request an immediate end. Move timers and drop cinematic messages
@@ -507,7 +501,37 @@ impl super::store::ScenarioStore {
     }
 }
 
+/// Logical input captured at the presentation boundary before the next
+/// command batch. A pause consumes the receipt without opening another line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DialogCompletion {
+    pub id: DialogId,
+    pub paused: bool,
+}
+
+impl DialogCompletion {
+    pub(crate) fn apply(self, world: &mut crate::World, victory: crate::units::game_over::OfflineVictory) -> bool {
+        if !self.id.complete(world, victory.manager) {
+            return false;
+        }
+        if !self.paused {
+            offline_dialog(world, victory.manager, victory.cinematic);
+        }
+        true
+    }
+}
+
 impl DialogId {
+    #[cfg(not(test))]
+    pub(crate) fn serial(self) -> u64 {
+        self.0
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn from_serial(serial: u64) -> Option<Self> {
+        (serial != 0 && serial != u64::MAX).then_some(Self(serial))
+    }
+
     /// Accept once, before the pause check. A paused game leaves the next
     /// message queued until a later round can present it.
     pub fn complete(self, world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> bool {
@@ -525,10 +549,15 @@ fn finish_dialog(manager: &mut ScenarioManager, index: usize, id: DialogId) {
     manager.fields.mShowingDialog = Some(id);
 }
 
-fn commit_dialog(store: &mut super::store::ScenarioStore, manager: crate::ids::ScenarioManagerId, index: usize) {
+fn commit_dialog(
+    store: &mut super::store::ScenarioStore,
+    manager: crate::ids::ScenarioManagerId,
+    index: usize,
+) -> DialogId {
     store.dialog_serial = store.dialog_serial.checked_add(1).expect("dialog serial exhausted");
     let id = DialogId(store.dialog_serial);
     finish_dialog(store.manager_mut(manager).expect("live manager"), index, id);
+    id
 }
 
 /// With no presenter there is no callback between choosing the message
@@ -538,7 +567,9 @@ fn offline_dialog(world: &mut crate::World, manager: crate::ids::ScenarioManager
     let Some(m) = store.manager(manager) else { return };
     if m.fields.mShowingDialog.is_none() {
         if let Some((index, _)) = dialog(m, cinematic) {
-            commit_dialog(store, manager, index);
+            let message = m.messages.items[index].clone_of();
+            let id = commit_dialog(store, manager, index);
+            world.scenario_dialog(id, message);
         }
     }
 }

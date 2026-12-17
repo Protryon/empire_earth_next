@@ -494,6 +494,7 @@ impl Driver {
                         scenario: inputs.scenario,
                         round: inputs.round,
                         message_fields: &[],
+                        dialog: None,
                     };
                     let (batch, turn) = saved.resume(turn);
                     let step = server.step(&self.store, Some(batch), turn);

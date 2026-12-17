@@ -163,6 +163,12 @@ pub enum Output {
     ScenarioSoundFile(Vec<u8>),
     /// Display immediately, including the empty line sent to non-speakers.
     ScenarioDisplay(Vec<u8>),
+    /// A headless round has committed this message. Acknowledge by ID,
+    /// independently of whether a display is attached.
+    ScenarioDialog {
+        id: crate::scenario::round::DialogId,
+        message: Box<crate::scenario::elements::EESMDialogMessage>,
+    },
     ScenarioNotice(ScenarioNotice),
     /// Session-local adapter links must be released synchronously, in retirement order.
     ScenarioWeather(super::environment::WeatherProjection),
@@ -291,6 +297,14 @@ impl MediaRequest {
 }
 
 impl crate::World {
+    pub(crate) fn scenario_dialog(
+        &mut self,
+        id: crate::scenario::round::DialogId,
+        message: crate::scenario::elements::EESMDialogMessage,
+    ) {
+        self.outputs.push(Output::ScenarioDialog { id, message: Box::new(message) });
+    }
+
     pub(crate) fn cinematic_cue(&mut self, cue: CinematicCue) {
         self.outputs.push(Output::Cinematic(cue));
     }

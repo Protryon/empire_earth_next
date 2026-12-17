@@ -28,6 +28,7 @@ pub struct Rules {
 pub struct LocalInputs<'a> {
     pub player: Option<crate::ids::PlayerId>,
     pub fields: &'a [Supplement<'a>],
+    pub dialog: Option<crate::scenario::round::DialogCompletion>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -147,8 +148,14 @@ impl Cursor {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
         let mut pending: Option<(_, Option<super::UnitPass>)> = None;
         let mut frames = frames.peekable();
-        while pending.is_some() || frames.peek().is_some() {
+        // Completions are host inputs, never network messages. They precede
+        // the first frame and must run even in a zero-input, zero-tick batch.
+        let mut dialog = local.dialog.zip(rules.victory);
+        while dialog.is_some() || pending.is_some() || frames.peek().is_some() {
             let next = store.update(|world| loop {
+                if let Some((completion, victory)) = dialog.take() {
+                    completion.apply(world, victory);
+                }
                 let (mut current, resume) = if let Some(continuation) = pending.take() {
                     continuation
                 } else {

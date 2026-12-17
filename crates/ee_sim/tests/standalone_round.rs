@@ -85,3 +85,72 @@ fn active_and_paused_dialogs_keep_their_acknowledgment_order_after_restore() {
     assert!(round.complete_dialog(&mut source, second, false));
     assert_eq!(next.checkpoint(&mut resumed).unwrap(), round.checkpoint(&mut source).unwrap());
 }
+
+#[test]
+fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
+    use ee_sim::{
+        netmsg::batch::TickHeader,
+        scenario::round::{Dialog, DialogAction, DialogCompletion},
+        units::tick_driver::offline::{Batch, RestoredBatch, Server, ServerError, Turn},
+        world::{game_hooks::WorldStore, outputs::Output},
+    };
+    use std::sync::Arc;
+    let mut source = World::new();
+    let manager = new_offline_manager(source.scenario_mut());
+    let round = OfflineRound {
+        victory: OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: None, wonders: 0 },
+        difficulty: 1,
+        time_of_day: 0.,
+        speed: 1.,
+    };
+    let queue = &mut source.scenario_mut().manager_mut(manager).unwrap().messages;
+    queue.resize(2);
+    queue.items[1].mText.assign_bytes(b"To the river");
+    queue.items[1].mSound.assign_bytes(b"river.wav");
+    let mut dialog = Dialog::Choose;
+    assert!(matches!(dialog.resume(&mut source, manager, false), DialogAction::Post(_)));
+    assert!(matches!(dialog.resume(&mut source, manager, false), DialogAction::Finish(0)));
+    let id = source.scenario().manager(manager).unwrap().fields.mShowingDialog.unwrap();
+    let image = round.checkpoint(&mut source).unwrap();
+    let mut world = World::new();
+    let mut copy = OfflineRound::restore(&mut world, &image).unwrap();
+    let store = Arc::new(WorldStore::new(world));
+    let mut server = Server::default();
+    let batch = Batch {
+        header: TickHeader { inputs: 0, ticks: 0, speed_divisor: 1 },
+        messages: &mut [],
+        ticks_per_second: 10,
+        cheats_enabled: false,
+    };
+    let turn = Turn { dialog: Some(DialogCompletion { id, paused: false }), ..Default::default() };
+    let bytes = batch.checkpoint(&turn).unwrap();
+    for n in 0..bytes.len() {
+        assert!(RestoredBatch::restore(&bytes[..n]).is_err());
+    }
+    let mut invalid = bytes.clone();
+    invalid[13] = 2;
+    assert!(RestoredBatch::restore(&invalid).is_err());
+    let mut saved = RestoredBatch::restore(&bytes).unwrap();
+    let (batch, turn) = saved.resume(Turn::default());
+    assert_eq!(batch.checkpoint(&turn).unwrap(), bytes);
+    assert!(matches!(server.step(&store, Some(batch), turn).tick, Err(ServerError::MissingDialogContext)));
+    for repeated in [false, true] {
+        let (batch, turn) = saved.resume(Turn { round: Some(&mut copy), ..Default::default() });
+        let step = server.step(&store, Some(batch), turn);
+        assert!(step.tick.unwrap().is_none());
+        if repeated {
+            assert!(step.outputs.is_empty());
+        } else {
+            let [Output::ScenarioDialog { id: next, message }] = step.outputs.as_slice() else {
+                panic!("expected one queued dialog")
+            };
+            assert_ne!(*next, id);
+            assert_eq!(message.mText.bytes(), b"To the river");
+            assert_eq!(message.mSound.bytes(), b"river.wav");
+            assert_eq!(
+                Some(*next),
+                store.inspect(|world| world.scenario().manager(copy.victory.manager).unwrap().fields.mShowingDialog)
+            );
+        }
+    }
+}
