@@ -202,7 +202,7 @@ impl RmapWorld<'_> {
                     return None;
                 }
                 let name = &rec::at_head_mut::<EeGameTerrain>(p, 0).members.mName;
-                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+                Some((script_name(Some(name).filter(|s| s.is_allocated())?.text_bytes())?, i as i32))
             })
             .collect()
     }
@@ -214,7 +214,7 @@ impl RmapWorld<'_> {
                     return None;
                 }
                 let name = &rec::at_head_mut::<EeGameCliff>(p, 0).members.mName;
-                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+                Some((script_name(Some(name).filter(|s| s.is_allocated())?.text_bytes())?, i as i32))
             })
             .collect()
     }
