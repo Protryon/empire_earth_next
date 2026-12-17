@@ -226,12 +226,16 @@ impl Continent {
         }
         if domains & MOVEMENT_SPACE != 0
             || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
-            || !super::rec::MapSource::Published.select(world).is_some_and(|map| map.terrain.is_space_map())
+            || !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map())
         {
             return Self::Different(false);
         }
-        let manager =
-            crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+        // The standalone terrain may be installed before its planet graph.
+        // Until then no separate surface has been identified.
+        let Some(manager) = super::rec::order_terrain(world) else {
+            assert!(world.standalone_match(), "live continent manager");
+            return Self::Different(false);
+        };
         let current = manager.unit_region_id_in(world, unit, PATH_NON_SPACE);
         let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
         Self::Different(current != manager.region_id_in(world, point, PATH_NON_SPACE))
@@ -251,8 +255,12 @@ pub(crate) fn different_planet(world: &crate::World, unit: u64, other: u64) -> b
         return true;
     }
     let planet = Query::Planet.get(world, other);
-    let manager =
-        crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+    // Flight has already failed reachability. Only an identified home
+    // planet can override it for a dock, turret or orbital station.
+    let Some(manager) = super::rec::order_terrain(world) else {
+        assert!(world.standalone_match(), "live continent manager");
+        return true;
+    };
     i64::from(manager.unit_region_id_in(world, unit, crate::astar::cm_unit::PATH_NON_SPACE)) != planet
 }
 
