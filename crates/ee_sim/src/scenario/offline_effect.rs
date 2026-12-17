@@ -172,7 +172,7 @@ fn check_object(
         0..=4 | 9 | 10 => {}
         11 if !e.mUsesPercent => {}
         5 if e.mTaskAction == 2 => {}
-        6 if e.mTaskAction <= 2 => {}
+        6 if matches!(e.mTaskAction, 0..=2 | 4) => {}
         7 => match e.mStance {
             0..=4 => {}
             5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
@@ -299,6 +299,19 @@ fn check_object(
             }
             // Formation layout reads the complex root's class and stats.
             let class = root.unit.mUnitClass.and_then(|id| world.class(id)).ok_or(unsupported)?;
+            // A loaded transport builds and tests the unload goal before
+            // clearing any old orders. Land carriers compare continent IDs.
+            // A missing terrain table would make two unknown regions equal.
+            // Shoreline searches and fortress sight have extra dependencies.
+            if e.mObjectAction == 6
+                && e.mTaskAction == 4
+                && unit.cargo > 0
+                && (!crate::units::rec::standalone_orders(world)
+                    || class.fields.mCategory != crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32
+                    || crate::astar::world_view::search_terrain(world).is_none())
+            {
+                return Err(unsupported);
+            }
             if world.upgrade(crate::ids::StatsHandle::opt_u64(root.unit.mStats)).is_none()
                 || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
                 || super::flies(i64::from(class.fields.mCategory))

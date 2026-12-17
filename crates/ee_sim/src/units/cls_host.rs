@@ -83,7 +83,11 @@ impl<'w> TransportView<'w> {
         let world = records.0;
         Self {
             world,
-            manager: crate::astar::world_view::RegisteredManager::in_world(world).record(),
+            manager: if rec::standalone_orders(world) {
+                crate::astar::world_view::search_terrain(world)
+            } else {
+                crate::astar::world_view::RegisteredManager::in_world(world).record()
+            },
             map: records.map_handle(),
         }
     }
