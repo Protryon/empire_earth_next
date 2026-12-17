@@ -10,7 +10,7 @@
 use crate::units::save_prim::SaveIo;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
-    Arc, OnceLock,
+    Arc,
 };
 
 #[path = "clock_checkpoint.rs"]
@@ -60,11 +60,11 @@ pub struct EeUnitsPhysicsSaved {
 /// callback or after its world has gone away. Keep only its last visible
 /// step, never the saved state or a route back to the session.
 #[derive(Default)]
-pub(crate) struct CaptureStep(OnceLock<Arc<AtomicU32>>);
+pub(crate) struct CaptureStep(Arc<AtomicU32>);
 
 impl CaptureStep {
     pub(super) fn sample(&self) -> u32 {
-        self.0.get().map_or(0, |step| step.load(Ordering::Acquire))
+        self.0.load(Ordering::Acquire)
     }
 }
 
@@ -104,9 +104,7 @@ impl ClockState {
 
 impl SessionClock {
     pub(crate) fn with_step_observer(step: &CaptureStep) -> Self {
-        let clock = Self::default();
-        step.0.set(clock.capture_step.clone()).expect("one clock per recording");
-        clock
+        Self { capture_step: step.0.clone(), ..Self::default() }
     }
 
     /// Called under the same guard as publication, restore and tick edits.
