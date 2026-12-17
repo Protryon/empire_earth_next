@@ -55,17 +55,22 @@ pub(crate) fn enemy(
     if attacker <= 0 || attacker as u64 >= roster.num_players() {
         return None;
     }
-    if matches!(roster, Roster::Installed(_)) {
-        // A micro-only installation may omit the computer's danger lists.
-        if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.handle() != me.0 {
-            return None;
+    let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
+    match roster {
+        Roster::Published(_) => {
+            publication.clone().read().view()?;
+        }
+        Roster::Installed(_) => {
+            // A micro-only installation may omit the computer's danger lists.
+            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.handle() != me.0 {
+                return None;
+            }
         }
     }
     let other = roster.player(attacker as usize)?;
     if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
         return None;
     }
-    let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
     Some((publication, other.player().is_human()))
 }
 
@@ -462,76 +467,75 @@ pub(crate) fn ee_ai_next_note_danger(
     trace(me, None, "raid.defend", &format!("sent={sent} near={} raider={}", near.len(), raider.id()));
 }
 
-/// Check the live attacker and victim and reserve the cooldown together.
-/// Only a living warship consumes the player's naval reaction interval.
-struct NavalHit<'a, 't> {
-    g: &'a G<'t>,
-    victim: u64,
-    attacker: u64,
+pub(crate) struct NavalFlight {
+    origin: (i32, i32),
+    docks: Option<DockSearch>,
 }
 
-struct FlightOrigin<'t> {
-    victim: (i32, i32),
-    attacker: UnitView<'t>,
-    boat: bool,
+struct DockSearch {
+    capture: crate::units::uu_ffi::PlayerUnits,
+    refuge: Option<(i32, i32)>,
 }
 
-impl<'t> PlayerMutation for NavalHit<'_, 't> {
-    type Output = Option<FlightOrigin<'t>>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let g = self.g;
-        let victim = UnitView::of_handle_in(g.t, world, self.victim)?;
-        let attacker = UnitView::of_handle_in(g.t, world, self.attacker)?;
-        if hp(&attacker) <= 0
-            || attacker.class_in(world).map(|k| k.category()) != Some(CAT_NAVAL)
-            || world.reflexes.too_soon(g.id(), false, g.game_time(), NAVAL_FLEE_MS)
-        {
-            return None;
-        }
-        Some(FlightOrigin {
-            victim: xy(&victim),
-            attacker,
-            boat: victim.class_in(world).map(|k| k.category()) == Some(CAT_NAVAL_CITIZEN),
-        })
-    }
-}
-
-/// `EECPRMNavalFlee`: a boat or land unit hit by a warship: the units round it leave (to the farthest dock, or the
-/// town centre).
-pub(crate) fn ee_ai_next_naval_flee(
-    cp: &Cp<'_>,
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    t: &WorldRead<'_>,
+/// Only a living warship consumes the cooldown. Pick the farthest built
+/// dock in the hit's roster order, keeping the first one on a tie.
+pub(crate) fn naval_flight_in(
+    world: &mut crate::World,
     me: CpHandle,
     victim: u64,
-    attacker: u64,
-) {
-    let Some(g) = G::for_seat(owner, t, me) else { return };
-    let Some(FlightOrigin { victim: (x, y), attacker, boat }) = cp.notify(NavalHit { g: &g, victim, attacker }) else {
-        return;
-    };
-    let refuge = if boat {
-        // the own built dock farthest from the attacker (the nearest one is often where it shoots)
-        let mut docks: Vec<u64> = Vec::new();
-        crate::units::uu_ffi::player_units_of_type_in(owner, TYPE_DOCK as i32, g.id() as i32, &mut docks);
-        let (ax, ay) = xy(&attacker);
-        let mut best: i32 = -1;
-        let mut at = (0, 0);
-        for d in docks.iter().filter_map(|&h| g.unit(h)) {
-            if !d.complex_unit().is_some_and(|c| c.is_built()) || hp(&d) <= 0 {
+    complex: u64,
+) -> Option<NavalFlight> {
+    let id = world.player_by_handle(me.0)?.raw_id();
+    let time = crate::ai::next_scan::Roster::current(world)?.time() as u32;
+    let victim = UnitView::from_world_handle(world, victim)?;
+    let origin = xy(&victim);
+    let boat = victim.class_in(world).is_some_and(|k| k.category() == CAT_NAVAL_CITIZEN);
+    let last = UnitView::from_world_handle(world, complex)?.last_attacker_id()?;
+    let attacker = UnitView::from_world_id(world, last)?;
+    if hp(&attacker) <= 0 || attacker.class_in(world)?.category() != CAT_NAVAL {
+        return None;
+    }
+    let (ax, ay) = xy(&attacker);
+    if world.reflexes.too_soon(id, false, time, NAVAL_FLEE_MS) {
+        return None;
+    }
+    let docks = boat.then(|| {
+        let mut handles = Vec::new();
+        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, TYPE_DOCK as i32, id as i32, &mut handles);
+        let mut best = -1;
+        let mut refuge = None;
+        for d in handles.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {
+            if !d.complex_unit_in(world).is_some_and(|c| c.is_built()) || hp(&d) <= 0 {
                 continue;
             }
             let (dx, dy) = xy(&d);
             let distance = sq(dx, dy, ax, ay);
             if distance > best {
                 best = distance;
-                at = (dx, dy);
+                refuge = Some((dx, dy));
             }
         }
-        if best < 0 {
-            return;
-        }
-        at
+        DockSearch { capture, refuge }
+    });
+    Some(NavalFlight { origin, docks })
+}
+
+/// Emit the dock search even when it found no refuge. Once movement
+/// starts, resume each roster scan after the preceding order's callbacks.
+pub(crate) fn ee_ai_next_naval_flee(
+    cp: &Cp<'_>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    t: &WorldRead<'_>,
+    me: CpHandle,
+    flight: NavalFlight,
+) {
+    let Some(g) = G::for_seat(owner, t, me) else { return };
+    let NavalFlight { origin: (x, y), docks } = flight;
+    let boat = docks.is_some();
+    let refuge = if let Some(search) = docks {
+        search.capture.record();
+        let Some(tile) = search.refuge else { return };
+        tile
     } else {
         let Some(t) = g.town_tile() else { return };
         t

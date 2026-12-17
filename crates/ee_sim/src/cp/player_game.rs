@@ -813,7 +813,7 @@ pub(crate) struct DamageTaken {
 }
 
 pub(crate) enum DamageResponse {
-    Naval(crate::world::view::WorldPublication, u64),
+    Naval(crate::world::view::WorldPublication, crate::ai::next_game::reflex::NavalFlight),
     Trace(crate::world::view::WorldPublication),
     Danger(crate::world::view::WorldPublication, bool),
 }
@@ -862,9 +862,11 @@ impl DamageTaken {
                     if me.units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
                         continue;
                     }
-                    let last = UnitView::from_world_handle(world, self.complex)
-                        .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id()));
-                    return Some(DamageResponse::Naval(publication, last));
+                    if let Some(flight) =
+                        crate::ai::next_game::reflex::naval_flight_in(world, me, self.unit, self.complex)
+                    {
+                        return Some(DamageResponse::Naval(publication, flight));
+                    }
                 }
                 ops::DamageStep::Citizen => {
                     let p = world.player_by_handle_mut(me.0).expect("registered player");
@@ -903,13 +905,12 @@ impl DamageTaken {
         let cp = Cp { owner, ctx };
         let me = cp.cp_handle();
         match response {
-            DamageResponse::Naval(publication, last) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
+            DamageResponse::Naval(publication, flight) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
                 &cp,
                 owner,
                 &publication.read_for(owner),
                 me,
-                self.unit,
-                last,
+                flight,
             ),
             DamageResponse::Trace(publication) => {
                 crate::ai::next_game::trace_hit_in(owner, &publication.read_for(owner), me, self.attacker, self.unit)
