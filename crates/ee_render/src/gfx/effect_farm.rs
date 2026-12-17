@@ -57,6 +57,8 @@ pub struct EeGfxEffectFarm {
     /// the port's (R5a.3): the unit's draw opacity and whether the field is drawn, taken by the queue
     pub draw_opacity: f32,
     pub draw_shown: bool,
+    /// The draw copies preview a move that has not yet reached a simulation step.
+    pub preview: Option<(i32, i32, bool)>,
 }
 
 impl Default for EeGfxEffectFarm {
@@ -75,6 +77,7 @@ impl Default for EeGfxEffectFarm {
             doppelganger: false,
             draw_opacity: 1.0,
             draw_shown: false,
+            preview: None,
         }
     }
 }
@@ -235,6 +238,7 @@ fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut D
     if !a.ground.is_null() {
         x.model_dereference(a.ground);
     }
+    a.preview = None;
     a.ground = x.create_model(ModelCounts { polygons, vertices, sub_models: 1 }, "farm ground model", 0);
     x.model_reference(a.ground);
     let dummy = x.create_sub_model(1, 3, a.ground);
@@ -328,8 +332,49 @@ fn set_up<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawLis
     result
 }
 
-/// The field placed again on its unit, set up, and the crops built if the farm is (the free camera's move,
-/// `ElevationChanged`).
+/// Reproject the two display meshes while the editor is paused. No variant write,
+/// effect move, media selection or replacement of the collision geometry here.
+fn preview_move(
+    a: &mut EeGfxEffectFarm,
+    u: &EeGfxFarmUnit,
+    g: &EeGfxGraphicFacts,
+    terrain: &dyn farm::FarmTerrain,
+    x: &mut DrawList,
+) {
+    let tile = (u.tile_x, u.tile_y, a.has_crops);
+    if a.preview == Some(tile) {
+        return;
+    }
+    let mut moved = *a;
+    place_area(&mut moved, u);
+    let field = field(&moved, u);
+    let (polygons, vertices) = field.ground_counts();
+    let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
+    let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
+    let place = farm::ground(&field, terrain, &mut Mesh::new(&mut v, &mut t));
+    x.store_mesh(a.ground_copy, &v, &t);
+    x.model_bounds(a.ground_copy);
+    if a.has_crops {
+        let rows = g.int_param1 as u32;
+        let (polygons, vertices) = field.crop_counts(rows);
+        let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
+        let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
+        farm::crops(&field, rows, g.size, terrain, &mut Mesh::new(&mut v, &mut t));
+        x.store_mesh(a.crops_copy, &v, &t);
+        x.model_bounds(a.crops_copy);
+    }
+    position_copies(x, a, &at(place), field.tile_size);
+    a.preview = Some(tile);
+}
+
+fn position_copies(x: &mut DrawList, a: &EeGfxEffectFarm, position: &GeTransformation, size: f32) {
+    for model in [a.ground_copy, a.crops_copy] {
+        x.model_transform(model, position);
+        x.model_scale(model, size);
+    }
+}
+
+/// `ElevationChanged` rebuilds the field and reloads its media.
 fn rebuild<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) {
     let u = h.farm_unit();
     // SAFETY: the caller's contract
@@ -368,6 +413,7 @@ pub fn farm_effect<H: Effect3DHost>(
             a.doppelganger = false;
             a.draw_opacity = 1.0;
             a.draw_shown = false;
+            a.preview = None;
             build_copies(a, g, x);
             OK
         }
@@ -415,22 +461,28 @@ pub fn farm_effect<H: Effect3DHost>(
                 a.doppelganger = false;
                 a.draw_crops = a.has_crops;
             }
-            if a.has_crops {
-                let crops = x.sub_model(a.ground, 0);
-                x.copy_vertices(crops, a.crops_copy, false);
-                x.model_bounds(a.crops_copy);
+            let u = h.farm_unit();
+            let placed = u.tile_x != OFF_MAP && u.tile_y != OFF_MAP;
+            let position = r.transformation;
+            let a = f(r);
+            if g.free_camera && placed && has_moved(a, &u) {
+                preview_move(a, &u, g, h.farm_terrain(), x);
+            } else {
+                if a.preview.take().is_some() {
+                    position_copies(x, a, &position, u.tile_size as f32);
+                }
+                if a.has_crops {
+                    let crops = x.sub_model(a.ground, 0);
+                    x.copy_vertices(crops, a.crops_copy, false);
+                    x.model_bounds(a.crops_copy);
+                }
+                x.copy_vertices(a.ground, a.ground_copy, true);
+                x.model_bounds(a.ground_copy);
             }
-            x.copy_vertices(a.ground, a.ground_copy, true);
-            x.model_bounds(a.ground_copy);
             h.queue(0);
             let opacity = h.farm_opacity(f(r).draw_opacity);
             f(r).draw_opacity = opacity;
-            let u = h.farm_unit();
-            if g.free_camera && has_moved(f(r), &u) && u.tile_x != OFF_MAP && u.tile_y != OFF_MAP {
-                rebuild(r, g, h, x);
-            }
-            let u = h.farm_unit();
-            f(r).draw_shown = (g.unit_hit_points > 0 || !g.free_camera) && u.tile_x != OFF_MAP && u.tile_y != OFF_MAP;
+            f(r).draw_shown = (g.unit_hit_points > 0 || !g.free_camera) && placed;
             OK
         }
         // 0x4f0ce2: the ground and the crops at the unit's opacity
@@ -469,6 +521,21 @@ pub fn farm_effect<H: Effect3DHost>(
             if g.unit_hit_points <= 0 && !h.farm_doppelganger_any() {
                 return 7;
             }
+            // A moved farm keeps its existing media. Commit the new area, variant
+            // and collision at the same tick even if the field was never visible.
+            let u = if u.tile_x != OFF_MAP
+                && u.tile_y != OFF_MAP
+                && has_moved(&r.farm, &u)
+                && h.with_farm(|geometry, _| geometry.is_some())
+            {
+                place_area(f(r), &u);
+                build_ground(r, h, x);
+                f(r).sway = Default::default();
+                f(r).rebuild = true;
+                h.farm_unit()
+            } else {
+                u
+            };
             let a = f(r);
             if a.rebuild && u.built {
                 build_crops(r, g, h, x);

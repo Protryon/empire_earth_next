@@ -183,16 +183,27 @@ impl WorldCell {
     pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
         use crate::gamecpp::global_objects::WorldM;
         let object = crate::gamecpp::records::g_world();
-        ee_sim::world::view::PublishedWorld {
-            clock: self.shared.clock.clone(),
-            records: ee_sim::world::view::WorldRecords {
+        ee_sim::world::view::PublishedWorld::new(
+            ee_sim::world::view::WorldRecords {
                 object,
                 rts: object + core::mem::offset_of!(WorldM, rts),
                 fields: object + core::mem::offset_of!(WorldM, fields),
                 game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
                 lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
             },
+            &self.shared,
+        )
+    }
+
+    /// Manager repair runs under the destination's existing game lock.
+    /// Resolve handles there even if the RTS records are not published yet.
+    pub(crate) fn repair_token(&self) -> ee_sim::world::WorldRead<'_> {
+        #[cfg(not(test))]
+        if self.session.get().is_some() {
+            self.check_access(Location::caller());
+            return ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
         }
+        ee_sim::world::WorldRead::unpublished_for(self)
     }
 
     #[cfg(not(test))]
@@ -650,7 +661,11 @@ impl WorldCell {
                     // when another session has a matching unit ID.
                     self.check_access(Location::caller());
                     let world = ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
-                    RenderEffects::create(EffectScope { world: &world, session: &self.shared }, &request, reserved);
+                    RenderEffects::create(
+                        EffectScope { world: &world, session: self.shared.effect_resources() },
+                        &request,
+                        reserved,
+                    );
                 }
                 Output::Contagion(event) => {
                     use ee_sim::world::outputs::ContagionEvent;
@@ -1057,6 +1072,25 @@ mod tests {
         assert_eq!(held_depths(), (0, 0));
         WorldScope::with_current(|_| assert_eq!(held_depths(), (0, 0)));
         assert_eq!(held_depths(), (0, 0));
+    }
+
+    #[test]
+    fn worker_rate_is_visible_while_ui_holds_the_frame_writer() {
+        let clock = Arc::new(ee_sim::units::physics_save::SessionClock::default());
+        let worker = clock.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ui = WorldScope::write_if(true);
+        let handle = std::thread::spawn(move || {
+            crate::rts::physics::apply_timing(&worker, 16, 1.5);
+            tx.send(()).unwrap();
+        });
+        let ack = rx.recv_timeout(std::time::Duration::from_secs(5));
+        let saved = clock.saved();
+        drop(ui);
+        handle.join().unwrap();
+        ack.expect("timer input must not wait on the UI writer");
+        assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
+        assert_eq!(saved.mTickTime, 93.75);
     }
 
     #[test]

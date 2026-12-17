@@ -56,7 +56,6 @@ pub trait Game: Send + Sync {
         view: ee_sim::world::WorldView<'_>,
         human_out: bool,
     );
-    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>);
     fn checksum_fields(&self) -> String;
     /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
     fn first_non_finite(&self) -> Option<String> {
@@ -89,7 +88,7 @@ pub trait Game: Send + Sync {
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        recording: &ee_sim::app::capture::Recording,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
     );
     fn capture_cheats(
         &self,
@@ -164,9 +163,6 @@ impl Game for CppGame {
         human_out: bool,
     ) {
         super::sim_host::prepare_human(owner, view, human_out)
-    }
-    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
-        super::sim_host::loaded_physics()
     }
     fn checksum_fields(&self) -> String {
         super::dump::checksum().map(|c| c.text).unwrap_or_default()
@@ -252,9 +248,9 @@ impl Game for CppGame {
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        recording: &ee_sim::app::capture::Recording,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
     ) {
-        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, recording)
+        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, shared)
     }
     fn end_sweep(
         &self,

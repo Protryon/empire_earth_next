@@ -165,15 +165,60 @@ fn classless_repairs_do_not_idle_or_repatrol_and_only_restore_attackers_in_old_s
 
 #[test]
 fn only_trailing_auto_waypoints_are_popped() {
-    let mut auto = vec![true, false, true, true];
-    trim_waypoints(auto.len(), || {
-        if auto.last() != Some(&true) {
-            return false;
-        }
-        auto.pop();
-        true
-    });
-    assert_eq!(auto, [true, false]);
+    use crate::units::goals::EeUnitsGoalQueue;
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let goals: Vec<_> = [true, false, true, true]
+        .into_iter()
+        .map(|auto_waypoint| {
+            let goal = world.goals_mut().alloc(Goal::kGoalLocation as u8, false, 0).to_raw();
+            world.goals_mut().set_kind_state(
+                goal,
+                GoalKind::Location(crate::units::location::EeUnitsLocationGoal { auto_waypoint, ..Default::default() }),
+            );
+            goal
+        })
+        .collect();
+    let mut record = Box::new(Unit::new(true));
+    record.unit.mHitPoints = 1;
+    record.complex.mNumAreaEffects = 7;
+    record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));
+    let (id, unit) = world.units_mut().insert(record, false);
+    let mut tail = RepairTail::begin(&mut world, unit, NEW);
+    for expected in [goals[3], goals[2]] {
+        assert!(matches!(tail.advance(&mut world, unit, NEW, true), Some(TailWork::Pop)));
+        let record = world.units_mut().get_mut(id).unwrap();
+        assert_eq!(record.complex.mNumAreaEffects, 7);
+        assert_eq!(record.complex.mActiveGoal, crate::ids::GoalId::from_raw(goals[1]));
+        assert_eq!(record.owned_goal_queue_mut(0).unwrap().goals.pop(), Some(expected));
+    }
+    assert!(tail.advance(&mut world, unit, NEW, true).is_none());
+    assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0).unwrap().goals, goals[..2]);
+}
+
+#[test]
+fn repair_does_not_replace_the_expired_list_until_its_last_destructor_returns() {
+    use crate::units::cu_world::EffectWork;
+    let mut world = crate::World::new();
+    let effect = world.area_effects.fixture_healing(1);
+    let mut record = Box::new(Unit::new(true));
+    record.unit.mHitPoints = 0;
+    record.complex.mNumAreaEffects = 4;
+    record.complex.mAreaEffects.items.push(effect);
+    let (id, unit) = world.units_mut().insert(record, false);
+    let mut tail = RepairTail::begin(&mut world, unit, NEW);
+    let Some(TailWork::Effects(EffectWork::Release(links))) = tail.advance(&mut world, unit, NEW, false) else {
+        panic!("final effect must release first")
+    };
+    assert_eq!(links.items, [effect]);
+    assert_eq!(world.units().get(id).unwrap().complex.mAreaEffects.items, [effect]);
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    links.release(&session);
+    let mut world = session.0.into_inner().unwrap();
+    assert!(tail.advance(&mut world, unit, NEW, false).is_none());
+    let complex = &world.units().get(id).unwrap().complex;
+    assert!(complex.mAreaEffects.is_empty());
+    assert_eq!(complex.mNumAreaEffects, 4);
 }
 
 #[test]

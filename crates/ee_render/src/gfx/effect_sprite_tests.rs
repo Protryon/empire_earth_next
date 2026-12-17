@@ -222,6 +222,12 @@ fn impact_queues_and_draws() {
             "fog 0"
         ]
     );
+    // Snapshot drawing has no access to the simulation random stream.
+    let spinning = EeGfxGraphicFacts { int_param1: 1, ..g };
+    for _ in 0..2 {
+        run(EeGfxEffect3DOp::DrawPass6, &mut r, &spinning, &mut h, &mut x);
+    }
+    assert_eq!(h.random.random_seed(), 1);
     // the blood impact: nothing with blood off, red then white with it on
     r.kind = EE_GFX_EFFECT_KIND_IMPACT_BLOOD;
     let mut x = LogRaster::default();

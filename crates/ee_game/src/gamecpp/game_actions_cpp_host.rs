@@ -338,8 +338,7 @@ pub(crate) fn ga(
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
             let owner = owner.unwrap_or_else(|| rec::user_interface().owner);
             let player = cur_pl() as u64;
-            let time =
-                if super::globals::get!(gPhysics).is_null() { 0 } else { rec::g_physics_saved().mGameTime as u32 };
+            let time = rec::physics_status().map_or(0, |status| status.game_ms as u32);
             let context = super::world_stats::record_context();
             owner.update(std::panic::Location::caller(), |world| context.saved_group_reset(world, player, time));
             0

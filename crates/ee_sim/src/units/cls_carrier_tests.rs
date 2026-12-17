@@ -48,7 +48,7 @@ impl CarrierHost for Mock {
         let g = self.u(unit).goal;
         self.g(g).location
     }
-    fn start_holding(&mut self, cls: u64, unit: u64) -> Option<Arc<RandomStream>> {
+    fn start_holding(&mut self, cls: u64, unit: u64) -> Option<f32> {
         let t = self.location(unit);
         if self.home_base(unit) == 0 {
             if let Some(&a) = self.home.get(&0) {
@@ -63,7 +63,7 @@ impl CarrierHost for Mock {
         let tile = self.unit_tile(home);
         let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, self.flight_command(cls, unit).cruise);
         path_toward(self, unit, at(t.x(), t.y(), t.z()), target, true);
-        Some(self.circle_random.clone())
+        Some(self.circle_random.generate())
     }
     fn finish_holding(&mut self, _class: u64, unit: u64, side: CircleSide) {
         let waypoint = self.u(unit).waypoints.first().copied();
@@ -77,15 +77,16 @@ impl CarrierHost for Mock {
             }
         });
     }
-    fn circling_map(&mut self, unit: u64) -> CircleInput {
-        let turn_rates = self.space.then(|| {
+    fn circling_side(&mut self, unit: u64) -> CircleSide {
+        if self.space {
             let s = self.stats(unit);
-            (s.mMaxVelocity, s.mMaxAngularVelocity)
-        });
-        CircleInput { turn_rates, random: self.circle_random.clone() }
-    }
-    fn can_get_to(&mut self, _unit: u64, x: i32, y: i32) -> bool {
-        self.reach.contains(&[x, y])
+            let rates = (s.mMaxVelocity, s.mMaxAngularVelocity);
+            if let Some(side) = CircleSide::reachable(self.location(unit), rates, |(x, y)| self.reach.contains(&[x, y]))
+            {
+                return side;
+            }
+        }
+        CircleSide::from_draw(self.circle_random.generate())
     }
 }
 
@@ -214,6 +215,21 @@ fn circle_side_on_a_space_map_goes_where_it_can_reach() {
     assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 0);
     assert!(m.log.is_empty());
     assert_eq!(m.circle_random.seed(), seed);
+}
+
+#[test]
+fn a_tied_near_pair_checks_both_far_tiles_before_the_draw() {
+    let (mut m, _, plane, _) = carrier_world();
+    m.space = true;
+    m.circle_random.set_seed(1);
+    m.reach.extend([[12, 10], [8, 10], [6, 10]]);
+    circle_side(&mut m, plane);
+    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 1);
+    assert_eq!(m.circle_random.seed(), 1);
+    m.reach.push([14, 10]);
+    circle_side(&mut m, plane);
+    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 0);
+    assert_eq!(m.circle_random.seed(), ee_base::random::URandom::new(1).next_in_series());
 }
 
 #[test]

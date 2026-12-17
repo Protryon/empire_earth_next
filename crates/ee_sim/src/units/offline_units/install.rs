@@ -14,7 +14,7 @@ impl UnitArchive {
     /// ledger and next ID, so insertion must not charge or advance them.
     /// For externally constructed identities use [Self::restore] instead.
     pub fn install(&self, world: &mut World) -> Result<(), &'static str> {
-        if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
+        if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
         if self.player.is_some_and(|id| world.player(id).is_none()) {
@@ -33,7 +33,7 @@ impl UnitArchive {
         }
         if world.units().entries().any(|(_, entry)| {
             if self.roster_only && Self::detached(world, entry) {
-                return self.rows.contains_key(&SavedUnitId::new(entry.unit.rts.mUnitID));
+                return entry.pooled || self.rows.contains_key(&SavedUnitId::new(entry.unit.rts.mUnitID));
             }
             let r = &entry.unit.rts;
             self.player.is_none_or(|slot| r.mPlayer == Some(slot) || SavedUnitId::new(r.mUnitID).player() == Some(slot))
@@ -45,6 +45,11 @@ impl UnitArchive {
         }
         if self.player.is_none() && world.units().active_resource_users().next().is_some() {
             return Err("destination has resource claims");
+        }
+        let flight_controls = self.flight_controls(world, true)?;
+        let locks = self.production_locks(world)?;
+        if self.patrols.present() {
+            self.patrols.preflight(world)?;
         }
         self.queued.check_content(world, self, None)?;
         self.cargo.check_content(world, self)?;
@@ -148,11 +153,22 @@ impl UnitArchive {
                 order.attach(world, &ids);
             }
             if self.player.is_none() {
+                if self.patrols.present() {
+                    self.patrols.apply(world, &ids);
+                }
                 self.selections.restore(world, &ids, &prior);
                 self.cargo.restore(world, &ids, None);
+                self.restore_attackers(world, &ids, None);
                 self.restore_resources(world, &ids, None);
                 self.queued.apply(world, &ids);
+                self.pool.restore(world.units_mut());
             }
+        }
+        for (key, weight) in flight_controls {
+            world.atcs_mut().get_mut(key).expect("validated air controller").used_cargo = weight;
+        }
+        for node in locks {
+            world.tech_mut().fields_mut(node).mIsAllowed = false;
         }
         self.publish_units(world);
         if !self.activity.is_empty() {
@@ -185,7 +201,7 @@ impl Row {
         let fields = &world.class(class.id).ok_or("missing unit class")?.fields;
         if fields.mUnitType != class.kind
             || fields.mCategory != class.category
-            || (self.idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && fields.mIsComplex == 0)
+            || (super::requires_complex_class(self.idle.as_ref(), fields) && fields.mIsComplex == 0)
         {
             return Err("unit class mismatch");
         }

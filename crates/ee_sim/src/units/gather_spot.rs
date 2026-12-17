@@ -174,38 +174,33 @@ pub fn accessible(
 // ------------------------------------------------------------------------------------------------ the game's world
 
 #[cfg(not(test))]
-pub(crate) use game::unit_terrain_flags_in;
+pub(crate) use game::{class_terrain_flags_in, unit_terrain_flags_in};
 #[cfg(not(test))]
-pub use game::{class_terrain_flags, game_accessible, game_find_spot};
+pub use game::{game_accessible, game_find_spot};
 
 #[cfg(not(test))]
 mod game {
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
+    use crate::units::{rec, uu_cases::View as Map};
     use crate::world::game_hooks::GameWorld;
 
     struct World<'t> {
         owner: &'t dyn crate::world::game_hooks::GameWorld,
     }
 
-    fn cm(world: &crate::World) -> &'static crate::astar::cm::EeAStarCmRecord {
-        crate::astar::world_view::RegisteredManager::in_world(world).record().expect("the continent manager's record")
-    }
-
-    use crate::units::uu_cases::View as Map;
-
     impl SpotMap for Map<'_> {
         fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
             let u = crate::world::UnitView::from_world_handle(self.0, unit).expect("a live gatherer");
-            let l = u.location();
+            let l = u.location_in(self.0);
             let (x, y) = u.tile_xy();
             ([l[0], l[1]], [x as i32, y as i32])
         }
         fn resource_sub_sector(&mut self, resource: u64) -> u64 {
-            crate::astar::cm_queries::sub_sector_at(self.0, cm(self.0), resource)
+            rec::order_terrain(self.0).map_or(0, |r| crate::astar::cm_queries::sub_sector_at(self.0, r, resource))
         }
         fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
-            let r = cm(self.0);
+            let Some(r) = rec::order_terrain(self.0) else { return 0 };
             match r.sub_sector_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }) {
                 0 => 0,
                 id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as usize).copied().unwrap_or(0),
@@ -223,8 +218,10 @@ mod game {
             unit_terrain_flags_in(self.0, unit)
         }
         fn placement(&mut self, unit: u64, tile: [i32; 2]) -> Option<Placement> {
-            use crate::units::rec;
-            let map = rec::MapSource::Published.select(self.0)?;
+            // An uninstalled grid also returns zero for both subsectors.
+            // That equality alone must not authorize a placement.
+            rec::order_terrain(self.0)?;
+            let map = rec::MapSource::Order.select(self.0)?;
             let height = map.tile(tile[0].into(), tile[1].into())?.height();
             let class = rec::unit_class_handle_in(self.0, unit);
             Some(Placement { tile, class, height })
@@ -278,14 +275,11 @@ mod game {
     }
 
     /// Class, optional unit-specific terrain mask and gate set share one owner.
-    pub fn class_terrain_flags(owner: &dyn GameWorld, class: u64, unit: u64) -> [bool; 17] {
-        (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for(owner, |target| {
-                let site = target.dispatch()?;
-                let stats = site.unit.and_then(|u| site.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-                Some(movement_flags(site.world, unit, site.class, stats))
-            })
-            .expect("a live class")
+    pub(crate) fn class_terrain_flags_in(world: &crate::World, class: u64, unit: u64) -> [bool; 17] {
+        let site =
+            (crate::units::unit_queries::UnitQueries { class, unit }).resolve(world).dispatch().expect("a live class");
+        let stats = site.unit.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        movement_flags(world, unit, site.class, stats)
     }
 
     /// The goal host's `GATHER_SPOT`.
@@ -305,7 +299,7 @@ mod game {
             let terrain = crate::world::UnitView::from_world_handle(world, resource)
                 .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
             if !compatible_terrain(category, terrain)
-                || !crate::astar::cm_queries::in_same_continent(world, cm(world), unit, resource)
+                || !crate::astar::cm_queries::in_same_continent(world, rec::order_terrain(world)?, unit, resource)
             {
                 return None;
             }

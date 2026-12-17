@@ -377,7 +377,8 @@ mod live {
                 }
                 effect.apply(edit, &mut players, source, self.scene.inputs.game_options)
             }) {
-                pending = Some(plan.draw());
+                let (first, last) = plan.interval;
+                pending = Some((plan, self.scene.draw(first, last)));
             }
         }
     }

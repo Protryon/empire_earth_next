@@ -13,8 +13,8 @@ use crate::world::{
 };
 use ee_base::math::um::lrintf;
 
-pub(super) fn alive(owner: &dyn GameWorld, caster: u64) -> bool {
-    rec::with_unit_in(owner, caster, |unit| unit.unit.mHitPoints > 0).unwrap_or(false)
+pub(super) fn alive(world: &crate::World, caster: u64) -> bool {
+    rec::unit_in(world, caster).is_some_and(|unit| unit.unit.mHitPoints > 0)
 }
 
 /// Both departure and hold disable the current complex generation. Neither
@@ -252,10 +252,10 @@ mod tests {
             (head, part, caster)
         });
         let class = ClassSnapshot { effects: [89, 90, 0, 0], ..Default::default() };
-        assert!(!alive(owner, caster));
+        assert!(!owner.inspect(|world| alive(world, caster)));
         assert!(owner.update(|world| Launch::prepare(world, caster, &class)).is_none());
         owner.update(|w| w.units_mut().get_mut(part).unwrap().unit.mHitPoints = 2);
-        assert!(alive(owner, caster));
+        assert!(owner.inspect(|world| alive(world, caster)));
         owner.update(|world| Launch::prepare(world, caster, &class)).unwrap().finish(owner);
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),

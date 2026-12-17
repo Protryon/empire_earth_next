@@ -122,7 +122,7 @@ impl StormSchedule {
         sequence: Option<u32>,
     ) -> Result<Vec<u8>> {
         let environment = world.shared.environment.clone();
-        let (enabled, records) = environment.checkpoint_storms(manager).ok_or(Error::Failed)?;
+        let (enabled, records) = world.storms.checkpoint_storms(manager).ok_or(Error::Failed)?;
         self.validate(world, &records)?;
         let land = if include_land { pm::land::capture(world, true)? } else { None };
         let pending = Continuation::capture(world, &records, requests, land.is_some())?;
@@ -268,10 +268,10 @@ fn restore_routes(
     owners: RequestOwners,
 ) -> Result<BTreeMap<u32, u64>> {
     let shared = store.shared();
-    let publish = |records: &mut Vec<StormRecord>| {
+    let publish = |world: &mut crate::World, records: &mut Vec<StormRecord>| {
         let Some(weather) = &weather else { return Ok(()) };
-        shared
-            .environment
+        world
+            .storms
             .install_checkpoint(
                 weather.manager,
                 weather.enabled,
@@ -321,7 +321,7 @@ fn restore_routes(
             // Resolve stable unit IDs in the same borrow as publication.
             // Only a graph reissue requires a fresh borrow and a second read.
             let queue = land.map(|bytes| pm::land::Prepared::read(world, bytes, true)).transpose()?;
-            publish(&mut records)?;
+            publish(world, &mut records)?;
             if let Some(queue) = queue {
                 queue.install(world);
             }
@@ -341,8 +341,8 @@ fn restore_routes(
                 if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored) {
                     break Err(error);
                 }
-                if land.is_none() && !needs_world {
-                    break publish(&mut records);
+                if weather.is_none() && land.is_none() && !needs_world {
+                    break Ok(());
                 }
                 phase = Routes::Publish;
             }
@@ -362,7 +362,7 @@ enum Routes {
 
 fn validate_queue(world: &crate::World, continuation: Option<Continuation>) -> Result<Vec<Search>> {
     let searches = if let Some(block) = continuation {
-        if super::terrain::routing_hash(world) != Some(block.terrain) {
+        if route_inputs(world, &block.searches) != Some(block.terrain) {
             return Err(Error::Failed);
         }
         block.searches
@@ -398,6 +398,11 @@ fn cancel(store: &WorldStore, records: Vec<StormRecord>, restored: BTreeMap<u32,
 enum Search {
     Weather { effect: u32, passes: i32 },
     External(External),
+}
+
+fn route_inputs(world: &crate::World, searches: &[Search]) -> Option<u64> {
+    let plain_path = searches.iter().any(|search| matches!(search, Search::External(route) if route.pending()));
+    super::terrain::routing_hash(world, plain_path)
 }
 
 struct Continuation {
@@ -468,7 +473,7 @@ impl Continuation {
         if searches.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Self { terrain: super::terrain::routing_hash(world).ok_or(Error::Failed)?, searches }))
+        Ok(Some(Self { terrain: route_inputs(world, &searches).ok_or(Error::Failed)?, searches }))
     }
 
     fn write(self, file: &mut MemoryBuffer) -> Result<()> {

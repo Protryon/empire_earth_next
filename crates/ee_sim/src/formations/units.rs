@@ -165,6 +165,11 @@ pub(crate) struct FormationStore {
 }
 
 impl FormationStore {
+    /// A late release from the previous match must never name a new group.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
     /// A portable group may share a formation with other saved slots.
     /// A reference outside those slots cannot be recreated independently.
     pub(crate) fn snapshot(&self, id: u64) -> Option<(EeFormationFields, u32)> {

@@ -126,34 +126,21 @@ pub fn control_with_event(form: u32, code: u32) -> i32 {
     crate::iced_ui::nav_event_control(form, code).map_or(-1, |control| control as i32)
 }
 
-fn sample_physics<R>(
-    absent: R,
-    sample: impl FnOnce(EeSimDriverPhysics, &ee_sim::world::game_hooks::SharedWorld) -> R,
-) -> R {
+pub fn physics() -> EeSimDriverPhysics {
     let handle = gc::globals::get!(gPhysics) as usize;
     if handle == 0 {
-        return absent;
+        return Default::default();
     }
-    let object = gc::records::physics_obj(handle);
-    let saved = object.shared.clock.saved();
-    sample(
+    gc::records::with_physics(handle, |object| {
+        let status = gc::records::PhysicsStatus::sample(&object.shared.clock);
         EeSimDriverPhysics {
             present: true,
             timer_running: object.rts.timer_running(),
-            game_over: saved.mGameOver as i64 != 0,
-            game_ms: saved.mGameTime as i32,
-            pt: saved.mNumTicksDone,
-        },
-        &object.shared,
-    )
-}
-
-pub fn physics() -> EeSimDriverPhysics {
-    sample_physics(Default::default(), |state, _| state)
-}
-
-pub fn loaded_physics() -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
-    sample_physics(Default::default(), |state, shared| (state, Some(shared.fixups.clone())))
+            game_over: status.game_over,
+            game_ms: status.game_ms,
+            pt: status.ticks,
+        }
+    })
 }
 
 /// The scenario editor on top with a map.
@@ -216,6 +203,21 @@ pub fn request_save(name: &str) {
     h(O::DerefMessage, message, &[]);
 }
 
+/// The UI fixture overrides the startup policy. Only a new batch game
+/// resets the number of prevented defeats.
+pub(crate) fn configure_defeat_guard(
+    owner: &crate::sim_world::WorldCell,
+    enabled: bool,
+    new_game: Option<&ee_sim::units::player_rest::DefeatReport>,
+) {
+    owner.update(std::panic::Location::caller(), |world| {
+        if let Some(report) = new_game {
+            world.defeat_guard.begin_report(report);
+        }
+        world.defeat_guard.configure(enabled);
+    });
+}
+
 /// The platform switches (`SIM_MODE` on). No fixed ports by default: a pair checked free at start could be taken
 /// by another process (another sim, a connection's ephemeral port) before the random-map screen's local server bound
 /// it; that server then was not published and its first input crashed (NERecordPlayback::Process on its NULL
@@ -235,11 +237,6 @@ pub(super) const WORLD_CONVERSION_FAITH_COST: u32 = 46;
 pub(super) const WORLD_WONDER_SIGHT_RADIUS: u32 = 74;
 pub(super) const WORLD_TRADE_RATE_STONE_IRON: u32 = 91;
 pub(super) const WORLD_TRADE_RATE_FOOD_WOOD: u32 = 92;
-
-/// gPhysics' saved block (EE-SIM's reads while the physics lives).
-pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-    crate::gamecpp::records::g_physics_saved()
-}
 
 /// `gWorldTable`'s row `id`.
 fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
@@ -583,8 +580,9 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
 fn missile_sweep(
     arena: &dyn ee_sim::world::game_hooks::GameWorld,
     token: &ee_sim::world::WorldRead,
-    recording: &cap::Recording,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
+    let recording = &shared.recording;
     capture_only_list(recording, &[tag(b"CBMA"), tag(b"CBMH"), tag(b"CBGI"), tag(b"CBWI")]);
     recording.exclusive(true);
     let mut roster = MissileRoster::default();
@@ -660,7 +658,7 @@ fn missile_sweep(
                     && crate::gamecpp::records::with_unit(m, |rec| rec.complex.mGoalState.is_some())
                 {
                     h(O::ClassStep, class, &[m as i64]);
-                    let tick = physics_record().mTickTimeMs;
+                    let tick = shared.clock.saved().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime);
                     if flight != 0 {
@@ -831,7 +829,7 @@ pub(super) fn end_sweep(
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(arena, token, recording);
+        missile_sweep(arena, token, shared);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();
@@ -842,6 +840,22 @@ pub(super) fn end_sweep(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_game_resets_the_driver_defeat_count() {
+        let owner = crate::sim_world::WorldCell::isolated();
+        let report = ee_sim::units::player_rest::DefeatReport::default();
+        let lose = || owner.update(std::panic::Location::caller(), |world| world.defeat_guard.prevent_local_defeat());
+        configure_defeat_guard(&owner, true, Some(&report));
+        assert!(lose());
+        configure_defeat_guard(&owner, false, None);
+        assert!(!lose());
+        assert_eq!(report.hits(), 1);
+        configure_defeat_guard(&owner, true, Some(&report));
+        assert_eq!(report.hits(), 0);
+        assert!(lose());
+        assert_eq!(report.hits(), 1);
+    }
 
     #[test]
     fn tags_are_the_cpp_packing() {

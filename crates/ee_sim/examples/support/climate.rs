@@ -64,7 +64,7 @@ impl Climate {
                 StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain);
             }
             let next_step = (shared.clock.saved().mGameClock as u32).wrapping_add(1000);
-            shared.environment.install_manager(MANAGER);
+            store.update(|world| world.storms.install_manager(MANAGER));
             StormSchedule { next_step, interval: 1000, ..Default::default() }
         };
         Ok(Self { manager: WeatherManager::Installed { manager: MANAGER, schedule } })

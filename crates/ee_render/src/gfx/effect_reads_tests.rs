@@ -80,7 +80,7 @@ impl ee_sim::world::game_hooks::GameWorld for TestArena {
 
 struct World<'a> {
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
-    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     token: ee_sim::world::WorldRead<'a>,
     unit_ids: Vec<ee_sim::ids::UnitId>,
     unit_handles: Vec<u64>,
@@ -204,7 +204,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     GRAPHIC.with(|g| g.set(graphic as u64));
     let kept = graphic as u64;
     World {
-        session: ee_sim::world::game_hooks::test_shared(),
+        session: ee_sim::world::game_hooks::test_shared().effect_resources().clone(),
         owner,
         token: ee_sim::world::WorldRead::unpublished_for(owner),
         unit_ids,

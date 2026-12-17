@@ -65,9 +65,10 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
-// Render queries and effect creation also run outside an admitted physics tick.
-fn tick() -> EeGfxEffectTick {
-    with_display(super::records::g_physics_saved().into())
+// Creation and queue construction run outside the admitted update. Read
+// the manager's own session here, including while loading a staged game.
+fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick {
+    scope.session.clock.effect_tick().map(with_display).unwrap_or_default()
 }
 
 pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
@@ -76,13 +77,21 @@ pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    EeGfxEffectTick {
-        viewer,
-        speed: crate::gamecpp::records::g_physics_rts().mSpeed,
-        world_speed: crate::gamecpp::records::world_rts().mGameSpeed,
-        wind,
-        ..timing
-    }
+    let speed = crate::gamecpp::records::with_g_physics(|o| o.rts.mSpeed.get());
+    let world_speed = crate::gamecpp::records::world_rts().mGameSpeed;
+    effect_frame(timing, viewer, wind, speed, world_speed)
+}
+
+/// The admitted timing and any projectile deadlines remain frozen even
+/// when a presentation callback changes speed or advances another frame.
+fn effect_frame(
+    timing: EeGfxEffectTick,
+    viewer: i32,
+    wind: Ge3DPoint,
+    speed: f32,
+    world_speed: f32,
+) -> EeGfxEffectTick {
+    EeGfxEffectTick { viewer, speed, world_speed, wind, ..timing }
 }
 fn screen(preferences: bool) -> u32 {
     let _ = preferences;
@@ -352,12 +361,17 @@ fn file(handle: FileHandle) -> EeGfxEffectFile {
     }
 }
 
-fn manager_io(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion, save: bool) -> i32 {
+fn manager_io(
+    m: Option<&EeGfxEffectManager>,
+    file_: FileHandle,
+    version: SaveVersion,
+    save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
+) -> i32 {
     let Some(m) = m else { return 0 };
     let f = file(file_);
     crate::sim_world::WorldScope::with_current(|scope| {
-        if save {
-            m.save(scope.token(), &f, version, super::weather::missing_storms(m))
+        if let Some(owner) = save {
+            m.save(scope.token(), &f, version, super::weather::missing_storms(owner, m))
         } else {
             m.load(scope.token(), &f, version)
         }
@@ -366,12 +380,17 @@ fn manager_io(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVe
 
 /// EEEffectManager::Load: the manager's effects from the file.
 pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion) -> i32 {
-    manager_io(m, file_, version, false)
+    manager_io(m, file_, version, None)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
-pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion) -> i32 {
-    manager_io(m, file_, version, true)
+pub fn ee_gamecpp_fw_save(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    m: Option<&EeGfxEffectManager>,
+    file_: FileHandle,
+    version: SaveVersion,
+) -> i32 {
+    manager_io(m, file_, version, Some(owner))
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
@@ -477,6 +496,34 @@ pub fn set_local(effect: Option<ee_render::gfx::effect_obj::EffectId>, player: i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admitted_effect_time_is_independent_of_later_creation_and_both_display_rates() {
+        let clock = ee_sim::units::physics_save::SessionClock::default();
+        clock.update(|saved| {
+            saved.mGameTime = -1;
+            saved.mGameClock = 50.25;
+            saved.mTickSeconds = 0.125;
+        });
+        let admitted = clock.saved().into();
+        clock.update(|saved| {
+            saved.mGameTime = 201;
+            saved.mGameClock = 201.5;
+            saved.mTickSeconds = 0.25;
+        });
+        let wind = Ge3DPoint::new(1., 2., 3.);
+        let frame = effect_frame(admitted, 2, wind, 1.5, 1.25);
+        let created = effect_frame(clock.saved().into(), 3, Ge3DPoint::default(), 2., 1.);
+        assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
+        assert_eq!(
+            (frame.tick_seconds, frame.viewer, frame.wind, frame.speed, frame.world_speed),
+            (0.125, 2, wind, 1.5, 1.25)
+        );
+        assert_eq!(
+            (created.game_time, created.game_clock, created.tick_seconds, created.viewer),
+            (201, 201.5, 0.25, 3)
+        );
+    }
 
     #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {

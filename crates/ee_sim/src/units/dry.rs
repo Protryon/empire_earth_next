@@ -385,6 +385,18 @@ impl SweepReads for crate::units::host::tests::MockHost {
 }
 
 impl<'s, G: SweepReads> DryHost<'s, G> {
+    fn random(&mut self, low: i32, high: i32) -> i32 {
+        // no draw: the answers walk the range
+        let answer = if high >= low {
+            let draw = self.draws;
+            self.draws = self.draws.wrapping_add(1);
+            low.wrapping_add((draw % (high.wrapping_sub(low).wrapping_add(1) as u32)) as i32)
+        } else {
+            low
+        };
+        self.log(&[RANDOM, low as u32, high as u32, answer as u32]);
+        answer
+    }
     pub(super) fn new(game: G, units: &[u32], inputs: &'s G::Inputs) -> Self {
         Self { game, inputs, groups: vec![units.to_vec()], goals: Vec::new(), log: Vec::new(), mismatches: 0, draws: 0 }
     }
@@ -450,12 +462,12 @@ impl<G: SweepReads> crate::units::commands::CastChecks for DryHost<'_, G> {
 }
 
 impl<G: SweepReads> Host for DryHost<'_, G> {
-    type Draw = ();
     fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
         self.game.command_unit(id, viewer)
     }
-    fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
+    fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: super::host::GroupRead<'_>) -> Option<u32> {
         out.clone_from(&self.groups[tag(group)]);
+        request.finish(self, out, |host, len| host.random(0, len as i32 - 1) as usize)
     }
     fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
         use EeGoalSpec::*;
@@ -553,32 +565,20 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         }
         self.log(&[PLAN, tag(group) as u32]);
     }
-    fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {
-        // no draw: the answers walk the range
-        let answer = if high >= low {
-            let draw = self.draws;
-            self.draws = self.draws.wrapping_add(1);
-            low.wrapping_add((draw % (high.wrapping_sub(low).wrapping_add(1) as u32)) as i32)
-        } else {
-            low
-        };
-        self.log(&[RANDOM, low as u32, high as u32, answer as u32]);
-        answer
-    }
     fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
         let count = self.groups[tag(group)].len();
         if count == 0 {
             return;
         }
-        let index = self.random((), 0, count as i32 - 1);
+        let index = self.random(0, count as i32 - 1);
         let units = &self.groups[tag(group)];
         let unit = usize::try_from(index).ok().and_then(|i| units.get(i).copied()).unwrap_or(EE_UNIT_ID_NONE);
         self.log(&[ACKNOWLEDGE, self.game.pid(player), tag(group) as u32, index as u32, unit]);
     }
-    fn map_height(&mut self, x: f32, y: f32) -> f32 {
-        let h = self.game.map_height(x, y);
+    fn map_height(&mut self, x: f32, y: f32) -> Option<f32> {
+        let h = self.game.map_height(x, y)?;
         self.log(&[MAP_HEIGHT, bits(x), bits(y), bits(h)]);
-        h
+        Some(h)
     }
     fn group_keep_ground_attackers(&mut self, group: HostRef) {
         self.keep(group, KEEP_GROUND, crate::units::group::MemberFilter::GroundAttackers);

@@ -133,14 +133,21 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             0
         }
         Op::Physics => {
-            if !crate::gamecpp::globals::have!(gPhysics) {
-                0
-            } else {
-                for k in 0..5 {
-                    c.i[k] = go(Op::FxPhysicsValue, 0, &[k as i64]);
-                }
-                1
+            let physics = gc::globals::get!(gPhysics) as usize;
+            if physics == 0 {
+                return Some(0);
             }
+            let (status, ticks_per_second) = gc::records::with_physics(physics, |object| {
+                (gc::records::PhysicsStatus::sample(&object.shared.clock), object.rts.mTicksPerSecond.get())
+            });
+            c.i[..5].copy_from_slice(&[
+                i64::from(status.game_ms),
+                i64::from(status.ticks),
+                i64::from(status.game_over),
+                i64::from(status.average_ms),
+                i64::from(ticks_per_second),
+            ]);
+            1
         }
         Op::Comms => {
             if go(Op::FxCommsPresent, 0, &[]) == 0 {
@@ -253,22 +260,6 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxTownPatrolGroup => {
             gc::records::town(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
-        }
-        Op::FxPhysicsValue => {
-            let physics = gc::globals::get!(gPhysics) as usize;
-            if physics == 0 {
-                return Some(0);
-            }
-            let r = gc::records::physics_saved(physics);
-            match i[0] {
-                0 => i64::from(r.mGameTime),
-                1 => r.mNumTicksDone as i64,
-                2 => i64::from(r.mGameOver),
-                // the pace: the average physics tick's work in ms (what the server's CPU tuning reads) and the
-                // PTs a second the server's ticks run the physics at (its timer)
-                3 => i64::from(r.mAveragePhysicsUpdateTime),
-                _ => i64::from(gc::records::physics_rts(physics).mTicksPerSecond),
-            }
         }
         Op::FxCommsValue => {
             use ee_net::net::ffi_comms::EeNetCommsField as N;

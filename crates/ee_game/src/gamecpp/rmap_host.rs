@@ -1,5 +1,5 @@
 //! The map and media records used by a single random map attempt.
-use super::db_media::{self, EeGameCliff, EeGameTerrain};
+use super::db_media::{self, EeGameCliff};
 use super::map_more as mx;
 use super::records as rec;
 use ee_base::fs::spec::TempSpec;
@@ -157,17 +157,16 @@ impl MapGame for RmapWorld<'_> {
         mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
     }
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
-        let p = db_media::terrain_get(texture);
-        if p == 0 {
-            return None;
-        }
+        let p = db_media::terrain_get(texture)?;
         Some(EeRmapGameTerrainInfo {
-            unit_count: rec::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses.len() as u32,
+            unit_count: db_media::with_terrain(p, |t| t.members.mUnitClasses.len() as u32),
             ambient_chance: db_media::terrain_ambient_chance(texture),
         })
     }
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32 {
-        rec::at_head_mut::<EeGameTerrain>(db_media::terrain_get(texture), 0).members.mUnitClasses[index as usize] as i32
+        db_media::with_terrain(db_media::terrain_get(texture).expect("a loaded terrain"), |t| {
+            t.members.mUnitClasses[index as usize]
+        })
     }
     fn max_starting_citizens(&self, player: usize) -> i32 {
         if player == 0 {
@@ -198,12 +197,12 @@ impl RmapWorld<'_> {
     fn terrain_names(&self) -> Vec<(Vec<u8>, i32)> {
         (0..db_media::terrains_len())
             .filter_map(|i| {
-                let p = db_media::terrain_get(i as i32);
-                if p == 0 {
-                    return None;
-                }
-                let name = &rec::at_head_mut::<EeGameTerrain>(p, 0).members.mName;
-                Some((script_name(Some(name).filter(|s| s.is_allocated())?.text_bytes())?, i as i32))
+                let p = db_media::terrain_get(i as i32)?;
+                let name = db_media::with_terrain(p, |t| {
+                    let name = &t.members.mName;
+                    name.is_allocated().then(|| name.text_bytes().to_vec())
+                })?;
+                Some((script_name(&name)?, i as i32))
             })
             .collect()
     }

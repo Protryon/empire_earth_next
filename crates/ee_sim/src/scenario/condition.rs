@@ -311,6 +311,7 @@ impl ConditionHost for EeScenarioHost<'_> {
 
 /// Read the condition and any related manager fields in one generation.
 /// Recursive evaluation and player draws resume after releasing that generation.
+#[derive(Debug, PartialEq)]
 pub(super) enum Evaluation {
     Ready(bool),
     Object(u32),

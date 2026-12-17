@@ -6,13 +6,13 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 201
+## Current implementation through round 230
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
-| Session ownership | Production scans report zero mutable globals and zero implicit World access. Active area effects live in World. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
+| Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
-| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, nested transports and wider terrain. Test full retail saves independently. |
+| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, town patrols and wider terrain. Test full retail saves independently. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
 
@@ -116,7 +116,17 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 201
+### Standalone restoration through round 230
+
+The native terrain probe reads a diamond map from an oracle save and
+replays a path against the restored sectors. Diagonal links retain their
+corner IDs. This probe does not import a complete running match.
+
+Point patrols now resume the registered GetNextPatrolPoint (8020) action
+on the current patrol goal and advance to PrepareToMove (8000). Validate
+the script hash and land physics before resuming. Keep town references,
+empty routes and unsupported script frames out of accepted archives until
+they have continuation tests.
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -129,6 +139,22 @@ two-seat scenario reads the weather deadline from the match and adds one
 word for the scripted refund count. The interleaved server comparison
 uses the match archive alone. Keep future commands and credentials out of
 checkpoint bytes.
+
+The [ordered server comparison](../../crates/ee_sim/examples/support/match_replay.rs)
+checks full archive bytes, live lockstep checksums and ordered outcomes
+for two interleaved matches. It repeats the checksum immediately after
+each of five restores. Accepted commands exercise the selection list,
+a stored group, shift mode, formation and trade. The short route regression
+continues through a second save after the recalled worker starts walking.
+This covers a specific roster and map. It does not exercise every controller,
+legal command or terrain configuration.
+
+[Production tests](../../crates/ee_sim/tests/standalone_production.rs)
+restore paid orders, checkpoints and research progress. Use the live
+production tick to compare spawned identity, tile membership and random
+state. Preserve the payment ledger even if later costs change. Separate
+AI scripts exercise cancellation and refunds. Keep unsupported unit and
+path states explicit at archive admission.
 
 The [projectile tests](../../crates/ee_sim/tests/standalone_projectiles.rs)
 check endpoint holders against the turn when saving a match. A moving
@@ -159,9 +185,16 @@ rebind active gather claims, site references and building technology. The
 installed definitions must match before resuming construction. Boarding
 orders preserve passenger order before pickup. The optional EEU8 block
 retains occupied slots and the off-map list after pickup. Check reciprocal
-links, capacity and holder counts before release. Reject nested cargo and
-empty slots. The [activity test](../../crates/ee_sim/tests/standalone_activity.rs)
+links, capacity and holder counts before release. Nested carriers retain
+their own passengers through outer release and relocation. Reject cycles,
+broken reciprocal links and empty slots. The [activity test](../../crates/ee_sim/tests/standalone_activity.rs)
 boards a registered unit and restores its pending deactivation.
+
+EETM version 3 stores live terrain sight references in diamond mesh order
+after the continent regions. Mesh dimensions determine the count. A map
+without references retains version 1 or 2. The terrain regression continues
+increment and decrement operations after restore and compares the entire
+resulting archive, including the 16-bit wrap case.
 
 The optional EEU9 selection section preserves fixed groups, selection order
 and shared formations. EEUA also records pending, running and finished
@@ -201,10 +234,11 @@ piece is the ability to complete the same work from saved state and inputs.
 * **Spells and area effects.** The shared driver now runs all six
   [area manager passes](../../crates/ee_sim/src/tech/area_manager.rs).
   Templates load from explicit records. The game resolves optional media
-  and records the result. The hurricane test covers successful creation and reuse. Compare the
-  full placement and retirement sequence after restore with uninterrupted
-  play. The standalone test exercises global and local healing, a cinematic
-  pause and retirement without media.
+  and records the result. The standalone area test compares
+  placement through retirement and final release after repeated restores
+  with graphics enabled and disabled. The hurricane test restores before
+  placement and after registration and checks expiry on the original
+  deadline. Extend coverage to interacting retail casts.
 * **Weather.** The shared driver samples the deadline with daylight and
   yaw. After the caller publishes those values, the driver advances due
   storms and wind before pathfinding. Callers carry the returned schedule
@@ -460,6 +494,16 @@ Keep collision geometry, animation timings, projectile origins and any other
 rule-relevant asset facts available without a GPU, device or loading callback.
 Move UI/editor registration, minimap drawing, camera, media preload, playback,
 transport and capture file writing to consumers.
+
+The move to exclusive records temporarily increased the number of
+explicit owner accesses. Track those alongside locks removed. A staged
+weather manager and active manager now occupy separate entries in the
+owning World. A whole-match reset discards both entries and the route
+arena. Save readers decode group and area records before staging work in
+the receiving World. The game can consume released visuals after route
+cancellation. Completion still requires a single authoritative borrow
+through each uninterrupted gameplay phase. The shared clock, random
+streams and path manager checkout are outstanding.
 
 Defer the full snapshot conversion. Establish one-way ownership now. Measure
 reader contention and publish only the immutable fields required by each pass

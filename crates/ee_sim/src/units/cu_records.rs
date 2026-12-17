@@ -94,7 +94,6 @@ pub enum ClassField {
     GarrisonCapacity,
     TileSize,
     Domains,
-    WaterKind,
     IsWall,
     ShootsHigh,
     #[cfg(test)]
@@ -126,7 +125,6 @@ impl ClassField {
             Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
             Self::TileSize => i64::from(cls.fields.mTileSize),
             Self::Domains => i64::from(cls.fields.mDomains),
-            Self::WaterKind => i64::from(cls.fields.mWaterKind),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
             #[cfg(test)]
@@ -383,24 +381,6 @@ impl RecordQuery for ShootsOverWalls {
     }
 }
 
-/// Keep the session stream alive until after the record borrow ends.
-/// A draw may invoke the trace observer, which can inspect the simulation.
-pub(super) enum PendingDraw {
-    Stream(std::sync::Arc<ee_base::random::RandomStream>),
-    #[cfg(test)]
-    Recorded(f32),
-}
-
-impl PendingDraw {
-    pub(super) fn generate(self) -> f32 {
-        match self {
-            Self::Stream(random) => random.generate(),
-            #[cfg(test)]
-            Self::Recorded(value) => value,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum FloatField {
     Scale,
@@ -419,11 +399,14 @@ pub enum FloatField {
     ConversionResistance,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct AffectingGraphic(pub i64);
+
 #[cfg(not(test))]
-impl RecordQuery for crate::tech::area_effect::UnitEffectList {
-    type Value = Option<crate::tech::area_records::AreaLinks>;
+impl RecordQuery for AffectingGraphic {
+    type Value = Option<usize>;
     fn resolve(self, world: &World, unit: u64) -> Self::Value {
-        crate::tech::area_records::AreaLinks::capture(world, unit, self)
+        super::cu_world::graphic_in(world, rec::unit_in(world, unit)?, self)
     }
 }
 
@@ -1366,8 +1349,6 @@ mod recording {
         DropFinishedGoals,
         IsTransport,
         IsAirBase,
-        TileTerrain,
-        TileLevel,
         GameTime,
         UnitGoalQueueCount,
         QueuedGoal,

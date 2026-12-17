@@ -230,7 +230,7 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
     }
 }
 
-pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
+pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, random: &ee_base::random::RandomStream) {
     let mut update = EffectUpdate::new(tick);
     let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
     let mut attachment = None;
@@ -246,7 +246,7 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
         prepare(world, &mut update)
     }) {
         match action {
-            Pending::Draw(draw) => roll = Some(draw.draw()),
+            Pending::Draw(recoil) => roll = Some(recoil.sample(random.generate(), random.generate())),
             Pending::Destroy { handle, id, tail } => {
                 owner.release_generation(handle, id);
                 if let Some((graphic, next)) = tail {

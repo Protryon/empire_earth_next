@@ -74,7 +74,7 @@ impl Launch {
             kind::FIRE | kind::PLAGUE => return Self::Targeted(targeted(world, step)),
             kind::LEPROSY | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
                 step.fields.mIntPlaceHolder1 = super::calamity_infection::install_empty(world, step);
-                step.commit();
+                step.commit_in(world);
                 if step.class.kind == kind::LEPROSY {
                     return Self::Scatter(Scatter::prepare(world, step));
                 }
@@ -463,7 +463,7 @@ mod tests {
         assert!(admission.accepted());
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
         assert!(admission.finish(&scene));
-        let handle = db.active_handle(0).unwrap();
+        let handle = scene.store.inspect(|world| world.active_casts.active_handle(0).unwrap());
         let outputs = scene.outputs.lock().unwrap();
         let mut events = outputs.iter().filter(|e| matches!(e, Output::Effect { .. } | Output::OrderMedia(_)));
         let Some(Output::Effect { request: EffectRequest { place: EffectPlace::Between { from, to }, .. }, .. }) =

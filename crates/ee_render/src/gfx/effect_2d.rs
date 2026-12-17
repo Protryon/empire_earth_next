@@ -316,7 +316,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         (self.tile_blocked)(x, y)
     }
     fn wind(&mut self) -> Ge3DPoint {
-        crate::gfx::effect_obj::a_wind(self.call)
+        crate::gfx::effect_obj::a_wind(self.unit.token, self.call)
     }
     fn create_parts(&mut self, lift: f32) -> EeGfx2DPlace {
         crate::gfx::effect_obj::a_create_parts(self.unit.token, self.call, lift)
@@ -366,10 +366,9 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
                 .source()
                 .and_then(|u| u.complex_unit_in(views.world))
                 .and_then(|complex| ee_sim::ids::AreaOwnerHandle::from_raw(complex.handle() as usize));
-            self.unit
-                .token
-                .session
-                .areas
+            views
+                .world
+                .area_effects
                 .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
                 .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
                 .is_some()

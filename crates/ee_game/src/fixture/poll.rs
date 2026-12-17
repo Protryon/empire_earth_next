@@ -18,7 +18,7 @@ static FRAMES_WRITTEN: AtomicU64 = AtomicU64::new(0);
 
 /// The test switches (EETestFixtureConfigure): the harness clock, the seed, the idle human, the port offset; the
 /// debug output to stderr. A malformed one stops the game.
-pub fn configure(defeat_guard: &ee_sim::units::player_rest::DefeatGuard) {
+pub fn configure(owner: &crate::sim_world::WorldCell) {
     let Some(dir) = std::env::var_os("EE_TEST_UI") else { return };
     if dir.is_empty() {
         return;
@@ -46,7 +46,7 @@ pub fn configure(defeat_guard: &ee_sim::units::player_rest::DefeatGuard) {
     }
     if let Some(flag) = var("EE_TEST_NO_HUMAN_DEFEAT") {
         let on = i64::from(crate::sim_driver::options::c_atol(&flag) != 0);
-        defeat_guard.configure(on != 0);
+        crate::sim_driver::sim_host::configure_defeat_guard(owner, on != 0, None);
         host::stderr(&format!("TEST UI no human defeat {on}\n"));
     }
     if let Some(offset) = var("EE_TEST_PORT_OFFSET") {

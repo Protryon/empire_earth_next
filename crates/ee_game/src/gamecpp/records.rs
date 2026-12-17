@@ -5,10 +5,8 @@
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each). A player's records
 //! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
 
-use crate::rts::physics::EeRtsPhysicsFields;
 use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::cp::town::EeTownFields;
-use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::heads::CalamityHead;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -713,28 +711,49 @@ pub fn town<'a>(t: P) -> &'a EeTownFields {
     &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
 }
 
-/// A live `EePhysicsObject` by address.
-pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
-    at_head_mut(physics, 0)
+/// Run `f` with a live physics object, by shared reference.
+pub fn with_physics<R>(physics: P, f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
+    assert_ne!(physics, 0, "a live physics");
+    // SAFETY: `physics` is the address `new_physics` published (`gPhysics`, or the worker's parameter): a boxed
+    // `EePhysicsObject` freed only by `destroy`, after its thread has stopped and the global is cleared. Only shared
+    // references to it are ever made, and every member the UI and the worker change is an atomic or behind a lock
+    // (`Plain`, `Slot`, `Mutex`), so this borrow, nested or on two threads at once, aliases no `&mut`; it cannot
+    // outlive `f`.
+    f(unsafe { &*core::ptr::with_exposed_provenance::<crate::physics::EePhysicsObject>(physics) })
 }
 
-/// Copy the record before any call that can reenter the physics worker.
-pub fn physics_saved(physics: P) -> EeUnitsPhysicsSaved {
-    physics_obj(physics).shared.clock.saved()
+/// [`with_physics`] on `gPhysics`.
+pub fn with_g_physics<R>(f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
+    with_physics(super::globals::get!(gPhysics) as P, f)
 }
 
-pub fn g_physics_saved() -> EeUnitsPhysicsSaved {
-    physics_saved(super::globals::get!(gPhysics) as P)
+/// Driver, UI and log fields from one read. These callers can run during
+/// setup or shutdown, when a worker exists but its clock is unpublished.
+#[derive(Clone, Copy)]
+pub(crate) struct PhysicsStatus {
+    pub game_ms: i32,
+    pub ticks: u32,
+    pub game_over: bool,
+    pub average_ms: i32,
+    pub game_clock: f32,
 }
 
-/// `gPhysics`' `RTSPhysics` record.
-pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
-    physics_rts(super::globals::get!(gPhysics) as P)
+impl PhysicsStatus {
+    pub(crate) fn sample(clock: &ee_sim::units::physics_save::SessionClock) -> Self {
+        let saved = clock.saved();
+        Self {
+            game_ms: saved.mGameTime,
+            ticks: saved.mNumTicksDone,
+            game_over: saved.mGameOver,
+            average_ms: saved.mAveragePhysicsUpdateTime,
+            game_clock: saved.mGameClock,
+        }
+    }
 }
 
-/// A physics' `RTSPhysics` record.
-pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    &mut physics_obj(physics).rts
+pub(crate) fn physics_status() -> Option<PhysicsStatus> {
+    let handle = super::globals::get!(gPhysics) as P;
+    (handle != 0).then(|| with_physics(handle, |o| PhysicsStatus::sample(&o.shared.clock)))
 }
 
 /// Access the current HUD only for the duration of the field operation.
@@ -764,9 +783,9 @@ pub fn world_map_rts() -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
     *super::map::rts(super::map::world_map())
 }
 
-/// A terrain's record (`EETerrainTable`'s base: its cast, one case).
-pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
-    super::db_media::terrain_fields(t)
+/// A copy of a published terrain's record (`EETerrainTable`'s base).
+pub fn terrain_record(t: super::db_media::TerrainIndex) -> ee_data::tables::EeDataTerrainFields {
+    super::db_media::terrain_record(t)
 }
 
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).
@@ -808,6 +827,25 @@ pub fn g_player(i: usize) -> P {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_status_is_a_single_copy_even_before_header_publication() {
+        let clock = ee_sim::units::physics_save::SessionClock::default();
+        clock.update(|saved| {
+            saved.mGameTime = -25;
+            saved.mGameClock = 12.5;
+            saved.mNumTicksDone = u32::MAX;
+            saved.mAveragePhysicsUpdateTime = 7;
+            saved.mGameOver = true;
+        });
+        assert!(clock.snapshot().is_none());
+        let status = PhysicsStatus::sample(&clock);
+        clock.update(|saved| *saved = Default::default());
+        assert_eq!((status.game_ms, status.game_clock, status.ticks), (-25, 12.5, u32::MAX));
+        assert!(status.game_over);
+        assert_eq!(status.average_ms, 7);
+        assert_eq!(PhysicsStatus::sample(&clock).game_ms, 0);
+    }
 
     #[test]
     fn the_records_are_the_object_plus_the_struct_offsets() {

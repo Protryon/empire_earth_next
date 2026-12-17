@@ -64,8 +64,10 @@ impl Server {
     /// Recover from a checkpoint on command or simulation failure. Return
     /// queued outputs even after a partially committed turn.
     pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
-        let shared = store.shared();
-        let skipped_dumps = shared.fixups.server_records(store).map(|RestoreRecord::Dump(path)| path).collect();
+        let skipped_dumps =
+            crate::world::game_hooks::LoadQueue::server_records(store, turn.round.as_ref().map(|r| r.victory))
+                .map(|RestoreRecord::Dump(path)| path)
+                .collect();
         let tick = self.run(store, batch, turn);
         let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
         Step { skipped_dumps, outputs, tick }
@@ -91,10 +93,16 @@ impl Server {
         if turn.dialog.is_some() && (batch.is_none() || turn.round.is_none()) {
             return Err(ServerError::MissingDialogContext);
         }
-        for action in self.cursor.pending_daylight.drain(..) {
-            if let Some(hour) = action.apply(clock) {
-                self.time_of_day = hour;
-            }
+        // Only commands left by the previous step apply here. A snap
+        // sets the hour even if a later toggle restarts daylight.
+        if !self.cursor.pending_daylight.is_empty() {
+            clock.update(|saved| {
+                for action in self.cursor.pending_daylight.drain(..) {
+                    if let Some(hour) = action.apply(saved) {
+                        self.time_of_day = hour;
+                    }
+                }
+            });
         }
         if let Some(input) = batch {
             let rules = Rules {

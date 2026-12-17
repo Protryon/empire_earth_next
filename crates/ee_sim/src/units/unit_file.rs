@@ -62,10 +62,7 @@ impl<'a> Context<'a> {
 
 pub(super) fn load_unit(owner: &dyn GameWorld, unit: u64, archive: SaveFile) -> i32 {
     let mut ctx = Context::new(owner, unit, archive);
-    let (status, pending) = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive));
-    if let Some(loaded) = pending {
-        loaded.queue();
-    }
+    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive));
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
     }

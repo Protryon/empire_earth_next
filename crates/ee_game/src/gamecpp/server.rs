@@ -188,8 +188,8 @@ impl SessHost for session_objs::Frame {
             Lock::Removal => SessionLock::Attempt,
             Lock::FastSelection => SessionLock::Fast,
             Lock::PhysicsQueue => {
-                let sec =
-                    super::records::g_physics_rts().mServerMessageQueueLock.as_ref().expect("live server queue lock");
+                let sec = super::records::with_g_physics(|o| o.rts.mServerMessageQueueLock.get())
+                    .expect("live server queue lock");
                 if on {
                     sec.enter();
                 } else {
@@ -606,7 +606,7 @@ impl SessHost for session_objs::Frame {
     }
     fn start_physics(&mut self) {
         super::msg_direct::physics_post(0x404);
-        while !crate::gamecpp::records::g_physics_rts().timer_running() {
+        while !crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
             ee_base::plat_core::time::sleep(1);
         }
         super::msg_direct::main_form_set_ui_state(0);

@@ -2,7 +2,7 @@
 //! Running then pending groups follow in command order. Every active member
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
-use super::{group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
+use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
     ids::{GroupId, PlayerId, SavedUnitId},
@@ -79,7 +79,9 @@ impl Selection {
     }
 
     fn retained(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
-        self.views.into_iter().flatten().chain(self.slots.iter().flat_map(|g| g.members.iter().copied()))
+        self.views.into_iter().flatten().chain(self.slots.iter().flat_map(|g| {
+            g.members.iter().copied().chain(g.order.as_ref().and_then(GroupOrder::attack).map(|a| a.target))
+        }))
     }
 
     fn capture(w: &World, p: &Player, ids: &UnitsById, with_group_routes: bool) -> Result<Option<Self>, &'static str> {
@@ -162,7 +164,7 @@ impl Selection {
             if group.type_counts != counts || flags != group.kind_flags {
                 return Err("stale selection cache");
             }
-            let order = active.then(|| GroupOrder::capture(w, group)).transpose()?;
+            let order = active.then(|| GroupOrder::capture(w, group, ids)).transpose()?;
             slots.push(Slot {
                 order,
                 members,
@@ -190,6 +192,16 @@ impl Selections {
     }
     pub fn has_orders(&self) -> bool {
         self.0.values().any(|s| s.slots.len() > SLOTS)
+    }
+    pub fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
+        self.0.values().flat_map(|s| {
+            s.slots.iter().filter_map(|slot| Some((*slot.members.first()?, slot.order.as_ref()?.attack()?)))
+        })
+    }
+    pub fn patrol_goals(&self) -> impl Iterator<Item = (SavedUnitId, super::PatrolGoal)> + '_ {
+        self.0.values().flat_map(|s| {
+            s.slots.iter().filter_map(|slot| Some((*slot.members.first()?, slot.order.as_ref()?.patrol()?)))
+        })
     }
     pub fn goal_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.0.values().flat_map(|s| s.slots.iter().filter_map(|slot| slot.order.as_ref()?.id()))
@@ -250,6 +262,11 @@ impl Selections {
             for (i, g) in selection.slots.iter().enumerate() {
                 if g.order.as_ref().is_some_and(|o| !o.valid(&g.members, selection.lists.finished(i - SLOTS))) {
                     return Err("invalid active order");
+                }
+                if let Some(a) = g.order.as_ref().and_then(GroupOrder::attack) {
+                    if archive.rows[&a.target].idle.is_none() {
+                        return Err("invalid group attack target");
+                    }
                 }
                 if g.saved != NONE && (i >= 2 || !(2..SLOTS).contains(&(g.saved as usize))) {
                     return Err("invalid selection hot key");
@@ -317,6 +334,12 @@ impl Selections {
             let current = prior.0.get(&seat);
             let desired = self.0.get(&seat);
             if current == desired {
+                // Row::apply clears counted attackers even for a reused order.
+                for slot in desired.into_iter().flat_map(|s| &s.slots) {
+                    if let Some(a) = slot.order.as_ref().and_then(GroupOrder::attack) {
+                        a.restore_target_count(w, ids.resolve(a.target).unwrap());
+                    }
+                }
                 continue;
             }
             // All releases are backed by validated membership and a separate
@@ -335,7 +358,7 @@ impl Selections {
                 for (i, slot) in selection.slots[SLOTS..].iter().enumerate() {
                     let order = slot.order.as_ref().unwrap();
                     let key = crate::units::group_obj::new_active_group(w, owner);
-                    let goal = order.bind(w);
+                    let goal = order.bind(w, ids, &slot.members);
                     let group = w.groups_mut().get_raw_mut(key).unwrap();
                     group.fields = order.fields;
                     group.goal = goal;

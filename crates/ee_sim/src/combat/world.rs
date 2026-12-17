@@ -841,7 +841,7 @@ enum ShotStart {
 }
 
 impl ShotTrigger {
-    fn prepare(self, step: crate::units::step::UnitStep<'_>) -> (i32, ShotStart) {
+    fn prepare(self, step: &mut crate::units::step::UnitStep<'_>) -> (i32, ShotStart) {
         use crate::units::cu_world::Reload;
         let (frame, class) = match self {
             Self::Direct { class } => (0, class),
@@ -880,27 +880,30 @@ impl ShotTrigger {
         let mut frame = 0;
         let mut launch = None;
         loop {
-            let draw = crate::units::step::UnitStep::for_owner(owner, unit, |step| match phase {
-                Phase::Start(trigger) => {
-                    let (current, start) = trigger.prepare(step);
-                    frame = current;
-                    match start {
-                        ShotStart::MissingClass => None,
-                        ShotStart::Reload(draw) => Some(draw),
-                        ShotStart::Stored { class } => {
-                            launch = Some(ShotLaunch { class, tags: None });
-                            None
-                        }
-                        ShotStart::Fire { class, tags, draw } => {
-                            launch = Some(ShotLaunch { class, tags: Some(tags) });
-                            draw
+            let draw = crate::units::step::UnitStep::for_owner(owner, unit, |mut step| {
+                let reload = match phase {
+                    Phase::Start(trigger) => {
+                        let (current, start) = trigger.prepare(&mut step);
+                        frame = current;
+                        match start {
+                            ShotStart::MissingClass => None,
+                            ShotStart::Reload(draw) => Some(draw),
+                            ShotStart::Stored { class } => {
+                                launch = Some(ShotLaunch { class, tags: None });
+                                None
+                            }
+                            ShotStart::Fire { class, tags, draw } => {
+                                launch = Some(ShotLaunch { class, tags: Some(tags) });
+                                draw
+                            }
                         }
                     }
-                }
-                Phase::Install(timer) => timer.commit(step),
+                    Phase::Install(timer) => timer.commit(&mut step),
+                }?;
+                Some((reload, step.world.shared.random.clone()))
             });
-            let Some(draw) = draw else { return (frame, launch) };
-            phase = Phase::Install(draw.draw());
+            let Some((reload, random)) = draw else { return (frame, launch) };
+            phase = Phase::Install(reload.sampled(random.generate()));
         }
     }
 

@@ -274,7 +274,7 @@ fn pause_graphics() {
 /// Stops the physics' timer (message 0x402) and waits for it.
 fn stop_physics_timer() {
     super::msg_direct::physics_post(0x402);
-    while crate::gamecpp::records::g_physics_rts().timer_running() {
+    while crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running()) {
         ee_base::plat_core::time::sleep(1);
     }
 }
@@ -738,11 +738,12 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::comm_delete(false);
     pause_graphics();
     let physics = crate::gamecpp::globals::get!(gPhysics);
-    let rts = crate::gamecpp::records::physics_rts(physics as P);
     shut_down_physics(
         || {
-            let thread = rts.mThread.as_deref().expect("live physics thread");
-            let done = rts.mThreadDone.as_deref().expect("physics completion event");
+            let (thread, done) =
+                crate::gamecpp::records::with_physics(physics as P, |o| (o.rts.mThread.get(), o.rts.mThreadDone.get()));
+            let thread = thread.expect("live physics thread");
+            let done = done.expect("physics completion event");
             thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
             done.wait();
         },

@@ -6,18 +6,17 @@
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::units::cls_air::{self as air, AirHost, FlightHost};
+use crate::units::cls_air::{self as air, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
-use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu::SearchHost;
-use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
 use crate::unit_ids::EEUnitGoalKind as K;
+use crate::units::rec;
 use crate::units::unit_queries::UnitQueries;
-use crate::units::{rec, waypoints};
 
 fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
@@ -36,20 +35,10 @@ pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     point: Ge3DPoint,
-    keep_exploration: bool,
+    runway: bool,
 ) {
-    let goal = crate::units::goal_calls::goal_new_location_in(
-        owner,
-        false,
-        crate::units::location::EeUnitsLocationGoal {
-            location: [point.x, point.y, point.z],
-            forced_move: true,
-            ..Default::default()
-        },
-    );
-    let keep = keep_exploration
-        && UnitQueries { unit, class: 0 }
-            .inspect_target_for(owner, |target| target.current_goal().is_kind(K::kGoalExplore));
+    use super::goal_obj::GoalMutation;
+    let (goal, keep) = air::FlightGoal { unit, point, runway }.commit_for(owner);
     if !keep {
         crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, 0);
     }
@@ -268,28 +257,6 @@ impl TrHost for ClsGame<'_> {
     }
 }
 
-impl AirHost for ClsGame<'_> {
-    fn turn_speeds(&mut self, unit: u64) -> (f32, f32) {
-        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, turn_speeds_in)
-    }
-    fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        use super::uu::PlacementRead;
-        self.queries.read_placement(|reader| {
-            let map = reader.map_handle();
-            reader.tile_handle(map, [x, y])
-        })
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        rec::TileSource::Handle(tile).sample(self.owner).map_or(0., |t| t.height)
-    }
-}
-
-fn turn_speeds_in(w: &crate::World, unit: Option<&crate::world::Unit>) -> (f32, f32) {
-    unit.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-        .map_or((0., 0.), |s| (s.fields.mMaxVelocity, s.fields.mMaxAngularVelocity))
-}
-
 impl air::HeightMap for super::uu_cases::View<'_> {
     fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
         use super::uu::PlacementReader;
@@ -299,7 +266,7 @@ impl air::HeightMap for super::uu_cases::View<'_> {
         rec::unit_in(self.0, unit).map_or(0, |u| u.complex.mCurrentPhysicsOrder)
     }
     fn circle_speeds(&mut self, unit: u64) -> (f32, f32) {
-        turn_speeds_in(self.0, rec::unit_in(self.0, unit))
+        air::turn_speeds_in(self.0, rec::unit_in(self.0, unit))
     }
     fn height_tile(&mut self, x: i32, y: i32) -> u64 {
         use super::uu::PlacementReader;
@@ -343,7 +310,7 @@ impl FlightHost for ClsGame<'_> {
     fn flight_turn(&mut self, unit: u64) -> Option<air::FlightTurn> {
         use super::uu::PlacementReader;
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
-            let speeds = turn_speeds_in(world, u);
+            let speeds = air::turn_speeds_in(world, u);
             let unit_record = u?;
             let target = unit_record
                 .waypoints
@@ -357,9 +324,6 @@ impl FlightHost for ClsGame<'_> {
                 location: super::uu_cases::View(world).transform(unit),
             })
         })
-    }
-    fn drop_path(&mut self, unit: u64) {
-        waypoints::drop_path(self.owner, unit);
     }
     fn add_waypoint(&mut self, _class: u64, unit: u64, point: Ge3DPoint, snap: bool) {
         crate::units::cls_move_host::ee_units_mv_add_waypoint_at_in(
@@ -396,8 +360,8 @@ impl FlightHost for ClsGame<'_> {
         #[cfg(test)]
         let _ = (class, unit, point);
     }
-    fn runway_goal(&mut self, unit: u64, point: Ge3DPoint) {
-        set_flight_goal(self.owner, unit, point, true);
+    fn runway_goal(&mut self, unit: u64, [x, y]: [f32; 2]) {
+        set_flight_goal(self.owner, unit, Ge3DPoint { x, y, z: 0. }, true);
     }
 }
 
@@ -450,60 +414,19 @@ use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Me
 use crate::units::uai_cond;
 
 impl CondHost for ClsGame<'_> {
-    fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
-        rec::with_unit_and_class_in(self.owner, obj, |world, u, cls| cond::CondUnit {
-            uu: crate::units::uu::unit_record(world, obj),
-            cx: u.complex.clone(),
-            unit: u.unit,
-            class: cls.map(|c| c.fields).unwrap_or_default(),
-        })
-        .unwrap_or_default()
+    type TriggerRecords<'w> = &'w crate::World;
+    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R) -> R {
+        super::uu_cases::read_records_in(self.owner, |view| decision(&mut view.0))
     }
-    fn goal_info(&mut self, unit: u64, state: bool) -> Option<cond::Goal> {
-        let focus = if state { cond::Focus::CurrentGoal } else { cond::Focus::ActiveGoal };
-        self.trigger_state(unit, focus).goal
-    }
-    fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> cond::GoalAnswer {
-        let snapshot = self.trigger_state(unit, cond::Focus::Evaluate);
-        // Dispatch only after releasing the world. A callback can replace the
-        // current goal or attacker, but the fallback flags belong to this goal.
-        if let (Some(info), Some(call)) = (snapshot.goal, snapshot.evaluation) {
-            if call.invoke_in(self.owner, (unit, u64::from(event))) != 0 {
-                return cond::GoalAnswer::Matched(info.obj);
-            }
-            return cond::GoalAnswer::Fallback(flags.then_some(info));
-        }
-        cond::GoalAnswer::Inactive { last_attacker: snapshot.last_attacker, cargo: snapshot.cargo }
-    }
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |t| {
-            crate::units::host_fwd::class_fields_in(t.world, class).unwrap_or_default()
-        })
-    }
-    fn location(&mut self, unit: u64) -> [f32; 3] {
-        let m = self.queries.location(unit);
-        [m.m[0][3], m.m[1][3], m.m[2][3]]
-    }
-    fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
-        UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |world, source| cond::TriggerState::read(world, source, focus))
-    }
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
-        self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
-    }
-    fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
-        crate::combat::goal_attack::attack_of_for(self.owner, goal).target
+
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState) -> bool {
+        active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event))) != 0
     }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
-        self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
-            && crate::units::waypoints::can_advance_auto_path(self.owner, unit)
+        crate::units::waypoints::can_advance_auto_path(self.owner, unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check)
-    }
-    fn waypoints(&mut self, unit: u64) -> usize {
-        crate::units::rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len()))
-            .unwrap_or(0)
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::units::u12a_small::is_in_reach(
@@ -522,18 +445,8 @@ impl CondHost for ClsGame<'_> {
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32 {
         crate::units::uc_rest::game::distance_3d(self.owner, unit, point)
     }
-    fn move_freely(&mut self, unit: u64) -> bool {
-        crate::combat::cg_context::moves_freely_for(self.owner, unit).unwrap_or(false)
-    }
     fn conversion_cost(&mut self, unit: u64) -> i32 {
         crate::units::uc_host_fwd::conversion_cost_and_trace(self.owner, unit).0
-    }
-    fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool {
-        UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |target| {
-            crate::units::rec::ClassRef::Handle(class).resolve(target.world).is_some_and(|c| {
-                !c.fields.mIsFlare && target.world.unit_classes().damage_factor(family as i32, ammo) != 0.0
-            })
-        })
     }
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0))
@@ -548,9 +461,6 @@ impl CondHost for ClsGame<'_> {
         UnitQueries { unit, class: 0 }
             .inspect_target_for(self.owner, crate::units::uai_fwd_view::SinkingModel::read)
             .top_z()
-    }
-    fn permits(&mut self, unit: u64, rule: cond::OrderRule) -> bool {
-        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| rule.read(world, source))
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         uai_cond::drop_location(self, unit)
@@ -576,14 +486,11 @@ impl CondHost for ClsGame<'_> {
     fn launch(&mut self, unit: u64, clearance: bool) -> bool {
         uai_cond::launch(self, unit, clearance)
     }
-    fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32> {
-        let decision = UnitQueries { unit, class }
-            .inspect_target_for(self.owner, |source| air::landing_condition(source, event, animal))?;
-        Some(i32::from(match decision {
-            air::Landing::Answer(value) => value,
-            air::Landing::CheckBomb => super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit),
-            air::Landing::CheckCarrier => super::ucn_noted::ee_units_ucn_away_from_goal(self.owner, class, unit),
-        }))
+    fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
+        super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit)
+    }
+    fn away_from_goal(&mut self, class: u64, unit: u64) -> bool {
+        super::ucn_noted::ee_units_ucn_away_from_goal(self.owner, class, unit)
     }
 }
 
@@ -615,6 +522,5 @@ pub fn ee_units_cls_base_condition(
     event: u32,
 ) -> i32 {
     let mut h = ClsGame::new(owner);
-    let fields = CondHost::class(&mut h, class);
-    cond::base(&mut h, class, &fields, unit, event)
+    cond::base(&mut h, class, unit, event)
 }

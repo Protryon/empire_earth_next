@@ -21,17 +21,12 @@ pub struct SharedWorld {
     pub random: Arc<ee_base::random::RandomStream>,
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
-    pub defeat_guard: Arc<crate::units::player_rest::DefeatGuard>,
-    /// Diagnostic identity while UpdateUnits is stepping a unit.
-    pub stepping_unit: Arc<std::sync::atomic::AtomicU32>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
-    pub fixups: Arc<LoadQueue>,
-    pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
-    pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
+    pub(super) effect_resources: std::sync::OnceLock<Arc<EffectResources>>,
     pub effect_handles: super::effect_store::EffectHandles,
     pub effect_random: Arc<super::effects::EffectRandom>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
@@ -48,7 +43,43 @@ pub struct SharedWorld {
     pub sounds: Arc<crate::units::audio::Sounds>,
 }
 
+/// A manager can outlive the worker while releasing media. Its resources
+/// keep the original catalogs and collision registry alive, but only observe
+/// the clock and never retain the session or an editable physics record.
+#[derive(Debug)]
+pub struct EffectResources {
+    pub clock: crate::units::physics_save::ClockObservation,
+    pub recording: Arc<Recording>,
+    pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
+    pub effect_handles: super::effect_store::EffectHandles,
+    pub effect_random: Arc<super::effects::EffectRandom>,
+    pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
+    pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub collision: crate::geom::collision::CollisionStore,
+    pub environment: Arc<super::environment::Environment>,
+    pub camera: Arc<super::camera_targets::CameraTargets>,
+}
+
 impl SharedWorld {
+    /// Share one set of handles across effect creation, stepping, rendering
+    /// and staged managers. No catalog data or clock state is copied.
+    pub fn effect_resources(&self) -> &Arc<EffectResources> {
+        self.effect_resources.get_or_init(|| {
+            Arc::new(EffectResources {
+                clock: crate::units::physics_save::ClockObservation::new(&self.clock),
+                recording: self.recording.clone(),
+                farm_sway: Default::default(),
+                effect_handles: self.effect_handles.clone(),
+                effect_random: self.effect_random.clone(),
+                graphic_effects: self.graphic_effects.clone(),
+                graphics: self.graphics.clone(),
+                collision: self.collision.shared(),
+                environment: self.environment.clone(),
+                camera: self.camera.clone(),
+            })
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn with_recording(recording: Arc<Recording>) -> Self {
         Self { recording, ..Default::default() }
@@ -58,10 +89,9 @@ impl SharedWorld {
         self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Pair this stream only with its own clock and unit. The diagnostic
-    /// holds weak references and never keeps the session alive.
+    /// The diagnostic holds a weak clock reference and never keeps the session alive.
     pub fn trace_draws(&self, path: std::path::PathBuf, after_ms: i32) {
-        let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time(), &self.stepping_unit);
+        let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time());
         self.random.set_draw_trace(Some(trace));
     }
 
@@ -85,20 +115,18 @@ impl Default for SharedWorld {
         Self {
             data: Default::default(),
             shutdown: Default::default(),
-            random: environment.random.clone(),
+            random: Default::default(),
             recording: environment.calamities.recording.clone(),
-            stepping_unit: Default::default(),
-            defeat_guard: Default::default(),
-            clock: environment.calamities.recording.clock.clone(),
-            farm_sway: Default::default(),
+            clock: Arc::new(crate::units::physics_save::SessionClock::with_step_observer(
+                &environment.calamities.recording.unit_step,
+            )),
+            effect_resources: Default::default(),
             effect_handles: Default::default(),
             effect_random: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
             areas,
-            fixups: Default::default(),
-            restorables: Default::default(),
             ui: Default::default(),
             preload: Default::default(),
             editor: Default::default(),

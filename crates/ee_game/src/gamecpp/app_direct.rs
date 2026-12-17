@@ -115,11 +115,45 @@ pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
     owner.update(std::panic::Location::caller(), |w| continents().shutdown(w.areas_mut()));
 }
 
-/// Supply the worker's real-time tick rate and the published world header.
-pub(crate) fn set_game_speed(speed: ee_sim::netmsg::bodies::GameSpeed) {
-    let physics = rec::physics_obj(super::globals::get!(gPhysics) as P);
-    let ticks = physics.rts.mTicksPerSecond;
-    rec::with_world_rts_mut(|r| speed.apply(&physics.shared.clock, ticks, Some(r)));
+/// A retained network packet must never change a replacement game's
+/// multiplier or borrow its worker's rate.
+pub(crate) fn set_game_speed(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    speed: ee_sim::netmsg::bodies::GameSpeed,
+) {
+    let worker = super::globals::get!(gPhysics) as P;
+    if worker != 0 {
+        rec::with_physics(worker, |worker| {
+            rec::with_world_rts_mut(|header| apply_game_speed(session, worker, header, speed))
+        });
+    }
+}
+
+fn apply_game_speed(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    worker: &crate::physics::EePhysicsObject,
+    header: &mut ee_sim::records::EeRtsWorldFields,
+    speed: ee_sim::netmsg::bodies::GameSpeed,
+) {
+    if std::ptr::eq(session, worker.shared.as_ref()) {
+        speed.apply_live(&session.clock, worker.rts.mTicksPerSecond.get(), header);
+    }
+}
+
+#[test]
+fn stale_speed_input_cannot_take_a_replacement_workers_rate() {
+    use ee_sim::netmsg::bodies::GameSpeed;
+    let old = ee_sim::World::new();
+    let worker = crate::physics::EePhysicsObject::default();
+    worker.rts.mTicksPerSecond.set(16);
+    let mut header = ee_sim::records::EeRtsWorldFields { mGameSpeed: 1., ..Default::default() };
+    apply_game_speed(&old.shared, &worker, &mut header, GameSpeed(2.));
+    assert_eq!(header.mGameSpeed, 1.);
+    assert_eq!(worker.shared.clock.saved(), Default::default());
+    assert_eq!(old.shared.clock.saved(), Default::default());
+    apply_game_speed(&worker.shared, &worker, &mut header, GameSpeed(2.));
+    assert_eq!(header.mGameSpeed, 2.);
+    assert_eq!(worker.shared.clock.saved().mTicksPerGameSecond, 8.);
 }
 
 /// Retain the current data path for subsequent texture lookups.

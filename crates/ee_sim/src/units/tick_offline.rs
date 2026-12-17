@@ -69,7 +69,10 @@ pub enum Error {
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
-    store.update(crate::World::start_offline_projectiles);
+    store.update(|world| {
+        world.bind_offline_round(input.round.as_ref().map(|round| round.victory));
+        world.start_offline_projectiles();
+    });
     advance_started(store, input)
 }
 
@@ -88,7 +91,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
     let shift_due = players.shift_due;
     let (units, capture) = players.update_units(None);
     capture.map_err(Error::Capture)?;
-    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick());
+    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick(), &units.0.session.random);
     let log = units.after_effects().after_calamities();
     let (completion, ai) = log.after_log(false, &input.processed);
     if let Some(ai) = ai {
@@ -128,7 +131,7 @@ mod sections;
 
 #[path = "offline_roster.rs"]
 mod roster;
-pub use roster::{ComputerSeat, PlayerModifiers, Roster, Seat};
+pub use roster::{ComputerSeat, PlayerModifiers, Roster, Seat, SeatActivity};
 
 #[path = "offline_ai_checkpoint.rs"]
 mod ai_checkpoint;

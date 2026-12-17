@@ -1,7 +1,7 @@
 //! Portable route inputs. Area handles are local to one World and are
 //! regenerated when the caller installs the same map in a new session.
 use crate::astar::{
-    cm::{EeAStarCmRecord, EeAStarCmTable},
+    cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
     continent_grid::TilePoint,
     hull::EeHullPoint,
     pm,
@@ -114,7 +114,7 @@ impl StormTerrain<'_> {
 
 /// Fingerprint the actual routing inputs, independent of session-local
 /// handles. Snow's edge cost also depends on hills at sub-sector locations.
-pub(super) fn routing_hash(world: &crate::World) -> Option<u64> {
+pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64> {
     use crate::app::capture_record::Fnv;
     use crate::astar::{cm_query::hill_at_in, world_view::search_terrain};
     let terrain = search_terrain(world)?;
@@ -122,12 +122,35 @@ pub(super) fn routing_hash(world: &crate::World) -> Option<u64> {
     let mut hash = Fnv::default();
     hash.u32(terrain.width);
     hash.u32(terrain.height);
-    for &id in terrain.sub_sector_ids.as_deref()? {
-        hash.u16(id);
+    if let Some(grid) = &terrain.sub_sector_ids {
+        for &id in grid.iter() {
+            hash.u16(id);
+        }
+    } else {
+        // Finalized native graphs release the direct lookup grid. Hash
+        // the equivalent column-major walk, including zero corner IDs.
+        let map = world.map()?;
+        if terrain.sector_size <= 0 || (terrain.width, terrain.height) != (map.rts.mSize as u32, map.rts.mSize as u32) {
+            return None;
+        }
+        for x in 0..map.rts.mSize {
+            for y in 0..map.rts.mSize {
+                hash.u16(terrain.sub_sector_id_at_in(world, TilePoint { x, y }));
+            }
+        }
     }
     let table = terrain.table(EeAStarCmTable::PathSubSectors);
+    if !terrain.valid_free_ids(EeAStarCmFree::SubSectors) {
+        return None;
+    }
     hash.u32(table.len() as u32);
     for &handle in table.iter().skip(1) {
+        if handle == 0 {
+            // Zero cannot name a live node. Preserve every occupied ID's
+            // original position without altering the dense hash format.
+            hash.u16(0);
+            continue;
+        }
         let sub = areas.sub(handle)?;
         let sector = areas.sector(sub.sector)?;
         hash.u16(sub.id);
@@ -144,5 +167,76 @@ pub(super) fn routing_hash(world: &crate::World) -> Option<u64> {
             hash.u16(areas.sub(neighbor)?.id);
         }
     }
+    // Storm planners ignore diagonal restrictions. Preserve their hashes,
+    // along with older plain searches on graphs without corner links.
+    if plain_path {
+        let checked_id = |handle| {
+            if handle == 0 {
+                return Some(0);
+            }
+            let id = areas.sub(handle)?.id;
+            (terrain.sub_sector_of_id(id) == handle).then_some(id)
+        };
+        for &handle in table.iter().skip(1).filter(|&&h| h != 0) {
+            let sub = areas.sub(handle)?;
+            if sub.lists.links.is_empty() {
+                continue;
+            }
+            hash.u16(checked_id(handle)?);
+            hash.u32(sub.lists.links.len().try_into().ok()?);
+            for link in &sub.lists.links {
+                let peer = terrain.sub_sector_of_id(link.id);
+                if peer == 0 || !sub.lists.neighbors.contains(&peer) {
+                    return None;
+                }
+                hash.u16(link.id);
+                hash.u16(checked_id(link.first)?);
+                hash.u16(checked_id(link.second)?);
+            }
+        }
+    }
     Some(hash.0)
+}
+
+#[cfg(test)]
+#[test]
+fn pending_plain_routes_bind_diagonal_corners_but_weather_ignores_them() {
+    use crate::{astar::sector_rec::EeAStarSubSectorLink, world::Map, World};
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for i in 0..4 {
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(i / 2, i % 2, Some(index));
+    }
+    world.install_map(map);
+    let nodes = [[0, 0], [0, 1], [1, 0], [1, 1]].map(|location| StormSector {
+        location,
+        center: location,
+        kind: if location == [0, 1] { 1 } else { 2 },
+        neighbors: match location {
+            [0, 0] => &[4],
+            [1, 1] => &[1],
+            _ => &[],
+        },
+    });
+    let terrain = StormTerrain {
+        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 0, y: 0 }] }],
+        sectors: &nodes,
+        grid: &[1, 2, 3, 4],
+    }
+    .install(&mut world)
+    .unwrap();
+    let initial = routing_hash(&world, false).unwrap();
+    assert_eq!(routing_hash(&world, true), Some(initial));
+    let a = terrain.sub_sector_of_id(1);
+    let link = EeAStarSubSectorLink { id: 4, first: terrain.sub_sector_of_id(2), second: 0 };
+    world.areas_mut().sub_mut(a).unwrap().rec.lists.insert_link(link);
+    let linked = routing_hash(&world, true).unwrap();
+    assert_ne!(linked, initial);
+    world.areas_mut().sub_mut(a).unwrap().rec.lists.links[0].first = terrain.sub_sector_of_id(3);
+    assert_ne!(routing_hash(&world, true).unwrap(), linked);
+    assert_eq!(routing_hash(&world, false), Some(initial));
 }

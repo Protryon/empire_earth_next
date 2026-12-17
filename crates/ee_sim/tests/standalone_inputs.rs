@@ -145,10 +145,9 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     let mut batches =
         [(&mut first, 2, 1), (&mut second, 4, 2), (&mut replay, 2, 1)].map(|(session, ticks, speed_divisor)| {
             let clock = &session.store.shared().clock;
-            let batch =
-                TickHeader { inputs: inputs.len() as u32, ticks, speed_divisor }.begin(clock.saved().mCurrentTick);
+            let header = TickHeader { inputs: inputs.len() as u32, ticks, speed_divisor };
+            let batch = clock.update(|state| header.admit(state));
             clock.set_rate(2, batch.speed);
-            clock.update(|state| batch.install(state));
             (session, batch)
         });
     for (index, _) in inputs.iter().enumerate() {
@@ -957,7 +956,7 @@ fn weather_and_land_publish_together_without_graph_requests() {
     use ee_sim::astar::pm::{call, PathCall, PathReply};
 
     let (source, walker) = land_session();
-    source.store.shared().environment.install_manager(1);
+    source.store.update(|world| world.storms.install_manager(1));
     queue_land(&source.store, walker);
     let schedule = StormSchedule::default();
     let bytes = schedule.checkpoint_with_routes(&source.store, 1, &[]).unwrap();
@@ -971,7 +970,7 @@ fn weather_and_land_publish_together_without_graph_requests() {
     assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(Some((54, 32))));
 
     let (occupied, other) = land_session();
-    occupied.store.shared().environment.install_manager(3);
+    occupied.store.update(|world| world.storms.install_manager(3));
     assert!(StormSchedule::restore_checkpoint(&occupied.store, 2, schedule.max_storms, &bytes).is_err());
     assert_eq!(call(&occupied.store, PathCall::PathGoal { unit: other }), PathReply::Goal(None));
 }
@@ -985,7 +984,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     };
     let (a, first) = land_session();
     let (b, second) = land_session();
-    a.store.shared().environment.install_manager(1);
+    a.store.update(|world| world.storms.install_manager(1));
     let schedule = StormSchedule::default();
     assert_eq!(schedule.checkpoint(&a.store, 1).unwrap(), schedule.checkpoint_with_routes(&a.store, 1, &[]).unwrap());
     let graph = pm::call(
@@ -1016,10 +1015,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
         advance_land(store, walker);
         for _ in 0..12 {
             let mut tick = pm::PathUpdate::begin(store).unwrap();
-            while let Some(phase) = tick.run() {
-                let pm::PathPhase::Read(schedule) = phase else { panic!("no pending sectors") };
-                store.inspect(|world| schedule.prepare(world));
-            }
+            assert!(tick.run().is_none(), "isolated routes need no sector repair");
         }
     }
     let route = a.store.update(|world| take_completed(world, graph)).unwrap();

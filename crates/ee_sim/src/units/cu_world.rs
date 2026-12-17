@@ -720,13 +720,11 @@ impl UnitEffects {
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<EffectWork> {
         use super::step::UnitStep;
         if matches!(self.phase, EffectPhase::Strongest) {
-            let links = AreaLinks::capture(world, self.unit, UnitEffectList::Affecting).expect("live effect owner");
-            let kept = links.strongest(world);
-            links.retain_winners(&kept);
-            self.phase = EffectPhase::Replace(kept);
-            if !links.items.is_empty() {
+            if let Some((links, kept)) = AreaLinks::select(world, self.unit) {
+                self.phase = EffectPhase::Replace(kept);
                 return Some(EffectWork::Release(links));
             }
+            self.phase = EffectPhase::Clear;
         }
         if let EffectPhase::Replace(kept) = &mut self.phase {
             UnitStep::for_tick(world, self.unit).change(Change::Field(Field::ReplaceAffecting(std::mem::take(kept))));
@@ -737,8 +735,7 @@ impl UnitEffects {
         }
         while let Some((&list, rest)) = self.lists.split_first() {
             self.lists = rest;
-            let links = AreaLinks::capture(world, self.unit, list).expect("live effect owner");
-            if !links.items.is_empty() {
+            if let Some(links) = AreaLinks::clear_unit(world, self.unit, list) {
                 self.released = Some(list);
                 return Some(EffectWork::Release(links));
             }
@@ -855,16 +852,15 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 
 /// The first matching effect can grant immunity even if its graphic is zero.
 pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
-    let links = h.affecting_effects(unit)?;
-    matching_graphic(&links, kind, |effect| h.affecting_template(&links.records, effect))
+    h.affecting_graphic(unit, kind)
 }
 
 pub(crate) fn matching_graphic(
-    links: &crate::tech::area_records::AreaLinks,
+    links: impl IntoIterator<Item = crate::ids::AreaEffectHandle>,
     kind: i64,
     mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<crate::ids::AreaGraphicHandle>),
 ) -> Option<usize> {
-    for &effect in &links.items {
+    for effect in links {
         let (effect_kind, graphic) = template(effect);
         if i64::from(effect_kind) == kind {
             return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
@@ -879,9 +875,16 @@ pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
 
 pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
     use crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY;
-    UnitEffectList::Affecting.get(&u.complex).items.iter().find_map(|&effect| {
-        let (kind, graphic) = world.shared.areas.affecting_template(effect);
-        (kind == EE_AREA_EFFECT_CALAMITY_IMMUNITY).then(|| crate::ids::AreaGraphicHandle::opt_raw(graphic))
+    graphic_in(world, u, super::cu_records::AffectingGraphic(i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY)))
+}
+
+pub(super) fn graphic_in(
+    world: &crate::World,
+    u: &crate::world::Unit,
+    query: super::cu_records::AffectingGraphic,
+) -> Option<usize> {
+    matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), query.0, |effect| {
+        world.area_effects.affecting_template(effect)
     })
 }
 
@@ -933,7 +936,7 @@ pub(crate) fn go_fanatic(
         return None;
     }
     let rule = world.data.entry(EEWorldConstant::kWorldFanaticism as u32);
-    let time = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
+    let time = world.simulation_time_ms();
     let record = world.units_mut().get_mut(key)?;
     record.complex.mCloaked = time.wrapping_add(rule.mLongValue as u32);
     let points = ((1.0 - rule.mFloatValue) * record.unit.mHitPoints as f32) as i32;
@@ -1783,7 +1786,6 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 /// The timer and its source stats belong to the same unit generation.
 /// Publish the cached table range before the random draw can reenter.
 pub(crate) struct Reload {
-    random: std::sync::Arc<ee_base::random::RandomStream>,
     owner: Option<crate::ids::UnitId>,
     time: i32,
     limits: (f32, f32),
@@ -1799,7 +1801,7 @@ pub(crate) struct ReloadTimer {
 impl ReloadTimer {
     /// Commit only to the generation that supplied the timer. A draw can also
     /// change the firing mode, so sample it again before the second draw.
-    pub(crate) fn commit(self, mut step: super::step::UnitStep<'_>) -> Option<Reload> {
+    pub(crate) fn commit(self, step: &mut super::step::UnitStep<'_>) -> Option<Reload> {
         step.change(Change::ReloadTimer { owner: self.owner, timer: self.timer });
         if self.check_high && crate::combat::world::high_shot(step.world, step.handle) {
             Reload::prepare(step, crate::combat::world::ReloadSource::HighShot, Reload::range)
@@ -1817,7 +1819,7 @@ impl Reload {
     }
 
     pub(crate) fn prepare(
-        step: super::step::UnitStep<'_>,
+        step: &mut super::step::UnitStep<'_>,
         source: crate::combat::world::ReloadSource,
         range: impl FnOnce(&ee_data::tables::SimulationData) -> (f32, f32),
     ) -> Option<Self> {
@@ -1844,12 +1846,12 @@ impl Reload {
         };
         let data = &step.world.data;
         let limits = *step.world.reload_range.get_or_insert_with(|| range(data));
-        Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits, check_high })
+        Some(Self { owner: step.key, time, limits, check_high })
     }
 
-    pub(crate) fn draw(self) -> ReloadTimer {
+    pub(crate) fn sampled(self, draw: f32) -> ReloadTimer {
         let (min, max) = self.limits;
-        let factor = self.random.generate() * (max - min) + min;
+        let factor = draw * (max - min) + min;
         let timer = ee_base::math::um::lrintf(factor * self.time as f32);
         ReloadTimer { owner: self.owner, timer, check_high: self.check_high }
     }

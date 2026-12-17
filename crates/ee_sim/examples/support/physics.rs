@@ -40,6 +40,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) const TICKS: u32 = 66;
+pub(super) const WORKER: SavedUnitId = SavedUnitId::new(0x0100_0067);
 pub(super) const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
 pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
@@ -52,7 +53,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], yes: &[u8], no: &[u8]| {
         let id = script::action_id(from);
-        let mut action = script::Action::new(id as u32);
+        let action = script.actions.entry(id).or_insert_with(|| Box::new(script::Action::new(id as u32)));
         action.triggers.push(script::Trigger {
             conditions: vec![i64::from(script::trigger_id(event))],
             any_of: true,
@@ -60,8 +61,14 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
             false_id: script::action_id(no),
             ..Default::default()
         });
-        script.actions.insert(id, Box::new(action));
     };
+    let battle = world.player(slot).unwrap().saved.mEnemies[2] != 0;
+    if battle {
+        // A group attack on a point starts at PrepareToMove. The guard
+        // is already in range, so take that branch before advancing.
+        transition(b"PrepareToMove", b"GoalIsAttackLocation", b"AttackLocation", b"");
+        transition(b"InitialAttackState", b"AlwaysTrue", b"AttackEnemyUnit", b"");
+    }
     transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
     transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
     transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
@@ -69,6 +76,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     let mut class = UnitClass::new();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
     class.fields.mIsComplex = 1;
+    class.fields.mIsDeletable = true;
     class.fields.mUnitType = u32::from(id.raw());
     class.fields.mDomains = EE_MOVEMENT_LAND;
     class.fields.mTileSize = 1;
@@ -85,6 +93,31 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     stats.fields.mTerrainMask = 1;
     stats.fields.mMaxHitPoints = 50;
     stats.fields.mScale = 1.;
+    if battle {
+        use ee_sim::combat::{damage_table::DamageTables, DAMAGE_COLUMNS};
+        class.fields.mAttack = 4;
+        class.fields.mCanAttackGround = true;
+        class.fields.mAreaEffect = 1.5;
+        stats.fields.mAreaEffect = class.fields.mAreaEffect;
+        class.fields.mRange = 1.;
+        stats.fields.mAttack = 4.;
+        stats.fields.mRange = 1.;
+        let mut data = world.data().as_ref().clone();
+        data.hit_factors[0][0] = 1.;
+        // A zero high-ground threshold treats level ground as elevated,
+        // so a default zero height multiplier collapses hits to minimum damage.
+        for row in [EEWorldConstant::kWorldHighGroundHeight, EEWorldConstant::kWorldLowGroundHeight] {
+            data.world_entries[row as usize].mFloatValue = 1.;
+        }
+        world.install_data(data.into());
+        DamageTables::build(&[[100; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(world);
+        let mut other = UnitClassUpgrade::new(Some(id));
+        other.fields = stats.fields;
+        let upgrade = world.register_upgrade(other);
+        let upgrades = &mut world.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.upgrades;
+        upgrades.resize(id.index() + 1, 0);
+        upgrades[id.index()] = upgrade;
+    }
     world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(stats);
     let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
@@ -106,8 +139,27 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
         fields: [0; EE_NETMSG_RECORD_BYTES],
         list: &[],
     };
-    if tick == 7 {
-        messages.push(empty);
+    // The worker keeps walking while the network selection is saved,
+    // cleared and recalled. These orders also travel to child processes.
+    match tick {
+        7 => {
+            const ID: [u8; 4] = WORKER.raw().to_le_bytes();
+            messages.push(Message { kind: EEMessageID::kMessageSelectTheseUnits as u8, list: &ID, ..empty });
+        }
+        9 | 14 => {
+            let kind =
+                if tick == 9 { EEMessageID::kMessageSavedGroupCreate } else { EEMessageID::kMessageSavedGroupSelect };
+            let mut order = Message { kind: kind as u8, ..empty };
+            order.fields[ee_sim::netmsg::records::record_member(order.kind, 1).offset as usize] = 3;
+            messages.push(order);
+        }
+        10 => messages.push(Message { fast: 8, ..empty }),
+        15 | 25 => {
+            let mut order = Message { kind: EEMessageID::kMessageChangeFormation as u8, ..empty };
+            Record::new(order.kind, &mut order.fields).set_i32(1, if tick == 15 { 6 } else { 2 });
+            messages.push(order);
+        }
+        _ => {}
     }
     // The server posts these to the next physics boundary. Tick eight
     // saves while the snap is pending.
@@ -133,8 +185,20 @@ pub(super) fn checkpoint_batch(
     tick: u32,
     commands: &[CollisionCommand],
     dialog: Option<ee_sim::scenario::round::DialogCompletion>,
+    shift: Option<bool>,
 ) -> Vec<u8> {
     let mut messages = messages_for(tick, commands);
+    if let Some(enabled) = shift {
+        let kind = if enabled { EEMessageID::kMessageEnterShiftMode } else { EEMessageID::kMessageExitShiftMode };
+        messages.push(Message {
+            slot: 1,
+            target: u8::MAX,
+            kind: kind as u8,
+            fast: 7,
+            fields: [0; EE_NETMSG_RECORD_BYTES],
+            list: &[],
+        });
+    }
     let batch = offline::Batch {
         header: tick_header(messages.len()),
         messages: &mut messages,
@@ -410,7 +474,10 @@ impl Driver {
         // Restore the active list before the fixture queues its own edits.
         // Otherwise the repair overwrites the tick-nine activation.
         assert!(restored.is_none() || round.is_some());
-        assert!(shared.restore_before_input(self.store.as_ref()).next().is_none(), "unexpected host restore record");
+        assert!(
+            ee_sim::world::game_hooks::LoadQueue::records_for(self.store.as_ref()).next().is_none(),
+            "unexpected host restore record"
+        );
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         let n = shared.clock.saved().mNumTicksDone + 1;
@@ -418,7 +485,7 @@ impl Driver {
             assert_eq!(cursor.processed as u32, self.processed);
             if restored.is_none() {
                 for command in cursor.pending_daylight.drain(..) {
-                    if let Some(hour) = command.apply(&shared.clock) {
+                    if let Some(hour) = shared.clock.update(|saved| command.apply(saved)) {
                         self.time_of_day = hour;
                     }
                 }
@@ -720,7 +787,7 @@ impl Driver {
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
-        driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
+        driver.store.update(|world| world.fixups.restore_tick(clock.mCurrentTick, archive.seed));
         driver.restore_state(archive)
     }
 
@@ -754,8 +821,8 @@ impl Driver {
         // The legacy physics stream defers the three step lists to the
         // first tick. The match archive already installed those holds.
         let order = OrderSection::Units.read(&mut archive).unwrap();
-        driver.store.shared().fixups.restore_world(order);
         driver.store.update(|world| {
+            world.fixups.restore_world(order);
             for handle in driver.ambient {
                 archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
             }

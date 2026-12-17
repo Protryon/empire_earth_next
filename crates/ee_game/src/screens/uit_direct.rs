@@ -125,7 +125,7 @@ pub(crate) fn mm_pointer() -> i64 {
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running() -> bool {
-    crate::gamecpp::records::g_physics_rts().timer_running()
+    crate::gamecpp::records::with_g_physics(|o| o.rts.timer_running())
 }
 
 // Resolve technology IDs in the node store. Unit reads use the arena key directly.

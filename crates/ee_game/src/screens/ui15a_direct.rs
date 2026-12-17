@@ -1393,8 +1393,8 @@ pub(crate) fn group_conversions() -> i32 {
     crate::gamecpp::world_stats::player_last(
         crate::gamecpp::records::user_interface().owner,
         es_direct::current_player(),
-        5,
-    ) as i32
+        [5],
+    )[0] as i32
 }
 
 use super::main_form_fields::{with_group, StatusFields};

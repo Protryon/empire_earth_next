@@ -9,9 +9,23 @@ use ee_sim::{
         area_records::AreaVariant,
     },
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
-    world::{game_hooks::WorldStore, graphic_effects::EffectRow, Player, Unit},
+    world::{
+        game_hooks::{LoadQueue, WorldStore},
+        graphic_effects::EffectRow,
+        Player, Unit,
+    },
     World,
 };
+
+fn load_areas(file: &mut impl ee_sim::tech::calamity_record::CalamityIo, target: &WorldStore) -> i32 {
+    match EeAreaEffectRunning::load_from(file) {
+        Ok(state) => {
+            target.update(|world| world.fixups.restore_areas(state));
+            0
+        }
+        Err(code) => code,
+    }
+}
 
 fn replace_healing_template(
     world: &mut World,
@@ -24,7 +38,7 @@ fn replace_healing_template(
     modify(&mut fields);
     let replacement = areas.template_from_parts(fields, t.links);
     world.area_templates[1] = Some(replacement.clone());
-    areas.effects.update(heal.raw(), |e| e.template = Some(replacement.into()));
+    world.area_effects.effects.update(heal.raw(), |e| e.template = Some(replacement.into()));
 }
 
 const ID: u32 = 0x0200_0007;
@@ -70,9 +84,48 @@ fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle
         areas.install_generated(&store, handle, variant).unwrap()
     });
     // A repeated generated effect must resolve to its last index.
-    areas.effects.retain(effects[1].raw());
-    store.update(|world| world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.push(effects[1]));
+    store.update(|world| {
+        world.area_effects.effects.retain(effects[1].raw());
+        world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.push(effects[1]);
+    });
     (store, key, effects)
+}
+
+#[test]
+fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
+    use ee_sim::tech::area_records::AreaCheckpoint;
+    use std::sync::Arc;
+
+    let (store, key, [morale, heal]) = session(None);
+    let (checkpoint, template) = store.update(|world| {
+        for effect in [morale, heal, heal] {
+            world.area_effects.effects.retain(effect.raw());
+        }
+        world.active_area_effects.items.extend([heal, morale]);
+        world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.push(heal);
+        (AreaCheckpoint::capture(world).unwrap(), Arc::downgrade(world.area_template(1).unwrap()))
+    });
+    assert_eq!(template.strong_count(), 2);
+    store.update(World::clear);
+    let (key, handle) = store.update(|world| {
+        assert!(world.active_area_effects.is_empty());
+        assert_eq!(template.strong_count(), 1);
+        assert!(Arc::ptr_eq(world.area_template(1).unwrap(), &template.upgrade().unwrap()));
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = ID;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        assert_eq!(world.units().holders(key), Some(1));
+        (key, handle)
+    });
+    store.update(|world| checkpoint.restore(world)).unwrap().deliver(&store);
+    store.inspect(|world| {
+        assert_eq!(world.units().holders(key), Some(3));
+        assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
+        for effect in world.active_area_effects.items() {
+            assert_eq!(world.area_effects.fields(effect.raw()).mUnit.unwrap().raw_u64(), handle);
+        }
+    });
 }
 
 fn encode(store: &WorldStore) -> MemoryFile {
@@ -86,15 +139,14 @@ fn encode(store: &WorldStore) -> MemoryFile {
 fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_once() {
     let (source, key, [morale, heal]) = session(None);
     source.update(|world| {
-        let areas = &world.shared.areas;
-        areas.effects.update(morale.raw(), |effect| {
+        world.area_effects.effects.update(morale.raw(), |effect| {
             effect.fields.mDirty = true;
             effect.fields.mCount = 4;
             effect.fields.mLocation.x = 1.5;
             effect.fields.mLocation.y = -2.;
         });
         for effect in [morale, heal, morale, heal, morale] {
-            areas.effects.retain(effect.raw());
+            world.area_effects.effects.retain(effect.raw());
         }
         world.active_area_effects.items.extend([morale, heal, morale]);
         world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.extend([heal, morale]);
@@ -111,23 +163,23 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
     let areas = &shared.areas;
     let bytes = file.state().contents();
     let short = MemoryBuffer::over((&bytes[..bytes.len() - 1]).into(), 64, true);
-    assert_ne!(EeAreaEffectRunning::load_queued(&mut FileFieldIo(short), &shared.fixups), 0);
-    assert!(shared.fixups.is_empty());
+    assert_ne!(load_areas(&mut FileFieldIo(short), &target), 0);
+    assert!(target.inspect(|world| world.fixups.is_empty()));
 
     for _ in 0..2 {
         file.state_mut().rewind();
-        let status = FileHandle::lend_memory(&mut file, |handle| {
-            EeAreaEffectRunning::load_queued(&mut FileFieldIo(handle), &shared.fixups)
-        });
+        let status = FileHandle::lend_memory(&mut file, |handle| load_areas(&mut FileFieldIo(handle), &target));
         assert_eq!(status, 0);
-        assert!(shared.fixups.records_for(&target).next().is_none());
+        assert!(LoadQueue::records_for(&target).next().is_none());
         assert_eq!(encode(&target).state().contents(), file.state().contents());
-        let record = areas.fields(new_morale.raw());
-        assert_eq!((record.mDirty, record.mCount, record.mLocation.x, record.mLocation.y), (true, 4, 1.5, -2.));
-        target.inspect(|w| assert_eq!(w.active_area_effects.items, [new_morale, new_heal, new_morale]));
-        for effect in [new_morale, new_heal] {
-            assert_eq!(areas.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
-        }
+        target.inspect(|world| {
+            let record = world.area_effects.fields(new_morale.raw());
+            assert_eq!((record.mDirty, record.mCount, record.mLocation.x, record.mLocation.y), (true, 4, 1.5, -2.));
+            assert_eq!(world.active_area_effects.items, [new_morale, new_heal, new_morale]);
+            for effect in [new_morale, new_heal] {
+                assert_eq!(world.area_effects.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
+            }
+        });
     }
 
     // Remove the generated references first. The last affecting and active
@@ -141,8 +193,8 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
     }
     let mut empty = EeAreaEffectRunning::default();
     empty.add_unit(ID);
-    shared.fixups.restore_areas(empty);
-    assert!(shared.fixups.records_for(&target).next().is_none());
+    target.update(|world| world.fixups.restore_areas(empty));
+    assert!(LoadQueue::records_for(&target).next().is_none());
     target.inspect(|world| {
         assert_eq!(world.units().holders(key), Some(1));
         assert_eq!(areas.running(world), EeAreaEffectRunning::default());
@@ -257,13 +309,10 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
         shared.random.set_seed(live.store.shared().random.seed());
         file.state_mut().rewind();
         assert_eq!(
-            FileHandle::lend_memory(&mut file, |file| EeAreaEffectRunning::load_queued(
-                &mut FileFieldIo(file),
-                &shared.fixups
-            )),
+            FileHandle::lend_memory(&mut file, |file| load_areas(&mut FileFieldIo(file), replay.store.as_ref())),
             0
         );
-        assert!(shared.fixups.records_for(replay.store.as_ref()).next().is_none());
+        assert!(LoadQueue::records_for(replay.store.as_ref()).next().is_none());
         assert_eq!(replay.store.inspect(|world| world.shared.areas.running(world)), initial);
 
         for game in [&mut live, &mut replay] {
@@ -451,4 +500,105 @@ fn restored_effect_graph_is_complete_before_template_loads() {
     assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
     target.retire();
     assert_eq!(target.store.inspect(|world| world.units().holders(target.generator)), Some(1));
+}
+
+#[test]
+fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_tick() {
+    use ee_sim::{
+        units::tick_driver::offline::{Server, Turn},
+        world::{
+            effects::{EffectPlace, EffectRequest},
+            outputs::Output,
+        },
+    };
+
+    fn fixture(media: bool) -> Match {
+        let row = media.then(|| EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
+        Match::new(2., row)
+    }
+
+    // The turn archive expects the receiver to supply unit state and
+    // scenario inputs. Only the archive may restore effect links or ticks.
+    fn resume(game: &Match, bytes: &[u8], media: bool) -> (Match, Server) {
+        let mut next = fixture(media);
+        next.retire();
+        let (position, hp) = game.store.inspect(|world| {
+            (
+                world.units().get(game.generator).unwrap().physical_model.location,
+                world.units().get(game.target).unwrap().unit.mHitPoints,
+            )
+        });
+        next.store.update(|world| {
+            world.units_mut().get_mut(next.generator).unwrap().physical_model.location = position;
+            world.units_mut().get_mut(next.target).unwrap().unit.mHitPoints = hp;
+        });
+        next.round.victory.cinematic = game.round.victory.cinematic;
+        let driver = Server::restore_turn(&next.store, bytes, None).unwrap();
+        assert_eq!(driver.checkpoint_turn(&next.store).unwrap(), bytes);
+        (next, driver)
+    }
+
+    fn tick(game: &mut Match, server: &mut Server, n: usize, media: bool) -> Vec<u8> {
+        match n {
+            5 => {
+                game.round.victory.cinematic = false;
+                game.store.update(|w| {
+                    w.units_mut().get_mut(game.generator).unwrap().physical_model.location.m[0][3] = 0.75;
+                });
+            }
+            9 => game.retire(),
+            _ => {}
+        }
+        let input = Turn { scenario_game: true, round: Some(&mut game.round), ..Default::default() };
+        let step = server.step(&game.store, None, input);
+        assert_eq!(step.tick.unwrap().unwrap().area_due, n.is_multiple_of(4));
+        let target = game.store.inspect(|w| {
+            let target = w.units().get(game.target).unwrap();
+            assert_eq!(target.unit.mHitPoints, if n < 8 { 10 } else { 16 });
+            assert_eq!(target.complex.mAffectingAreaEffects.items.len(), usize::from((4..12).contains(&n)));
+            assert_eq!(w.units().holders(game.generator), Some(if n < 12 { 3 } else { 1 }));
+            assert_eq!(w.active_area_effects.items.len(), if (4..12).contains(&n) { 3 } else { 0 });
+            if let Some(&effect) = w.active_area_effects.items.first() {
+                let fields = w.area_effects.fields(effect.raw());
+                assert_eq!(fields.mLocation.x, if n < 8 { 0.5 } else { 0.75 });
+                assert_eq!(fields.mUnit.unwrap().raw_u64(), w.units().handle_of(game.generator).unwrap());
+            }
+            target.as_handle()
+        });
+        // Both generated aliases request a graphic, even though only one
+        // healing link wins. Placements must use the receiving session's IDs.
+        let placements = step.outputs.into_iter().filter(|o| matches!(o, Output::Effect { .. })).collect::<Vec<_>>();
+        if media && matches!(n, 4 | 8) {
+            let request = EffectRequest {
+                graphic_effect: game.store.shared().graphic_effects.get(1) as u64,
+                place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            };
+            assert_eq!(
+                placements,
+                [Output::Effect { request, reserved: None }, Output::Effect { request, reserved: None }]
+            );
+        } else {
+            assert!(placements.is_empty());
+        }
+        server.checkpoint_turn(&game.store).unwrap()
+    }
+
+    let mut reference = fixture(true);
+    reference.store.update(World::start_offline_projectiles);
+    reference.store.shared().clock.update(|c| c.mTicksToProcess = 13);
+    let mut uninterrupted = Server::default();
+    let bytes = uninterrupted.checkpoint_turn(&reference.store).unwrap();
+    let mut restored = [true, false].map(|media| (media, resume(&reference, &bytes, media)));
+    for n in 1..=13 {
+        let expected = tick(&mut reference, &mut uninterrupted, n, true);
+        for (media, run) in &mut restored {
+            let actual = tick(&mut run.0, &mut run.1, n, *media);
+            assert_eq!(actual, expected, "area replay at tick {n}");
+            // Before first placement, while active, while waiting on the
+            // old active list, and after the final release.
+            if matches!(n, 1 | 5 | 9 | 12) {
+                *run = resume(&run.0, &actual, *media);
+            }
+        }
+    }
 }

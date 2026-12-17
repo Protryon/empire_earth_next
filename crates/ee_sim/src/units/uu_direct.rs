@@ -121,13 +121,13 @@ impl super::world::SiteRecords for super::uu_cases::View<'_> {
     }
     fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
         game!({
-            let tile = super::rec::TileSource::Published(x.into(), y.into());
+            let tile = super::rec::TileSource::Order(x.into(), y.into());
             ffi::standing_units(self, (player, tile), (unit_type, 2), false).finish().1
         })
     }
     fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
         game!({
-            let tile = super::rec::TileSource::Published(x.into(), y.into());
+            let tile = super::rec::TileSource::Order(x.into(), y.into());
             ffi::standing_units(self, (player, tile), (unit_type, 1), false).finish().1
         })
     }

@@ -448,7 +448,7 @@ fn disconnect_checks_observer_status_before_marking_out() {
 #[test]
 fn guard_blocks_only_a_local_loss_and_finishing_keeps_the_network_slot() {
     let mut world = crate::World::new();
-    world.shared.defeat_guard.configure(true);
+    world.defeat_guard.configure(true);
     let mut seat = Box::new(crate::world::Player::new());
     seat.rts.mObserverMode = false;
     seat.rts.mSlot = 9;
@@ -467,5 +467,5 @@ fn guard_blocks_only_a_local_loss_and_finishing_keeps_the_network_slot() {
     assert!(!seat.rts.mSeesAll);
     assert!(!seat.saved.mDisconnected);
     assert_eq!((seat.statistics.mEndTime, seat.rts.mSlot), (731, 9));
-    assert_eq!(world.shared.defeat_guard.hits(), 1);
+    assert_eq!(world.defeat_guard.hits(), 1);
 }

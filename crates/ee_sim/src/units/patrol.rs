@@ -28,6 +28,45 @@ impl Patrol {
         }
     }
 
+    /// Saved IDs awaiting legacy pointer repair must not become missing
+    /// targets in a portable checkpoint.
+    pub(super) fn live_handles(self) -> Option<(u64, Option<u64>, bool)> {
+        let Held::Object(route) = self.group else { return None };
+        let point = match self.target {
+            Held::None => None,
+            Held::Object(unit) => Some(unit),
+            Held::Saved(_) => return None,
+        };
+        Some((route, point, self.forward))
+    }
+
+    pub(super) fn from_checkpoint(
+        world: &mut crate::World,
+        route: crate::ids::PatrolGroupId,
+        target: Option<crate::ids::UnitId>,
+        forward: bool,
+        retain: bool,
+    ) -> Self {
+        let point = target.map(|id| world.units().handle_of(id).expect("installed patrol point"));
+        let patrol =
+            Self { group: Held::Object(route.to_raw()), target: point.map_or(Held::None, Held::Object), forward };
+        if retain {
+            patrol.retain_in(world, true);
+        }
+        patrol
+    }
+
+    fn retain_in(self, world: &mut crate::World, retain_point: bool) {
+        if let Held::Object(group) = self.group {
+            world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
+        }
+        if retain_point {
+            if let Some(id) = world.units().id_of_handle(self.target.object()) {
+                world.units_mut().add_holder(id);
+            }
+        }
+    }
+
     pub(super) fn target_handle(&self) -> u64 {
         self.target.object()
     }
@@ -302,14 +341,7 @@ struct InstallRoute {
 
 impl InstallRoute {
     fn prepare_in(self, world: &mut crate::World) {
-        if let Held::Object(group) = self.patrol.group {
-            world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
-        }
-        if self.retain_point {
-            if let Some(id) = world.units().id_of_handle(self.patrol.target.object()) {
-                world.units_mut().add_holder(id);
-            }
-        }
+        self.patrol.retain_in(world, self.retain_point);
         world.goals_mut().set_kind_state(self.goal, GoalKind::Patrol(self.patrol));
     }
 }
@@ -747,6 +779,36 @@ mod tests {
             self.text.push_str(t);
         }
         fn append_class_name(&mut self, _u: u64) {}
+    }
+
+    #[test]
+    fn checkpoint_rebinds_a_route_and_current_point_only_on_fresh_install() {
+        use crate::units::patrol_group::EeUnitsPatrolGroup;
+        let mut world = crate::World::new();
+        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![target]));
+        let before = world.units().holders(key).unwrap();
+        let patrol = Patrol::from_checkpoint(&mut world, route, Some(key), false, true);
+        assert_eq!(patrol.live_handles(), Some((route.to_raw(), Some(target), false)));
+        let resumed = Patrol::from_checkpoint(&mut world, route, Some(key), true, false);
+        assert_eq!(resumed.live_handles(), Some((route.to_raw(), Some(target), true)));
+        assert_eq!(world.units().holders(key), Some(before + 1));
+        assert!(matches!(Release::Group(route).prepare_in(&mut world),
+            ControlFlow::Continue((_, points)) if points == [target]));
+    }
+
+    #[test]
+    fn checkpoint_distinguishes_unstarted_patrol_from_pending_repair() {
+        let mut world = crate::World::new();
+        let route = world.patrol_groups_mut().alloc(Default::default());
+        let mut patrol = Patrol::from_checkpoint(&mut world, route, None, false, true);
+        assert_eq!(patrol.live_handles(), Some((route.to_raw(), None, false)));
+        patrol.target = Held::Saved(17);
+        assert_eq!(patrol.live_handles(), None);
+        patrol.group = Held::Saved(0);
+        patrol.target = Held::None;
+        assert_eq!(patrol.live_handles(), None);
+        assert_eq!(Release::Group(route).prepare_in(&mut world), ControlFlow::Break(true));
     }
 
     #[test]

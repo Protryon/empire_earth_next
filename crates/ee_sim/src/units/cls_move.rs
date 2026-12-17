@@ -315,11 +315,9 @@ pub trait MoveHost {
     /// `gPathManager.CancelPaths(unit, true)`, `mInitialContactLocation = point`
     fn start_action(&mut self, unit: u64, action: i32);
     fn action_changed(&mut self, class: u64, unit: u64);
-    fn update_water_state(&mut self, unit: u64);
-    fn cancel_paths(&mut self, unit: u64);
-    /// Stamp the initial heading and advance the group path state before
-    /// checking enemy avoidance. Charge the attempt after that callback.
-    fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation);
+    /// Re-read the unit after GetDestination, then publish the resulting
+    /// movement action after the path manager releases the queues.
+    fn route_to_goal(&mut self, dispatch: (u64, u64), goal: u64, point: Ge3DPoint);
     /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(x, y), true, true, false, 0, false, 0), keep, 0)`
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64);
 }
@@ -765,6 +763,30 @@ pub(super) enum PathOrigin {
 }
 
 impl crate::units::step::UnitStep<'_> {
+    pub(super) fn path_start_location(&mut self, class: u64) -> Option<GeTransformation> {
+        if self
+            .world
+            .unit_classes()
+            .by_handle(class)
+            .is_some_and(|c| c.fields.mDomains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0)
+        {
+            self.update_water_state(true);
+        }
+        // Velocity belongs to the linked complex unit. The requested
+        // unit supplies the actual transformation, as in GetLocation.
+        let source = crate::world::UnitView::from_world_id(self.world, self.key?)?;
+        let complex = source.complex_unit_in(self.world)?;
+        let stats = self.world.upgrade(crate::ids::StatsHandle::opt_u64(complex.unit_fields().mStats))?;
+        (stats.fields.mMaxVelocity > 0.).then(|| GeTransformation { m: source.transform_in(self.world) })
+    }
+    pub(super) fn finish_goal_route(self) {
+        if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            if u.waypoints.as_ref().is_none_or(|path| path.is_empty()) && u.complex.mCurrentPhysicsAction != 4 {
+                u.complex.mCurrentPhysicsAction = 4;
+            }
+        }
+    }
+
     /// Use the originally requested goal even if destination callbacks have
     /// changed the current queue. Never follow a recycled slot.
     pub(super) fn begin_path_request(&mut self, goal: u64, location: &GeTransformation) -> (PathOrigin, PathOptions) {
@@ -803,31 +825,21 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
+pub(super) fn destination_tile(location: &GeTransformation, point: Ge3DPoint) -> Option<Tile> {
+    if location.x() == point.x && location.y() == point.y && location.z() == point.z {
+        None
+    } else {
+        Some(floor_tile(point))
+    }
+}
+
 /// `EEUnitClass::PathToGoal(unit)`: a path request from the unit's tile to its goal (its paths cancelled when it
 /// stands there), the start heading when unset; physics action 4 when it has no waypoints afterwards.
 pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let goal = h.goal(unit);
     h.drop_path(unit);
     let goal_point = h.goal_destination(goal, unit, Ge3DPoint::default());
-    if h.route(class, unit, |route| route.domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0) {
-        h.update_water_state(unit);
-    }
-    if h.unit(unit).stats_max_velocity > 0.0 {
-        let location = h.location(unit);
-        let (x, y, z) = (location.x(), location.y(), location.z());
-        if x == goal_point.x && y == goal_point.y && z == goal_point.z {
-            h.cancel_paths(unit);
-        } else {
-            h.request_path(unit, goal, floor_tile(goal_point), &location);
-        }
-    }
-    if h.route(class, unit, |route| route.len() == 0) {
-        h.edit_cx(unit, |cx| {
-            if cx.mCurrentPhysicsAction != 4 {
-                cx.mCurrentPhysicsAction = 4;
-            }
-        });
-    }
+    h.route_to_goal((class, unit), goal, goal_point);
 }
 
 /// The flight of `Flee` and `FleeAttacker` from `enemy`: the first standable spot of up to 8 directions, true when

@@ -234,7 +234,7 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
     if ids.is_empty() {
         return;
     }
-    let mut z = host.map_height(x, y);
+    let Some(mut z) = host.map_height(x, y) else { return };
     if z < 0.0 {
         z = 0.0;
     }
@@ -243,12 +243,7 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
             continue;
         };
         host.group_keep_ground_attackers(group);
-        let draw = host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            continue;
-        }
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        let unit = ids[index as usize];
+        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick) else { continue };
         let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
         host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_ATTACK_LOCATION, GroupStart::Replace);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0);
@@ -384,6 +379,23 @@ pub fn keeps_non_citizen(unit: Option<&EeUnitRecord>) -> bool {
 pub const EE_UNIT_CATEGORY_LAND_CITIZEN: i64 = 6;
 pub const EE_UNIT_CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 
+/// A new patrol may create a separate point per occupied movement
+/// slot. A route extension needs just one even for a path-point leader.
+#[cfg(not(test))]
+pub(crate) fn patrol_slots(world: &crate::World, selection: &[i32]) -> u32 {
+    let mut slots = 0u32;
+    for &id in selection {
+        if let Some(unit) = world.unit_record(id as u32) {
+            for slot in 1..6 {
+                if in_formation_slot(&unit, slot) {
+                    slots |= 1 << slot;
+                }
+            }
+        }
+    }
+    slots.count_ones().max(1)
+}
+
 /// `EEMAddPatrolPoint::Execute`: with a first selected unit that is a path point, the point goes into its route after
 /// it (`InsertPatrolPointAt`); a first unit patrolling adds the point to its goal's route; else for each formation slot
 /// 1..5 a new active group filled from the selection goes to the player's pending groups, keeps its mobile units and
@@ -457,12 +469,7 @@ pub fn attack_unit(
     for slot in 1..6 {
         let Some(group) = host.form_group(player, selection, Formation::Attack { slot, queued }) else { continue };
         host.group_spread_around_unit(group, target_id, target.tile_x, target.tile_y);
-        let draw = host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            continue;
-        }
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        let unit = ids[index as usize];
+        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick) else { continue };
         host.group_order(
             group,
             GroupGoal::Attack { selection, target: target_id, convert },

@@ -29,7 +29,7 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
     let Some(map) = MapSource::Order.select(world) else { return Vec::new() };
     tiles.retain(|&[x, y]| map.tile(i64::from(x as u32), i64::from(y as u32)).is_some());
     if step.class.kind != kind::LEPROSY && step.class.cast.blocked_by_immunity {
-        let search = world.shared.areas.search_in(
+        let search = world.area_effects.search_in(
             world,
             Search::Effect(EE_AREA_EFFECT_CALAMITY_IMMUNITY),
             step.fields.mPlayerNumber,
@@ -234,7 +234,7 @@ mod tests {
             None,
         );
         let template = template.unwrap();
-        let effect = records.effects.insert(AreaEffectHead {
+        let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields::default(),
@@ -251,8 +251,7 @@ mod tests {
         class.cast.blocked_by_immunity = true;
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), None);
         world
-            .shared
-            .areas
+            .area_effects
             .replace_graphic(AreaEffectHandle::from_raw(effect).unwrap(), AreaGraphicHandle::from_raw(91));
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), Some(Action::ShowImmunity { unit, graphic: 91 }));
         class.cast.blocked_by_immunity = false;

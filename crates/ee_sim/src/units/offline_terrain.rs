@@ -1,6 +1,5 @@
-//! Standalone weather maps fill a square, including the corners omitted by
-//! the game map loader's diamond. Save those tiles directly, followed by
-//! the production terrain mesh (when present) and continent-region block.
+//! Save square weather maps and native diamond maps in physical tile order,
+//! followed by the production terrain mesh (when present) and continent-region block.
 //! The latter owns the column-major AI values and all routing links.
 use super::{
     sections::{put_bytes, Reader},
@@ -8,8 +7,11 @@ use super::{
 };
 use crate::{
     astar::{
-        cm::{EeAStarCmRecord, EeAStarCmTable},
-        cm_io, pm,
+        cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
+        cm_io,
+        continent::EeAStarContinentList,
+        continent_grid::TilePoint,
+        objects, pm, sectors,
         world_view::search_terrain,
     },
     ids::PlayerId,
@@ -23,6 +25,13 @@ const MAGIC: &[u8] = b"EETM\x01";
 // Version 2 adds a region size and whether the unit archive owns placement.
 // Keep the original bytes when neither is present.
 const SPATIAL: &[u8] = b"EETM\x02";
+// The retail mesh omits sight references. Version 3 appends one count per
+// diamond tile in mesh order only if the map has live references.
+const SIGHT: &[u8] = b"EETM\x03";
+// The native map reserves a square array. Its dense prefix fills the
+// playable mesh rows in order, leaving the four grid corners unassigned.
+// Version 4 keeps every physical record and derives the prefix from the mesh.
+const DIAMOND: &[u8] = b"EETM\x04";
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// The grid is decoded before installation. Region indices bind to new
@@ -45,34 +54,323 @@ fn layout(map: &Map) -> Result<(usize, usize)> {
     Ok((size, count))
 }
 
+fn diamond_slots(map: &Map) -> Result<Vec<std::ops::Range<usize>>> {
+    let r = &map.rts;
+    let (width, height) = (r.mL195614, r.mL195610);
+    let side = r.mSize as usize;
+    if width <= 0
+        || height <= 0
+        || width.checked_add(height) != Some(r.mSize)
+        || !r.mB195620
+        || r.mL195608 != height - 1
+        || r.mL19560C != r.mSize + width - 1
+        || map.terrain.tile_row_count() != side
+        || map.terrain.edges() != [r.mL195608, height, r.mL19560C, height]
+    {
+        return Err("inconsistent diamond dimensions");
+    }
+    Ok(map
+        .terrain
+        .tile_rows()
+        .iter()
+        .enumerate()
+        .map(|(y, row)| {
+            let first = y * side + row.start as usize;
+            first..first + row.items.len()
+        })
+        .collect())
+}
+
+fn check_diamond(map: &Map) -> Result<()> {
+    let side = map.rts.mSize as usize;
+    let mut index = 0;
+    for (y, row) in diamond_slots(map)?.into_iter().enumerate() {
+        for i in y * side..(y + 1) * side {
+            let actual = map.tile_by_grid_index(i);
+            if row.contains(&i) {
+                if actual.is_none_or(|tile| !std::ptr::eq(tile, map.tile_by_array_index(index).unwrap())) {
+                    return Err("incomplete or unordered diamond");
+                }
+                index += 1;
+            } else if actual.is_some() {
+                return Err("occupied diamond corner");
+            }
+        }
+    }
+    if index != map.fields.mNextTile as usize {
+        return Err("invalid diamond cursor");
+    }
+    Ok(())
+}
+
+/// Sector IDs describe a rectangular grid. Sub-sector IDs instead come
+/// from an independent allocator and can cross that grid's numbering.
+fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result<Vec<u64>> {
+    let sectors = terrain.table(EeAStarCmTable::PathSectors);
+    let subs = terrain.table(EeAStarCmTable::PathSubSectors);
+    let areas = world.areas();
+    let size = terrain.sector_size;
+    if size < 0 || sectors.len() > usize::from(u16::MAX) + 1 || subs.len() > usize::from(u16::MAX) + 1 {
+        return Err("invalid sector dimensions");
+    }
+    let paths = terrain.table(EeAStarCmTable::PathAreas);
+    let free = &terrain.tables().free;
+    if !terrain.valid_free_ids(EeAStarCmFree::SubSectors) || !terrain.valid_free_ids(EeAStarCmFree::PathAreas) {
+        return Err("invalid free path IDs");
+    }
+    if size == 0 && (!free[EeAStarCmFree::SubSectors as usize].is_empty() || !paths.is_empty()) {
+        return Err("missing path sector dimensions");
+    }
+    if size > 0 {
+        let count = sectors::sectors_per_side(side, size);
+        if size.checked_mul(size) != Some(terrain.sector_area)
+            || (terrain.sectors_x, terrain.sectors_y) != (count, count)
+            || sectors.len() != 1 + (count as usize).pow(2)
+            || usize::from(terrain.last_sub_sector_id) + 1 != subs.len()
+            || usize::from(terrain.next_path_area_id) != paths.len()
+            || paths.first() != Some(&0)
+        {
+            return Err("invalid path sector grid");
+        }
+    }
+    for (id, &handle) in paths.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
+        let path = &areas.path_area(handle).ok_or("missing path area")?.rec;
+        let ids = path.sector_ids();
+        if usize::from(path.id) != id
+            || terrain.continent_of_id(path.continent_id) == 0
+            || ids.is_empty()
+            || ids.windows(2).any(|w| w[0] >= w[1])
+            || ids.iter().any(|&sid| {
+                let sector = terrain.table_at(EeAStarCmTable::PathSectors, usize::from(sid));
+                areas.sector(sector).is_none_or(|s| !s.lists.path_area_ids.contains(&path.id))
+            })
+        {
+            return Err("invalid path area membership");
+        }
+    }
+    let mut parents = vec![0; subs.len()];
+    for (id, &handle) in sectors.iter().enumerate().skip(1) {
+        let sector = areas.sector(handle).ok_or("missing storm sector")?;
+        let lists = &sector.lists;
+        if usize::from(sector.id) != id
+            || !(0..side).contains(&sector.center.x)
+            || !(0..side).contains(&sector.center.y)
+            || (size == 0 && lists.sub_sectors.is_empty())
+            || lists.sub_sectors.windows(2).any(|w| w[0].id >= w[1].id)
+            || lists
+                .neighbors
+                .iter()
+                .any(|&h| areas.continent(h).is_none_or(|c| terrain.continent_of_id(c.rec.id) != h))
+            || lists.path_area_ids.windows(2).any(|w| w[0] >= w[1])
+            || lists.path_area_ids.iter().any(|&path| {
+                let h = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(path));
+                areas.path_area(h).is_none_or(|p| p.rec.id != path || !p.rec.sector_ids().contains(&sector.id))
+            })
+        {
+            return Err("invalid sector membership");
+        }
+        if size > 0 {
+            let index = id as i32 - 1;
+            let rect = sectors::sector_rect(index / terrain.sectors_x, index % terrain.sectors_x, size, side);
+            let bounds = &sector.bounds;
+            if (bounds.left, bounds.top, bounds.right, bounds.bottom) != (rect.left, rect.top, rect.right, rect.bottom)
+            {
+                return Err("invalid sector bounds");
+            }
+        }
+        for child in &lists.sub_sectors {
+            let index = usize::from(child.id);
+            if child.sub == 0 || subs.get(index) != Some(&child.sub) || parents[index] != 0 {
+                return Err("invalid sub-sector membership");
+            }
+            parents[index] = handle;
+        }
+    }
+    Ok(parents)
+}
+
+// The full graph updates both directions together, including diagonal
+// corners. Weather-only nodes are allowed to have directed edges.
+fn reciprocal_neighbors(world: &World, handle: u64) -> bool {
+    let areas = world.areas();
+    let Some(sub) = areas.sub(handle) else { return false };
+    sub.lists.neighbors.iter().all(|&other| {
+        let Some(peer) = areas.sub(other) else { return false };
+        let corners = |edge: &crate::astar::sector_rec::EeAStarSubSectorLink| (edge.first, edge.second);
+        peer.lists.neighbors.contains(&handle)
+            && sub.lists.links_of(peer.id).iter().map(corners).eq(peer.lists.links_of(sub.id).iter().map(corners))
+    })
+}
+
+/// The repair pass groups adjacent like terrain, then files the new
+/// sub-sector against its center's area. A one-tile area left by a repair
+/// can still own another point in the same sub-sector. Preserve both IDs:
+/// normal queries use the center and stale-sector lookups use the tile.
+fn path_owner(
+    world: &World,
+    terrain: &EeAStarCmRecord,
+    sub: &crate::astar::sector_rec::EeAStarSubSectorRecord,
+    point: TilePoint,
+) -> Option<u16> {
+    let areas = world.areas();
+    let path = |id: u16| areas.path_area(terrain.table_at(EeAStarCmTable::PathAreas, usize::from(id)));
+    let filed = path(sub.path_area_id)?;
+    if filed.base.tiles.set.contains(point) {
+        return Some(sub.path_area_id);
+    }
+    if (point.x, point.y) == (sub.location.x, sub.location.y)
+        || sub.is_stale
+        || filed.rec.kind != sub.kind
+        || filed.rec.unit_id != -1
+    {
+        return None;
+    }
+    areas.sector(sub.sector)?.lists.path_area_ids.iter().copied().find(|&id| {
+        path(id).is_some_and(|other| {
+            let a = &filed.rec;
+            let b = &other.rec;
+            b.kind == a.kind
+                && b.unit_id == -1
+                && b.continent_id == a.continent_id
+                && b.surface_region == a.surface_region
+                && b.water_body == a.water_body
+                && b.land_mass == a.land_mass
+                && b.space_region == a.space_region
+                && other.base.tiles.set.size() == 1
+                && other.base.tiles.set.contains(point)
+        })
+    })
+}
+
+/// Storm-only maps omit the native sector geometry and sparse tile sets.
+/// The final native pass drops one or both column-major lookup grids.
+/// Query the same sector lists as gameplay in their absence, without
+/// emitting hull captures or persisting a newly populated cache.
+fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()> {
+    let areas = world.areas();
+    let subs = terrain.table(EeAStarCmTable::PathSubSectors);
+    if terrain.continent_ids.as_ref().is_some_and(|ids| ids.len() != map.grid_len()) {
+        return Err("invalid continent grid");
+    }
+    let side = terrain.width as usize;
+    let mut counts = vec![0; subs.len()];
+    let paths = terrain.table(EeAStarCmTable::PathAreas);
+    let mut path_counts = vec![0; paths.len()];
+    for i in 0..map.grid_len() {
+        let point = TilePoint { x: (i / side) as i32, y: (i % side) as i32 };
+        let id = terrain.sub_sector_id_at_in(world, point);
+        let continent_id =
+            terrain.continent_id_with_capture(world, point, crate::astar::area_ops::GeometryCapture::Suppressed);
+        if map.tile(i64::from(point.x), i64::from(point.y)).is_none() {
+            if id != 0 || continent_id != 0 {
+                return Err("off-map path membership");
+            }
+            continue;
+        }
+        let handle = terrain.sub_sector_of_id(id);
+        if handle == 0 {
+            return Err("missing playable sub-sector");
+        }
+        if objects::inspect_sub_in(world, handle, |sub, tiles| {
+            let Some(owner) = path_owner(world, terrain, sub, point) else { return false };
+            let continent = terrain.continent_of_id(sub.continent_id);
+            if areas.continent(continent).is_none_or(|c| !c.base.tiles.set.contains(point)) {
+                return false;
+            }
+            path_counts[usize::from(owner)] += 1;
+            sub.sector == terrain.sector_at(point.x, point.y)
+                && sub.continent_id == continent_id
+                && tiles.set.contains(point)
+        }) != Some(true)
+        {
+            return Err("invalid sub-sector tile");
+        }
+        counts[usize::from(id)] += 1;
+    }
+    for (id, &handle) in paths.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
+        let path = areas.path_area(handle).ok_or("missing path area")?;
+        let continent = terrain.continent_of_id(path.rec.continent_id);
+        let lists = areas.continent(continent).and_then(|c| c.rec.lists()).ok_or("missing continent path list")?;
+        if path_counts[id] == 0
+            || path.base.tiles.set.size() != path_counts[id]
+            || !lists.ids(EeAStarContinentList::PathAreas).contains(&path.rec.id)
+        {
+            return Err("invalid path area coverage");
+        }
+    }
+    for (id, &handle) in subs.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
+        if !reciprocal_neighbors(world, handle) {
+            return Err("inconsistent path links");
+        }
+        if objects::inspect_sub_in(world, handle, |sub, tiles| {
+            let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
+            counts[id] > 0
+                && sub.num_tiles == counts[id]
+                && tiles.set.size() == counts[id]
+                && tiles.set.contains(TilePoint { x: sub.location.x, y: sub.location.y })
+                && terrain.continent_of_id(sub.continent_id) != 0
+                && areas
+                    .path_area(path)
+                    .is_some_and(|p| p.rec.id == sub.path_area_id && p.rec.continent_id == sub.continent_id)
+                && areas.sector(sub.sector).is_some_and(|s| s.lists.path_area_ids.contains(&sub.path_area_id))
+        }) != Some(true)
+        {
+            return Err("invalid sub-sector path area");
+        }
+    }
+    Ok(())
+}
+
 fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let map = world.map().ok_or("missing terrain map")?;
     let side = map.rts.mSize as u32;
     let sectors = terrain.table(EeAStarCmTable::PathSectors);
     let subs = terrain.table(EeAStarCmTable::PathSubSectors);
-    let grid = terrain.sub_sector_ids.as_deref().ok_or("missing sector grid")?;
+    let grid = terrain.sub_sector_ids.as_deref();
     if (terrain.width, terrain.height) != (side, side)
-        || grid.len() != map.grid_len()
-        || grid.iter().any(|&id| id == 0 || usize::from(id) >= subs.len())
-        || sectors.len() != subs.len()
+        || grid.is_some_and(|ids| ids.len() != map.grid_len())
+        || (terrain.sector_size == 0 && grid.is_none_or(|ids| ids.iter().any(|&id| terrain.sub_sector_of_id(id) == 0)))
         || subs.first() != Some(&0)
         || sectors.first() != Some(&0)
     {
         return Err("invalid storm routing grid");
     }
     let areas = world.areas();
+    let parents = sector_parents(world, terrain, map.rts.mSize)?;
+    let known = |h| areas.sub(h).is_some_and(|n| subs.get(usize::from(n.id)) == Some(&h));
     for (id, &handle) in subs.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
         let sub = areas.sub(handle).ok_or("missing storm sub-sector")?;
-        let sector = areas.sector(sub.sector).ok_or("missing storm sector")?;
         if usize::from(sub.id) != id
-            || sub.id != sector.id
-            || sectors[id] != sub.sector
+            || sub.sector == 0
+            || parents[id] != sub.sector
             || !(0..17).contains(&sub.kind)
-            || [sector.center, sub.location].iter().any(|p| map.tile(i64::from(p.x), i64::from(p.y)).is_none())
-            || sub.lists.neighbors.iter().any(|&h| areas.sub(h).is_none_or(|n| subs.get(usize::from(n.id)) != Some(&h)))
+            || map.tile(i64::from(sub.location.x), i64::from(sub.location.y)).is_none()
+            || sub.lists.neighbors.iter().any(|&h| !known(h))
+            || sub.lists.links.windows(2).any(|w| w[0].id > w[1].id)
+            || sub.lists.links.iter().any(|link| {
+                let other = terrain.sub_sector_of_id(link.id);
+                other == 0
+                    || !sub.lists.neighbors.contains(&other)
+                    || [link.first, link.second].iter().any(|&h| h != 0 && !known(h))
+            })
         {
             return Err("invalid storm sector link");
         }
+    }
+    if terrain.sector_size > 0 {
+        path_tiles(world, terrain, map)?;
     }
     let continents = terrain.table(EeAStarCmTable::Continents);
     if continents.len() < 2
@@ -87,7 +385,7 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
 }
 
 impl<'a> TerrainArchive<'a> {
-    /// Save a dense row-major map installed with StormTerrain. Terrain alone
+    /// Save a square or diamond map and its weather or native path graph. Terrain alone
     /// cannot restore placement, so reject any occupied lists.
     pub fn save(world: &World) -> Result<Vec<u8>> {
         Self::save_grid(world, None)
@@ -119,12 +417,16 @@ impl<'a> TerrainArchive<'a> {
         let (side, count) = layout(map)?;
         if map.grid_len() != count
             || map.tile_array_len() != count
-            || map.fields.mNextTile as usize != count
+            || map.fields.mNextTile as usize > count
             || map.fields.mTileArrayCount as usize != count
             || !map.tile_runs.is_empty()
             || map.l1955ec != 0
         {
             return Err("expected a complete generated grid");
+        }
+        let diamond = (map.fields.mNextTile as usize) < count;
+        if diamond {
+            check_diamond(map)?;
         }
         routes(world, terrain)?;
         if !occupied
@@ -152,10 +454,18 @@ impl<'a> TerrainArchive<'a> {
         } else {
             0
         };
-        let mut out = if occupied || region_size != 0 {
-            let mut header = SPATIAL.to_vec();
+        let sight = map.terrain.tile_rows().iter().flat_map(|row| &row.items).any(|t| t.reference_count != 0);
+        let mut out = if diamond || sight || occupied || region_size != 0 {
+            let mut header = if diamond {
+                DIAMOND
+            } else if sight {
+                SIGHT
+            } else {
+                SPATIAL
+            }
+            .to_vec();
             header.extend(region_size.to_le_bytes());
-            header.push(u8::from(occupied));
+            header.push(u8::from(occupied) | (u8::from(diamond && sight) << 1));
             header
         } else {
             MAGIC.to_vec()
@@ -173,9 +483,12 @@ impl<'a> TerrainArchive<'a> {
         }
         out.push(u8::from(r.mB195620));
         for i in 0..count {
-            let t = map.tile_by_grid_index(i).ok_or("missing generated tile")?;
-            if !std::ptr::eq(t, map.tile_by_array_index(i).unwrap())
-                || (!occupied && !t.is_units_empty())
+            let t = map.tile_by_array_index(i).unwrap();
+            let unused = i >= map.fields.mNextTile as usize;
+            if (!diamond && map.tile_by_grid_index(i).is_none_or(|slot| !std::ptr::eq(t, slot)))
+                || ((!occupied || unused) && !t.is_units_empty())
+                // Region saves only carry AI values for actual grid cells.
+                || (unused && t.ai_value() != 0)
                 || !t.doppelgangers().is_empty()
                 || t.visibility_words().len() != map.words_per_tile()
                 || !t.height().is_finite()
@@ -192,7 +505,6 @@ impl<'a> TerrainArchive<'a> {
         if map.terrain.tile_row_count() != 0 {
             if map.terrain.tile_row_count() != r.mSize as usize
                 || map.terrain.point_rows().iter().flat_map(|row| &row.items).any(|p| !p.z.is_finite())
-                || map.terrain.tile_rows().iter().flat_map(|row| &row.items).any(|t| t.reference_count != 0)
             {
                 return Err("unsupported terrain mesh");
             }
@@ -200,6 +512,11 @@ impl<'a> TerrainArchive<'a> {
         }
         put_bytes(&mut out, mesh.contents())?;
         put_bytes(&mut out, &cm_io::write_regions_in(world, terrain))?;
+        if sight {
+            for tile in map.terrain.tile_rows().iter().flat_map(|row| &row.items) {
+                out.extend(tile.reference_count.to_le_bytes());
+            }
+        }
         Ok(out)
     }
 
@@ -219,17 +536,22 @@ impl<'a> TerrainArchive<'a> {
     }
 
     fn decode_grid(bytes: &'a [u8], placement: Option<(usize, usize)>) -> Result<Self> {
-        let (mut input, region_size, occupied) = if let Some(payload) = bytes.strip_prefix(SPATIAL) {
+        let diamond = bytes.starts_with(DIAMOND);
+        let (mut input, region_size, occupied, sight) = if let Some(payload) =
+            bytes.strip_prefix(DIAMOND).or_else(|| bytes.strip_prefix(SIGHT)).or_else(|| bytes.strip_prefix(SPATIAL))
+        {
             let mut input = Reader(payload);
             let size = i32::from_le_bytes(input.read()?);
-            let occupied = match input.read()? {
-                [0] if size > 0 => false,
-                [1] if size >= 0 => true,
-                _ => return Err("invalid terrain placement header"),
-            };
-            (input, size, occupied)
+            let [flags] = input.read()?;
+            if size < 0
+                || flags > (if diamond { 3 } else { 1 })
+                || (bytes.starts_with(SPATIAL) && flags == 0 && size == 0)
+            {
+                return Err("invalid terrain placement header");
+            }
+            (input, size, flags & 1 != 0, bytes.starts_with(SIGHT) || flags & 2 != 0)
         } else {
-            (Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?), 0, false)
+            (Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?), 0, false, false)
         };
         let mut map = Box::new(Map::new(f32::from_le_bytes(input.read()?)));
         let r = &mut map.rts;
@@ -273,9 +595,11 @@ impl<'a> TerrainArchive<'a> {
             if !height.is_finite() {
                 return Err("nonfinite tile height");
             }
-            let (index, _) = map.take_next_tile(height).ok_or("missing terrain tile")?;
-            map.set_grid_slot(i % size, i / size, Some(index));
+            if !diamond {
+                map.set_grid_slot(i % size, i / size, Some(i as u32));
+            }
             let tile = map.tile_by_array_index_mut(i).unwrap();
+            tile.set_height(height);
             for word in tile.visibility_words_mut() {
                 *word = u32::from_le_bytes(input.read()?);
             }
@@ -283,7 +607,7 @@ impl<'a> TerrainArchive<'a> {
         }
         let mesh = input.bytes()?;
         let regions = input.bytes()?;
-        if !input.0.is_empty() || regions.is_empty() {
+        if regions.is_empty() {
             return Err("invalid terrain sections");
         }
         if !mesh.is_empty() {
@@ -302,6 +626,36 @@ impl<'a> TerrainArchive<'a> {
                 return Err("invalid terrain mesh body");
             }
         }
+        map.fields.mNextTile = count as u32;
+        if diamond {
+            let slots = diamond_slots(&map)?;
+            let used = slots.iter().map(ExactSizeIterator::len).sum::<usize>();
+            if used >= count {
+                return Err("expected sparse diamond");
+            }
+            map.fields.mNextTile = used as u32;
+            for (index, slot) in slots.into_iter().flatten().enumerate() {
+                map.set_grid_slot(slot % size, slot / size, Some(index as u32));
+            }
+        }
+        if sight {
+            let mut any = false;
+            for y in 0..map.terrain.tile_row_count() {
+                let row = &map.terrain.tile_rows()[y];
+                let start = row.start;
+                for offset in 0..row.items.len() {
+                    let count = u16::from_le_bytes(input.read()?);
+                    any |= count != 0;
+                    map.terrain.set_tile_reference_count(start + offset as u32, y as u32, count);
+                }
+            }
+            if !any {
+                return Err("empty terrain sight references");
+            }
+        }
+        if !input.0.is_empty() {
+            return Err("trailing terrain bytes");
+        }
         Ok(Self { map, regions })
     }
 
@@ -318,7 +672,14 @@ impl<'a> TerrainArchive<'a> {
         let result =
             terrain.restore_loaded_in(world, self.regions).ok_or("invalid continent regions").and_then(|loaded| {
                 terrain.finish_region_restore(loaded);
-                routes(world, &terrain)
+                routes(world, &terrain)?;
+                // The game loader tolerates unknown optional corners by
+                // replacing them with null, and ignores duplicate map keys.
+                // A portable archive must retain every encoded link.
+                if cm_io::write_regions_in(world, &terrain) != self.regions {
+                    return Err("noncanonical terrain regions");
+                }
+                Ok(())
             });
         if let Err(error) = result {
             // The native loader stages areas as it reads. Only our own map

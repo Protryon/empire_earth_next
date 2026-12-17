@@ -264,19 +264,20 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         // moving space unit needs a break for the two recoil draws.
         let mut roll = None;
         let (sample, idle) = loop {
-            let result: Result<_, crate::units::cls_status::Recoil> =
-                crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-                    if let Some(strike) = &strike {
-                        strike.settle(step.world, step.key, roll.take())?;
+            let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                if let Some(strike) = &strike {
+                    if let Err(recoil) = strike.settle(step.world, step.key, roll.take()) {
+                        return Err((recoil, step.world.shared.random.clone()));
                     }
-                    let sample = ActionSample::read(step.world, unit, target);
-                    let idle = plan.kind == HitKind::CapitalSpecial
-                        && !super::retaliation::can_attack_in(step.world, unit, target);
-                    Ok((sample, idle))
-                });
+                }
+                let sample = ActionSample::read(step.world, unit, target);
+                let idle = plan.kind == HitKind::CapitalSpecial
+                    && !super::retaliation::can_attack_in(step.world, unit, target);
+                Ok((sample, idle))
+            });
             match result {
                 Ok(done) => break done,
-                Err(recoil) => roll = Some(recoil.draw()),
+                Err((recoil, random)) => roll = Some(recoil.sample(random.generate(), random.generate())),
             }
         };
         if let Some(sample) = sample {

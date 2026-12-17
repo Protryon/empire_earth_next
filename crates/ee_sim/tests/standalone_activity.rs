@@ -576,7 +576,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 PathWork::Reply(PathRequest { path: search(&source), unit_ids: vec![id as i32], ..Default::default() });
             assert!(GameGroups::for_owner(&source).prepare_path(g as G, reply, None).is_none());
             if with_weather && id == B {
-                source.shared().environment.install_manager(7);
+                source.update(|world| world.storms.install_manager(7));
                 let mut rain = StormState {
                     fields: new_fields(STORM_RAIN),
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
@@ -584,7 +584,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 };
                 let footprint = rain.route.footprint(&source, STORM_RAIN.into(), &source.shared().random);
                 rain.begin(&source, footprint.tiles);
-                source.shared().environment.add_state(7, footprint.handle as usize, rain);
+                source.update(|world| world.storms.add_state(7, footprint.handle as usize, rain));
                 server.weather = Some(WeatherManager::Installed { manager: 7, schedule: StormSchedule::default() });
             }
         }

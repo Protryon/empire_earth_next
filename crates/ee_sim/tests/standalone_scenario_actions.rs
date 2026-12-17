@@ -157,20 +157,23 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
     let mut s = Session::new();
     let off = EeScenarioEffectFields { mType: 5, mGameAction: 6, mIsOn: false, ..Default::default() };
     assert_eq!(s.execute(off), Err(EffectError::Unsupported { kind: 5, action: 6 }));
-    let shared = s.owner.shared();
-    let env = &shared.environment;
-    env.install_manager(1);
-    for manager in [1, 2] {
-        env.add_state(manager, manager * 11, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
-    }
-    env.add_state(1, 33, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+    s.owner.update(|world| {
+        let env = &mut world.storms;
+        env.install_manager(1);
+        for manager in [1, 2] {
+            env.add_state(manager, manager * 11, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+        }
+        env.add_state(1, 33, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+    });
     s.execute(off).unwrap();
     s.execute(off).unwrap();
-    assert_eq!(env.enabled_manager(), None);
-    assert!(env.storm_handles(1).is_empty());
-    assert_eq!(env.storm_handles(2), [22]);
+    assert_eq!(s.owner.inspect(|world| world.storms.enabled_manager()), None);
+    s.owner.inspect(|world| {
+        assert!(world.storms.storm_handles(1).is_empty());
+        assert_eq!(world.storms.storm_handles(2), [22]);
+    });
     s.execute(EeScenarioEffectFields { mIsOn: true, ..off }).unwrap();
-    assert_eq!(env.enabled_manager(), Some(1));
+    assert_eq!(s.owner.inspect(|world| world.storms.enabled_manager()), Some(1));
     use ee_sim::world::{environment::WeatherProjection, outputs::Output::ScenarioWeather};
     assert_eq!(
         s.owner.update(World::take_outputs).unwrap(),
@@ -179,8 +182,10 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
             ScenarioWeather(WeatherProjection { manager: 1, enabled: true, removed: vec![] }),
         ]
     );
-    assert!(env.storm_handles(1).is_empty());
-    assert_eq!(env.storm_handles(2), [22]);
+    s.owner.inspect(|world| {
+        assert!(world.storms.storm_handles(1).is_empty());
+        assert_eq!(world.storms.storm_handles(2), [22]);
+    });
 }
 
 #[test]
@@ -245,8 +250,10 @@ fn points_and_departure_notices_follow_commits_and_respect_the_defeat_guard() {
         assert_eq!(civ.mAvailablePoints, 42);
         assert!(!civ.mNoPointsAdded);
     });
-    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(BlinkCivilization)]));
-    s.owner.shared().defeat_guard.configure(true);
+    s.owner.update(|world| {
+        assert_eq!(world.take_outputs(), Some(vec![Notice(BlinkCivilization)]));
+        world.defeat_guard.configure(true);
+    });
     s.execute(action(7, 2)).unwrap();
     assert_eq!(s.owner.update(World::take_outputs), None);
     s.execute(action(8, 0)).unwrap();

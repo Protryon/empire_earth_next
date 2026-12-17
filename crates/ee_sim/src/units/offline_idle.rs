@@ -1,20 +1,25 @@
 //! Portable subset of a complex unit. The production complex save
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
-use super::{ambient::Ambient, orders::Orders, worker::Worker};
-use crate::ids::ActionHandle;
+use super::{ambient::Ambient, flight::Flight, orders::Orders, worker::Worker};
+use crate::ids::{ActionHandle, SavedUnitId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
 // Both a zero-initialized record and the explicitly cleared research slot
 // occur in running sessions. Preserve the distinction without admitting a job.
-const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
+pub(super) const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
     pub(super) orders: Orders,
+    pub(super) flight: Option<Flight>,
     pub(super) worker: Option<Box<Worker>>,
     pub(super) ambient: Option<Ambient>,
+    pub(super) last_attacker: Option<SavedUnitId>,
+    // Creation initializes growth, color and the empty exit slot together.
+    // Store the sampled angle without consuming another physics draw.
+    initial_angle: Option<f32>,
     last_hp: i32,
     power: i32,
     regeneration: i32,
@@ -33,19 +38,36 @@ pub(super) struct Idle {
     paid: bool,
     research_cleared: bool,
     pub(super) roll_bits: u32,
+    pub(super) jobs: Option<Box<super::production::Production>>,
+    // Script detachment can target a producer or a unit without a
+    // movement model. Workers already store their own AI state.
+    ai_state: i32,
+    paused: bool,
     production: i32,
     foundation: bool,
     shift: bool,
 }
 
 impl Idle {
-    pub(super) fn capture(world: &crate::World, unit: &crate::world::Unit) -> std::result::Result<Self, &'static str> {
+    pub(super) fn capture(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        last_attacker: Option<SavedUnitId>,
+    ) -> std::result::Result<Self, &'static str> {
         let cx = &unit.complex;
         let worker = Worker::capture(world, unit)?;
+        let flight = Flight::capture(world, unit)?;
         let idle = Self {
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
+
+            paused: worker.is_none() && cx.mIsAnimationPaused,
+            ai_state: if worker.is_none() { cx.mAIState } else { 0 },
+            initial_angle: (worker.is_some() && cx.mExitingUnitID == -1 && cx.mF220.is_finite() && flight.is_none())
+                .then_some(cx.mF220),
+            flight,
             worker,
+            last_attacker,
             last_hp: cx.mLastHitPoints,
             power: cx.mPower,
             regeneration: cx.mRegenerationTimer,
@@ -64,6 +86,7 @@ impl Idle {
             paid: cx.mIsPaidFor,
             research_cleared: cx.mCurrentResearch == TECH_NONE,
             roll_bits: cx.mRoll.to_bits(),
+            jobs: super::production::Production::capture(world, unit)?,
             production: cx.mProductionTime,
             foundation: cx.mIsFoundation,
             shift: cx.mHasShiftQueuedBuild,
@@ -73,6 +96,7 @@ impl Idle {
         // Validate the two aliases against their owned queues once all owners are known.
         let mut restored = idle.fields(cx.mCommand);
         // Each counted attacker must match a retained target in the complete goal archive.
+        restored.mLastAttacker = cx.mLastAttacker;
         restored.mNumAttackers = cx.mNumAttackers;
         // Counted construction goals restore this field once per participating worker.
         restored.mNumBuilders = cx.mNumBuilders;
@@ -88,6 +112,8 @@ impl Idle {
         restored.mGoalState = cx.mGoalState;
         restored.mActiveGoal = cx.mActiveGoal;
         restored.mActiveGroup = cx.mActiveGroup;
+        // The route catalog validates each point and rebinds its route after installation.
+        restored.mPatrolGroup = cx.mPatrolGroup;
         if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
@@ -97,6 +123,8 @@ impl Idle {
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
         let mut fields = EeUnitsComplexUnitFields {
             mCommand: command,
+            mAIState: self.ai_state,
+            mIsAnimationPaused: self.paused,
             mRoll: f32::from_bits(self.roll_bits),
             mProductionTime: self.production,
             mIsFoundation: self.foundation,
@@ -123,8 +151,20 @@ impl Idle {
             mCurrentResearch: if self.research_cleared { TECH_NONE } else { 0 },
             ..Default::default()
         };
+        if let Some(angle) = self.initial_angle {
+            fields.mF220 = angle;
+            fields.mGrowth = 1.;
+            fields.mExitingUnitID = -1;
+            fields.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+        }
+        if let Some(jobs) = &self.jobs {
+            jobs.apply(&mut fields);
+        }
         if let Some(worker) = &self.worker {
             worker.apply(&mut fields);
+        }
+        if let Some(flight) = &self.flight {
+            flight.apply(&mut fields);
         }
         fields
     }
@@ -161,25 +201,53 @@ impl Idle {
         if let Some(worker) = &self.worker {
             worker.write(file)?;
         }
+        if let Some(flight) = &self.flight {
+            flight.write(file)?;
+        }
         if self.roll_bits != 0 {
             file.write_u32(self.roll_bits)?;
         }
-        if self.has_construction() {
+        if self.has_extension() {
             file.write_i32(self.production)?;
-            file.write_u8(u8::from(self.foundation) | u8::from(self.shift) << 1)?;
+            file.write_u8(
+                u8::from(self.foundation)
+                    | u8::from(self.shift) << 1
+                    | u8::from(self.jobs.is_some()) << 2
+                    | u8::from(self.ai_state != 0) << 3
+                    | u8::from(self.paused) << 4
+                    | u8::from(self.last_attacker.is_some()) << 5
+                    | u8::from(self.initial_angle.is_some()) << 6,
+            )?;
+            if let Some(jobs) = &self.jobs {
+                jobs.write(file)?;
+            }
+            if self.ai_state != 0 {
+                file.write_i32(self.ai_state)?;
+            }
+            if let Some(id) = self.last_attacker {
+                file.write_u32(id.raw())?;
+            }
+            if let Some(angle) = self.initial_angle {
+                file.write_f32(angle)?;
+            }
         }
         Ok(())
     }
 
-    pub(super) fn has_construction(&self) -> bool {
-        self.production != 0 || self.foundation || self.shift
+    pub(super) fn has_extension(&self) -> bool {
+        self.production != 0
+            || self.foundation
+            || self.shift
+            || self.jobs.is_some()
+            || self.ai_state != 0
+            || self.paused
+            || self.last_attacker.is_some()
+            || self.initial_angle.is_some()
     }
-    pub(super) fn read(
-        file: &mut MemoryBuffer,
-        has_roll: bool,
-        has_construction: bool,
-        detached: bool,
-    ) -> Result<Self> {
+    pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
+        let has_roll = kind & super::WITH_ROLL != 0;
+        let has_extension = kind & super::WITH_EXTENSION != 0;
+        let detached = kind & super::DETACHED_FROM_AI != 0;
         let last_hp = file.read_i32()?;
         let power = file.read_i32()?;
         let regeneration = file.read_i32()?;
@@ -196,12 +264,18 @@ impl Idle {
             return Err(Error::Failed);
         }
         let mut state = Self {
+            initial_angle: None,
+            last_attacker: None,
+            jobs: None,
+            ai_state: 0,
+            paused: false,
             production: 0,
             foundation: false,
             shift: false,
             orders: if flags & 16 != 0 { Orders::read(file)? } else { Orders::default() },
             ambient: if flags & 32 != 0 { Some(Ambient::read(file)?) } else { None },
             worker: if flags & 64 != 0 { Some(Box::new(Worker::read(file)?)) } else { None },
+            flight: if kind & super::WITH_FLIGHT != 0 { Some(Flight::read(file)?) } else { None },
             last_hp,
             power,
             regeneration,
@@ -229,12 +303,32 @@ impl Idle {
                 0
             },
         };
-        if has_construction {
+        if has_extension {
             state.production = file.read_i32()?;
             let bits = file.read_u8()?;
             state.foundation = bits & 1 != 0;
             state.shift = bits & 2 != 0;
-            if bits > 3 || !state.has_construction() {
+            if bits & 4 != 0 {
+                state.jobs = Some(Box::new(super::production::Production::read(file, state.research_cleared)?));
+            }
+            if bits & 8 != 0 {
+                state.ai_state = file.read_i32()?;
+                if state.worker.is_some() || state.ai_state == 0 {
+                    return Err(Error::Failed);
+                }
+            }
+            state.paused = bits & 16 != 0;
+            if bits & 32 != 0 {
+                state.last_attacker = Some(SavedUnitId::new(file.read_u32()?));
+            }
+            if bits & 64 != 0 {
+                let angle = file.read_f32()?;
+                if !angle.is_finite() || state.worker.is_none() || state.flight.is_some() {
+                    return Err(Error::Failed);
+                }
+                state.initial_angle = Some(angle);
+            }
+            if bits > 127 || (state.paused && state.worker.is_some()) || !state.has_extension() {
                 return Err(Error::Failed);
             }
         }
