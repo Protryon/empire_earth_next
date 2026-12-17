@@ -25,8 +25,8 @@ use super::P;
 const KESE_OK: i64 = 0;
 /// float.h `_PC_53`: the FPU's 53-bit precision.
 const PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
-/// `kPixelFormatZPrefer16` (Empire Earth.cpp static_asserts it).
-const PIXEL_FORMAT_Z_PREFER_16: i64 = 12;
+/// `kPixelFormatZPrefer16`.
+const PIXEL_FORMAT_Z_PREFER_16: u32 = ee_render::gestate::PixelFormatId::ZPrefer16 as u32;
 /// The start-up's game view (in 1600 x 1200 layout units; .rdata 0x442090..0x4420a8) and the water ripple.
 const START_VIEW: GeRectangle = GeRectangle { bottom: 1085.0, left: 0.0, right: 1600.0, top: 35.0 };
 const START_WATER_RIPPLE: [f32; 3] = [3.1415927, 0.025, 0.05];
@@ -234,7 +234,7 @@ fn screen() -> i64 {
 /// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
 /// fog type, the projection mode and the vsync.
 fn render_states(screen: i64, projection: bool) {
-    use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
+    use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings_snapshot();
     r.set_fog_type(0);
@@ -250,13 +250,13 @@ fn render_states(screen: i64, projection: bool) {
         s.set_ambient_color([1.0; 3]);
         s.set_ambient_intensity(0.0);
         s.color_keying = 1;
-        s.culling = GECullMode::kCullCW as u32;
+        s.culling = CullMode::Cw as u32;
         s.lighting = 1;
         s.specular = 0;
-        s.z_buffer = GEZBufferMode::kZBufferDisabled as u32;
-        s.z_compare = GECompareFunction::kCompareLessEqual as u32;
+        s.z_buffer = ZBufferMode::Disabled as u32;
+        s.z_compare = CompareFunction::LessEqual as u32;
         s.alpha_testing = 1;
-        s.alpha_compare = GECompareFunction::kCompareGreater as u32;
+        s.alpha_compare = CompareFunction::Greater as u32;
         s.alpha_ref = 0.0;
         let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
         s.ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };
@@ -367,8 +367,7 @@ pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::Camer
         true,
     );
     super::app_direct_ops::window_resize(640, 480);
-    // kPixelFormatZPrefer16
-    let r = super::app_direct_ops::rast_activate_screen(false, PIXEL_FORMAT_Z_PREFER_16 as u32);
+    let r = super::app_direct_ops::rast_activate_screen(false, PIXEL_FORMAT_Z_PREFER_16);
     verify(r == KESE_OK, 1346);
     set_game_view(camera, START_VIEW);
     render_states(screen(), true);
@@ -619,10 +618,10 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
         origin[0] + super::gfxops_direct::window_size(false) as f32,
         origin[1] + super::gfxops_direct::window_size(true) as f32,
     ];
-    if !super::rast::rast_on(screen as u32).primary_surface().is_null() {
+    if super::rast::rast_on(screen as u32).primary_surface().is_some() {
         super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
     }
-    if !super::rast::rast_on(screen as u32).secondary_surface().is_null() {
+    if super::rast::rast_on(screen as u32).secondary_surface().is_some() {
         super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     }
     let mode = super::app_direct_ops::screen_mode(screen as u32, Some(index));
@@ -707,7 +706,8 @@ pub fn ee_gamecpp_startup_menu_screen(
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
 pub fn ee_gamecpp_startup_graphics_shutdown() {
-    ee_render::model_cache::cache().remove_all();
+    // a root someone still holds stays cached
+    let _ = ee_render::model_cache::cache().remove_all();
     super::texture_manager::clear();
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
     super::app_direct_ops::screen_release_window();
@@ -718,7 +718,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::rast::rast().deactivate();
     super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
-    ee_render::model_cache::cache().remove_all();
+    let _ = ee_render::model_cache::cache().remove_all();
 }
 
 /// `kThreadMessageQuit`: every thread's message loop stops on it.
@@ -810,7 +810,8 @@ pub fn ee_gamecpp_startup_change_screen(
         {
             let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
             let surf = super::rast::rast_on(sid).secondary_surface();
-            crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf as usize);
+            let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
+            crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf);
         }
     }
     let mut host = super::camera_io::CameraIoHost::new(owner, camera);

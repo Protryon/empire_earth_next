@@ -63,11 +63,28 @@ pub struct CemFrame {
     pub bbox: Vec<f32>,
 }
 
+/// Why a model was not loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelError {
+    /// The reader refused the model (no polygons, vertices, materials or frames, or a model after a refused
+    /// sub-model in the same file): `kErrorFailed`.
+    Refused,
+}
+
+impl ModelError {
+    /// The original's status code (`kErrorFailed`, 9).
+    pub fn status(self) -> i32 {
+        match self {
+            ModelError::Refused => 9,
+        }
+    }
+}
+
 /// A model as `GEModel::StoreLoaded` takes it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CemModel {
-    /// The model's result (`kErrorOK` = 0).
-    pub result: i32,
+    /// Whether the model loaded.
+    pub result: Result<(), ModelError>,
     /// The counts the model's arrays are allocated with (`AllocateInternalData`); none for a refused model.
     pub counts: Option<Counts>,
     pub name: Vec<u8>,
@@ -79,6 +96,35 @@ pub struct CemModel {
     pub frames: Vec<CemFrame>,
     /// The sub-models (each with its own result).
     pub sub_models: Vec<CemModel>,
+}
+
+impl CemModel {
+    /// A model the reader refused: no counts, nothing stored.
+    pub fn refused() -> Self {
+        CemModel { result: Err(ModelError::Refused), ..CemModel::default() }
+    }
+
+    /// The load's status code (`kErrorOK` 0, else the error's).
+    pub fn status(&self) -> i32 {
+        self.result.map_or_else(ModelError::status, |()| 0)
+    }
+}
+
+impl Default for CemModel {
+    /// An empty model that loaded.
+    fn default() -> Self {
+        CemModel {
+            result: Ok(()),
+            counts: None,
+            name: Vec::new(),
+            center: Vec::new(),
+            lods: Vec::new(),
+            materials: Vec::new(),
+            tag_point_names: Vec::new(),
+            frames: Vec::new(),
+            sub_models: Vec::new(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -98,7 +144,9 @@ mod tests {
 
     #[test]
     fn a_refused_model_stores_nothing() {
-        let m = CemModel { result: 9, ..CemModel::default() };
+        let m = CemModel::refused();
         assert!(m.counts.is_none() && m.frames.is_empty() && m.sub_models.is_empty());
+        assert_eq!(m.status(), 9);
+        assert_eq!(CemModel::default().status(), 0);
     }
 }

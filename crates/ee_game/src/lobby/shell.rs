@@ -425,7 +425,8 @@ mod game {
     }
 
     fn back_buffer_size() -> Option<[i32; 2]> {
-        let surface = crate::gamecpp::rast::rast().secondary_surface() as usize;
+        let surface = crate::gamecpp::rast::rast().secondary_surface();
+        let surface = surface.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         (surface != 0).then(|| {
             [crate::rts::ge_direct::surf_width(surface) as i32, crate::rts::ge_direct::surf_height(surface) as i32]
         })

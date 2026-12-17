@@ -160,7 +160,7 @@ pub fn quake<H: Effect3DHost>(
             {
                 r.transformation = t;
             }
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             r.bounding_radius = length;
             OK
         }
@@ -181,7 +181,7 @@ pub fn quake<H: Effect3DHost>(
         }
         // 0x4ecf53: the rows reshaped over the ground up to the front; a growing crack over space stops and holds
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result != OK {
                 return result;
             }
