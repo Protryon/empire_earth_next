@@ -120,6 +120,8 @@ pub use batch::RestoredBatch;
 
 #[path = "offline_checkpoint.rs"]
 mod checkpoint;
+#[path = "offline_group_routes.rs"]
+mod group_routes;
 #[path = "offline_sections.rs"]
 mod sections;
 

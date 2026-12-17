@@ -2,6 +2,7 @@
 //! definition, roster, unit archive, terrain, scenario, AI and input tape.
 //! Store no object addresses or runtime manager keys in this section.
 use super::{
+    group_routes::GroupRoutes,
     sections::{put_bytes, Reader},
     MatchArchive, Server, WeatherManager, WorldStore,
 };
@@ -15,22 +16,41 @@ use crate::{
 const V1: &[u8] = b"EETR\x01";
 const V2: &[u8] = b"EETR\x02";
 
+// Full match turns with graph owners precede the ordinary turn fields
+// with a stable group map and include the graph continuation with routes.
+const V3: &[u8] = b"EETR\x03";
+
 pub(super) fn has_turn_header(bytes: &[u8]) -> bool {
-    bytes.starts_with(V1) || bytes.starts_with(V2)
+    bytes.starts_with(V1) || bytes.starts_with(V2) || bytes.starts_with(V3)
 }
 
 impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
     /// External graph requests require the keyed weather API and are rejected here.
     pub fn checkpoint_turn(&self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
-        store.inspect(|world| self.checkpoint_turn_in(world))
+        store.inspect(|world| self.checkpoint_turn_in(world, None))
     }
 
-    pub(super) fn checkpoint_turn_in(&self, world: &crate::World) -> Result<Vec<u8>, &'static str> {
+    pub(super) fn checkpoint_turn_in(
+        &self,
+        world: &crate::World,
+        units: Option<&super::UnitArchive>,
+    ) -> Result<Vec<u8>, &'static str> {
         if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
             return Err("nonfinite daylight or wind");
         }
-        let mut out = V2.to_vec();
+        let (groups, requests) = if units.is_some_and(|units| units.player().is_none()) {
+            GroupRoutes::capture(world)?
+        } else {
+            Default::default()
+        };
+        let mut out = if requests.is_empty() {
+            V2.to_vec()
+        } else {
+            let mut out = V3.to_vec();
+            put_bytes(&mut out, &groups.encode())?;
+            out
+        };
         out.extend(world.collision_settings.unit().to_le_bytes());
         out.extend(world.collision_settings.flags().to_le_bytes());
         out.extend(world.collision_period().to_le_bytes());
@@ -46,11 +66,16 @@ impl Server {
         put_bytes(&mut out, &areas)?;
         if !matches!(self.weather, Some(WeatherManager::Installed { .. })) {
             let routes = if world.path_manager.is_some() {
-                pm::land::capture(world, false).map_err(|_| "unsupported land queue")?
+                pm::land::capture(world, !requests.is_empty()).map_err(|_| "unsupported land queue")?
             } else {
                 None
             };
             put_bytes(&mut out, routes.as_deref().unwrap_or_default())?;
+            if !requests.is_empty() {
+                let graph = StormSchedule::save_group_queue(world, &requests, routes.is_some())
+                    .map_err(|_| "unsupported group path queue")?;
+                put_bytes(&mut out, &graph)?;
+            }
         }
         match self.weather {
             None => out.push(0),
@@ -60,7 +85,7 @@ impl Server {
             }
             Some(WeatherManager::Installed { manager, schedule }) => {
                 let weather = schedule
-                    .save_routes_in(world, manager, &[], true, None)
+                    .save_routes_in(world, manager, &requests, true, None)
                     .map_err(|_| "unsupported weather queue")?;
                 put_bytes(&mut out, &weather)?;
                 // The cap controls whether the rain probe draws from the
@@ -90,8 +115,15 @@ impl Server {
         // V1 callers supplied the settings separately. Keep the installed
         // values for those saves. The sampled period can differ from the
         // value implied by the current budget after a command.
-        let (mut input, collision) = if let Some(payload) = bytes.strip_prefix(V2) {
+        let mut groups = None;
+        let (mut input, collision) = if let Some(payload) = bytes.strip_prefix(V2).or_else(|| bytes.strip_prefix(V3)) {
             let mut input = Reader(payload);
+            if bytes.starts_with(V3) {
+                if saved.and_then(|m| m.units.as_ref()).is_none_or(|units| units.player().is_some()) {
+                    return Err("group paths require a complete match roster");
+                }
+                groups = Some(GroupRoutes::decode(input.bytes()?)?);
+            }
             let unit = u32::from_le_bytes(input.read()?);
             let flags = u32::from_le_bytes(input.read()?);
             let settings =
@@ -113,6 +145,7 @@ impl Server {
         let casts = CalamityCheckpoint::decode(input.bytes()?).map_err(|_| "invalid cast archive")?;
         let areas = AreaCheckpoint::decode(input.bytes()?).map_err(|_| "invalid area archive")?;
         let routes = input.bytes()?;
+        let graph = if groups.is_some() && weather.is_none() { Some(input.bytes()?) } else { None };
         let [kind] = input.read()?;
         let deadline = match (kind, weather) {
             (0, None) => None,
@@ -136,7 +169,7 @@ impl Server {
             if let Some((settings, period)) = collision {
                 world.restore_collision(settings, period);
             }
-            if weather.is_none() && !routes.is_empty() {
+            if weather.is_none() && graph.is_none() && !routes.is_empty() {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }
             world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;
@@ -149,13 +182,34 @@ impl Server {
         if store.shared().clock.saved().mAreaEffectsClock.to_bits() != phase {
             return Err("inconsistent area clock");
         }
-        let weather = if let Some((manager, limit)) = weather {
-            let schedule = StormSchedule::restore_checkpoint(store, manager, limit, routes)
-                .map_err(|_| "invalid weather archive")?;
-            Some(WeatherManager::Installed { manager, schedule })
+        let (weather, handles) = if let Some((manager, limit)) = weather {
+            let (schedule, handles) = if groups.is_some() {
+                StormSchedule::restore_checkpoint_with_requests(store, manager, limit, routes)
+                    .map_err(|_| "invalid mixed group queue")?
+            } else {
+                (
+                    StormSchedule::restore_checkpoint(store, manager, limit, routes)
+                        .map_err(|_| "invalid weather archive")?,
+                    Default::default(),
+                )
+            };
+            (Some(WeatherManager::Installed { manager, schedule }), handles)
         } else {
-            deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
+            let handles = graph
+                .map(|bytes| StormSchedule::restore_group_queue(store, bytes, routes))
+                .transpose()
+                .map_err(|_| "invalid group path queue")?
+                .unwrap_or_default();
+            (deadline.map(|deadline| WeatherManager::ClockOnly { deadline }), handles)
         };
+        if let Some(groups) = groups {
+            if let Err(error) = store.update(|w| groups.install(w, &handles)) {
+                for h in handles.into_values() {
+                    crate::astar::request::cancel_and_release(store, h);
+                }
+                return Err(error);
+            }
+        }
         Ok(Self { cursor, time_of_day, yaw, weather })
     }
 }

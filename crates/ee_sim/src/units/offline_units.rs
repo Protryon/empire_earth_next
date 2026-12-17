@@ -8,8 +8,8 @@
 //! Complete rosters also preserve single-level cargo and off-map passenger records.
 //! Local, network and hot-key groups preserve selection order and formation sharing.
 //! Group checkpoints preserve running and pending orders, reservations and
-//! the finished list through the removal pass. Live path requests and
-//! attached effects remain unsupported.
+//! the finished list through the removal pass. Group path requests require
+//! the full match turn. Attached effects remain unsupported.
 #[path = "offline_units/group_lists.rs"]
 mod group_lists;
 #[path = "offline_units/group_order.rs"]
@@ -156,7 +156,7 @@ impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
     /// supported seat in a match with other kinds of units.
     pub fn capture(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new())
+        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new(), false)
     }
 
     /// A placed seat must cover the entire placement chain. Independent
@@ -164,7 +164,7 @@ impl UnitArchive {
     /// Update order and pending step queues require a full archive if they
     /// contain a unit owned by this seat.
     pub fn capture_player(world: &World, player: PlayerId) -> Result<Self, &'static str> {
-        Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new())
+        Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new(), false)
     }
 
     pub fn player(&self) -> Option<PlayerId> {
@@ -201,7 +201,8 @@ impl UnitArchive {
             let count = projectiles.entry(key).or_insert(0u32);
             *count = count.checked_add(1).ok_or("too many projectile holders")?;
         }
-        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles).map(Some)
+        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles, player.is_none())
+            .map(Some)
     }
 
     fn capture_scope(
@@ -210,6 +211,7 @@ impl UnitArchive {
         ids: &UnitsById,
         roster_only: bool,
         projectiles: &BTreeMap<UnitId, u32>,
+        with_group_routes: bool,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
@@ -367,7 +369,7 @@ impl UnitArchive {
         }
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
-        let selections = Selections::capture(world, ids, player, &mut extra)?;
+        let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
         queued.check_counts(world, ids, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
@@ -452,7 +454,7 @@ impl UnitArchive {
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
-        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new())?;
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new(), false)?;
         if !self.cargo.accepts(&current.cargo)
             || !self.queued.accepts(&current.queued)
             || !self.selections.accepts(&current.selections)

@@ -294,6 +294,10 @@ fn validate_routes(
     continuation: Option<Continuation>,
 ) -> Result<Vec<Search>> {
     schedule.validate(world, records)?;
+    validate_queue(world, continuation)
+}
+
+fn validate_queue(world: &crate::World, continuation: Option<Continuation>) -> Result<Vec<Search>> {
     let searches = if let Some(block) = continuation {
         if super::terrain::routing_hash(world) != Some(block.terrain) {
             return Err(Error::Failed);
@@ -505,4 +509,45 @@ fn rebuild_routes(
         }
     }
     Ok(())
+}
+
+// A match without weather still has the same shared graph and tile queues.
+// Reuse their continuation format without creating a dummy storm manager.
+#[cfg(not(test))]
+impl StormSchedule {
+    pub(crate) fn save_group_queue(world: &crate::World, requests: &[(u32, u64)], land: bool) -> Result<Vec<u8>> {
+        let queue = Continuation::capture(world, &[], requests, land)?.ok_or(Error::Failed)?;
+        let mut file = MemoryBuffer::new(256, true, 1);
+        queue.write(&mut file)?;
+        Ok(file.contents().to_vec())
+    }
+
+    pub(crate) fn restore_group_queue(store: &WorldStore, bytes: &[u8], land: &[u8]) -> Result<BTreeMap<u32, u64>> {
+        let mut file = MemoryBuffer::over(bytes.into(), 256, true);
+        let block = Continuation::read(&mut file, true)?;
+        if file.position() as usize != bytes.len() {
+            return Err(Error::Failed);
+        }
+        let searches = store.inspect(|w| -> Result<_> {
+            if !land.is_empty() {
+                pm::land::Prepared::read(w, land, false)?;
+            }
+            validate_queue(w, Some(block))
+        })?;
+        let mut handles = BTreeMap::new();
+        let result = rebuild_routes(store, &mut [], searches, &mut handles).and_then(|()| {
+            if !land.is_empty() {
+                store.update(|w| -> Result<()> {
+                    pm::land::Prepared::read(w, land, true)?.install(w);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            cancel(store, vec![], handles);
+            return Err(e);
+        }
+        Ok(handles)
+    }
 }

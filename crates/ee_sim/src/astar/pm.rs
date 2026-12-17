@@ -1661,6 +1661,27 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
+    /// Future group replies use the manager's next ID as their map key.
+    /// Restored handles may be different, but they must never reuse an
+    /// outstanding saved key.
+    #[cfg(not(test))]
+    pub(crate) fn request_cursor(&self) -> Option<i32> {
+        Some(self.slot.lock().unwrap().as_ref()?.next_request_id)
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn restore_request_cursor(&self, next: i32) -> bool {
+        let mut slot = self.slot.lock().unwrap();
+        let Some(manager) = slot.as_mut() else {
+            return false;
+        };
+        if manager.next_request_id > next {
+            return false;
+        }
+        manager.next_request_id = next;
+        true
+    }
+
     /// Queue order is part of the next update's shared expansion budget.
     pub(crate) fn checkpoint_graphs(
         &self,
