@@ -118,6 +118,11 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 12 then
+                    local _, invalid = ai.move(ids, 12, 3)
+                    local result, reason, n = ai.move(ids, 5, 3, {forced=true})
+                    memory.moved = invalid == "bad_argument" and result == "ok" and reason == "none" and n == 1
+                end
                 if memory.width == 10 then
                     local x, y = ai.find_site(33, 3, 3, {max=0})
                     memory.site = x == 3 and y == 3
@@ -954,9 +959,9 @@ fn installed_citizen_places_and_pays_for_one_wall_foundation() {
     check_wall_order(true);
 }
 
-fn check_wall_order(funded: bool) {
+fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
     use ee_sim::{
-        ids::ClassId,
+        ids::{ClassId, StatsHandle},
         units::{
             kinds::EE_OBJECT_COMPLEX_UNIT,
             player::{refs_of, with_ref},
@@ -967,12 +972,12 @@ fn check_wall_order(funded: bool) {
     let me = PlayerId::new(1).unwrap();
     let worker = store.update(|world| {
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 10;
-        map.terrain.create_flat_mesh(5, 5);
-        map.reserve_tiles(100);
-        map.reset_grid(100);
-        for y in 0..10 {
-            for x in 0..10 {
+        map.rts.mSize = width as i32;
+        map.terrain.create_flat_mesh(map.rts.mSize / 2, map.rts.mSize / 2);
+        map.reserve_tiles(width * width);
+        map.reset_grid(width * width);
+        for y in 0..width {
+            for x in 0..width {
                 let (tile, _) = map.take_next_tile(2.).unwrap();
                 map.set_grid_slot(x, y, Some(tile));
                 map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
@@ -1003,8 +1008,14 @@ fn check_wall_order(funded: bool) {
         stats.fields.mScale = 1.;
         stats.fields.mCostScale = 1.;
         let upgrade = world.register_upgrade(stats);
+        let mut citizen_stats = UnitClassUpgrade::new(Some(ClassId::new(17)));
+        citizen_stats.fields.mMaxVelocity = 1.;
+        citizen_stats.fields.mMaxHitPoints = 50;
+        citizen_stats.fields.mScale = 1.;
+        let worker_stats = world.register_upgrade(citizen_stats);
         let owner = world.player_mut(me).unwrap();
         owner.objects.upgrades.resize(35, 0);
+        owner.objects.upgrades[17] = worker_stats;
         owner.objects.upgrades[32] = upgrade;
         owner.rts.mNextUniqueID = 2;
         owner.saved.mResourceCaps[3] = 7;
@@ -1022,6 +1033,11 @@ fn check_wall_order(funded: bool) {
             row.fields.mTileSize = 1;
             row.fields.mBuildsOnElevation = true;
             row.fields.mTerrainTypes[0] = class == 33 || (funded && class == 32);
+            if class == 17 {
+                row.fields.mIsComplex = 1;
+                row.fields.mDomains = ee_sim::units::group::EE_MOVEMENT_LAND;
+                row.fields.mMaxVelocity = 1.;
+            }
             if class == 32 {
                 row.fields.mIsComplex = 1;
                 row.fields.mIsLandBuildingClass = true;
@@ -1038,12 +1054,51 @@ fn check_wall_order(funded: bool) {
         unit.rts.mTileY = 2;
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(ClassId::new(17));
+        unit.unit.mStats = StatsHandle::from_u64(worker_stats);
         unit.complex.mIsCommandable = true;
+        unit.complex.mIsBuilt = true;
+        unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
+            unit: unit.as_handle(),
+            ..Default::default()
+        }));
         let (key, worker) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         worker
     });
     with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), worker, true));
+    (store, player, worker)
+}
+
+#[test]
+fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
+    let (store, player, worker) = citizen_session(12, false);
+    play(&store, 1, &mut ReplyReplay::default());
+    let saved = script_save(&store, player);
+    let state = next_save::decode(&saved.strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    assert!(values.contains(&(OwnedKey::Str(b"moved".to_vec()), Value::Bool(true))), "{values:?}");
+    store.inspect(|world| {
+        let p = world.player(PlayerId::new(1).unwrap()).unwrap();
+        assert_eq!(p.rts.mSlot, 8);
+        assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+        let groups = p.group_lists.as_ref().unwrap();
+        assert_eq!(groups.running.len(), 1);
+        let group = world.groups().get_raw(groups.running[0]).unwrap();
+        assert_eq!(group.units, [worker]);
+        let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(group.goal).unwrap().state else {
+            panic!("missing location order")
+        };
+        assert!(location.forced_move);
+        assert_eq!(location.location[..2], [5.5, 3.5]);
+    });
+    retire(&store, player);
+}
+
+fn check_wall_order(funded: bool) {
+    use ee_sim::ids::ClassId;
+    let (store, player, worker) = citizen_session(10, funded);
+    let me = PlayerId::new(1).unwrap();
     play(&store, 1, &mut ReplyReplay::default());
     let saved = script_save(&store, player);
     let state = next_save::decode(&saved.strategy, 0).unwrap();
