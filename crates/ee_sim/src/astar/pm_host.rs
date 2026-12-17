@@ -131,7 +131,6 @@ fn points(tiles: Vec<(i64, i64)>) -> Vec<TilePoint> {
 /// generation. The previous goal can only be released outside this edit.
 pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, bool)> {
     let id = world.units().id_of_handle(unit)?;
-    #[cfg(not(test))]
     world.units_mut().add_holder(id);
     let w = &*world;
     let u = UnitView::from_world_id(w, id)?;
@@ -265,7 +264,6 @@ pub(super) fn resolve(world: &crate::World, id: u32) -> u64 {
     crate::units::ffi::UnitLookup::Held.resolve_in(world, id) as u64
 }
 
-#[cfg(not(test))]
 fn reference(owner: &dyn GameWorld, unit: u64, add: bool) {
     use crate::units::group_obj::GroupHost;
     let mut groups = crate::units::group_host::GameGroups::for_owner(owner);
@@ -275,9 +273,6 @@ fn reference(owner: &dyn GameWorld, unit: u64, add: bool) {
         groups.dereference_unit(unit);
     }
 }
-
-#[cfg(test)]
-fn reference(_owner: &dyn GameWorld, _unit: u64, _add: bool) {}
 
 pub(super) fn sector(world: &crate::World, obj: Obj) -> SubSector {
     let areas = world.areas();

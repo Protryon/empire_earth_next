@@ -262,7 +262,55 @@ enum Queue {
     Graph,
 }
 
+/// A zero return from release_holder leaves the last holder in place.
+/// The detached machine's existing release driver will run the destructor.
+pub(super) fn release_machine_holder(world: &mut crate::World, walker: u64) -> bool {
+    let Some(id) = world.units().id_of_handle(walker) else { return true };
+    world.units_mut().release_holder(id) != Some(0)
+}
+
+enum Retirement {
+    Machine,
+    Node(u32, crate::units::FinalRelease),
+}
+
+fn finish_walker(last: crate::units::FinalRelease, host: &mut dyn PathHost) {
+    #[cfg(not(test))]
+    last.finish(host.session());
+    #[cfg(test)]
+    let _ = (last, host);
+}
+
 impl Queue {
+    fn room(self, manager: &PathManager) -> bool {
+        match self {
+            Self::Tile => manager.spare_paths.len() < SPARE_PATH_MACHINES,
+            Self::Graph => manager.spare_graphs.len() < SPARE_GRAPH_MACHINES,
+        }
+    }
+
+    fn cache(self, manager: &mut PathManager, machine: u64) {
+        match self {
+            Self::Tile => manager.spare_paths.push_back(machine),
+            Self::Graph => manager.spare_graphs.push_back(machine),
+        }
+    }
+
+    fn release(self, host: &mut dyn PathHost, machine: u64, keep: bool) {
+        match self {
+            Self::Tile => host.release_tile(machine, keep),
+            Self::Graph if keep => host.release_graph(machine),
+            Self::Graph => host.delete_graph(machine),
+        }
+    }
+
+    fn delete(self, host: &mut dyn PathHost, machine: u64) {
+        match self {
+            Self::Tile => host.delete_tile(machine),
+            Self::Graph => host.delete_graph(machine),
+        }
+    }
+
     fn entries(self, manager: &mut PathManager) -> &mut VecDeque<u32> {
         match self {
             Self::Tile => &mut manager.paths,
@@ -317,10 +365,7 @@ impl Expansion {
         if m.pool == self.pool {
             return false;
         }
-        m.during_callback(host, |host| match self.queue {
-            Queue::Graph => host.delete_graph(self.machine),
-            Queue::Tile => host.delete_tile(self.machine),
-        });
+        m.during_callback(host, |host| self.queue.delete(host, self.machine));
         true
     }
 
@@ -458,12 +503,7 @@ impl PathManager {
             crate::units::FinalRelease::take(world, unit)
         });
         if let Some(last) = release {
-            self.resume_after(host, generation, saved, |host| {
-                #[cfg(not(test))]
-                last.finish(host.session());
-                #[cfg(test)]
-                let _ = (last, host);
-            });
+            self.resume_after(host, generation, saved, |host| finish_walker(last, host));
         }
     }
 
@@ -555,34 +595,68 @@ impl PathManager {
         host.claim_tile(self.spare_paths.pop_back(), TileSpec { map, kind })
     }
 
-    /// `ReleaseGraphMachine`
-    fn release_graph_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
-        if self.spare_graphs.len() < SPARE_GRAPH_MACHINES {
-            let pool = self.pool;
-            self.during_callback(host, |host| host.release_graph(machine));
-            if self.retired() {
-                return;
-            }
-            if self.pool == pool {
-                self.spare_graphs.push_back(machine);
-                return;
-            }
-        }
-        self.during_callback(host, |host| host.delete_graph(machine));
-    }
-
-    /// `ReleasePathMachine`
-    fn release_path_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
-        let keep = self.spare_paths.len() < SPARE_PATH_MACHINES;
+    /// A machine and its node usually retain the same walker. Release
+    /// those holders in order, making the spare visible before a possible
+    /// node destructor. The request remains attached until node reuse.
+    fn retire_machine(&mut self, host: &mut dyn PathHost, queue: Queue, machine: u64, node: Option<u32>) {
         let pool = self.pool;
-        self.during_callback(host, |host| host.release_tile(machine, keep));
+        let keep = queue.room(self);
+        let generation = self.installation.clone();
+        #[cfg(test)]
+        let generation = generation.filter(|_| !host.uses_fixture_units());
+        if let Some(generation) = generation {
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            let pending = self.publish(host.session(), destination, |world, manager| {
+                let released = match queue {
+                    Queue::Tile => super::path_search::Searches::retire(world, machine, keep),
+                    Queue::Graph => super::graph_search::GraphSearch::retire(world, machine, keep),
+                };
+                if !released {
+                    return Some(Retirement::Machine);
+                }
+                if keep {
+                    queue.cache(manager, machine);
+                }
+                let n = node?;
+                let id = std::mem::replace(&mut manager.node_mut(n).unit, EE_PATH_NO_UNIT);
+                if id != EE_PATH_NO_UNIT {
+                    let unit = super::pm_host::resolve(world, id);
+                    if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                        return Some(Retirement::Node(n, last));
+                    }
+                }
+                manager.free.push(n);
+                None
+            });
+            match pending {
+                None => return,
+                Some(Retirement::Node(n, last)) => {
+                    self.resume_after(host, generation, saved, |host| finish_walker(last, host));
+                    if self.pool == pool && !self.retired() {
+                        self.free.push(n);
+                    }
+                    return;
+                }
+                Some(Retirement::Machine) => {
+                    self.resume_after(host, generation, saved, |host| queue.release(host, machine, keep));
+                }
+            }
+        } else {
+            self.during_callback(host, |host| queue.release(host, machine, keep));
+        }
         if self.retired() {
             return;
         }
         if keep && self.pool == pool {
-            self.spare_paths.push_back(machine);
-        } else {
-            self.during_callback(host, |host| host.delete_tile(machine));
+            queue.cache(self, machine);
+        } else if keep || queue == Queue::Tile {
+            self.during_callback(host, |host| queue.delete(host, machine));
+        }
+        if let Some(n) = node {
+            if self.pool == pool && !self.retired() {
+                self.release_node(host, n);
+            }
         }
     }
 
@@ -596,14 +670,11 @@ impl PathManager {
     }
 
     fn recycle(&mut self, host: &mut dyn PathHost, queue: Queue, n: u32) {
-        let pool = self.pool;
-        match queue {
-            Queue::Tile => self.release_path_machine(host, self.node(n).path_machine),
-            Queue::Graph => self.release_graph_machine(host, self.node(n).graph_machine),
-        }
-        if self.pool == pool && !self.retired() {
-            self.release_node(host, n);
-        }
+        let machine = match queue {
+            Queue::Tile => self.node(n).path_machine,
+            Queue::Graph => self.node(n).graph_machine,
+        };
+        self.retire_machine(host, queue, machine, Some(n));
     }
 
     /// `FreePaths`
@@ -780,7 +851,7 @@ impl PathManager {
             self.auto_paths.push_back(n);
         } else {
             self.during_callback(host, |host| host.apply_graph(machine, start.target));
-            self.release_graph_machine(host, machine);
+            self.retire_machine(host, Queue::Graph, machine, None);
         }
         started
     }
@@ -880,8 +951,7 @@ impl PathManager {
             } else {
                 self.finish_path(host, n);
                 self.during_callback(host, |host| host.reset_tile(machine));
-                self.release_path_machine(host, machine);
-                self.release_node(host, n);
+                self.retire_machine(host, Queue::Tile, machine, Some(n));
             }
         }
     }
@@ -1579,7 +1649,7 @@ impl PathManager {
             }
             let machine = self.new_path_machine(host, s.m.fields[0] as i64, map);
             if !self.during_callback(host, |host| host.load_tile(machine, unit, &s.m, &s.lists)) {
-                self.release_path_machine(host, machine);
+                self.retire_machine(host, Queue::Tile, machine, None);
                 continue;
             }
             let n = self.new_node(host, 0, unit);
@@ -1653,7 +1723,7 @@ impl PathManager {
                 node.l34 = v[8];
                 restored.push(n);
             } else if machine != 0 {
-                self.release_graph_machine(host, machine);
+                self.retire_machine(host, Queue::Graph, machine, None);
             }
             if unit != 0 && !ok {
                 // (as the load did before 0.278)
