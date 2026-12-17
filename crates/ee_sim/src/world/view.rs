@@ -1691,6 +1691,19 @@ impl<'t> WorldView<'t> {
 }
 
 impl crate::World {
+    /// Worker-owned timers can run before an RTS header is installed.
+    /// Unlike game_time_ms, these follow the simulation's own running
+    /// clock even when a different header is visible during a load.
+    pub(crate) fn simulation_time_ms(&self) -> u32 {
+        self.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32)
+    }
+
+    /// Installed maps and rosters may substitute for published records
+    /// only in an explicit standalone match, never during staged loading.
+    pub(crate) fn standalone_match(&self) -> bool {
+        self.published_rts.is_none() && self.shared.clock.standalone_speed().is_some()
+    }
+
     /// Live games always follow their published state, even during setup.
     /// A staged live clock is not an installed standalone simulation clock.
     pub(crate) fn unit_clock(&self) -> Option<EeUnitsPhysicsSaved> {
