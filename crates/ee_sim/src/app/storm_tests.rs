@@ -127,7 +127,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     storm::step(&mut s, &mut h, 5, &random);
     let stay = expected.generate_range(15000., 45000.);
     assert_eq!((s.mState, s.mNextMoveTime), (7, ee_base::math::um::lrintf(stay * 2.) as u32 + 5));
-    assert_eq!(random.seed(), expected.seed());
+    assert_eq!(random.seed(), expected.seed);
     assert!(h.log.is_empty());
     // route again; the end time
     s.mState = 8;
