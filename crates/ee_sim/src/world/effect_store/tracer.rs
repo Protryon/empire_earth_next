@@ -5,6 +5,60 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 
+/// Geometry captured under the same borrow that checks unit admission.
+/// Weapon tags and the sampled attack point are resolved later, after the
+/// attachment is retained, so the original capture order is preserved.
+#[derive(Clone, Copy)]
+pub enum ProjectileLaunch {
+    Beam { tag: i32 },
+    Shot { target: ShotTarget, color: [f32; 3] },
+}
+
+#[derive(Clone, Copy)]
+pub struct ShotTarget {
+    location: GeTransformation,
+    scale: f32,
+}
+
+impl ShotTarget {
+    pub fn endpoint(self, tagged: bool, sampled: Ge3DPoint) -> Ge3DPoint {
+        let mut location = self.location;
+        if tagged {
+            crate::geom::tags::scale(&mut location, self.scale);
+        }
+        location.apply_point(sampled)
+    }
+}
+
+impl ProjectileLaunch {
+    pub fn prepare(
+        world: &crate::World,
+        entry: super::EffectEntry,
+        kind: super::GraphicKind,
+        from: Option<&crate::world::UnitView<'_>>,
+        to: Option<&crate::world::UnitView<'_>>,
+    ) -> Option<Self> {
+        use super::EffectEntry::{BetweenUnits, UnitToPoint};
+        match (entry, kind.0) {
+            (UnitToPoint | BetweenUnits, 0x40) => {
+                let shooter = from.expect("beam source").complex_unit_in(world).expect("beam shooter");
+                Some(Self::Beam { tag: shooter.complex_fields().mWeaponTagPoint as i32 })
+            }
+            (BetweenUnits, 0x21 | 0x26) => {
+                let target = to.expect("shot target").complex_unit_in(world).expect("complex target");
+                Some(Self::Shot {
+                    target: ShotTarget {
+                        location: GeTransformation { m: target.transform() },
+                        scale: target.model_scale(),
+                    },
+                    color: from.expect("shot source").player_in(world).map_or([0.0; 3], |p| p.color()),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The shot or shell holds its victim as its attachment. A beam holds the
 /// shooter there and has a second reference to its victim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,15 +112,45 @@ impl ShotFlight {
     /// Crossing the endpoint hits at the previous position. An exact
     /// landing still travels for this tick. Pulse cannon balls never hit.
     pub fn step(&mut self, path: &Ge3DLine, tick_time: f32, pulse_ball: bool) -> ShotStep {
+        self.advance(tick_time, pulse_ball).project(path)
+    }
+
+    fn advance(&mut self, tick_time: f32, pulse_ball: bool) -> ShotFrame {
         self.position += tick_time * self.speed;
-        if self.position <= 1.0 {
-            ShotStep::Travel(path.point_at(self.position))
+        let phase = if self.position <= 1.0 {
+            ShotPhase::Travel
         } else if !pulse_ball {
-            ShotStep::Hit(ProjectileHit::Shot)
+            ShotPhase::Hit
         } else if self.position < 1.5 {
-            ShotStep::Expand
+            ShotPhase::Expand
         } else {
-            ShotStep::Finished
+            ShotPhase::Finished
+        };
+        ShotFrame { position: self.position, phase }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ShotPhase {
+    Travel,
+    Hit,
+    Expand,
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotFrame {
+    pub position: f32,
+    phase: ShotPhase,
+}
+
+impl ShotFrame {
+    pub fn project(self, path: &Ge3DLine) -> ShotStep {
+        match self.phase {
+            ShotPhase::Travel => ShotStep::Travel(path.point_at(self.position)),
+            ShotPhase::Hit => ShotStep::Hit(ProjectileHit::Shot),
+            ShotPhase::Expand => ShotStep::Expand,
+            ShotPhase::Finished => ShotStep::Finished,
         }
     }
 }
@@ -155,6 +239,126 @@ pub struct TracerEvents {
     pub finished: bool,
 }
 
+/// A beam's deadline is determined by normalized age. Keep the repeated
+/// f32 additions, including the inclusive double hit at an exact boundary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeamClock {
+    age: f32,
+    timed: bool,
+    impact_created: bool,
+    duration: u32,
+    hit_age: f32,
+    impact_age: f32,
+    has_impact: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeamFrame {
+    age: f32,
+    impact_created: bool,
+    events: TracerEvents,
+}
+
+impl BeamClock {
+    pub fn new(beam: &Tracer, tick: &TracerTick) -> Self {
+        Self {
+            age: beam.age,
+            timed: beam.timed,
+            impact_created: beam.impact_created,
+            duration: tick.duration,
+            hit_age: tick.hit_age,
+            impact_age: tick.impact_age,
+            has_impact: tick.has_impact,
+        }
+    }
+
+    fn advance(&mut self, elapsed: f32) -> BeamFrame {
+        let mut events = TracerEvents::default();
+        if self.timed {
+            let previous = self.age;
+            self.age += elapsed / self.duration as f32;
+            if self.has_impact && !self.impact_created && self.age > self.impact_age {
+                events.impact = true;
+                self.impact_created = true;
+            }
+            if previous <= self.hit_age && self.hit_age <= self.age {
+                events.hit = Some(ProjectileHit::Beam);
+            }
+            events.finished = self.age > 1.0;
+        }
+        BeamFrame { age: self.age, impact_created: self.impact_created, events }
+    }
+}
+
+/// Created from the initialized effect, or the saved values on load.
+/// Aim and target replacement do not change an admitted deadline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProjectileClock {
+    Shot(ShotFlight),
+    Beam(BeamClock),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProjectileFrame {
+    Shot(ShotFrame),
+    Beam(BeamFrame),
+}
+
+impl ProjectileClock {
+    /// Admission follows setup (or file load), even if setup reported a
+    /// media error. Use the record's kind, since a borrowed table row can
+    /// revert to a different kind after construction.
+    pub fn admit(
+        kind: super::GraphicKind,
+        shot: ShotFlight,
+        beam: &Tracer,
+        table: &crate::world::graphic_effects::GraphicEffects,
+        graphic: usize,
+    ) -> Option<Self> {
+        match kind.0 {
+            0x21 | 0x26 => Some(Self::Shot(shot)),
+            0x40 => {
+                let tick = table
+                    .read(graphic, |row| TracerTick {
+                        duration: row.fields.mDuration,
+                        hit_age: row.fields.mParam5,
+                        impact_age: row.fields.mParam7,
+                        has_impact: row.linked[0] != 0,
+                        ..Default::default()
+                    })
+                    .unwrap_or_default();
+                Some(Self::Beam(BeamClock::new(beam, &tick)))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn advance(&mut self, elapsed: f32) -> ProjectileFrame {
+        match self {
+            Self::Shot(shot) => ProjectileFrame::Shot(shot.advance(elapsed, false)),
+            Self::Beam(beam) => ProjectileFrame::Beam(beam.advance(elapsed)),
+        }
+    }
+}
+
+impl ProjectileFrame {
+    /// A beam can lose its target between admission and impact.
+    pub fn hit(self, has_target: bool) -> Option<ProjectileHit> {
+        match self {
+            Self::Shot(shot) if shot.phase == ShotPhase::Hit => Some(ProjectileHit::Shot),
+            Self::Beam(beam) if has_target => beam.events.hit,
+            _ => None,
+        }
+    }
+
+    pub fn finished(self) -> bool {
+        match self {
+            Self::Shot(shot) => shot.phase == ShotPhase::Hit,
+            Self::Beam(beam) => beam.events.finished,
+        }
+    }
+}
+
 impl Tracer {
     /// Reset the lifetime while keeping the endpoints chosen by the caller.
     pub fn restart(&mut self) {
@@ -172,6 +376,11 @@ impl Tracer {
     /// Advance after aiming. An exact landing on the hit threshold also
     /// qualifies on the following tick. Impact and expiry are strict.
     pub fn step(&mut self, t: &TracerTick) -> TracerEvents {
+        let frame = BeamClock::new(self, t).advance(t.tick_time);
+        self.project(t, frame)
+    }
+
+    pub fn project(&mut self, t: &TracerTick, frame: BeamFrame) -> TracerEvents {
         let mut length = self.length;
         if length < 1.0 {
             length = 1.0;
@@ -187,20 +396,11 @@ impl Tracer {
         if self.width > t.max_width {
             self.width = t.restart_width;
         }
-        let mut events = TracerEvents::default();
-        if self.timed {
-            let previous = self.age;
-            self.age += t.tick_time / t.duration as f32;
-            if t.has_impact && !self.impact_created && self.age > t.impact_age {
-                events.impact = true;
-                self.impact_created = true;
-            }
-            if t.has_target && previous <= t.hit_age && t.hit_age <= self.age {
-                events.hit = Some(ProjectileHit::Beam);
-            }
-            if self.age > 1.0 {
-                events.finished = true;
-            }
+        self.age = frame.age;
+        self.impact_created = frame.impact_created;
+        let mut events = frame.events;
+        if !t.has_target {
+            events.hit = None;
         }
         events
     }

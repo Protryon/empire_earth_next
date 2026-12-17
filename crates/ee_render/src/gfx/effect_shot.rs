@@ -8,7 +8,7 @@
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
-use ee_sim::world::effect_store::tracer::{ShotFlight, ShotStep};
+use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
@@ -191,9 +191,16 @@ pub(crate) fn shot<H: Effect3DHost>(
         }
         EeGfxEffect3DOp::Step => {
             let s = &mut r.shot;
-            let mut flight = ShotFlight { position: s.position, speed: s.speed };
-            let step = flight.step(&s.path, g.tick_time, ball);
-            s.position = flight.position;
+            let step = if let Some(ProjectileFrame::Shot(frame)) = g.projectile {
+                s.position = frame.position;
+                frame.project(&s.path)
+            } else {
+                // Pulse balls and direct operations outside manager traversal.
+                let mut flight = ShotFlight { position: s.position, speed: s.speed };
+                let step = flight.step(&s.path, g.tick_time, ball);
+                s.position = flight.position;
+                step
+            };
             match step {
                 ShotStep::Travel(point) => {
                     r.transformation.m[0][3] = point.x;

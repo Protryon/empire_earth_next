@@ -1306,6 +1306,7 @@ fn facts_at(
     tick: EeGfxEffectTick,
 ) -> EeGfxGraphicFacts {
     let mut f = EeGfxGraphicFacts {
+        projectile: tick.projectile,
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
         game_time_bits: tick.game_time_bits,
