@@ -33,7 +33,6 @@ use super::wstr::{self, WStr};
 use super::{cptr, pa, ptr, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
-use ee_sim::unit_ids::EEUnitGoalKind as GK;
 
 use super::records::UnitKey;
 use ee_sim::units::group_obj::EeUnitsGroup;
@@ -45,13 +44,6 @@ const EFFECT_MOVE: i64 = 0xb8;
 const EFFECT_ATTACK: i64 = 0xb9;
 const EFFECT_TARGET: i64 = 0xba;
 const EFFECT_DISBAND: i64 = 0xbc;
-/// `kAIKindAircraftCarrier`, `kAIKindSpaceCarrier`, `kUnitTypeAirport`, `kGoalUnloadTransport`,
-/// `kUnitCategoryFortress`.
-const AI_KIND_AIRCRAFT_CARRIER: u32 = 0xf;
-const AI_KIND_SPACE_CARRIER: u32 = 0x27;
-const UNIT_TYPE_AIRPORT: u32 = 0x42;
-const MSG_GOAL_UNLOAD_TRANSPORT: i64 = 8;
-const UNIT_CATEGORY_FORTRESS: u32 = 0x1d;
 /// `kActionIdle`.
 const MSG_ACTION_IDLE: i64 = 5000;
 /// `kSoundButton2`, `kSoundIncomingChatMessage`, `kSoundClockTick`, `kSoundCashRegister`.
@@ -587,12 +579,6 @@ fn queue_add_time(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, i: i6
     assert!(change_timer_in(owner, cx as u64, i as usize, TimerUpdate::Extend { delay: ms }), "live goal queue");
 }
 
-/// An unload goal's `GetUnloadTransport()`.
-fn unload_transport(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> P {
-    ee_sim::units::goal_calls::unload_transport_in(owner, goal as u64) as P
-}
-
-/// Borrow the requested file name and the fixed saved-game directory for the duration of the request.
 fn with_save_names(m: P, f: impl FnOnce(&[u8], &[u8]) -> i32) -> i32 {
     f(&super::mrecord::string(m), b"data\\Saved Games\\")
 }
@@ -1255,177 +1241,42 @@ pub(super) fn disable_player_jit(pl: P) {
     }
 }
 
-/// EESendGroupCommand: the local command markers of a group order (move 0xb8, attack 0xb9, target 0xba, unload
-/// 0xbb) shown on the goal the units just queued, else on the first unit whose last goal fits.
-pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
-    let arena = crate::sim_world::cell();
-    let ee_sim::units::ag::GroupMarker { group, target, player_id, command, queue: goal_queue } = marker;
-    let (group, target) = (group as P, target as P);
-    let mut location;
-    let mut ground;
-    let mut selection = ee_sim::units::goals::MarkerQueue { index: goal_queue as u32, latest: 0 };
-    let ((mut formation, effects), count) = arena.inspect(std::panic::Location::caller(), |world| {
-        (group_obj::marker_assets(world, group as u64), group_obj::members(world, self::group(group)).len())
-    });
-    let mut markers: i32 = 0;
-    let mut done = false;
-    let mut handle: u32 = 0;
+/// The command captured the queue and destination. Only effect attachments
+/// need a live generation, never the current group or its replacement goals.
+pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::units::ag::GroupMarker) {
+    use crate::gamecpp::gameops_direct::{eff_at, eff_get, eff_unit};
+    use ee_sim::units::ag::MarkerPlacement;
     if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
         return;
     }
-    let attack_effect = effects.get(EFFECT_ATTACK as u32);
-    let move_effect = effects.get(EFFECT_MOVE as u32);
-    let target_effect = effects.get(EFFECT_TARGET as u32);
-    let fraction = count as f32 * 0.05f32;
-    let mut rounded = ee_base::math::um::lrintf(fraction) as i32;
-    if (rounded as f32) < fraction {
-        rounded += 1;
-    }
-    let step = if rounded == 0 { 1 } else { rounded };
-    if (1..=5).contains(&formation) {
-        formation = 1;
-    }
-    let local = |handle: u32| {
-        let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-        set_local(e, player_id as i32);
+    let resolve = |id| owner.inspect(std::panic::Location::caller(), |world| world.units().handle_of(id));
+    let (effect, unit, point) = match marker.placement {
+        MarkerPlacement::Move { unit, point } => {
+            let Some(handle) = resolve(unit) else { return };
+            (EFFECT_MOVE, handle, Some(point))
+        }
+        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, 0, Some(point)),
+        MarkerPlacement::TargetUnit(id) => {
+            let Some(handle) = resolve(id) else { return };
+            (EFFECT_TARGET, handle, None)
+        }
+        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
     };
-    let last_goal = |u: P, selection: &mut ee_sim::units::goals::MarkerQueue, scan: bool| {
-        let (goal, kind) =
-            ee_sim::units::rec::with_world_unit_in(arena, u as u64, |world, _, unit| selection.last(world, unit, scan))
-                .unwrap_or_default();
-        (goal as P, kind)
-    };
-    let has_location = |kind: u8| kind == GK::kGoalLocation as u8 || kind == GK::kGoalHealUnit as u8;
-    let mut i: u32 = 0;
-    while let Some(unit) = group_member(arena, group, i as usize) {
-        let slot = cf(unit).mFormationSlot;
-        if (formation != 0 || !(slot < 15))
-            && (formation != 1 || !(slot < 20))
-            && ((formation != 6 && formation != 7) || i % step as u32 != 0)
-        {
-            i += 1;
-            continue;
-        }
-        let class = ucf(unit_class(unit));
-        let scan = class.mAIKind == AI_KIND_AIRCRAFT_CARRIER
-            || class.mAIKind == AI_KIND_SPACE_CARRIER
-            || class.mUnitType == UNIT_TYPE_AIRPORT;
-        if !scan {
-            selection.index = goal_queue as u32;
-        }
-        let (goal, kind) = last_goal(unit, &mut selection, scan);
-        let index = selection.index;
-        if goal == 0 {
-            done = true;
-            i += 1;
-            continue;
-        }
-        if command == 0xb8 && has_location(kind) {
-            location = super::goal_location(arena, goal);
-            if crate::gamecpp::gameops_direct::map_tile(0, &[location.x as i32 as i64, location.y as i32 as i64], &[])
-                as usize
-                != 0
-            {
-                ground = super::map::world_ground_point(&location);
-                crate::gamecpp::gameops_direct::uc_ground_location(arena, unit_class(unit), &[ptr(&mut ground)], &[]);
-                if ground.z < 0.0 {
-                    ground.z = 0.0;
-                }
-                crate::gamecpp::gameops_direct::eff_at(
-                    unit,
-                    &[cptr(&ground), pa(move_effect), ptr(&mut handle), index as i64],
-                    &[],
-                );
-                local(handle);
-                done = true;
-            }
-            i += 1;
-            continue;
-        }
-        if command == 0xb9 {
-            if kind == GK::kGoalAttackUnit as u8 {
-                break;
-            }
-            if kind == GK::kGoalAttackGround as u8 {
-                ground = super::goal_location(arena, goal);
-                crate::gamecpp::gameops_direct::eff_at(
-                    0,
-                    &[cptr(&ground), pa(attack_effect), ptr(&mut handle), index as i64],
-                    &[],
-                );
-                local(handle);
-                return;
-            }
-        }
-        if command == 0xbb {
-            ground = super::goal_location(arena, goal);
-            // The location callback can replace the goal, so refresh its kind.
-            if i64::from(super::goal_kind(arena, goal)) == MSG_GOAL_UNLOAD_TRANSPORT {
-                let transport = unload_transport(arena, goal);
-                if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
-                    crate::gamecpp::gameops_direct::un_position(transport, &[ptr(&mut ground)], &[]);
-                }
-            }
-            crate::gamecpp::gameops_direct::eff_at(
-                unit,
-                &[cptr(&ground), pa(move_effect), ptr(&mut handle), index as i64],
-                &[],
-            );
-            let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-            markers += 1;
-            set_local(e, player_id as i32);
-            done = true;
-            if markers == 10 {
-                return;
-            }
-            i += 1;
-            continue;
-        }
-        if target != 0 {
-            if kind == GK::kGoalBuildRepair as u8
-                || kind == GK::kGoalGather as u8
-                || kind == GK::kGoalLoadGarrison as u8
-            {
-                break;
-            }
-            crate::gamecpp::gameops_direct::eff_unit(
-                target,
-                &[pa(target_effect), ptr(&mut handle), 0, 0, index as i64],
-                &[],
-            );
-        } else {
-            ground = super::goal_location(arena, goal);
-            crate::gamecpp::gameops_direct::eff_at(
-                0,
-                &[cptr(&ground), pa(target_effect), ptr(&mut handle), index as i64],
-                &[],
-            );
-        }
-        local(handle);
-        done = true;
-        break;
-    }
-    if done {
+    let effect = owner.shared().graphic_effects.get(effect as u32);
+    if effect == 0 {
         return;
     }
-    let mut i: u32 = 0;
-    while let Some(unit) = group_member(arena, group, i as usize) {
-        let (goal, kind) = last_goal(unit, &mut selection, false);
-        let index = selection.index;
-        if goal == 0 || !matches!(command, 0xb9 | 0xba) || !has_location(kind) {
-            i += 1;
-            continue;
-        }
-        location = super::goal_location(arena, goal);
-        ground = super::map::world_ground_point(&location);
-        crate::gamecpp::gameops_direct::uc_ground_location(arena, unit_class(unit), &[ptr(&mut ground)], &[]);
-        crate::gamecpp::gameops_direct::eff_at(
-            unit,
-            &[cptr(&ground), pa(move_effect), ptr(&mut handle), index as i64],
-            &[],
-        );
-        local(handle);
-        return;
+    let mut handle = 0u32;
+    let queue = i64::from(marker.queue);
+    if let Some([x, y, z]) = point {
+        let ground = Ge3DPoint { x, y, z };
+        eff_at(unit as P, &[cptr(&ground), pa(effect), ptr(&mut handle), queue], &[]);
+    } else {
+        eff_unit(unit as P, &[pa(effect), ptr(&mut handle), 0, 0, queue], &[]);
+    }
+    let effect = eff_get(0, &[i64::from(handle)], &[]) as P;
+    if effect != 0 {
+        set_local(effect, marker.player_id as i32);
     }
 }
 
