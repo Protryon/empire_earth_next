@@ -3055,7 +3055,7 @@ fn installed_replant_requires_farm_stats_before_spawning_eight_foundations() {
         unit_ids::EEUnitCategory,
         world::{UnitClass, UnitClassUpgrade},
     };
-    for ready in [false, true] {
+    for (ready, robotic) in [(false, false), (true, false), (true, true)] {
         let (store, player, _) = citizen_with_micro(
             16,
             false,
@@ -3068,12 +3068,12 @@ fn installed_replant_requires_farm_stats_before_spawning_eight_foundations() {
         );
         let granary = add_producer(&store, player, true);
         let seat = PlayerId::new(1).unwrap();
-        let farm = ClassId::new(42);
+        let farm = ClassId::new(if robotic { 0x33a } else { 42 });
         store.update(|world| {
             world.units_mut().get_by_handle_mut(granary).unwrap().rts.mTileNode = TileNodeHandle::from_u64(2);
             let mut row = UnitClass::new();
             row.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
-            row.fields.mUnitType = 42;
+            row.fields.mUnitType = farm.index() as u32;
             row.fields.mTechnology = 1701;
             row.fields.mTileSize = 2;
             row.fields.mIsComplex = 1;
@@ -3090,11 +3090,13 @@ fn installed_replant_requires_farm_stats_before_spawning_eight_foundations() {
                 if id == 1701 {
                     data.fields.mKind = 1;
                     data.fields.mMakesUnit = true;
-                    data.fields.mUnitClass = 42;
+                    data.fields.mUnitClass = farm.index() as i32;
                     data.classes.classes.push(52);
                     let flags = world.tech_mut().fields_mut(node);
                     flags.mIsAvailable = true;
                     flags.mIsAllowed = true;
+                } else {
+                    world.tech_mut().fields_mut(node).mIsResearched = robotic;
                 }
                 world.tech_mut().index_database_node(epoch, 0, node);
             }
@@ -3105,7 +3107,11 @@ fn installed_replant_requires_farm_stats_before_spawning_eight_foundations() {
                 stats.fields.mScale = 1.;
                 stats.fields.mCostScale = 1.;
                 let upgrade = world.register_upgrade(stats);
-                world.player_mut(seat).unwrap().objects.upgrades[farm.index()] = upgrade;
+                let upgrades = &mut world.player_mut(seat).unwrap().objects.upgrades;
+                if upgrades.len() <= farm.index() {
+                    upgrades.resize(farm.index() + 1, 0);
+                }
+                upgrades[farm.index()] = upgrade;
             }
         });
         run_order_probe(&store, player, ready);
