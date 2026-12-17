@@ -106,17 +106,27 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: u64, mode: i32, grow
     if !sea {
         return;
     }
-    let Some(roster) = crate::world::WorldView::from_world(world) else { return };
     let mut related = Vec::new();
-    for i in 1..roster.num_players() {
-        let Some(player) = roster.player(i as usize) else { continue };
-        let Some(owner) = world.player_by_handle(player.handle()) else { continue };
+    let mut collect = |owner: &crate::world::Player| {
         let mut handle = owner.objects.mFirstUnit.raw() as u64;
         while let Some(other) = world.units().get_by_handle(handle) {
             if other.unit.mUnitClass.and_then(|c| world.class(c)).is_some_and(|c| c.fields.mUnitType == kind) {
                 related.extend(other.unit.mComplexUnit);
             }
             handle = world.units().handle_of_opt(other.rts.mNext);
+        }
+    };
+    if let Some(roster) = crate::world::WorldView::from_world(world) {
+        for i in 1..roster.num_players() {
+            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.handle())) {
+                collect(owner);
+            }
+        }
+    } else {
+        for (id, player) in world.players() {
+            if id.raw() != 0 {
+                collect(player);
+            }
         }
     }
     for id in related {

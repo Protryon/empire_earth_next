@@ -1101,6 +1101,10 @@ fn jit_target(view: &mut dyn Simulation, unit: u64) -> Option<u64> {
     (view.hp(unit) > 0 && complex != 0).then_some(complex)
 }
 
+fn civ_timer_active(view: &mut dyn Simulation, local: u64) -> bool {
+    !view.civ_chosen(local) && !view.observer(local)
+}
+
 /// The players', the lobby's and the world's bodies.
 fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Option<PlayerOrder> {
     let order = match message_type {
@@ -1130,7 +1134,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
         }
         t::CIV_TIMER_EXPIRED => {
             let local = b.current();
-            if !b.h.inspect(|v| !v.civ_chosen(local) && !v.observer(local)) {
+            if !b.h.inspect(|v| civ_timer_active(v, local)) {
                 return None;
             }
             if b.m.u8(1) != 0 {

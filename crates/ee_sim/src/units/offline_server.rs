@@ -29,6 +29,7 @@ pub struct Batch<'a, 'b> {
 #[derive(Default)]
 pub struct Turn<'a> {
     pub local: Option<PlayerId>,
+    pub message_fields: &'a [replay::Supplement<'a>],
     pub scenario_game: bool,
     pub scripts: Option<Scripts<'a>>,
     pub scenario: OfflineInputs<'a>,
@@ -91,7 +92,10 @@ impl Server {
                 cheats_enabled: input.cheats_enabled,
                 victory: turn.round.as_ref().map(|round| round.victory),
             };
-            self.cursor.play(store, rules, input.header, input.messages).map_err(ServerError::Input)?;
+            let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields };
+            self.cursor
+                .play_with_local(store, rules, input.header, input.messages, local)
+                .map_err(ServerError::Input)?;
         }
         if let Some(round) = turn.round.as_mut() {
             if let Some(speed) = clock.standalone_speed() {
