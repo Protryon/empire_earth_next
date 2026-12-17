@@ -57,6 +57,8 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     unit.unit.mHitPoints = 40;
     unit.complex.mIsBuilt = true;
     unit.complex.mIsCommandable = true;
+    unit.complex.mIsDetachedFromAI = true;
+    unit.complex.mAIState = 290008;
     unit.complex.mCurrentResearch = 100000;
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
@@ -108,6 +110,8 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let cx = &dest.units().get(key).unwrap().complex;
     assert_eq!(cx.mProductionTime, 613);
+    assert!(cx.mIsDetachedFromAI);
+    assert_eq!(cx.mAIState, 290008);
     assert_eq!(cx.mCurrentResearch, 1130);
     assert_eq!(cx.mBuildQueue[0].mTechnology, 1132);
     assert_eq!(cx.mBuildQueue[0].mFlag, 1);

@@ -113,7 +113,7 @@ const DETACHED_FROM_AI: u8 = 64;
 // Optional tail of a complex record. Space units accumulate recoil after
 // each eligible shot. Preserve all existing zero-roll encodings.
 const WITH_ROLL: u8 = 4;
-const WITH_CONSTRUCTION: u8 = 32;
+const WITH_EXTENSION: u8 = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
@@ -696,14 +696,13 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
-                let construction =
-                    if row.idle.as_ref().is_some_and(Idle::has_construction) { WITH_CONSTRUCTION } else { 0 };
+                let extension = if row.idle.as_ref().is_some_and(Idle::has_extension) { WITH_EXTENSION } else { 0 };
                 let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
                 file.write_u8(
                     u8::from(row.idle.is_some())
                         | u8::from(row.binding.stored) << 1
                         | roll
-                        | construction
+                        | extension
                         | if row.idle.as_ref().is_some_and(|idle| idle.detached) { DETACHED_FROM_AI } else { 0 }
                         | if row.idle.as_ref().is_some_and(|idle| idle.flight.is_some()) { WITH_FLIGHT } else { 0 }
                         | row.resources.flags(),
@@ -771,7 +770,7 @@ impl UnitArchive {
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
                 if flags & 1 == 0
-                    && flags & (WITH_ROLL | WITH_CONSTRUCTION | DETACHED_FROM_AI | WITH_FLIGHT | resources::FLAGS) != 0
+                    && flags & (WITH_ROLL | WITH_EXTENSION | DETACHED_FROM_AI | WITH_FLIGHT | resources::FLAGS) != 0
                 {
                     return Err("invalid unit kind");
                 }
