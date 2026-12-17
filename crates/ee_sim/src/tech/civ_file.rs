@@ -4,7 +4,7 @@
 //! civilizations, the campaign's, the player resets') and `EECBRequestUpgrades` (0x280a05: the server's grant of a
 //! player's request, or the chat line refusing it).
 //!
-//! File application borrows a context that owns the loaded name and upgrades.
+//! Discovery and localization supply an owned civilization before gameplay starts.
 //! The server validates requests separately over the incoming message snapshot.
 
 use crate::tech::civ::{self, EeTechCivUpgrade, CIV_OK};
@@ -103,21 +103,20 @@ fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u
     out
 }
 
-/// An owned snapshot for application steps that may change the file context.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CivFileState {
-    pub text: Vec<u8>,
-    pub characters: u32,
+/// A resolved file or an offline AI choice. The name is already localized.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Civilization {
+    pub name: Vec<u8>,
     pub upgrades: Vec<EeTechCivUpgrade>,
 }
 
-pub trait CivFileHost {
-    fn load(&mut self, user: bool) -> i32;
-    fn state(&mut self) -> CivFileState;
-    fn localize_name(&mut self, id: i32);
-    fn reset(&mut self);
-    fn buy_free(&mut self, upgrade: EeTechCivUpgrade);
-    fn finish(&mut self);
+impl Civilization {
+    /// Game files take the premade name by filename even if the checksum
+    /// differs. User files keep their own name.
+    pub fn premade_name(&self, tables: &civ::CivTables, file: &[u8], characters: u32) -> Option<i32> {
+        let (_, id) = tables.match_file(file, &self.name, characters, &self.upgrades);
+        (id != 0).then_some(id)
+    }
 }
 
 pub trait UpgradeRequest {
@@ -128,30 +127,6 @@ pub trait UpgradeRequest {
     fn can_afford_all(&mut self) -> bool;
     fn grant(&mut self, name_id: i32);
     fn refuse(&mut self);
-}
-
-/// `EEApplyCivilizationFile`: the civilization of a file (`file`: its name, as the premade civilizations name their
-/// files), from the game's directory, else the user's, given to the player with its upgrades bought at no cost; a
-/// game file's premade civilization keeps its localized name. The load's result.
-pub fn apply_file<H: CivFileHost>(h: &mut H, file: &[u8], tables: &civ::CivTables) -> i32 {
-    let mut result = h.load(false);
-    if result != 0 {
-        result = h.load(true);
-    } else {
-        let state = h.state();
-        let (_, name_id) = tables.match_file(file, &state.text, state.characters, &state.upgrades);
-        if name_id != 0 {
-            h.localize_name(name_id);
-        }
-    }
-    if result == 0 {
-        h.reset();
-        for u in h.state().upgrades {
-            h.buy_free(u);
-        }
-        h.finish();
-    }
-    result
 }
 
 /// `EECBRequestUpgrades` validated against the supplied civilization catalog.
