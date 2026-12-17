@@ -1149,6 +1149,23 @@ impl LuaHost {
         self.host().config.session.clone()
     }
 
+    /// The player, store and publication must still be the ones that
+    /// installed the closures. Never inspect a stale Lua player upvalue.
+    #[cfg(not(test))]
+    pub(super) fn replay_matches(
+        &self,
+        store: &std::sync::Arc<crate::world::game_hooks::WorldStore>,
+        world: &crate::World,
+        player: super::CpHandle,
+    ) -> bool {
+        let Some((token, BindingOwner::Standalone(original))) = &self.alloc.world else { return false };
+        let host = self.host();
+        std::sync::Weak::ptr_eq(original, &std::sync::Arc::downgrade(store))
+            && std::sync::Arc::ptr_eq(&host.config.session, world.ai_session())
+            && host.config.open_context == player.as_ptr()
+            && token.publication().matches_world(world)
+    }
+
     /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
     pub fn new(config: Config) -> LuaHost {
         let mut host = Self::allocate(config);
