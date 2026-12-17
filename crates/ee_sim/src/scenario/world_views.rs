@@ -663,6 +663,11 @@ pub(super) struct ScenarioRecords<'a> {
 }
 
 impl<'a> ScenarioRecords<'a> {
+    #[cfg(not(test))]
+    pub(super) fn installed(world: &'a crate::World, trigger: super::trigger_members::OfflineTrigger) -> Self {
+        Self { world, offline: Some(trigger), view: None }
+    }
+
     pub(super) fn current_lists(&self) -> super::store::ScenarioLists<'a> {
         match self.offline {
             Some(input) => super::store::ScenarioLists::new(self.world.scenario(), Some(input.manager)),
