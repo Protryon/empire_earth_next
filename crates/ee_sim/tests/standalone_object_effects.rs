@@ -2951,11 +2951,14 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     let mut unit_class = UnitClass::new();
     unit_class.fields = model;
     dest.unit_classes_mut().insert(class, unit_class);
-    install_script(&mut dest, class);
     let mut upgrade = UnitClassUpgrade::new(Some(class));
     upgrade.fields = stats;
     let upgrade = dest.register_upgrade(upgrade);
     dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = upgrade;
+    assert_eq!(archive.install(&mut dest), Err("missing worker physics"));
+    assert_eq!(dest.unit_count(), 0);
+    assert!(dest.patrol_groups().is_empty());
+    install_script(&mut dest, class);
     archive.install(&mut dest).unwrap();
     let restored = WorldStore::new(dest);
     let (member, _, target, _) = restored.inspect(inspect);
