@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 198, 2026-12-17. Simulation checkpoint `ac137a48e1`. Fetch `origin/rust`
+Round 201, 2026-12-17. Simulation checkpoint `674a0de3fd`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -165,6 +165,7 @@ removed from the count before measuring round 65.
 | 192–193 (`ed9651d75e`) | 0 | 0 | 0 | 0 | 0 |
 | 194–196 (`44af244513`) | 0 | 0 | 0 | 0 | 0 |
 | 197–198 (`ac137a48e1`) | 0 | 0 | 0 | 0 | 0 |
+| 199–201 (`674a0de3fd`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -628,6 +629,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 192–193 | 20 | 44 | 64 | 1,111 |
 | 194–196 | 19 | 41 | 60 | 1,109 |
 | 197–198 | 19 | 41 | 60 | 1,107 |
+| 199–201 | 18 | 38 | 56 | 1,109 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1485,6 +1487,21 @@ Typed media submission sites rose from 21 to 29 as game calls became outputs.
 The store still has five inspect and seven update callers. Area templates
 no longer need their own mutex. Mutable effect records still use a lock.
 
+## Rounds 199–201
+
+Standalone dialog output carries the posted message and its logical ID.
+Recorded completions precede the batch, including zero-tick batches. A
+stale receipt cannot dismiss a later dialog. Two interleaved servers now
+exercise repeated receipts and save across both messages. Installed AI
+restores its initial seed before loading scripts. Full match saves restore
+group routes in manager order together with land and weather work.
+
+The shared command pass covers member walks. Storm planning samples the
+map and initial draw under the same borrow. Six instant turns and Carrier
+Strike's unset attribute now use the live behavior. The compiler reports
+188 UnitStep sites and five reads and eight writes through WorldStore.
+These families overlap the remaining work and should be tracked separately.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1545,6 +1562,10 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 199–201 evidence.** Linux Rust gate passed with 9,476 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 201. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 197–198 evidence.** Linux Rust gate passed with 9,459 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 198. All 12 seed-2 profiles passed, matching 662 C++
 golden digests. All 451 unbaselined streams shared with round 159
