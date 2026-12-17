@@ -102,8 +102,6 @@ pub enum WorldCommand {
     Lag { status: i64, detail: i64 },
     LoadPercent { player: i64, percent: i64 },
     PostPhysics { event: i64 },
-    CollisionUnit { unit: i64 },
-    CollisionFlags,
     Zoom { zoom: f32 },
     RecordFrames { slow: bool },
     OptionsLock { lock: bool },
@@ -1037,6 +1035,7 @@ impl Record<'_> {
     pub(crate) fn apply_local(&self, world: &mut crate::World, sender: Option<crate::world::PlayerView<'_>>) -> bool {
         let player = sender.map_or(0, |p| p.handle());
         match self.message_type {
+            t::TOGGLE_COLLISION_DETECTION => PlayerOrder::Collision.apply_in(world, self),
             t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: player }.apply_in(world, self),
             t::CHANGE_FORMATION => PlayerOrder::Formation { sender: player }.apply_in(world, self),
             _ => {
@@ -1368,6 +1367,7 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, player: u64, check: 
 /// Orders which finish without callbacks. Resolve message routing outside
 /// the edit and release the world before looking up a local chat recipient.
 enum PlayerOrder {
+    Collision,
     Exchange { sender: u64 },
     Formation { sender: u64 },
     Selection { group: u64, edit: SelectionEdit },
@@ -1380,6 +1380,18 @@ impl PlayerOrder {
     fn apply_in(&self, world: &mut crate::World, record: &Record<'_>) {
         use crate::units::player_kind::{add_resource_in, take_resource_in};
         match *self {
+            // EEMToggleCollisionDetection (0x4c840a). Only a negative mode
+            // changes the budget or steps the four collision bits.
+            Self::Collision => {
+                if record.i32(2) < 0 {
+                    let unit = record.i32(1);
+                    if unit > 0 {
+                        world.collision_settings.set_unit(unit as u32);
+                    } else {
+                        world.collision_settings.cycle_flags();
+                    }
+                }
+            }
             Self::Exchange { sender } => crate::ai::command_trade::exchange_in(world, sender, record),
             Self::Formation { sender } => record.formation().apply_in(world, sender),
             Self::Selection { group, edit } => edit.apply_in(world, group),
@@ -1425,6 +1437,7 @@ impl PlayerOrder {
 /// The players', the lobby's and the world's bodies.
 fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Option<PlayerOrder> {
     let order = match message_type {
+        t::TOGGLE_COLLISION_DETECTION => PlayerOrder::Collision,
         t::ADD_REMOVE_RESOURCES => PlayerOrder::Stock { player: b.player(b.m.i32(2) as i64) },
         t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: b.sender() },
         t::CHANGE_FORMATION => PlayerOrder::Formation { sender: b.sender() },
@@ -1719,17 +1732,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::ZOOM_INFO => {
             if b.local_playback() {
                 b.h.world_command(b.message, WorldCommand::Zoom { zoom: b.m.f32(1) });
-            }
-        }
-        // EEMToggleCollisionDetection (0x4c840a), debug: with a negative mode, the collision cell size (if
-        // positive) or the next of the collision flags 0..15
-        t::TOGGLE_COLLISION_DETECTION => {
-            if b.m.i32(2) < 0 {
-                if b.m.i32(1) > 0 {
-                    b.h.world_command(b.message, WorldCommand::CollisionUnit { unit: b.m.i32(1) as i64 });
-                } else {
-                    b.h.world_command(b.message, WorldCommand::CollisionFlags);
-                }
             }
         }
         // the world's one-call bodies
@@ -2366,6 +2368,33 @@ mod tests {
                 notice.deliver(h);
             }
         }
+    }
+
+    #[test]
+    fn collision_commands_replay_in_order_without_a_game_world() {
+        let mut live = Script::default();
+        let mut replay = crate::World::new();
+        let untouched = crate::World::new();
+        let kind = t::TOGGLE_COLLISION_DETECTION;
+        for (unit, mode, expected) in [
+            (1_i32, 0_i32, (2000, 15)),
+            (3, -1, (3, 15)),
+            (0, -1, (3, 0)),
+            (-1, -2, (3, 1)),
+            (4, 1, (3, 1)),
+            (8, -1, (8, 1)),
+        ] {
+            let mut bytes = record(kind, &[(1, &unit.to_le_bytes()), (2, &mode.to_le_bytes())]);
+            run(&mut live, kind, &mut bytes, &[]);
+            let settings = live.owner.0.lock().unwrap().collision_settings;
+            assert_eq!((settings.unit(), settings.flags()), expected);
+            assert!(Record::new(kind, &mut bytes).apply_local(&mut replay, None));
+            assert_eq!(replay.collision_settings, settings);
+            assert_eq!(untouched.collision_settings, Default::default());
+        }
+        assert!(live.world.is_empty());
+        replay.clear();
+        assert_eq!(replay.collision_settings, untouched.collision_settings);
     }
 
     #[test]

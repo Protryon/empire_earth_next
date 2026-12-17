@@ -811,14 +811,6 @@ pub fn msg_world_act(
         WorldCommand::PostPhysics { event } => {
             md::physics_post(event as u32);
         }
-        WorldCommand::CollisionUnit { unit } => {
-            super::globals::set!(gCollisionDetectionUnit, unit as u32);
-        }
-        WorldCommand::CollisionFlags => {
-            // SAFETY: the world's member
-            let flags = &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags;
-            *flags = (flags.wrapping_add(1)) % 16;
-        }
         WorldCommand::Zoom { zoom } => {
             super::camera_io::CameraIoHost::new(owner, &shared.camera).set_zoom(zoom);
         }
