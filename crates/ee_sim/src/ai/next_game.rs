@@ -2625,10 +2625,10 @@ pub(crate) fn install_unstarted(world: &mut crate::World, player: CpHandle, stat
     slot.apply(|fresh| *fresh = state);
 }
 
-/// A private candidate may fail after only some seats were linked. There
-/// is no interpreter to finalize, and the World owns the separate unit
-/// memory. Retire only the allocated strategy records.
-pub(crate) fn discard_unstarted(world: &mut crate::World) {
+/// A partial candidate may have only some seats linked. A running
+/// session can also have active interpreters. In both cases return the
+/// allocated records to their owner for closure outside the world edit.
+pub(crate) fn detach_native_strategies(world: &mut crate::World) -> Vec<super::units_state::DetachedVm> {
     use super::units_state::{DetachedVm, Retirement};
     let seats: Vec<_> = world
         .players()
@@ -2637,9 +2637,7 @@ pub(crate) fn discard_unstarted(world: &mut crate::World) {
             Some(CpHandle::from(seat.as_handle()))
         })
         .collect();
-    for seat in seats {
-        DetachedVm(Retirement::Reset.detach(seat, world)).close();
-    }
+    seats.into_iter().map(|seat| DetachedVm(Retirement::Reset.detach(seat, world))).collect()
 }
 
 /// A standalone checkpoint requires a new controller. No displaced interpreter

@@ -94,6 +94,10 @@ impl NativeChunks {
         engines: &[crate::ai::manifest::Entry],
         display_weather: bool,
     ) -> Result<super::NativeSetup, &'static str> {
+        // Lua scripts use the original map seed. Physics resumes from its
+        // separate random stream in chunk 8.
+        let mut world = world;
+        world.set_ai_seed(self.seed);
         let players = super::NativePlayers::read(&self.players, &self.header, objects, tech, &self.roster, engines)?;
         let terrain = super::NativeTerrain::decode(&self.map, self.terrain_types()?)?;
         let setup = players
