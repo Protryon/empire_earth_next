@@ -13,4 +13,5 @@ pub mod scrollbar;
 pub mod slider;
 pub mod text_box;
 pub mod ttf;
+pub mod window;
 pub mod wrap;

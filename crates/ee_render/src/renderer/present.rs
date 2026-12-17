@@ -10,8 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ee_base::plat_ui::window::{NativeKind, NativeWindow};
 use ee_base::plat_winit::{GameWindow, SurfaceWindow};
-use wgpu::{PresentMode, TextureFormat};
+use wgpu::{PresentMode, SurfaceTargetUnsafe, TextureFormat};
 
 use crate::gx::gx::PresentHook;
 use crate::renderer::gpu::Gpu;
@@ -141,6 +142,8 @@ pub struct Present<'a> {
 struct Swap {
     surface: wgpu::Surface<'static>,
     state: SwapState,
+    /// the window, held open for the surface (dropped after it: fields drop in order)
+    _window: SurfaceWindow,
 }
 
 /// The present's pipeline objects.
@@ -326,8 +329,8 @@ impl Presenter {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let Some(window) = present.window.surface_window() else { return false };
-                let Some(surface) = create_swap_surface(&gpu.instance, window) else { return false };
-                entry.insert(Swap { surface, state: SwapState::default() })
+                let Some(surface) = create_swap_surface(&gpu.instance, &window) else { return false };
+                entry.insert(Swap { surface, state: SwapState::default(), _window: window })
             }
         };
         let surface = &swap.surface;
@@ -453,15 +456,29 @@ impl Presenter {
     }
 }
 
-/// The swap chain's surface over `window`; it keeps the window open until the swap chain goes ([`Presenter::forget`]).
-fn create_swap_surface(instance: &wgpu::Instance, window: SurfaceWindow) -> Option<wgpu::Surface<'static>> {
-    if cfg!(target_os = "macos") {
+/// The swap chain's surface over `window`; the swap chain holds the window until it goes ([`Presenter::forget`]).
+fn create_swap_surface(instance: &wgpu::Instance, window: &SurfaceWindow) -> Option<wgpu::Surface<'static>> {
+    let native = window.native();
+    if native.kind() == NativeKind::AppKit {
         // wgpu attaches a CAMetalLayer to the NSView. AppKit requires that work on the main thread even when the
         // first present comes from the graphics thread.
         let instance = instance.clone();
-        return ee_base::plat_winit::dispatch_main(move || instance.create_surface(window).ok()).flatten();
+        return ee_base::plat_winit::dispatch_main(move || surface_of(&instance, &native)).flatten();
     }
-    instance.create_surface(window).ok()
+    surface_of(instance, &native)
+}
+
+fn surface_of(instance: &wgpu::Instance, native: &NativeWindow) -> Option<wgpu::Surface<'static>> {
+    let target = surface_target(native)?;
+    // SAFETY: the handles are a live window's, which the swap chain holds open (`Swap::_window`) for as long as the
+    // surface lives; AppKit callers run on the main thread, where wgpu may access the view
+    unsafe { instance.create_surface_unsafe(target) }.ok()
+}
+
+/// The platform window as a matching display and window pair.
+fn surface_target(native: &NativeWindow) -> Option<SurfaceTargetUnsafe> {
+    let (raw_display_handle, raw_window_handle) = native.raw_handles()?;
+    Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle, raw_window_handle })
 }
 
 #[cfg(test)]
@@ -566,5 +583,27 @@ mod tests {
         assert_eq!(limiter.delay(1_050_000, 10), Some(50_000));
         // too far behind: the schedule restarts instead of bursting
         assert_eq!(limiter.delay(9_000_000, 10), None);
+    }
+
+    #[test]
+    fn a_window_without_handles_has_no_surface() {
+        assert!(surface_target(&NativeWindow::default()).is_none());
+    }
+
+    #[test]
+    fn native_handles_pass_through_to_the_surface() {
+        use raw_window_handle::{RawDisplayHandle as Display, RawWindowHandle as Window};
+        use raw_window_handle::{Win32WindowHandle, WindowsDisplayHandle};
+        let mut window = Win32WindowHandle::new(std::num::NonZeroIsize::new(99).unwrap());
+        window.hinstance = std::num::NonZeroIsize::new(37);
+        let native = NativeWindow::from_raw(WindowsDisplayHandle::new().into(), window.into()).unwrap();
+        let Some(SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Display::Windows(_),
+            raw_window_handle: Window::Win32(win),
+        }) = surface_target(&native)
+        else {
+            panic!("expected Win32")
+        };
+        assert_eq!((win.hwnd.get(), win.hinstance.unwrap().get()), (99, 37));
     }
 }
