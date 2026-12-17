@@ -421,7 +421,7 @@ mod game {
     /// back into the simulation, so return just the matching typed handle.
     pub(crate) fn morale_effect(
         unit: crate::world::UnitView<'_>,
-        records: &crate::tech::area_records::AreaRecords,
+        records: &crate::tech::area_records::AreaEffects,
     ) -> Option<crate::ids::AreaEffectHandle> {
         if !unit.is_complex() {
             return None;

@@ -1492,21 +1492,18 @@ impl HealthWalk {
 
 /// Mark the live roster only. No host callbacks run during this walk, so the
 /// same arena supplies the next link, complex part and effect table.
-pub(crate) struct GeneratedEffects;
-impl super::player::PlayerQuery for GeneratedEffects {
-    type Output = ();
-    fn read(self, world: &crate::World, player: u64) {
-        let Some(owner) = world.player_by_handle(player) else { return };
-        let units = world.units();
-        let mut current = units.get_by_handle(owner.objects.mFirstUnit.raw() as u64);
-        while let Some(unit) = current {
-            if let Some(part) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) {
-                for effect in part.complex.mAreaEffects.items() {
-                    world.shared.areas.mark_dirty(effect.raw());
-                }
+pub(crate) fn mark_generated(world: &mut crate::World, player: u64) {
+    let Some(owner) = world.player_by_handle(player) else { return };
+    let first = owner.objects.mFirstUnit.raw() as u64;
+    let (areas, units) = world.effects_and_units();
+    let mut current = units.get_by_handle(first);
+    while let Some(unit) = current {
+        if let Some(part) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) {
+            for effect in part.complex.mAreaEffects.items() {
+                areas.mark_dirty(effect.raw());
             }
-            current = unit.rts.mNext.and_then(|id| units.get(id));
         }
+        current = unit.rts.mNext.and_then(|id| units.get(id));
     }
 }
 

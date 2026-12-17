@@ -783,7 +783,7 @@ impl Removal {
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
-                super::uu_body::GeneratedEffects.read(world, player);
+                super::uu_body::mark_generated(world, player);
             }
             Self::Wall
         } else {
@@ -1648,7 +1648,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         // A movement callback may have replaced the building.
                         let unit = step.roster_info();
                         if unit.unit_type == TYPE_HOUSE {
-                            super::uu_body::GeneratedEffects.read(step.world, player);
+                            super::uu_body::mark_generated(step.world, player);
                         }
                         if unit.wall {
                             if let Some(last) = super::player_lists::remove_site(step.world, player, c) {

@@ -27,12 +27,12 @@ fn generated(world: &World, id: u32) -> Option<&[AreaEffectHandle]> {
     Some(unit.complex.mAreaEffects.items())
 }
 
-fn retain_refs(world: &World, refs: &[EeAreaEffectSavedRef], lost: &mut u64) -> Vec<AreaEffectHandle> {
+fn retain_refs(world: &mut World, refs: &[EeAreaEffectSavedRef], lost: &mut u64) -> Vec<AreaEffectHandle> {
     let mut items = Vec::with_capacity(refs.len());
     for r in refs {
         let effect = usize::try_from(r.mIndex).ok().and_then(|index| generated(world, r.mOwner)?.get(index));
         if let Some(&effect) = effect {
-            world.shared.areas.effects.retain(effect.raw());
+            world.area_effects.effects.retain(effect.raw());
             items.push(effect);
         } else {
             *lost += 1;
@@ -61,14 +61,20 @@ impl AreaRestore {
         Self { state, phase: Phase::Locations, lost: 0 }
     }
 
-    fn locations(&mut self, world: &World) {
+    fn locations(&mut self, world: &mut World) {
         for saved in &self.state.units {
-            let Some(items) = generated(world, saved.id).filter(|items| items.len() == saved.own.len()) else {
+            let Some(key) = complex(world, saved.id) else {
+                self.lost += 1;
+                continue;
+            };
+            let (areas, units) = world.effects_and_units();
+            let items = units.get(key).unwrap().complex.mAreaEffects.items();
+            if items.len() != saved.own.len() {
                 self.lost += 1;
                 continue;
             };
             for (effect, own) in items.iter().zip(&saved.own) {
-                world.shared.areas.effects.update(effect.raw(), |record| {
+                areas.effects.update(effect.raw(), |record| {
                     let f = &mut record.fields;
                     f.mLocation.x = own.mX;
                     f.mLocation.y = own.mY;

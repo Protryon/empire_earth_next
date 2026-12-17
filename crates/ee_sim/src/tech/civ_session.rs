@@ -413,8 +413,7 @@ impl<'a> CivilizationEdit<'a> {
                 StatStep::Write(stat) => {
                     stat.write(world, player.into(), unit);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        use crate::units::player::PlayerQuery;
-                        crate::units::uu_body::GeneratedEffects.read(world, player);
+                        crate::units::uu_body::mark_generated(world, player);
                         return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup));
                     }
                 }

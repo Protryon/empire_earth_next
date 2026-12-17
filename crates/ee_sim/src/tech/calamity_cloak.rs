@@ -67,7 +67,7 @@ pub(super) fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
             let (key, effect) = match phase {
                 Phase::Find => {
                     let (key, unit) = rec::UnitKey::Handle(caster).resolve(world)?;
-                    let records = &world.shared.areas;
+                    let records = &world.area_effects;
                     let effect = unit
                         .complex
                         .mAreaEffects
@@ -75,8 +75,8 @@ pub(super) fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
                         .iter()
                         .copied()
                         .find(|e| records.fields(e.raw()).mKind == EE_AREA_EFFECT_CLOAKING)?;
-                    if !records.release_if_shared(effect) {
-                        return Some((key, records.clone(), effect));
+                    if !world.area_effects.release_if_shared(effect) {
+                        return Some((key, world.shared.areas.clone(), effect));
                     }
                     (key, effect)
                 }

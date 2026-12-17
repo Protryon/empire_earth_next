@@ -79,6 +79,8 @@ pub struct World {
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
     units: Units,
+    /// Effects held by generated, affecting and active lists.
+    pub area_effects: crate::tech::area_records::AreaEffects,
     /// Indexed templates persist across matches until database teardown.
     pub area_templates: crate::tech::area_effect::EeAreaEffectTemplateList,
     /// Ordered holders from the last area pass. Released before unit arena teardown.
@@ -265,6 +267,7 @@ impl World {
             patrol_groups: PatrolGroups::new(),
             units: Units::new(),
             active_area_effects: Default::default(),
+            area_effects: Default::default(),
             area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
@@ -829,6 +832,11 @@ impl World {
     /// Shared access to the owned [`Units`] arena.
     pub fn units(&self) -> &Units {
         &self.units
+    }
+
+    /// Apply area coverage without borrowing unrelated world state.
+    pub(crate) fn effects_and_units(&mut self) -> (&mut crate::tech::area_records::AreaEffects, &mut Units) {
+        (&mut self.area_effects, &mut self.units)
     }
 
     /// Mutable access to the owned [`Units`] arena.

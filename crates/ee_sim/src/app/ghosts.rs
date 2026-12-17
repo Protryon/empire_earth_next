@@ -101,8 +101,7 @@ impl Window<'_> {
         let search =
             crate::tech::area_records::Search::Immunity(crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY);
         self.world
-            .shared
-            .areas
+            .area_effects
             .search_in(self.world, search, player, None)
             .find_in(self.world, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 })
             .is_some()
