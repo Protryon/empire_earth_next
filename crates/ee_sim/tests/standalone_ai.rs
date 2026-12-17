@@ -12,6 +12,7 @@ use ee_sim::{
     records::{EeRtsWorldFields, EeWorldFields},
     units::{
         player_body::game::PlayerRetirement,
+        player_econ::PopulationRules,
         player_objects::{ComputerPlayerHandle, GroupHandle, SelectedGroupHandle},
         tick_driver::{ai::AiTick, CivilizationInputs, TickCompletion, TickDriver},
     },
@@ -300,21 +301,34 @@ fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Ll
 
 #[test]
 fn installed_lua_delivers_help_and_tribute_in_order_across_an_empty_slot() {
-    check_diplomacy(true, true);
-    check_diplomacy(false, true);
+    check_diplomacy(true, true, None);
+    check_diplomacy(false, true, None);
 }
 
 #[test]
 fn installed_diplomacy_leaves_the_stance_unchanged_without_ally_lists() {
-    check_diplomacy(false, false);
+    check_diplomacy(false, false, None);
 }
 
-fn check_diplomacy(published: bool, ready: bool) {
+const POPULATION: PopulationRules =
+    PopulationRules { player_limit: 30, deathmatch: true, lobby_difficulty: 0, wonders_to_win: 1 };
+
+#[test]
+fn diplomacy_with_a_population_wonder_requires_match_rules_or_a_live_header() {
+    check_diplomacy(true, true, Some(false));
+    check_diplomacy(false, true, Some(true));
+    check_diplomacy(false, true, Some(false));
+}
+
+fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>) {
     let mut header = Box::<Header>::default();
     let (store, player, _) = session(published.then_some(header.as_mut()));
     let sender = PlayerId::new(1).unwrap();
     let receiver = PlayerId::new(3).unwrap();
     let target = store.update(|world| {
+        if wonder_with_rules == Some(true) {
+            world.population_rules = Some(POPULATION);
+        }
         let origin = world.player_mut(sender).unwrap();
         origin.saved.mResourceCaps[2] = 20;
         origin.saved.mEnemies[3] = 0;
@@ -323,6 +337,9 @@ fn check_diplomacy(published: bool, ready: bool) {
         p.rts.mPlayerID = 3;
         p.rts.mSaveVisMap = true;
         p.lists = ready.then(Box::default);
+        if wonder_with_rules.is_some() {
+            p.fields.mWonderState.powers.push(4);
+        }
         p.saved.mEnemies[1] = 1;
         p.saved.mResourceCaps[2] = 0;
         let handle = p.as_handle();
@@ -345,7 +362,7 @@ fn check_diplomacy(published: bool, ready: bool) {
     let enemy = store.inspect(|world| world.player(sender).unwrap().saved.mEnemies[3]);
     retire(&store, player);
     retire(&store, target);
-    assert_eq!(enemy, u32::from(ready));
+    assert_eq!(enemy, u32::from(ready && (published || wonder_with_rules != Some(false))));
     assert_eq!(stock, [9, 11]);
     assert_eq!(events.iter().map(|e| (e.kind, e.unit_type, e.count)).collect::<Vec<_>>(), [(6, 1, 20), (5, 1, 11)]);
 }
@@ -465,8 +482,11 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     };
     let mut header = Box::<Header>::default();
     header.options.mEpochEnd = 1;
+    header.options.mResources = 4;
+    header.rts.mPlayerPopulationLimit = 30;
     let (live, player, _) = session(Some(&mut header));
     let (restored, other, _) = session(None);
+    restored.update(|world| world.population_rules = Some(POPULATION));
     let slot = PlayerId::new(1).unwrap();
     for store in [&live, &restored] {
         store.update(|world| {
@@ -495,12 +515,13 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             p.saved.mResourceCaps[3] = 0;
             p.saved.mResourceTrade[1] = 0;
             p.rts.mSlot = 7;
+            p.fields.mPopulationLimitBonus = 1;
             let handle = p.as_handle();
             let cp = p.computer_mut().unwrap();
             cp.fields.mIsStarted = true;
             cp.fields.mLists = Some(Box::default());
-            cp.fields.mPopulationCap = 31;
-            cp.fields.mNextPopulationTime = 60_000;
+            cp.fields.mPopulationCap = 0;
+            cp.fields.mNextPopulationTime = 0;
             cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
         });
     }

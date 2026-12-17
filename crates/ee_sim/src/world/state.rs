@@ -133,6 +133,9 @@ pub struct World {
     pub(crate) update_order: crate::units::order::UpdateOrder,
     /// Pending edict proposal. The server tallies votes separately.
     pub voting: crate::app::voting::EeAppVoting,
+    /// Per-match inputs for sessions without published population and lobby records.
+    /// Set after loading the roster. Published records always take priority.
+    pub population_rules: Option<crate::units::player_econ::PopulationRules>,
     /// Debug collision commands affect only this simulation session.
     pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
@@ -267,6 +270,7 @@ impl World {
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
             voting: Default::default(),
+            population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
             path_requests: Arena::new(),
@@ -345,6 +349,7 @@ impl World {
         self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.tick_count = 0;
         self.voting = Default::default();
+        self.population_rules = None;
         self.collision_settings = Default::default();
         self.collision_period = 1;
     }

@@ -17,8 +17,17 @@ use ee_base::ustring::UWideString;
 /// The base limit is independent of the computer player's difficulty cap.
 /// Apply both bonuses with the same wrapping arithmetic as the saved fields.
 pub(crate) fn base_population_limit(world: &crate::World, player: &crate::world::Player) -> i32 {
-    let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
-    with_population_bonuses(player, limit as i32)
+    let limit = population_settings(world).map_or(0, |(_, limit)| limit);
+    with_population_bonuses(player, limit)
+}
+
+/// The roster bound and its per-player share come from the same match.
+/// Installed slots may have gaps, so use the arena bound rather than its length.
+pub(super) fn population_settings(world: &crate::World) -> Option<(usize, i32)> {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        return Some((view.num_players() as usize, view.player_population_limit() as i32));
+    }
+    Some((crate::ids::PlayerId::MAX_SLOTS, world.population_rules?.player_limit))
 }
 
 fn with_population_bonuses(player: &crate::world::Player, limit: i32) -> i32 {
@@ -51,6 +60,9 @@ fn base_population_uses_the_published_limit_and_both_bonuses() {
     p.fields.mShareBonus = 3;
     p.fields.mPopulationLimitBonus = 4;
     assert_eq!(base_population_limit(&world, &p), 7);
+    world.population_rules =
+        Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 2, wonders_to_win: 1 });
+    assert_eq!(base_population_limit(&world, &p), 57);
     let mut header = crate::world::view_tests::FakeWorld::default();
     header.rts.mPlayerPopulationLimit = 123;
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
