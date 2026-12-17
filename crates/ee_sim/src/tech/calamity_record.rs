@@ -132,17 +132,9 @@ pub enum Release {
 }
 
 impl Release {
-    fn perform(self, owner: &dyn GameWorld, db: &Calamities, handle: usize) {
+    fn present(self, owner: &dyn GameWorld, db: &Calamities, handle: usize) {
         match self {
-            #[cfg(not(test))]
-            Self::Unit(unit) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
-            // Unit fixtures retain their original owner. Final class destruction
-            // is linked only in the production and integration builds.
-            #[cfg(test)]
-            Self::Unit(unit) => crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-                let key = step.key.expect("retained fixture unit");
-                assert!(step.world.units_mut().release_holder(key).unwrap() > 0);
-            }),
+            Self::Unit(_) => unreachable!("unit holders are released in the borrowed edit"),
             Self::Media { class, caster } => {
                 let class = db.class(ClassKey::Handle(class as u64)).expect("live calamity class");
                 class.unload_assets(owner, caster);
@@ -434,11 +426,7 @@ impl CastAdmission {
         if !started {
             // Start can fail after admission and payment. There
             // is no active slot and no Stop, but the cast still owns links.
-            let mut destruction = Destruction::default();
-            while let Some(action) = destruction.advance(&prepared.head.fields, &mut prepared.head.links) {
-                action.perform(owner, db, handle);
-            }
-            drop(prepared);
+            db.release(owner, ReleaseScope::Pending { handle, head: prepared.head });
             start.finish(db);
             return true;
         }
@@ -1286,7 +1274,6 @@ struct ActiveRecord {
     handle: usize,
     kind: i32,
     owned: Box<CalamityHead>,
-    #[cfg(not(test))]
     media: bool,
 }
 
@@ -1325,15 +1312,9 @@ impl ClassSnapshot {
 }
 
 impl ActiveRecord {
-    fn new(mut head: Box<CalamityHead>, class: &ClassSnapshot, _media_loaded: bool) -> Self {
+    fn new(mut head: Box<CalamityHead>, class: &ClassSnapshot, media_loaded: bool) -> Self {
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
-        Self {
-            handle,
-            kind: class.kind,
-            owned: head,
-            #[cfg(not(test))]
-            media: _media_loaded && class.owns_media(),
-        }
+        Self { handle, kind: class.kind, owned: head, media: media_loaded && class.owns_media() }
     }
 }
 
@@ -1517,7 +1498,6 @@ impl Calamities {
 
     /// Ordinary holder decrements stay with the link lookup. Final unit
     /// destruction and media run outside the edit while that link is still visible.
-    #[cfg(not(test))]
     fn release(&self, owner: &dyn GameWorld, mut scope: ReleaseScope<'_>) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
         enum Pause {
@@ -1526,18 +1506,41 @@ impl Calamities {
         }
         let Some(mut slots) = scope.slots() else { return false };
         let mut destruction = Destruction::default();
+        let mut pending = None;
         loop {
+            // A failed start or repair still owns a detached record. Run
+            // media there, entering the arena only to release live links.
+            if let ReleaseScope::Pending { handle, head } = &mut scope {
+                loop {
+                    let head = head.as_mut();
+                    match destruction.advance(&head.fields, &mut head.links) {
+                        Some(link @ Release::Unit(_)) => {
+                            pending = Some(link);
+                            break;
+                        }
+                        Some(media) => media.present(owner, self, *handle),
+                        None => return true,
+                    }
+                }
+            }
             let next = owner.update(|world| {
                 while !slots.is_empty() {
-                    let Some(entry) = world.active_casts.active.get_mut(slots.start) else { return Break(false) };
-                    let head = entry.owned.as_mut();
-                    match destruction.advance(&head.fields, &mut head.links) {
+                    let (head, handle, media) = match &mut scope {
+                        ReleaseScope::Pending { handle, head } => (&mut **head, *handle, true),
+                        _ => {
+                            let Some(entry) = world.active_casts.active.get_mut(slots.start) else {
+                                return Break(false);
+                            };
+                            (entry.owned.as_mut(), entry.handle, entry.media)
+                        }
+                    };
+                    match pending.take().or_else(|| destruction.advance(&head.fields, &mut head.links)) {
                         Some(Release::Unit(unit)) => {
                             if let Some(last) = crate::units::FinalRelease::take(world, unit) {
                                 return Continue(Pause::Final(last));
                             }
                         }
-                        Some(action) if entry.media => return Continue(Pause::Media(entry.handle, action)),
+                        Some(action) if media => return Continue(Pause::Media(handle, action)),
                         Some(_) => {}
                         None => {
                             slots.start += 1;
@@ -1550,8 +1553,13 @@ impl Calamities {
             });
             match next {
                 Break(found) => return found,
-                Continue(Pause::Final(last)) => last.finish(owner),
-                Continue(Pause::Media(handle, action)) => action.perform(owner, self, handle),
+                Continue(Pause::Final(last)) => {
+                    #[cfg(not(test))]
+                    last.finish(owner);
+                    #[cfg(test)]
+                    panic!("fixture must retain its own holder: {last:?}");
+                }
+                Continue(Pause::Media(handle, action)) => action.present(owner, self, handle),
             }
         }
     }
@@ -1577,6 +1585,7 @@ impl Calamities {
 }
 
 enum ReleaseScope<'a> {
+    Pending { handle: usize, head: Box<CalamityHead> },
     Keep(usize),
     Retire { slot: usize, handle: usize },
     Replace { count: usize, restored: Option<&'a mut RepairedCasts> },
@@ -1585,6 +1594,7 @@ enum ReleaseScope<'a> {
 impl ReleaseScope<'_> {
     fn slots(&self) -> Option<std::ops::Range<usize>> {
         Some(match *self {
+            Self::Pending { .. } => 0..1,
             Self::Keep(slot) | Self::Retire { slot, .. } => slot..slot.checked_add(1)?,
             Self::Replace { count, .. } => 0..count,
         })
@@ -1592,7 +1602,7 @@ impl ReleaseScope<'_> {
 
     fn finish(&mut self, db: &Calamities, casts: &mut ActiveCasts) {
         match self {
-            Self::Keep(_) => {}
+            Self::Pending { .. } | Self::Keep(_) => {}
             Self::Retire { slot, handle } => {
                 assert_eq!(casts.active_handle(*slot), Some(*handle));
                 casts.remove_active(*slot);
@@ -1815,10 +1825,7 @@ impl RepairedCasts {
         };
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         if missing_link {
-            let mut destruction = Destruction::default();
-            while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
-                action.perform(owner, db, handle);
-            }
+            db.release(owner, ReleaseScope::Pending { handle, head });
             return None;
         }
         match cc::sound_mode(class.kind) {

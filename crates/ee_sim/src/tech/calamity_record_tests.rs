@@ -1637,3 +1637,28 @@ fn captured_quiet_cast_registers_only_after_started() {
         );
     }
 }
+
+#[test]
+fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
+    use crate::tech::calamity_update::kind;
+    let mut world = crate::World::new();
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mComplexUnit = Some(key);
+    unit.complex.mIsDisabled = true;
+    unit.complex.mDisabledReason = 0x1a;
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { kind: kind::LOGIC_BOMB, handle: 1, ..Default::default() })]);
+    let start = CalamityStart {
+        order: CastOrder { class: 0, caster: 1, player: 7, target: CastTarget::Unit(1) },
+        classes: db.classes.read().unwrap().clone().unwrap(),
+        cast: Some(ResolvedCast { caster: Some(key), player: 7, target: Destination::Unit(key) }),
+    };
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    let admission = CastAdmission { accepted: true, pending: Some(start) };
+    assert!(admission.finish(&owner));
+    let (world, edits) = owner.0.into_inner().unwrap();
+    assert_eq!(edits, 2);
+    assert_eq!(world.units().holders(key), Some(1));
+    assert_eq!(world.active_casts.active_count(), 0);
+}
