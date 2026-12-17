@@ -265,7 +265,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             let points = return_points(t, ground, cruise);
             for [x, y, z] in points {
                 RouteEdit::Flight { from: None, to: Ge3DPoint::new(x, y, z), snap: true }
-                    .install(UnitStep::for_tick(world, unit));
+                    .install(&mut UnitStep::for_tick(world, unit));
             }
             UnitEdit::Orientation(t.orientation()).apply_in(world, unit);
             points[1]

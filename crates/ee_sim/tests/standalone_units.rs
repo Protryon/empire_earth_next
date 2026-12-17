@@ -19,7 +19,7 @@ fn installed(reverse: bool) -> (World, [UnitId; 2]) {
     roster(reverse, false)
 }
 
-fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
+fn content(complex: bool) -> (World, Box<Player>, ClassId, Option<StatsHandle>) {
     let mut world = World::new();
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;
@@ -31,6 +31,11 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
     let mut stats = UnitClassUpgrade::new(Some(class_id));
     stats.fields.mMaxHitPoints = 100_000_000;
     let upgrade = StatsHandle::from_u64(world.register_upgrade(stats));
+    (world, player, class_id, upgrade)
+}
+
+fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
+    let (mut world, mut player, class_id, upgrade) = content(complex);
     let mut order = [1, 2];
     if reverse {
         order.reverse();
@@ -249,17 +254,23 @@ fn terrain(world: &mut World) {
 }
 
 fn placed() -> (World, [UnitId; 2]) {
+    linked([true, true])
+}
+
+fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
     use ee_sim::{
         ids::{TileNodeHandle, TilePos},
         units::placement::{link_in, HEAD},
     };
     let (mut world, keys) = roster(false, true);
-    terrain(&mut world);
+    if tiles.contains(&true) {
+        terrain(&mut world);
+    }
     let mut after = HEAD;
-    for key in keys {
+    for (key, tiled) in keys.into_iter().zip(tiles) {
         let u = world.units_mut().get_mut(key).unwrap();
         u.rts.mIsValid = true;
-        u.rts.mTile = Some(TilePos::new(2, 1));
+        u.rts.mTile = tiled.then_some(TilePos::new(2, 1));
         u.rts.mTileX = 2;
         u.rts.mTileY = 1;
         u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
@@ -268,6 +279,9 @@ fn placed() -> (World, [UnitId; 2]) {
         let complex = u.is_complex_alloc();
         link_in(&mut world, handle, after);
         after = handle as usize;
+        if !tiled {
+            continue;
+        }
         world.units_mut().add_holder(key);
         let map = world.map_mut().unwrap();
         map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
@@ -326,4 +340,126 @@ fn reject_stale_placements_and_missing_terrain_before_writing() {
     source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next =
         source.units().handle_of(a).unwrap() as usize;
     assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn install_rebuilds_placed_units_without_a_preallocated_unit_list() {
+    let (source, _) = placed();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, mut player, _, upgrade) = content(true);
+    player.objects.upgrades.resize(92, 0);
+    player.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    target.set_player(seat(), player);
+    assert!(archive.install(&mut target).is_err());
+    assert_eq!(target.units().entries().count(), 0);
+    terrain(&mut target);
+    archive.install(&mut target).unwrap();
+    assert_eq!(target.player(seat()).unwrap().rts.mUnitCount, 2);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    assert!(archive.install(&mut target).is_err());
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+}
+
+#[test]
+fn chain_only_actors_resume_without_tiles_or_extra_references() {
+    let (source, _) = linked([false, false]);
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU4");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, mut owner, _, upgrade) = content(true);
+    owner.objects.upgrades.resize(92, 0);
+    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    target.set_player(seat(), owner);
+    archive.install(&mut target).unwrap();
+    assert!(target.map().is_none());
+    let first = target.units().first_placed().unwrap();
+    assert_eq!(first.rts.mUnitID, SavedUnitId::from_parts(seat(), 1).raw());
+    let second = target.units().get_by_handle(first.tile_node.unwrap().next as u64).unwrap();
+    assert_eq!(second.complex.mReloadTimer, 472);
+    for actor in [first, second] {
+        assert!(actor.rts.mTile.is_none());
+        assert!(actor.rts.mTileNode.is_some());
+        assert_eq!(actor.reference_count, 1);
+    }
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    // Two empty lists follow the last per-node tile membership byte.
+    let marker = bytes.len() - 9;
+    for bad in [1, 2] {
+        let mut changed = bytes.clone();
+        changed[marker] = bad;
+        assert!(UnitArchive::decode(&changed).is_err());
+    }
+}
+
+#[test]
+fn a_mixed_chain_restores_only_tiled_members_to_the_combat_region() {
+    let (mut source, [a, _]) = linked([false, true]);
+    let archive = UnitArchive::capture(&source).unwrap();
+    let bytes = archive.encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, [first, second]) = roster(true, true);
+    terrain(&mut target);
+    archive.restore(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let handle = target.units().handle_of(second).unwrap();
+    assert_eq!(target.units().get(first).unwrap().tile_node.unwrap().next as u64, handle);
+    assert!(target.units().get(first).unwrap().rts.mTile.is_none());
+    assert_eq!(target.units().holders(first), Some(1));
+    assert_eq!(target.units().holders(second), Some(2));
+    let map = target.map().unwrap();
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[handle]);
+    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[handle]);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let actor = source.units().handle_of(a).unwrap();
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(actor);
+    assert!(UnitArchive::capture(&source).is_err());
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(actor);
+    source.units_mut().add_holder(a);
+    assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn roster_registration_is_republished_with_the_destination_handle() {
+    use ee_sim::units::{
+        ffi::UnitLookup,
+        player::{refs_of, with_ref},
+    };
+    use ee_sim::world::game_hooks::WorldStore;
+    let id = SavedUnitId::from_parts(seat(), 9);
+    let empty = || {
+        let (mut world, player, _, _) = content(false);
+        world.set_player(seat(), player);
+        let tree = world.tech_mut().new_tree();
+        world.player_mut(seat()).unwrap().objects.mTechnologies = Some(tree);
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let citizen = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, citizen);
+        world
+    };
+    let mut source = empty();
+    let mut u = Box::new(Unit::new(false));
+    u.rts.mPlayer = Some(seat());
+    u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    u.rts.mUnitID = id.raw();
+    let (key, handle) = source.units_mut().insert(u, false);
+    let owner = source.player_handle(seat());
+    let store = WorldStore::new(source);
+    with_ref(&refs_of(&store, owner).unwrap(), |p| p.add_unit(&store, handle, true));
+    let bytes = store.update(|source| {
+        assert!(UnitArchive::capture(source).is_err());
+        assert_eq!(source.units_mut().release_holder(key), Some(1));
+        UnitArchive::capture(source).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut target = empty();
+    archive.install(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
+    assert_ne!(live, handle);
+    assert_eq!(target.units().get_by_saved(id).unwrap().as_handle(), live);
+    assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }

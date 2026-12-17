@@ -219,9 +219,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn update_water_state_off(&mut self, unit: u64) {
         self.record(Trace::UpdateWaterStateOff, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn set_hit_points(&mut self, unit: u64, hit_points: i64) {
-        self.record(Trace::SetHitPoints, unit, 0, hit_points, 0, &mut [0.0; 4]);
-    }
     fn clear_gathered_resource(&mut self, unit: u64) {
         self.record(Trace::ClearGatheredResource, unit, 0, 0, 0, &mut [0.0; 4]);
     }
@@ -701,10 +698,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             self.record(Trace::NextWaypointPoint, unit, 0, 0, 0, &mut p);
             self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.]);
         }
-    }
-    fn start_fanaticism(&mut self, unit: u64) -> f32 {
-        self.record(Trace::StartFanaticism, unit, 0, 0, 0, &mut [0.; 4]);
-        f32::from_bits(self.record(Trace::FanaticismCost, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
     fn initialize_collision(&mut self, unit: u64, class: u64) {
         self.record(Trace::InitializeCollision, unit, class, 0, 0, &mut [0.; 4]);

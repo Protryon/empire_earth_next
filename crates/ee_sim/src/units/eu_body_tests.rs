@@ -271,6 +271,23 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
 }
 
 #[test]
+fn simple_on_map_death_marks_once_in_the_admitting_step() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(false));
+    u.unit.mHitPoints = 5;
+    u.rts.mTileX = 10;
+    let (id, unit) = world.units_mut().insert(u, false);
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    assert!(matches!(
+        step.start_death(true),
+        Some(DeathStart::Marked(DeathPhase::Ready { complex: false, sight: None }))
+    ));
+    assert!(step.start_death(true).is_none());
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
+}
+
+#[test]
 fn death_clears_resources_only_after_the_last_media_callback() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -283,8 +300,9 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.unit.mResourceAmount = 42;
     u.rts.mTileX = OFF_MAP as i32;
     let (id, unit) = world.units_mut().insert(u, false);
-    let start = DeathStart::read(&world, world.units().get(id).unwrap()).unwrap();
-    assert_eq!((start.tile, start.off_map_owner, start.sight), (0, Some(0), None));
+    let start = UnitStep::for_tick(&mut world, unit).start_death(true);
+    assert!(matches!(start, Some(DeathStart::OffMap { tile: 0, player: 0 })));
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
     let stats = world.register_upgrade(stats);
@@ -301,6 +319,12 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.rts.mTileX = 10;
     u.rts.mTileY = 11;
+    u.unit.mHitPoints = 3;
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).start_death(true),
+        Some(DeathStart::Sight { tile: 0, at: [10, 11] })
+    ));
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
     assert!(matches!(
         UnitStep::new(&mut world, unit, false).mark_dead(true),
         DeathPhase::Ready { complex: true, sight: Some((10, 11)) }

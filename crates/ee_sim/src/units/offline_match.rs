@@ -4,9 +4,10 @@
 //! owns that part of the match. A failed capture is never silently omitted.
 //!
 //! Install fixed definitions, roster and upgrade tables, then call
-//! [UnitArchive::install] for an empty seat or [UnitArchive::restore]
-//! for prebuilt identities. Install terrain before the server turn. Install
-//! scenario and AI state after their prerequisites. The input and reply
+//! [MatchArchive::install_terrain_and_units] to rebuild the occupied map on
+//! fresh seats. For prebuilt identities, take and install terrain before
+//! [UnitArchive::restore]. Only then restore the server turn, scenario
+//! and AI state after their prerequisites. The input and reply
 //! tapes remain separate. Discard a partially restored destination on error.
 use super::{
     checkpoint,
@@ -33,6 +34,7 @@ pub struct MatchSections<'a> {
     pub round: Option<&'a OfflineRound>,
     pub ai: bool,
     /// Include a complete generated weather map with its routing grid.
+    /// Occupied maps require [MatchUnits::All] to bind all placement lists.
     pub terrain: bool,
 }
 
@@ -47,9 +49,9 @@ pub struct MatchArchive<'a> {
 
 impl<'a> MatchArchive<'a> {
     /// Freeze the roster, unit identity bindings and manager under the
-    /// same borrow. Server and Lua checkpoints run outside that borrow.
+    /// same borrow as the turn and weather. Lua checkpoints run after release.
     pub fn save(store: &WorldStore, server: &Server, sections: MatchSections<'_>) -> Result<Vec<u8>, &'static str> {
-        let (roster, units, round, terrain) = store.update(|world| {
+        let (roster, units, round, terrain, turn, controllers) = store.update(|world| {
             if world.has_outputs() {
                 return Err("drain match outputs before saving");
             }
@@ -63,15 +65,24 @@ impl<'a> MatchArchive<'a> {
                 MatchUnits::External => None,
             };
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            let terrain = sections.terrain.then(|| TerrainArchive::save(world)).transpose()?;
-            Ok((roster, units, round, terrain))
+            let terrain = if sections.terrain {
+                Some(match &units {
+                    Some(units) => TerrainArchive::save_with_units(world, units)?,
+                    None => TerrainArchive::save(world)?,
+                })
+            } else {
+                None
+            };
+            let turn = server.checkpoint_turn_in(world)?;
+            let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
+            Ok((roster, units, round, terrain, turn, controllers))
         })?;
         let mut bytes = if terrain.is_some() { WITH_TERRAIN } else { MAGIC }.to_vec();
         put_bytes(&mut bytes, &roster.encode()?)?;
         put_bytes(&mut bytes, &units.map(|rows| rows.encode()).transpose()?.unwrap_or_default())?;
-        put_bytes(&mut bytes, &server.checkpoint_turn(store)?)?;
+        put_bytes(&mut bytes, &turn)?;
         put_bytes(&mut bytes, round.as_deref().unwrap_or_default())?;
-        let ai = if sections.ai { AiCheckpoint::save(store)? } else { Vec::new() };
+        let ai = controllers.map(|ai| ai.finish(store)).transpose()?.unwrap_or_default();
         put_bytes(&mut bytes, &ai)?;
         if let Some(map) = terrain {
             put_bytes(&mut bytes, &map)?;
@@ -94,7 +105,7 @@ impl<'a> MatchArchive<'a> {
         let turn = input.bytes()?;
         let round = input.bytes()?;
         let ai = input.bytes()?;
-        let terrain = if has_terrain { Some(TerrainArchive::decode(input.bytes()?)?) } else { None };
+        let map = if has_terrain { Some(input.bytes()?) } else { None };
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
@@ -106,10 +117,13 @@ impl<'a> MatchArchive<'a> {
             None
         } else {
             let archive = UnitArchive::decode(units)?;
-            if archive.player().is_some_and(|id| !roster.seats.iter().any(|s| s.id == id)) {
-                return Err("ordinary unit seat missing from roster");
-            }
+            archive.check_roster(&roster)?;
             Some(archive)
+        };
+        let terrain = match (map, &units) {
+            (Some(bytes), Some(units)) => Some(TerrainArchive::decode_with_units(bytes, units)?),
+            (Some(bytes), None) => Some(TerrainArchive::decode(bytes)?),
+            (None, _) => None,
         };
         let ai = if ai.is_empty() {
             None
@@ -124,8 +138,24 @@ impl<'a> MatchArchive<'a> {
         Ok(Self { roster, terrain, units, ai, turn, round: (!round.is_empty()).then_some(round) })
     }
 
+    /// Install the terrain and routing grid before allocating any units.
+    /// The destination must already have its roster, definitions and player
+    /// upgrades. Discard the destination on error after taking the terrain.
+    pub fn install_terrain_and_units(&mut self, world: &mut World) -> Result<(), &'static str> {
+        let units = self.units.as_ref().ok_or("missing unit archive")?;
+        if self.roster.seats.iter().any(|seat| world.player(seat.id).is_none()) {
+            return Err("install the roster before terrain and units");
+        }
+        self.terrain.take().ok_or("missing terrain archive")?.install(world)?;
+        units.install(world)
+    }
+
     pub fn restore_turn(&self, store: &WorldStore, weather: Option<(usize, i32)>) -> Result<Server, &'static str> {
-        Server::restore_turn(store, self.turn, weather)
+        if self.terrain.is_some() {
+            return Err("install terrain before restoring the server turn");
+        }
+        let placed = self.units.as_ref().filter(|units| units.placement_dimensions().is_some());
+        Server::restore_turn_with_placement(store, self.turn, weather, placed)
     }
 
     pub fn restore_round(&self, world: &mut World) -> Result<Option<OfflineRound>, &'static str> {

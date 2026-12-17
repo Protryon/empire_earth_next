@@ -3,7 +3,7 @@
 //! Store no object addresses or runtime manager keys in this section.
 use super::{
     sections::{put_bytes, Reader},
-    Server, WeatherManager, WorldStore,
+    Server, UnitArchive, WeatherManager, WorldStore,
 };
 use crate::{
     app::storm::StormSchedule,
@@ -18,6 +18,10 @@ impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
     /// External graph requests require the keyed weather API and are rejected here.
     pub fn checkpoint_turn(&self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
+        store.inspect(|world| self.checkpoint_turn_in(world))
+    }
+
+    pub(super) fn checkpoint_turn_in(&self, world: &crate::World) -> Result<Vec<u8>, &'static str> {
         if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
             return Err("nonfinite daylight or wind");
         }
@@ -25,25 +29,21 @@ impl Server {
         out.extend(self.time_of_day.to_le_bytes());
         out.extend(self.yaw.to_le_bytes());
         put_bytes(&mut out, &self.cursor.checkpoint()?)?;
-        put_bytes(&mut out, &store.shared().checkpoint_clock()?)?;
-        store.inspect(|world| {
-            let shots = world.checkpoint_projectiles().map_err(|_| "unsettled projectile store")?;
-            put_bytes(&mut out, &shots)?;
-            let casts =
-                CalamityCheckpoint::capture(world).and_then(|c| c.encode()).map_err(|_| "unsettled cast store")?;
-            put_bytes(&mut out, &casts)?;
-            let areas = AreaCheckpoint::capture(world).and_then(|a| a.encode()).map_err(|_| "unsettled area store")?;
-            put_bytes(&mut out, &areas)?;
-            if !matches!(self.weather, Some(WeatherManager::Installed { .. })) {
-                let routes = if world.path_manager.is_some() {
-                    pm::land::capture(world, false).map_err(|_| "unsupported land queue")?
-                } else {
-                    None
-                };
-                put_bytes(&mut out, routes.as_deref().unwrap_or_default())?;
-            }
-            Ok::<_, &'static str>(())
-        })?;
+        put_bytes(&mut out, &world.shared.checkpoint_clock()?)?;
+        let shots = world.checkpoint_projectiles().map_err(|_| "unsettled projectile store")?;
+        put_bytes(&mut out, &shots)?;
+        let casts = CalamityCheckpoint::capture(world).and_then(|c| c.encode()).map_err(|_| "unsettled cast store")?;
+        put_bytes(&mut out, &casts)?;
+        let areas = AreaCheckpoint::capture(world).and_then(|a| a.encode()).map_err(|_| "unsettled area store")?;
+        put_bytes(&mut out, &areas)?;
+        if !matches!(self.weather, Some(WeatherManager::Installed { .. })) {
+            let routes = if world.path_manager.is_some() {
+                pm::land::capture(world, false).map_err(|_| "unsupported land queue")?
+            } else {
+                None
+            };
+            put_bytes(&mut out, routes.as_deref().unwrap_or_default())?;
+        }
         match self.weather {
             None => out.push(0),
             Some(WeatherManager::ClockOnly { deadline }) => {
@@ -52,7 +52,7 @@ impl Server {
             }
             Some(WeatherManager::Installed { manager, schedule }) => {
                 let weather =
-                    schedule.checkpoint_with_routes(store, manager, &[]).map_err(|_| "unsupported weather queue")?;
+                    schedule.save_routes_in(world, manager, &[], true).map_err(|_| "unsupported weather queue")?;
                 put_bytes(&mut out, &weather)?;
                 out.push(2);
             }
@@ -65,6 +65,15 @@ impl Server {
     /// installed weather, pass the destination manager key and map storm cap.
     /// Discard the destination if any subsystem rejects its saved state.
     pub fn restore_turn(store: &WorldStore, bytes: &[u8], weather: Option<(usize, i32)>) -> Result<Self, &'static str> {
+        Self::restore_turn_with_placement(store, bytes, weather, None)
+    }
+
+    pub(super) fn restore_turn_with_placement(
+        store: &WorldStore,
+        bytes: &[u8],
+        weather: Option<(usize, i32)>,
+        placed: Option<&UnitArchive>,
+    ) -> Result<Self, &'static str> {
         let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown turn checkpoint")?);
         let time_of_day = f32::from_le_bytes(input.read()?);
         let yaw = f32::from_le_bytes(input.read()?);
@@ -82,8 +91,19 @@ impl Server {
         if !input.0.is_empty() || kind > 2 || (kind == 2) != weather.is_some() {
             return Err("invalid weather configuration");
         }
-        store.shared().restore_clock(clock)?;
         store.update(|world| {
+            // A map can already be installed while still missing its unit
+            // identities. Reject it before replacing clock or RNG state.
+            if let Some(units) = placed {
+                let installed = match units.player() {
+                    Some(id) => UnitArchive::capture_player(world, id)?,
+                    None => UnitArchive::capture(world)?,
+                };
+                if &installed != units {
+                    return Err("restore placed units before the server turn");
+                }
+            }
+            world.shared.restore_clock(clock)?;
             if kind != 2 && !routes.is_empty() {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }
