@@ -10,6 +10,7 @@ use crate::{
     astar::{
         cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable},
         cm_io,
+        continent::EeAStarContinentList,
         continent_grid::TilePoint,
         objects, pm, sectors,
         world_view::search_terrain,
@@ -136,6 +137,19 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
     Ok(parents)
 }
 
+// The full graph updates both directions together, including diagonal
+// corners. Weather-only nodes are allowed to have directed edges.
+fn reciprocal_neighbors(world: &World, handle: u64) -> bool {
+    let areas = world.areas();
+    let Some(sub) = areas.sub(handle) else { return false };
+    sub.lists.neighbors.iter().all(|&other| {
+        let Some(peer) = areas.sub(other) else { return false };
+        let corners = |edge: &crate::astar::sector_rec::EeAStarSubSectorLink| (edge.first, edge.second);
+        peer.lists.neighbors.contains(&handle)
+            && sub.lists.links_of(peer.id).iter().map(corners).eq(peer.lists.links_of(sub.id).iter().map(corners))
+    })
+}
+
 /// Storm-only maps omit the native sector geometry and sparse tile sets.
 /// For complete path maps the sets and column-major grid must agree exactly.
 fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<()> {
@@ -145,10 +159,20 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<
         terrain.continent_ids.as_deref().filter(|c| c.len() == grid.len()).ok_or("missing continent grid")?;
     let side = terrain.width as usize;
     let mut counts = vec![0; subs.len()];
+    let paths = terrain.table(EeAStarCmTable::PathAreas);
+    let mut path_counts = vec![0; paths.len()];
     for (i, &id) in grid.iter().enumerate() {
         let point = TilePoint { x: (i / side) as i32, y: (i % side) as i32 };
         let handle = subs[usize::from(id)];
         if objects::inspect_sub_in(world, handle, |sub, tiles| {
+            let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
+            let continent = terrain.continent_of_id(sub.continent_id);
+            if areas.path_area(path).is_none_or(|p| !p.base.tiles.set.contains(point))
+                || areas.continent(continent).is_none_or(|c| !c.base.tiles.set.contains(point))
+            {
+                return false;
+            }
+            path_counts[usize::from(sub.path_area_id)] += 1;
             sub.sector == terrain.sector_at(point.x, point.y)
                 && sub.continent_id == continents[i]
                 && tiles.set.contains(point)
@@ -158,9 +182,26 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<
         }
         counts[usize::from(id)] += 1;
     }
+    for (id, &handle) in paths.iter().enumerate().skip(1) {
+        if handle == 0 {
+            continue;
+        }
+        let path = areas.path_area(handle).ok_or("missing path area")?;
+        let continent = terrain.continent_of_id(path.rec.continent_id);
+        let lists = areas.continent(continent).and_then(|c| c.rec.lists()).ok_or("missing continent path list")?;
+        if path_counts[id] == 0
+            || path.base.tiles.set.size() != path_counts[id]
+            || !lists.ids(EeAStarContinentList::PathAreas).contains(&path.rec.id)
+        {
+            return Err("invalid path area coverage");
+        }
+    }
     for (id, &handle) in subs.iter().enumerate().skip(1) {
         if handle == 0 {
             continue;
+        }
+        if !reciprocal_neighbors(world, handle) {
+            return Err("inconsistent path links");
         }
         if objects::inspect_sub_in(world, handle, |sub, tiles| {
             let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
