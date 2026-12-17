@@ -350,7 +350,6 @@ fn research_target(
 enum Resume {
     Health(HealthUpgrade),
     Area(SelectedGroupHandle),
-    Population(i32),
 }
 
 /// A single callback-free phase. Resolve slots again after any game call,
@@ -413,7 +412,25 @@ impl<'a> CivilizationEdit<'a> {
                         return Some(Resume::Health(post));
                     }
                 }
-                StatStep::Population => return Some(Resume::Population(apply.mode)),
+                StatStep::Population(change) => {
+                    #[cfg(not(test))]
+                    use crate::cp::player_game::production_limit;
+                    #[cfg(test)]
+                    fn production_limit(world: &mut crate::World, player: u64) -> i32 {
+                        let p = world.player_by_handle(player).unwrap();
+                        assert!(!p.is_computer());
+                        crate::units::player_econ::base_population_limit(world, p)
+                    }
+                    // Keep the original cap checks around the bonus write. An
+                    // inactive computer can recount (and capture) on each call.
+                    let mut limit = production_limit(world, player);
+                    if change.uses_limit() {
+                        limit = production_limit(world, player);
+                    }
+                    let bonus = &mut world.player_by_handle_mut(player)?.fields.mShareBonus;
+                    *bonus = change.bonus(*bonus, limit);
+                    production_limit(world, player);
+                }
                 StatStep::HighGround => {
                     let field = &mut world.player_by_handle_mut(player)?.saved.mHighGroundBonus;
                     *field = civ_apply::high_ground(*field, apply.mode, value);
@@ -441,14 +458,6 @@ impl<'a> CivilizationEdit<'a> {
                 }
             }
             PlayerChange::MiningLimit(n) => world.player_by_handle_mut(handle)?.fields.mMiningLimit = n,
-            PlayerChange::AddShare(add) => {
-                let fields = &mut world.player_by_handle_mut(handle)?.fields;
-                fields.mShareBonus = fields.mShareBonus.wrapping_add(add);
-            }
-            PlayerChange::ScaleShare { mode, value } => {
-                let fields = &mut world.player_by_handle_mut(handle)?.fields;
-                fields.mShareBonus = civ_apply::mode_long(fields.mShareBonus, mode, value);
-            }
         }
         None
     }
@@ -533,7 +542,6 @@ impl CivHost for Session<'_> {
                 Some(Resume::Area(group)) => {
                     crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast())
                 }
-                Some(Resume::Population(mode)) => civ_apply::population(self, player, mode, value),
                 None => break,
             }
         }
@@ -558,10 +566,6 @@ impl CivHost for Session<'_> {
         if let Some((tree, node)) = self.edit(player, change) {
             tree.walk_in(self.owner).set_obsolete(node, true);
         }
-    }
-    fn population_limit(&mut self, player: i32) -> i32 {
-        use crate::cp::player_game::{population_limit_in, PopulationSeat};
-        population_limit_in(self.owner, PopulationSeat::Slot(player as usize))
     }
     fn research(&mut self, player: i32, tech: i64) {
         let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p.as_handle())?));
@@ -895,14 +899,12 @@ mod tests {
         assert_eq!(host.read(5, |_, p| p.fields.mShareBonus), 0);
         assert!(host.edit(2, PlayerChange::MiningLimit(12)).is_none());
         assert_eq!(host.read(2, |_, p| p.saved.mHighGroundBonus), 3.5);
-        assert!(host.edit(2, PlayerChange::AddShare(1)).is_none());
-        assert_eq!(host.read(2, |_, p| p.fields.mShareBonus), 4);
         assert!(Session { owner: &other }.edit(2, PlayerChange::MiningLimit(55)).is_none());
         assert_eq!(host.read(2, |_, p| p.fields.mMiningLimit), 12);
     }
 
     #[test]
-    fn stat_changes_resume_from_the_current_upgrade_after_area_and_population_callbacks() {
+    fn stat_changes_resume_after_area_and_apply_population_in_the_same_borrow() {
         use ee_data::generated::rules_gen::*;
         let mut w = crate::World::new();
         let id = ClassId::new(1);
@@ -920,7 +922,6 @@ mod tests {
             K_CIV_STAT_AREA_EFFECT_SCALE,
             K_CIV_STAT_ATTACK,
             K_CIV_STAT_POPULATION,
-            K_CIV_STAT_HIT_POINTS,
         ]
         .map(|stat| CivApply { stat, mode: K_CIV_MODE_ADD, ..Default::default() });
         let mut iter = changes.iter();
@@ -932,13 +933,22 @@ mod tests {
         new.fields.mAttack = 20.;
         let new = w.register_upgrade(new);
         w.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = new;
-        assert!(matches!(
-            CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter),
-            Some(Resume::Population(K_CIV_MODE_ADD))
-        ));
+        assert!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter).is_none());
+        assert_eq!(w.player_by_handle(handle).unwrap().fields.mShareBonus, 2);
         assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
         assert_eq!(w.upgrade(new).unwrap().fields.mAttack, 22.);
+        w.population_rules = Some(crate::units::player_econ::PopulationRules {
+            player_limit: 73,
+            deathmatch: false,
+            lobby_difficulty: 2,
+            wonders_to_win: 1,
+        });
+        let share = CivApply { stat: K_CIV_STAT_POPULATION, mode: K_CIV_MODE_SHARE, ..Default::default() };
+        assert!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 0.1, &mut [share].iter()).is_none());
+        assert_eq!(w.player_by_handle(handle).unwrap().fields.mShareBonus, 10);
         w.player_by_handle_mut(handle).unwrap().objects.upgrades.clear();
+        let changes = [CivApply { stat: K_CIV_STAT_HIT_POINTS, mode: K_CIV_MODE_ADD, ..Default::default() }];
+        let mut iter = changes.iter();
         match CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter) {
             None => {}
             Some(Resume::Health(post)) => {

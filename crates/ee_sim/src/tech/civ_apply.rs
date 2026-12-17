@@ -193,8 +193,6 @@ impl UpgradeChange {
 pub enum PlayerChange {
     MiningLimit(i32),
     Technology { technology: i32, allow: bool },
-    AddShare(i32),
-    ScaleShare { mode: i32, value: f32 },
 }
 
 pub trait CivHost {
@@ -203,7 +201,6 @@ pub trait CivHost {
     fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32>;
     fn sight(&mut self, player: i32, unit: i64, enabled: bool);
     fn change_player(&mut self, player: i32, change: PlayerChange);
-    fn population_limit(&mut self, player: i32) -> i32;
     fn research(&mut self, player: i32, tech: i64);
     fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32);
     fn load_sound(&mut self, player: i32, id: i64);
@@ -319,7 +316,7 @@ pub(super) enum StatStep {
     Conversion,
     HighGround,
     HitPoints,
-    Population,
+    Population(PopulationChange),
 }
 
 pub(super) fn conversion(factor: f32, mode: i32, value: f32) -> f32 {
@@ -337,15 +334,23 @@ pub(super) fn high_ground(bonus: f32, mode: i32, value: f32) -> f32 {
     }
 }
 
-pub(super) fn population(h: &mut impl CivHost, player: i32, mode: i32, value: f32) {
-    h.population_limit(player);
-    if mode == K_CIV_MODE_SHARE {
-        let add = to_long(h.population_limit(player) as f32 * value + 0.5f32);
-        h.change_player(player, PlayerChange::AddShare(add));
-    } else {
-        h.change_player(player, PlayerChange::ScaleShare { mode, value });
+pub(super) struct PopulationChange {
+    mode: i32,
+    value: f32,
+}
+
+impl PopulationChange {
+    pub(super) fn uses_limit(&self) -> bool {
+        self.mode == K_CIV_MODE_SHARE
     }
-    h.population_limit(player);
+
+    pub(super) fn bonus(self, current: i32, limit: i32) -> i32 {
+        if self.uses_limit() {
+            current.wrapping_add(to_long(limit as f32 * self.value + 0.5f32))
+        } else {
+            mode_long(current, self.mode, self.value)
+        }
+    }
 }
 
 /// Compute one change from the most recent class and player upgrade.
@@ -469,7 +474,7 @@ pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> 
             UpgradeChange::AreaEffectScale(s.up_area_effect_scale)
         }
         K_CIV_STAT_HIGH_GROUND => return StatStep::HighGround,
-        K_CIV_STAT_POPULATION => return StatStep::Population,
+        K_CIV_STAT_POPULATION => return StatStep::Population(PopulationChange { mode, value }),
         K_CIV_STAT_COST => {
             s.up_cost_scale =
                 if share { s.up_cost_scale * (1.0f32 - value) } else { mode_f32(s.up_cost_scale, mode, value) };
