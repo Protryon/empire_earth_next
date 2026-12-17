@@ -50,7 +50,7 @@ pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
     true
 }
 
-fn ticking_helper(class: i32, fields: &EeCalamityFields) -> Option<i32> {
+pub(super) fn ticking_helper(class: i32, fields: &EeCalamityFields) -> Option<i32> {
     if class == kind::AREA_EFFECT && !fields.mBoolPlaceHolder1 {
         return None;
     }
