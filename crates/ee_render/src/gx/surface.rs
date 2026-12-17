@@ -120,14 +120,20 @@ impl Surface {
         self.memory.as_deref()
     }
 
+    /// Where the surface's pixels lie in its memory.
+    pub fn layout(&self) -> PixelLayout<'_> {
+        PixelLayout { pitch: self.pitch, width: self.width, height: self.height, format: &self.format }
+    }
+
     pub fn read_pixel(&self, x: u32, y: u32) -> u32 {
-        read_pixel_in(self.memory.as_deref().unwrap_or(&[]), self.pitch, &self.format, x, y)
+        self.layout().read(self.memory.as_deref().unwrap_or(&[]), x, y)
     }
 
     pub fn write_pixel(&mut self, x: u32, y: u32, pixel: u32) {
-        let (pitch, format) = (self.pitch, self.format);
+        let format = self.format;
+        let at = PixelLayout { format: &format, ..self.layout() }.offset(x, y);
         if let Some(memory) = self.memory.as_deref_mut() {
-            format.write(&mut memory[offset(pitch, &format, x, y)..], pixel);
+            format.write(&mut memory[at..], pixel);
         }
     }
 
@@ -227,75 +233,91 @@ impl Surface {
     }
 }
 
-fn offset(pitch: i32, format: &Format, x: u32, y: u32) -> usize {
-    y as usize * pitch as usize + x as usize * (format.bits as usize / 8)
-}
-
-fn read_pixel_in(memory: &[u8], pitch: i32, format: &Format, x: u32, y: u32) -> u32 {
-    format.read(&memory[offset(pitch, format, x, y)..])
-}
-
-/// One side of a CPU blit: a surface's memory and format, or a copy of them for a self-overlapping blit.
-pub struct CpuView<'a> {
-    pub memory: &'a [u8],
+/// Where a surface's pixels lie in its memory: its size, row pitch and format.
+#[derive(Clone, Copy, Debug)]
+pub struct PixelLayout<'a> {
     pub pitch: i32,
     pub width: u32,
     pub height: u32,
     pub format: &'a Format,
+}
+
+impl PixelLayout<'_> {
+    /// The byte offset of pixel (`x`, `y`).
+    pub fn offset(&self, x: u32, y: u32) -> usize {
+        y as usize * self.pitch as usize + x as usize * (self.format.bits as usize / 8)
+    }
+
+    pub fn read(&self, memory: &[u8], x: u32, y: u32) -> u32 {
+        self.format.read(&memory[self.offset(x, y)..])
+    }
+}
+
+/// The source of a CPU blit: a surface's memory, layout and colour key, or a copy of them for a self-overlapping
+/// blit.
+pub struct CpuView<'a> {
+    pub memory: &'a [u8],
+    pub layout: PixelLayout<'a>,
     pub key: u32,
 }
 
+/// The target of a CPU blit: a surface's memory and layout.
+pub struct CpuTarget<'a> {
+    pub memory: &'a mut [u8],
+    pub layout: PixelLayout<'a>,
+}
+
 /// `CPUBlt`: DirectDraw Blt on the CPU, a nearest-neighbour stretch, the source colour key compared in the source format.
-#[allow(clippy::too_many_arguments)]
 pub fn cpu_blt(
-    target: &mut [u8],
-    target_pitch: i32,
-    target_width: u32,
-    target_height: u32,
-    target_format: &Format,
+    target: CpuTarget<'_>,
     destination: Rect,
     source: &CpuView,
     source_rect: Rect,
     keyed: bool,
     same_surface: bool,
 ) {
+    let CpuTarget { memory: target, layout: target_layout } = target;
+    let PixelLayout { pitch: target_pitch, width: target_width, height: target_height, format: target_format } =
+        target_layout;
+    let (source_pitch, source_width, source_height, source_format) =
+        (source.layout.pitch, source.layout.width, source.layout.height, source.layout.format);
     let (dw, dh) = (destination.right - destination.left, destination.bottom - destination.top);
     let (sw, sh) = (source_rect.right - source_rect.left, source_rect.bottom - source_rect.top);
     if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
         return;
     }
-    let same_format = target_format.bits == source.format.bits && target_format.mask == source.format.mask;
+    let same_format = target_format.bits == source_format.bits && target_format.mask == source_format.mask;
     let bytes = (target_format.bits / 8) as usize;
     if same_format && !keyed && dw == sw && dh == sh && !same_surface {
         for y in 0..dh {
             let to = (destination.top + y) as usize * target_pitch as usize + destination.left as usize * bytes;
-            let from = (source_rect.top + y) as usize * source.pitch as usize + source_rect.left as usize * bytes;
+            let from = (source_rect.top + y) as usize * source_pitch as usize + source_rect.left as usize * bytes;
             target[to..to + dw as usize * bytes].copy_from_slice(&source.memory[from..from + dw as usize * bytes]);
         }
         return;
     }
-    let key_mask = !source.format.mask[3];
+    let key_mask = !source_format.mask[3];
     let mut write = |tx: u32, ty: u32, pixel: u32| {
-        target_format.write(&mut target[offset(target_pitch, target_format, tx, ty)..], pixel);
+        target_format.write(&mut target[target_layout.offset(tx, ty)..], pixel);
     };
     for y in 0..dh {
         let sy = source_rect.top + (i64::from(y) * i64::from(sh) / i64::from(dh)) as i32;
         let ty = destination.top + y;
-        if sy < 0 || sy >= source.height as i32 || ty < 0 || ty >= target_height as i32 {
+        if sy < 0 || sy >= source_height as i32 || ty < 0 || ty >= target_height as i32 {
             continue;
         }
         for x in 0..dw {
             let sx = source_rect.left + (i64::from(x) * i64::from(sw) / i64::from(dw)) as i32;
             let tx = destination.left + x;
-            if sx < 0 || sx >= source.width as i32 || tx < 0 || tx >= target_width as i32 {
+            if sx < 0 || sx >= source_width as i32 || tx < 0 || tx >= target_width as i32 {
                 continue;
             }
-            let mut pixel = read_pixel_in(source.memory, source.pitch, source.format, sx as u32, sy as u32);
+            let mut pixel = source.layout.read(source.memory, sx as u32, sy as u32);
             if keyed && pixel & key_mask == source.key & key_mask {
                 continue;
             }
             if !same_format {
-                pixel = target_format.from_bgra(&source.format.to_bgra(pixel));
+                pixel = target_format.from_bgra(&source_format.to_bgra(pixel));
             }
             write(tx as u32, ty as u32, pixel);
         }
@@ -423,23 +445,15 @@ mod tests {
         assert_eq!(s.bgra_rows(), vec![255, 255, 255, 255]);
     }
 
-    fn view<'a>(s: &'a Surface, key: u32) -> CpuView<'a> {
-        CpuView {
-            memory: s.memory().unwrap(),
-            pitch: s.pitch,
-            width: s.width,
-            height: s.height,
-            format: &s.format,
-            key,
-        }
+    fn view(s: &Surface, key: u32) -> CpuView<'_> {
+        CpuView { memory: s.memory().unwrap(), layout: s.layout(), key }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn blt(t: &mut Surface, d: Rect, s: &Surface, sr: Rect, keyed: bool, key: u32) {
         let format = t.format;
-        let (pitch, w, h) = (t.pitch, t.width, t.height);
+        let layout = PixelLayout { format: &format, ..t.layout() };
         let mut memory = t.memory.take().unwrap();
-        cpu_blt(&mut memory, pitch, w, h, &format, d, &view(s, key), sr, keyed, false);
+        cpu_blt(CpuTarget { memory: &mut memory, layout }, d, &view(s, key), sr, keyed, false);
         t.memory = Some(memory);
     }
 

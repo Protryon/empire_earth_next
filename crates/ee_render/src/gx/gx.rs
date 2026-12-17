@@ -10,7 +10,7 @@ use crate::gx::format::Format;
 use crate::gx::keys::{BlitFilter, BlitMode};
 use crate::gx::modes::{self, DisplayInfo};
 use crate::gx::stats::DrawStats;
-use crate::gx::surface::{cpu_blt, CpuView, Surface, SurfaceId};
+use crate::gx::surface::{cpu_blt, CpuTarget, CpuView, Surface, SurfaceId};
 use crate::gx::uniform::{self, BlitUniform};
 pub use ee_base::plat_winit::GameWindow;
 
@@ -1157,16 +1157,9 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let mut memory = self.m(target).memory.take().expect("for_cpu_write allocated it");
         {
             let s = self.s(source);
-            let t = self.s(target);
-            let view = CpuView {
-                memory: s.memory().expect("the source's CPU copy"),
-                pitch: s.pitch,
-                width: s.width,
-                height: s.height,
-                format: &s.format,
-                key: s.key,
-            };
-            cpu_blt(&mut memory, t.pitch, t.width, t.height, &t.format, destination, &view, source_rect, keyed, false);
+            let view = CpuView { memory: s.memory().expect("the source's CPU copy"), layout: s.layout(), key: s.key };
+            let target = CpuTarget { memory: &mut memory, layout: self.s(target).layout() };
+            cpu_blt(target, destination, &view, source_rect, keyed, false);
         }
         self.m(target).memory = Some(memory);
     }
@@ -1176,16 +1169,15 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let copy = memory.clone();
         {
             let t = self.s(target);
-            let format = t.format;
-            let view = CpuView {
-                memory: &copy,
-                pitch: t.pitch,
-                width: t.width,
-                height: t.height,
-                format: &format,
-                key: t.key,
-            };
-            cpu_blt(&mut memory, t.pitch, t.width, t.height, &t.format, destination, &view, source_rect, keyed, true);
+            let view = CpuView { memory: &copy, layout: t.layout(), key: t.key };
+            cpu_blt(
+                CpuTarget { memory: &mut memory, layout: t.layout() },
+                destination,
+                &view,
+                source_rect,
+                keyed,
+                true,
+            );
         }
         self.m(target).memory = Some(memory);
     }
