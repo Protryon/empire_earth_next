@@ -4,7 +4,6 @@
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
 
 use crate::dx7::screen::CaptureState;
-use std::ffi::c_void;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
 
@@ -224,7 +223,7 @@ pub fn dd_enum_display_modes(mut f: impl FnMut(&GxSurfaceDesc)) {
     let sizes = modes::display_mode_sizes(&info);
     for bits in [16, 32] {
         for &(w, h) in &sizes {
-            f(&directdraw::mode_description(w, h, bits));
+            f(&directdraw::DisplayMode { width: w, height: h, bits }.description());
         }
     }
 }
@@ -234,16 +233,11 @@ pub fn dd_get_display_mode(dd: DirectDrawId) -> GxSurfaceDesc {
 }
 
 /// No mode switch: the game renders at this size and the frame is scaled to the window.
-pub fn dd_set_display_mode(dd: DirectDrawId, width: u32, height: u32, bits: u32) {
-    with(|display| {
-        let object = display.displays.get_mut(dd.index());
-        object.mode_width = width;
-        object.mode_height = height;
-        object.mode_bits = bits;
-    })
+pub fn dd_set_display_mode(dd: DirectDrawId, mode: directdraw::DisplayMode) {
+    with(|display| display.displays.get_mut(dd.index()).mode = mode)
 }
 
-pub fn dd_set_cooperative_level(dd: DirectDrawId, window: *mut c_void, flags: u32) {
+pub fn dd_set_cooperative_level(dd: DirectDrawId, window: Option<ee_base::plat_winit::GameWindow>, flags: u32) {
     with(|display| {
         let object = display.displays.get_mut(dd.index());
         object.window = window;
@@ -285,10 +279,10 @@ pub fn dd_create_device(target: SurfaceId) -> DeviceId {
 pub fn surface_release(surface: SurfaceId) -> u32 {
     let guard = system::lock();
     let mut display = guard.display.borrow_mut();
-    let window = display.gx.s(surface).is_primary.then_some(display.gx.s(surface).native);
+    let window = display.gx.s(surface).window.filter(|_| display.gx.s(surface).is_primary);
     let left = display.gx.release(surface);
-    if let Some(window) = window.filter(|w| left == 0 && w.id() != 0) {
-        guard.presenter.borrow_mut().forget(&window);
+    if let Some(window) = window.filter(|_| left == 0) {
+        guard.presenter.borrow_mut().forget(window);
     }
     left
 }
@@ -325,13 +319,18 @@ pub fn surface_flip(surface: SurfaceId, flags: u32) -> GxResult {
     run_present(&guard, outcome)
 }
 
-/// `Lock`: the surface's description with its CPU memory (`lpSurface`) and pitch.
-pub fn surface_lock(surface: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<GxSurfaceDesc, GxResult> {
+/// A locked surface: the first pixel of the locked rectangle in its CPU memory and the row pitch in bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct LockedMemory {
+    pub memory: *mut u8,
+    pub pitch: i32,
+}
+
+/// `Lock`: the surface's CPU memory and pitch.
+pub fn surface_lock(surface: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<LockedMemory, GxResult> {
     with_gx(|gx| {
         let memory = gx.lock(surface, rect, flags)?;
-        let mut description = gx.surface_desc(surface);
-        description.lpSurface = memory.cast();
-        Ok(description)
+        Ok(LockedMemory { memory, pitch: gx.surface_desc(surface).lPitch })
     })
 }
 

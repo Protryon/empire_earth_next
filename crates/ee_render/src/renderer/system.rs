@@ -23,10 +23,6 @@ pub(crate) struct System {
     pub(crate) presenter: RefCell<Presenter>,
 }
 
-// SAFETY: every access holds the system's lock (below); the wgpu objects are Send, and the platform window pointers
-// the display keeps are only used under the lock on the graphics thread.
-unsafe impl Send for System {}
-
 static SYSTEM: OnceLock<ReentrantMutex<System>> = OnceLock::new();
 
 pub(crate) fn lock() -> ReentrantMutexGuard<'static, System> {

@@ -2,17 +2,17 @@
 //! tracking and presentation. Everything that talks to a GPU goes through [`Backend`], so all of this runs against a fake
 //! in `cargo test`; the real backend is thin (`gpu.rs`).
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use crate::gx::abi::*;
 use crate::gx::format::Format;
-use crate::gx::keys::{self, BlitMode};
+use crate::gx::keys::{BlitFilter, BlitMode};
 use crate::gx::modes::{self, DisplayInfo};
 use crate::gx::stats::DrawStats;
-use crate::gx::surface::{cpu_blt, CpuView, Surface, SurfaceId};
+use crate::gx::surface::{cpu_blt, CpuTarget, CpuView, Surface, SurfaceId};
 use crate::gx::uniform::{self, BlitUniform};
+pub use ee_base::plat_winit::GameWindow;
 
 pub const UNIFORM_RING_SIZE: u64 = 8 << 20;
 pub const UNIFORM_BINDING: u64 = 2048;
@@ -38,13 +38,45 @@ pub enum ReadBack {
     TimedOut,
 }
 
+/// A texture's size in texels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TexSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl TexSize {
+    pub const fn new(width: u32, height: u32) -> TexSize {
+        TexSize { width, height }
+    }
+
+    /// The size as one layer of a wgpu texture.
+    pub fn extent(self) -> wgpu::Extent3d {
+        wgpu::Extent3d { width: self.width, height: self.height, depth_or_array_layers: 1 }
+    }
+}
+
+/// What a surface's texture holds: colour (BGRA, sampled, its MIP levels) or depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureKind {
+    Color { mip_levels: u32 },
+    Depth,
+}
+
+/// A surface's texture as the backend makes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextureDesc {
+    pub size: TexSize,
+    pub kind: TextureKind,
+}
+
 /// A blit's draw into the open pass (`DrawBlit`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlitDraw {
-    pub width: u32,
-    pub height: u32,
+    /// the target's texture size
+    pub size: TexSize,
     pub source: Option<SurfaceId>,
-    pub sampler_key: u32,
+    pub filter: BlitFilter,
     pub mode: BlitMode,
     pub depth: bool,
     pub uniform_offset: u32,
@@ -68,12 +100,12 @@ pub struct OverlayTarget<'a> {
 /// Everything GX needs of a GPU. The real one is `gpu::WgpuBackend`.
 pub trait Backend {
     fn start(&mut self, config: &GpuConfig) -> Result<AdapterInfo, GpuError>;
-    fn create_texture(&mut self, id: SurfaceId, width: u32, height: u32, mip_levels: u32, is_z: bool) -> bool;
+    fn create_texture(&mut self, id: SurfaceId, desc: TextureDesc) -> bool;
     fn release_surface(&mut self, id: SurfaceId);
     /// Copies `data` into the uniform ring at `offset`.
     fn write_uniforms(&mut self, offset: u64, data: &[u8]);
-    fn upload_level(&mut self, top: SurfaceId, mip: u32, width: u32, height: u32, bgra: &[u8]);
-    fn read_texture(&mut self, id: SurfaceId, width: u32, height: u32) -> ReadBack;
+    fn upload_level(&mut self, top: SurfaceId, mip: u32, size: TexSize, bgra: &[u8]);
+    fn read_texture(&mut self, id: SurfaceId, size: TexSize) -> ReadBack;
     fn begin_pass(&mut self, target: SurfaceId, depth: Option<SurfaceId>);
     fn end_pass(&mut self);
     fn submit(&mut self);
@@ -114,9 +146,8 @@ pub struct LiveCounts {
 pub trait Platform {
     fn env(&self, name: &str) -> Option<String>;
     fn log(&self, line: &str);
-    fn client_size(&self, window: *mut c_void) -> (i32, i32);
+    fn client_size(&self, window: GameWindow) -> (i32, i32);
     fn display_info(&self) -> DisplayInfo;
-    fn native_window(&self, window: *mut c_void) -> NativeWindow;
     fn now_ms(&self) -> u64;
     fn now_us(&self) -> u64;
     fn sleep_us(&self, microseconds: u64);
@@ -135,7 +166,7 @@ pub struct PresentRequest {
 /// A frame ready for its window (`Gx::prepare_present`): the presenter's inputs.
 #[derive(Clone, Copy, Debug)]
 pub struct PresentFrame {
-    pub window: NativeWindow,
+    pub window: GameWindow,
     /// the window's client area, in pixels
     pub client: (u32, u32),
     /// the surface whose texture is the frame (None: none, the frame is white)
@@ -183,7 +214,6 @@ pub struct PendingText {
 pub struct DisplaySettings {
     render_percent: AtomicU32,
     frame_limit: AtomicI64,
-    texture_filtering: AtomicU32,
     brightness_bits: AtomicU32,
 }
 
@@ -192,7 +222,6 @@ impl Default for DisplaySettings {
         DisplaySettings {
             render_percent: AtomicU32::new(100),
             frame_limit: AtomicI64::new(0),
-            texture_filtering: AtomicU32::new(0),
             brightness_bits: AtomicU32::new(1.0f32.to_bits()),
         }
     }
@@ -213,14 +242,6 @@ impl DisplaySettings {
 
     pub fn frame_limit(&self) -> i64 {
         self.frame_limit.load(Ordering::Relaxed)
-    }
-
-    pub fn set_texture_filtering(&self, mode: u32) {
-        self.texture_filtering.store(mode.min(2), Ordering::Relaxed);
-    }
-
-    pub fn texture_filtering(&self) -> u32 {
-        self.texture_filtering.load(Ordering::Relaxed)
     }
 
     pub fn set_brightness(&self, gamma: f32) {
@@ -480,10 +501,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         offset
     }
 
-    pub fn sampler_key(&self, address: u32, min: u32, mag: u32, mip: u32) -> u32 {
-        keys::sampler_key(address, min, mag, mip, self.settings.texture_filtering())
-    }
-
     // ---- the display settings
 
     pub fn set_render_percent(&mut self, percent: u32) {
@@ -492,10 +509,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
 
     pub fn set_frame_limit(&mut self, frames_per_second: i64) {
         self.settings.set_frame_limit(frames_per_second);
-    }
-
-    pub fn set_texture_filtering(&mut self, mode: u32) {
-        self.settings.set_texture_filtering(mode);
     }
 
     pub fn set_brightness(&mut self, gamma: f32) {
@@ -528,9 +541,10 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         if surface.is_primary {
             return false;
         }
-        let (width, height) = (surface.tex_width().max(1), surface.tex_height().max(1));
-        let (mips, is_z) = (surface.mip_levels, surface.is_z);
-        if !self.backend.create_texture(top, width, height, mips, is_z) {
+        let size = TexSize::new(surface.tex_width().max(1), surface.tex_height().max(1));
+        let kind =
+            if surface.is_z { TextureKind::Depth } else { TextureKind::Color { mip_levels: surface.mip_levels } };
+        if !self.backend.create_texture(top, TextureDesc { size, kind }) {
             return false;
         }
         self.m(top).has_texture = true;
@@ -546,11 +560,11 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         }
         let keyed = self.s(top).is_texture && self.s(top).has_key;
         let key = self.s(top).key;
-        let (pixels, mip, width, height) = {
+        let (pixels, mip, size) = {
             let surface = self.s(level);
-            (surface.upload_pixels(keyed, key), surface.mip_level, surface.width, surface.height)
+            (surface.upload_pixels(keyed, key), surface.mip_level, TexSize::new(surface.width, surface.height))
         };
-        self.backend.upload_level(top, mip, width, height, &pixels);
+        self.backend.upload_level(top, mip, size, &pixels);
         self.m(level).gpu_valid = true;
     }
 
@@ -599,7 +613,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         }
         self.submit();
         let (width, height) = (self.s(id).width, self.s(id).height);
-        match self.backend.read_texture(id, width, height) {
+        match self.backend.read_texture(id, TexSize::new(width, height)) {
             ReadBack::Pixels(rows) => self.m(id).set_from_bgra_rows(&rows),
             ReadBack::TimedOut => {
                 self.log(&format!("GX: read-back of {width}x{height} timed out"));
@@ -723,9 +737,9 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             None
         };
         self.begin_pass(target, pass_depth);
-        let (tex_width, tex_height) = (self.s(target).tex_width(), self.s(target).tex_height());
+        let size = TexSize::new(self.s(target).tex_width(), self.s(target).tex_height());
         let linear = linear || self.s(target).scale != 1.0;
-        let draw = self.blit_draw(tex_width, tex_height, source, mode, linear, offset);
+        let draw = self.blit_draw(size, source, mode, linear, offset);
         self.backend.draw_blit(&draw);
         if let Some(source) = source {
             let top = self.top(source);
@@ -736,19 +750,16 @@ impl<B: Backend, P: Platform> Gx<B, P> {
 
     fn blit_draw(
         &self,
-        width: u32,
-        height: u32,
+        size: TexSize,
         source: Option<SurfaceId>,
         mode: BlitMode,
         linear: bool,
         uniform_offset: u32,
     ) -> BlitDraw {
-        let (min, mag) = if linear { (GXTFN_LINEAR, GXTFG_LINEAR) } else { (GXTFN_POINT, GXTFG_POINT) };
         BlitDraw {
-            width,
-            height,
+            size,
             source: source.and_then(|s| self.sampled_texture(s)),
-            sampler_key: self.sampler_key(GXTADDRESS_CLAMP, min, mag, GXTFP_NONE),
+            filter: BlitFilter::new(linear),
             mode,
             depth: self.pass_depth.is_some(),
             uniform_offset,
@@ -867,9 +878,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
 
     /// A present of `source` on the window of `primary` would run if it has a window; the caller runs the hook.
     pub fn request_present(&self, primary: SurfaceId, source: SurfaceId, wait: bool) -> Option<PresentRequest> {
-        if self.s(primary).window.is_null() {
-            return None;
-        }
+        self.s(primary).window?;
         Some(PresentRequest { primary, source, wait })
     }
 
@@ -917,7 +926,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     pub fn prepare_present(&mut self, request: &PresentRequest) -> Option<PresentFrame> {
         let PresentRequest { primary, source, wait } = *request;
         self.last_present_source = Some(source);
-        let (client_width, client_height) = self.plat.client_size(self.s(primary).window);
+        let window = self.s(primary).window?;
+        let (client_width, client_height) = self.plat.client_size(window);
         if client_width <= 0 || client_height <= 0 {
             return None;
         }
@@ -937,7 +947,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         }
         self.submit();
         Some(PresentFrame {
-            window: self.s(primary).native,
+            window,
             client: (client_width as u32, client_height as u32),
             texture: self.sampled_texture(source),
             wait,
@@ -1147,16 +1157,9 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let mut memory = self.m(target).memory.take().expect("for_cpu_write allocated it");
         {
             let s = self.s(source);
-            let t = self.s(target);
-            let view = CpuView {
-                memory: s.memory().expect("the source's CPU copy"),
-                pitch: s.pitch,
-                width: s.width,
-                height: s.height,
-                format: &s.format,
-                key: s.key,
-            };
-            cpu_blt(&mut memory, t.pitch, t.width, t.height, &t.format, destination, &view, source_rect, keyed, false);
+            let view = CpuView { memory: s.memory().expect("the source's CPU copy"), layout: s.layout(), key: s.key };
+            let target = CpuTarget { memory: &mut memory, layout: self.s(target).layout() };
+            cpu_blt(target, destination, &view, source_rect, keyed, false);
         }
         self.m(target).memory = Some(memory);
     }
@@ -1166,16 +1169,15 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let copy = memory.clone();
         {
             let t = self.s(target);
-            let format = t.format;
-            let view = CpuView {
-                memory: &copy,
-                pitch: t.pitch,
-                width: t.width,
-                height: t.height,
-                format: &format,
-                key: t.key,
-            };
-            cpu_blt(&mut memory, t.pitch, t.width, t.height, &t.format, destination, &view, source_rect, keyed, true);
+            let view = CpuView { memory: &copy, layout: t.layout(), key: t.key };
+            cpu_blt(
+                CpuTarget { memory: &mut memory, layout: t.layout() },
+                destination,
+                &view,
+                source_rect,
+                keyed,
+                true,
+            );
         }
         self.m(target).memory = Some(memory);
     }
@@ -1194,7 +1196,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let source_rect = source_rect.unwrap_or_else(|| self.s(source).whole());
         let (width, height) = (source_rect.right - source_rect.left, source_rect.bottom - source_rect.top);
         let (client_width, client_height) =
-            if self.s(primary).window.is_null() { (0, 0) } else { self.plat.client_size(self.s(primary).window) };
+            self.s(primary).window.map_or((0, 0), |window| self.plat.client_size(window));
         let frame = source_rect.left == 0
             && source_rect.top == 0
             && width == self.s(source).width as i32

@@ -2778,3 +2778,65 @@ Census over the lane's files, round 3's tip -> this round:
   - `REGION_TABLES`: the natural owner is the map record in ee_sim. ee_sim cannot name the ee_render table type,
     so ownership there needs more than a field-type change: a type-erased slot, its accessors, and a downcast.
     The effect manager could own it instead, but the map makes its regions before the game's manager exists.
+
+### R4, lane r4-gx round 5: GX's window as a GameWindow, the swap chain over the window (2026-12-16, branch `r4-gx`)
+
+Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged on the way, last at `3fc06734fc`.
+
+- **A surface's logical members: dropped at the last merge.** This round moved them from `cppobj::CppSurface` into
+  `EeDx7Surface`. r4-dx7's round 3 then replaced `Objects` with the `DxObjects` trait, whose `surface_logical` reads
+  the shell on purpose (a method holding the surface mutably may ask). The merge takes r4-dx7's `surfobj.rs`,
+  `scrobj_replay.rs` and `scrobj_tests.rs` and origin's `cppobj.rs` whole, so the logical members stay in the shell.
+- **GX keeps the game window as ee_base's `GameWindow`:**
+  - the display object's and the primary surface's `window`;
+  - `set_cooperative_level` in the `Gx` trait, the gx ffi, DX7 `capture`/`release` and `DxObjects::window_os`;
+  - `CreateAWindow`'s `WindowCalls`;
+  - the presenter's swap-chain key;
+  - ee_game's POSIX smoke test.
+
+  The recorder and replay traces print the same numbers.
+
+  The number form is left only where ge's `GEWindow` constructor (`game_hosts.rs`) takes it, and in
+  `smallobj::GameWindow::window`.
+- **The swap chain holds its window.**
+  - ee_base's `GameWindow::surface_window` gives a `SurfaceWindow`: ee_base's typed `NativeWindow` (from
+    `f8d86ee96a`), read on the event thread when the window is made, together with the winit window's `Arc`. The
+    snapshot keeps only a `Weak`.
+  - The presenter keeps the `SurfaceWindow` in the swap chain beside the surface it made from those handles, so the
+    window cannot close under its swap chain. Before, that rested on the game releasing the primary first.
+  - The first version gave wgpu the window itself for its safe `create_surface`. That failed on Windows: winit
+    hands out a Win32 window's handles only on the event thread, and the graphics thread got none, so nothing was
+    presented (render_compare: "the window capture is blank"). The handles are read on the event thread again, and
+    `create_surface_unsafe` stays.
+  - `GameWindow::client_size` and `surface_window` answer for that window only: 0 x 0 and `None` for a stale
+    handle.
+- **Census items in `gx/` and `renderer/`:**
+  - `Surface` and `System` are `Send` without the two `unsafe impl`s now that no raw window pointer is in them.
+  - Lock answers `LockedMemory` instead of a `GxSurfaceDesc` with `lpSurface`, so `GxSurfaceDesc` has no pointer and
+    derives `Default`.
+  - The test-only `PlatFontTarget` is gone.
+  - The `EE_GX_STDERR` redirect is ee_base's `plat_core::message::redirect_stderr`, over a std `File`. The
+    `CreateFileA`/`open` externs and their C types are gone, and the unused `system_version` is dropped.
+- **Counts** (`origin/rust` `46818febdb`, the render batch -> tip):
+  - `ee_render`: unsafe blocks 80 -> 78, `unsafe impl` 2 -> 0, extern blocks 1 -> 0, the word `unsafe` 156 -> 152;
+    raw-pointer fns 41 -> 29, C types 163 -> 138, untyped fns 113 -> 112, int dispatch 65 -> 64.
+  - `ee_base`: unchanged (unsafe 39; the redirect's block is offset by `GetVersion`'s).
+- **Checks** (tip `241bb10073`; per the owner's lane rule, the Rust gate and the ratchet only):
+  - `rust_build.py gate` PASS through the shared gate queue (`build/r5-gate10.log`). Earlier attempts died of
+    rustc out-of-memory and `STATUS_STACK_BUFFER_OVERRUN` under six lanes' load: load, not the code.
+  - `unsafe_census.py --ratchet origin/rust` PASS.
+  - Before the last two merges, tip `a7d8be366a` also passed both game builds (0/0), oracle seed 2 (identical,
+    7,879 lines) and `gates.sh` (tour; ai-game time-cap, `alive_computers [2, 3]`; lan-game; `build/r5-gates.log`).
+  - render_compare `core` on `a7d8be366a`: `stone-home-mid` 74.66% (a camera framing difference) and `revealed`
+    "no frame presented" with GX read-back timeouts. A control run of r4-ge's exe on `revealed` under the same load
+    did not reach the main menu. Left for the coordinator's batch run.
+- **Remaining:**
+  - The attached surfaces are counted `GESurface` shells reached through `DxObjects` handles. Single ownership
+    there needs the counted shell (`cppobj::CppCounted`, r4-ge's) to become a Rust `Rc`, so that a surface can hold
+    its children directly.
+  - The screen's `ScreenRef::surface` is the same boundary.
+  - In ge (r4-ge's): `smallobj::GameWindow::window` (a `*mut c_void` holding the number), its `Platform` taking
+    `usize`, the `GEWindow` holder `Box<*mut GameWindow>` (`game_hosts.rs`, `probe_new_window`, `WindowDelete`),
+    and `EeDx7NewWindowFn`'s `*mut c_void` window, which could all be `GameWindow` and a plain `Box`.
+  - The statics in `gx/` and `renderer/` are the renderer's one system (`SYSTEM`), the display settings, the device
+    lock and the `log` crate's logger, all `OnceLock`/`Mutex`/`AtomicBool`, with no `static mut`.

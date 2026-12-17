@@ -260,7 +260,7 @@ pub fn capture<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
     dd: GxDisplay,
-    window: H,
+    window: Option<GameWindow>,
     to_clipboard: bool,
     attached: bool,
     state: &mut CaptureState,
@@ -311,7 +311,7 @@ pub fn release<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
     dd: GxDisplay,
-    window: H,
+    window: Option<GameWindow>,
     state: &mut CaptureState,
     full_screen: &mut bool,
 ) -> i32 {
@@ -666,7 +666,16 @@ mod tests {
         fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
             let mut state = self.captured;
             let mut full = self.full;
-            let r = capture(gx, host, DD, window, false, self.attached, &mut state, &mut full);
+            let r = capture(
+                gx,
+                host,
+                DD,
+                GameWindow::from_raw(window as usize),
+                false,
+                self.attached,
+                &mut state,
+                &mut full,
+            );
             self.captured = state;
             self.full = full;
             r
@@ -674,7 +683,7 @@ mod tests {
         fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
             let mut state = self.captured;
             let mut full = self.full;
-            let r = release(gx, host, DD, window, &mut state, &mut full);
+            let r = release(gx, host, DD, GameWindow::from_raw(window as usize), &mut state, &mut full);
             self.captured = state;
             self.full = full;
             r
@@ -874,7 +883,7 @@ mod tests {
                 let err = name == "release_err";
                 let mut state = CaptureState { captured: if err { 1 } else { 2 }, first_attached: false };
                 let mut full = !err;
-                let r = release(gx, h, DD, 44 as H, &mut state, &mut full);
+                let r = release(gx, h, DD, GameWindow::from_raw(44), &mut state, &mut full);
                 extra.push(format!("rel captured={} full={}", state.captured, full as i32));
                 r
             }
@@ -956,7 +965,8 @@ mod tests {
                 gx.queue("coop", &coop);
                 let mut state = CaptureState { captured, first_attached: first };
                 let mut is_full = full;
-                let r = capture(&mut gx, &mut host, DD, 44 as H, clip, attached, &mut state, &mut is_full);
+                let r =
+                    capture(&mut gx, &mut host, DD, GameWindow::from_raw(44), clip, attached, &mut state, &mut is_full);
                 assert_eq!(r, section.result, "{}", section.name);
                 got_extra = vec![format!(
                     "cap captured={} first={} full={}",

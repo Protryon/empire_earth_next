@@ -93,7 +93,6 @@ fn surface_desc_c(desc: &SurfaceDesc) -> GxSurfaceDesc {
         dwBackBufferCount: desc.dwBackBufferCount as u32,
         dwMipMapCount: desc.dwMipMapCount as u32,
         dwRefreshRate: desc.dwRefreshRate as u32,
-        lpSurface: NULL,
         ddckCKSrcBlt: GxColorKey::default(),
         ddpfPixelFormat: GxPixelFormat {
             dwSize: core::mem::size_of::<GxPixelFormat>() as u32,
@@ -187,10 +186,11 @@ impl Gx for RawGx {
         Ok(surface_desc(&gxffi::dd_get_display_mode(direct_draw(dd))))
     }
     fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
-        gxffi::dd_set_display_mode(direct_draw(dd), mode.width, mode.height, mode.bits);
+        let mode = crate::gx::directdraw::DisplayMode { width: mode.width, height: mode.height, bits: mode.bits };
+        gxffi::dd_set_display_mode(direct_draw(dd), mode);
         Ok(())
     }
-    fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError> {
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError> {
         gxffi::dd_set_cooperative_level(direct_draw(dd), window, flags);
         Ok(())
     }
@@ -238,7 +238,7 @@ impl Gx for RawGx {
     }
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
         gxffi::surface_lock(id(s), None, 0)
-            .map(|desc| SurfaceLock { memory: desc.lpSurface, pitch: desc.lPitch })
+            .map(|locked| SurfaceLock { memory: locked.memory.cast(), pitch: locked.pitch })
             .map_err(GxError)
     }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {

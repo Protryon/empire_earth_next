@@ -49,8 +49,8 @@ pub trait DxObjects: 'static {
     /// The 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`): its
     /// result and the window (none when the platform refused).
     fn probe_window(&self) -> (i32, Option<Self::Window>);
-    /// A `GEWindow`'s platform window (`GetOSRepresentation()`).
-    fn window_os(&self, window: Self::Window) -> H;
+    /// A `GEWindow`'s platform window (`GetOSRepresentation()`; none: a window without one).
+    fn window_os(&self, window: Self::Window) -> Option<GameWindow>;
     /// `delete window`: the probe window, not used again.
     fn window_delete(&self, window: Self::Window);
     /// `TSThread::DispatchWindowEvents()`.
@@ -114,8 +114,8 @@ impl DxObjects for GameObjects {
         #[cfg(test)]
         unreachable!("no game window under cargo test")
     }
-    fn window_os(&self, window: WindowShell) -> H {
-        window.get().os_window()
+    fn window_os(&self, window: WindowShell) -> Option<GameWindow> {
+        GameWindow::from_raw(window.get().os_window().addr())
     }
     fn window_delete(&self, window: WindowShell) {
         // SAFETY: the probe window, made by `probe_window` and not used again
