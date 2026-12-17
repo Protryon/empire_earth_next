@@ -1705,14 +1705,15 @@ impl<'t> Strategy<'t> {
         false
     }
 
-    pub(crate) fn finish(self, session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>) {
+    /// The caller closes the trace scope after sampling this turn's activity.
+    pub(crate) fn finish(self, session: &Arc<Session>, scripts: ScriptInputs<'_>) -> &'static str {
         let Self { g, id, view, inputs, progress, .. } = self;
         let ViewProgress::Ready(turn) = progress else { unreachable!("unprepared strategy") };
         let me = g.me_ptr;
         let saved = inputs.expect("completed strategy").saved;
         drop(g);
         strategy_step(session, me, id, &view, scripts, turn);
-        report_strategy(session, me, time, scripts, saved);
+        saved
     }
 }
 
@@ -2511,24 +2512,6 @@ fn trace_view(session: &Session, me: CpHandle, time: u32, view: &View) {
         truncate(&mut sites, 199);
         trace_line(me, None, "next.sites", format!("claimed={count}{sites}").as_bytes());
     }
-}
-
-fn report_strategy(session: &Session, me: CpHandle, time: u32, scripts: ScriptInputs<'_>, saved: &'static str) {
-    if trace_on(session) {
-        // Strategy callbacks may replace any seat. Resolve the roster anew
-        // and release it before the losses line and population capture.
-        let report = me
-            .read_for(scripts.owner, |world, (player, _)| trace::Activity::sample(world, player, session, time))
-            .flatten();
-        if let Some(report) = report {
-            let previous = scope(session, "cp");
-            report.write_losses(session, me);
-            let population = crate::cp::player_world::total_population(scripts.owner, me.0, true, true);
-            report.write(session, me, population);
-            scope(session, previous);
-        }
-    }
-    scope(session, saved);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

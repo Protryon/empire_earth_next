@@ -633,23 +633,27 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     assert!(restored.update(|world| schedule::restore_installed_players(world, invalid)).is_err());
     restored.update(|world| schedule::restore_installed_players(world, SavedSchedule::default())).unwrap();
 
-    for (tick, food) in [(1, 11), (2, 22), (3, 33)] {
+    for (tick, food) in [(1u32, 11), (2, 22), (3, 33)] {
         for store in [&live, &restored] {
             store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[2] = food);
         }
-        // The traced seat pauses twice during its initial view. It must
-        // advance its income ring and dispatch each Lua order exactly once.
-        let (end, ai) = turn_with_log(&restored, 0, true);
-        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
-        ai.replay(&restored, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
-        end.finish(0);
-        let requests: Vec<_> = restored
-            .update(World::take_outputs)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|o| if let Output::Llm(r) = o { Some(r) } else { None })
-            .collect();
-        assert_eq!(play(&live, tick, &mut ReplyReplay::default()), requests);
+        // A published seat writes the due activity report. The installed
+        // one skips it. Both must finish the strategy and commit just once.
+        let traced_turn = |store: &Arc<WorldStore>| {
+            let (end, ai) = turn_with_log(store, 0, true);
+            let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+            ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+            end.finish(0);
+            assert_eq!(store.inspect(World::tick_count), u64::from(tick));
+            store
+                .update(World::take_outputs)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|o| if let Output::Llm(r) = o { Some(r) } else { None })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(traced_turn(&live), traced_turn(&restored));
+        assert_eq!(live.inspect(schedule::snapshot), restored.inspect(schedule::snapshot));
         for store in [&live, &restored] {
             store.inspect(|world| {
                 let player = world.player(slot).unwrap();
