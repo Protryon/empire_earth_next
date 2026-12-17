@@ -964,16 +964,26 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
 #[test]
 fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
     use crate::tech::calamity_update::kind;
-    for kind in [kind::LOGIC_BOMB, kind::MORALE, kind::CONSCRIPTION] {
+    for kind in [kind::LOGIC_BOMB, kind::MORALE, kind::CONSCRIPTION, kind::TIME_WARP, kind::EARTHQUAKE, kind::CLOAKING]
+    {
         let mut world = crate::World::new();
         let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.unit.mComplexUnit = Some(key);
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mHitPoints = 10;
+        let caster = matches!(kind, kind::EARTHQUAKE | kind::CLOAKING).then_some(key);
         let db = world.shared.environment.calamities.clone();
         db.replace_classes(vec![Some(ClassSnapshot { kind, handle: 1, ..Default::default() })]);
         let start = CalamityStart {
-            order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+            order: CastOrder {
+                class: 0,
+                caster: if caster.is_some() { 1 } else { u32::MAX },
+                player: 7,
+                target: CastTarget::Unit(1),
+            },
             classes: db.classes.read().unwrap().clone().unwrap(),
-            cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
+            cast: Some(ResolvedCast { caster, player: 7, target: Destination::Unit(key) }),
         };
         let owner = CountEdits(std::sync::Mutex::new((world, 0)));
         let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
@@ -983,10 +993,14 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
             (kind::LOGIC_BOMB, Some(CastLaunch::Bomb(Some(_))))
                 | (kind::MORALE, Some(CastLaunch::Morale(0)))
                 | (kind::CONSCRIPTION, Some(CastLaunch::Conscript(_)))
+                | (kind::TIME_WARP, Some(CastLaunch::Warp(super::super::calamity_warp::Launch::Disabled(_))))
+                | (kind::EARTHQUAKE, Some(CastLaunch::Quake(Some(_))))
+                | (kind::CLOAKING, Some(CastLaunch::Cloak(Some(_))))
         ));
         let state = owner.0.lock().unwrap();
         assert_eq!(state.1, 1);
-        assert_eq!(state.0.units().holders(key), Some(2));
+        assert_eq!(state.0.units().holders(key), Some(if caster.is_some() { 3 } else { 2 }));
+        assert_eq!(state.0.units().get(key).unwrap().complex.mIsDisabled, kind == kind::TIME_WARP);
     }
 }
 
