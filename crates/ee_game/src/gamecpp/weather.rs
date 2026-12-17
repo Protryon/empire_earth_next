@@ -367,18 +367,10 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
         r = f.read_long(&mut ef(m).mInterval);
         r == 0
     } && {
-        let mut c = [ef(m).mC24.red, ef(m).mC24.green, ef(m).mC24.blue];
-        r = ee_data::value_codecs::color_load(&mut c, &mut { f.0 }).code() as _;
-        ef(m).mC24.red = c[0];
-        ef(m).mC24.green = c[1];
-        ef(m).mC24.blue = c[2];
+        r = ee_data::value_codecs::color_load(&mut { f.0 }).map(|c| ef(m).mC24 = c).code() as _;
         r == 0
     } && {
-        let mut c = [ef(m).mC18.red, ef(m).mC18.green, ef(m).mC18.blue];
-        r = ee_data::value_codecs::color_load(&mut c, &mut { f.0 }).code() as _;
-        ef(m).mC18.red = c[0];
-        ef(m).mC18.green = c[1];
-        ef(m).mC18.blue = c[2];
+        r = ee_data::value_codecs::color_load(&mut { f.0 }).map(|c| ef(m).mC18 = c).code() as _;
         r == 0
     } {
         r = f.read_ulong(&mut ef(m).mL50);
@@ -439,12 +431,10 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         r = f.write_long(ef(m).mInterval);
         r == 0
     } && {
-        let c = ef(m).mC24;
-        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut { f.0 }).code() as _;
+        r = ee_data::value_codecs::color_save(&ef(m).mC24, &mut { f.0 }).code() as _;
         r == 0
     } && {
-        let c = ef(m).mC18;
-        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut { f.0 }).code() as _;
+        r = ee_data::value_codecs::color_save(&ef(m).mC18, &mut { f.0 }).code() as _;
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);
