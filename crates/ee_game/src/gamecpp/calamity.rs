@@ -53,7 +53,6 @@ mod kind {
     pub(crate) const CAL_K_AREA_EFFECT: i32 = 16;
     pub(crate) const CAL_K_AE_EXTRA_DAMAGE: i32 = 17;
     pub(crate) const CAL_K_AE_MIND_CONTROL: i32 = 19;
-    pub(crate) const CAL_K_DROP_OBJECT: i32 = 22;
 }
 
 /// The C++ constants the steps pass (EEGameOps.cpp `static_assert`s each).
@@ -854,8 +853,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         }
     } else if is(kind::CAL_K_HURRICANE, 1) {
         caster_effect(kl, c, call, false);
-    } else if is(kind::CAL_K_DROP_OBJECT, 2) {
-        caster_effect(kl, c, call, true);
     } else if is(kind::CAL_K_AREA_EFFECT, 1) || is(kind::CAL_K_AE_EXTRA_DAMAGE, 1) || is(kind::CAL_K_AE_MIND_CONTROL, 1)
     {
         // the area effects keep the handle
@@ -918,37 +915,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_TELEPORT, 2) {
         set_disabled(r.owner, complex(caster_unit), false, 0);
-    } else if is(kind::CAL_K_DROP_OBJECT, 1) {
-        // the dropped unit next to the target, attacking it
-        let dropper = complex(caster_unit);
-        let mut point = [0.; 3];
-        let drop_target =
-            ee_sim::combat::cg_query::find_drop_location_for(r.owner, dropper as u64, target_unit as u64, &mut point)
-                as usize;
-        let at = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
-        let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
-        let player = player_id(unit_player(dropper));
-        let u = crate::gamecpp::gameops_direct::uc_create_unit(
-            class,
-            &[floor(at.x) as i64, floor(at.y) as i64, player as i64, 0, pa(dropper)],
-            &[],
-        ) as usize;
-        crate::gamecpp::gameops_direct::cx_set_launcher_class(complex(u), class);
-        ee_sim::units::u12a_small::set_owner(
-            &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
-            complex(u) as u64,
-            complex(u) as u64,
-        );
-        let goal = crate::gamecpp::gameops_direct::new_attack_unit(
-            r.owner,
-            crate::gamecpp::gameops_direct::un_get_complex(u, &[], &[]) as usize,
-            &[pa(drop_target), 0, 0],
-            &[],
-        ) as usize;
-        crate::gamecpp::gameops_direct::cx_set_goal(r.owner, complex(u), &[pa(goal), 0, 0], &[]);
-        crate::gamecpp::gameops_direct::cx_set_velocity(complex(u), &[], &[0.0]);
-        crate::gamecpp::gameops_direct::cx_set_projectile_start(complex(u), &[cptr(&at)], &[]);
-        crate::gamecpp::gameops_direct::cx_set_height(complex(u), &[], &[at.z]);
     } else {
         return false;
     }
@@ -1340,7 +1306,6 @@ mod tests {
         let keys = [
             kind::CAL_K_EARTHQUAKE * 8 + 1,
             kind::CAL_K_HURRICANE * 8 + 1,
-            kind::CAL_K_DROP_OBJECT * 8 + 2,
             kind::CAL_K_AREA_EFFECT * 8 + 1,
         ];
         let mut sorted = keys.to_vec();

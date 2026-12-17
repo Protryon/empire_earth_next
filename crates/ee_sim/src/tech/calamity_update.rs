@@ -489,13 +489,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             result
         }
         kind::CONSCRIPTION => 7,
-        kind::DROP_OBJECT => {
-            let result = time_alive(h, s, p, elapsed, -1);
-            if has(EE_CALAMITY_SOUND) {
-                sound(h, s, 0, -1.0, 15.0, true);
-            }
-            result
-        }
         kind::METEOR_STORM => {
             let time = s.time_alive + elapsed;
             s.time_alive = time;

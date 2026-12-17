@@ -12,7 +12,7 @@ pub fn ee_screens_ae_strength(records: &AreaRecords, effect: usize) -> i64 {
 }
 
 /// Record the manager after the simulation completes its passes.
-pub(crate) fn ee_screens_aem_tick(
+pub(crate) fn record_area_tick(
     world: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
     elapsed: f32,

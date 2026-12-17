@@ -37,7 +37,6 @@
 
 pub mod area_effect;
 pub mod area_effect_save;
-#[cfg(not(test))]
 pub(crate) mod area_manager;
 pub mod area_records;
 pub mod calamity;
@@ -47,6 +46,8 @@ pub mod calamity_cast;
 pub mod calamity_cast_world;
 pub mod calamity_class;
 mod calamity_cloak;
+#[cfg(not(test))]
+mod calamity_drop;
 pub mod calamity_orders;
 pub mod calamity_record;
 pub mod calamity_start;

@@ -194,18 +194,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::DROP_OBJECT => {
-            let mut at = [0.0; 3];
-            if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
-                at = s.target;
-                step_at(h, s, 2, at);
-            }
-            if !has(EE_CALAMITY_SOUND) {
-                return true;
-            }
-            start_sound(h, s, Some(at));
-            true
-        }
         kind::TELEPORT => {
             if !(call(h, s, EeCalamityOp::CasterExists).ok && call(h, s, EeCalamityOp::CasterHitPoints).value > 0) {
                 return false;
@@ -269,14 +257,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
                 _ => VERIFY_MIND_CONTROL,
             };
             destroy_helper(h, s, helper, line);
-        }
-        kind::DROP_OBJECT => {
-            // the dropped unit, next to a target while the caster lives
-            if call(h, s, EeCalamityOp::TargetExists).ok && call(h, s, EeCalamityOp::CasterHitPoints).value > 0 {
-                step(h, s, 1);
-            }
-            destroy_effect(h, s);
-            stop_sounds(h, s, true);
         }
         kind::TELEPORT => {
             step(h, s, 2);
