@@ -82,6 +82,10 @@ fn start_walk(driver: &Driver) {
         unit.complex.mIsBuilt = true;
         unit.complex.mIsCommandable = true;
         unit.complex.mCurrentPhysicsAction = 3;
+        // Action changes release both optional effects. The complex-unit
+        // constructor uses the all-ones sentinel for an absent handle.
+        unit.complex.mHealEffect.mValue = u32::MAX;
+        unit.complex.mConversionEffect.mValue = u32::MAX;
         unit.physical_model.location.m[0][3] = 10.5;
         unit.physical_model.location.m[1][3] = 1.5;
         unit.waypoints = Some(Box::default());
