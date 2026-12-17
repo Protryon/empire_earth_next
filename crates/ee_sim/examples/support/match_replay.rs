@@ -654,6 +654,17 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
     for tick in 41..=44 {
         let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
         compare_orders(&mut reference, &mut replay, tick, messages)?;
+        if tick == 41 {
+            replay.driver.store.inspect(|world| {
+                let worker = world.units().get_by_saved(WORKER).unwrap();
+                assert!(worker.complex.mActiveGoal.is_some());
+                assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 46);
+            });
+            let snapshot = save(&replay.driver, &replay.state)?;
+            replay = MatchRun::load(&snapshot)?;
+            assert_eq!(reference.lockstep(tick), replay.lockstep(tick), "attack immediately after reload");
+            assert_eq!(save(&replay.driver, &replay.state)?, snapshot);
+        }
     }
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {

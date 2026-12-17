@@ -217,6 +217,9 @@ impl Worker {
         if Self::gather_action(kind) {
             return goal == Some(crate::units::gather::GOAL_GATHER);
         }
+        if kind == kActionAttackEnemyUnit as u32 {
+            return goal == Some(GOAL_ATTACK_UNIT);
+        }
         if kind == kActionInitialAttackState as u32 || kind == kActionCheckRange as u32 {
             matches!(goal, Some(GOAL_ATTACK_GROUND | GOAL_ATTACK_UNIT))
         } else {
@@ -253,6 +256,7 @@ impl Worker {
             kActionGetNextMoveWaypoint,
             kActionUnloadTransport,
             kActionFindUnexploredArea,
+            kActionAttackEnemyUnit,
             kActionInitialAttackState,
             kActionCheckRange,
             kActionTurnToFaceHealee,
