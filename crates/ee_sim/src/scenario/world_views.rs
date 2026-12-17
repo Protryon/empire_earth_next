@@ -786,12 +786,15 @@ pub(super) fn line_of_sight(world: &crate::World, handle: u64) -> f32 {
 
 pub(super) fn placement_source(
     world: &crate::World,
-    view: WorldView<'_>,
+    view: Option<WorldView<'_>>,
     id: u32,
     mode: u32,
 ) -> super::placement::PlacementSource {
     use super::placement::PlacementSource;
-    let handle = crate::units::uu_cases::world_unit_in_view(world, view, id);
+    let handle = match view {
+        Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, id),
+        None => crate::units::uu_cases::scenario_unit_in(world, id),
+    };
     let Some(unit) = UnitView::from_world_handle(world, handle) else { return PlacementSource::Reuse };
     if unit.hit_points() as i32 <= 0 {
         return PlacementSource::Reuse;
@@ -956,10 +959,9 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
-        let view = self.view.expect("placement world");
         let lists = self.lists();
         let units = &lists.object(object).expect("live object").mUnits.items;
-        units.iter().map(|&id| placement_source(self.world, view, id, mode)).collect()
+        units.iter().map(|&id| placement_source(self.world, self.view, id, mode)).collect()
     }
 
     /// Resolve the active part and its complex unit without passing the
