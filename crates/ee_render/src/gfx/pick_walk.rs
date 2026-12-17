@@ -102,8 +102,18 @@ impl PickModels for CollisionStore {
             entry.model
         );
         let mut distance = 0.0f32;
-        line_walk(self, entry.scale, &entry.location, entry.collision_model, entry.frame, line, lod, &mut distance, false)
-            .then_some(distance)
+        line_walk(
+            self,
+            entry.scale,
+            &entry.location,
+            entry.collision_model,
+            entry.frame,
+            line,
+            lod,
+            &mut distance,
+            false,
+        )
+        .then_some(distance)
     }
     fn has_parent(&self, m: CollisionModelId) -> bool {
         Models::has_parent(self, m)

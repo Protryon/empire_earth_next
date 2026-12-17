@@ -182,7 +182,12 @@ fn scene_replays_the_cpp() {
             }
             "W" => {
                 sway.tick(w[1].parse().unwrap());
-                assert_eq!(line.split(" | ").nth(1).unwrap(), format!("{} {}", sway.clock, sway.last), "line {}", n + 1);
+                assert_eq!(
+                    line.split(" | ").nth(1).unwrap(),
+                    format!("{} {}", sway.clock, sway.last),
+                    "line {}",
+                    n + 1
+                );
                 ticks += 1;
             }
             "R" => {

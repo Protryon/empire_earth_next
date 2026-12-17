@@ -129,7 +129,8 @@ pub struct EeGfxGoalHost {
         on_tile: bool,
     ) -> Ge3DPoint,
     /// a target's outer part when placed, and the goal's point `to` (a land building's: moved to its centre)
-    pub target: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, target: UnitId, to: Ge3DPoint) -> (UnitId, Ge3DPoint),
+    pub target:
+        fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, target: UnitId, to: Ge3DPoint) -> (UnitId, Ge3DPoint),
     /// the ground point under `point` when its tile is on the map
     pub ground: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, point: &Ge3DPoint) -> Option<Ge3DPoint>,
 }

@@ -761,7 +761,11 @@ pub fn ee_gamecpp_fx_goal_unit_location(
 }
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
-pub fn goal_target(owner: &dyn GameWorld, target: ee_sim::ids::UnitId, mut to: Ge3DPoint) -> (ee_sim::ids::UnitId, Ge3DPoint) {
+pub fn goal_target(
+    owner: &dyn GameWorld,
+    target: ee_sim::ids::UnitId,
+    mut to: Ge3DPoint,
+) -> (ee_sim::ids::UnitId, Ge3DPoint) {
     let (t, outer_id, class) = read_unit_in(owner, super::records::UnitKey::Id(target), |world, u| {
         let units = world.units();
         let handle = u.as_handle() as P;
