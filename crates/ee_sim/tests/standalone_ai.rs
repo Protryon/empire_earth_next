@@ -1927,7 +1927,7 @@ fn install_sight_spell(world: &mut World, player: u64, worker: u64, installed: b
     if installed {
         // A global sight spell permits both forms of the order.
         let fields =
-            EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1., mSightBonus: 3., ..Default::default() };
+            EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
         world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
@@ -3338,7 +3338,8 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
                 assert_eq!(ship.complex.mCargo, [passenger.unit.mComplexUnit]);
                 assert_eq!(ship.complex.mCargoRoom, 7);
                 assert_eq!(passenger.complex.mContainer, ship.unit.mComplexUnit);
-                assert!(passenger.rts.mTile.is_none() && passenger.rts.mTileNode.is_none());
+                assert!(passenger.rts.mTile.is_none());
+                assert_eq!([passenger.rts.mTileX, passenger.rts.mTileY], [-10000, -10000]);
                 assert!(!map.tile(7, 8).unwrap().has_unit(worker));
                 return false;
             }
@@ -3417,5 +3418,28 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
     }
     assert!(spent, "commands {commands:?}");
     assert_eq!(active.len(), 9, "active ticks {active:?}");
+    retire(&store, player);
+}
+
+#[test]
+fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
+    use ee_sim::{ids::ClassId, units::gather_spot};
+    let (store, player, worker) = citizen_session(12, false);
+    let resource = store.update(|world| {
+        let resource = resource_on_map(world);
+        world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.mTileSize = 1;
+        let tile = world.map_mut().unwrap().tile_mut(6, 6).unwrap();
+        tile.add_unit_raw(resource);
+        tile.set_height(8.);
+        place_actor(world, worker, [5, 6]);
+        resource
+    });
+    assert_eq!(gather_spot::game_find_spot(store.as_ref(), worker, resource), None);
+    assert!(!gather_spot::game_accessible(store.as_ref(), worker, resource));
+    store.update(install_order_routes);
+    let [x, y, height] = gather_spot::game_find_spot(store.as_ref(), worker, resource).expect("free gathering spot");
+    assert_eq!(height, 2.);
+    assert!((5.0..8.0).contains(&x) && (5.0..8.0).contains(&y));
+    assert!(gather_spot::game_accessible(store.as_ref(), worker, resource));
     retire(&store, player);
 }
