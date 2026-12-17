@@ -868,10 +868,13 @@ fn native_weather_binds_effect_footprints_by_id_before_starting_paths() {
     let load = |bytes: &[u8], geometry: &[NativeFootprint<'_>]| {
         StormSchedule::restore_native(&session.store, 7, true, 4, bytes, geometry)
     };
+    session.store.shared().random.set_seed(0x87ae);
     assert!(load(data, &footprints[..1]).is_err());
     assert!(load(&data[..data.len() - 1], &footprints).is_err());
     assert!(session.store.inspect(|w| w.storms.enabled_manager()).is_none());
     let mut restored = load(data, &footprints).unwrap();
+    assert!(load(data, &footprints).is_err());
+    assert_eq!(session.store.shared().random.seed(), 0x87ae);
     assert_eq!((restored.max_storms, restored.next_step, restored.interval), (4, 7001, 550));
     for shape in &footprints {
         let state = session.store.inspect(|w| w.storms.storm_state(7, shape.effect as usize)).unwrap();
