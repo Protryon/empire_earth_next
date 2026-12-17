@@ -930,6 +930,15 @@ struct DeathPass {
 }
 
 impl DeathPass {
+    fn next_enemy_in(&mut self, world: &crate::World, unit: u64, killed: bool) -> Option<u64> {
+        self.next_enemy(killed, |query| match query {
+            // Installed seats can be sparse. Visit the entire slot range
+            // only for an admitted match. A published count of zero wins.
+            Query::NumPlayers if world.standalone_match() => crate::ids::PlayerId::MAX_SLOTS as i64,
+            _ => query.get(world, unit),
+        })
+    }
+
     fn next_enemy(&mut self, killed: bool, mut read: impl FnMut(Query) -> i64) -> Option<u64> {
         if self.next.is_none() {
             if !killed || read(Query::WorldClearing) != 0 {
@@ -941,7 +950,8 @@ impl DeathPass {
             }
         }
         let mut slot = self.next.unwrap_or_default();
-        while i64::from(slot) < read(Query::NumPlayers) {
+        let count = read(Query::NumPlayers);
+        while i64::from(slot) < count {
             let player = read(Query::PlayerAt(slot)) as u64;
             slot = slot.wrapping_add(1);
             if player != 0 && read(Query::EnemyState(player)) == 1 {
@@ -956,7 +966,7 @@ impl DeathPass {
         #[cfg(not(test))]
         loop {
             let result = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-                if let Some(enemy) = self.next_enemy(killed, |q| q.get(step.world, unit)) {
+                if let Some(enemy) = self.next_enemy_in(step.world, unit, killed) {
                     return Err(enemy);
                 }
                 Ok(death_activity(step, killed, suppress))
