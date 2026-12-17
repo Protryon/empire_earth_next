@@ -135,9 +135,9 @@ pub trait TextureHost: Sync {
     /// `surface->SetLogicalShift(shift)`.
     fn set_surface_logical_shift(&self, surface: usize, shift: u32);
     /// `surface->Lock()`: its status.
-    fn surface_lock(&self, surface: usize) -> i32;
+    fn surface_lock(&self, gx: &mut dyn Gx, surface: usize) -> i32;
     /// `surface->Unlock()`: its status.
-    fn surface_unlock(&self, surface: usize) -> i32;
+    fn surface_unlock(&self, gx: &mut dyn Gx, surface: usize) -> i32;
     /// A locked surface's bytes (`GetMemoryAddress()`, `GetBytesPerRow()` x height) and its `GetBytesPerRow()`, lent
     /// to `f`.
     fn with_locked_bytes(&self, surface: usize, f: &mut dyn FnMut(&mut [u8], u32));
@@ -148,11 +148,16 @@ pub trait TextureHost: Sync {
     /// `surface->GetWidth()`, `GetHeight()` (logical).
     fn surface_size(&self, surface: usize) -> (u32, u32);
     /// `from->CopyWithFilter(to, copy's source, copy's destination)`.
-    fn copy_with_filter(&self, from: usize, to: usize, copy: &EeGeTexCopy);
+    fn copy_with_filter(&self, gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy);
     /// `from->CopyTo(to, copy's source, copy's destination, false)`: its status.
-    fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32;
+    fn copy_to(&self, gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy) -> i32;
     /// `screen->CreateSurface(description, &surface)`: the new surface (one reference) or the status.
-    fn create_surface(&self, screen: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32>;
+    fn create_surface(
+        &self,
+        gx: &mut dyn Gx,
+        screen: usize,
+        description: &mut EeGeSurfaceDescription,
+    ) -> Result<usize, i32>;
     /// `new GETexture(manager)`: a frame's texture.
     fn texture_new(&self, manager: usize) -> usize;
     /// The object of the texture `texture`: a live texture other than the caller, borrowed for the caller's
@@ -254,7 +259,7 @@ pub struct GameTextureHost;
 mod game_host {
     use super::*;
     use crate::dx7::api::SurfaceDescription;
-    use crate::dx7::gx::{RawGx, RawHost};
+    use crate::dx7::gx::RawHost;
     use crate::ge::cppobj::{self, ScreenShell, SurfaceShell, TextureShell};
     use crate::ge::texobj::TextureManager;
     // The handles are the live objects a texture holds referenced or was handed by its manager (the trait's
@@ -299,11 +304,11 @@ mod game_host {
         fn set_surface_logical_shift(&self, s: usize, shift: u32) {
             surface(s).set_logical_shift(shift);
         }
-        fn surface_lock(&self, s: usize) -> i32 {
-            surface(s).surface().lock(&mut RawGx, &mut RawHost)
+        fn surface_lock(&self, gx: &mut dyn Gx, s: usize) -> i32 {
+            surface(s).surface().lock(gx, &mut RawHost)
         }
-        fn surface_unlock(&self, s: usize) -> i32 {
-            surface(s).surface().unlock(&mut RawGx, &mut RawHost)
+        fn surface_unlock(&self, gx: &mut dyn Gx, s: usize) -> i32 {
+            surface(s).surface().unlock(gx, &mut RawHost)
         }
         fn with_locked_bytes(&self, s: usize, f: &mut dyn FnMut(&mut [u8], u32)) {
             let s = surface(s).surface();
@@ -320,18 +325,23 @@ mod game_host {
             let s = surface(s);
             (s.logical_size(false), s.logical_size(true))
         }
-        fn copy_with_filter(&self, from: usize, to: usize, copy: &EeGeTexCopy) {
-            surface(from).copy_with_filter(surface(to), copy.source, copy.destination);
+        fn copy_with_filter(&self, gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy) {
+            surface(from).copy_with_filter(gx, surface(to), copy.source, copy.destination);
         }
-        fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
-            surface(from).copy_to(surface(to), copy.source, copy.destination)
+        fn copy_to(&self, gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
+            surface(from).copy_to(gx, surface(to), copy.source, copy.destination)
         }
-        fn create_surface(&self, screen_handle: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
+        fn create_surface(
+            &self,
+            gx: &mut dyn Gx,
+            screen_handle: usize,
+            description: &mut EeGeSurfaceDescription,
+        ) -> Result<usize, i32> {
             let shell = screen(screen_handle);
             let screen = shell.get().dx7.as_deref().expect("screen initialized");
             let mut desc = SurfaceDescription::from(*description);
             let mut out = None;
-            let result = screen.create_surface(&mut RawGx, &mut RawHost, &mut desc, &mut out);
+            let result = screen.create_surface(gx, &mut RawHost, &mut desc, &mut out);
             *description = desc.into();
             if result == OK {
                 Ok(out.map_or(0, SurfaceShell::handle))
@@ -467,7 +477,7 @@ impl EeGeTexture {
     /// `GEStoreFrame(surface, frame)`: frame `frame` of the decoded file `file` stored into `surface` as the
     /// original's Targa reader stored a texture file's frame (`pixel::store_frame`); a frame larger than the surface's
     /// pixels is refused (`kErrorFailed`) before the lock.
-    fn store_frame(&self, surface: usize, file: &dyn TextureFile, frame: u32) -> i32 {
+    fn store_frame(&self, gx: &mut dyn Gx, surface: usize, file: &dyn TextureFile, frame: u32) -> i32 {
         let host = self.host;
         let f = file.frame(frame);
         let desc = host.surface_description(surface);
@@ -482,7 +492,7 @@ impl EeGeTexture {
         if !pixel::frame_fits(&target, f.width, f.height) {
             return FAILED;
         }
-        let result = host.surface_lock(surface);
+        let result = host.surface_lock(gx, surface);
         if result != OK {
             return result;
         }
@@ -492,7 +502,7 @@ impl EeGeTexture {
             target.bytes_per_row = bytes_per_row;
             pixel::store_frame(&target, f.width, f.height, f.channels, pixels, dst);
         });
-        host.surface_unlock(surface)
+        host.surface_unlock(gx, surface)
     }
 
     /// The texture manager's surface description of this texture: its surface's pixel format, depth, volatility,
@@ -536,8 +546,8 @@ impl EeGeTexture {
     }
 
     /// `Lock`: the surface locked, or the lock's status. Its bytes are [`Self::with_locked_bytes`].
-    pub fn lock(&mut self) -> i32 {
-        self.host.surface_lock(self.surface)
+    pub fn lock(&mut self, gx: &mut dyn Gx) -> i32 {
+        self.host.surface_lock(gx, self.surface)
     }
 
     /// The locked surface's bytes and row pitch (`GetMemoryAddress()`, `GetBytesPerRow()`), lent to `f`.
@@ -546,8 +556,8 @@ impl EeGeTexture {
     }
 
     /// `Unlock`.
-    pub fn unlock(&mut self) -> i32 {
-        self.host.surface_unlock(self.surface)
+    pub fn unlock(&mut self, gx: &mut dyn Gx) -> i32 {
+        self.host.surface_unlock(gx, self.surface)
     }
 
     /// The logical shift of every frame's surface (a texture pack's texture).
@@ -748,7 +758,7 @@ impl EeGeTexture {
             }
             self.frame_count = count;
             for frame in 0..count {
-                let mut surface = match host.create_surface(screen, &mut desc) {
+                let mut surface = match host.create_surface(gx, screen, &mut desc) {
                     Ok(surface) => surface,
                     Err(_) => {
                         // no surface for this frame: reported (the original set a stale pointer)
@@ -756,7 +766,7 @@ impl EeGeTexture {
                         continue;
                     }
                 };
-                if self.store_frame(surface, file, frame) == OK {
+                if self.store_frame(gx, surface, file, frame) == OK {
                     let mut mip = surface;
                     for _ in 1..desc.mip_level_count {
                         let next = host.surface_attached(mip).unwrap_or(0);
@@ -767,13 +777,13 @@ impl EeGeTexture {
                         destination[2] = w as f32;
                         destination[3] = h as f32;
                         let copy = EeGeTexCopy { source: ge_rect(&source), destination: ge_rect(&destination) };
-                        host.copy_with_filter(mip, next, &copy);
+                        host.copy_with_filter(gx, mip, next, &copy);
                         mip = next;
                     }
                 }
                 if drop_levels > 0 {
                     // the reduced surface replaces the frame's only when it was made
-                    if let Ok(drop_surface) = host.create_surface(screen, &mut drop_desc) {
+                    if let Ok(drop_surface) = host.create_surface(gx, screen, &mut drop_desc) {
                         let mut target = drop_surface;
                         let mut mip = surface;
                         for _ in 0..drop_levels {
@@ -785,7 +795,7 @@ impl EeGeTexture {
                             source[2] = w as f32;
                             source[3] = h as f32;
                             let copy = EeGeTexCopy { source: ge_rect(&source), destination: ge_rect(&source) };
-                            host.copy_to(mip, target, &copy);
+                            host.copy_to(gx, mip, target, &copy);
                             j += 1;
                             if j < self.mip_level_count {
                                 mip = host.surface_attached(mip).unwrap_or(0);
@@ -819,26 +829,26 @@ impl EeGeTexture {
             // the file has one MIP level: frame format 1's surfaces are never MIP-mapped
             description.kind = crate::gestate::SurfaceType::Texture;
             description.mip_level_count = 1;
-            match host.create_surface(screen, description) {
+            match host.create_surface(gx, screen, description) {
                 Err(e) => result = e,
                 Ok(surface) => {
                     let per_row = self.frames_per_row;
                     description.width = per_row.wrapping_mul(width);
                     description.height = per_row.wrapping_mul(height);
-                    match host.create_surface(screen, description) {
+                    match host.create_surface(gx, screen, description) {
                         Err(e) => result = e,
                         Ok(grid_surface) => {
                             // a failed store or copy ends the loops (the surfaces are released below)
                             let mut i: u32 = 0;
                             while i < count && result == OK {
-                                result = self.store_frame(surface, file, i);
+                                result = self.store_frame(gx, surface, file, i);
                                 if result == OK {
                                     let (w, h) = host.surface_size(surface);
                                     source = [0.0, 0.0, w as f32, h as f32];
                                     destination = texture::grid_cell(i, self.frames_per_row, w, h);
                                     let copy =
                                         EeGeTexCopy { source: ge_rect(&source), destination: ge_rect(&destination) };
-                                    result = host.copy_to(surface, grid_surface, &copy);
+                                    result = host.copy_to(gx, surface, grid_surface, &copy);
                                 }
                                 i += 1;
                             }
@@ -875,7 +885,7 @@ impl EeGeTexture {
         let shift = host.surface_logical_shift(self.surface);
         host.surface_release(gx, self.surface);
         self.surface = 0;
-        let created = host.create_surface(self.screen, &mut desc)?;
+        let created = host.create_surface(gx, self.screen, &mut desc)?;
         self.surface = created;
         host.set_surface_logical_shift(created, shift);
         Ok(())

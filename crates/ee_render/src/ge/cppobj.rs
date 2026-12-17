@@ -255,32 +255,34 @@ impl SurfaceShell {
         self.surface().size_in_bytes()
     }
 
-    /// `CopyTo(target, source, destination)` without transparency, through the game's GX.
+    /// `CopyTo(target, source, destination)` without transparency, through the caller's GX.
     #[cfg(not(test))]
     pub fn copy_to(
         self,
+        gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
     ) -> i32 {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         use crate::dx7::surfobj::EeDx7Surface;
         let from: &EeDx7Surface = self.surface();
         let to: &EeDx7Surface = if target == self { from } else { target.surface() };
-        from.blit_to(&mut RawGx, &mut RawHost, to, source, destination, false)
+        from.blit_to(gx, &mut RawHost, to, source, destination, false)
     }
 
-    /// `CopyWithFilter(target, source, destination)`, through the game's GX.
+    /// `CopyWithFilter(target, source, destination)`, through the caller's GX.
     #[cfg(not(test))]
     pub fn copy_with_filter(
         self,
+        gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
     ) {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         let to = (target != self).then(|| target.surface());
-        self.surface().filter_to(&mut RawGx, &mut RawHost, to, source, destination);
+        self.surface().filter_to(gx, &mut RawHost, to, source, destination);
     }
 }
 
@@ -460,21 +462,22 @@ pub mod made {
         }
     }
 
-    /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
+    /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`, started through the caller's GX.
     #[cfg(not(test))]
     pub fn screen_make(
+        gx: &mut dyn crate::dx7::api::Gx,
         dd: crate::dx7::api::GxDisplay,
         name: &str,
         attached: bool,
         shares_primary: bool,
     ) -> OwnedScreen {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         use crate::dx7::scrobj::EeDx7Screen;
         use crate::dx7::surfobj::GameObjects;
         let owner = ScreenShell(NonNull::from(Box::leak(Box::new(GameScreen { rasterizer_index: 0, dx7: None }))));
         let dx7 = EeDx7Screen::create(&GameObjects, owner, dd, name, attached, shares_primary);
         let dx7 = owner.get().dx7.insert(Box::new(dx7));
-        dx7.start(&mut RawGx, &mut RawHost);
+        dx7.start(gx, &mut RawHost);
         OwnedScreen(owner)
     }
 }
