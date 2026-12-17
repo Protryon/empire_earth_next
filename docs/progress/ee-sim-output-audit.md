@@ -4,6 +4,14 @@ Static trace of `3a2b559f78` for the [deterministic engine plan](ee-sim-determin
 
 Paths below start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Line numbers in the dispatch column refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L638) at the audited revision. These are code paths, with no runtime comparison or claim of observed checksum drift.
 
+## Changes in rounds 131 and 132
+
+`ObserveOrder` carries capture points for conscription, line of sight and
+the two special orders. Game capture pairs nested prefixes and writes the
+records. Simulation executes the actions with or without a sink. The
+[remaining 16 classes](ee-sim-calamity-boundary.md) still need game
+delivery of `StartCalamity` and game class callbacks during the tick.
+
 ## Changes in rounds 129 and 130
 
 The tables below describe the original audit revision. The following changes
