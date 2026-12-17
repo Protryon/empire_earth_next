@@ -74,12 +74,7 @@ impl Choice {
         };
         let published = || WorldView::from_world(world).expect("published weather world");
         let area = match self {
-            Self::Player => {
-                return Draw::Slot(match inputs {
-                    Some(setup) => i32::from(setup.last_slot.raw()) + 1,
-                    None => published().num_players() as i32,
-                })
-            }
+            Self::Player => return Draw::Slot(published().num_players() as i32),
             Self::Town(slot) => {
                 let player = match inputs {
                     Some(_) => PlayerId::from_index(slot)
@@ -89,7 +84,9 @@ impl Choice {
                     None => published().rts().get().mPlayers[slot].addr() as u64,
                 };
                 if player != 0 {
-                    return Draw::Town(StormTowns::read(world, player));
+                    if let Some(towns) = StormTowns::read(world, player) {
+                        return Draw::Town(towns);
+                    }
                 }
                 largest(1)
             }
@@ -142,7 +139,10 @@ impl StormRoute {
         inputs: Option<RouteInputs<'_>>,
     ) -> Self {
         use std::ops::ControlFlow::{Break, Continue};
-        let mut choice = Choice::Player;
+        let mut choice = match inputs {
+            Some(setup) => Choice::Town(random.generate_int(1, i32::from(setup.last_slot.raw())) as usize),
+            None => Choice::Player,
+        };
         let mut goal = None;
         loop {
             choice = match owner.inspect(|world| choice.prepare(world, inputs)) {
@@ -191,27 +191,25 @@ impl StormRoute {
             climate == Precipitation::Snow,
         );
         let bounds = StormRect::at(start).grown(30, size);
-        let (map, handles) = owner.inspect(|w| {
+        let window =
+            pm_entry::EePathWindow { top: bounds.top, left: bounds.left, bottom: bounds.bottom, right: bounds.right };
+        let search = pm_entry::WindowSearch {
+            unit: 0,
+            from: start.into(),
+            to: goal.into(),
+            window,
+            kind: 4,
+            revs: 0x6e,
+            modifier: Some(shaper),
+            visited: true,
+        };
+        let (handles, (_, seen)) = pm_entry::find_path_with_map(owner, search, |w| {
             let map = match WorldView::from_world(w) {
                 Some(view) => view.rts().get().mMap.addr() as u64,
                 None => storm_map(w).expect("storm map after step draw").as_handle(),
             };
             (map, w.shared.effect_handles.clone())
         });
-        let window =
-            pm_entry::EePathWindow { top: bounds.top, left: bounds.left, bottom: bounds.bottom, right: bounds.right };
-        let (_, seen) = pm_entry::find_path_visited(
-            owner,
-            0,
-            map,
-            (start[0], start[1]),
-            (goal[0], goal[1]),
-            window,
-            4,
-            0x6e,
-            Some(shaper),
-            true,
-        );
         StormFootprint { handle: handles.reserve(), tiles: seen.into_iter().map(|tile| [tile.x, tile.y]).collect() }
     }
 

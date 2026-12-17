@@ -1,0 +1,128 @@
+//! One standalone server boundary. Transport has already validated packet
+//! fields and resolved their order. No files, network clients or clock
+//! callbacks are needed for a turn.
+use super::{
+    advance_started, Inputs, OfflineInputs, OfflineRound, Outcome, PlayerId, Scripts, WeatherManager, WorldStore,
+};
+use crate::netmsg::{
+    batch::TickHeader,
+    bodies::replay::{self, Cursor, Message, Rules},
+};
+use crate::world::{game_hooks::RestoreRecord, outputs::Output};
+use std::sync::Arc;
+
+/// Carry alongside the owning world across steps. A restored match also
+/// needs its remaining packet tape, scripts, round and physics save.
+#[derive(Default)]
+pub struct Server {
+    pub cursor: Cursor,
+    pub time_of_day: f32,
+    pub yaw: f32,
+    pub weather: Option<WeatherManager>,
+}
+
+pub struct Batch<'a, 'b> {
+    pub header: TickHeader,
+    pub messages: &'a mut [Message<'b>],
+    pub ticks_per_second: u32,
+    pub cheats_enabled: bool,
+}
+
+#[derive(Default)]
+pub struct Turn<'a> {
+    pub local: Option<PlayerId>,
+    pub message_fields: &'a [replay::Supplement<'a>],
+    pub scenario_game: bool,
+    pub scripts: Option<Scripts<'a>>,
+    pub scenario: OfflineInputs<'a>,
+    pub round: Option<&'a mut OfflineRound>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ServerError {
+    OutstandingTicks,
+    Input(replay::Error),
+    Tick(super::Error),
+}
+
+pub struct Step {
+    /// The server never performs host diagnostic dumps.
+    pub skipped_dumps: Vec<String>,
+    /// Includes pending output from setup, repairs and commands in order.
+    pub outputs: Vec<Output>,
+    /// None means the batch requested no physics step.
+    pub tick: Result<Option<Outcome>, ServerError>,
+}
+
+impl Server {
+    /// Run pending repairs, deliver previously posted daylight commands,
+    /// admit at most one batch and process at most one tick. For additional
+    /// ticks from a batch pass None. Empty batches can still change state.
+    /// Recover from a checkpoint on command or simulation failure. Return
+    /// queued outputs even after a partially committed turn.
+    pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
+        store.update(crate::World::start_offline_projectiles);
+        let shared = store.shared();
+        let skipped_dumps = shared.restore_before_input(store.as_ref()).map(|RestoreRecord::Dump(path)| path).collect();
+        let tick = self.run(store, batch, turn);
+        let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
+        Step { skipped_dumps, outputs, tick }
+    }
+
+    fn run(
+        &mut self,
+        store: &Arc<WorldStore>,
+        batch: Option<Batch<'_, '_>>,
+        mut turn: Turn<'_>,
+    ) -> Result<Option<Outcome>, ServerError> {
+        let clock = &store.shared().clock;
+        if let Some(input) = &batch {
+            if clock.saved().mTicksToProcess != 0 {
+                return Err(ServerError::OutstandingTicks);
+            }
+            if input.header.inputs as usize != input.messages.len() {
+                return Err(ServerError::Input(replay::Error::Count));
+            }
+        }
+        for action in self.cursor.pending_daylight.drain(..) {
+            if let Some(hour) = action.apply(clock) {
+                self.time_of_day = hour;
+            }
+        }
+        if let Some(input) = batch {
+            let rules = Rules {
+                ticks_per_second: input.ticks_per_second,
+                cheats_enabled: input.cheats_enabled,
+                victory: turn.round.as_ref().map(|round| round.victory),
+            };
+            let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields };
+            self.cursor
+                .play_with_local(store, rules, input.header, input.messages, local)
+                .map_err(ServerError::Input)?;
+        }
+        if let Some(round) = turn.round.as_mut() {
+            if let Some(speed) = clock.standalone_speed() {
+                round.speed = speed;
+            }
+        }
+        let inputs = Inputs {
+            authority: true,
+            local: turn.local,
+            scenario_game: turn.scenario_game,
+            processed: self.cursor.processed,
+            time_of_day: self.time_of_day,
+            yaw: self.yaw,
+            weather: self.weather,
+            scripts: turn.scripts,
+            scenario: turn.scenario,
+            round: turn.round,
+        };
+        let result = advance_started(store, inputs).map_err(ServerError::Tick)?;
+        if let Some(outcome) = &result {
+            self.weather = self.weather.map(|previous| outcome.next_weather(previous));
+            self.time_of_day = outcome.time_of_day;
+            self.yaw = outcome.weather.yaw;
+        }
+        Ok(result)
+    }
+}

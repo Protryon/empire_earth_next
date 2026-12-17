@@ -96,14 +96,36 @@ mod game {
         modifier: Option<crate::astar::modifier_obj::TilePlan>,
         visited: bool,
     ) -> (Vec<TilePoint>, Vec<TilePoint>) {
-        bounded(
+        let search = WindowSearch { unit, from, to, window: b, kind, revs, modifier, visited };
+        find_path_with_map(owner, search, |_| (map, ())).1
+    }
+
+    pub(crate) struct WindowSearch {
+        pub unit: u64,
+        pub from: (i32, i32),
+        pub to: (i32, i32),
+        pub window: EePathWindow,
+        pub kind: i32,
+        pub revs: i32,
+        pub modifier: Option<crate::astar::modifier_obj::TilePlan>,
+        pub visited: bool,
+    }
+
+    pub(crate) fn find_path_with_map<I>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        search: WindowSearch,
+        select_map: impl FnOnce(&crate::World) -> (u64, I),
+    ) -> (I, (Vec<TilePoint>, Vec<TilePoint>)) {
+        let WindowSearch { unit, from, to, window: b, kind, revs, modifier, visited } = search;
+        let (input, result) = bounded(
             owner,
             3,
             unit,
+            select_map,
             |id, record| {
                 put(record, &find_path_inputs(id, from, to, b, kind, revs, modifier.is_some(), visited));
             },
-            |host, capture| {
+            |host, map, capture| {
                 let mut path: Vec<TilePoint> = Vec::new();
                 let mut seen: Vec<TilePoint> = Vec::new();
                 let window = [b.bottom, b.left, b.right, b.top];
@@ -130,8 +152,8 @@ mod game {
                 }
                 (path, seen)
             },
-        )
-        .unwrap_or_default()
+        );
+        (input, result.unwrap_or_default())
     }
 
     /// [`find_path_visited`] without the visited tiles.
@@ -171,10 +193,11 @@ mod game {
             owner,
             4,
             unit,
+            |_| (map, ()),
             |id, record| {
                 put(record, &bounded_inputs(id, kind, from, to, margin));
             },
-            |host, capture| {
+            |host, map, capture| {
                 let (reached, path) =
                     crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin);
                 if let Some(record) = capture {
@@ -185,6 +208,7 @@ mod game {
                 (reached, path)
             },
         )
+        .1
         .unwrap_or_default()
     }
 }

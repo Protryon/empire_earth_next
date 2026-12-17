@@ -65,6 +65,17 @@ impl EeAStarCmRecord {
     }
 
     pub(crate) fn continent_id_at_in(&self, world: &crate::World, p: TilePoint) -> u16 {
+        self.continent_id_with_capture(world, p, super::area_ops::GeometryCapture::TopLevel)
+    }
+
+    /// Grid reads need no capture. The fallback sector walk probes hulls
+    /// and must honor the caller's capture policy during scenario validation.
+    pub(crate) fn continent_id_with_capture(
+        &self,
+        world: &crate::World,
+        p: TilePoint,
+        capture: super::area_ops::GeometryCapture,
+    ) -> u16 {
         if let Some(id) = self.grid_continent_id(p.x, p.y) {
             return id;
         }
@@ -80,7 +91,7 @@ impl EeAStarCmRecord {
             .iter()
             .rev()
             .copied()
-            .find(|&h| h != 0 && super::area_ops::area_contains_in(world, h, p))
+            .find(|&h| h != 0 && super::area_ops::area_contains_in(world, h, p, capture))
             .unwrap_or_default();
         world.areas().continent(h).map_or(0, |c| c.rec.id)
     }

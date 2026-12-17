@@ -2,50 +2,47 @@
 //! staged area casts bind it at start. The basic area cast waits for impact.
 
 use super::{
-    calamity_disease_fx as fx, calamity_infection as infection,
+    calamity_disease_fx as fx,
     calamity_record::{EeCalamityFields, InfectionStep, OrderMedia},
     calamity_update::kind,
 };
 
 #[cfg(not(test))]
-use super::{calamity_record::OrderObservation, calamity_spread};
+use super::{calamity_infection as infection, calamity_spread};
 
 pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
     let handle = step.handle;
     let sound = OrderMedia::StartSound { handle };
-    match step.class.kind {
-        kind::FIRE | kind::PLAGUE => {
-            let started = step.owner.update(|world| fx::targeted(world, step));
-            if !started {
-                return false;
-            }
+    let owner = step.owner;
+    let launch = owner.update(|world| fx::Launch::prepare(world, step));
+    match launch {
+        fx::Launch::Targeted(false) => return false,
+        fx::Launch::Targeted(true) => {
             if step.class.kind == kind::FIRE && step.class.sounds[0] != 0 {
-                sound.emit(step.owner);
+                sound.emit(owner);
             }
         }
-        kind::LEPROSY | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
-            // With no initial target, creation installs the helper without
-            // invoking any unit callbacks that could remove it.
-            step.fields.mIntPlaceHolder1 = infection::create(step, 0);
-            step.commit();
-            if step.class.kind == kind::LEPROSY {
-                fx::leprosy(step);
-                sound.emit(step.owner);
+        fx::Launch::Scatter(scatter) => {
+            scatter.release(owner, step.class.effects[0]);
+            sound.emit(owner);
+        }
+        fx::Launch::Area(area) => {
+            let placed = area.finish(owner);
+            if step.class.kind == kind::AREA_EFFECT {
+                let Some((_, effect)) = placed else {
+                    return false;
+                };
+                step.links.mEffectHandle.mValue = effect;
+                step.commit();
+                if step.class.sounds[0] != 0 {
+                    sound.emit(owner);
+                }
             } else {
-                // Launch reserves a handle but only the impact is retained for destruction.
-                let at = fx::area_effect(step, fx::AreaPhase::Launch).map(|(at, _)| at).unwrap_or_default();
-                OrderMedia::StartAt { handle, at }.emit(step.owner);
+                // Only the impact is retained for staged spells.
+                let at = placed.map(|(at, _)| at).unwrap_or_default();
+                OrderMedia::StartAt { handle, at }.emit(owner);
             }
         }
-        kind::AREA_EFFECT => {
-            let Some((_, effect)) = fx::area_effect(step, fx::AreaPhase::Launch) else { return false };
-            step.links.mEffectHandle.mValue = effect;
-            step.commit();
-            if step.class.sounds[0] != 0 {
-                sound.emit(step.owner);
-            }
-        }
-        _ => unreachable!("unexpected contagion class"),
     }
     true
 }
@@ -96,12 +93,6 @@ pub(super) fn update(step: &mut InfectionStep<'_>, elapsed: f32) -> i32 {
                 sound().emit(step.owner);
             }
             if impact_due(&step.fields, class.area_delay) {
-                let id = infection::create(step, 0);
-                if step.capture {
-                    OrderObservation::CreateHelper(id).emit(step.owner);
-                }
-                step.fields.mIntPlaceHolder1 = id;
-                step.commit();
                 calamity_spread::apply(step);
                 step.fields.mBoolPlaceHolder1 = true;
             }
@@ -113,7 +104,7 @@ pub(super) fn update(step: &mut InfectionStep<'_>, elapsed: f32) -> i32 {
             if impact_due(&step.fields, class.area_delay) {
                 step.fields.mBoolPlaceHolder1 = true;
                 step.commit();
-                if let Some((_, effect)) = fx::area_effect(step, fx::AreaPhase::Impact) {
+                if let Some((_, effect)) = fx::impact(step) {
                     step.links.mEffectHandle.mValue = effect;
                     step.commit();
                 }
@@ -139,11 +130,7 @@ pub(super) fn stop(step: &mut InfectionStep<'_>) {
     let id = step.fields.mIntPlaceHolder1;
     let effect = step.links.mEffectHandle.mValue;
     if matches!(step.class.kind, kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL) && effect != 0 {
-        if step.capture {
-            OrderObservation::DestroyEffect(effect).emit(step.owner);
-        }
-        step.owner.update(|world| world.destroy_effect(crate::world::effects::EffectHandle(effect)));
-        step.links.mEffectHandle.mValue = 0;
+        step.links.retire_effect(step.owner, step.capture);
         step.commit();
     }
     OrderMedia::StopSounds { handle: step.handle }.emit(step.owner);

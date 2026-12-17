@@ -110,7 +110,6 @@ pub(crate) fn from_record_in(world: &mut crate::World, rr: &RequestRecord) -> u6
 }
 
 impl PathRequest {
-    #[cfg(test)]
     pub(crate) fn references(&self) -> u32 {
         self.refs
     }

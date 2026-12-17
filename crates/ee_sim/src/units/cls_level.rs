@@ -24,11 +24,12 @@ use k::*;
 /// The original sums granary corners in x-major order. For a larger land
 /// building the lowest nonnegative corner wins, and underwater tiles survive.
 pub fn level_ground(world: &mut World, cls: u64, mesh: u64, x0: u64, y0: u64, z: &mut f32) {
-    let Some(map) = MapSource::Published.select(world) else { return };
+    let Some(map) = MapSource::Order.select(world) else { return };
     if map.tile(i64::from(x0 as i32), i64::from(y0 as i32)).is_none() {
         return;
     }
-    let published = map.as_handle();
+    let selected = map.as_handle();
+    let mesh = if mesh == 0 { selected } else { mesh };
     let Some(class) = world.unit_classes().by_handle(cls) else { return };
     let c = &class.fields;
     let land = super::cls_dispatch::is_land_building(c.mCategory as usize);
@@ -68,7 +69,7 @@ pub fn level_ground(world: &mut World, cls: u64, mesh: u64, x0: u64, y0: u64, z:
             }
         }
         // An editor map can remain published while a test map is active.
-        if let Some(map) = world.map_mut().filter(|map| map.as_handle() == published) {
+        if let Some(map) = world.map_mut().filter(|map| map.as_handle() == selected) {
             for x in x0..xe {
                 for y in y0..ye {
                     if let Some(tile) =
@@ -122,7 +123,7 @@ impl LevelSite {
 }
 
 fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
-    let Some(map) = MapSource::Published.select(world) else { return };
+    let Some(map) = MapSource::Order.select(world) else { return };
     let Some(tile) = map.tile(x, y) else { return };
     let mesh = map.as_handle();
     let active = world.map().is_some_and(|m| m.as_handle() == mesh);
@@ -134,7 +135,7 @@ fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
         2 => ((x, x + size * 4), (y, y + size)),
         _ => ((x - size * 3, x + 1), (y, y + size)),
     };
-    let map = world.map_by_handle_mut(mesh).expect("published terrain");
+    let map = world.map_by_handle_mut(mesh).expect("runway terrain");
     for y in ys.0..=ys.1 {
         for x in xs.0..=xs.1 {
             map.terrain.set_z(x as u32, y as u32, height);

@@ -1121,9 +1121,9 @@ pub mod game {
                 let shot = crate::units::step::UnitStep::for_tick(world, unit).shot(class);
                 (model, shot)
             });
-            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-            shot.prepare(part.points.len(), FormulaTrace::for_session(&model.assets), |index| {
-                Some(model.assets.models.tag_chain(*part.points.get(index)?, model.frame))
+            let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+            shot.prepare(mounts.len(), FormulaTrace::for_session(&model.assets), |index| {
+                mounts.chain(index, model.frame)
             })
         }
         fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
@@ -1141,15 +1141,10 @@ pub mod game {
         fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch> {
             self.map_records(|world| {
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-                let part = model.assets.graphics.part(
-                    model.handle,
-                    model.animation,
-                    crate::geom::graphic::Tags::WeaponWithTurrets,
-                );
-                let turret = part.turret_for(model.weapon_tag)?;
+                let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+                let turret = mounts.turret_for(model.weapon_tag)?;
                 let (location, scale, yaw) = TurretLaunch::read(world, unit, turret as usize);
-                let chain =
-                    part.points.get(model.weapon_tag).map(|&tag| model.assets.models.tag_chain(tag, model.frame));
+                let chain = mounts.chain(model.weapon_tag, model.frame);
                 Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&model.assets) })
             })
         }

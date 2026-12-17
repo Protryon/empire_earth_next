@@ -34,11 +34,11 @@ impl CarrierHost for ClsGame<'_> {
                 let frame = super::rec::unit_in(target.world, plane).map_or(0, |u| u.physical_model.frame);
                 (model, location, scale, frame)
             });
-        let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        let tag = *part.points.get(usize::try_from(index).ok()?)?;
+        let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+        let tag = mounts.chain(usize::try_from(index).ok()?, frame)?;
         let mut location = location.expect("a live carrier");
         crate::geom::graphic::scale(&mut location, scale);
-        let offset = model.assets.models.tag_chain(tag, frame).offset();
+        let offset = tag.offset();
         Some(location.apply_point(offset))
     }
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {

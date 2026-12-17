@@ -1216,6 +1216,11 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(cid);
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
+    world.map_mut().unwrap().rts.mL195608 = 1;
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let map = world.map().unwrap();
+    assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
+    assert_eq!(StepTile::read(&world, map, handle, [0, 0]), StepTile::Current);
 }
 
 #[test]

@@ -67,26 +67,6 @@ pub enum ProjectileHit {
     Beam,
 }
 
-impl ProjectileHit {
-    /// Settle immediately after creating any linked impact and before the
-    /// manager releases the projectile. Linked creation still shares the
-    /// effect handle sequence, so settlement must wait for impact.
-    pub fn settle(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        attachment: Option<crate::ids::UnitId>,
-        beam_target: Option<crate::ids::UnitId>,
-    ) {
-        let victim = match self {
-            Self::Shot => attachment,
-            Self::Beam => beam_target,
-        };
-        if let Some(victim) = victim {
-            crate::units::cls_status::notify_damage(owner, victim);
-        }
-    }
-}
-
 /// Position and speed are both saved. For new shots the owner must supply
 /// the actual weapon tag and sampled model endpoint in the launch path.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -304,7 +284,112 @@ pub enum ProjectileFrame {
     Beam(BeamFrame),
 }
 
+/// A scheduled activation for linked graphic 1. A shot uses its last
+/// in-flight position; a beam uses the target's current transform.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinkedImpact {
+    pub graphic: u64,
+    point: Ge3DPoint,
+    target: Option<crate::ids::UnitId>,
+}
+
+impl LinkedImpact {
+    pub fn position(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Ge3DPoint> {
+        if self.target.is_none() {
+            return Some(self.point);
+        }
+        owner.inspect(|world| self.position_in(world))
+    }
+
+    pub(super) fn position_in(self, world: &crate::World) -> Option<Ge3DPoint> {
+        let Some(id) = self.target else { return Some(self.point) };
+        let target = crate::world::UnitView::from_world_id(world, id)?.complex_unit_in(world)?;
+        Some(GeTransformation { m: target.transform() }.apply_point(self.point))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ImpactPath {
+    graphic: u64,
+    point: Ge3DPoint,
+    path: Ge3DLine,
+}
+
+/// The manager owns the unit references. The simulation keeps the exact
+/// victim generation alongside the clock through load repair and swaps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Projectile {
+    clock: ProjectileClock,
+    victim: Option<crate::ids::UnitId>,
+    impact: Option<ImpactPath>,
+}
+
+impl Projectile {
+    #[cfg(not(test))]
+    pub(super) fn is_beam(&self) -> bool {
+        matches!(self.clock, ProjectileClock::Beam(_))
+    }
+
+    /// Seed from the loaded transform as well as the path. A shot can
+    /// cross its endpoint on its first tick after load.
+    pub fn with_impact(mut self, graphic: u64, path: Ge3DLine, position: Ge3DPoint, target: Ge3DPoint) -> Self {
+        let point = match self.clock {
+            ProjectileClock::Shot(_) => position,
+            ProjectileClock::Beam(_) => target,
+        };
+        self.impact = (graphic != 0).then_some(ImpactPath { graphic, point, path });
+        self
+    }
+
+    fn linked_impact(&mut self, frame: ProjectileFrame) -> Option<LinkedImpact> {
+        let impact = self.impact.as_mut()?;
+        let target = match frame {
+            ProjectileFrame::Shot(shot) if shot.phase == ShotPhase::Travel => {
+                impact.point = impact.path.point_at(shot.position);
+                return None;
+            }
+            ProjectileFrame::Shot(shot) if shot.phase == ShotPhase::Hit => None,
+            ProjectileFrame::Beam(beam) if beam.events.impact => self.victim,
+            _ => return None,
+        };
+        Some(LinkedImpact { graphic: impact.graphic, point: impact.point, target })
+    }
+
+    pub(super) fn rebind(&mut self, attachment: Option<crate::ids::UnitId>, beam_target: Option<crate::ids::UnitId>) {
+        self.victim = self.clock.bind(attachment, beam_target).victim;
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        elapsed: f32,
+    ) -> (ProjectileFrame, Option<crate::ids::UnitId>, Option<LinkedImpact>) {
+        let frame = self.clock.advance(elapsed);
+        let hit = self.victim.filter(|_| frame.hit(true).is_some());
+        (frame, hit, self.linked_impact(frame))
+    }
+}
+
 impl ProjectileClock {
+    pub fn bind(self, attachment: Option<crate::ids::UnitId>, beam_target: Option<crate::ids::UnitId>) -> Projectile {
+        let victim = match self {
+            Self::Shot(_) => attachment,
+            Self::Beam(_) => beam_target,
+        };
+        Projectile { clock: self, victim, impact: None }
+    }
+    pub(super) fn beam(beam: &Tracer, fields: &ee_data::tables::EeDataGraphicEffectFields, has_impact: bool) -> Self {
+        Self::Beam(BeamClock::new(
+            beam,
+            &TracerTick {
+                duration: fields.mDuration,
+                hit_age: fields.mParam5,
+                impact_age: fields.mParam7,
+                has_impact,
+                ..Default::default()
+            },
+        ))
+    }
+
     /// Admission follows setup (or file load), even if setup reported a
     /// media error. Use the record's kind, since a borrowed table row can
     /// revert to a different kind after construction.
@@ -317,18 +402,11 @@ impl ProjectileClock {
     ) -> Option<Self> {
         match kind.0 {
             0x21 | 0x26 => Some(Self::Shot(shot)),
-            0x40 => {
-                let tick = table
-                    .read(graphic, |row| TracerTick {
-                        duration: row.fields.mDuration,
-                        hit_age: row.fields.mParam5,
-                        impact_age: row.fields.mParam7,
-                        has_impact: row.linked[0] != 0,
-                        ..Default::default()
-                    })
-                    .unwrap_or_default();
-                Some(Self::Beam(BeamClock::new(beam, &tick)))
-            }
+            0x40 => Some(
+                table
+                    .read(graphic, |row| Self::beam(beam, &row.fields, row.linked[0] != 0))
+                    .unwrap_or_else(|| Self::Beam(BeamClock::new(beam, &TracerTick::default()))),
+            ),
             _ => None,
         }
     }
@@ -405,6 +483,10 @@ impl Tracer {
         events
     }
 }
+
+#[cfg(not(test))]
+#[path = "flight_checkpoint.rs"]
+mod checkpoint;
 
 #[cfg(test)]
 mod tests {

@@ -21,9 +21,12 @@ fn rect(file: &mut impl FileIo, bounds: &mut StormRect, save: bool) {
 }
 
 impl StormRecord {
-    fn read(&mut self, file: &mut impl FileIo) -> Result<()> {
+    pub(super) fn read(&mut self, file: &mut impl FileIo, path_limit: usize) -> Result<()> {
         let state = &mut self.state;
         let count = file.read_u32()?;
+        if count as usize > path_limit {
+            return Err(ee_base::fs::Error::Failed);
+        }
         state.path.resize(count as usize, [0, 0]);
         for point in &mut state.path {
             point_io_long(file, point, false)?;
@@ -52,7 +55,7 @@ impl StormRecord {
         Ok(())
     }
 
-    fn write(&self, file: &mut impl FileIo) -> Result<()> {
+    pub(super) fn write(&self, file: &mut impl FileIo) -> Result<()> {
         let state = &self.state;
         file.write_u32(state.path.len() as u32)?;
         for mut point in state.path.iter().copied() {
@@ -83,7 +86,7 @@ pub fn load_storms(file: &mut impl FileIo) -> Result<impl Iterator<Item = StormR
     Ok((0..count).map(move |_| {
         let state = StormState { fields: new_fields(STORM_UNKNOWN), ..Default::default() };
         let mut record = StormRecord { state, effect: 0 };
-        let _ = record.read(file);
+        let _ = record.read(file, usize::MAX);
         record
     }))
 }

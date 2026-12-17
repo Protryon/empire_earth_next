@@ -8,6 +8,20 @@ use crate::units::{cu_body::game::Game, cu_cargo, cu_life, cu_small, cu_world, g
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 
+/// Credit a deleted building or disbanded unit before the kill callback.
+/// The receipt must precede the effect and releasing the world delivers it.
+#[cfg(not(test))]
+fn refund(owner: &dyn GameWorld, player: u64, source: super::DisbandSource, fraction: f32, disband: Option<u64>) {
+    owner.update(|world| {
+        crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
+        if let Some(unit) = disband {
+            const DISBAND_EMITTER: u32 = 0xbc;
+            let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
+            world.emit_effect(crate::units::host_fwd::unit_request(unit, effect as u64, true));
+        }
+    });
+}
+
 impl UnitCommand {
     /// Selection can change on death. Pay a quoted refund first, while the
     /// building and its technology are still available.
@@ -20,22 +34,11 @@ impl UnitCommand {
         let mut game = Game::for_owner(owner);
         match self {
             Self::Refund(DeleteRefund { player, node, factor }) => {
-                if let Some(refs) = crate::units::player::refs_of(owner, player) {
-                    refs.economy(|e| e.refund(owner, node.to_raw(), 0x20, factor));
-                }
+                refund(owner, player, super::DisbandSource { technology: Some(node), kind: 0x20 }, factor, None);
             }
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false),
             Self::Disband { player, source, fraction } => {
-                if let Some(refs) = crate::units::player::refs_of(owner, player) {
-                    refs.economy(|economy| {
-                        economy.refund(owner, source.technology.map_or(0, |node| node.to_raw()), source.kind, fraction)
-                    });
-                }
-                const DISBAND_EMITTER: u32 = 0xbc;
-                owner.update(|world| {
-                    let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
-                    world.emit_effect(crate::units::host_fwd::unit_request(unit, effect as u64, true));
-                });
+                refund(owner, player, source, fraction, Some(unit));
                 unit_calls::game::kill_for(owner, unit, false, false, false);
             }
             Self::Halt => {
@@ -106,17 +109,27 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: u64, mode: i32, grow
     if !sea {
         return;
     }
-    let Some(roster) = crate::world::WorldView::from_world(world) else { return };
     let mut related = Vec::new();
-    for i in 1..roster.num_players() {
-        let Some(player) = roster.player(i as usize) else { continue };
-        let Some(owner) = world.player_by_handle(player.handle()) else { continue };
+    let mut collect = |owner: &crate::world::Player| {
         let mut handle = owner.objects.mFirstUnit.raw() as u64;
         while let Some(other) = world.units().get_by_handle(handle) {
             if other.unit.mUnitClass.and_then(|c| world.class(c)).is_some_and(|c| c.fields.mUnitType == kind) {
                 related.extend(other.unit.mComplexUnit);
             }
             handle = world.units().handle_of_opt(other.rts.mNext);
+        }
+    };
+    if let Some(roster) = crate::world::WorldView::from_world(world) {
+        for i in 1..roster.num_players() {
+            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.handle())) {
+                collect(owner);
+            }
+        }
+    } else {
+        for (id, player) in world.players() {
+            if id.raw() != 0 {
+                collect(player);
+            }
         }
     }
     for id in related {

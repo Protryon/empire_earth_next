@@ -145,3 +145,354 @@ fn explicit_target_bypasses_the_unsupported_object_scan_and_unfreeze_resolves_th
         assert!(!root.mIsDisabled);
     });
 }
+
+fn install_upgrades(session: &Session) -> u64 {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    session.owner.update(|w| {
+        let slot = PlayerId::new(1).unwrap();
+        let class = ClassId::new(3);
+        let mut kind = UnitClass::new();
+        kind.fields.mUnitType = 3;
+        kind.fields.mHitPoints = 100;
+        kind.fields.mAttack = 12;
+        kind.fields.mIsScenarioSelectable = true;
+        w.unit_classes_mut().insert(class, kind);
+        let mut upgrade = UnitClassUpgrade::new(Some(class));
+        upgrade.fields.mMaxHitPoints = 120;
+        upgrade.fields.mAttack = 15.;
+        let stats = w.register_upgrade(upgrade);
+        w.player_mut(slot).unwrap().objects.upgrades = vec![0, 0, 0, stats];
+        let unit = &mut w.units_mut().get_mut(session.key).unwrap().unit;
+        unit.mUnitClass = Some(class);
+        unit.mStats = StatsHandle::from_u64(stats);
+        w.scenario_mut().manager_mut(session.round.victory.manager).unwrap().fields.mB234 = false;
+        stats
+    })
+}
+
+#[test]
+fn member_upgrades_deduplicate_classes_and_save_a_replayable_explicit_target() {
+    use ee_sim::scenario::lists::ScenarioElementKind::Pending;
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    s.owner.update(|w| {
+        let obj = w.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        obj.mUnits.items.push(s.saved);
+    });
+    let change = EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 12,
+        mAttributeUnit: u32::MAX,
+        mAttribute: 33,
+        mAttributeAmount: 25,
+        mUsesPercent: true,
+        ..Default::default()
+    };
+    s.schedule(change);
+    let name = s.schedule(EeScenarioEffectFields { mObjectAction: 10, ..change });
+    s.owner
+        .update(|w| w.scenario_mut().element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Lancer"));
+    assert_eq!(s.round.run(&s.owner), Ok(0));
+    let replay = s.owner.inspect(|w| {
+        let u = w.upgrade(stats).unwrap();
+        assert_eq!(u.fields.mMaxHitPoints, 145);
+        assert_eq!(u.name().bytes_vec(), b"Lancer");
+        assert_eq!(w.units().get(s.key).unwrap().unit.mHitPoints, 42);
+        let store = w.scenario();
+        let list = store.manager(s.round.victory.manager).unwrap().lists.list(Pending);
+        assert_eq!(list.len(), 1);
+        let fields = store.element(list[0]).unwrap().as_effect().unwrap().mFields;
+        assert_eq!((fields.mObjectAction, fields.mAttributeUnitType, fields.mAttributePlayer), (8, 3, 1));
+        fields
+    });
+    let mut restored = Session::new();
+    let restored_stats = install_upgrades(&restored);
+    restored.owner.update(|w| {
+        let m = w.scenario_mut().manager_mut(restored.round.victory.manager).unwrap();
+        m.lists.list_mut(Objects).clear();
+        m.fields.mB234 = true;
+    });
+    restored.schedule(replay);
+    assert_eq!(restored.round.run(&restored.owner), Ok(0));
+    restored.owner.inspect(|w| {
+        assert_eq!(w.upgrade(restored_stats).unwrap().fields.mMaxHitPoints, 145);
+        assert!(w.scenario().manager(restored.round.victory.manager).unwrap().lists.list(Pending).is_empty());
+    });
+}
+
+#[test]
+fn class_selection_validates_the_catalog_before_drawing_or_editing() {
+    let mut s = Session::new();
+    s.owner.update(|w| {
+        let object = w.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items.clear();
+        object.mFields.mIsSelectOnMap = false;
+        object.mFields.mOwner = 7;
+        object.mFields.mClass = 0;
+        object.mFields.mFamily = 0;
+    });
+    let change = EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 8,
+        mAttributeUnit: u32::MAX,
+        mAttribute: 27,
+        mAttributeAmount: 50,
+        mUsesPercent: true,
+        ..Default::default()
+    };
+    let id = s.schedule(change);
+    s.owner.shared().random.set_seed(11);
+    let apply =
+        |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day);
+    let rejected = Err(EffectError::Unsupported { kind: 1, action: 8 });
+    assert_eq!(apply(&mut s, id), rejected);
+    let stats = install_upgrades(&s);
+    let sight = s.schedule(EeScenarioEffectFields { mAttribute: 37, ..change });
+    assert_eq!(apply(&mut s, sight), rejected);
+    assert_eq!(s.owner.shared().random.seed(), 11);
+    assert_eq!(apply(&mut s, id), Ok(()));
+    let mut rng = ee_base::random::URandom::new(11);
+    rng.generate_int(0, 0);
+    assert_eq!(s.owner.shared().random.seed(), rng.seed);
+    s.owner.inspect(|w| assert_eq!(w.upgrade(stats).unwrap().fields.mAttack, 21.));
+    let name = s.schedule(EeScenarioEffectFields { mObjectAction: 10, ..change });
+    s.owner.update(|w| {
+        let store = w.scenario_mut();
+        store.element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mClass = 3;
+        store.element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Dragoon");
+    });
+    assert_eq!(apply(&mut s, name), Ok(()));
+    assert_eq!(s.owner.shared().random.seed(), rng.seed);
+    s.owner.inspect(|w| assert_eq!(w.upgrade(stats).unwrap().name().bytes_vec(), b"Dragoon"));
+}
+
+#[test]
+fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_time() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        units::player_objects::UnitPtrHandle,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let mut s = Session::new();
+    let first = install_upgrades(&s);
+    let slot = PlayerId::new(1).unwrap();
+    let other = SavedUnitId::from_parts(slot, 6).raw();
+    let class = ClassId::new(4);
+    let second = s.owner.update(|world| {
+        let mut kind = UnitClass::new();
+        kind.fields.mUnitType = 4;
+        kind.fields.mIsScenarioSelectable = true;
+        world.unit_classes_mut().insert(class, kind);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = other;
+        unit.rts.mPlayer = Some(slot);
+        unit.rts.mPrevious = Some(s.key);
+        unit.unit.mHitPoints = 44;
+        unit.unit.mUnitClass = Some(class);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(s.key).unwrap().rts.mNext = Some(key);
+        let first = world.units().handle_of(s.key).unwrap();
+        let p = world.player_mut(slot).unwrap();
+        p.rts.mUnitCount = 2;
+        p.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
+        p.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
+        p.buckets[6].first = handle as usize;
+        p.buckets[6].count = 1;
+        let f = &mut world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields;
+        f.mIsSelectOnMap = false;
+        f.mIsDynamic = true;
+        f.mOwner = 7;
+        f.mClass = 0;
+        f.mMinCount = 1;
+        f.mMaxCount = 1;
+        f.mHasAttributeCheck = 1;
+        f.mAttribute = 0;
+        f.mAttributeMin = 40;
+        f.mAttributeMax = 50;
+        key
+    });
+    let id = s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 12,
+        mAttributeUnit: u32::MAX,
+        mAttribute: 27,
+        mAttributeAmount: 7,
+        ..Default::default()
+    });
+    let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day);
+    s.owner.shared().random.set_seed(123);
+    assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 12 }));
+    let stats = s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 123);
+        assert_eq!(world.upgrade(first).unwrap().fields.mAttack, 15.);
+        let obj = world.scenario().element(s.object).unwrap().as_object().unwrap();
+        assert_eq!(obj.mUnits.items, [s.saved + 128, s.saved]);
+        let mut upgrade = UnitClassUpgrade::new(Some(class));
+        upgrade.fields.mAttack = 30.;
+        let stats = world.register_upgrade(upgrade);
+        world.units_mut().get_mut(second).unwrap().unit.mStats = StatsHandle::from_u64(stats);
+        world.player_mut(slot).unwrap().objects.upgrades.push(stats);
+        stats
+    });
+    assert_eq!(apply(&mut s), Ok(()));
+    let mut rng = ee_base::random::URandom::new(123);
+    let picked_first = rng.generate_int(0, 1) == 1;
+    let (picked, remaining) = if picked_first { (s.saved, other) } else { (other, s.saved) };
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), rng.seed);
+        let obj = world.scenario().element(s.object).unwrap().as_object().unwrap();
+        assert_eq!(obj.mUnits.items, [picked]);
+        assert!(!obj.mFields.mIsSelectOnMap);
+        assert_eq!(world.upgrade(first).unwrap().fields.mAttack, if picked_first { 22. } else { 15. });
+        assert_eq!(world.upgrade(stats).unwrap().fields.mAttack, if picked_first { 30. } else { 37. });
+        world.units_mut().get_mut(if picked_first { s.key } else { second }).unwrap().unit.mHitPoints = 39;
+    });
+    assert_eq!(apply(&mut s), Ok(()));
+    s.owner.inspect(|world| {
+        let obj = world.scenario().element(s.object).unwrap().as_object().unwrap();
+        assert_eq!(obj.mUnits.items, [remaining]);
+        assert_eq!(world.upgrade(first).unwrap().fields.mAttack, 22.);
+        assert_eq!(world.upgrade(stats).unwrap().fields.mAttack, 37.);
+        assert_eq!(world.shared.random.seed(), rng.seed);
+    });
+}
+
+#[test]
+fn dynamic_child_uses_the_installed_parent_for_members_and_empty_name_fallback() {
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let id = store.new_element(Objects);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Objects).push(id);
+        let parent = store.element_mut(id).unwrap().as_object_mut().unwrap();
+        parent.mFields.mIsSelectOnMap = true;
+        parent.mUnits.items.push(s.saved);
+        let f = &mut store.element_mut(s.object).unwrap().as_object_mut().unwrap().mFields;
+        f.mIsSelectOnMap = false;
+        f.mIsDynamic = true;
+        f.mOwner = 7;
+        f.mParent = 1;
+        f.mClass = 3;
+    });
+    let change = EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 8,
+        mAttributeUnit: u32::MAX,
+        mAttribute: 27,
+        mAttributeAmount: 3,
+        ..Default::default()
+    };
+    let id = s.schedule(change);
+    apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.).unwrap();
+    let name = s.schedule(EeScenarioEffectFields { mObjectAction: 10, ..change });
+    s.owner.update(|world| {
+        assert_eq!(world.upgrade(stats).unwrap().fields.mAttack, 18.);
+        let store = world.scenario_mut();
+        let obj = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        assert_eq!(obj.mUnits.items, [s.saved]);
+        obj.mFields.mMinCount = 2;
+        store.element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Parent guard");
+    });
+    apply_offline(&s.owner, &mut s.round.victory, name, false, &mut 0.).unwrap();
+    s.owner.inspect(|world| {
+        assert!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items.is_empty());
+        assert_eq!(world.upgrade(stats).unwrap().name().bytes_vec(), b"Parent guard");
+    });
+}
+
+#[test]
+fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once() {
+    use ee_sim::{
+        scenario::lists::ScenarioElementKind::{Areas, Pending},
+        units::player_objects::UnitPtrHandle,
+    };
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    let slot = PlayerId::new(1).unwrap();
+    s.owner.update(|world| {
+        let first = world.units().handle_of(s.key).unwrap();
+        let p = world.player_mut(slot).unwrap();
+        p.rts.mUnitCount = 1;
+        p.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
+        p.objects.mLastUnit = p.objects.mFirstUnit;
+        p.objects.upgrades.clear();
+        let unit = world.units_mut().get_mut(s.key).unwrap();
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 4;
+        let store = world.scenario_mut();
+        let area = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
+        let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        region.mAnchor.mX = 3;
+        region.mAnchor.mY = 4;
+        region.mRect.mLeft = 3.;
+        region.mRect.mRight = 3.;
+        region.mRect.mBottom = 4.;
+        region.mRect.mTop = 4.;
+        let object = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        let f = &mut object.mFields;
+        f.mIsSelectOnMap = false;
+        f.mIsDynamic = true;
+        f.mOwner = 7;
+        f.mClass = 3;
+        f.mHasAttributeCheck = 1;
+        f.mAttribute = 0;
+        f.mAttributeMin = 40;
+        f.mAttributeMax = 50;
+        f.mInAreaCheck = 1;
+        f.mArea = 0;
+        // Every eligible unit runs this random observer choice, even when
+        // the preceding hit-point or state comparison has already failed.
+        f.mSelectedByCheck = 2;
+        f.mSelectedByPlayer = 5;
+    });
+    let change = EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 12,
+        mAttributeUnit: u32::MAX,
+        mAttribute: 27,
+        mAttributeAmount: 3,
+        ..Default::default()
+    };
+    let id = s.schedule(change);
+    let apply =
+        |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut s.round.time_of_day);
+    s.owner.shared().random.set_seed(123);
+    let mut rng = ee_base::random::URandom::new(123);
+    for (hp, x) in [(39, 3), (42, 2)] {
+        s.owner.update(|world| {
+            let u = world.units_mut().get_mut(s.key).unwrap();
+            u.unit.mHitPoints = hp;
+            u.rts.mTileX = x;
+        });
+        assert_eq!(apply(&mut s, id), Ok(()));
+        rng.generate_int(0, 1);
+        s.owner.inspect(|world| {
+            assert_eq!(world.shared.random.seed(), rng.seed);
+            assert!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items.is_empty());
+            assert!(world.scenario().manager(s.round.victory.manager).unwrap().lists.list(Pending).is_empty());
+            assert_eq!(world.upgrade(stats).unwrap().fields.mAttack, 15.);
+        });
+    }
+    s.owner.update(|world| world.units_mut().get_mut(s.key).unwrap().rts.mTileX = 3);
+    assert_eq!(apply(&mut s, id), Err(EffectError::Unsupported { kind: 1, action: 12 }));
+    assert_eq!(s.owner.shared().random.seed(), rng.seed);
+    // A guaranteed nonempty rename takes the member's stats directly.
+    let name = s.schedule(EeScenarioEffectFields { mObjectAction: 10, ..change });
+    s.owner.update(|world| {
+        world.scenario_mut().element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Shield")
+    });
+    assert_eq!(apply(&mut s, name), Ok(()));
+    rng.generate_int(0, 1);
+    s.owner.inspect(|world| {
+        assert_eq!(world.shared.random.seed(), rng.seed);
+        assert_eq!(world.upgrade(stats).unwrap().name().bytes_vec(), b"Shield");
+        assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [s.saved]);
+    });
+}

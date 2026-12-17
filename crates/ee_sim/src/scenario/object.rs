@@ -17,20 +17,32 @@ pub struct EeScenarioObjectFilter {
     pub parent: u32,
 }
 
+/// Class filtering only needs catalog data. It cannot select players or
+/// consume a random draw while holding a borrowed world.
+pub trait ClassQuery {
+    fn read_class(&mut self, op: ScenarioRead) -> i64;
+}
+
+impl<H: Host> ClassQuery for H {
+    fn read_class(&mut self, op: ScenarioRead) -> i64 {
+        self.read(op)
+    }
+}
+
 /// The family filter's part after the class's own tests: epoch (1..0xf), family (0x10..0x4b), AI kind
 /// (0x4c..0x74), a unit set (past 0x74; `type_` is what the set must contain); `None` when the filter's value is
 /// past the last set (the caller keeps its answer).
-fn family_matches<H: Host>(host: &mut H, family: u32, class: i32, set_value: i32) -> Option<bool> {
+fn family_matches<H: ClassQuery>(host: &mut H, family: u32, class: i32, set_value: i32) -> Option<bool> {
     if family == 0 {
         Some(true)
     } else if family <= 0xf {
-        Some(family == (host.read(ScenarioRead::ClassEpoch(class)) as u32).wrapping_add(1))
+        Some(family == (host.read_class(ScenarioRead::ClassEpoch(class)) as u32).wrapping_add(1))
     } else if family <= 0x4b {
-        Some(family - 0x10 == host.read(ScenarioRead::ClassFamily(class)) as u32)
+        Some(family - 0x10 == host.read_class(ScenarioRead::ClassFamily(class)) as u32)
     } else if family <= 0x74 {
-        Some(family - 0x4c == host.read(ScenarioRead::ClassAiKind(class)) as u32)
-    } else if family <= (host.read(ScenarioRead::UnitSetCount) as u32).wrapping_add(0x74) {
-        let has = host.read(ScenarioRead::UnitSetHas((family - 0x75) as i32, set_value));
+        Some(family - 0x4c == host.read_class(ScenarioRead::ClassAiKind(class)) as u32)
+    } else if family <= (host.read_class(ScenarioRead::UnitSetCount) as u32).wrapping_add(0x74) {
+        let has = host.read_class(ScenarioRead::UnitSetHas((family - 0x75) as i32, set_value));
         if has < 0 {
             None
         } else {
@@ -46,12 +58,14 @@ fn is_shot(category: u32) -> bool {
 }
 
 /// `EESMObject::AcceptsClass`: whether a unit class passes the object's filter.
-pub fn accepts_class<H: Host>(host: &mut H, o: &EeScenarioObjectFilter, class: u32) -> bool {
+pub fn accepts_class<H: ClassQuery>(host: &mut H, o: &EeScenarioObjectFilter, class: u32) -> bool {
     let c = class as i32;
-    let mut result = if o.class != 0 { o.class == class } else { host.read(ScenarioRead::ClassSelectable(c)) != 0 };
-    if result && host.read(ScenarioRead::ClassExists(c)) != 0 {
-        let category = host.read(ScenarioRead::ClassCategory(c)) as u32;
-        if is_shot(category) || host.read(ScenarioRead::CategoryInSet(category as i32, EE_SCENARIO_K_EXCLUDED_SET)) != 0
+    let mut result =
+        if o.class != 0 { o.class == class } else { host.read_class(ScenarioRead::ClassSelectable(c)) != 0 };
+    if result && host.read_class(ScenarioRead::ClassExists(c)) != 0 {
+        let category = host.read_class(ScenarioRead::ClassCategory(c)) as u32;
+        if is_shot(category)
+            || host.read_class(ScenarioRead::CategoryInSet(category as i32, EE_SCENARIO_K_EXCLUDED_SET)) != 0
         {
             result = false;
         } else if let Some(m) = family_matches(host, o.family, c, c) {
@@ -70,7 +84,7 @@ pub(super) enum ClassPick {
 }
 
 impl ClassPick {
-    pub(super) fn filtered(host: &mut impl Host, filter: EeScenarioObjectFilter) -> Self {
+    pub(super) fn filtered(host: &mut impl ClassQuery, filter: EeScenarioObjectFilter) -> Self {
         if filter.class != 0 {
             return Self::Fixed(filter.class as i32);
         }
@@ -95,17 +109,17 @@ impl ClassPick {
 
 /// Collect type numbers in table order. Keep duplicates and signed values so
 /// the subsequent random draw has the original bounds and weighting.
-pub(super) fn eligible_classes<H: Host>(host: &mut H, family: u32) -> Vec<i32> {
+pub(super) fn eligible_classes<H: ClassQuery>(host: &mut H, family: u32) -> Vec<i32> {
     let mut classes = Vec::new();
-    let count = host.read(ScenarioRead::ClassCount) as i32;
+    let count = host.read_class(ScenarioRead::ClassCount) as i32;
     for i in 0..count {
-        if host.read(ScenarioRead::ClassExists(i)) == 0 {
+        if host.read_class(ScenarioRead::ClassExists(i)) == 0 {
             continue;
         }
-        if is_shot(host.read(ScenarioRead::ClassCategory(i)) as u32) {
+        if is_shot(host.read_class(ScenarioRead::ClassCategory(i)) as u32) {
             continue;
         }
-        let kind = host.read(ScenarioRead::ClassType(i)) as i32;
+        let kind = host.read_class(ScenarioRead::ClassType(i)) as i32;
         if family_matches(host, family, i, kind) == Some(true) {
             classes.push(kind);
         }

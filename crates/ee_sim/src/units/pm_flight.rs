@@ -130,7 +130,7 @@ impl crate::units::step::UnitStep<'_> {
             input.gravity = u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mAcceleration);
         }
         with_ground(input, |[x, y, z]| {
-            let map = crate::units::rec::MapSource::terrain(0).select(world).expect("terrain map");
+            let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
             crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, z)).z
         })
     }

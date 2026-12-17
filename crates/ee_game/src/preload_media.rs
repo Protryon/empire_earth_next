@@ -22,6 +22,7 @@ use ee_render::gfx::gobj_media::{self, GraphicMedia};
 use ee_base::fs::ResultCode as _;
 #[cfg(test)]
 use ee_sim::geom::graphic::Tags;
+#[cfg(test)]
 use ee_sim::geom::model_handle::ModelHandle;
 #[cfg(test)]
 use ee_sim::world::unit_fields::EeUnitsWheel;
@@ -537,15 +538,6 @@ pub(crate) fn delete_media_table(session: &ee_sim::world::game_hooks::SharedWorl
     replace_graphics(session, None);
 }
 
-/// `FindTurretPart`: the index of the turret part on `model` (0, the index out) or 3.
-pub fn find_turret_part(object: P, model: Option<ModelHandle>, index: &mut u32) -> i32 {
-    let Some(row) = graphic_row(object) else { return 3 };
-    let storage = row.storage.lock().unwrap();
-    let Some(i) = storage.parts.turrets.iter().position(|part| part.mModel == model) else { return 3 };
-    *index = i as u32;
-    0
-}
-
 // ---- EEGraphicEffect
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
@@ -947,12 +939,16 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            // Shared mounts and the first animation radius are simulation
-            // inputs. Ignore unused rows, textures and shadow models.
+            // Install shared turrets, animation weapon counts and part zero's
+            // radius. Skip unused rows, textures and shadow models.
             let geometry = if obj.fields.mMediaIndex == 0 {
                 Default::default()
             } else {
-                definitions.geometry(&owner.names[0], &owner.names[3])
+                definitions.for_graphic(
+                    &owner.names[0],
+                    std::array::from_fn(|i| &owner.names[3 + 2 * i][..]),
+                    &obj.fields,
+                )
             };
             next.push_with_geometry(owner, collision, geometry);
         },
@@ -1052,15 +1048,6 @@ pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
 
 // ---- the C++ forwards
 
-pub fn ee_preload_find_turret_part(object: u64, model: Option<ModelHandle>, index: &mut u32) -> i32 {
-    let mut found = 0;
-    let result = find_turret_part(object as P, model, &mut found);
-    if result == 0 {
-        *index = found;
-    }
-    result
-}
-
 pub(crate) fn load_music_file(file: FileHandle) -> i32 {
     load_music(file)
 }
@@ -1095,16 +1082,6 @@ pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&EeGameGraphicObj
     let row = graphic_row(handle)?;
     let storage = row.storage.lock().unwrap();
     Some(read(&storage.record))
-}
-
-pub(crate) fn graphic_part_count(handle: usize, turrets: bool) -> usize {
-    let Some(row) = graphic_row(handle) else { return 0 };
-    let storage = row.storage.lock().unwrap();
-    if turrets {
-        storage.parts.turrets.len()
-    } else {
-        storage.parts.orbitals.len()
-    }
 }
 
 /// `((EESoundObject*)sound)->mSampleID`.
@@ -1414,8 +1391,6 @@ mod tests {
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
         assert!(crate::sim_world::shared().graphics.turret(0, 0).is_none());
-        assert_eq!(graphic_part_count(0, true), 0);
-        assert_eq!(graphic_part_count(0, false), 0);
     }
 
     #[test]

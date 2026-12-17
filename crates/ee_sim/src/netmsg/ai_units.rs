@@ -2,7 +2,7 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, AcceptedImprovement, DeleteRefund, Improvement, Order, Record, ReplantOrders, Research,
+    decode_order, AcceptedImprovement, DeleteRefund, Improvement, Order, OrderRoute, Record, ReplantOrders, Research,
     SelectedAction, SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
@@ -21,7 +21,6 @@ pub(crate) struct Orders {
 enum Resume {
     #[default]
     Next,
-    Rejected(Vec<u8>),
     UpdateJit,
     SetPacked {
         unit: u64,
@@ -55,20 +54,41 @@ impl Orders {
         record: &Record<'_>,
     ) -> Option<Action> {
         if let Some(order) = decode_order(record, kind as u8) {
-            let actor = match order {
-                Order::BuildGate(_) => None,
-                Order::BuildWall { .. } => roster?.player(record.i32(4) as usize),
-                _ => sender,
+            let route = order.route(record);
+            let actor = match route {
+                OrderRoute::Independent => None,
+                OrderRoute::NamedGroup(index) => match roster {
+                    Some(roster) => roster.player(index as usize),
+                    // An installed AI can only name its own selection. The
+                    // sender already passed the borrowed-slot check.
+                    None => {
+                        let actor = sender?;
+                        let slot = crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?;
+                        if world.player(slot)?.as_handle() != actor.handle() || actor.id() != u32::from(slot.raw()) {
+                            return None;
+                        }
+                        Some(actor)
+                    }
+                },
+                OrderRoute::Sender | OrderRoute::SenderGroup => sender,
             };
             let player = actor.map_or(0, |p| p.handle());
-            let group = match order {
-                Order::SetRallyGoal { .. } | Order::HackNewUnit { .. } => 0,
-                _ => actor.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64),
+            let group = match route {
+                OrderRoute::Independent | OrderRoute::Sender => 0,
+                OrderRoute::SenderGroup | OrderRoute::NamedGroup(_) => {
+                    actor.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64)
+                }
             };
             return Some(Action::Unit { player, group, order });
         }
         if kind == EEMessageID::kMessageImproveUnit {
-            return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve);
+            return Some(match AcceptedImprovement::decode(record)?.quote(world)? {
+                Ok(order) => Action::Improve(order),
+                Err(reason) => {
+                    world.improvement_rejected(reason);
+                    Action::Publish
+                }
+            });
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
         if kind == EEMessageID::kMessageReplantFarms {
@@ -92,10 +112,6 @@ impl Orders {
         loop {
             match std::mem::take(&mut self.resume) {
                 Resume::Next => {}
-                Resume::Rejected(reason) => {
-                    world.improvement_rejected(reason);
-                    return Some(Action::Publish);
-                }
                 Resume::UpdateJit => {
                     world.local_feedback(self.player(), Output::UpdateJit);
                     return Some(Action::Publish);
@@ -131,11 +147,7 @@ impl Orders {
                 // No network message survives to receive created classes or path results.
                 crate::units::ffi::unit_order(owner, player, group, order);
             }
-            Action::Improve(order) => {
-                if let Some(reason) = order.purchase(owner) {
-                    self.resume = Resume::Rejected(reason);
-                }
-            }
+            Action::Improve(order) => order.purchase(owner),
             Action::Delete(u, quote) => {
                 for command in UnitCommand::deletion(quote) {
                     command.apply(owner, u);
