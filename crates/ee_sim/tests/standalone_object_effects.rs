@@ -514,11 +514,62 @@ fn install_task_map(world: &mut World) {
     world.install_map(map);
 }
 
+fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId) {
+    use ee_sim::{
+        ids::ClassId,
+        unit_ids::{EEUnitCategory, EEUnitTypeID},
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    let rejected = |s: &mut Session| {
+        assert_eq!(
+            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+            Err(EffectError::Unsupported { kind: 1, action: 6 })
+        );
+        s.owner.inspect(|world| {
+            assert_eq!(world.shared.random.seed(), 37);
+            assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
+            assert!(world.patrol_groups().is_empty());
+            assert_eq!(world.unit_count(), 2);
+        });
+    };
+    rejected(s);
+    s.owner.update(|world| {
+        let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+        let mut point = UnitClass::new();
+        point.fields.mUnitType = id.index() as u32;
+        point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+        point.fields.mTileSize = 1;
+        point.fields.mHitPoints = 1;
+        point.fields.mTerrainTypes[0] = true;
+        world.unit_classes_mut().insert(id, point);
+        let mut stats = UnitClassUpgrade::new(Some(id));
+        stats.fields.mMaxHitPoints = 1;
+        stats.fields.mScale = 0.25;
+        let upgrade = world.register_upgrade(stats);
+        let tree = world.tech_mut().new_tree();
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let citizen = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, citizen);
+        let player = world.player_mut(slot).unwrap();
+        player.objects.upgrades.resize(id.index() + 1, 0);
+        player.objects.upgrades[id.index()] = upgrade;
+        player.objects.mTechnologies = Some(tree);
+        player.lists = Some(Box::default());
+        // Only one free ID left. Reject before the first point is created.
+        player.rts.mNextUniqueID = 0xff_ffff;
+    });
+    rejected(s);
+    s.owner.update(|world| world.player_mut(slot).unwrap().rts.mNextUniqueID = 7);
+}
+
 #[test]
 fn task_orders_validate_before_drawing_then_move_the_installed_group() {
     use ee_sim::{ids::TilePos, scenario::lists::ScenarioElementKind::Areas, world::GoalKind};
     let slot = PlayerId::new(1).unwrap();
-    for (action, task) in [(5, 2), (6, 0), (6, 2), (7, 0)] {
+    for (action, task) in [(5, 2), (6, 0), (6, 1), (6, 2), (7, 0)] {
         let mut s = Session::new();
         let stats = install_upgrades(&s);
         s.owner.update(|world| {
@@ -592,6 +643,9 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
             assert!(!source.complex.mIsDetachedFromAI);
             ee_sim::units::goals::grow_unit_goal_queues(source, 1);
         });
+        if task == 1 {
+            prepare_patrol_points(&mut s, effect, slot);
+        }
         apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
         s.owner.inspect(|world| {
             assert!(WorldView::from_world(world).is_none());
@@ -609,6 +663,24 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
                 return;
             }
             assert!(source.complex.mIsDetachedFromAI && source.complex.mIsDeletable);
+            if task == 1 {
+                use ee_sim::units::{patrol, player_lists::PlayerList};
+                let route = patrol::group_in(world, group.goal);
+                assert_eq!(patrol::group_in(world, queued), route);
+                let owner = world.player(slot).unwrap();
+                assert_eq!(owner.lists.as_deref().unwrap()[PlayerList::Patrols], [route]);
+                let points = world.patrol_groups().get_raw(route).unwrap().points();
+                let tiles: Vec<_> = points
+                    .iter()
+                    .map(|&p| {
+                        let unit = world.units().get_by_handle(p).unwrap();
+                        assert_eq!(unit.rts.mPlayer, Some(slot));
+                        (unit.rts.mTileX, unit.rts.mTileY)
+                    })
+                    .collect();
+                assert_eq!(tiles, [(1, 1), (3, 4)]);
+                return;
+            }
             assert!(matches!(order, GoalKind::Location(_)));
             let GoalKind::Location(goal) = plan else { panic!("move goal") };
             assert_eq!(goal.location, [3., 4., 0.]);
