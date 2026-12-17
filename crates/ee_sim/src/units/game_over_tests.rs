@@ -123,6 +123,7 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     class.fields.mIsVital = true;
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mHitPoints = 1;
     unit.unit.mUnitClass = Some(class_id);
     unit.complex.mIsBuilt = false;
