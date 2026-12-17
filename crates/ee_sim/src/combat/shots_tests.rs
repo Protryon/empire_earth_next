@@ -90,15 +90,13 @@ impl Shot<'_> {
         }
         self.events.push(PhysicsAction(2));
     }
-    pub(super) fn set_animation(&mut self, animation: i32) {
-        self.events.push(Animation(animation));
-    }
-    pub(super) fn drop_path(&mut self) -> Flight {
-        self.events.push(DropPath);
+    pub(super) fn animate(&mut self, animation: ShotAnimation) -> Flight {
+        self.events.push(Animation(animation.index()));
+        match animation {
+            ShotAnimation::Impact => self.events.push(DropPath),
+            ShotAnimation::Rotting => self.events.push(Rot(self.rotting_time)),
+        }
         self.state
-    }
-    pub(super) fn begin_rotting(&mut self) {
-        self.events.push(Rot(self.rotting_time));
     }
     pub(super) fn unload(&mut self, x: i32, y: i32) {
         self.events.push(Unload(x, y));
@@ -114,36 +112,29 @@ impl Shot<'_> {
             self.state = next;
         }
     }
-    pub(super) fn after_fire(&mut self) -> f32 {
+    pub(super) fn settle_projectile(&mut self) -> i32 {
         if self.state.untints_target() {
             self.events.push(Untint);
         }
-        self.sight
-    }
-    pub(super) fn sight_here(&mut self, on: bool) {
-        self.events.push(Sight(on));
-    }
-    pub(super) fn clear_health(&mut self) {
+        if self.sight > 0. {
+            self.events.push(Sight(false));
+        }
         self.state.health = 0;
         self.events.push(ClearHealth);
-    }
-    pub(super) fn ignition(&mut self) -> (i32, Option<IgnitionRoll>) {
-        (
-            self.state.goal,
-            (self.in_set && self.state.unit_type == TYPE_FLAMING_ARROW).then(|| {
-                self.events.push(Random);
-                if let Some(goal) = self.goal_after_draw {
-                    self.state.goal = goal;
-                }
-                IgnitionRoll::from_draw(self.draw)
-            }),
-        )
-    }
-    pub(super) fn try_fire(&mut self, roll: IgnitionRoll) {
-        self.events.push(Chance);
-        if roll.succeeds(self.chance) {
-            self.events.push(Cast);
+        if self.sight > 0. {
+            self.events.push(Sight(true));
         }
+        if self.in_set && self.state.unit_type == TYPE_FLAMING_ARROW {
+            self.events.push(Random);
+            if let Some(goal) = self.goal_after_draw {
+                self.state.goal = goal;
+            }
+            self.events.push(Chance);
+            if IgnitionRoll::from_draw(self.draw).succeeds(self.chance) {
+                self.events.push(Cast);
+            }
+        }
+        self.state.goal
     }
     pub(super) fn start_action(&mut self, action: i32) {
         self.events.push(Start(action));
