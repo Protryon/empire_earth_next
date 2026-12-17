@@ -640,7 +640,7 @@ impl super::player::PlayerQuery for UnitList {
             Roster::Player(_) | Roster::OwnerOf(_) => {
                 w.player_by_handle(self.source.resolve(w)).map(crate::world::PlayerView::from_player)
             }
-            Roster::Slot(slot) => crate::world::WorldView::from_world(w).and_then(|header| header.player(slot)),
+            Roster::Slot(slot) => super::rec::order_player(w, slot),
         };
         let Some(player) = player else { return Vec::new() };
         player
@@ -669,9 +669,7 @@ impl Roster {
             Self::OwnerOf(unit) => {
                 world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id))
             }
-            Self::Slot(index) => crate::world::WorldView::from_world(world)
-                .and_then(|header| header.player(index))
-                .map_or(0, |p| p.handle()),
+            Self::Slot(index) => super::rec::order_player(world, index).map_or(0, |p| p.handle()),
         }
     }
 

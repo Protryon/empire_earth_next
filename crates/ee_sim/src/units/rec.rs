@@ -440,16 +440,20 @@ mod terrain_tests {
         let map = world.install_map(Box::new(Map::new(1.)));
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
         assert!(super::order_map(&world).is_none());
         world.shared.clock.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
         assert_eq!(super::order_player(&world, 1).unwrap().handle(), handle);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), handle);
+        assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
         assert_eq!(super::order_map(&world).unwrap().handle(), map);
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
         assert!(super::order_map(&world).is_none());
     }
 
