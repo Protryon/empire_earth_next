@@ -223,9 +223,10 @@ use crate::{
 
 const ROUND: &[u8] = b"EERN\x01";
 const ROUND_DIALOG: &[u8] = b"EERN\x02";
+const ROUND_CINEMATIC: &[u8] = b"EERN\x03";
 
 pub(super) fn has_round_header(bytes: &[u8]) -> bool {
-    bytes.starts_with(ROUND) || bytes.starts_with(ROUND_DIALOG)
+    bytes.starts_with(ROUND) || bytes.starts_with(ROUND_DIALOG) || bytes.starts_with(ROUND_CINEMATIC)
 }
 
 impl OfflineRound {
@@ -237,7 +238,20 @@ impl OfflineRound {
         }
         let victory = self.victory;
         let dialog = world.scenario().dialog_checkpoint(victory.manager).ok_or("invalid round manager")?;
-        let mut out = if dialog == [0, 0] { ROUND } else { ROUND_DIALOG }.to_vec();
+        // The manager's game codec omits the cinematic start time and
+        // pending exit. Save them with the header's original speed.
+        let state = world.scenario().manager(victory.manager).ok_or("invalid round manager")?;
+        let timing = state
+            .speed_before_cinematic
+            .map(|previous| (previous, state.fields.mCinematicStartTime, state.fields.mIsEndingCinematic));
+        let header = if timing.is_some() {
+            ROUND_CINEMATIC
+        } else if dialog != [0, 0] {
+            ROUND_DIALOG
+        } else {
+            ROUND
+        };
+        let mut out = header.to_vec();
         out.extend([
             victory.enabled as u8,
             victory.cinematic as u8,
@@ -248,10 +262,18 @@ impl OfflineRound {
         out.extend(self.difficulty.to_le_bytes());
         out.extend(self.time_of_day.to_le_bytes());
         out.extend(self.speed.to_le_bytes());
-        if dialog != [0, 0] {
+        if header != ROUND {
             for word in dialog {
                 out.extend(word.to_le_bytes());
             }
+        }
+        if let Some((previous, start, ending)) = timing {
+            if !victory.cinematic || self.speed <= 0. || !previous.is_finite() || previous <= 0. || !start.is_finite() {
+                return Err("invalid cinematic timing");
+            }
+            out.extend(previous.to_le_bytes());
+            out.extend(start.to_le_bytes());
+            out.push(ending as u8);
         }
         let manager = manager_save_bytes(world.scenario_mut(), victory.manager).map_err(|_| "invalid round manager")?;
         put_bytes(&mut out, &manager)?;
@@ -261,10 +283,12 @@ impl OfflineRound {
     /// Install into a world with its roster already restored. Validate the
     /// complete header before allocating a new manager or any child entries.
     pub fn restore(world: &mut World, bytes: &[u8]) -> Result<Self, &'static str> {
-        let (mut input, has_dialog) = if let Some(body) = bytes.strip_prefix(ROUND_DIALOG) {
-            (Reader(body), true)
+        let (mut input, has_dialog, has_timing) = if let Some(body) = bytes.strip_prefix(ROUND_CINEMATIC) {
+            (Reader(body), true, true)
+        } else if let Some(body) = bytes.strip_prefix(ROUND_DIALOG) {
+            (Reader(body), true, false)
         } else {
-            (Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?), false)
+            (Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?), false, false)
         };
         let [enabled, cinematic, scenario, slot] = input.read()?;
         let local = if slot == u8::MAX {
@@ -278,12 +302,35 @@ impl OfflineRound {
         let speed = f32::from_le_bytes(input.read()?);
         let dialog =
             if has_dialog { [u64::from_le_bytes(input.read()?), u64::from_le_bytes(input.read()?)] } else { [0, 0] };
+        let timing = if has_timing {
+            let previous = f32::from_le_bytes(input.read()?);
+            let start = f32::from_le_bytes(input.read()?);
+            let [ending] = input.read()?;
+            if cinematic != 1
+                || speed <= 0.
+                || !previous.is_finite()
+                || previous <= 0.
+                || !start.is_finite()
+                || ending > 1
+            {
+                return Err("invalid cinematic timing");
+            }
+            Some((previous, start, ending != 0))
+        } else {
+            None
+        };
         let payload = input.bytes()?;
         if !input.0.is_empty() || (enabled | cinematic | scenario) > 1 || !time_of_day.is_finite() || !speed.is_finite()
         {
             return Err("invalid round checkpoint");
         }
         let manager = world.scenario_mut().restore_round_manager(payload, dialog)?;
+        if let Some((previous, start, ending)) = timing {
+            let state = world.scenario_mut().manager_mut(manager).expect("restored manager");
+            state.speed_before_cinematic = Some(previous);
+            state.fields.mCinematicStartTime = start;
+            state.fields.mIsEndingCinematic = ending;
+        }
         let victory = OfflineVictory {
             manager,
             enabled: enabled != 0,

@@ -903,6 +903,7 @@ fn reset_lists(
     let Some(m) = store.manager_mut(manager) else {
         return;
     };
+    m.speed_before_cinematic = None;
     super::manager::reset(&mut m.fields, &mut m.timed);
     store.delete_list(manager, Triggers);
     for (kind, name) in [

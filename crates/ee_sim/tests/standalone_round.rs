@@ -156,3 +156,108 @@ fn dialog_completion_replays_in_an_empty_batch_without_a_ui() {
         }
     }
 }
+
+#[test]
+fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
+    use ee_sim::{
+        scenario::lists::ScenarioElementKind::Effects,
+        units::player_kind::EeUnitsPlayerKindTag,
+        world::{
+            game_hooks::WorldStore,
+            outputs::{CinematicCue, Output, ScenarioCamera},
+        },
+    };
+    let seat = PlayerId::new(1).unwrap();
+    let roster = |speed| {
+        let mut world = World::new();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        world.set_player(seat, player);
+        world.initialize_player_groups(seat);
+        world.shared.clock.set_standalone_rate(2, speed);
+        world
+    };
+    let mut world = roster(1.);
+    let store = world.scenario_mut();
+    let manager = new_offline_manager(store);
+    let mut round = OfflineRound {
+        victory: OfflineVictory {
+            manager,
+            enabled: false,
+            cinematic: false,
+            scenario: true,
+            local: Some(seat),
+            wonders: 0,
+        },
+        difficulty: 1,
+        time_of_day: 0.,
+        speed: 1.,
+    };
+    // A due ordinary effect following Start must wait even on this same tick.
+    for (action, hour, time, cinematic) in [(4, 4, 500, false), (0, 9, 500, false), (4, 1, 1000, true)] {
+        let id = store.new_element(Effects);
+        let f = &mut store.element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
+        f.mType = 5;
+        f.mGameAction = action;
+        f.mDaylightHour = hour;
+        let m = store.manager_mut(manager).unwrap();
+        let index = m.lists.list(Effects).len();
+        m.lists.list_mut(Effects).push(id);
+        m.timed.add(index as i32, time, cinematic);
+    }
+    let owner = WorldStore::new(world);
+    assert_eq!(round.run(&owner), Ok(0));
+    assert!(round.victory.cinematic);
+    assert_eq!(round.speed, 0.5);
+    assert_eq!(round.time_of_day, 0.);
+    let image = owner.update(|world| {
+        let outputs = world.take_outputs().unwrap();
+        assert!(outputs.contains(&Output::ScenarioCamera(ScenarioCamera::Save(manager))));
+        assert!(outputs.contains(&Output::Cinematic(CinematicCue::Letterbox { enabled: true, duration_ms: 3000 })));
+        assert_eq!(world.shared.clock.saved().mTickSeconds, 0.25);
+        let m = world.scenario().manager(manager).unwrap();
+        assert_eq!(m.fields.mCinematicStartTime, 500.);
+        assert_eq!(m.timed.entries.len(), 2);
+        round.checkpoint(world).unwrap()
+    });
+    assert_eq!(&image[..5], b"EERN\x03");
+    let mut resumed = roster(0.5);
+    let mut bad = image.clone();
+    bad[41..45].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(OfflineRound::restore(&mut resumed, &bad).is_err());
+    let mut copy = OfflineRound::restore(&mut resumed, &image).unwrap();
+    assert_eq!(copy.victory.manager, manager);
+    assert_eq!(copy.checkpoint(&mut resumed).unwrap(), image);
+    let restored = WorldStore::new(resumed);
+    let step = |owner: &WorldStore, round: &mut OfflineRound| {
+        assert_eq!(round.run(owner), Ok(0));
+        assert_eq!(round.speed, 0.2);
+        owner.update(|world| {
+            let m = world.scenario().manager(round.victory.manager).unwrap();
+            assert_eq!(m.fields.mTime, 1000.);
+            assert_eq!(m.fields.mCinematicStartTime, 500.);
+            assert!(round.end_cinematic(world).unwrap());
+            assert!(!round.end_cinematic(world).unwrap());
+            let m = world.scenario().manager(round.victory.manager).unwrap();
+            assert_eq!(m.timed.entries[0].mTime, 4000);
+            round.checkpoint(world).unwrap()
+        })
+    };
+    let pending = step(&owner, &mut round);
+    assert_eq!(step(&restored, &mut copy), pending);
+    let mut resumed = roster(0.2);
+    let mut ending = OfflineRound::restore(&mut resumed, &pending).unwrap();
+    let restored = WorldStore::new(resumed);
+    for (owner, round) in [(&owner, &mut round), (&restored, &mut ending)] {
+        assert_eq!(round.run(owner), Ok(0));
+        assert!(!round.victory.cinematic);
+        assert_eq!(round.speed, 1.);
+        assert_eq!(owner.shared().clock.saved().mTickSeconds, 0.5);
+        assert_eq!(owner.inspect(|world| world.scenario().manager(round.victory.manager).unwrap().fields.mTime), 1500.);
+        for _ in 0..5 {
+            assert_eq!(round.run(owner), Ok(0));
+        }
+        assert_eq!(round.time_of_day, 0.125);
+    }
+}

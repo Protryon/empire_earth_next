@@ -425,6 +425,12 @@ fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAc
 /// `1.0f / 24.0f` (the original's .rdata float).
 const HOUR_FRACTION: f32 = 1.0 / 24.0;
 
+fn cinematic_speed(e: &EeScenarioEffectFields) -> f32 {
+    // Round the multiplication before the addition, as the game does.
+    let speed = e.mDaylightHour as f32 * 0.1f32;
+    speed + 0.1f32
+}
+
 fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     match e.mGameAction {
         0 => {
@@ -437,10 +443,7 @@ fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         3 => graphic_effect(h, e),
         4 => {
             h.start_cinematic();
-            // the original rounds x * 0.1f, then adds 0.1f
-            let mut speed = e.mDaylightHour as f32 * 0.1f32;
-            speed += 0.1f32;
-            h.set_game_speed(speed);
+            h.set_game_speed(cinematic_speed(e));
         }
         5 => h.end_after_dialogue(),
         6 => {

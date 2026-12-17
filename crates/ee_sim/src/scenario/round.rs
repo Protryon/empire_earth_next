@@ -172,7 +172,6 @@ impl OfflineRound {
                 let (_, schedule) = state.get_or_insert_with(|| {
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });
-                let source = Roster::Installed { cinematic: self.victory.cinematic };
                 loop {
                     if let Some(active) = effect.take() {
                         let selected = active.id;
@@ -181,7 +180,7 @@ impl OfflineRound {
                             &mut self.victory,
                             &mut self.time_of_day,
                             inputs,
-                            Some((self.difficulty, self.speed)),
+                            Some((self.difficulty, &mut self.speed)),
                         ) {
                             Err(error) => {
                                 let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
@@ -199,6 +198,7 @@ impl OfflineRound {
                         }
                         check = None;
                     }
+                    let source = Roster::Installed { cinematic: self.victory.cinematic };
                     match schedule.cursor.select(world, source, id, schedule.tick_ms, schedule.speed) {
                         Selection::Due(Due::Trigger(index)) => {
                             let trigger = OfflineTrigger {
@@ -220,7 +220,7 @@ impl OfflineRound {
                         Selection::Finished(exit) => {
                             if exit {
                                 self.victory.cinematic = false;
-                                super::cinematic::present_exit(world);
+                                super::cinematic::exit_offline(world, id, &mut self.speed);
                             }
                             let (before, _) = state.take().expect("one result phase");
                             return Ok(Break(self.victory.resolve(world, before)));
