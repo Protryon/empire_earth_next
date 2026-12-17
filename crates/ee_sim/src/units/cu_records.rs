@@ -420,10 +420,14 @@ pub enum FloatField {
 }
 
 #[cfg(not(test))]
-impl RecordQuery for crate::tech::area_effect::UnitEffectList {
-    type Value = Option<crate::tech::area_records::AreaLinks>;
+#[derive(Clone, Copy)]
+pub(super) struct AffectingGraphic(pub i64);
+
+#[cfg(not(test))]
+impl RecordQuery for AffectingGraphic {
+    type Value = Option<usize>;
     fn resolve(self, world: &World, unit: u64) -> Self::Value {
-        crate::tech::area_records::AreaLinks::capture(world, unit, self)
+        super::cu_world::graphic_in(world, rec::unit_in(world, unit)?, self.0)
     }
 }
 

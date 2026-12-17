@@ -258,19 +258,15 @@ mod tests {
     }
 
     impl CuHost for Rec {
-        fn affecting_effects(&mut self, _: u64) -> Option<crate::tech::area_records::AreaLinks> {
-            Some(crate::tech::area_records::AreaLinks {
-                records: Default::default(),
-                items: (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect(),
-            })
-        }
-        fn affecting_template(
-            &mut self,
-            _records: &crate::tech::area_records::AreaRecords,
-            effect: crate::ids::AreaEffectHandle,
-        ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
-            self.templates.push(effect.raw());
-            (5, None)
+        fn affecting_graphic(&mut self, _unit: u64, kind: i64) -> Option<usize> {
+            crate::units::cu_world::matching_graphic(
+                (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw),
+                kind,
+                |effect| {
+                    self.templates.push(effect.raw());
+                    (5, None)
+                },
+            )
         }
 
         fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {

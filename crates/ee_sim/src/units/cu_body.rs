@@ -532,14 +532,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     #[cfg(test)]
     fn post_jit(&mut self, _: ProductionNotice) {}
 
-    fn affecting_template(
-        &mut self,
-        records: &crate::tech::area_records::AreaRecords,
-        effect: crate::ids::AreaEffectHandle,
-    ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
-        records.affecting_template(effect)
-    }
-
     #[cfg(not(test))]
     fn cancel_paths(&mut self, unit: u64) {
         crate::units::waypoints::cancel_paths(self.world_owner(), unit);
@@ -549,12 +541,12 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn cancel_paths(&mut self, _unit: u64) {}
 
     #[cfg(not(test))]
-    fn affecting_effects(&mut self, unit: u64) -> Option<crate::tech::area_records::AreaLinks> {
-        self.read_record(unit, crate::tech::area_effect::UnitEffectList::Affecting)
+    fn affecting_graphic(&mut self, unit: u64, kind: i64) -> Option<usize> {
+        self.read_record(unit, crate::units::cu_records::AffectingGraphic(kind))
     }
 
     #[cfg(test)]
-    fn affecting_effects(&mut self, _unit: u64) -> Option<crate::tech::area_records::AreaLinks> {
+    fn affecting_graphic(&mut self, _unit: u64, _kind: i64) -> Option<usize> {
         None
     }
 

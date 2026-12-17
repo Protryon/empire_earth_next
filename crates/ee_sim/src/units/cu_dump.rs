@@ -34,7 +34,6 @@ pub struct UnitDump {
     goal: Option<GoalId>,
     action: u32,
     group_action: Option<i32>,
-    areas: std::sync::Arc<crate::tech::area_records::AreaRecords>,
     affecting: Vec<AreaEffectHandle>,
     generated: Vec<AreaEffectHandle>,
 }
@@ -223,7 +222,6 @@ impl UnitDump {
                 .complex
                 .mActiveGroup
                 .map(|group| w.groups().get(group).map_or(0, |g| g.fields.mAction)),
-            areas: w.shared.areas.clone(),
             affecting: record.complex.mAffectingAreaEffects.items().to_vec(),
             generated: record.complex.mAreaEffects.items().to_vec(),
         })
@@ -263,7 +261,7 @@ impl UnitDump {
                     if !items.is_empty() {
                         text.push_str(heading);
                         for &item in items {
-                            text.push_str(&self.areas.dump_in(world, item));
+                            text.push_str(&world.shared.areas.dump_in(world, item));
                         }
                     }
                 }
@@ -404,7 +402,6 @@ mod tests {
             action: 0,
             group_action: Some(77),
             goal: None,
-            areas,
             affecting: vec![AreaEffectHandle::from_raw(effect).unwrap()],
             generated: Vec::new(),
         };

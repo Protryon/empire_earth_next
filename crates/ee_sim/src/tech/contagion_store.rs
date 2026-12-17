@@ -203,15 +203,8 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
     }
 
     fn immune_in(&mut self, world: &mut crate::World, record: ContagionUnit) -> bool {
-        use super::area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY};
-        let Some(links) = super::area_records::AreaLinks::capture(world, record.complex, UnitEffectList::Affecting)
-        else {
-            return false;
-        };
-        let Some(effect) =
-            crate::units::cu_world::matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
-                links.records.affecting_template(effect)
-            })
+        let Some(effect) = crate::units::rec::unit_in(world, record.complex)
+            .and_then(|unit| crate::units::cu_world::immunity_graphic_in(world, unit))
         else {
             return false;
         };

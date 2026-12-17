@@ -852,16 +852,15 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 
 /// The first matching effect can grant immunity even if its graphic is zero.
 pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
-    let links = h.affecting_effects(unit)?;
-    matching_graphic(&links, kind, |effect| h.affecting_template(&links.records, effect))
+    h.affecting_graphic(unit, kind)
 }
 
 pub(crate) fn matching_graphic(
-    links: &crate::tech::area_records::AreaLinks,
+    links: impl IntoIterator<Item = crate::ids::AreaEffectHandle>,
     kind: i64,
     mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<crate::ids::AreaGraphicHandle>),
 ) -> Option<usize> {
-    for &effect in &links.items {
+    for effect in links {
         let (effect_kind, graphic) = template(effect);
         if i64::from(effect_kind) == kind {
             return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
@@ -876,9 +875,12 @@ pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
 
 pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
     use crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY;
-    UnitEffectList::Affecting.get(&u.complex).items.iter().find_map(|&effect| {
-        let (kind, graphic) = world.shared.areas.affecting_template(effect);
-        (kind == EE_AREA_EFFECT_CALAMITY_IMMUNITY).then(|| crate::ids::AreaGraphicHandle::opt_raw(graphic))
+    graphic_in(world, u, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY))
+}
+
+pub(super) fn graphic_in(world: &crate::World, u: &crate::world::Unit, kind: i64) -> Option<usize> {
+    matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), kind, |effect| {
+        world.shared.areas.affecting_template(effect)
     })
 }
 

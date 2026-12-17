@@ -945,11 +945,6 @@ impl AreaLinks {
         None
     }
 
-    pub(crate) fn capture(world: &crate::World, unit: u64, kind: UnitEffectList) -> Option<Self> {
-        let u = rec::unit_in(world, unit)?;
-        Some(Self { records: world.shared.areas.clone(), items: kind.get(&u.complex).items.clone() })
-    }
-
     pub fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         for effect in self.items {
             self.records.release(owner, effect);
@@ -1382,9 +1377,7 @@ mod tests {
             crate::units::uu_body::GeneratedEffects.read(world, player);
             world.take_player_by_addr(player as usize).unwrap();
         });
-        let links = session.inspect(|w| AreaLinks::capture(w, unit, UnitEffectList::Generated)).unwrap();
-        assert_eq!(links.items, [morale, healing]);
-        assert!(std::sync::Arc::ptr_eq(&links.records, &records));
+        session.inspect(|w| assert_eq!(w.units().get(id).unwrap().complex.mAreaEffects.items, [morale, healing]));
         assert!(records.fields(morale.raw()).mDirty);
         assert!(!records.fields(healing.raw()).mDirty);
         assert_eq!(session.inspect(|w| AreaRecords::checksum_in(w, morale)), 0x123 + 5);
