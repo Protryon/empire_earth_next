@@ -256,8 +256,7 @@ impl crate::World {
     /// No host timer callbacks separate its debt and rate changes.
     pub(crate) fn admit_replay_batch(&mut self, header: crate::netmsg::batch::TickHeader, ticks_per_second: u32) {
         self.shared.clock.update_state(|state| {
-            let batch = header.begin(state.saved.mCurrentTick);
-            batch.install(&mut state.saved);
+            let batch = header.admit(&mut state.saved);
             state.configure_rate(ticks_per_second, batch.speed, true);
         })
     }

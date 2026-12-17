@@ -1211,13 +1211,11 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             }
         }
         gc::net::global().increment_cts();
-        let saved = shared.clock.saved();
-        let net = gc::net::global();
-        net.set(EeNetCommsField::AveragePhysicsUpdateTime, saved.mAveragePhysicsUpdateTime as u32);
-        net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, saved.mAverageTimeBetweenPhysicsTicks as u32);
         let ticks = ne_get(message, 1, 1) as u8;
-        let advance = TickAdvance::new(saved.mCurrentTick, ticks);
-        shared.clock.update(|saved| advance.install(saved));
+        let advance = shared.clock.update(|saved| TickAdvance::admit(saved, ticks));
+        let net = gc::net::global();
+        net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
+        net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
         let divisor = ne_get(message, 4, 1) as u8;
         set_speed(p, TickAdvance::speed(divisor));
         let batch = advance.batch(divisor, ne_get(message, 0, 4) as u32);
