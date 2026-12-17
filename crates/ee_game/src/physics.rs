@@ -1363,13 +1363,6 @@ pub(crate) fn swap_effects(owner: &crate::sim_world::WorldCell, pair: ee_sim::wo
     }
 }
 
-/// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
-fn update_timing(p: P) {
-    let rate = crate::gamecpp::records::physics_rts(p).mTicksPerSecond;
-    let speed = WorldScope::with_current(|scope| scope.view().expect("the world's layout").game_speed());
-    object(p).shared.clock.set_rate(rate, speed);
-}
-
 /// Deliver the local presentation and input before the resource timer.
 fn deliver_civ_timer(timer: CivTimer) {
     if timer.blink {
@@ -1589,10 +1582,6 @@ pub(crate) fn post_dialog_completion(key: usize) -> u32 {
 /// thread -> the post's result (0 with no thread).
 pub fn ee_physics_post(p: *mut c_void, message: u32) -> i32 {
     h(O::ThreadPost, this(p), &[message as i64]) as i32
-}
-
-pub fn ee_physics_update_timing(p: *mut c_void) {
-    update_timing(this(p))
 }
 
 #[cfg(test)]

@@ -87,6 +87,12 @@ impl EeRtsPhysicsFields {
     }
 }
 
+/// An ordered rate input must be visible before any following save,
+/// checksum or idle command, even when the timer has no more ticks.
+pub(crate) fn apply_timing(clock: &ee_sim::units::physics_save::SessionClock, ticks_per_second: u32, speed: f32) {
+    clock.set_rate(ticks_per_second, speed);
+}
+
 ee_base::seam! {
     trait PhysicsCpp;
     fn fields(physics: usize) -> usize = rust::f;
@@ -100,7 +106,7 @@ ee_base::seam! {
     fn message_dereference(message: usize) = rust::message_dereference;
     fn handle_message(physics: usize, message: u32, first: usize, second: usize) = rust::handle_message;
     fn idle(physics: usize) = rust::idle;
-    fn update_timing(physics: usize) = rust::update_timing;
+    fn update_timing(physics: usize, ticks_per_second: u32) = rust::update_timing;
     fn ee_physics(physics: usize) -> usize = rust::ee_physics;
     fn ticks_to_process(ee_physics: usize) -> u32 = rust::ticks_to_process;
     fn sim_server() -> Option<ServerId> = rust::sim_server;
@@ -171,8 +177,14 @@ pub(crate) mod rust {
     pub fn idle(physics: usize) {
         crate::physics::ee_physics_idle(physics as *mut c_void)
     }
-    pub fn update_timing(physics: usize) {
-        crate::physics::ee_physics_update_timing(physics as *mut c_void)
+    pub fn update_timing(physics: usize, ticks_per_second: u32) {
+        let object = crate::gamecpp::records::physics_obj(physics);
+        // StopAndReset runs before the frame gate. The UI can hold the
+        // writer while waiting for this message. Read only the RTS header.
+        let header = object.owner.publication();
+        let records = ee_sim::world::WorldRead::records_only(&header);
+        let speed = records.view().expect("published RTS header").game_speed();
+        apply_timing(&object.shared.clock, ticks_per_second, speed);
     }
     pub fn ee_physics(physics: usize) -> usize {
         physics
@@ -505,7 +517,10 @@ pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
             p.timer_start(t);
         }
     }
-    c.update_timing(physics);
+    // Timer callbacks have completed. Deliver even an unchanged interval
+    // since the simulation multiplier can have changed independently.
+    let ticks_per_second = pf(c, physics).mTicksPerSecond;
+    c.update_timing(physics, ticks_per_second);
 }
 
 /// `RTSPhysics::HandleMessage`: quit; stop the timer; stop it and reset the speed; start it.
@@ -1048,11 +1063,16 @@ mod tests {
         set_speed(&mut c, &mut p, 1, 0.25);
         assert_eq!((f.mTimerInterval, f.mTicksPerSecond), (250, 4));
         set_speed(&mut c, &mut p, 1, 0.25);
-        assert_eq!(c.count("update_timing"), 2);
+        assert_eq!(c.log.iter().filter(|s| s.as_str() == "update_timing(1, 4)").count(), 2);
         assert_eq!(log.borrow().iter().filter(|l| *l == "plat:timer_stop").count(), 1);
         f.mDefaultTicksPerSecond = 10;
         f.mTicksRun = 5;
+        f.mTicksOwed.store(2, Ordering::Relaxed);
         handle_message(&mut c, &mut p, 1, 0x403);
+        assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 0);
+        assert!(c.calls().contains("update_timing(1, 10)"));
+        handle_message(&mut c, &mut p, 1, 0x403);
+        assert_eq!(c.log.iter().filter(|s| s.as_str() == "update_timing(1, 10)").count(), 2);
         assert_eq!((f.mSpeed, f.mTicksRun, f.timer_running()), (0.1, 0, false));
         handle_message(&mut c, &mut p, 1, 0x404);
         assert!(f.timer_running());
