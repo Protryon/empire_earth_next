@@ -1411,10 +1411,10 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
         return;
     }
     {
-        let (mut clock, mut last) = (SWAY_CLOCK.load(Relaxed), SWAY_LAST.load(Relaxed));
-        capture::sway_tick(&mut clock, &mut last, time as u32);
-        SWAY_CLOCK.store(clock, Relaxed);
-        SWAY_LAST.store(last, Relaxed);
+        let mut sway = capture::SwayClock { clock: SWAY_CLOCK.load(Relaxed), last: SWAY_LAST.load(Relaxed) };
+        sway.tick(time as u32);
+        SWAY_CLOCK.store(sway.clock, Relaxed);
+        SWAY_LAST.store(sway.last, Relaxed);
     }
     let camera = &session.camera;
     terrain_setup(owner, camera);
