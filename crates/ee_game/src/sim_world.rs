@@ -676,7 +676,7 @@ impl WorldCell {
                         ContagionEvent::Infect { id } => (8, id as i32, 0, 0., 0.),
                         ContagionEvent::Cure { id } => (9, id as i32, 0, 0., 0.),
                     };
-                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion_event(op, id, value, x, y);
+                    self.order_capture.contagion_event(op, id, value, x, y);
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
