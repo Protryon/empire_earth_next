@@ -799,7 +799,7 @@ pub(super) fn round_in(
         1 | (b(cinematic) << 1)
             | (b(f.mIsMovingCamera) << 2)
             | (b(f.mIsShowingDialog) << 3)
-            | (b(f.mIsEndingCinematic) << 4),
+            | (b(f.mCinematicExitTime.is_some()) << 4),
     );
     triggers_state(&mut round, &lists, false);
     timed(&mut round, manager);

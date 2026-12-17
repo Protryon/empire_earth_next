@@ -129,10 +129,10 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         }
     }
     fn letterbox_out() {
-        graphics_post(0x509, 3000);
+        graphics_post(0x509, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
     fn letterbox_in() {
-        graphics_post(0x508, 3000);
+        graphics_post(0x508, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
     fn fade_in() {
         graphics_post(0x506, 0);
@@ -266,9 +266,7 @@ pub(crate) fn update_manager(
             Advance => owner.update(std::panic::Location::caller(), |world| round.advance(world)),
             Dialog => present_dialog(owner, shared, view, manager),
             Camera => move_camera_to_start(owner, shared, manager),
-            CheckEnding(check) => owner.inspect(std::panic::Location::caller(), |world| check.read(world)),
-            Letterbox(request) => request.report(g::get!(gF4BE374)),
-            ClearEnding(clear) => owner.update(std::panic::Location::caller(), |world| clear.apply(world)),
+            CheckEnding(check) => owner.update(std::panic::Location::caller(), |world| check.apply(world)),
         }
     }
 }
