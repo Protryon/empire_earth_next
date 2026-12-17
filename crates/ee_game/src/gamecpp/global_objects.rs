@@ -873,7 +873,7 @@ mod tests {
     fn world_records_are_borrowed_one_writer_at_a_time() {
         let panics = |f: fn()| std::panic::catch_unwind(f).is_err();
         // nested reads are fine; any access nested in a writer panics instead of aliasing its `&mut`
-        assert_eq!(with_world_rts(|a| with_world_rts(|b| a.mNumPlayers == b.mNumPlayers)), true);
+        assert!(with_world_rts(|a| with_world_rts(|b| a.mNumPlayers == b.mNumPlayers)));
         assert!(panics(|| with_world_rts_mut(|_| {
             world_rts();
         })));
