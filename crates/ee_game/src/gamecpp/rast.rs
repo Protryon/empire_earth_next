@@ -13,27 +13,27 @@ use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
 pub(crate) use ee_render::ge::texobj_tex::StageSetting;
-use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
+use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
 
 /// `kZBufferDisabled`.
 #[cfg(test)]
-pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
+pub(crate) const Z_BUFFER_DISABLED: u32 = ZBufferMode::Disabled as u32;
 /// `kZBufferTestOnly`.
-pub(crate) const Z_BUFFER_TEST_ONLY: u32 = GEZBufferMode::kZBufferTestOnly as u32;
+pub(crate) const Z_BUFFER_TEST_ONLY: u32 = ZBufferMode::TestOnly as u32;
 /// `kCompareLess`.
 #[cfg_attr(test, allow(dead_code))] // (the command units' arrow, screens cu_direct.rs, not built for the tests)
-pub(crate) const COMPARE_LESS: u32 = GECompareFunction::kCompareLess as u32;
+pub(crate) const COMPARE_LESS: u32 = CompareFunction::Less as u32;
 /// `kCompareLessEqual`.
-pub(crate) const COMPARE_LESS_EQUAL: u32 = GECompareFunction::kCompareLessEqual as u32;
+pub(crate) const COMPARE_LESS_EQUAL: u32 = CompareFunction::LessEqual as u32;
 /// `kCullNone`.
-pub(crate) const CULL_NONE: u32 = GECullMode::kCullNone as u32;
+pub(crate) const CULL_NONE: u32 = CullMode::None as u32;
 /// `kBlendSrcAlpha`.
-pub(crate) const BLEND_SRC_ALPHA: u32 = GEBlendFactor::kBlendSrcAlpha as u32;
+pub(crate) const BLEND_SRC_ALPHA: u32 = BlendFactor::SrcAlpha as u32;
 /// `kBlendInvSrcAlpha`.
-pub(crate) const BLEND_INV_SRC_ALPHA: u32 = GEBlendFactor::kBlendInvSrcAlpha as u32;
+pub(crate) const BLEND_INV_SRC_ALPHA: u32 = BlendFactor::InvSrcAlpha as u32;
 
 /// The current rasterizer's Rust objects (`mDX7`, `mRust`) and the current screen.
 #[derive(Clone, Copy)]
@@ -113,13 +113,13 @@ impl Rast {
     pub(crate) fn window_handle(self) -> usize {
         self.read_screen(|state| state.window as usize)
     }
-    /// `GetPrimarySurface(screen)`: the screen's primary `GESurface*`.
-    pub(crate) fn primary_surface(self) -> *mut c_void {
+    /// `GetPrimarySurface(screen)`: the screen's primary surface (none before its activation).
+    pub(crate) fn primary_surface(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.primary_surface)
     }
-    /// `GetSecondarySurface(screen)`: the screen's secondary `GESurface*`.
+    /// `GetSecondarySurface(screen)`: the screen's secondary surface (none before its activation).
     #[cfg_attr(test, allow(dead_code))] // (won_glue.rs's game host, not built for the tests)
-    pub(crate) fn secondary_surface(self) -> *mut c_void {
+    pub(crate) fn secondary_surface(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.secondary_surface)
     }
     /// `SetFogType` (only recorded in the screen's state).
@@ -168,9 +168,9 @@ impl Rast {
     pub(crate) fn name(self) -> Vec<u8> {
         ustring_bytes(self.with_base(|base| base.name()) as *const c_void)
     }
-    /// `GetScreen(screen)`: the screen's `GEScreen*`.
+    /// `GetScreen(screen)`: the screen.
     #[cfg(not(test))]
-    pub(crate) fn screen_object(self) -> *mut c_void {
+    fn screen_shell(self) -> cppobj::ScreenShell {
         self.read_screen(|state| state.screen)
     }
     /// Borrow only the display owned by this rasterizer slot. Never retain it
@@ -180,12 +180,10 @@ impl Rast {
         self,
         visit: impl FnOnce(&mut ee_render::dx7::scrobj::EeDx7Screen) -> R,
     ) -> Option<R> {
-        // SAFETY: the slot's live screen (or none), borrowed for the visit only
-        let screen = unsafe { cppobj::ScreenShell::from_handle(self.screen_object() as usize) }?;
-        screen.get().dx7.as_deref_mut().map(visit)
+        self.screen_shell().get().dx7.as_deref_mut().map(visit)
     }
-    /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
-    pub(crate) fn render_target(self) -> *mut c_void {
+    /// `GetRenderTarget(screen)`: the screen's render target (none before its activation).
+    pub(crate) fn render_target(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.render_target)
     }
     /// `GetTotalVideoMemory(screen)`: the bytes, None when the card's memory cannot be read.

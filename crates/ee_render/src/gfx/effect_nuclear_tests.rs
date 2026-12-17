@@ -23,11 +23,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -110,8 +110,7 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
 
@@ -166,8 +165,7 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
     r.blast.draw_scroll = 0.2;
     r.blast.draw_flash = 0.5;
     let mut x = LogRaster { fog: 1, fog_value: 0.8, ..Default::default() };
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe {
+    let result = {
         x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| {
             effect3d(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, l)
         })

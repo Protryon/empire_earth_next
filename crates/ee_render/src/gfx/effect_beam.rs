@@ -61,7 +61,7 @@ pub(crate) fn beam<H: Effect3DHost>(
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     let t = r.transformation;
@@ -148,7 +148,7 @@ fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
     t.m[2][3] = d.z * 0.25 + start.z;
     t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
     {
         r.shot.middle = Ge3DPoint { x: d.x * 0.5 + start.x, y: d.y * 0.5 + start.y, z: d.z * 0.5 + start.z };
     }

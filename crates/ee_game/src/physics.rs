@@ -991,7 +991,7 @@ fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
 }
 
 /// The world's live effect manager (its Rust object is the first member).
-fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
+fn effect_manager() -> *mut ee_render::gfx::manager_obj::EeGfxEffectManager {
     *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::g_fields().mEffectManager as usize, 0)
 }
 
@@ -1067,7 +1067,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let (units, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
     crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
-        ee_render::gfx::ffi_manager::ee_gfx_manager_update(
+        ee_render::gfx::manager_obj::ee_gfx_manager_update(
             scope.token(),
             effect_manager(),
             crate::gamecpp::fx_world::tick(),
@@ -1363,7 +1363,7 @@ pub(crate) fn swap_camera(owner: &crate::sim_world::WorldCell, pair: ee_sim::wor
 pub(crate) fn swap_effects(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
     let [old, new] =
         owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
-    ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old, new);
+    ee_render::gfx::manager_obj::ee_gfx_manager_replace_unit(effect_manager(), old, new);
 }
 
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.

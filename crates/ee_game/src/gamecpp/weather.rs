@@ -18,10 +18,10 @@ use ee_sim::world::environment::{Environment, StormRect};
 use super::persistent::Pf;
 use super::P;
 use ee_base::fs::ResultCode as _;
-use ee_render::gfx::effect_obj::EeGfxEffectHead;
+use ee_render::gfx::effect_obj::EffectId;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::effect_storm::ArchivedStorm;
-use ee_render::gfx::ffi_manager::{ee_gfx_manager_find, EeGfxEffectManager};
+use ee_render::gfx::manager_obj::{ee_gfx_manager_find, EeGfxEffectManager};
 
 /// `kGraphicEffectRain`, `kGraphicEffectSnow`.
 const EFFECT_RAIN: i64 = 0x54;
@@ -53,18 +53,23 @@ fn effect<'a>(s: P) -> &'a mut P {
     &mut sm(s).effect
 }
 
-fn effect_head_record<'a>(eff: P) -> &'a mut EeGfxEffectRecord {
-    let p = super::records::at_head_mut::<EeGfxEffectHead>(eff, 0).record as P;
-    super::records::at_head_mut(p, 0)
+/// The storm's effect (`EffGet`'s store key).
+fn effect_id(eff: P) -> EffectId {
+    EffectId::from_key(eff).expect("the storm's effect")
+}
+
+/// `f` over the storm effect's record.
+fn with_effect_head_record<R>(eff: P, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
+    ee_render::gfx::effect_obj::with_record(effect_id(eff), f).expect("the storm's live effect")
 }
 
 fn area(s: P) -> StormRect {
     sm(s).simulation.area.bounds()
 }
 
-/// The storm's effect's record (its head's first member).
-fn effect_record<'a>(s: P) -> &'a mut EeGfxEffectRecord {
-    effect_head_record(*effect(s))
+/// `f` over the storm's effect's record.
+fn with_effect_record<R>(s: P, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
+    with_effect_head_record(*effect(s), f)
 }
 
 /// `new EEEMStorm(kind, manager)`.
@@ -83,12 +88,12 @@ fn delete_storm(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
 }
 
 fn effect_reference(eff: P) {
-    ee_render::gfx::effect_obj::ee_gfx_effect_reference(eff as *mut EeGfxEffectHead);
+    ee_render::gfx::effect_obj::ee_gfx_effect_reference(effect_id(eff));
 }
 
 fn effect_release(eff: P) {
-    // SAFETY: the storm holds a reference to this live effect until release.
-    unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_release(eff as *mut EeGfxEffectHead) }
+    // the storm's reference
+    ee_render::gfx::effect_obj::ee_gfx_effect_release(effect_id(eff))
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
@@ -120,9 +125,9 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     };
     sm(s).archive_handle = visited.handle;
     if let Some(visual) = super::fx_world::create_storm(&visited, graphic) {
-        *effect(s) = visual.as_ptr() as P;
+        *effect(s) = visual.key();
         effect_reference(*effect(s));
-        effect_record(s).storm.sustained = true;
+        with_effect_record(s, |r| r.storm.sustained = true);
     }
     sm(s).simulation.begin(world, visited.tiles);
 }
@@ -133,7 +138,7 @@ fn storm_release(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     if *effect(s) == 0 {
         return;
     }
-    effect_record(s).storm.sustained = false;
+    with_effect_record(s, |r| r.storm.sustained = false);
     end_effect(s);
     effect_release(*effect(s));
     *effect(s) = 0;
@@ -191,27 +196,29 @@ pub(super) fn restore_geometry(manager: P, effects: P) {
     };
     for s in env.storm_handles(manager) {
         let storm = sm(s);
-        let archived = ee_gfx_manager_find(source, storm.archive_handle);
-        if archived.is_null() {
+        let archived = if source.is_null() { None } else { ee_gfx_manager_find(source, storm.archive_handle) };
+        let restored = archived.and_then(|archived| {
+            ee_render::gfx::effect_obj::with_record(archived, |record| {
+                if !ee_render::gfx::effect_weather::is_weather(record.kind) {
+                    return false;
+                }
+                let center = [record.storm.center_x, record.storm.center_y];
+                storm.simulation.restore(center, ee_render::gfx::effect_common::storm_tiles(record));
+                true
+            })
+        });
+        if restored != Some(true) {
             storm.archive_handle = 0;
-            continue;
         }
-        let record = effect_head_record(archived as P);
-        if !ee_render::gfx::effect_weather::is_weather(record.kind) {
-            storm.archive_handle = 0;
-            continue;
-        }
-        let center = [record.storm.center_x, record.storm.center_y];
-        storm.simulation.restore(center, ee_render::gfx::ffi_effect::storm_tiles(record));
     }
 }
 
-fn attach_visual(s: P, visual: Option<std::ptr::NonNull<EeGfxEffectHead>>) {
+fn attach_visual(s: P, visual: Option<EffectId>) {
     if let Some(visual) = visual {
-        *effect(s) = visual.as_ptr() as P;
+        *effect(s) = visual.key();
         effect_reference(*effect(s));
         if sm(s).simulation.path.is_empty() {
-            effect_record(s).storm.sustained = false;
+            with_effect_record(s, |r| r.storm.sustained = false);
         }
     }
 }
@@ -287,8 +294,8 @@ fn storm_save(s: P, f: Pf) -> i32 {
 
 /// The effect ended now (its elapsed time its duration).
 fn end_effect(s: P) {
-    let r = effect_record(s);
-    r.storm.elapsed = r.storm.duration as f32; // the C++'s implicit unsigned -> float
+    // the C++'s implicit unsigned -> float
+    with_effect_record(s, |r| r.storm.elapsed = r.storm.duration as f32);
 }
 
 /// Mirror the simulator's new geometry for rendering and the legacy effect
@@ -301,16 +308,17 @@ fn publish_move(s: P) {
     let state = &sm(s).simulation;
     let bounds = state.area.bounds();
     let [x, y] = state.center;
-    let record = effect_head_record(handle);
-    ee_render::gfx::ffi_effect::ee_gfx_storm_new(record, &state.tiles);
-    record.storm.center_x = x;
-    record.storm.center_y = y;
-    record.bounding_radius = radius(bounds);
+    with_effect_head_record(handle, |record| {
+        ee_render::gfx::effect_common::ee_gfx_storm_new(record, &state.tiles);
+        record.storm.center_x = x;
+        record.storm.center_y = y;
+        record.bounding_radius = radius(bounds);
+    });
     let mut t = ee_base::math::types::GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
     t.m[2][3] = super::map::world_terrain().z(x as u32, y as u32);
-    ee_render::gfx::effect_obj::ee_gfx_effect_set_transformation(handle as *mut EeGfxEffectHead, t);
+    ee_render::gfx::effect_obj::ee_gfx_effect_set_transformation(effect_id(handle), t);
 }
 
 fn storm_step(
@@ -332,7 +340,7 @@ fn storm_step(
     }
     if let Some(value) = output.intensity {
         if *effect(s) != 0 {
-            effect_record(s).storm.intensity = value;
+            with_effect_record(s, |r| r.storm.intensity = value);
         }
     }
     capture_storm(s, 1, time, recording);

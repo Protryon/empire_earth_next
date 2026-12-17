@@ -56,7 +56,7 @@ pub struct EeGfx2DPlace {
 fn set_position<H: Effect2DHost>(r: &mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
     // SAFETY: the function's contract
     r.position = p;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
 }
 
 fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
@@ -128,7 +128,7 @@ pub fn parts<H: Effect2DHost>(
         }
         // 0xdfdf5 / 0xdf776: the parts' frames for the draw, render queue 4 (3 for the trail, its spin copied)
         (EE_GFX_EFFECT_KIND_EXPLOSION | EE_GFX_EFFECT_KIND_EXHAUST_TRAIL, EeGfxEffect3DOp::Queue) => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 if kind == EE_GFX_EFFECT_KIND_EXHAUST_TRAIL {
                     r.sprite.draw_angle = r.sprite.angle;
@@ -141,7 +141,7 @@ pub fn parts<H: Effect2DHost>(
         // 0xe042c: queued while the unit is alive and damaged to the threshold, more parts the more damaged; else 9
         (EE_GFX_EFFECT_KIND_FIRE, EeGfxEffect3DOp::Queue) => {
             let count = h.part_count();
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             if res == 0 {
                 h.parts_snapshot();
                 let health = g.unit_hit_points as f32 / h.max_hit_points() as f32;
@@ -416,7 +416,7 @@ fn blast<H: Effect2DHost>(
         EeGfxEffect3DOp::SetUp => h.object_media(),
         // 0xe844d (the winter breath's): the age and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -524,7 +524,7 @@ fn plume<H: Effect2DHost>(
         }
         // 0xe70b2: the age and the puff's point for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;

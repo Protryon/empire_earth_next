@@ -279,25 +279,25 @@ mod imp {
                 }
                 AppCmd::StDeleteEffects(p) => {
                     if p != 0 {
-                        let b = Box::from_raw(p as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
+                        let b = Box::from_raw(p as *mut *mut ee_render::gfx::manager_obj::EeGfxEffectManager);
                         crate::sim_world::WorldScope::with_current(|scope| {
-                            ee_render::gfx::ffi_manager::ee_gfx_manager_free(scope.token(), *b)
+                            ee_render::gfx::manager_obj::ee_gfx_manager_free(scope.token(), *b)
                         });
                     }
                     0
                 }
                 AppCmd::WSetEffectManager(w, mgr) => {
-                    let old = rec::world(w).mEffectManager as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager;
+                    let old = rec::world(w).mEffectManager as *mut *mut ee_render::gfx::manager_obj::EeGfxEffectManager;
                     if !old.is_null() {
                         let b = Box::from_raw(old);
                         crate::sim_world::WorldScope::with_current(|scope| {
-                            ee_render::gfx::ffi_manager::ee_gfx_manager_free(scope.token(), *b)
+                            ee_render::gfx::manager_obj::ee_gfx_manager_free(scope.token(), *b)
                         });
                     }
                     rec::world(w).mEffectManager = ptr(mgr);
                     if mgr != 0 {
                         // SAFETY: the state transfers its unique, live manager slot here.
-                        let manager: *mut ee_render::gfx::ffi_manager::EeGfxEffectManager = *rec::at_head_mut(mgr, 0);
+                        let manager: *mut ee_render::gfx::manager_obj::EeGfxEffectManager = *rec::at_head_mut(mgr, 0);
                         if let Some(active) = manager.as_mut() {
                             active.activate();
                         }

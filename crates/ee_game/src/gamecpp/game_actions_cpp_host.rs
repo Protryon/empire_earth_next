@@ -483,7 +483,7 @@ pub(crate) fn ga(
                 let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
                 let mut handle = i[1] as u32;
                 crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::ffi_manager::target_marker(scope.token(), p as u64, pt, i[0] as u32, &mut handle)
+                    ee_render::gfx::manager_obj::target_marker(scope.token(), p as u64, pt, i[0] as u32, &mut handle)
                 });
                 i[1] = i64::from(handle);
             }
@@ -492,7 +492,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FX_LOCAL => {
             #[cfg(not(test))]
             {
-                ee_render::gfx::ffi_manager::set_local(i[2] as u32, i[1] as i32);
+                ee_render::gfx::manager_obj::set_local(i[2] as u32, i[1] as i32);
             }
             0
         }

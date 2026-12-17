@@ -10,13 +10,13 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
     save_particle, EeGfxEffectRecord, EeGfxParticleSetUp, EffectFile,
 };
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::ffi_effect::Ground;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
 pub const EE_GFX_EFFECT_KIND_DECAL: i32 = 0x32;
@@ -55,13 +55,13 @@ pub fn decal<H: Effect2DHost>(
                 let t = r.ambient.transformation;
                 r.position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             r.bounding_radius = g.size;
             res
         }
         // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), render queue 0
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let a = &mut r.ambient;
@@ -115,7 +115,7 @@ fn particle<H: Effect2DHost>(
         }
         // 0xe4833: moved by the game time since the last move (`Update`), then render queue 4; 7 once it dies
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             if res == 0 {
                 let tick = h.particle_tick(r.position);
                 let ground = h.particle_ground();
@@ -152,7 +152,7 @@ fn particle<H: Effect2DHost>(
             let res = particle_step(r, now, &mut moved);
             if moved {
                 r.position = r.particle.draw_position;
-                h.move_to_point(r.position);
+                h.move_to_position(r);
             }
             res
         }
