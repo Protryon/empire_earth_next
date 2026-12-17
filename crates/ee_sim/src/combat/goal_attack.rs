@@ -442,13 +442,14 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: boo
 }
 
 #[derive(Clone, Copy)]
-struct RestoreAttack {
-    goal: u64,
-    live: bool,
+pub(crate) struct RestoreAttack {
+    pub(crate) goal: u64,
+    pub(crate) live: bool,
 }
 
 impl RestoreAttack {
-    fn publish(self, w: &mut crate::World, mut a: EeCombatAttackGoal) -> i32 {
+    /// Finish after resolving the target. The attacker is still a saved ID.
+    pub(crate) fn publish(self, w: &mut crate::World, mut a: EeCombatAttackGoal) -> i32 {
         if a.target == 0 {
             a.attacker = 0;
             a.publish(w, self.goal);
