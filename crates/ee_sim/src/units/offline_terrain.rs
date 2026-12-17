@@ -206,7 +206,7 @@ fn reciprocal_neighbors(world: &World, handle: u64) -> bool {
 }
 
 /// The repair pass groups adjacent like terrain, then files the new
-/// sub-sector against its center's area. A one-tile area left by a repair
+/// sub-sector against its center's area. A small area left by a repair
 /// can still own another point in the same sub-sector. Preserve both IDs:
 /// normal queries use the center and stale-sector lookups use the tile.
 fn path_owner(
@@ -237,15 +237,15 @@ fn path_owner(
                 && b.continent_id == a.continent_id
                 && b.surface_region == a.surface_region
                 && b.water_body == a.water_body
-                // A cleared forest can connect an isolated patch without
-                // renumbering the surviving land masses. Both must already
-                // have been allocated on this same surface.
-                && (b.land_mass == a.land_mass
-                    || (a.kind == crate::astar::area_goals::KIND_LAND
-                        && [a.land_mass,b.land_mass].into_iter().all(|mass|
-                            (1..terrain.next_land_mass).contains(&i32::from(mass)))))
                 && b.space_region == a.space_region
-                && other.base.tiles.set.size() == 1
+                && if a.land_mass == b.land_mass {
+                    other.base.tiles.set.size() == 1
+                } else {
+                    a.kind == crate::astar::area_goals::KIND_LAND
+                        && [a.land_mass, b.land_mass]
+                            .into_iter()
+                            .all(|mass| (1..terrain.next_land_mass).contains(&i32::from(mass)))
+                }
                 && other.base.tiles.set.contains(point)
         })
     })
@@ -265,7 +265,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
     let mut counts = vec![0; subs.len()];
     let paths = terrain.table(EeAStarCmTable::PathAreas);
     let mut path_counts = vec![0; paths.len()];
-    let mut failures=0;
+    let mut secondary = vec![None; paths.len()];
     for i in 0..map.grid_len() {
         let point = TilePoint { x: (i / side) as i32, y: (i % side) as i32 };
         let id = terrain.sub_sector_id_at_in(world, point);
@@ -287,27 +287,27 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
             if areas.continent(continent).is_none_or(|c| !c.base.tiles.set.contains(point)) {
                 return false;
             }
-            path_counts[usize::from(owner)] += 1;
+            // Clearing forest may join separate land masses without
+            // renumbering the smaller patch. Accept its original area
+            // only if this one sub-sector covers the entire patch.
+            let owner_index = usize::from(owner);
+            if owner != sub.path_area_id {
+                let (parent, count) = secondary[owner_index].get_or_insert((id, 0));
+                if *parent != id {
+                    return false;
+                }
+                *count += 1;
+            }
+            path_counts[owner_index] += 1;
             sub.sector == terrain.sector_at(point.x, point.y)
                 && sub.continent_id == continent_id
                 && tiles.set.contains(point)
         }) != Some(true)
         {
-            if let Some(sub) = areas.sub(handle) {
-                eprintln!("invalid sub ({},{}) id={id} kind={} sub_cont={} tile_cont={} path={} center=({}, {}) stale={}",point.x,point.y,sub.kind,sub.continent_id,continent_id,sub.path_area_id,sub.location.x,sub.location.y,sub.is_stale);
-                for &path in &areas.sector(sub.sector).unwrap().lists.path_area_ids {
-                    if let Some(p)=areas.path_area(terrain.table_at(EeAStarCmTable::PathAreas,path as usize)){
-                        if p.rec.id == sub.path_area_id || p.base.tiles.set.contains(point) {
-                            eprintln!("path={path} owner={} n={} kind={} unit={} continent={} land={} water={} space={} surface={}",p.base.tiles.set.contains(point),p.base.tiles.set.size(),p.rec.kind,p.rec.unit_id,p.rec.continent_id,p.rec.land_mass,p.rec.water_body,p.rec.space_region,p.rec.surface_region);
-                        }
-                    }
-                }
-            }
-            failures+=1;
+            return Err("invalid sub-sector tile");
         }
         counts[usize::from(id)] += 1;
     }
-    if failures>0{return Err("invalid sub-sector tile");}
     for (id, &handle) in paths.iter().enumerate().skip(1) {
         if handle == 0 {
             continue;
@@ -316,6 +316,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
         let continent = terrain.continent_of_id(path.rec.continent_id);
         let lists = areas.continent(continent).and_then(|c| c.rec.lists()).ok_or("missing continent path list")?;
         if path_counts[id] == 0
+            || secondary[id].is_some_and(|(_, count)| count != path_counts[id])
             || path.base.tiles.set.size() != path_counts[id]
             || !lists.ids(EeAStarContinentList::PathAreas).contains(&path.rec.id)
         {
