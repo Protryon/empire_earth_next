@@ -9,7 +9,7 @@ use std::sync::Arc;
 use ee_sim::app::capture::Recording;
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
 use ee_sim::app::storm::{self as st, StormSchedule, StormState};
-use ee_sim::app::storm::{PendingStorm, StormKind, STORM_SNOW};
+use ee_sim::app::storm::{PendingStorm, StormKind};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
 
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn a_storm_without_a_visual_keeps_its_geometry_and_saved_id() {
-        let mut state = StormState { fields: st::new_fields(STORM_SNOW), ..Default::default() };
+        let mut state = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         state.fields.mState = 2;
         state.fields.mIntensity = 0.7;
         state.path = vec![[1, 4], [2, 3]];
@@ -375,7 +375,7 @@ mod tests {
         let live = new_manager(env.clone());
         let staged = new_manager(env.clone());
         install_manager(live);
-        let mut snow = StormState { fields: st::new_fields(STORM_SNOW), ..Default::default() };
+        let mut snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         snow.area.set(StormRect::at([6, 9]));
         snow.route.start = [6, 9];
         snow.route.goal = [2, 1];
@@ -437,7 +437,7 @@ mod tests {
         install_manager(first);
         install_manager(replacement);
         delete_manager(first);
-        let snow = StormState { fields: st::new_fields(STORM_SNOW), ..Default::default() };
+        let snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         StormVisual::default().register(&a, replacement, snow);
         assert!(a.in_snow([0, 0]));
         assert!(!b.in_snow([0, 0]));
