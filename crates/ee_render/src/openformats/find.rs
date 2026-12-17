@@ -34,14 +34,6 @@ impl FindError {
         message.retain(|&b| b != 0);
         Some(message)
     }
-
-    /// The file system status of the C++-shaped callers: `kErrorNotFound` (3) or `kErrorFailed` (9).
-    pub fn status(&self) -> i32 {
-        match self {
-            FindError::NotFound => 3,
-            FindError::Invalid { .. } => 9,
-        }
-    }
 }
 
 /// Where the open-format files are read from: the search path's files by name.
