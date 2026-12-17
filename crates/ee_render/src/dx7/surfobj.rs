@@ -85,7 +85,7 @@ impl DxObjects for GameObjects {
         surface.shared().release();
     }
     fn surface_gx(&self, surface: SurfaceShell) -> Option<GxSurface> {
-        GxSurface::of(surface.surface().gx)
+        surface.surface().gx
     }
     fn surface_allocated_size(&self, surface: SurfaceShell) -> u32 {
         surface.allocated_size()
@@ -115,7 +115,7 @@ impl DxObjects for GameObjects {
         unreachable!("no game window under cargo test")
     }
     fn window_os(&self, window: WindowShell) -> H {
-        window.get().expect("a made window").os_window()
+        window.get().os_window()
     }
     fn window_delete(&self, window: WindowShell) {
         // SAFETY: the probe window, made by `probe_window` and not used again
@@ -172,7 +172,7 @@ pub struct EeDx7Surface<D: DxObjects = GameObjects> {
     /// `mTransparencyColor` (a `GEColor`: red, green, blue).
     pub transparency: [f32; 3],
     /// `mSurface`.
-    pub gx: H,
+    pub gx: Option<GxSurface>,
     /// `mParentScreen`.
     pub parent: D::Screen,
     /// `mMemoryAddress` (`Lock`).
@@ -249,19 +249,25 @@ impl EeDx7Surface {
         }
         let copy =
             |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        crate::dx7::gx::with_surface_bytes(self.gx, copy)
+        crate::dx7::gx::with_surface_bytes(self.surface(), copy)
     }
 }
 
 impl<D: DxObjects> EeDx7Surface<D> {
     /// `mSurface`, typed (every surface the screen made has one).
     pub fn surface(&self) -> GxSurface {
-        GxSurface::of(self.gx).expect("a DX7 surface over a GX surface")
+        self.gx.expect("a DX7 surface over a GX surface")
     }
 
     /// `DX7Surface(inSurface, inDescription, inParentScreen)`: unlocked, no attachments; `owner` is its surface handle
     /// in `objects`.
-    pub fn create(objects: &'static D, owner: D::Surface, gx: H, desc: SurfaceDescription, parent: D::Screen) -> Self {
+    pub fn create(
+        objects: &'static D,
+        owner: D::Surface,
+        gx: Option<GxSurface>,
+        desc: SurfaceDescription,
+        parent: D::Screen,
+    ) -> Self {
         EeDx7Surface {
             objects,
             owner,
@@ -511,28 +517,5 @@ impl<D: DxObjects> EeDx7Surface<D> {
         } else {
             pixels.wrapping_shr(shift as u32)
         }
-    }
-}
-
-#[cfg(not(test))]
-pub use ffi::*;
-
-#[cfg(not(test))]
-mod ffi {
-    use super::*;
-    use crate::dx7::gx::RawGx;
-
-    /// The game's `DX7Surface` of `GESurface` `owner`.
-    pub fn ee_dx7sf_new(
-        owner: SurfaceShell,
-        gx: Option<GxSurface>,
-        description: &SurfaceDescription,
-        parent: ScreenShell,
-    ) -> *mut EeDx7Surface {
-        Box::into_raw(Box::new(EeDx7Surface::create(&GameObjects, owner, surface_h(gx), *description, parent)))
-    }
-
-    pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
-        (*Box::from_raw(p)).delete(&mut RawGx)
     }
 }

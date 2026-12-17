@@ -2757,3 +2757,24 @@ Census over the lane's files, round 3's tip -> this round:
 - Remaining:
   - The region tables are still a static slot table keyed by the id.
   - Unit and graphic-effect handles are still plain `u64`/`usize`.
+
+### R4 idiomatic gfx lane, round 5 (first slices): effect_common's contexts, the tiles' unsafe, the last C names (`r4-gfx`, 2026-12-17)
+
+- effect_common: the smoke and emitter hosts had no users, so they are deleted along with their `c_void`
+  contexts. effect_common has no `c_void` left.
+- Weather tiles:
+  - `EeGfxEffectArgs<'a>` borrows its weather tiles as `&'a [[i32; 2]]` instead of a raw pointer and a count.
+  - effect_ctor's `from_raw_parts`, its one `unsafe`, is gone.
+- gfx outside the effects:
+  - Graphic object media load and unload are the `GraphicMedia::load_media` and `unload_media` methods.
+  - effect_obj calls effect_batch directly, and `ffi.rs` is deleted.
+  - The unused `unsafe` `ee_gfx_tags_find` is deleted.
+  - No `fn ee_` is left in gfx outside the tests.
+- Not done (reported):
+  - `Gobj::record`'s `unsafe` (effect_reads): a handle is the exposed address of its graphic row's record.
+    Removing it means reading through `GraphicLibrary::lookup` (a lock per read on the draw path). It also
+    means replacing the `&'static` returns (`fields`, `tags`) with closures, across about 20 ee_game draw
+    callers.
+  - `REGION_TABLES`: the natural owner is the map record in ee_sim. ee_sim cannot name the ee_render table type,
+    so ownership there needs more than a field-type change: a type-erased slot, its accessors, and a downcast.
+    The effect manager could own it instead, but the map makes its regions before the game's manager exists.

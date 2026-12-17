@@ -48190,3 +48190,12 @@ A saved game's launch resets the transfer and then accepts each joiner's transfe
 "index out of bounds: the len is 0" (`internet_game.py --share-file saved`, game-again, 1 run in ~10: only when the
 reset came before the joiner's connection). The reset now empties each slot and keeps the list as long as `clients`;
 `accept_for_xfer` grows a short list to its client's index instead of panicking.
+
+## R4 gfx lane round 5: borrowed tiles instead of a pointer and count (r4-gfx, 2026-12-17)
+
+- An argument record that carries a caller's buffer for the length of one call can borrow it: `Args<'a>` with
+  `&'a [T]`. The `Copy` derive and `Default` (`&[]`) still work, and the callee's `from_raw_parts` goes away.
+  Functions that build the record without a borrowed input return `Args<'a>` with a free lifetime (or
+  `'static` in tests).
+- `git add <path>` of a file already removed with `git rm` fails ("pathspec did not match"). When chained with
+  `&&` it skips the commit, and the next `git add -A` folds both slices into one commit.

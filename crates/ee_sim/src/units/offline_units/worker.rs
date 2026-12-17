@@ -163,6 +163,9 @@ impl Worker {
         let Some((kind, _)) = self.command else {
             return true;
         };
+        if Self::gather_action(kind) {
+            return goal == Some(crate::units::gather::GOAL_GATHER);
+        }
         if kind == kActionInitialAttackState as u32 || kind == kActionCheckRange as u32 {
             matches!(goal, Some(GOAL_ATTACK_GROUND | GOAL_ATTACK_UNIT))
         } else {
@@ -170,6 +173,26 @@ impl Worker {
         }
     }
 
+    fn gather_action(kind: u32) -> bool {
+        use EEUnitActionID::*;
+        [
+            kActionGatherResource,
+            kActionMoveToResource,
+            kActionMoveToStorage,
+            kActionAddResourceToStorage,
+            kActionFindNewResource,
+            kActionFindStorage,
+            kActionFindNewStorage,
+            kActionWaitForOpenPosition,
+            kActionMoveToWaitingArea,
+            kActionNotifyWaitingCitizen,
+            kActionCheckResourceCapacity,
+            kActionCheckStorageAccessibility,
+            kActionCheckResourceAccessibility,
+        ]
+        .into_iter()
+        .any(|id| id as u32 == kind)
+    }
     fn validate(&self) -> Result<()> {
         use EEUnitActionID::*;
         let actions = [
@@ -182,7 +205,7 @@ impl Worker {
             kActionTurnToFaceHealee,
         ]
         .map(|a| a as u32);
-        if self.command.is_some_and(|(kind, _)| !actions.contains(&kind))
+        if self.command.is_some_and(|(kind, _)| !actions.contains(&kind) && !Self::gather_action(kind))
             || self.contact.as_ref().is_some_and(|c| !c.valid())
             || self.action > 6
             || self.variables.len() > 3

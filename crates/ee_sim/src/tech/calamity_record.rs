@@ -1165,12 +1165,11 @@ pub(super) struct WarpStep<'a> {
     pub(super) fields: EeCalamityFields,
     pub(super) links: EeCalamityLinks,
     pub(super) tile: EeCalamityTile,
-    #[cfg(not(test))]
     active: Option<(&'a Calamities, usize)>,
 }
 
 impl<'a> WarpStep<'a> {
-    fn read(
+    pub(super) fn read(
         owner: &'a dyn GameWorld,
         class: &'a ClassSnapshot,
         handle: usize,
@@ -1185,7 +1184,6 @@ impl<'a> WarpStep<'a> {
             fields: head.fields,
             links: head.links,
             tile: head.tail.mTilePlaceHolder1,
-            #[cfg(not(test))]
             active: None,
         }
     }
@@ -1198,7 +1196,6 @@ impl<'a> WarpStep<'a> {
 
     /// Start publishes the pending record immediately after it returns.
     /// A registered cast can be observed again during the next effect.
-    #[cfg(not(test))]
     pub(super) fn commit(&self) {
         if let Some((db, slot)) = self.active {
             db.edit_order(slot, self.handle, |head| self.write(head));
@@ -1531,7 +1528,6 @@ impl CalamityTick {
 
     /// Advance each threshold once, including when one tick crosses both.
     /// A saved mark or disable flag prevents replaying the action on restore.
-    #[cfg(not(test))]
     fn update_bomb(
         &self,
         owner: &dyn GameWorld,
@@ -1540,32 +1536,84 @@ impl CalamityTick {
         fields: &mut EeCalamityFields,
         links: &EeCalamityLinks,
     ) -> bool {
+        use super::{
+            calamity_bomb::{self as bomb, Disable},
+            calamity_bomb_fx as fx,
+        };
+        enum Phase {
+            Mark,
+            Effect,
+            Apply(Disable),
+            Check,
+        }
+        enum Event {
+            Marked,
+            Reserved(u32),
+            Action(bomb::Callback),
+            Done(bool),
+        }
         if class.sounds[0] != 0 {
             OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
         }
-        if fields.mTimeAlive >= class.bomb_time2 as f32 && !fields.mBoolPlaceHolder1 {
+        let target = links.mTargetUnit as u64;
+        // Publish the second flag after the mark was delivered and before
+        // the observer can relink or destroy the original target.
+        let trigger = |fields: &mut EeCalamityFields| {
+            if fields.mTimeAlive >= class.bomb_time3 as f32 && !fields.mBoolPlaceHolder2 {
+                fields.mBoolPlaceHolder2 = true;
+                self.db.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder2 = true);
+                if self.db.recording.active() {
+                    OrderObservation::BombDisable.emit(owner);
+                }
+                Phase::Effect
+            } else {
+                Phase::Check
+            }
+        };
+        let mark = fields.mTimeAlive >= class.bomb_time2 as f32 && !fields.mBoolPlaceHolder1;
+        if mark {
             fields.mBoolPlaceHolder1 = true;
             self.db.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder1 = true);
-            if class.effects[1] != 0 {
-                if self.db.recording.active() {
-                    OrderObservation::BombMark.emit(owner);
-                }
-                super::calamity_bomb_fx::mark(owner, links, class);
-            }
         }
-        let target = links.mTargetUnit as u64;
-        if fields.mTimeAlive >= class.bomb_time3 as f32 && !fields.mBoolPlaceHolder2 {
-            fields.mBoolPlaceHolder2 = true;
-            self.db.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder2 = true);
+        let mut phase = if mark && class.effects[1] != 0 {
             if self.db.recording.active() {
-                OrderObservation::BombDisable.emit(owner);
+                OrderObservation::BombMark.emit(owner);
             }
-            if let Some(effect) = super::calamity_bomb_fx::disable_effect(owner, links, class) {
-                self.db.edit_order(self.slot, handle, |head| head.links.mEffectHandle.mValue = effect);
-            }
-            super::calamity_bomb::disable(owner, target);
+            Phase::Mark
+        } else {
+            trigger(fields)
+        };
+        loop {
+            let event = owner.update(|world| {
+                let action = match phase {
+                    Phase::Mark => {
+                        fx::mark(world, links, class);
+                        return Event::Marked;
+                    }
+                    Phase::Effect => {
+                        if let Some(effect) = fx::disable_effect(world, links, class) {
+                            return Event::Reserved(effect);
+                        }
+                        Disable::Begin
+                    }
+                    Phase::Apply(action) => action,
+                    Phase::Check => return Event::Done(bomb::dead(world, target)),
+                };
+                match action.advance(world, target) {
+                    Some(call) => Event::Action(call),
+                    None => Event::Done(bomb::dead(world, target)),
+                }
+            });
+            phase = match event {
+                Event::Marked => trigger(fields),
+                Event::Reserved(effect) => {
+                    self.db.edit_order(self.slot, handle, |head| head.links.mEffectHandle.mValue = effect);
+                    Phase::Apply(Disable::Begin)
+                }
+                Event::Action(call) => call.resume(owner).map_or(Phase::Check, Phase::Apply),
+                Event::Done(dead) => return dead,
+            };
         }
-        super::calamity_bomb::dead(owner, target)
     }
 
     #[cfg(not(test))]

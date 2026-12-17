@@ -4,7 +4,7 @@
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_units::wonders;
 use crate::units::rec::{self, UnitKey};
-use crate::units::step::{StepUnit, UnitStep};
+use crate::units::step::UnitStep;
 #[cfg(not(test))]
 use crate::units::{
     cu_body::{self, game::Game},
@@ -20,90 +20,85 @@ pub(super) fn protected(world: &crate::World, target: u64) -> bool {
         .is_some_and(|(_, unit)| unit.complex.mIsDisabled && matches!(unit.complex.mDisabledReason, 0x1a | 0x1c))
 }
 
-pub(super) fn dead(owner: &dyn GameWorld, target: u64) -> bool {
-    rec::with_world_unit_in(owner, UnitKey::ComplexOf(target), |_, _, unit| unit.unit.mHitPoints <= 0).unwrap_or(false)
+pub(super) fn dead(world: &crate::World, target: u64) -> bool {
+    UnitKey::ComplexOf(target).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
 }
 
 /// Only the initial disable requires a living unit. Even if the flag was
 /// already set, the caller must still perform the wonder and action work.
-pub(super) fn disable(owner: &dyn GameWorld, target: u64) {
-    #[derive(Clone, Copy)]
-    struct Head {
-        key: crate::ids::UnitId,
-        unit: u64,
-    }
-    enum Stage {
-        Begin,
-        Remove(Head),
-        Resume(Head, wonders::Pending),
-        Open(Head),
-    }
-    enum Pause {
-        Disabled(Head, (u64, i64)),
-        Wonder(Head, wonders::Pause),
-        Action(Head, bool),
-    }
-    let mut stage = Stage::Begin;
-    loop {
-        let source = match &stage {
-            Stage::Begin => StepUnit::ComplexOf(target),
-            Stage::Remove(head) | Stage::Resume(head, _) | Stage::Open(head) => StepUnit::Retained(head.key),
-        };
-        let pause = UnitStep::for_owner(owner, source, |step| {
-            let world = step.world;
-            let (head, pending) = match stage {
-                Stage::Begin => {
-                    let key = step.key?;
-                    if world.units().get(key)?.unit.mHitPoints <= 0 {
-                        return None;
-                    }
-                    let head = Head { key, unit: step.handle };
-                    if let Some(change) = UnitStep::retained(world, key).set_disabled(true, LOGIC_BOMB) {
-                        return Some(Pause::Disabled(head, change));
-                    }
-                    (head, wonders::Pending::disabled(world, head.unit))
-                }
-                Stage::Remove(head) => (head, wonders::Pending::disabled(world, head.unit)),
-                Stage::Resume(head, pending) => (head, Some(pending)),
-                Stage::Open(head) => {
-                    // The gate action can relink both moving sections.
-                    world.units_mut().get_mut(head.key)?.complex.mOpenFraction = 1.;
-                    let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, head.unit);
-                    for handle in [carrier, last] {
-                        if let Some(part) = rec::unit_mut_in(world, handle) {
-                            part.complex.mOpenFraction = 1.;
-                        }
-                    }
+#[derive(Clone, Copy)]
+pub(super) struct Head {
+    key: crate::ids::UnitId,
+    unit: u64,
+}
+pub(super) enum Disable {
+    Begin,
+    Remove(Head),
+    Resume(Head, wonders::Pending),
+    Open(Head),
+}
+pub(super) enum Callback {
+    Disabled(Head, (u64, i64)),
+    Wonder(Head, wonders::Pause),
+    Action(Head, bool),
+}
+impl Disable {
+    pub(super) fn advance(self, world: &mut crate::World, target: u64) -> Option<Callback> {
+        let (head, pending) = match self {
+            Disable::Begin => {
+                let (key, complex) = UnitKey::ComplexOf(target).resolve(world)?;
+                if complex.unit.mHitPoints <= 0 {
                     return None;
                 }
-            };
-            if let Some(call) = pending.and_then(|p| p.advance(world)) {
-                return Some(Pause::Wonder(head, call));
+                let head = Head { key, unit: complex.as_handle() };
+                if let Some(change) = UnitStep::retained(world, key).set_disabled(true, LOGIC_BOMB) {
+                    return Some(Callback::Disabled(head, change));
+                }
+                (head, wonders::Pending::disabled(world, head.unit))
             }
-            // Resolve the original target's class after the last power callback.
-            let part = rec::unit_in(world, target)?;
-            let gate = part
-                .unit
-                .mUnitClass
-                .and_then(|id| world.class(id))
-                .is_some_and(|class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32);
-            Some(Pause::Action(head, gate))
-        });
-        stage = match pause {
-            None => return,
-            Some(Pause::Disabled(head, change)) => {
+            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit)),
+            Disable::Resume(head, pending) => (head, Some(pending)),
+            Disable::Open(head) => {
+                // The gate action can relink both moving sections.
+                world.units_mut().get_mut(head.key)?.complex.mOpenFraction = 1.;
+                let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, head.unit);
+                for handle in [carrier, last] {
+                    if let Some(part) = rec::unit_mut_in(world, handle) {
+                        part.complex.mOpenFraction = 1.;
+                    }
+                }
+                return None;
+            }
+        };
+        if let Some(call) = pending.and_then(|p| p.advance(world)) {
+            return Some(Callback::Wonder(head, call));
+        }
+        // Resolve the original target's class after the last power callback.
+        let part = rec::unit_in(world, target)?;
+        let gate = part
+            .unit
+            .mUnitClass
+            .and_then(|id| world.class(id))
+            .is_some_and(|class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32);
+        Some(Callback::Action(head, gate))
+    }
+}
+impl Callback {
+    pub(super) fn resume(self, owner: &dyn GameWorld) -> Option<Disable> {
+        Some(match self {
+            Callback::Disabled(head, change) => {
                 #[cfg(not(test))]
                 cu_misc::finish_disabled(&mut Game::for_owner(owner), change, true, LOGIC_BOMB);
                 #[cfg(test)]
                 let _ = change;
-                Stage::Remove(head)
+                Disable::Remove(head)
             }
-            Some(Pause::Wonder(head, call)) => Stage::Resume(head, call.resume(owner)),
-            Some(Pause::Action(head, gate)) => {
+            Callback::Wonder(head, call) => Disable::Resume(head, call.resume(owner)),
+            Callback::Action(head, gate) => {
                 if !gate {
                     #[cfg(not(test))]
                     cu_misc::halt(&mut Game::for_owner(owner), head.unit);
-                    return;
+                    return None;
                 }
                 #[cfg(not(test))]
                 {
@@ -114,9 +109,9 @@ pub(super) fn disable(owner: &dyn GameWorld, target: u64) {
                     );
                     uck_kinds::game::current_action(owner, head.unit, false);
                 }
-                Stage::Open(head)
+                Disable::Open(head)
             }
-        };
+        })
     }
 }
 
@@ -181,6 +176,16 @@ mod tests {
     use super::*;
     use crate::world::{game_hooks::TestOwner, Unit, UnitClass};
 
+    fn disable(owner: &dyn GameWorld, target: u64) {
+        let mut action = Disable::Begin;
+        while let Some(callback) = owner.update(|world| action.advance(world, target)) {
+            let Some(next) = callback.resume(owner) else {
+                return;
+            };
+            action = next;
+        }
+    }
+
     #[test]
     fn gate_uses_the_target_class_and_opens_only_the_head_carrier_and_tail() {
         let mut world = crate::World::new();
@@ -200,13 +205,13 @@ mod tests {
         part.unit.mComplexUnit = Some(head);
         let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-        assert!(!dead(owner, target));
+        assert!(!owner.inspect(|w| dead(w, target)));
         disable(owner, target);
         assert!(owner.inspect(|world| protected(world, target)));
         let fractions = owner.inspect(|w| pieces.map(|id| w.units().get(id).unwrap().complex.mOpenFraction));
         assert_eq!(fractions, [1., 0., 0., 1., 1.]);
         owner.update(|w| w.units_mut().get_mut(head).unwrap().unit.mHitPoints = 0);
-        assert!(dead(owner, target));
+        assert!(owner.inspect(|w| dead(w, target)));
         restore(owner, target);
         assert!(!owner.inspect(|world| protected(world, target)));
         disable(owner, target);
@@ -307,6 +312,6 @@ mod tests {
         }
         owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = None);
         assert!(!owner.inspect(|world| protected(world, target)));
-        assert!(!dead(owner, target));
+        assert!(!owner.inspect(|w| dead(w, target)));
     }
 }

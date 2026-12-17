@@ -119,6 +119,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
                 if memory.width == 12 and memory.moved == nil then
+                    local first, row = ai.unexplored(2, 2, {grid = 4})
+                    local sx, sy = ai.unexplored(2, 2, {grid = 4, skip = {{2, 2}}})
+                    memory.scouted = first == 2 and row == 2 and sx == 6 and sy == 6
+                    memory.inland = #ai.water_sites(2, 2) == 0
                     local _, invalid_formation = ai.formation(ids, 17)
                     local status, why, count = ai.formation(ids, 5)
                     memory.formed = invalid_formation == "bad_argument" and status == "ok" and why == "none" and count == 1
@@ -1085,6 +1089,107 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
 }
 
 #[test]
+fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
+    use ee_sim::units::{eu_hit::game::run_take_hit, player_kind::EeUnitsPlayerKindTag};
+    let (store, player, worker) = citizen_session(8, false);
+    let enemy = PlayerId::new(5).unwrap();
+    store.update(|world| {
+        let mut foe = Box::new(Player::new());
+        foe.kind.mKind = EeUnitsPlayerKindTag::Human;
+        foe.rts.mPlayerID = 5;
+        world.set_player(enemy, foe);
+        let defender = world.player_by_handle_mut(player).unwrap();
+        defender.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        defender.saved.mCombatState = 0;
+        defender.saved.mEnemies[5] = 0;
+    });
+    let hit = |time, hostile, danger| {
+        store.shared().clock.update(|c| c.mGameTime = time);
+        store.update(|world| {
+            world.player_by_handle_mut(player).unwrap().saved.mEnemies[5] = u32::from(hostile);
+            let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
+            assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
+        });
+        run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
+        store.inspect(|world| {
+            let seat = world.player_by_handle(player).unwrap();
+            let cp = &seat.computer().unwrap().fields;
+            assert!(cp.mCitizenDamaged);
+            let zones = cp.lists().zones.iter().map(|zone| (zone.x, zone.y, zone.time)).collect::<Vec<_>>();
+            (seat.saved.mCombatState, zones)
+        })
+    };
+    assert_eq!(hit(1100, false, true), (0, vec![]));
+    assert_eq!(hit(1200, true, false), (2, vec![]));
+    assert_eq!(hit(1300, true, true), (2, vec![(2, 2, 1300)]));
+    assert_eq!(hit(1400, true, true), (2, vec![(2, 2, 1300), (2, 2, 1400)]));
+    retire(&store, player);
+}
+
+#[test]
+fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
+    use ee_sim::{
+        app::storm::{StormContinent, StormSector, StormTerrain},
+        astar::continent_grid::TilePoint,
+        cp::placement::EeCpPlacementObj,
+        ids::{ClassId, TilePos},
+        units::{eu_hit::game::run_take_hit, kinds::EE_OBJECT_COMPLEX_UNIT, player_kind::EeUnitsPlayerKindTag},
+        world::{GoalKind, Unit, UnitClass},
+    };
+    let (store, player, worker) = citizen_session(8, false);
+    let enemy = PlayerId::new(5).unwrap();
+    store.update(|world| {
+        StormTerrain {
+            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
+            sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
+            grid: &[1; 64],
+        }
+        .install(world)
+        .unwrap();
+        let mut foe = Box::new(Player::new());
+        foe.rts.mPlayerID = 5;
+        world.set_player(enemy, foe);
+        let defender = world.player_by_handle_mut(player).unwrap();
+        defender.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        defender.saved.mEnemies[5] = 1;
+        let mut placement = EeCpPlacementObj::new(player);
+        placement.town = [5, 4];
+        defender.computer_mut().unwrap().objects.placement = Some(Arc::new(placement));
+        let mut class = UnitClass::new();
+        class.fields.mCategory = 4;
+        world.unit_classes_mut().insert(ClassId::new(23), class);
+        let mut ship = Box::new(Unit::new(true));
+        ship.rts.mUnitID = 0x0500_0001;
+        ship.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        ship.rts.mPlayer = Some(enemy);
+        ship.rts.mIsValid = true;
+        ship.unit.mUnitClass = Some(ClassId::new(23));
+        ship.unit.mHitPoints = 50;
+        let (ship, _) = world.units_mut().insert(ship, false);
+        world.units_mut().get_mut(ship).unwrap().unit.mComplexUnit = Some(ship);
+        let citizen = world.units_mut().get_by_handle_mut(worker).unwrap();
+        citizen.rts.mTile = Some(TilePos::new(2, 2));
+        citizen.complex.mLastAttacker = Some(ship);
+        let state = units_save::UnitsSave { reflex_naval_flee: true, ..Default::default() };
+        assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
+    });
+    for (time, expected) in [(1100, 1), (1200, 1), (5100, 2)] {
+        store.shared().clock.update(|clock| clock.mGameTime = time);
+        run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
+        store.inspect(|world| {
+            let owner = world.player_by_handle(player).unwrap();
+            assert_eq!(owner.computer().unwrap().fields.lists().zones.len(), expected);
+            let queue = world.units().get_by_handle(worker).unwrap().owned_goal_queue(0).unwrap();
+            assert!(queue.goals.iter().any(|&key| matches!(
+                &world.goals().get_raw(key).unwrap().state,
+                GoalKind::Location(location) if location.forced_move && location.location == [5.,4.,0.]
+            )));
+        });
+    }
+    retire(&store, player);
+}
+
+#[test]
 fn installed_citizen_refuses_movement_before_path_installation() {
     let (store, player, _) = citizen_session(12, false);
     play(&store, 1, &mut ReplyReplay::default());
@@ -1092,6 +1197,7 @@ fn installed_citizen_refuses_movement_before_path_installation() {
     let state = next_save::decode(&saved.strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    assert!(values.contains(&(OwnedKey::Str(b"scouted".to_vec()), Value::Bool(false))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"no_routes".to_vec()), Value::Bool(true))), "{values:?}");
     store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -1145,6 +1251,8 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let state = next_save::decode(&saved.strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    assert!(values.contains(&(OwnedKey::Str(b"scouted".to_vec()), Value::Bool(true))), "{values:?}");
+    assert!(values.contains(&(OwnedKey::Str(b"inland".to_vec()), Value::Bool(true))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"formed".to_vec()), Value::Bool(true))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"moved".to_vec()), Value::Bool(true))), "{values:?}");
     let group_id = store.inspect(|world| {

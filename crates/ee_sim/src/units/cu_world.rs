@@ -6,6 +6,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
+use crate::tech::area_records::AreaLinks;
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, Query};
@@ -664,35 +666,116 @@ fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<
     slots.find_map(|slot| AreaTemplate::read(step.world, stats, slot))
 }
 
-/// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
-pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
+/// Leave the unit's complete list visible during its release callbacks.
+/// Resume on the live unit before clearing it or resolving another template.
+pub(super) struct UnitEffects {
+    unit: u64,
+    lists: &'static [UnitEffectList],
+    released: Option<UnitEffectList>,
+    phase: EffectPhase,
+}
+
+enum EffectPhase {
+    Strongest,
+    Replace(EeAreaEffectList),
+    Clear,
+    Rebuild(std::ops::Range<usize>),
     #[cfg(not(test))]
-    install_effects(h, unit, None);
-    #[cfg(test)]
-    let mut slots = 0..4;
-    #[cfg(test)]
-    loop {
-        h.write_record(unit, count_effect(slots.start == 0));
-        let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot)) else { break };
-        h.install_area_effect(unit, template);
+    Place(InitialPlacement, std::ops::Range<usize>),
+}
+
+pub(super) enum EffectWork {
+    Release(AreaLinks),
+    Install(u64, AreaTemplate),
+}
+
+impl EffectWork {
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        match self {
+            Self::Release(links) => links.release(owner),
+            Self::Install(unit, template) => {
+                template.records.install_generated(owner, template.index, unit, template.variant);
+            }
+        }
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn install_effects<H: CuHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    initial: Option<super::cu_life::InitialPlacement>,
-) {
-    let mut slots = 0..4;
-    while let Some(template) = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| match &initial {
-        Some(init) => init.next(step, &mut slots),
-        None => next_effect(step, &mut slots),
-    }) {
-        template.records.install_generated(h.world_owner(), template.index, unit, template.variant);
-        if initial.is_some() && slots.is_empty() {
-            break;
+impl UnitEffects {
+    pub(super) fn death(unit: u64) -> Self {
+        use UnitEffectList::*;
+        Self { unit, lists: &[Affecting, Generated], released: None, phase: EffectPhase::Strongest }
+    }
+    pub(super) fn copy_source(unit: u64) -> Self {
+        use UnitEffectList::*;
+        Self { unit, lists: &[Generated, Affecting], released: None, phase: EffectPhase::Clear }
+    }
+    pub(super) fn rebuild(unit: u64) -> Self {
+        Self { unit, lists: &[UnitEffectList::Generated], released: None, phase: EffectPhase::Rebuild(0..4) }
+    }
+    #[cfg(not(test))]
+    pub(super) fn place(unit: u64, initial: InitialPlacement) -> Self {
+        Self { unit, lists: &[], released: None, phase: EffectPhase::Place(initial, 0..4) }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<EffectWork> {
+        use super::step::UnitStep;
+        if matches!(self.phase, EffectPhase::Strongest) {
+            let links = AreaLinks::capture(world, self.unit, UnitEffectList::Affecting).expect("live effect owner");
+            let kept = links.strongest(world);
+            links.retain_winners(&kept);
+            self.phase = EffectPhase::Replace(kept);
+            if !links.items.is_empty() {
+                return Some(EffectWork::Release(links));
+            }
+        }
+        if let EffectPhase::Replace(kept) = &mut self.phase {
+            UnitStep::for_tick(world, self.unit).change(Change::Field(Field::ReplaceAffecting(std::mem::take(kept))));
+            self.phase = EffectPhase::Clear;
+        }
+        if let Some(list) = self.released.take() {
+            super::uc_body::UnitEdit::ClearReleasedEffects(list).apply_in(world, self.unit);
+        }
+        while let Some((&list, rest)) = self.lists.split_first() {
+            self.lists = rest;
+            let links = AreaLinks::capture(world, self.unit, list).expect("live effect owner");
+            if !links.items.is_empty() {
+                self.released = Some(list);
+                return Some(EffectWork::Release(links));
+            }
+        }
+        let template = match &mut self.phase {
+            EffectPhase::Rebuild(slots) => next_effect(UnitStep::for_tick(world, self.unit), slots)?,
+            #[cfg(not(test))]
+            EffectPhase::Place(initial, slots) => initial.next(UnitStep::for_tick(world, self.unit), slots)?,
+            _ => return None,
+        };
+        Some(EffectWork::Install(self.unit, template))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        while let Some(work) = owner.update(|world| self.advance(world)) {
+            work.deliver(owner);
+            // Initial placement has no final count increment.
+            if matches!(&self.phase, EffectPhase::Place(_, slots) if slots.is_empty()) {
+                break;
+            }
+        }
+    }
+}
+
+/// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
+pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(not(test))]
+    UnitEffects::rebuild(unit).run(h.world_owner());
+    #[cfg(test)]
+    {
+        h.clear_effects(unit, UnitEffectList::Generated);
+        let mut slots = 0..4;
+        loop {
+            h.write_record(unit, count_effect(slots.start == 0));
+            let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot)) else { break };
+            h.install_area_effect(unit, template);
         }
     }
 }
@@ -795,7 +878,7 @@ pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
 }
 
 pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
-    use crate::tech::area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY};
+    use crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY;
     UnitEffectList::Affecting.get(&u.complex).items.iter().find_map(|&effect| {
         let (kind, graphic) = world.shared.areas.affecting_template(effect);
         (kind == EE_AREA_EFFECT_CALAMITY_IMMUNITY).then(|| crate::ids::AreaGraphicHandle::opt_raw(graphic))

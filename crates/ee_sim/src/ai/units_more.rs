@@ -1510,13 +1510,27 @@ fn push_tiles(l: LuaCtx<'_>, s: StateRef) {
     }
 }
 
+/// A published null map during loading is authoritative. Lua options can
+/// reenter before a scan, so validate the current map at the point of use.
+fn scout_map_handle(world: &crate::World, input: BindingWorld<'_>, standalone: bool) -> Option<u64> {
+    match input.world {
+        Some(view) => Some(view.map()?.handle()),
+        None if standalone => Some(crate::units::rec::MapSource::Order.select(world)?.as_handle()),
+        None => None,
+    }
+}
+
 /// `ai.water_sites(x, y, {max = 64})` -> {{x, y}, ...}: the water tiles by the shore for docks, nearest first: the
 /// largest water body's shore next to the land mass at (x, y) and the tiles round it, explored ones only
 pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
     l.create_table(0, 0);
-    if !is_int(l, 1) || !is_int(l, 2) || input.map().is_none() {
+    if !is_int(l, 1) || !is_int(l, 2) {
+        return 1;
+    }
+    let standalone = l.standalone();
+    if (input.world.is_some() || !standalone) && input.map().is_none() {
         return 1;
     }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
@@ -1530,10 +1544,12 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some(shore) = shore else { return 1 };
     charge(l, s, shore as i64 * 9 * COST_SCAN);
-    let Some(g) = input.game() else { return 1 };
-    let Some(map) = g.world.map() else { return 1 };
-    let published = map.handle();
+    let Some(g) = input.command_seat(l) else { return 1 };
     let (player, sees_all) = (g.me.id() as usize, g.me.sees_all());
+    // A bounded copy survives Lua allocation errors without owning heap
+    // storage or retaining the world's scratch buffer across Lua calls.
+    let mut sites = [(0, 0); 512];
+    let mut count = 0;
     // the shore tiles and the tiles round them, once each (their order goes: the sites are sorted below)
     s.scan(|world, st| {
         let n = st.tiles.len();
@@ -1549,7 +1565,8 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         st.tiles.sort();
         st.tiles.dedup();
         st.sites.clear();
-        let Some(map) = crate::world::MapView::from_world_handle(world, published) else { return };
+        let Some(handle) = scout_map_handle(world, input, standalone) else { return };
+        let Some(map) = crate::world::MapView::from_world_handle(world, handle) else { return };
         let Some(cm) = crate::astar::world_view::search_terrain(world) else { return };
         let (w, h) = (cm.width as i32, cm.height as i32);
         for &(tx, ty) in &st.tiles {
@@ -1564,23 +1581,20 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             st.sites.push((d2(tx, ty, x, y), ty, tx));
         }
         st.sites.sort(); // the distance, then the tile: the same order on every machine
-    });
-    let mut pushed: i32 = 0;
-    let count = s.with(|st| st.sites.len());
-    for k in 0..count {
-        if pushed >= max {
-            break;
+        for &(_, ty, tx) in st.sites.iter().take(max as usize) {
+            sites[count] = (tx, ty);
+            count += 1;
         }
-        let (_, ty, tx) = s.with(|st| st.sites[k]);
+    });
+    for (i, &(tx, ty)) in sites[..count].iter().enumerate() {
         l.create_table(2, 0);
         l.push_integer(tx as i64);
         l.raw_seti(-2, 1);
         l.push_integer(ty as i64);
         l.raw_seti(-2, 2);
-        pushed += 1;
-        l.raw_seti(-2, pushed as i64);
+        l.raw_seti(-2, (i + 1) as i64);
     }
-    charge(l, s, pushed as i64 * COST_FIELD * 3);
+    charge(l, s, count as i64 * COST_FIELD * 3);
     1
 }
 
@@ -1591,10 +1605,11 @@ pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_ptr, COST_CALL);
     let info = if is_int(l, 1) && is_int(l, 2) {
         let (x, y) = (int_at(l, 1), int_at(l, 2));
-        if input.map().is_none() {
-            return 0;
-        }
-        s.read(|world, _| Areas::in_world(world)?.info_at(x, y))
+        let standalone = l.standalone();
+        s.read(|world, _| {
+            scout_map_handle(world, input, standalone)?;
+            Areas::in_world(world)?.info_at(x, y)
+        })
     } else if is_int(l, 1) {
         let id = l.to_integer(1);
         s.read(|world, _| Areas::in_world(world)?.info(id))
@@ -1617,11 +1632,12 @@ fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: Feature) -> i32 {
         return 0;
     }
     let (x, y, r) = (int_at(l, 1), int_at(l, 2), int_at(l, 3));
-    if input.map().is_none() {
-        return 0;
-    }
+    let standalone = l.standalone();
     let (index, seed) = (l.to_integer(4), l.to_integer(5));
-    let Some(p) = s.read(|world, _| Areas::in_world(world)?.pick(kind, [x, y], r, Selection { index, seed })) else {
+    let Some(p) = s.read(|world, _| {
+        scout_map_handle(world, input, standalone)?;
+        Areas::in_world(world)?.pick(kind, [x, y], r, Selection { index, seed })
+    }) else {
         return 0;
     };
     charge(l, s, p.total as i64 * COST_SCAN * 4);
@@ -1672,7 +1688,11 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
 pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    if !is_int(l, 1) || !is_int(l, 2) || input.map().is_none() {
+    if !is_int(l, 1) || !is_int(l, 2) {
+        return 0;
+    }
+    let standalone = l.standalone();
+    if (input.world.is_some() || !standalone) && input.map().is_none() {
         return 0;
     }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
@@ -1681,7 +1701,10 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"grid", &mut grid);
     let sea = opt_bool(l, 3, c"sea", false); // over a water body
     let grid = grid.clamp(4, 32);
-    s.with_mut(|st| st.ids2.clear());
+    // Read all skip points before borrowing terrain. Lua may longjmp on
+    // a malformed option, so this buffer has no destructor.
+    let mut skip_points = [[0i32; 2]; 128];
+    let mut nskip = 0;
     if l.type_of(3) == LUA_TTABLE {
         l.get_field(3, c"away");
         if l.type_of(-1) == LUA_TTABLE {
@@ -1705,10 +1728,8 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     l.raw_geti(-2, 2);
                     if is_int(l, -2) && is_int(l, -1) {
                         let (sx, sy) = (int_at(l, -2), int_at(l, -1));
-                        s.with_mut(|st| {
-                            st.ids2.push(sx);
-                            st.ids2.push(sy);
-                        });
+                        skip_points[nskip] = [sx, sy];
+                        nskip += 1;
                     }
                     l.pop(2);
                 }
@@ -1725,12 +1746,11 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         host_ops::map_size(world, true)
     });
     charge(l, s, COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
-    let Some(g) = input.game() else { return 0 };
-    let Some(map) = g.world.map() else { return 0 };
+    let Some(g) = input.command_seat(l) else { return 0 };
     let me_id = g.me.id() as usize;
-    let published = map.handle();
-    let best = s.read(|world, st| {
-        let map = crate::world::MapView::from_world_handle(world, published)?;
+    let best = s.read(|world, _| {
+        let handle = scout_map_handle(world, input, standalone)?;
+        let map = crate::world::MapView::from_world_handle(world, handle)?;
         let areas = Areas::in_world(world)?;
         let mut best: Option<(i32, i32, i32)> = None;
         let mut gy = grid / 2;
@@ -1740,7 +1760,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
                 let skip = !fresh
                     || i32::from(areas.region(gx, gy, sea)) != land
-                    || st.ids2.as_chunks::<2>().0.iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid);
+                    || skip_points[..nskip].iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid);
                 if !skip {
                     let score = isqrt_up(d2(gx, gy, x, y)) - isqrt_up(d2(gx, gy, ax, ay)) / 2;
                     if best.is_none_or(|b| score < b.0) {

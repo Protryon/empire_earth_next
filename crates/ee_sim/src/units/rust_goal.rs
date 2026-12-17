@@ -162,14 +162,11 @@ pub fn base_condition(event: i64) -> bool {
     event == TRIGGER_UNIT_FACING_NOT_REQUIRED
 }
 
-/// Shared scalar and collection results from goal requests.
+/// Shared scalar results from goal requests.
 #[derive(Default)]
 pub struct EeUnitsGoalIo {
     pub i: [i64; 8],
     pub f: [f32; 8],
-
-    /// Handles (units) handed with the operation: the load goals' units.
-    pub list: Vec<u64>,
 }
 
 /// Load/save file, debug string and per-command out-of-sync dump buffer.
@@ -1460,7 +1457,7 @@ impl UnloadHost for OpHost<'_> {
     }
 }
 
-fn load_class_in(world: &crate::World, u: &crate::world::UnitView) -> LoadClass {
+pub(super) fn load_class_in(world: &crate::World, u: &crate::world::UnitView) -> LoadClass {
     let Some(c) = u.class_in(world) else { return LoadClass::default() };
     let f = &c.unit_class().fields;
     LoadClass {
@@ -2336,8 +2333,6 @@ pub enum GoalAction {
     UnloadSetDestination,
     /// the transport dropped without its release
     UnloadForgetTransport,
-    /// a load goal of the kind: `a` the container, `io.list` the units (already sorted by id, no duplicates)
-    NewLoad,
     LoadNewEmpty,
     /// `a`: a unit to load (referenced, unless listed)
     LoadAddUnit,

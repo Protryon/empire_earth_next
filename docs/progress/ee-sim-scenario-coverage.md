@@ -8,19 +8,22 @@ triggers see the right units.
 ## Creation since the audit
 
 The [standalone executor](../../crates/ee_sim/src/scenario/create.rs) can
-now create single-tile land units for a fixed player in a rectangular area.
+now create single-tile land units and stationary ambient buildings for a
+fixed player in a rectangular area.
 It uses the ordinary placement and registration code. It checks the player,
 technology, upgrade, pending roster, map and available saved IDs before
-drawing a count. Copying existing units, walls, buildings, proximity filters
+drawing a count. Copying existing units, walls, other buildings, proximity filters
 and off-map creation still require other paths.
 
 Of 598 linked creation effects, 534 select a new class for a fixed seat
 with ordered count bounds and a rectangular area with a nonnegative anchor,
 without a parent, map selection, proximity or attribute filters. Of these,
-304 in 19 scenarios reference a category 5, tile size 1 class in
-`data/db/dbobjects.csv`. This is a candidate count. The installed class
-flags, actual terrain, player state and placement still determine whether
-a unit can be created.
+444 in 24 scenarios reference a candidate class with tile size 1 in
+`data/db/dbobjects.csv`. The breakdown is 304 land units (category 5),
+20 citizens (6), five priests (13), two military heroes (23) and 113 flags
+or flares (category 2 in the ambient family). The installed class flags,
+terrain, player state and placement still determine whether a unit can
+be created.
 
 ## Dispatch snapshot at `21fd7d6a66`
 

@@ -64,36 +64,41 @@ impl NodeMesh {
         sorted.sort_by_key(|e| e.0);
         sorted.dedup_by_key(|e| e.0);
         let is_shared = |i: u32| sorted.binary_search_by_key(&i, |e| e.0).is_ok();
-        let mut mesh =
-            NodeMesh { vertex_count: c.vertex, polygon_count: c.polygon, lod_count: c.lod, ..NodeMesh::default() };
-        for i in 0..c.frame {
+        // the mesh keeps the GE's 32-bit counts (its key hashes them as such)
+        let mut mesh = NodeMesh {
+            vertex_count: c.vertex as u32,
+            polygon_count: c.polygon as u32,
+            lod_count: c.lod as u32,
+            ..NodeMesh::default()
+        };
+        for i in 0..c.frame as u32 {
             mesh.frames.push((!is_shared(i)).then(|| {
-                mesh.arrays.push(vec![Vertex::default(); c.vertex as usize]);
+                mesh.arrays.push(vec![Vertex::default(); c.vertex]);
                 mesh.arrays.len() - 1
             }));
         }
-        mesh.lods = vec![None; c.lod as usize];
+        mesh.lods = vec![None; c.lod];
         if let Some(lod0) = mesh.lods.first_mut() {
-            *lod0 = Some(vec![0; c.polygon as usize * 3]);
+            *lod0 = Some(vec![0; c.polygon * 3]);
         }
         for &(i, offset) in &sorted {
-            if i >= c.frame {
+            if i as usize >= c.frame {
                 continue;
             }
             let source = (offset as u32).wrapping_add(i);
             mesh.frames[i as usize] = mesh.frames.get(source as usize).copied().flatten();
         }
-        for (i, lod) in model.lods.iter().enumerate().take(c.lod as usize) {
+        for (i, lod) in model.lods.iter().enumerate().take(c.lod) {
             if let Some(count) = lod.created {
-                mesh.lods[i] = Some(vec![0; count as usize * 3]);
+                mesh.lods[i] = Some(vec![0; count * 3]);
             }
             let Some(indices) = mesh.lods[i].as_mut() else { continue };
             for (slot, &index) in indices.iter_mut().zip(&lod.indices) {
                 *slot = index as u16;
             }
         }
-        for frame in model.frames.iter().take(c.frame as usize) {
-            let Some(array) = mesh.frames.get(frame.target as usize).copied().flatten() else { continue };
+        for frame in model.frames.iter().take(c.frame) {
+            let Some(array) = mesh.frames.get(frame.target).copied().flatten() else { continue };
             let array = &mut mesh.arrays[array];
             for (v, p) in array.iter_mut().zip(&frame.points) {
                 v.point = [p.x, p.y, p.z];
@@ -651,8 +656,8 @@ fn store_collision(
     };
     let at = built.len();
     built.push(BuiltNode { mesh: NodeMesh::store(model, c, shared), collision: None });
-    let mut sub_ids = vec![CollisionModelId::NULL; c.sub_model as usize];
-    for (i, sub) in model.sub_models.iter().enumerate().take(c.sub_model as usize) {
+    let mut sub_ids = vec![CollisionModelId::NULL; c.sub_model];
+    for (i, sub) in model.sub_models.iter().enumerate().take(c.sub_model) {
         sub_ids[i] = store_collision(store, sub, shared, true, built);
     }
     built[at].collision = crate::openformats::find::cem_to_collision_model(model, shared, has_parent, sub_ids)
@@ -671,7 +676,7 @@ fn insert_nodes(
     model: &CemModel,
 ) -> ModelHandle {
     let BuiltNode { mesh, collision } = built.next().expect("a node per stored model");
-    let slots = model.counts.map_or(0, |c| c.sub_model as usize);
+    let slots = model.counts.map_or(0, |c| c.sub_model);
     let h =
         table.insert(ModelNode { info: Arc::clone(info), parent, subs: vec![None; slots], references: 1, collision });
     draws.insert(

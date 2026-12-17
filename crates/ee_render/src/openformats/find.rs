@@ -269,77 +269,51 @@ pub fn cem_to_collision_model(
     sub_models: Vec<CollisionModelId>,
 ) -> Option<CollisionModel> {
     let counts = model.counts?;
-    let polygon_count = counts.polygon;
-    let vertex_count = counts.vertex;
-    let material_count = counts.material;
-    let frame_count = counts.frame;
-    let lod_count = counts.lod;
+    let center = model.center;
 
-    let mut center = Ge3DPoint::default();
-    for (k, v) in model.center.iter().take(3).enumerate() {
-        match k {
-            0 => center.x = *v,
-            1 => center.y = *v,
-            _ => center.z = *v,
-        }
-    }
-
-    let mut lod_indices = Vec::with_capacity(lod_count as usize);
-    for i in 0..lod_count {
-        let mut indices = if i == 0 { vec![0u16; polygon_count as usize * 3] } else { Vec::new() };
-        if let Some(lod) = model.lods.get(i as usize) {
-            if let Some(count) = lod.created {
-                indices = vec![0u16; count as usize * 3];
+    let lod_indices = (0..counts.lod)
+        .map(|i| {
+            let lod = model.lods.get(i);
+            let polygons = match lod.and_then(|lod| lod.created) {
+                Some(count) => count,
+                None if i == 0 => counts.polygon,
+                None => 0,
+            };
+            let mut indices = vec![0u16; polygons * 3];
+            for (dst, &index) in indices.iter_mut().zip(lod.map_or(&[][..], |lod| &lod.indices)) {
+                *dst = index as u16;
             }
-            if !indices.is_empty() {
-                for (k, &idx) in lod.indices.iter().enumerate() {
-                    if let Some(dst) = indices.get_mut(k) {
-                        *dst = idx as u16;
-                    }
+            indices
+        })
+        .collect();
+
+    let materials = (0..counts.material)
+        .map(|i| {
+            let mut mat = CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 0); counts.lod] };
+            if let Some(src) = model.materials.get(i) {
+                for (range, &value) in mat.lod_ranges.iter_mut().zip(&src.lod_ranges) {
+                    *range = value;
                 }
+                mat.vertex_start = src.vertex_start;
             }
-        }
-        lod_indices.push(indices);
-    }
-
-    let lods = lod_count as usize;
-    let mut materials = Vec::with_capacity(material_count as usize);
-    for i in 0..material_count {
-        let mut mat = CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 0); lods] };
-        if let Some(src) = model.materials.get(i as usize) {
-            for (k, &value) in src.values.iter().enumerate() {
-                if k == 0 {
-                    continue;
-                } else if k <= 2 * lods {
-                    let lod = (k - 1) / 2;
-                    if (k - 1) % 2 == 0 {
-                        mat.lod_ranges[lod].0 = value;
-                    } else {
-                        mat.lod_ranges[lod].1 = value;
-                    }
-                } else if k == 2 * lods + 1 {
-                    mat.vertex_start = value;
-                }
-            }
-        }
-        materials.push(mat);
-    }
+            mat
+        })
+        .collect();
 
     let mut sorted = shared.to_vec();
     sorted.sort_by_key(|e| e.0);
     sorted.dedup_by_key(|e| e.0);
 
     let mut vertex_arrays: Vec<Vec<Ge3DPoint>> = Vec::new();
-    let mut frame_slots: Vec<Option<usize>> = vec![None; frame_count as usize];
-    for i in 0..frame_count {
-        if sorted.binary_search_by_key(&i, |e| e.0).is_err() {
-            let slot = vertex_arrays.len();
-            vertex_arrays.push(vec![Ge3DPoint::default(); vertex_count as usize]);
-            frame_slots[i as usize] = Some(slot);
+    let mut frame_slots: Vec<Option<usize>> = vec![None; counts.frame];
+    for (i, slot) in frame_slots.iter_mut().enumerate() {
+        if sorted.binary_search_by_key(&(i as u32), |e| e.0).is_err() {
+            *slot = Some(vertex_arrays.len());
+            vertex_arrays.push(vec![Ge3DPoint::default(); counts.vertex]);
         }
     }
     for &(i, offset) in &sorted {
-        if i >= frame_count {
+        if i as usize >= counts.frame {
             continue;
         }
         let source = (offset as u32).wrapping_add(i);
@@ -347,50 +321,32 @@ pub fn cem_to_collision_model(
     }
 
     let unit_box = GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0));
-    let mut frames: Vec<CollisionFrame> = (0..frame_count as usize)
-        .map(|i| CollisionFrame {
+    let mut frames: Vec<CollisionFrame> = frame_slots
+        .iter()
+        .map(|&vertex_slot| CollisionFrame {
             internal_transform: GeTransformation::IDENTITY,
             radius: 0.0,
             bbox: unit_box,
-            vertex_slot: frame_slots[i],
+            vertex_slot,
         })
         .collect();
 
-    for i in 0..frame_count {
-        let Some(frame) = model.frames.get(i as usize) else { continue };
-        if let Some(radius) = frame.radius {
-            frames[i as usize].radius = radius;
-        }
-        if let Some(Some(slot)) = frame_slots.get(frame.target as usize).copied() {
-            let verts = &mut vertex_arrays[slot];
-            for (k, point) in frame.points.iter().enumerate() {
-                if let Some(dst) = verts.get_mut(k) {
-                    *dst = *point;
-                }
+    for (i, frame) in model.frames.iter().enumerate().take(counts.frame) {
+        if let Some(Some(slot)) = frame_slots.get(frame.target).copied() {
+            for (dst, point) in vertex_arrays[slot].iter_mut().zip(&frame.points) {
+                *dst = *point;
             }
         }
-        let t = &mut frames[i as usize].internal_transform;
-        for (k, value) in frame.transform.iter().take(16).enumerate() {
-            t.m[k / 4][k % 4] = *value;
-        }
-        let b = &mut frames[i as usize].bbox;
-        for (k, value) in frame.bbox.iter().take(6).enumerate() {
-            match k {
-                0 => b.bottom_left_front.x = *value,
-                1 => b.bottom_left_front.y = *value,
-                2 => b.bottom_left_front.z = *value,
-                3 => b.top_right_back.x = *value,
-                4 => b.top_right_back.y = *value,
-                _ => b.top_right_back.z = *value,
-            }
-        }
-        if frame.bbox.len() == 6 {
-            b.width = b.top_right_back.x - b.bottom_left_front.x;
-            b.height = b.top_right_back.z - b.bottom_left_front.z;
-            b.depth = b.top_right_back.y - b.bottom_left_front.y;
-        }
+        frames[i] = CollisionFrame {
+            internal_transform: frame.transform,
+            radius: frame.radius,
+            bbox: frame.bounding_box(),
+            vertex_slot: frames[i].vertex_slot,
+        };
     }
 
+    // the collision store keeps the GE's 32-bit level count
+    let lod_count = counts.lod as u32;
     Some(CollisionModel { has_parent, center, lod_count, materials, lod_indices, vertex_arrays, frames, sub_models })
 }
 

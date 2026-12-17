@@ -97,6 +97,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
         ai.replay_round(store, scripts.catalog, scripts.civilizations, scripts.replies, victory).map_err(Error::Ai)?;
     }
     let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
+    let manager = input.round.as_ref().map(|round| round.victory.manager);
     let result = if let Some(round) = input.round {
         round.time_of_day = time_of_day;
         let result = round.run_with_inputs(store.as_ref(), input.scenario).map_err(Error::Scenario)?;
@@ -105,7 +106,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
     } else {
         None
     };
-    completion.finish(0);
+    completion.finish_round(0, manager);
     Ok(Some(Outcome { civilization, resources_due, weather, time_of_day, storms, area_due, shift_due, result }))
 }
 

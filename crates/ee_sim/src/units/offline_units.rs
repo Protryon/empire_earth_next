@@ -3,14 +3,19 @@
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle or running a supported ambient or land citizen action.
 //! Completed routes and owned queue timers are portable.
-//! Full archives support movement, attack-ground, attack-unit and healing orders.
+//! Full archives support movement, attack-ground, attack-unit, healing and gathering orders.
 //! Pending searches, groups and attached effects remain unsupported.
 
 #[path = "offline_units/attacks.rs"]
 mod attacks;
+#[path = "offline_units/gather.rs"]
+mod gather;
 #[path = "offline_units/queued.rs"]
 mod queued;
 use queued::QueuedGoals;
+#[path = "offline_units/resources.rs"]
+mod resources;
+use resources::Resources;
 
 #[path = "offline_units/active.rs"]
 mod active;
@@ -95,6 +100,7 @@ struct Binding {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
+    resources: Resources,
     idle: Option<Idle>,
     binding: Binding,
     tile: [i32; 2],
@@ -313,6 +319,10 @@ impl UnitArchive {
                 id,
                 Row {
                     idle,
+                    resources: Resources {
+                        current: u.complex.mGatheredResource.map(linked).transpose()?,
+                        last: u.complex.mLastResource.map(linked).transpose()?,
+                    },
                     binding,
                     tile: [r.mTileX, r.mTileY],
                     valid: r.mIsValid,
@@ -327,6 +337,7 @@ impl UnitArchive {
             );
         }
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none())?;
+        resources::verify(world, &rows, &mut extra, player.is_none())?;
         queued.check_counts(world, ids, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
         let archive = Self { player, roster_only, rows, placement, activity, queued };
@@ -344,6 +355,7 @@ impl UnitArchive {
             order.validate(&self.rows)?;
         }
         for (&id, row) in &self.rows {
+            row.resources.validate(self, id)?;
             let b = &row.binding;
             if b.stored && (!b.registered || !b.indexed) {
                 return Err("incomplete live unit registration");
@@ -412,7 +424,8 @@ impl UnitArchive {
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
-                    other.binding != row.binding
+                    !row.resources.accepts(other.resources)
+                        || other.binding != row.binding
                         || match (&row.idle, &other.idle) {
                             (Some(saved), Some(current)) => !saved.orders.accepts(&current.orders),
                             (None, None) => false,
@@ -435,6 +448,7 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         if self.player.is_none() {
+            self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
         }
         self.publish_units(world);
@@ -537,6 +551,7 @@ impl Row {
             Self {
                 binding,
                 idle: None,
+                resources: Resources::default(),
                 tile: [file.read_i32()?, file.read_i32()?],
                 valid: bits & 16 != 0,
                 node_freed: bits & 32 != 0,
@@ -580,10 +595,13 @@ impl UnitArchive {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
                 let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
-                file.write_u8(u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1 | roll)
-                    .map_err(|_| "cannot write unit kind")?;
+                file.write_u8(
+                    u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1 | roll | row.resources.flags(),
+                )
+                .map_err(|_| "cannot write unit kind")?;
                 if let Some(idle) = &row.idle {
                     idle.write(&mut file).map_err(|_| "cannot write idle unit")?;
+                    row.resources.write(&mut file).map_err(|_| "cannot write resource links")?;
                 }
             }
         }
@@ -627,12 +645,15 @@ impl UnitArchive {
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
                 let has_roll = flags & WITH_ROLL != 0;
-                if flags > 7 || (has_roll && flags & 1 == 0) {
+                if flags & !(7 | resources::FLAGS) != 0
+                    || ((has_roll || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
                     row.idle = Some(Idle::read(&mut file, has_roll).map_err(|_| "invalid idle unit")?);
+                    row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
                 }
             }
             if rows.last_key_value().is_some_and(|(&previous, _)| previous >= id) {

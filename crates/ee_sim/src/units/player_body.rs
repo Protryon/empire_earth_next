@@ -63,8 +63,6 @@ pub trait PlayerBodyHost: SelectionHost {
     type MediaOwner;
     fn delete_town(&mut self, town: u64);
     fn delete_herd(&mut self, herd: u64);
-    fn release_held_unit(&mut self, unit: u64);
-    fn set_viewed(&mut self, player: u64, unit: u64);
     fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64;
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
@@ -96,19 +94,6 @@ pub trait PlayerBodyHost: SelectionHost {
     }
     /// Release off-map units before detaching patrol groups.
     fn clear_routes(&mut self, player: u64);
-}
-
-fn set_viewed<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
-    h.set_viewed(p, unit);
-}
-
-/// `this->mViewedUnit` dereferenced and cleared (the destructor's, `Reset`'s, `Clear`'s).
-fn drop_viewed<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let v = h.current_view(p).unit;
-    if v != 0 {
-        h.release_held_unit(v);
-        set_viewed(h, p, 0);
-    }
 }
 
 /// Server messages transfer the network view and then restore the saved
@@ -511,7 +496,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
 pub(super) fn clear_reset_groups<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::release_running(h, p);
     go::clear_selections(h, p);
-    drop_viewed(h, p);
+    h.replace_view(p, 0);
 }
 
 pub(crate) struct CreateTechTree(pub u64);
@@ -581,7 +566,7 @@ fn release_before_tree<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
     h.clear_events(p, false);
     go::release_others(h, p);
     h.list_clear(p, PlayerList::Sites, true);
-    drop_viewed(h, p);
+    h.replace_view(p, 0);
     set_selected_viewed_unit(h, p, 0);
     h.unregister_doppelgangers(p);
     unload_all_media(h, p)
@@ -601,7 +586,7 @@ pub fn clear<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.unregister_doppelgangers(p);
     go::release_running(h, p);
     go::clear_selections(h, p);
-    drop_viewed(h, p);
+    h.replace_view(p, 0);
     h.clear_events(p, true);
     drop_areas(h, p, false);
 }
@@ -1377,8 +1362,16 @@ pub(crate) fn record_damage(world: &mut crate::World, player: u64, from: usize, 
     if from == 0 {
         return;
     }
-    let Some(view) = crate::world::WorldView::from_world(world) else { return };
-    let attacker = view.player_in(world, from);
+    use crate::ai::MatchRoster;
+    let attacker = match MatchRoster::current(world) {
+        Some(MatchRoster::Published(view)) => view.player_in(world, from),
+        Some(MatchRoster::Installed(world)) => {
+            let Some(slot) = crate::ids::PlayerId::from_index(from) else { return };
+            let Some(attacker) = crate::world::PlayerView::from_world(world, slot) else { return };
+            Some(attacker)
+        }
+        None => return,
+    };
     if attacker.as_ref().is_some_and(|other| other.handle() == player) {
         return;
     }
@@ -2022,12 +2015,6 @@ pub mod game {
                 }
                 fn delete_herd(&mut self, herd: u64) {
                     crate::cp::herd_game::delete_herd_in(self.world_owner(), herd);
-                }
-                fn release_held_unit(&mut self, unit: u64) {
-                    self.dereference_unit(unit);
-                }
-                fn set_viewed(&mut self, player: u64, unit: u64) {
-                    self.set_viewed_unit(player, unit);
                 }
                 fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64 {
                     self.inspect(|world, records| {
