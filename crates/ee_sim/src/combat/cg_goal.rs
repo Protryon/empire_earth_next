@@ -59,8 +59,6 @@ pub(crate) mod game {
         unit: u64,
         class: u64,
         event: u32,
-        impact: u64,
-        targetable: bool,
         target: u64,
         ground: Option<[f32; 2]>,
         location: Option<GeTransformation>,
@@ -196,23 +194,6 @@ pub(crate) mod game {
             let (x, y) = ground_tile(x, y);
             crate::units::cu_world::can_reach_tile(&mut Game::for_owner(self.owner), self.unit, x, y)
         }
-        fn impact_unit(&mut self) -> bool {
-            (self.impact, self.targetable) = UnitStep::for_owner(self.owner, self.unit, |step| {
-                let found = crate::combat::reads::impact_in(step.world, step.handle);
-                if step.capture {
-                    crate::combat::capture_units::game::capture_impact(step.world, step.key, found);
-                }
-                let allowed = found != 0
-                    && self.kind == CombatGoal::Projectile
-                    && step.world.units().get_by_handle(found).is_some()
-                    && crate::combat::reads::targetable_in(step.world, step.handle, found);
-                (found, allowed)
-            });
-            self.impact != 0
-        }
-        fn targetable(&mut self) -> bool {
-            self.targetable
-        }
         type Surface = crate::units::ucs_impact::PreparedImpact;
         fn finish_impact(&mut self, surface: Self::Surface) -> bool {
             surface.finish(self.owner)
@@ -263,10 +244,9 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn condition_for_owner(owner: &dyn GameWorld, call: GoalConditionCall) -> i32 {
-        let GoalConditionCall { kind, unit, event, goal, class } = call;
-        let mut record = goals::EeCombatConditionIn::default();
-        let (recording, ctx_input, pending) = crate::combat::goal_objects::read_goal(owner, goal, |state| {
+    impl GoalConditionCall {
+        fn sample(self, state: GoalRecord<'_>, record: &mut goals::EeCombatConditionIn) -> u64 {
+            let Self { kind, unit, event, .. } = self;
             let w = state.world;
             let target = state.target(kind, unit);
             let complex = if target == 0 {
@@ -274,7 +254,7 @@ pub(crate) mod game {
             } else {
                 UnitView::from_world_handle(w, target).map_or(0, |u| u.complex_unit_handle_in(w))
             };
-            store::fill_condition(w, &mut record, kind as i32, unit, event, target, complex);
+            store::fill_condition(w, record, kind as i32, unit, event, target, complex);
             record.human = i32::from(
                 w.units()
                     .get_by_handle(unit)
@@ -287,30 +267,55 @@ pub(crate) mod game {
                 record.goal_tile = attack.tile;
                 record.convert = i32::from(attack.convert != 0);
             }
-            let recording = w.shared.recording.active().then(|| w.shared.recording.clone());
-            let ground = (kind == CombatGoal::AttackGround).then(|| {
-                let p = state.ground().point();
-                [p.x, p.y]
-            });
-            let location = (kind == CombatGoal::Heal && event == 9015).then(|| GeTransformation {
-                m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
-            });
-            let pending = goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind, class });
-            (recording, (target, ground, location), pending)
-        });
-        let (target, ground, location) = ctx_input;
-        let mut ctx =
-            Context { owner, kind, unit, class, event, impact: 0, targetable: false, target, ground, location };
-        let out = goals::condition(kind, &mut record, &mut ctx, pending);
-        if out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT {
-            let new = crate::units::goal_calls::attack_in(owner, false, unit, ctx.impact, false);
-            crate::units::goals::unit_set_goal_in(
-                owner,
-                unit,
-                crate::units::goals::QueueEntry { index: 0, goal: new },
-                false,
-            );
+            target
         }
+    }
+
+    pub(crate) fn condition_for_owner(owner: &dyn GameWorld, call: GoalConditionCall) -> i32 {
+        let GoalConditionCall { kind, unit, event, goal, class } = call;
+        let mut record = goals::EeCombatConditionIn::default();
+        let (recording, out) = if let Some(test) = goals::ImpactTest::select(kind, event) {
+            // Capture the pre-impact order before the collision walk. Only
+            // destruction or binding callbacks can interrupt replacement.
+            let (out, order, recording) = UnitStep::for_owner(owner, unit, |step| {
+                let w = step.world;
+                call.sample(GoalRecord::in_world(w, goal), &mut record);
+                let recording = step.capture.then(|| w.shared.recording.clone());
+                let found = crate::combat::reads::impact_in(w, unit);
+                if step.capture {
+                    crate::combat::capture_units::game::capture_impact(w, step.key, found);
+                }
+                let out = test.resolve(&mut record, found != 0, || {
+                    w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
+                });
+                let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
+                    .then(|| crate::units::goals::CombatOrder::Impact(found).begin(w, unit));
+                (out, order, recording)
+            });
+            if let Some(order) = order {
+                order.finish(owner);
+            }
+            (recording, out)
+        } else {
+            let (recording, ctx_input, pending) = crate::combat::goal_objects::read_goal(owner, goal, |state| {
+                let w = state.world;
+                let target = call.sample(state, &mut record);
+                let recording = w.shared.recording.active().then(|| w.shared.recording.clone());
+                let ground = (kind == CombatGoal::AttackGround).then(|| {
+                    let p = state.ground().point();
+                    [p.x, p.y]
+                });
+                let location = (kind == CombatGoal::Heal && event == 9015).then(|| GeTransformation {
+                    m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
+                });
+                let pending =
+                    goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind, class });
+                (recording, (target, ground, location), pending)
+            });
+            let (target, ground, location) = ctx_input;
+            let mut ctx = Context { owner, kind, unit, class, event, target, ground, location };
+            (recording, goals::condition(kind, &mut record, &mut ctx, pending))
+        };
         if let Some(recording) = recording {
             crate::combat::capture_fold::capture_condition(&recording, &record, &out);
         }

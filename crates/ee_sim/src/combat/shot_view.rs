@@ -421,8 +421,7 @@ impl Shot<'_> {
         )
     }
     pub(super) fn attack_ground(&self, point: [f32; 3], flag: bool) {
-        let goal = crate::units::goal_calls::attack_ground_in(self.owner, flag, point);
-        crate::units::goals::set_goal(self.unit, goal, false, 0, &mut crate::units::goals::ScopedGoals(self.owner));
+        crate::units::goals::CombatOrder::Ground { point, flag }.assign(self.owner, self.unit);
     }
     pub(super) fn base_action(&self) {
         crate::units::upd_entry::UpdateTarget::action_changed(
