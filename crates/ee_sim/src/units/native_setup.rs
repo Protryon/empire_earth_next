@@ -25,6 +25,8 @@ mod native_cp;
 mod native_images;
 #[path = "native_paths.rs"]
 mod native_paths;
+#[path = "native_technologies.rs"]
+mod native_technologies;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 pub use native_terrain::NativeTerrain;
@@ -65,6 +67,7 @@ impl NativeSetup {
         if self.phase != Phase::Units {
             return Err("native links require fresh installed units");
         }
+        self.apply_technologies()?;
         for (state, _) in &self.pending.players {
             let order = self.owner_order(state.staged.player.player);
             let records: std::collections::BTreeMap<_, _> =
