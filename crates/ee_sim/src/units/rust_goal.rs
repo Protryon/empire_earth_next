@@ -514,7 +514,7 @@ pub(super) fn work_outer_in<'a>(
     Some(first_part(world, complex.complex_unit_in(world)).unwrap_or(complex))
 }
 
-fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
+pub(super) fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
     let Some(outer) = work_outer_in(world, target) else { return WorkSite::default() };
     let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.mMaxHitPoints as i32);
     let can_work = (outer.hit_points() as i32) < max_hit_points
@@ -1691,16 +1691,21 @@ impl BuildHost for OpHost<'_> {
     fn identity(&mut self, goal: u64) -> super::build::BuildIdentity {
         goal_obj::read_goal(self.owner, goal, super::build::BuildIdentity::read)
     }
+    #[cfg(test)]
     fn count_builder(&mut self, unit: u64, change: super::build::BuilderChange) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let Some(row) = step.goal_unit() else {
-                // Joining was a best-effort edit. Leaving reads a live site first.
-                assert!(unit == 0 || matches!(change, super::build::BuilderChange::Join), "a unit handle");
-                return;
-            };
-            let complex = row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT;
-            change.apply(&mut row.complex.mNumBuilders, complex);
+        self.owner.update(|world| change.update(world, unit));
+    }
+    #[cfg(not(test))]
+    fn release_building(&mut self, target: u64, counted: bool) {
+        let pending = super::step::UnitStep::for_owner(self.owner, target, |step| {
+            if counted {
+                super::build::BuilderChange::Leave.update(step.world, target);
+            }
+            super::FinalRelease::take(step.world, target)
         });
+        if let Some(pending) = pending {
+            pending.finish(self.owner);
+        }
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::uu_direct::attack_part(self.owner, unit, target)
@@ -1820,10 +1825,6 @@ impl BuildHost for OpHost<'_> {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
         // without one, data/ai/lib/verbs.lua)
     }
-    fn halt(&mut self, unit: u64, action: i64) {
-        // `SetCurrentPhysicsAction((long)action)`, `SetVelocity(0.0f)`, `mAngularVelocity = GEOrientation()`
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.halt_goal(action as i32 as u32));
-    }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
         super::uu_cases::read_records_in(self.owner, |records| {
             super::world::site_taken(records, target, player, target_type)
@@ -1919,15 +1920,9 @@ impl BuildHost for OpHost<'_> {
                 .is_some_and(|p| owner.handle() == p.handle() || p.enemy(owner.id() as usize) == 0)
         })
     }
-    fn work_site(&mut self, target: u64) -> WorkSite {
-        if target == 0 {
-            return WorkSite::default();
-        }
-        read_unit_for(self.owner, target, work_site_in)
-    }
-    fn payment(&mut self, work: super::build::WorkPayment) -> (super::build::Build, Option<u64>) {
+    fn begin_work(&mut self, tick: super::build::WorkTick) -> Option<super::build::PreparedWork> {
         use super::goal_obj::GoalMutation;
-        work.commit_for(self.owner)
+        tick.commit_for(self.owner)
     }
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         #[cfg(not(test))]
