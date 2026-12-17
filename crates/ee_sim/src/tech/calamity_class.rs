@@ -258,6 +258,26 @@ pub struct ClassSnapshot {
     pub functor_handle: u64,
     pub unit_class: i32,
     pub radii: [f32; 2],
+    pub radius: f32,
+    pub damage: i32,
+    pub start_size: f32,
+    pub storm_delay: u32,
+    pub storm_tick_time: u32,
+    pub volcano_delay: u32,
+    pub meteor_minimum_interval: f32,
+    pub meteor_maximum_interval: f32,
+    pub crack_count: i32,
+    pub quake_tick_time: i32,
+    pub quake_shake: i32,
+    pub quake_duration: f32,
+    pub quake_shake_interval: f32,
+    pub quake_volume: f32,
+    pub quake_quake_volume: f32,
+    pub quake_minimum_factor: f32,
+    pub quake_quake_minimum_factor: f32,
+    pub quake_speed: f32,
+    pub quake_falloff: f32,
+    pub quake_source_speed: f32,
     pub sight_bonus: f32,
     pub morale_delay: i32,
     pub bomb_time2: u32,
@@ -309,6 +329,26 @@ impl ClassSnapshot {
             functor_handle: fields.mFunctor as u64,
             unit_class: fields.mUnitClassIndex,
             radii: [fields.mMinimumRadius, fields.mMaximumRadius],
+            radius: fields.mRadius,
+            damage: fields.mDamage,
+            start_size: fields.mStartSize,
+            storm_delay: fields.mStormDelay,
+            storm_tick_time: fields.mTickTime as u32,
+            volcano_delay: fields.mVolcanoDelay,
+            meteor_minimum_interval: fields.mMinimumInterval,
+            meteor_maximum_interval: fields.mMaximumInterval,
+            crack_count: fields.mCrackCount,
+            quake_tick_time: fields.mTickTime,
+            quake_shake: fields.mShake,
+            quake_duration: fields.mDuration,
+            quake_shake_interval: fields.mShakeInterval,
+            quake_volume: fields.mVolume,
+            quake_quake_volume: fields.mQuakeVolume,
+            quake_minimum_factor: fields.mMinimumFactor,
+            quake_quake_minimum_factor: fields.mQuakeMinimumFactor,
+            quake_speed: fields.mSpeed,
+            quake_falloff: fields.mFalloff,
+            quake_source_speed: fields.mSourceSpeed,
             sight_bonus: fields.mSightBonus,
             morale_delay: fields.mEffectDuration,
             bomb_time2: fields.mEffectTime2,
@@ -383,6 +423,12 @@ pub struct EeCalamityClassFields {
     pub mEffectDuration: i32,
     /// The area effects' and the leprosy's first effect's duration.
     pub mEffect1Duration: u32,
+    /// Height offset from the hurricane's second graphic or the volcano's first graphic.
+    pub mStartSize: f32,
+    /// The hurricane starts after its first graphic finishes.
+    pub mStormDelay: u32,
+    /// The volcano starts at its first graphic's mTime1.
+    pub mVolcanoDelay: u32,
     pub mEffect2Time: i32,
     pub mEffectTime2: u32,
     pub mEffectTime3: u32,
@@ -456,6 +502,9 @@ impl Default for EeCalamityClassFields {
             mHoldTime: 0,
             mEffectDuration: 0,
             mEffect1Duration: 0,
+            mStartSize: 0.0,
+            mStormDelay: 0,
+            mVolcanoDelay: 0,
             mEffect2Time: 0,
             mEffectTime2: 0,
             mEffectTime3: 0,
@@ -649,6 +698,8 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.mChance = data.mFloatParam2;
         }
         kind::HURRICANE => {
+            out.mStartSize = media.size[1];
+            out.mStormDelay = if media.has(1) { duration(1) } else { 0 };
             out.mDamage = data.mIntParam1 as i32;
             out.mArea = data.mIntParam6 as i32;
             out.mTickTime = data.mIntParam2 as i32;
@@ -701,7 +752,9 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.mAwayTime = if media.has(2) { duration(2) as i32 } else { 3000 };
         }
         kind::VOLCANO => {
-            out.mLifeTime = (duration(1) as u32).wrapping_add(media.time1[0] as u32) as f32;
+            out.mStartSize = media.size[0];
+            out.mVolcanoDelay = media.time1[0];
+            out.mLifeTime = duration(1).wrapping_add(out.mVolcanoDelay) as f32;
             out.mL48 = data.mIntParam6 as i32;
             out.mUnitClassIndex = data.mUnitClassIndex as i32;
             out.mL3C = data.mIntParam2 as i32;
