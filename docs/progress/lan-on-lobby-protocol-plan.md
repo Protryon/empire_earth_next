@@ -69,6 +69,13 @@ set of tests. The staging rules are already in memory and free of the database (
 - **L3. Discovery**: a UDP announce, query and removal on 8585 carrying `ee_lobby_api::GameSummary` and the pocket
   lobby's port (versioned, postcard or JSON). A browser that keeps games for 30 s; pings measured to the pocket
   lobby (`/healthz`). It can run in parallel with L1 and L2.
+  - Status (2026-12-17): done but the pings, in `ee_net::lobby::discovery`. Datagrams `EELD`, version 1, a kind
+    (1 announce: JSON `{game: GameSummary, options: {mode, mapType, startEpoch}, lobbyPort}`; 2 removed: the
+    lobby port; 3 query), at most 1,200 bytes; another version or a malformed datagram is skipped. `Advertiser`
+    (start, `update`, drop sends removed) and `Browser` (`poll`, `games`, `refresh`, keyed by sender IP and lobby
+    port, 30 s expiry); both bind 8585 + the harness offset (`lan_port`) with address and port reuse. Tests unicast
+    on loopback; an ignored test checks a host and a browser sharing a port by broadcast. The `/healthz` ping is
+    left to L4, once L2's pocket lobby serves it.
 - **L4. The game's LAN lobby on `LobbyService`**:
   - a LAN mode of `LobbyService`: the server URL is the pocket lobby's, the sign-in is the LAN join;
   - the LAN browser screen (`lan_lobby.rs`) fed by L3, and Direct Connect by a typed address and the saved list;
