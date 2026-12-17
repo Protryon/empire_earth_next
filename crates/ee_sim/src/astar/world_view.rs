@@ -103,19 +103,17 @@ pub fn continent_checksum(world: &crate::World) -> u32 {
     search_terrain(world).map_or(0, |record| record.checksum as u32)
 }
 
-/// The dimensions, active terrain limits and draw stream used by map searches.
+/// The dimensions and active terrain limits used by map searches.
 /// During editor loads the terrain can differ from the continent manager.
 pub(crate) struct SearchMap {
     pub dimensions: Option<(u32, u32)>,
     pub limits: [i32; 2],
-    pub random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 pub(crate) fn search_map_in(world: &crate::World) -> SearchMap {
     SearchMap {
         dimensions: search_terrain(world).map(|r| (r.width, r.height)),
         limits: world.map().map(|map| [map.rts.mL195614, map.rts.mL195610]).unwrap_or_default(),
-        random: world.shared.random.clone(),
     }
 }
 
