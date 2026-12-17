@@ -1122,6 +1122,104 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
 }
 
 #[test]
+fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        scenario::lists::ScenarioElementKind::Areas,
+        unit_ids::EEUnitCategory::kUnitCategoryResource,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let slot = PlayerId::new(0).unwrap();
+    for (id, resource, amount) in [(38, 4, 300_000), (50, 5, 300_000), (55, 2, 2500)] {
+        let mut s = Session::new();
+        let effect = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
+        let class_id = ClassId::new(id);
+        s.owner.shared().clock.set_standalone_rate(2, 1.);
+        s.owner.update(|world| {
+            install_square_map(world, 8);
+            let mut class = UnitClass::new();
+            let c = &mut class.fields;
+            c.mUnitType = u32::from(id);
+            c.mCategory = kUnitCategoryResource as u32;
+            c.mFamily = 1;
+            c.mBlocksTile = true;
+            c.mIsDeletable = true;
+            c.mTileSize = 1;
+            c.mTechnology = 100_000;
+            c.mHitPoints = 1;
+            c.mResourceType = resource;
+            c.mResourceAmount = amount;
+            c.mTerrainTypes[0] = true;
+            c.mBuildsOnElevation = true;
+            world.unit_classes_mut().insert(class_id, class);
+            let mut stats = UnitClassUpgrade::new(Some(class_id));
+            stats.fields.mMaxHitPoints = 1;
+            stats.fields.mScale = 1.;
+            let upgrade = world.register_upgrade(stats);
+            let mut nature = Box::new(Player::new());
+            nature.rts.mPlayerID = 0;
+            nature.rts.mNextUniqueID = 6;
+            nature.lists = Some(Box::default());
+            nature.objects.upgrades.resize(class_id.index() + 1, 0);
+            nature.objects.upgrades[class_id.index()] = upgrade;
+            let tree = world.tech_mut().new_tree();
+            nature.objects.mTechnologies = Some(tree);
+            let epoch = world.tech_mut().prepare_epoch(tree, 0);
+            let citizen = world.tech_mut().prepare_node(epoch);
+            world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+                ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+            world.tech_mut().index_database_node(epoch, 0, citizen);
+            world.set_player(slot, nature);
+            world.initialize_player_groups(slot);
+            let store = world.scenario_mut();
+            let area = store.new_element(Areas);
+            store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
+            let a = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+            a.set_anchor(3, 4);
+            a.mRect.mLeft = 3.;
+            a.mRect.mRight = 3.;
+            a.mRect.mTop = 4.;
+            a.mRect.mBottom = 4.;
+            let obj = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+            obj.mUnits.items.clear();
+            let f = &mut obj.mFields;
+            f.mIsSelectOnMap = false;
+            f.mOwner = 0;
+            f.mClass = u32::from(id);
+            f.mInAreaCheck = 1;
+            f.mArea = 0;
+            f.mHasAttributeCheck = 1;
+            f.mAttribute = 2;
+            f.mAttributeMin = 2000;
+            f.mAttributeMax = 2001;
+        });
+        let seed = s.owner.shared().random.seed();
+        let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 6);
+            let f = &mut world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields;
+            f.mHasAttributeCheck = u32::from(id == 38);
+            f.mAttributeMax = 2000;
+        });
+        apply(&mut s).unwrap();
+        s.owner.inspect(|world| {
+            let player = world.player(slot).unwrap();
+            let saved = SavedUnitId::from_parts(slot, 6).raw();
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+            assert_eq!(unit.rts.mPlayer, Some(slot));
+            assert_eq!(unit.unit.mComplexUnit, None);
+            assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
+            assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
+            assert_eq!(unit.unit.mResourceType, resource as u32);
+            assert_eq!(unit.unit.mResourceAmount, if id == 38 { 2000 } else { amount });
+            assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
+        });
+    }
+}
+
+#[test]
 fn near_creation_reuses_stored_sight_or_rebuilds_an_adjacent_selection() {
     let slot = PlayerId::new(1).unwrap();
     let source = SavedUnitId::from_parts(slot, 6).raw();
