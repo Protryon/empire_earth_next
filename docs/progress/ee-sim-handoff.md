@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 123, 2026-12-16. Code checkpoint `cf2b25f6bf`. Fetch `origin/rust`
+Round 126, 2026-12-17. Code checkpoint `45c6a3488a`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -127,6 +127,9 @@ removed from the count before measuring round 65.
 | 121 (`b52adec6af`) | 0 | 0 | 0 | 0 | 0 |
 | 122 (`781c2b6a21`) | 0 | 0 | 0 | 0 | 0 |
 | 123 (`cf2b25f6bf`) | 0 | 0 | 0 | 0 | 0 |
+| 124 (`14e5abdac0`) | 0 | 0 | 0 | 0 | 0 |
+| 125 (`26066cf32a`) | 0 | 0 | 0 | 0 | 0 |
+| 126 (`45c6a3488a`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -552,6 +555,9 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 121 | 14 | 15 | 29 | 1,023 |
 | 122 | 13 | 15 | 28 | 1,024 |
 | 123 | 13 | 15 | 28 | 1,012 |
+| 124 | 13 | 15 | 28 | 996 |
+| 125 | 13 | 15 | 28 | 994 |
+| 126 | 13 | 15 | 28 | 994 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -883,6 +889,18 @@ The roster writer keeps a shared World borrow through consecutive header and uni
 
 Selection edits now include player slots. Economy decisions read the controller, balances and hero count in the initiating phase. Group inspections fell from 52 to 39, class reads from 46 to 36, target inspections from 91 to 84 and unit records from 83 to 80. Goal commits grew from 47 to 48.
 
+## Round 124
+
+Production eligibility, player power grants, goal reference replacement, animation voices, image publication and cargo transitions use borrowed phases. Group inspections fell from 39 to 36, record commits from 29 to 23 and unit record calls from 80 to 75. Goal reads grew from 27 to 30.
+
+## Round 125
+
+Patrol goal creation, saving queues, loading unit records, CP favorites and passenger losses migrated. Step::for_owner fell from 249 to 247, target reads from 80 to 77, unit records from 75 to 74. Class reads grew from 35 to 38.
+
+## Round 126
+
+Integrated the base file API changes through 91f99dfcbe. Patrol and swap restoration, passenger placement, combat goal cloning, splash resolution, resource-center loading and terrain search now retain borrowed state through consecutive operations. Repaired the two cargo death fixtures using live complex units and checked the retired base before collecting class statistics.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -943,6 +961,12 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 126 evidence.** The Linux Rust gate and 4,476 focused tests passed with one ignored. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. All 28 scenarios, 16 reloads and the 686-tick continuation matched.
+
+**Round 125 evidence.** Two cargo fixtures failed. Resolved in round 126. Linux and MSVC Clippy, editor and six seed 2 profiles passed. The 28 scenarios, 16 reloads and 686 tick continuation matched.
+
+**Round 124 evidence.** The focused suite passed 4,450 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
 **Round 123 evidence.** The full Linux Rust gate, live tour, two-AI and LAN gates passed. The focused suite passed 4,435 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
