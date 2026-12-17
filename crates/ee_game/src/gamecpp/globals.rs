@@ -310,11 +310,12 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 41);
+        assert_eq!(NAMES.len(), 40);
         for retired in [
             "gDataPath",
             "gPhysicsSteppingUnit",
             "gCollisionPeriod",
+            "gCollisionDetectionUnit",
             "gGhostUnitsChanged",
             "gSightUpdatesEnabled",
             "gFreeCamera",
