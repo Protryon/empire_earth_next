@@ -9,8 +9,6 @@
 //! `managers.rs`'s process-wide state.
 
 use std::collections::BTreeMap;
-#[cfg(not(test))]
-use std::ffi::c_void;
 
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
@@ -274,12 +272,12 @@ mod game_host {
             }
         }
         fn texture_new(&self, manager: usize) -> usize {
-            cppobj::made::texture_make(manager as *mut c_void) as usize
+            cppobj::made::texture_make(manager).shared().handle()
         }
         fn texture_new_on_surface(&self, manager: usize, surface: usize) -> usize {
             // SAFETY: the manager passes a live surface of its screen
             let surface = unsafe { cppobj::SurfaceShell::from_handle(surface) }.expect("a surface");
-            cppobj::made::texture_make_on_surface(surface, manager as *mut c_void) as usize
+            cppobj::made::texture_make_on_surface(surface, manager).shared().handle()
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
             shell(texture).shared().count()
