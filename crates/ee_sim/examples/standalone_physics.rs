@@ -135,6 +135,8 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
     const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     let mut reference = Driver::with_ticks(123, ticks);
     let mut replay = Driver::with_ticks(123, ticks);
+    let mut delayed = Driver::with_ticks(123, ticks);
+    let mut inbox = Vec::new();
     let mut unrelated = Driver::with_ticks(456, ticks);
     let (mut uninterrupted, mut restored) = (Trace(OFFSET), Trace(OFFSET));
     let mut events = 0;
@@ -147,8 +149,8 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
     for tick in 1..=ticks {
         let commands = inputs(tick);
         processed += commands.len() as u32 + u32::from(tick.is_multiple_of(2) || (tick > 1 && tick % 8 == 1));
-        // Alternate scheduling. Only the reference delivers outputs to a
-        // connected sink. Neither standalone world has a presentation service.
+        // Alternate scheduling. The reference presents each batch at the
+        // end of its tick. The restored world never presents any outputs.
         let (expected, other, actual) = if tick.is_multiple_of(2) {
             let expected = reference.step_with_commands(true, commands);
             let other = unrelated.step(false);
@@ -161,6 +163,16 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
         assert_ne!(other.seed, expected.seed, "tick {tick}, unrelated RNG stream");
         assert_eq!(expected.clock.mNumTicksDone, tick);
         compare(tick, &expected, &actual);
+        let sampled = delayed.step_with_commands(true, commands);
+        compare(tick, &expected, &sampled);
+        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        assert_eq!(reference.present(tick * 1000, expected.events.iter().copied()), live);
+        inbox.extend(sampled.events);
+        if tick.is_multiple_of(13) || tick == ticks {
+            // The delay spans multiple ignition and finish batches. Present
+            // them in emission order using a different presentation clock.
+            assert_eq!(delayed.present(tick * 17, inbox.drain(..)), live);
+        }
         checksum = actual.checksum;
         assert_eq!(actual.processed, processed, "tick {tick}, input count");
         assert_eq!(
@@ -221,7 +233,7 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
 fn main() {
     let checkpoints = [24, 1027, 3072];
     let (trace, events, checksum) = replay(4096, &checkpoints);
-    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | lockstep {checksum:08x} | trace {trace:016x}");
+    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | presentation immediate/delayed/off | lockstep {checksum:08x} | trace {trace:016x}");
 }
 
 #[test]

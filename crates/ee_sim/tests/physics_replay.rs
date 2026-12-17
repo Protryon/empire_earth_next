@@ -92,6 +92,32 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
 }
 
 #[test]
+fn deferred_presentation_consumes_reserved_handles_without_changing_the_next_tick() {
+    let mut immediate = Driver::new(123);
+    let mut delayed = Driver::new(123);
+    let mut disabled = Driver::new(123);
+    let mut inbox = Vec::new();
+    for n in 1..=TICKS {
+        let expected = immediate.step(true);
+        let queued = delayed.step(true);
+        let headless = disabled.step(false);
+        assert_eq!(queued, expected, "delayed tick {n}");
+        assert_eq!(headless, expected, "headless tick {n}");
+        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        assert_eq!(immediate.present(n * 1000, expected.events), live);
+        inbox.extend(queued.events);
+        if n == 25 {
+            // Six notifications for the first two ignitions and their
+            // finishes, then four more across the checkpoint boundary.
+            assert_eq!(inbox.len(), 10);
+            assert_eq!(delayed.present(1, inbox.drain(..)), 0);
+        }
+    }
+    assert_eq!(delayed.present(2, inbox), 0);
+    assert_eq!(disabled.store.shared().clock.presentation_ms(), 0);
+}
+
+#[test]
 fn ordered_collision_inputs_change_scheduling_even_when_the_lockstep_sum_matches() {
     use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
     let mut live = Driver::new(123);

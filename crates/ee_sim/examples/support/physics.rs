@@ -62,7 +62,7 @@ impl OutputSink for Driver {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Event {
     Ignite(usize, EffectHandle),
     Finish(EffectHandle),
@@ -396,6 +396,33 @@ impl Driver {
             holders: self.ambient.map(|handle| world.unit_holders(world.unit_id_of_handle(handle).unwrap()).unwrap()),
             timers: self.ambient.map(|handle| world.units().get_by_handle(handle).unwrap().complex.mRottingAwayTime),
         })
+    }
+
+    /// A device-free consumer of the ordered fire notifications. Each passenger
+    /// has a stable presentation key. A reservation from simulation must be
+    /// reused even if the matching finish has already been emitted.
+    pub(super) fn present(&mut self, now_ms: u32, events: impl IntoIterator<Item = Event>) -> usize {
+        self.store.shared().clock.set_presentation_ms(now_ms);
+        let reserved = self.effects.last_handle();
+        for event in events {
+            match event {
+                Event::Ignite(slot, handle) => {
+                    let key = slot + 1;
+                    assert_eq!(self.effects.find(handle.0), 0);
+                    self.effects.add(key, false, handle.0);
+                    assert_eq!(self.effects.find(handle.0), key);
+                }
+                Event::Finish(handle) => {
+                    let key = self.effects.find(handle.0);
+                    assert_ne!(key, 0, "finish must follow ignition");
+                    self.effects.unlink(key);
+                    assert!(self.effects.erase(handle.0));
+                }
+            }
+        }
+        assert_eq!(self.effects.last_handle(), reserved, "presentation allocated an authoritative ID");
+        assert_eq!(self.effects.list_len(), self.effects.count());
+        self.effects.count()
     }
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
