@@ -188,9 +188,9 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     assert_eq!(h.unit(u).complex.mFlightTime, 0);
     assert_eq!(h.unit(u).rts.mTile, None);
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = false;
-    Retirement::Begin(id).run(&mut h);
+    assert!(BaseDestruction::begin(&mut h.world, id).finish().is_none());
     assert!(h.world.units().get(id).is_none());
-    Retirement::Begin(id).run(&mut h);
+    assert!(BaseDestruction::begin(&mut h.world, id).finish().is_none());
     assert_eq!(h.log, [ComplexReset]);
 }
 #[test]
@@ -386,7 +386,7 @@ fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
     assert!(!h.world.units().contains(id));
     assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
     assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), 0);
-    base.retire(&mut h);
+    assert!(base.finish().is_none());
 }
 
 #[test]

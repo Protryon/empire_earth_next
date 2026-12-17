@@ -183,22 +183,23 @@ impl BaseDestruction {
         Self(Retirement::AfterFree(unit).advance(world))
     }
 
-    pub(super) fn retire(self, lifecycle: &mut impl UnitRecords) {
-        if let Err(pending) = self.0 {
-            pending.verify();
-            pending.run(lifecycle);
-        }
+    /// Called outside the world borrow. Drop the detached entry here or
+    /// let the caller resume the same generation after verification.
+    pub(super) fn finish(self) -> Option<Retirement> {
+        let pending = self.0.err()?;
+        pending.verify();
+        Some(pending)
     }
 }
 
-struct BaseNode {
+pub(super) struct BaseNode {
     id: crate::ids::UnitId,
     handle: u64,
 }
 
 /// The base kind has no model callback. Release its node, clear the kind
 /// and detach in one borrow unless verification must run outside it.
-enum Retirement {
+pub(super) enum Retirement {
     AfterFree(u64),
     Begin(crate::ids::UnitId),
     RetryNode(BaseNode),
@@ -242,16 +243,8 @@ impl Retirement {
         }
     }
 
-    fn run(mut self, records: &mut impl UnitRecords) {
-        loop {
-            match records.records(|world| self.advance(world)) {
-                Ok(_) => return,
-                Err(next) => {
-                    next.verify();
-                    self = next;
-                }
-            }
-        }
+    pub(super) fn resume(self, world: &mut crate::World) -> BaseDestruction {
+        BaseDestruction(self.advance(world))
     }
 }
 
@@ -263,7 +256,7 @@ pub(super) fn clear(record: &mut crate::world::Unit) {
 #[cfg(test)]
 fn last_dereference(h: &mut impl Lifecycle, unit: u64) {
     h.free_node(unit);
-    Retirement::AfterFree(unit).run(h);
+    assert!(h.records(|world| BaseDestruction::after_free(world, unit)).finish().is_none());
 }
 fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -> bool {
     let foundation = complex && rec::unit_in(world, unit).is_some_and(|u| u.complex.mIsFoundation);
@@ -377,10 +370,6 @@ pub(super) fn allocate_unit(complex: bool) -> u64 {
 /// A complex unit enters its first reset in the edit that publishes it.
 pub(super) fn publish_complex(world: &mut crate::World) -> u64 {
     publish(world, new_record(true), true, true).1
-}
-
-pub(super) fn retire_unit(lifecycle: &mut impl UnitRecords, id: crate::ids::UnitId) {
-    Retirement::Begin(id).run(lifecycle);
 }
 
 /// Detach only the generation that reached its last reference. Return the entry
