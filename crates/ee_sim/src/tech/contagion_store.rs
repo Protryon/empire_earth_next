@@ -19,6 +19,7 @@ use crate::tech::contagion_save::{
     helper_checksum, helper_load, helper_save, manager_load, manager_save, ContagionFile, ContagionNumber,
     EeContagionHelperFields, ManagerLoad, ManagerSave,
 };
+use ee_base::fs::FileHandle;
 
 /// The capture's contagion events (`EEContagionCaptureOp`, ee/EETechCapture.h) the store sends itself.
 const EVENT_SPREAD: i32 = 1;
@@ -107,11 +108,11 @@ pub trait ContagionIo {
     /// The calamity's class's contagion functor.
     fn calamity_functor(&mut self, calamity: u64) -> u64;
     /// The calamity's `DumpOutOfSynch` to the file.
-    fn calamity_dump(&mut self, calamity: u64, file: u64);
+    fn calamity_dump(&mut self, calamity: u64, file: FileHandle);
     /// The text written to the out-of-sync dump file.
-    fn text(&mut self, file: u64, text: &str);
+    fn text(&mut self, file: FileHandle, text: &str);
     /// A number read from or written to the file; the `FSFile` result.
-    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32;
+    fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32;
 }
 
 pub struct ContagionSession<'a, W> {
@@ -686,7 +687,13 @@ impl EeContagionHelper {
     }
 
     /// `Load`: the unit ids, the id, the timers (the update timer from 0.231 on); the first read error.
-    pub fn load<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, file: u64, major: u32, minor: u32) -> i32 {
+    pub fn load<W: ContagionIo>(
+        &mut self,
+        w: &mut ContagionSession<'_, W>,
+        file: FileHandle,
+        major: u32,
+        minor: u32,
+    ) -> i32 {
         helper_load(&mut HelperStream { io: &mut w.io, file }, &mut self.unit_ids, &mut self.fields, major, minor)
     }
 }
@@ -707,7 +714,7 @@ impl HelperArchive {
     }
 
     /// `DumpOutOfSynch`.
-    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: u64) {
+    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: FileHandle) {
         let mut s = format!(
             "\nOUT OF SYNCH DUMP:  Contangion Helper id is {}\nOUT OF SYNCH DUMP:  Contangion Helper time since last \
              spread: {:.6}\nOUT OF SYNCH DUMP:  Contangion Helper unit list size is {}\n",
@@ -722,14 +729,14 @@ impl HelperArchive {
         io.calamity_dump(self.calamity, file);
     }
 
-    pub fn save<W: ContagionIo>(&self, io: &mut W, file: u64) -> i32 {
+    pub fn save<W: ContagionIo>(&self, io: &mut W, file: FileHandle) -> i32 {
         helper_save(&mut HelperStream { io, file }, &self.ids, &self.fields)
     }
 }
 
 struct HelperStream<'a, W> {
     io: &'a mut W,
-    file: u64,
+    file: FileHandle,
 }
 
 impl<W: ContagionIo> ContagionFile for HelperStream<'_, W> {
@@ -742,7 +749,7 @@ impl<W: ContagionIo> ContagionFile for HelperStream<'_, W> {
 struct ManagerStream<'a, 'session, W: ContagionIo> {
     manager: &'a mut EeContagionManager,
     world: &'a mut ContagionSession<'session, W>,
-    file: u64,
+    file: FileHandle,
     major: u32,
     minor: u32,
 }
@@ -770,7 +777,7 @@ struct ArchiveStream<'a, W> {
     active: &'a [usize],
     archive: &'a ContagionArchive,
     io: &'a mut W,
-    file: u64,
+    file: FileHandle,
 }
 
 impl<W: ContagionIo> ContagionFile for ArchiveStream<'_, W> {
@@ -888,7 +895,7 @@ impl EeContagionManager {
     pub fn load<W: ContagionIo>(
         &mut self,
         w: &mut ContagionSession<'_, W>,
-        file: u64,
+        file: FileHandle,
         major: u32,
         minor: u32,
         counter: bool,
@@ -941,7 +948,7 @@ impl ContagionArchive {
     }
 
     /// `DumpOutOfSynch`.
-    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: u64) {
+    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: FileHandle) {
         io.text(
             file,
             &format!(
@@ -956,7 +963,7 @@ impl ContagionArchive {
     }
 
     /// Keep the original active-calamity ordering, counter version and first error.
-    pub fn save<W: ContagionIo>(&self, io: &mut W, file: u64, counter: bool, active: &[usize]) -> i32 {
+    pub fn save<W: ContagionIo>(&self, io: &mut W, file: FileHandle, counter: bool, active: &[usize]) -> i32 {
         manager_save(&mut ArchiveStream { active, archive: self, io, file }, self.next_id, counter)
     }
 }

@@ -110,7 +110,7 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, mut file: Fil
             if result != 0 {
                 break;
             }
-            result = image.write(file);
+            result = image.write(file).code();
         }
     }
     result

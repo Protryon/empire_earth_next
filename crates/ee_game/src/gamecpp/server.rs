@@ -4,6 +4,7 @@
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::gamecpp::pobj;
+use ee_base::fs::FileHandle;
 use std::ffi::c_void;
 
 use ee_sim::netmsg::session::*;
@@ -71,7 +72,7 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
             let checksum = super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum as u32;
             if let Some(s) = n(f).server {
                 // (nothing waits on the transfer's id; a slot that takes none gets no file)
-                s.xfer_file_to_client(file.raw(), checksum, send_to).ok();
+                s.xfer_file_to_client(file, checksum, send_to).ok();
             }
         }
     }
@@ -96,14 +97,14 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
 }
 
 /// EEClient::CreateXferFile: the file a transfer writes (a saved game, scenario or campaign by its extension, under
-/// the data folder); zero for another extension, a name under five characters, a file already there with the same
+/// the data folder); None for another extension, a name under five characters, a file already there with the same
 /// checksum, or one that cannot be created and opened for writing.
-pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
+pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> Option<FileHandle> {
     let wide = WStr::from_text(name);
     let name = wide.0;
     let length = wstr::len(name);
     if length < 5 {
-        return 0;
+        return None;
     }
     let extension = sd::last_characters(name, length);
     let file = super::file_spec_new();
@@ -112,7 +113,7 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
         Some(folder) => folder,
         None => {
             sd::file_free(file);
-            return 0;
+            return None;
         }
     };
     sd::file_set_data_directory(file, folder);
@@ -135,9 +136,9 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
     };
     if !ok {
         sd::file_free(file);
-        return 0;
+        return None;
     }
-    file.raw()
+    Some(file)
 }
 
 /// EEClient::HandleConnectionTimeoutWarning: the server migration's countdown in the chat log ("host not

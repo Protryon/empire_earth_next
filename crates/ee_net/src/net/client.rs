@@ -15,6 +15,8 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+use ee_base::fs;
+
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
 use crate::net::recplay::{RecPlay, MODE_PLAYING};
@@ -156,16 +158,16 @@ pub trait ClientHost: QHost {
     /// Take a snapshot of the transfer block before calling into the file system.
     fn msg_xfer_data(&self, m: Msg) -> Vec<u8>;
 
-    /// Write the valid portion of the received block.
-    fn fsfile_write(&self, f: FileH, data: &[u8], written: &mut u32) -> i32;
-    fn fsfile_close(&self, f: FileH);
-    fn fsfile_delete(&self, f: FileH);
+    /// Write the valid portion of the received block; `written` is the count written (0 on a failure).
+    fn fsfile_write(&self, f: Self::File, data: &[u8], written: &mut u32) -> fs::Result<()>;
+    fn fsfile_close(&self, f: Self::File);
+    fn fsfile_delete(&self, f: Self::File);
     /// `delete` of the received file
-    fn fsfile_free(&self, f: FileH);
+    fn fsfile_free(&self, f: Self::File);
 
     // the C++ class's virtual members (the game's EEClient)
-    /// Create the destination from the unpadded file name.
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> FileH;
+    /// Create the destination from the unpadded file name (None: no file made).
+    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<Self::File>;
     fn is_playback_recording_session(&self) -> bool;
     fn connect_timeout(&self) -> u32;
     fn client_slot(&self) -> u8;
@@ -201,6 +203,7 @@ impl<H: ClientHost> ClientQ<H> {
 impl<H: ClientHost> QHost for ClientQ<H> {
     type Event = H::Event;
     type Thread = H::Thread;
+    type File = H::File;
     fn time(&self) -> u32 {
         self.c().host.time()
     }
@@ -269,28 +272,28 @@ impl<H: ClientHost> QHost for ClientQ<H> {
             }
         }
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+    fn file_create(&self, f: H::File) -> fs::Result<()> {
         self.c().host.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+    fn file_delete(&self, f: H::File) -> fs::Result<()> {
         self.c().host.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+    fn file_open(&self, f: H::File, access: FileAccess) -> fs::Result<()> {
         self.c().host.file_open(f, access)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: H::File) {
         self.c().host.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
+    fn file_write(&self, f: H::File, data: &[u8]) -> fs::Result<()> {
         self.c().host.file_write(f, data)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+    fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
         self.c().host.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
+    fn file_read_u32(&self, f: H::File, value: &mut u32) -> fs::Result<()> {
         self.c().host.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
+    fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<()> {
         self.c().host.file_read(f, buf)
     }
 }
@@ -699,7 +702,7 @@ impl<H: ClientHost> Client<H> {
         let mut timed_out = false;
         let mut xfer_buffer: Vec<u8> = Vec::new();
         let mut xfer_received: u32 = 0;
-        let mut file: FileH = 0;
+        let mut file: Option<H::File> = None;
         let mut last_time: u32 = 0;
         let mut elapsed: u32 = 0;
         let mut timeout: u32 = SILENCE_STEP;
@@ -794,7 +797,7 @@ impl<H: ClientHost> Client<H> {
                                 };
                                 xfer_id = id;
                                 file = self.host.create_xfer_file(name, file_size);
-                                if file == 0 {
+                                if file.is_none() {
                                     let slot = self.host.client_slot();
                                     let values = [slot as u32, percent_done, xfer_id, status_id];
                                     let s = self.host.msg_new(MSG_XFER_STATUS, &values);
@@ -802,11 +805,11 @@ impl<H: ClientHost> Client<H> {
                                 }
                             }
                             1 => {
-                                if file != 0 {
+                                if let Some(file) = file {
                                     let data = self.host.msg_xfer_data(x);
                                     let n = self.host.msg_get(x, XFER_DATA_SIZE) as u32;
                                     if let Some(payload) = data.get(..n as usize) {
-                                        self.host.fsfile_write(file, payload, &mut received);
+                                        let _ = self.host.fsfile_write(file, payload, &mut received);
                                     }
                                 } else {
                                     xfer_id = 0xffff;
@@ -816,16 +819,18 @@ impl<H: ClientHost> Client<H> {
                                     self.local_user_input(s, SLOT_SERVER);
                                 }
                             }
-                            2 if file != 0 => {
-                                self.host.fsfile_close(file);
-                                self.host.fsfile_free(file);
-                                file = 0;
+                            2 => {
+                                if let Some(file) = file.take() {
+                                    self.host.fsfile_close(file);
+                                    self.host.fsfile_free(file);
+                                }
                             }
-                            3 if file != 0 => {
-                                self.host.fsfile_close(file);
-                                self.host.fsfile_delete(file);
-                                self.host.fsfile_free(file);
-                                file = 0;
+                            3 => {
+                                if let Some(file) = file.take() {
+                                    self.host.fsfile_close(file);
+                                    self.host.fsfile_delete(file);
+                                    self.host.fsfile_free(file);
+                                }
                             }
                             _ => {}
                         }
