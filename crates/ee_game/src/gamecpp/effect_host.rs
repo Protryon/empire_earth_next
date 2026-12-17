@@ -23,7 +23,7 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord};
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
+use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit, GoalSegment};
 use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
@@ -607,8 +607,8 @@ pub fn ee_gamecpp_fx_damaged_tick(
 
 // ---- the goal markers' questions
 
-/// Resolve the selected member again for each question. A location
-/// callback can alter both its group membership and the queue.
+/// Resolve membership again after each marker creation. The selected
+/// group and its queues can change while a marker is being created.
 fn goal_unit<R>(
     owner: &dyn GameWorld,
     group: Option<ee_sim::ids::GroupId>,
@@ -621,17 +621,15 @@ fn goal_unit<R>(
     })
 }
 
-pub fn ee_gamecpp_fx_goal_player(
-    owner: &dyn GameWorld,
-    player: u32,
-) -> (Option<ee_sim::ids::GroupId>, EeGfxGoalPlayer) {
+pub fn ee_gamecpp_fx_goal_player(owner: &dyn GameWorld) -> (u32, Option<ee_sim::ids::GroupId>, EeGfxGoalPlayer) {
     owner.inspect(|world| {
-        let player = ee_sim::world::WorldView::from_world(world)
-            .and_then(|view| view.player_in(world, player as usize))
-            .expect("live marker player");
+        let view = ee_sim::world::WorldView::from_world(world).expect("live marker world");
+        let index = view.current_player_index() as u32;
+        let player = view.player_in(world, index as usize).expect("live marker player");
         let group = ee_sim::ids::GroupId::from_raw(player.selected_group_handle());
         let epoch = player.tech_tree_in(world).map_or(0, |t| t.current_epoch());
         (
+            index,
             group,
             EeGfxGoalPlayer {
                 late_epoch: epoch >= FX_EPOCH_ATOMIC_WW2,
@@ -676,107 +674,74 @@ pub fn ee_gamecpp_fx_goal_count(
         .expect("live unit goal queue")
 }
 
-/// A goal's kind, automatic waypoint, garrison container or attack target, and location.
+/// Visual locations, automatic waypoints and held targets are all pure
+/// reads. Project the entire segment before creating any marker effects.
 pub fn ee_gamecpp_fx_goal_step(
     owner: &dyn GameWorld,
     group: Option<ee_sim::ids::GroupId>,
-    unit: u32,
-    queue: u32,
-    goal: u32,
+    segment: GoalSegment,
 ) -> EeGfxGoalStep {
-    let (g, kind, auto_waypoint) = goal_unit(owner, group, unit, |world, u| {
-        let g = u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0);
-        let kind = world.goals().get_raw(g).map_or(0, |r| i64::from(r.kind));
-        let auto = kind == FX_GOAL_LOCATION && ee_sim::units::goal_calls::location_goal_of_in(world, g).auto_waypoint;
-        Some((g as P, kind, auto))
-    })
-    .expect("live unit goal queue");
-    let mut step = EeGfxGoalStep { kind: kind as u32, auto_waypoint, ..Default::default() };
-    if auto_waypoint {
-        return step;
-    }
-    let to = super::goal_location(owner, g);
-    step.to = to;
-    let cast = if kind == FX_GOAL_LOAD_GARRISON {
-        super::goal_cast(owner, g, 12)
-    } else if kind == FX_GOAL_ATTACK_UNIT {
-        super::goal_cast(owner, g, 2)
-    } else {
-        0
-    };
-    if cast != 0 {
-        step.has_target = true;
-        let target = if kind == FX_GOAL_LOAD_GARRISON {
-            ee_sim::units::goal_obj::invoke_in(
-                owner,
-                cast as u64,
-                ee_sim::units::rust_goal::GoalAction::LoadFields,
-                (0, 0),
-            ) as P
-        } else {
-            ee_sim::combat::goal_attack::attack_of_for(owner, cast as u64).target as P
+    use ee_sim::units::goal_calls;
+    goal_unit(owner, group, segment.unit, |world, unit| {
+        let queue = unit.owned_goal_queue(segment.queue as usize)?;
+        let goal = queue.goal(segment.goal as usize).unwrap_or(0);
+        let kind = world.goals().get_raw(goal).map_or(0, |r| i64::from(r.kind));
+        let mut step = EeGfxGoalStep { kind: kind as u32, ..Default::default() };
+        if kind == FX_GOAL_LOCATION && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
+            step.auto_waypoint = true;
+            return Some(step);
+        }
+        let location = |g| {
+            let [x, y, z] = goal_calls::visual_location_in(world, g);
+            Ge3DPoint { x, y, z }
         };
-        step.target = read_unit_in(owner, super::records::UnitKey::Handle(target), |world, u| {
-            world.units().id_of_handle(u.as_handle())
-        });
-    }
-    step
-}
-
-pub fn ee_gamecpp_fx_goal_location(
-    owner: &dyn GameWorld,
-    group: Option<ee_sim::ids::GroupId>,
-    unit: u32,
-    queue: u32,
-    goal: u32,
-) -> Option<Ge3DPoint> {
-    let previous = goal_unit(owner, group, unit, |_, u| {
-        Some(u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0) as P)
+        step.to = location(goal);
+        if matches!(kind, FX_GOAL_LOAD_GARRISON | FX_GOAL_ATTACK_UNIT) {
+            step.has_target = true;
+            step.target = goal_calls::visual_target_in(world, goal);
+        }
+        let previous = segment.previous.and_then(|index| queue.goal(index as usize));
+        step.from = match previous {
+            Some(g) if g != 0 => location(g),
+            _ => {
+                let at = if segment.on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
+                position(&at.physical_model.location)
+            }
+        };
+        if let Some(target) = segment.target(&step) {
+            step.target = Some(goal_target(world, target, &mut step.to)?);
+        }
+        Some(step)
     })
-    .expect("live unit goal queue");
-    (previous != 0).then(|| super::goal_location(owner, previous))
-}
-
-pub fn ee_gamecpp_fx_goal_unit_location(
-    owner: &dyn GameWorld,
-    group: Option<ee_sim::ids::GroupId>,
-    unit: u32,
-    on_tile: bool,
-) -> Ge3DPoint {
-    goal_unit(owner, group, unit, |world, unit| {
-        let at = if on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
-        Some(position(&at.physical_model.location))
-    })
-    .expect("live goal unit or its container")
+    .expect("live goal marker queue, endpoints and target")
 }
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
-pub fn goal_target(
-    owner: &dyn GameWorld,
-    target: ee_sim::ids::UnitId,
-    mut to: Ge3DPoint,
-) -> (ee_sim::ids::UnitId, Ge3DPoint) {
-    let (t, outer_id, class) = read_unit_in(owner, super::records::UnitKey::Id(target), |world, u| {
-        let units = world.units();
-        let handle = u.as_handle() as P;
-        let (outer, id) =
-            if u.rts.mTileNode.is_some() { outer_part_with_id_in(units, target, handle) } else { (handle, target) };
-        let class = units.get(id)?.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle() as P);
-        Some((outer, id, class))
-    })
-    .expect("live effect target");
-    if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
-        let on_tile = crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0;
-        let at = on_tile.then(|| cx_location(complex_of_in(owner, t)));
-        let size = class_fields(class).mTileSize as f32;
-        if let Some(at) = at {
+fn goal_target(world: &ee_sim::World, target: ee_sim::ids::UnitId, to: &mut Ge3DPoint) -> Option<ee_sim::ids::UnitId> {
+    let units = world.units();
+    let unit = units.get(target)?;
+    let outer = if unit.rts.mTileNode.is_some() {
+        outer_part_with_id_in(units, target, unit.as_handle() as P).1
+    } else {
+        target
+    };
+    let part = units.get(outer)?;
+    if let Some(class) = part
+        .unit
+        .mUnitClass
+        .and_then(|id| world.class(id))
+        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory as usize))
+    {
+        if part.rts.mTileNode.is_some() {
+            let at = &units.get(part.unit.mComplexUnit?)?.physical_model.location;
             to.x = at.x();
             to.y = at.y();
         }
+        let size = class.fields.mTileSize as f32;
         to.x = to.x + size * 0.5 - 0.25;
         to.y = to.y - size * 0.5 + 0.25;
     }
-    (outer_id, to)
+    Some(outer)
 }
 
 pub fn goal_ground(_: &dyn GameWorld, at: &Ge3DPoint) -> Option<Ge3DPoint> {
