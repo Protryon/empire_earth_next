@@ -18,6 +18,38 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
 
+/// A deck correction and its new route belong to the same aircraft generation.
+pub(super) enum RoutePlan {
+    Edit(mv::RouteEdit),
+    Dock(u64),
+    OrientAndDock(ee_base::math::types::GeOrientation),
+}
+
+impl RoutePlan {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let note = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+            let class = match self {
+                Self::Edit(route) => {
+                    route.install(&mut step);
+                    return None;
+                }
+                Self::Dock(class) => class,
+                Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
+            };
+            let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
+            let to = super::cls_carrier_host::dock_target(&mut step);
+            mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
+            if note.is_on() {
+                note.s(step.world, unit);
+            }
+            Some(note)
+        });
+        if let Some(note) = note {
+            note.commit();
+        }
+    }
+}
+
 impl MoveHost for ClsGame<'_> {
     fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
         use super::uu::PlacementReader;
@@ -260,7 +292,7 @@ impl MoveHost for ClsGame<'_> {
         waypoints::drop_path(self.owner, unit);
     }
     fn install_route(&mut self, unit: u64, route: mv::RouteEdit) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| route.install(step));
+        RoutePlan::Edit(route).apply(self.owner, unit);
     }
     fn clear_bounded_tiles(&mut self, unit: u64) {
         self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());

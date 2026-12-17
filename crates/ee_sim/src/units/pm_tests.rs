@@ -1152,7 +1152,22 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
         0
     );
     let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
-    assert_eq!(UnitStep::new(&mut world, object, false).orient_on_deck(orientation), receiver);
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 8;
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (tile, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(5, 0, Some(tile));
+    world.install_map(map);
+    let seed = world.shared.random.seed();
+    let mut step = UnitStep::new(&mut world, object, false);
+    assert_eq!(step.orient_on_deck(orientation), receiver);
+    step.drop_path();
+    let to = crate::units::cls_carrier::dock_point(&base.carrier_pose, None);
+    crate::units::cls_move::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
+    let plane = world.units().get(pid).unwrap();
+    assert_eq!(plane.waypoints.as_deref().unwrap().locations()[0][0], 5.);
+    assert_eq!(world.shared.random.seed(), seed);
     assert_eq!(world.units().get(pid).unwrap().complex.mOrientation.yaw, 0.5);
 }
 

@@ -380,12 +380,12 @@ pub fn ee_units_ucn_return_to_airport(owner: &dyn GameWorld, class: u64, unit: u
 }
 
 /// `RouteDockWaypoint` (note 20).
-pub fn ee_units_ucn_route_dock_waypoint(owner: &dyn GameWorld, class: u64, unit: u64) {
-    let n = begin(owner, CaptureTag::RouteDockWaypoint, |n, w| {
+pub(super) fn dock_inputs(w: &crate::World, class: u64, unit: u64) -> Note {
+    let mut n = note(w, CaptureTag::RouteDockWaypoint);
+    if n.is_on() {
         n.c(w, class).s(w, unit).home(w, unit);
-    });
-    crate::units::cls_carrier_host::ee_units_cr_route_dock_waypoint(owner, unit);
-    ResultNote::State(unit).commit(owner, n);
+    }
+    n
 }
 
 /// `IsBombOnTarget` (note 17).
