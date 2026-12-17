@@ -607,24 +607,21 @@ fn the_reload_range_is_read_once() {
     world.shared.random.set_seed(37);
     let expected = ee_base::random::RandomStream::default();
     expected.set_seed(37);
-    let mut h = Mock::default()
-        .answer(Trace::ReloadRange, 0, 0, bits(0.5))
-        .answer(Trace::ReloadRange, 0, 1, bits(1.5))
-        .answer(Trace::FloatToLong, 0, bits((expected.generate() + 0.5) * 100.0), 200)
-        .answer(Trace::FloatToLong, 0, bits((expected.generate() + 0.5) * 100.0), 201);
+    let mut h = Mock::default().answer(Trace::ReloadRange, 0, 0, bits(0.5)).answer(Trace::ReloadRange, 0, 1, bits(1.5));
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for _ in 0..2 {
-        Reload::prepare(
-            crate::units::step::UnitStep::new(&mut world, U, false),
+        let timer = Reload::prepare(
+            crate::units::step::UnitStep::new(&mut world, handle, false),
             crate::combat::world::ReloadSource::Goal(100),
             |_| h.reload_range(U),
         )
         .unwrap()
-        .draw(&mut h, U);
+        .draw();
+        assert!(timer.commit(crate::units::step::UnitStep::retained(&mut world, key)).is_none());
+        let expected_time = ee_base::math::um::lrintf((expected.generate() + 0.5) * 100.);
+        assert_eq!(world.units().get(key).unwrap().complex.mReloadTimer, expected_time);
     }
     assert_eq!(h.count(Trace::ReloadRange), 2);
-    assert_eq!(h.count(Trace::SetReloadTimer), 2);
-    assert!(h.asked(Trace::SetReloadTimer, 0, 200));
-    assert!(h.asked(Trace::SetReloadTimer, 0, 201));
     assert_eq!(world.shared.random.seed(), expected.seed());
 }
 
