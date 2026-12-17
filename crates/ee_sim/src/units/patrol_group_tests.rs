@@ -43,29 +43,23 @@ impl PatrolGroupHost for Mock<'_> {
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
         (major, minor) >= (0, 254)
     }
-    fn write_u32(&mut self, value: u32) -> i32 {
+    fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()> {
         self.file.push(value);
-        0
+        Ok(())
     }
-    fn write_bool(&mut self, value: bool) -> i32 {
+    fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
         self.file.push(value as u32);
-        0
+        Ok(())
     }
-    fn read_u32(&mut self, value: &mut u32) -> i32 {
+    fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
         if self.fail_read_at == Some(self.read_at) || self.read_at >= self.file.len() {
-            return 5;
+            return Err(ee_base::fs::Error::AlreadyOpen);
         }
-        *value = self.file[self.read_at];
         self.read_at += 1;
-        0
+        Ok(self.file[self.read_at - 1])
     }
-    fn read_bool(&mut self, value: &mut bool) -> i32 {
-        let mut v = 0;
-        let r = self.read_u32(&mut v);
-        if r == 0 {
-            *value = v != 0;
-        }
-        r
+    fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
+        Ok(self.read_u32()? != 0)
     }
 }
 
@@ -78,7 +72,7 @@ fn a_broken_patrol_archive_preserves_read_ids_and_reserves_its_number() {
         host.file = vec![88, 2, 23, 44, 1, 1, 77];
         host.fail_read_at = Some(fail);
         let (handle, result) = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(&mut groups);
-        assert_eq!(result, 5);
+        assert_eq!(result, Err(ee_base::fs::Error::AlreadyOpen));
         assert_eq!(groups.next_id, fail as u32 + 1);
         let record = groups.get_raw(handle).unwrap();
         assert_eq!(record.fields.id, if fail == 0 { 0 } else { 88 });
@@ -423,10 +417,10 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
         ids: vec![0x0100_0001, 0x0100_0002],
         next_id: 40,
     };
-    assert_eq!(save(record(), 0, 253, &mut host), 0);
+    assert_eq!(save(record(), 0, 253, &mut host), Ok(()));
     assert_eq!(host.file, [9, 2, 0x0100_0001, 0x0100_0002, 1]);
     host.file.clear();
-    assert_eq!(save(record(), 0, 254, &mut host), 0);
+    assert_eq!(save(record(), 0, 254, &mut host), Ok(()));
     assert_eq!(host.file, [9, 2, 0x0100_0001, 0x0100_0002, 1, 1, 40]);
     let mut header = FakeWorld::default();
     let mut world = crate::World::new();
@@ -445,7 +439,7 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let (group, result) =
         RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(world.patrol_groups_mut());
-    assert_eq!(result, 0);
+    assert_eq!(result, Ok(()));
     assert_eq!(world.patrol_groups().next_id, 40);
     let old = new_group_in(world.patrol_groups_mut());
     world.units_mut().get_by_handle_mut(b).unwrap().complex.mPatrolGroup = PatrolGroupId::from_raw(old);
@@ -513,7 +507,7 @@ fn archive_transfers_one_reference_and_cleans_up_only_partial_points_on_error() 
     host.fail_read_at = Some(3);
     let partial = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host);
     let (failed, status) = owner.update(|world| partial.publish(world, player)).unwrap_err();
-    assert_eq!(status, 5);
+    assert_eq!(status, ee_base::fs::Error::AlreadyOpen);
     assert!(dereference(owner, failed, &mut host));
     assert_eq!(host.log, ["group 17 0", "kill 17 false"]);
     owner.inspect(|world| {
