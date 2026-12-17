@@ -158,6 +158,31 @@ pub(super) struct Strike {
     hunt: Option<Hunt>,
 }
 
+impl Strike {
+    /// The trace observer can replace the victim or kill the attacker.
+    /// Apply a drawn roll only to its original key, then read live health.
+    fn settle(
+        &self,
+        world: &mut crate::World,
+        source: Option<crate::ids::UnitId>,
+        roll: Option<crate::units::cls_status::DamageRoll>,
+    ) -> Result<(), crate::units::cls_status::Recoil> {
+        if let Some(roll) = roll {
+            roll.apply_in(world);
+        } else if self.react {
+            if let Some(recoil) = world
+                .units()
+                .get_by_handle(self.hit.target)
+                .and_then(|victim| crate::units::cls_status::Recoil::prepare(world, victim))
+            {
+                return Err(recoil);
+            }
+        }
+        self.hit.settle_in(world, source, self.hunt);
+        Ok(())
+    }
+}
+
 pub(super) trait DamageHost: WorldHost {
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample;
     fn record_factors(&self, sample: &DamageSample);
@@ -186,7 +211,6 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         // No callback separates a splash settlement from the next tile read.
         // Re-resolve the source after TakeHit, including its kill count.
         let mut area = None;
-        let mut immune = None;
         let step = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
             let trace = self.trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&world.shared));
@@ -200,7 +224,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
                 }
                 let complex = super::reads::stored_complex(world, target).unwrap_or(0);
                 if let Some(effect) = immunity(world, source.unit_type, complex) {
-                    immune = Some((complex, effect));
+                    show_immunity(world, complex, effect);
                     return HitStep::Direct;
                 }
                 plan.start(complex, hit_class(world, class, unit), [source.tile_x, source.tile_y]);
@@ -208,7 +232,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             if let Some(scan) = &mut plan.scan {
                 if let Some(victim) = scan.next(&AreaMap { world, unit }) {
                     if let Some(effect) = immunity(world, source.unit_type, victim) {
-                        immune = Some((victim, effect));
+                        show_immunity(world, victim, effect);
                     } else {
                         plan.sample = Some(DamageSample::read(world, class, [unit, victim], &plan.splash_call()));
                     }
@@ -223,9 +247,6 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             plan.prepare_direct(|call| DamageSample::read(world, class, [unit, target], call));
             HitStep::Direct
         });
-        if let Some((victim, effect)) = immune {
-            show_immunity(owner, victim, effect);
-        }
         if let Some((recording, snapshot)) = area {
             snapshot.commit(recording, plan.tile, plan.class.radius, plan.class.friendly_factor > 0.);
         }
@@ -236,29 +257,28 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         use super::capture_units::game::ActionSample;
         let (unit, target) = (plan.unit, plan.target);
         let owner = self.action_session();
-        let roll = strike.as_ref().and_then(|strike| {
-            let hit = strike.hit;
-            hit.deliver(owner);
-            if strike.react {
-                crate::units::cls_status::DamageRoll::draw(owner, hit.target)
-            } else {
-                None
+        if let Some(strike) = &strike {
+            strike.hit.deliver(owner);
+        }
+        // Most hits settle in the first post-damage borrow. Only a live,
+        // moving space unit needs a break for the two recoil draws.
+        let mut roll = None;
+        let (sample, idle) = loop {
+            let result: Result<_, crate::units::cls_status::Recoil> =
+                crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                    if let Some(strike) = &strike {
+                        strike.settle(step.world, step.key, roll.take())?;
+                    }
+                    let sample = ActionSample::read(step.world, unit, target);
+                    let idle = plan.kind == HitKind::CapitalSpecial
+                        && !super::retaliation::can_attack_in(step.world, unit, target);
+                    Ok((sample, idle))
+                });
+            match result {
+                Ok(done) => break done,
+                Err(recoil) => roll = Some(recoil.draw()),
             }
-        });
-        // Both damage and draws can reenter. Settle only after both, then
-        // capture the updated experience and food before another callback.
-        let (sample, idle) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            if let Some(roll) = roll {
-                roll.apply_in(step.world);
-            }
-            if let Some(strike) = strike {
-                strike.hit.settle_in(step.world, step.key, strike.hunt);
-            }
-            let sample = ActionSample::read(step.world, unit, target);
-            let idle =
-                plan.kind == HitKind::CapitalSpecial && !super::retaliation::can_attack_in(step.world, unit, target);
-            (sample, idle)
-        });
+        };
         if let Some(sample) = sample {
             sample.commit(super::world_views::XA_APPLY_HIT, 0);
         }
@@ -417,9 +437,9 @@ fn immunity(world: &crate::World, kind: Option<u32>, victim: u64) -> Option<usiz
 }
 
 #[cfg(not(test))]
-fn show_immunity(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64, effect: usize) {
+fn show_immunity(world: &mut crate::World, victim: u64, effect: usize) {
     if effect != 0 {
-        crate::units::host_fwd::emit_unit_effect(owner, victim, effect as u64, false);
+        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect as u64, false));
     }
 }
 

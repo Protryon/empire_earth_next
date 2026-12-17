@@ -94,20 +94,10 @@ pub(crate) fn approved_production(
     crate::units::player::refs_of(owner, p)?.economy(|e| e.approved_production(order, check, wonder, reason))
 }
 
-/// `EEPlayer::Pay`.
-pub fn own_pay(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, tech: u64, unit_type: i32, fraction: f32) {
-    #[cfg(not(test))]
-    if let Some(refs) = crate::units::player::refs_of(owner, p) {
-        refs.economy(|e| e.pay(tech, unit_type, fraction));
-    }
-}
-
-/// `EEPlayer::PayImprovement`.
-pub fn own_pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, class: u64, improvement: i32) {
-    #[cfg(not(test))]
-    if let Some(refs) = crate::units::player::refs_of(owner, p) {
-        refs.economy(|e| e.pay_improvement(class, improvement));
-    }
+/// Charge an order that enters without an existing player edit.
+#[cfg(not(test))]
+pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
+    super::player::PlayerEdit::run(owner, player, |edit| cp::pay_in(edit.world, player, tech, unit_type, fraction));
 }
 
 /// Base bookkeeping also used by computer players before their AI notifications.
@@ -269,9 +259,6 @@ impl super::player::PlayerMutation for Stranded {
         player.computer_mut().expect("computer player").fields.lists_mut().kill.push(id);
     }
 }
-
-#[cfg(not(test))]
-pub use crate::cp::player_game::{epoch_media, pay, pay_improvement};
 
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]

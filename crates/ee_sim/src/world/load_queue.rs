@@ -1,5 +1,5 @@
 //! First-tick work belongs to the receiving session. The driver executes
-//! one task at a time and releases the World before resolving external work.
+//! adjacent edits together and releases the World before resolving external work.
 
 use super::{GameWorld, LoadPhase};
 use crate::tech::{
@@ -30,6 +30,8 @@ pub enum RestoreRecord {
 /// First-tick work is saved data. Only the receiving driver supplies a
 /// World and executes the steps that must run between exclusive borrows.
 pub(crate) enum WorldFixup {
+    #[cfg(not(test))]
+    ServerStart,
     Clock {
         tick: u32,
         seed: u32,
@@ -136,6 +138,11 @@ impl OutsideWorld {
 impl WorldFixup {
     pub(crate) fn apply(self, world: &mut crate::World) -> Option<OutsideWorld> {
         match self {
+            #[cfg(not(test))]
+            Self::ServerStart => {
+                world.start_offline_projectiles();
+                world.shared.restore_loaded_seed();
+            }
             Self::Clock { tick, seed } => {
                 world.shared.random.set_seed(seed);
                 world.shared.clock.update(|clock| clock.mCurrentTick = tick);
@@ -342,29 +349,64 @@ impl LoadQueue {
     /// Detach one phase at a time. Restore work can enqueue a resolution
     /// for this tick. New work for a detached phase waits for the next tick.
     /// No lock survives a yield to the driver.
+    fn batches(&self) -> impl Iterator<Item = Vec<RestoreTask>> + '_ {
+        [LoadPhase::Restore, LoadPhase::Resolve].into_iter().map(|phase| std::mem::take(self.pending().batch(phase)))
+    }
+
+    #[cfg(test)]
     fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
-        [LoadPhase::Restore, LoadPhase::Resolve]
-            .into_iter()
-            .flat_map(|phase| std::mem::take(self.pending().batch(phase)))
+        self.batches().flatten()
+    }
+
+    /// Only the standalone server binds pending shot endpoints. Start
+    /// before the first host record even on an idle or empty turn.
+    #[cfg(not(test))]
+    pub(crate) fn server_records<'a>(
+        &'a self,
+        owner: &'a super::WorldStore,
+    ) -> impl Iterator<Item = RestoreRecord> + 'a {
+        self.records(owner, Some(WorldFixup::ServerStart))
     }
 
     /// Drive first-tick simulation edits in order. Handle each yielded host
     /// record before advancing. No World borrow or queue lock crosses a yield.
     /// Drain the iterator to finish both phases.
     pub fn records_for<'a>(&'a self, owner: &'a dyn GameWorld) -> impl Iterator<Item = RestoreRecord> + 'a {
-        self.tasks().filter_map(move |task| {
-            match task {
-                RestoreTask::Record(record) => return Some(record),
-                RestoreTask::Edit(mut edit) => {
-                    while let Some(next) = owner.update(|world| edit.apply(world)) {
-                        let Some(resume) = next.run(owner) else { break };
-                        edit = resume;
+        self.records(owner, None)
+    }
+
+    fn records<'a>(
+        &'a self,
+        owner: &'a dyn GameWorld,
+        mut first: Option<WorldFixup>,
+    ) -> impl Iterator<Item = RestoreRecord> + 'a {
+        self.batches().flat_map(move |batch| {
+            // Never peek into the next phase. The last callback of this
+            // batch can still add work to the following resolution pass.
+            let mut tasks = first.take().map(RestoreTask::Edit).into_iter().chain(batch).peekable();
+            std::iter::from_fn(move || loop {
+                match tasks.next()? {
+                    RestoreTask::Record(record) => return Some(record),
+                    RestoreTask::Edit(mut edit) => {
+                        while let Some(next) = owner.update(|world| loop {
+                            let outside = edit.apply(world);
+                            if outside.is_some()
+                                || world.has_outputs()
+                                || !matches!(tasks.peek(), Some(RestoreTask::Edit(_)))
+                            {
+                                return outside;
+                            }
+                            let Some(RestoreTask::Edit(next)) = tasks.next() else { unreachable!() };
+                            edit = next;
+                        }) {
+                            let Some(resume) = next.run(owner) else { break };
+                            edit = resume;
+                        }
                     }
+                    #[cfg(test)]
+                    RestoreTask::Run(run) => run(),
                 }
-                #[cfg(test)]
-                RestoreTask::Run(run) => run(),
-            }
-            None
+            })
         })
     }
 
@@ -523,4 +565,40 @@ fn graph_resolution_coalesces_for_one_generation_and_can_be_requeued_after_disca
     queue.queue_graphs();
     assert!(tasks.next().is_none());
     assert_eq!(queue.tasks().count(), 1);
+}
+
+#[test]
+fn adjacent_restore_edits_share_a_borrow_but_late_resolution_stays_ordered() {
+    use std::panic::Location;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Owner(super::TestOwner, AtomicUsize);
+    impl GameWorld for Owner {
+        fn write(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.write(caller, edit);
+        }
+    }
+    let owner = Owner(Default::default(), AtomicUsize::new(0));
+    let shared = owner.0 .0.lock().unwrap().shared.clone();
+    let queue = &shared.fixups;
+    queue.restore_tick(1, 2);
+    queue.restore_tick(2, 3);
+    queue.restore(RestoreRecord::Dump("before".into()));
+    queue.after_load_world(Box::new(|world| {
+        assert_eq!(world.shared.random.seed(), 3);
+        world.shared.fixups.after_load(LoadPhase::Resolve, Box::new(|| {}));
+        world.shared.fixups.restore_tick(4, 5);
+    }));
+    queue.restore_tick(3, 4);
+    let mut records = queue.records_for(&owner);
+    assert!(matches!(records.next(), Some(RestoreRecord::Dump(path)) if path == "before"));
+    assert_eq!(owner.1.load(Ordering::Relaxed), 1);
+    assert_eq!(shared.random.seed(), 3);
+    let from_host = shared.clone();
+    queue.after_load(LoadPhase::Resolve, Box::new(move || from_host.random.set_seed(44)));
+    assert!(records.next().is_none());
+    assert_eq!(shared.random.seed(), 44);
+    assert_eq!(owner.1.load(Ordering::Relaxed), 2);
+    assert!(queue.records_for(&owner).next().is_none());
+    assert_eq!(shared.random.seed(), 5);
 }

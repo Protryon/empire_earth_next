@@ -226,6 +226,7 @@ impl OfflineRound {
                         Selection::Finished(exit) => {
                             if exit {
                                 self.victory.cinematic = false;
+                                crate::world::outputs::MediaRequest::scenario_fade(true, 0).queue(world);
                             }
                             let (before, _) = state.take().expect("one result phase");
                             return Ok(Break(self.victory.resolve(world, before)));

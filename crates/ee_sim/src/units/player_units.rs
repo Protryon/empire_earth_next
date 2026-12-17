@@ -348,6 +348,40 @@ impl EditorPending {
     }
 }
 
+/// Resume after the previous slot owner has been released. New players
+/// inherit the scenario epochs unless their tree came from a save.
+/// Replacements keep their existing range and pass no scenario epochs.
+pub struct PlayerStartup {
+    tree: crate::tech::nodes::BoundTree,
+    epochs: Option<(i32, i32)>,
+    pending: PendingPlacements,
+    after_effects: Option<u64>,
+}
+
+impl PlayerStartup {
+    pub fn new(player: u64, tree: crate::tech::nodes::BoundTree, epochs: Option<(i32, i32)>) -> Self {
+        Self { tree, epochs, pending: PendingPlacements::new(player), after_effects: None }
+    }
+
+    /// Run area effects for the returned unit before resuming. Those
+    /// callbacks can append pending units or change the player's epoch.
+    pub fn resume_in(&mut self, world: &mut crate::World, map: u64, effects: bool) -> Option<u64> {
+        if let Some((start, end)) = self.epochs.take() {
+            self.tree.initialize_range(world, start, end);
+        }
+        if let Some(unit) = self.after_effects.take() {
+            super::placement::queue_in(world, unit, 0);
+        }
+        self.after_effects = self.pending.queue_in(world, map, effects);
+        self.after_effects
+    }
+
+    /// Replay research after pending units, map restrictions and fog.
+    pub fn apply_saved(self, owner: &dyn crate::world::game_hooks::GameWorld, loading_saved_game: bool) {
+        self.tree.walk_in(owner).apply_saved_state(loading_saved_game, true);
+    }
+}
+
 /// Each placement can append to the player's list. Keep only its owner
 /// and position between callbacks, never the list or a world borrow.
 pub struct PendingPlacements {

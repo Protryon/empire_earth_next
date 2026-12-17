@@ -74,7 +74,7 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
         emit(timer as u32);
         emit(holders);
     }
-    for (hp, deletable, fire) in frame.passengers {
+    for (hp, deletable, fire) in frame.passengers.into_iter().flatten() {
         emit(hp as u32);
         emit(deletable.into());
         emit(fire);
@@ -179,7 +179,7 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
         compare(tick, &expected, &actual);
         let sampled = delayed.step_with_commands(true, commands);
         compare(tick, &expected, &sampled);
-        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        let live = expected.passengers.iter().flatten().filter(|(_, _, handle)| *handle != 0).count();
         assert_eq!(reference.present(tick * 1000, expected.events.iter().copied()), live);
         inbox.extend(sampled.events);
         if tick.is_multiple_of(13) || tick == ticks {

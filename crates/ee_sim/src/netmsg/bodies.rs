@@ -810,7 +810,8 @@ pub mod replay;
 #[path = "improvement.rs"]
 mod improvement;
 pub use improvement::AcceptedImprovement;
-pub use improvement::Improvement;
+#[cfg(test)]
+use improvement::Improvement;
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn selection(&mut self) -> (u64, u64) {
@@ -1319,7 +1320,6 @@ pub enum PlayerStep {
     Notice(PlayerNotice),
     Stance(crate::units::player_diplomacy::PendingStance),
     Epoch(crate::tech::nodes::EpochAdvance),
-    Improve(Improvement),
 }
 
 #[cfg(not(test))]
@@ -1329,7 +1329,10 @@ impl PlayerEdit<'_> {
             Self::Record(edit) => edit.apply_in(world).map(PlayerStep::Notice),
             Self::Stance(input) => input.begin(world).map(PlayerStep::Stance),
             Self::Epoch(input) => input.prepare(world).map(PlayerStep::Epoch),
-            Self::Improve(input) => input.begin(world).map(PlayerStep::Improve),
+            Self::Improve(input) => {
+                input.apply_in(world)?;
+                None
+            }
         }
     }
 }

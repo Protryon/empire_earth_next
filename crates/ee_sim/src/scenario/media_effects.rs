@@ -230,20 +230,12 @@ struct Dialogue {
     cinematic: bool,
 }
 
-enum TimedMessage {
-    Dialogue(Dialogue),
-    Log(u32),
-}
-
-impl TimedMessage {
-    fn prepare(lists: ScenarioLists<'_>, effect: ScenarioElementId, target: MessageTarget, seed: Option<u32>) -> Self {
+impl Dialogue {
+    fn prepare(lists: ScenarioLists<'_>, effect: ScenarioElementId, cinematic: bool, seed: Option<u32>) -> Self {
         let fields = &lists.by_id(effect).and_then(|e| e.as_effect()).expect("live effect").mFields;
         let duration = fields.mDuration.wrapping_mul(1000);
-        let MessageTarget::Dialogue { cinematic } = target else {
-            return Self::Log(duration);
-        };
         let start = Start::at(&lists, fields.mObject, seed).expect("live dialogue object");
-        Self::Dialogue(Dialogue { effect, start, speed: fields.mIntValue1, duration, cinematic })
+        Self { effect, start, speed: fields.mIntValue1, duration, cinematic }
     }
 }
 
@@ -323,7 +315,9 @@ mod live {
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, target: FlareTarget) {
             let mut events = None;
-            while let Some(boundary) = self.scene.edit(|edit| edit.flare(player as usize, target, &mut events)) {
+            while let Some(boundary) =
+                self.scene.edit(|edit| edit.flare(player as usize, target, self.scene.offline_local, &mut events))
+            {
                 boundary.deliver(self.scene.owner());
             }
         }
@@ -359,13 +353,13 @@ mod live {
 
         fn display_empty(&mut self) {
             if self.ctx.run_mut().is_some() {
-                G::display(&[]);
+                crate::world::outputs::MediaRequest::scenario_display(&[]).submit(self.scene.owner());
             }
         }
 
         fn chat_box(&mut self) {
             if let Some(run) = self.ctx.run_mut() {
-                G::display(run.text.bytes());
+                crate::world::outputs::MediaRequest::scenario_display(run.text.bytes()).submit(self.scene.owner());
             }
         }
 
@@ -373,16 +367,15 @@ mod live {
             let scene = self.scene;
             let run = self.ctx.run_mut().expect("effect run");
             let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
-            let seed = (matches!(target, MessageTarget::Dialogue { .. }) && scene.capturing()).then(|| scene.seed());
-            let message = scene.records(|records| TimedMessage::prepare(records.current_lists(), effect, target, seed));
-            match message {
-                TimedMessage::Log(duration) => G::chat_log(run.text.bytes(), duration),
-                TimedMessage::Dialogue(request) => {
-                    queue_dialogue(scene, request, dialogue_text(run.text.bytes()), |start| {
-                        entry::evaluate_object::<G>(scene, start, false);
-                    })
-                }
-            }
+            let MessageTarget::Dialogue { cinematic } = target else {
+                scene.edit(|edit| edit.chat_log(effect, run.text.bytes()));
+                return;
+            };
+            let seed = scene.capturing().then(|| scene.seed());
+            let request = scene.records(|records| Dialogue::prepare(records.current_lists(), effect, cinematic, seed));
+            queue_dialogue(scene, request, dialogue_text(run.text.bytes()), |start| {
+                entry::evaluate_object::<G>(scene, start, false);
+            });
         }
 
         fn in_cinematic(&mut self) -> bool {
@@ -502,15 +495,21 @@ mod tests {
 
     #[test]
     fn chat_duration_is_live_and_does_not_require_a_speaker_object() {
-        let mut store = crate::scenario::store::ScenarioStore::new();
-        let id = store.new_element(crate::scenario::lists::ScenarioElementKind::Effects);
+        use crate::world::outputs::Output;
+        let local = crate::scenario::world_views::TestOwner::new();
+        let scene = local.scene();
+        let id = scene
+            .owner()
+            .update(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects));
         for duration in [4, u32::MAX] {
-            store.element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mDuration = duration;
-            let lists = ScenarioLists::new(&store, None);
-            let TimedMessage::Log(ms) = TimedMessage::prepare(lists, id, MessageTarget::Log, None) else {
-                panic!("expected log")
-            };
-            assert_eq!(ms, duration.wrapping_mul(1000));
+            scene.owner().update(|world| {
+                world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mDuration = duration
+            });
+            scene.edit(|edit| edit.chat_log(id, b"line"));
+            assert_eq!(
+                scene.owner().update(|world| world.take_outputs()).unwrap(),
+                [Output::ScenarioChatLog { text: b"line".to_vec(), duration_ms: duration.wrapping_mul(1000) }]
+            );
         }
     }
 
@@ -555,12 +554,7 @@ mod tests {
         let prepare = |cinematic| {
             owner.inspect(|w| {
                 let lists = ScenarioLists::new(w.scenario(), Some(manager));
-                let TimedMessage::Dialogue(dialogue) =
-                    TimedMessage::prepare(lists, effect, MessageTarget::Dialogue { cinematic }, Some(13))
-                else {
-                    panic!("expected dialogue")
-                };
-                dialogue
+                Dialogue::prepare(lists, effect, cinematic, Some(13))
             })
         };
         let mut scene = local.scene();

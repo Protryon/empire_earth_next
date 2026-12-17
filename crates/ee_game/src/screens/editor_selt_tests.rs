@@ -1,12 +1,12 @@
 use super::*;
 use std::collections::HashMap;
 
-fn epoch_title(epoch: u32) -> i64 {
-    i64::from(epoch) + 30145
+fn epoch_titles() -> ee_sim::tech::tech_ids::EpochTitles {
+    ee_sim::tech::tech_ids::EpochTitles::from_ids((30145..30160).collect(), 30160)
 }
 
 fn handle_message(x: &mut Seltx, t: usize, message: u32, p1: usize, p2: usize) {
-    super::handle_message(x, t, message, p1, p2, &epoch_title);
+    super::handle_message(x, t, message, p1, p2, &epoch_titles);
 }
 
 /// A recording host: every statement's op and integers in order, the answers by op (0 otherwise), the texts posted.
@@ -109,7 +109,7 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
         let (reply, wait) = std::sync::mpsc::channel();
         queue::send(t, Command::Barrier(reply)).unwrap();
         let mut r = Rec::default();
-        r.run(|x| main(x, inbox, &epoch_title));
+        r.run(|x| main(x, inbox, &epoch_titles));
         assert!(r.ops.ends_with(&[
             (EE_SCREENS_SELTX_RELEASE_EVENT, [t, 41], [0; 2]),
             (EE_SCREENS_SELTX_DEREFERENCE, [t, 42], [0; 2]),
@@ -129,7 +129,7 @@ fn worker_preserves_precision_checks_for_each_message_and_acknowledges_barriers(
     queue::send(inbox.id(), Command::Post { id: MSG_QUIT, first: 0, second: 0 }).unwrap();
     r.answer(EE_SCREENS_SELTX_R_FP_IS53, &[0, 1]);
     r.answer(EE_SCREENS_SELTX_R_FP_ROUNDING, &[0, 2]);
-    r.run(|x| main(x, inbox, &epoch_title));
+    r.run(|x| main(x, inbox, &epoch_titles));
     assert_eq!(wait.try_recv(), Ok(()));
     use EE_SCREENS_SELTX_R_FP_SET53 as SET53;
     assert_eq!(
@@ -180,7 +180,14 @@ fn the_messages_dispatch() {
 fn handle_406_posts_the_epochs() {
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SELTX_PLAYER, &[77]);
-    r.run(|x| handle_message(x, 1, 0x406, 2, 2));
+    let reads = std::cell::Cell::new(0);
+    r.run(|x| {
+        super::handle_message(x, 1, 0x406, 2, 2, &|| {
+            reads.set(reads.get() + 1);
+            epoch_titles()
+        })
+    });
+    assert_eq!(reads.get(), 1);
     assert_eq!(
         r.names(),
         [

@@ -25,10 +25,42 @@ or flares (category 2 in the ambient family). The installed class flags,
 terrain, player state and placement still determine whether a unit can
 be created.
 
+## Ownership transfer
+
+Of the 187 linked owner changes, 168 use a stored selection with a fixed
+destination player. The executor also checks every possible member of
+a rebuilt selection before shuffling. Unit types and transfer eligibility
+depend on runtime state. The standalone executor accepts single-part land units
+(category 5) that keep their class, are on the map, have no passengers,
+and have the required player groups, roster and upgrade data.
+
+Transfer creates a replacement and scales health against the two player
+upgrades. The original saved ID remains in the scenario until the physics
+flush. A standalone tick supplies the round's manager to that flush so only
+its objects receive the replacement ID. Callers executing isolated effects
+must finish the same phase with `app::active::flush_scenario`.
+
+## Chat, flares and fades
+
+All 359 linked chat actions target player 1 and have a positive duration.
+The executor expands tokens before choosing recipients. Only the local
+recipient gets a chat log line or an immediate display request. Dialogue
+still needs a speaker object and queues messages separately.
+
+Of 123 linked player flares in 19 scenarios, 74 use an area center and
+49 use the first surviving unit of a selected object. A carried unit uses
+its container's location. Each recipient needs a player event list and
+an installed map. Only the local player gets the sound and ping outputs.
+These events are separate from unit creation for flare markers.
+
+The 31 linked player fades use a three-second transition. Fade-out only
+applies during a cinematic. An exit restores visibility immediately.
+The standalone driver emits these requests for the caller to present.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
-before the creation changes. They count all creation effects as missing.
+before the changes described above. They count those actions as missing.
 
 The sample contains six scenarios each from AOCPacific, AOCRoman and AOCAsian
 and eight from EELearningCampaign. These are the original scenarios extracted
@@ -116,11 +148,13 @@ extraction. The sample fingerprint is
 It is SHA-256 over the concatenated binary SHA-256 digests of the files in
 sorted relative path order. The following script counts from the repository
 root with the same parser as the scenario harness. Review the selector rules
-against the executor whenever coverage changes.
+against the executor whenever coverage changes. The separate candidate
+counts use the original object and area index offsets and the unit table.
 
 ```python
 from collections import Counter
 from pathlib import Path
+import csv
 import sys
 
 sys.path.insert(0, "tools/harness")
@@ -148,6 +182,47 @@ def gap(e):
         return ("calamity", "graphic", "cinematic")[e["mGameAction"] - 2]
     return "recognized"
 
+with open("data/db/dbobjects.csv") as table:
+    classes = {int(row["row"]): row for row in csv.DictReader(line for line in table if not line.startswith("#"))}
+
+def candidates(sm, linked):
+    for e in linked:
+        if e["mType"] == 2 and e["mPlayerAction"] == 11:
+            yield "flare"
+            yield "area flare" if e["mUsesLocationArea"] else "object flare"
+        if e["mType"] == 2 and e["mPlayerAction"] in (7, 8):
+            yield "fade"
+        if e["mType"] == 4 and e["mMediaAction"] == 3:
+            yield "timed seat 1 chat" if e["mMessagePlayer"] == 7 and e["mDuration"] else "other chat"
+        action = gap(e)
+        if action not in ("create", "owner") or not 1 <= e["mObject"] <= len(sm["objects"]):
+            continue
+        obj = sm["objects"][e["mObject"] - 1]
+        stored = obj["mIsSelectOnMap"] or (obj["mUnits"] and not obj["mIsDynamic"])
+        if action == "owner":
+            if stored and e["mNewOwner"] >= 7:
+                yield "stored transfer"
+            continue
+        if stored or not obj["mClass"] or obj["mOwner"] < 7 or obj["mMinCount"] > obj["mMaxCount"]:
+            continue
+        if obj["mInAreaCheck"] != 1 or obj["mParent"] or obj["mNearCheck"] or obj["mHasAttributeCheck"]:
+            continue
+        area = obj["mArea"] - 2
+        if not 0 <= area < len(sm["areas"]):
+            continue
+        region = sm["areas"][area]
+        if region["mSelectMode"] or min(region["ax"], region["ay"]) < 0:
+            continue
+        yield "rectangle"
+        row = classes.get(obj["mClass"], {})
+        category = row.get("mCategory")
+        allowed = category in ("5", "6", "13", "23") or (category == "2" and row["mFamily"] == "ambient")
+        if allowed and row["mTileSize"] == "1":
+            yield "create"
+            yield "category " + category
+
+eligible = Counter()
+scenarios = Counter()
 counts = Counter()
 files = Counter()
 root = Path("build/scenario_check/scenarios")
@@ -160,8 +235,12 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         definitions = sm["effects"]
         refs = {i for t in sm["triggers"] for _, _, i in t["effs"] if i}
         linked = [definitions[i - 1] for i in refs]
+        selected = Counter(candidates(sm, linked))
+        eligible.update(selected)
+        scenarios.update(selected.keys())
         files.update(set(map(gap, linked)))
         for label, records in (("defined", definitions), ("linked", linked)):
             counts.update((label, e["mType"], gap(e)) for e in records)
 print(sorted(counts.items()), files)
+print(eligible, scenarios)
 ```

@@ -704,15 +704,6 @@ pub(crate) fn next_place_search(
     pl::next_place_search(&mut game_in(cp), placement.map(|p| &p.rust), class, mode, [x, y], first, last, ids, site)
 }
 
-/// `EECPGateClass`
-pub fn ee_cp_gate_class(epoch: i32) -> i32 {
-    pl::gate_class(epoch)
-}
-/// `EECPWallClass`
-pub fn ee_cp_wall_class(epoch: i32) -> i32 {
-    pl::wall_class(epoch)
-}
-
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres
 
 pub(super) fn centers_delete_in(cp: &Cp<'_>) {

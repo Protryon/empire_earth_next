@@ -47,8 +47,8 @@ pub trait GatherWorldHost: WorldHost {
     /// Select a farm before issuing any goal or class calls.
     fn choose_farm(&mut self, search: FarmChoice) -> Option<u64>;
     fn find_mine(&mut self, search: &MineSearch, taken: &[u64]) -> u64;
-    /// Check the mine's current capacity and allocate its order together.
-    fn mine_goal(&mut self, search: &mut MineSearch, resource: u64) -> Option<u64>;
+    /// Check capacity before replacing the worker's front order.
+    fn assign_mine(&mut self, search: &mut MineSearch, resource: u64) -> bool;
     /// `EEAIRandomShuffle` of the units
     fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream);
     /// `complex->DistanceSquaredToUnit(other)`
@@ -71,8 +71,7 @@ fn tile_distance_squared(center: (i32, i32), tile: (i32, i32)) -> i32 {
 pub fn work_farm(h: &mut dyn GatherWorldHost, farm: u64, unit: u64) {
     let f = h.build_unit(farm);
     if f.built && f.hit_points == f.max_hit_points {
-        let goal = h.new_gather(farm, 0, false);
-        h.set_goal(unit, goal, 0, 0);
+        h.assign_gather(unit, farm, 0);
         h.start_only(unit, ACTION_MOVE_TO_RESOURCE);
     } else {
         let goal = h.new_build_goal(f.player, farm);
@@ -298,9 +297,9 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64)
     if resource == 0 {
         resource = h.find_mine(&search, &rejected);
     }
-    let goal = loop {
-        if let Some(goal) = h.mine_goal(&mut search, resource) {
-            break goal;
+    loop {
+        if h.assign_mine(&mut search, resource) {
+            break;
         }
         if resource == 0 {
             return;
@@ -310,10 +309,10 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64)
         if resource == 0 {
             let (_, random) = search.owner.expect("checked a full mine");
             h.shuffle_units(&mut rejected, &random);
-            break h.new_gather(rejected[0], target, false);
+            h.assign_gather(unit, rejected[0], target);
+            break;
         }
-    };
-    h.set_goal(unit, goal, 0, 0);
+    }
     h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA);
 }
 
@@ -418,13 +417,14 @@ mod tests {
             self.log.push(format!("search {NEAR_BUILDING_RANGE} {NEAR_BUILDING_KIND} {}", taken.len()));
             self.footprint_units.iter().copied().find(|r| !taken.contains(r)).unwrap_or(0)
         }
-        fn mine_goal(&mut self, search: &mut MineSearch, resource: u64) -> Option<u64> {
+        fn assign_mine(&mut self, search: &mut MineSearch, resource: u64) -> bool {
             use crate::units::build::BuildHost;
             search.owner.get_or_insert_with(|| (self.build_unit(search.worker).player, Default::default()));
             if resource == 0 || (self.unit(resource).unit_class == 0x900 && self.users as u32 >= 3) {
-                return None;
+                return false;
             }
-            Some(self.new_gather(resource, search.storage, false))
+            self.assign_gather(search.worker, resource, search.storage);
+            true
         }
         fn shuffle_units(&mut self, units: &mut [u64], _: &ee_base::random::RandomStream) {
             units.reverse();
@@ -577,6 +577,7 @@ mod tests {
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mPlayer = Some(pid);
         worker.complex.mGatheredResource = Some(key);
+        worker.push_owned_goal_queue(Default::default());
         let (_, h) = world.units_mut().insert(worker, true);
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
         assert!(!UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(0)));
@@ -585,12 +586,18 @@ mod tests {
         assert_eq!(UnitStep::new(&mut world, r, false).workers_and_type(), (1, Some(17)));
         assert!(UnitStep::new(&mut world, r, false).mine_full(p));
         let mut search = MineSearch { worker: h, storage: 0, owner: None };
-        assert_eq!(search.try_resource(UnitStep::new(&mut world, r, false)), None);
+        use crate::units::{goal_obj::GoalMutation, goals::WorkerOrder};
+        assert!(WorkerOrder::Mine { search: &mut search, resource: r }.prepare_in(&mut world).is_none());
+        assert!(world.goals().is_empty());
         // A path search can move the worker to another player. Recheck
         // capacity for the originally sampled player, then allocate.
         world.units_mut().get_by_handle_mut(h).unwrap().rts.mPlayer = None;
         world.player_mut(pid).unwrap().fields.mMiningLimit = 2;
-        let goal = search.try_resource(UnitStep::new(&mut world, r, false)).unwrap();
+        world.goals_mut().enable_fixture_orders();
+        let (worker, _, _) = WorkerOrder::Mine { search: &mut search, resource: r }.prepare_in(&mut world).unwrap();
+        assert_eq!(worker, h);
+        let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
+        assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(world.goals().get_raw(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);
         world.player_mut(pid).unwrap().fields.mMiningLimit = 1;
         world.units_mut().get_by_handle_mut(h).unwrap().rts.mPlayer = Some(pid);

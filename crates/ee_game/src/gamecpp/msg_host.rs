@@ -206,7 +206,6 @@ impl Network<'_> {
                         announce_stance(sender as P, message as P);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner),
-                    Some(PlayerStep::Improve(order)) => order.purchase(self.owner),
                     None => {}
                 }
             }

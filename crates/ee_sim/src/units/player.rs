@@ -500,6 +500,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn queued_ref<R>(&mut self, f: impl FnOnce(&EeUnitsQueued) -> R) -> R {
         self.fields_ref(|fl| f(&fl.mQueued))
     }
+    #[cfg(test)]
     fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R) -> R {
         match &self.backing {
             PlayerBacking::World(player) => PlayerEdit::run(self.h.live().owner, *player, |edit| f(edit.queue())),
@@ -625,6 +626,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.live().read(improvement::Charge(order))
     }
 
+    #[cfg(test)]
     pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32) -> u32 {
         let session = self.h.live();
         PlayerEdit::run(session.owner, session.player as u64, |edit| edit.pay_class(class, index))
@@ -726,6 +728,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `QueueImprovement`: when it can be bought, paid (unless already) and queued at the back or the front.
+    #[cfg(test)]
     pub fn queue_improvement(
         &mut self,
         unit_type: u32,
@@ -737,17 +740,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if let (PlayerBacking::World(player), None) = (&self.backing, charge) {
             return PlayerEdit::run(self.h.live().owner, *player, |edit| edit.enqueue_if_available(order, front));
         }
-        // The quote resolves the payment class. Dispatch payment outside the
-        // borrow, then look up the queue again in case that callback changed it.
-        let Some(class) = self.purchase_class(order, &mut None) else { return };
+        if self.purchase_class(order, &mut None).is_none() {
+            return;
+        }
         if let Some(owner) = charge {
-            #[cfg(not(test))]
-            super::player_kind::pay_improvement(owner, self.h.live().player as u64, class, order.index);
-            #[cfg(test)]
-            {
-                let _ = class;
-                self.h.pay_upgrade(owner, unit_type, order.index);
-            }
+            self.h.pay_upgrade(owner, unit_type, order.index);
         }
         self.queued_mut(|q| order.enqueue(q, front));
     }

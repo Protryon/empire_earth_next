@@ -601,15 +601,16 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     matrix[1][3] = 2.5;
     matrix[2][3] = 7.;
     {
-        let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+        let (update, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
         assert_eq!(update.tile, [1, 2]);
         assert!(matches!(movement, TileMove::Transform));
         assert_eq!(world.units().get(id).unwrap().physical_model.location.m, original);
     }
     matrix[0][3] = -1.5;
-    let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+    let (update, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
     assert_eq!(update.tile, [x, y]);
-    assert!(matches!(movement, TileMove::Snap(Some(_))));
+    let TileMove::Snap(origin) = movement else { panic!("expected cross-tile snap") };
+    assert_eq!(origin.coords, (6, 6));
     assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
     assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
     let point = [4., 5., 6.];
@@ -620,6 +621,19 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     world.class_mut(class).unwrap().fields.mDomains = 0;
     assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
     update.capture_result(&world, unit);
+    drop(update);
+
+    // The nearest tile is already occupied by this unit. The pose still
+    // changes, but no second movement or collision callbacks are needed.
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.mTileX = x;
+    u.rts.mTileY = y;
+    matrix[0][0] = 0.5;
+    let (same, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
+    assert!(matches!(movement, TileMove::Snapped));
+    assert_eq!(same.tile, [x, y]);
+    assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
+    same.capture_result(&world, unit);
 }
 
 #[test]

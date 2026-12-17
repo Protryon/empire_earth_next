@@ -59,6 +59,23 @@ impl GoalHandle {
     }
 }
 
+/// Patrol setup, build-queue cleanup and unload checks can run between
+/// constructing the goal and installing it. Other goals are created in
+/// the same edit that publishes the group order.
+pub enum GroupGoal {
+    Create(EeGoalSpec),
+    Prepared(Option<GoalHandle>),
+}
+
+impl GroupGoal {
+    pub(super) fn record(self, host: &mut impl Host) -> Option<GoalHandle> {
+        match self {
+            Self::Create(spec) => host.goal_new(&spec),
+            Self::Prepared(goal) => goal,
+        }
+    }
+}
+
 /// A whole selection always produces a group. Formation slots normally
 /// publish only when populated. Attack orders first write the queue flag.
 #[derive(Clone, Copy)]
@@ -156,9 +173,9 @@ pub trait Host {
     fn group_clear_goal(&mut self, group: HostRef);
     /// Set the action even when allocation failed. Only a successful
     /// goal assignment changes the group's queue and movement flags.
-    fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32);
-    /// `EEActiveGroup::Plan`
-    fn group_plan(&mut self, group: HostRef);
+    /// Publish to the pending list when requested, then plan the first
+    /// member before returning control to the caller.
+    fn group_order(&mut self, group: HostRef, goal: GroupGoal, queued: bool, action: i32, pending: Option<HostRef>);
     /// `gPhysics->GetRandom(low, high)` (the simulation's draw)
     fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32;
     /// Draw exactly once for a nonempty group, using the original member order.
@@ -437,7 +454,6 @@ pub mod game {
     use crate::units::ag_host::AgGame;
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::{self as go, GroupHost};
-    use crate::units::player::PlayerMutation;
     use crate::units::unit_queries::UnitQueries;
 
     /// A group the host handed out (its handle is the group object's address).
@@ -589,18 +605,16 @@ pub mod game {
         fn group_clear_goal(&mut self, group: HostRef) {
             go::clear_goal(&mut GameGroups::for_owner(self.owner), grp(group))
         }
-        fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
-            let mut groups = GameGroups::for_owner(self.owner);
-            if let Some(goal) = goal {
-                go::order_goal(&mut groups, grp(group), goal.as_ptr() as usize as u64, queued, Some(action));
-            } else {
-                groups.update_world(|world| {
-                    go::GroupOrder { group: group.0 as u64, action: Some(action), ..Default::default() }.apply_in(world)
-                });
-            }
-        }
-        fn group_plan(&mut self, group: HostRef) {
-            crate::units::ag::plan(&mut AgGame { owner: self.owner, markers: self.markers }, group.0 as u64)
+        fn group_order(
+            &mut self,
+            group: HostRef,
+            goal: GroupGoal,
+            queued: bool,
+            action: i32,
+            pending: Option<HostRef>,
+        ) {
+            let mut game = AgGame { owner: self.owner, markers: self.markers };
+            game.issue(group.0 as u64, goal, queued, action, pending.map(|p| p.0 as u64));
         }
         fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32 {
             draw.generate_int(low, high)
@@ -1477,15 +1491,24 @@ pub(crate) mod tests {
         fn group_clear_goal(&mut self, group: HostRef) {
             self.calls.push(Call::ClearGoal(group));
         }
-        fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
+        fn group_order(
+            &mut self,
+            group: HostRef,
+            goal: GroupGoal,
+            queued: bool,
+            action: i32,
+            pending: Option<HostRef>,
+        ) {
+            let goal = goal.record(self);
             if let Some(goal) = goal {
                 let kind = self.goal_kind(&goal);
                 self.goal_release(goal);
                 self.calls.push(Call::SetGoal(group, kind, queued));
             }
             self.calls.push(Call::SetAction(group, action));
-        }
-        fn group_plan(&mut self, group: HostRef) {
+            if let Some(player) = pending {
+                self.pending_push(player, group);
+            }
             self.calls.push(Call::Plan(group));
         }
         fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {

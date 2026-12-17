@@ -6,7 +6,7 @@
 //! `path_splice.rs`'s). The PMSP records (TEST ONLY) are written here in the C++'s layout and committed through
 //! the host. The bounded machine, its goal and modifiers, the units and the C++ vectors stay the host's.
 
-use crate::astar::path_search::BoundedBudget;
+use crate::astar::path_search::{BoundedBudget, TileResult, TileWalker};
 use crate::astar::path_splice::{
     append_waypoints, bounds_around, detour_join_count, join_paths, short_path_revs, trim_index, um_floor,
     EePathBounds, EePathPoint,
@@ -161,30 +161,25 @@ fn join(
 
 /// `FinishPath`: a failed path unless the goal accepted the nearest tile and did not take it. No unit (a request's
 /// search): nothing to apply.
-pub fn finish_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
-    let (found, blocked) = host.tile_flags(machine);
-    if !found || blocked {
-        finish_failed_path(host, machine, unit);
-    } else {
-        // FinishFoundPath
-        let path = host.tile_points(machine);
-        if unit == 0 {
-            return;
+pub fn finish_path(host: &mut dyn PathHost, machine: u64, walker: TileWalker) {
+    match host.tile_result(machine, walker) {
+        None => (),
+        Some(TileResult::Found { unit, points }) => host.deliver_path(unit, PathDelivery::Found(&points)),
+        Some(TileResult::Failed { unit, points, position }) => {
+            finish_failed_path(host, machine, unit, points, position)
         }
-        host.deliver_path(unit, PathDelivery::Found(&path));
     }
 }
 
-/// `FinishFailedPath`: the points found so far, joined through a short bounded detour (50 revs inside 26 tiles)
-/// onto the unit's waypoints when one of the last ten points is reached, else with the waypoints appended.
-pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
-    let mut path = host.tile_points(machine);
-    if unit == 0 {
-        // a request's search: the machine's points are not a unit's to keep
-        return;
-    }
-    let mut joined: Vec<EePathPoint> = Vec::new();
-    let mut position = host.path_done(unit);
+/// Join a failed search through a bounded detour or append the remaining waypoints.
+fn finish_failed_path(
+    host: &mut dyn PathHost,
+    machine: u64,
+    unit: u64,
+    mut path: Vec<EePathPoint>,
+    mut position: super::pm_host::PathPosition,
+) {
+    let mut joined = Vec::new();
     let waypoints = position.count;
     if path.len() > waypoints && waypoints > 0 {
         let from = position.tile;
@@ -297,12 +292,9 @@ pub fn try_short_path(
     }
     rec.commit(host);
     host.run_bounded(Some(bounds));
-    finish_path(host, machine, unit);
-    let (result, tile) = host.short_result(machine);
+    finish_path(host, machine, TileWalker::Short(unit));
+    let (result, tile) = host.short_result(machine, unit);
     *to = tile;
-    if held {
-        host.path_done(unit);
-    }
     host.reset_bounded();
     if held {
         host.unit_reference(unit, false);
@@ -463,7 +455,7 @@ mod tests {
     #[test]
     fn a_unit_less_finish_applies_nothing() {
         let mut host = Fake::capture(vec![p(1.5, 1.5)], (0.0, 0.0));
-        finish_path(&mut host, 9, 0);
+        finish_path(&mut host, 9, TileWalker::Short(0));
         assert_eq!(host.unit_ops, 0);
         assert_eq!(host.dropped, 0);
         assert!(host.records.is_empty());

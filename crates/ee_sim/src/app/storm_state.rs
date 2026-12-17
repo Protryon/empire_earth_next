@@ -25,7 +25,7 @@ pub struct StormState {
     pub center: [i32; 2],
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct StormOutput {
     pub end_effect: bool,
     pub reset_color: bool,

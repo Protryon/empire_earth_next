@@ -25,12 +25,9 @@ pub trait ScenarioServices {
     fn blink_civilization();
     fn blink_scenario();
     fn scenario_form() -> usize;
-    fn fade_screen(visible: bool);
 }
 
 pub trait EffectBindings {
-    fn chat_log(text: &[u8], color: u32);
-    fn display(text: &[u8]);
     fn load_graphic(
         table: &std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
         index: u32,

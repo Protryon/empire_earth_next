@@ -3,13 +3,22 @@
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle or running a supported ambient or land citizen action.
 //! Completed routes and owned queue timers are portable.
-//! Full archives support movement, attack-ground, attack-unit, healing and gathering orders.
+//! Full archives support movement, attack-ground, attack-unit, healing, gathering,
+//! build/repair and pre-boarding transport and garrison orders.
+//! Complete rosters also preserve single-level cargo and off-map passenger records.
 //! Pending searches, groups and attached effects remain unsupported.
 
 #[path = "offline_units/attacks.rs"]
 mod attacks;
+#[path = "offline_units/cargo.rs"]
+mod cargo;
+use cargo::Cargo;
+#[path = "offline_units/construction.rs"]
+mod construction;
 #[path = "offline_units/gather.rs"]
 mod gather;
+#[path = "offline_units/manifest.rs"]
+mod manifest;
 #[path = "offline_units/queued.rs"]
 mod queued;
 use queued::QueuedGoals;
@@ -71,11 +80,14 @@ const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
 const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
 // EEU7 adds per-order kind tags for queues containing more than location orders.
 const TAGGED_GOALS: u32 = u32::from_le_bytes(*b"EEU7");
+// EEU8 preserves the inner version and appends cargo after all goal records.
+const CARGO: u32 = u32::from_le_bytes(*b"EEU8");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 // Optional tail of a complex record. Space units accumulate recoil after
 // each eligible shot. Preserve all existing zero-roll encodings.
 const WITH_ROLL: u8 = 4;
+const WITH_CONSTRUCTION: u8 = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
@@ -118,6 +130,7 @@ struct Row {
 pub struct UnitArchive {
     activity: Activity,
     queued: QueuedGoals,
+    cargo: Cargo,
     placement: Option<Placement>,
     player: Option<PlayerId>,
     roster_only: bool,
@@ -338,9 +351,10 @@ impl UnitArchive {
         }
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none())?;
         resources::verify(world, &rows, &mut extra, player.is_none())?;
+        let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         queued.check_counts(world, ids, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
-        let archive = Self { player, roster_only, rows, placement, activity, queued };
+        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -351,6 +365,7 @@ impl UnitArchive {
     fn validate(&self) -> Result<(), &'static str> {
         self.activity.validate(self)?;
         self.queued.validate(self)?;
+        self.cargo.validate(self)?;
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
@@ -420,7 +435,8 @@ impl UnitArchive {
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
         let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new())?;
-        if !self.queued.accepts(&current.queued)
+        if !self.cargo.accepts(&current.cargo)
+            || !self.queued.accepts(&current.queued)
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
@@ -437,6 +453,7 @@ impl UnitArchive {
             return Err("unit roster mismatch");
         }
         self.queued.check_content(world, self, Some(&current.queued))?;
+        self.cargo.check_content(world, self)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
@@ -448,6 +465,7 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         if self.player.is_none() {
+            self.cargo.restore(world, &ids, Some(&current.cargo));
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
         }
@@ -570,6 +588,9 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        if !self.cargo.is_empty() {
+            file.write_u32(CARGO).map_err(|_| "cannot write cargo header")?;
+        }
         if self.queued.present() {
             file.write_u32(if self.queued.tagged() { TAGGED_GOALS } else { LOCATIONS })
                 .map_err(|_| "cannot write goal header")?;
@@ -594,9 +615,15 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
+                let construction =
+                    if row.idle.as_ref().is_some_and(Idle::has_construction) { WITH_CONSTRUCTION } else { 0 };
                 let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
                 file.write_u8(
-                    u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1 | roll | row.resources.flags(),
+                    u8::from(row.idle.is_some())
+                        | u8::from(row.binding.stored) << 1
+                        | roll
+                        | construction
+                        | row.resources.flags(),
                 )
                 .map_err(|_| "cannot write unit kind")?;
                 if let Some(idle) = &row.idle {
@@ -614,12 +641,17 @@ impl UnitArchive {
         if self.queued.present() {
             self.queued.write(&mut file).map_err(|_| "cannot write queued goals")?;
         }
+        if !self.cargo.is_empty() {
+            self.cargo.write(&mut file).map_err(|_| "cannot write cargo")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_cargo = first == CARGO;
+        let first = if has_cargo { file.read_u32().map_err(|_| "missing cargo payload")? } else { first };
         let header = if matches!(first, LOCATIONS | TAGGED_GOALS) {
             file.read_u32().map_err(|_| "missing goal payload")?
         } else {
@@ -645,14 +677,16 @@ impl UnitArchive {
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
                 let has_roll = flags & WITH_ROLL != 0;
-                if flags & !(7 | resources::FLAGS) != 0
-                    || ((has_roll || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                let has_construction = flags & WITH_CONSTRUCTION != 0;
+                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION) != 0
+                    || ((has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
                 {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle = Some(Idle::read(&mut file, has_roll).map_err(|_| "invalid idle unit")?);
+                    row.idle =
+                        Some(Idle::read(&mut file, has_roll, has_construction).map_err(|_| "invalid idle unit")?);
                     row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
                 }
             }
@@ -675,10 +709,15 @@ impl UnitArchive {
         } else {
             QueuedGoals::default()
         };
+        let cargo = if has_cargo {
+            Cargo::read(&mut file, rows.len()).map_err(|_| "invalid cargo section")?
+        } else {
+            Cargo::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { player, roster_only, rows, placement, activity, queued };
+        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo };
         archive.validate()?;
         Ok(archive)
     }

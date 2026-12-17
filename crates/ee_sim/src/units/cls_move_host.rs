@@ -22,15 +22,21 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
     Dock(u64),
+    Land(super::cls_carrier::Landing),
     OrientAndDock(ee_base::math::types::GeOrientation),
 }
 
 impl RoutePlan {
     pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let mut new_goal = None;
         let note = super::step::UnitStep::for_owner(owner, unit, |mut step| {
             let class = match self {
                 Self::Edit(route) => {
                     route.install(&mut step);
+                    return None;
+                }
+                Self::Land(landing) => {
+                    new_goal = landing.install(step);
                     return None;
                 }
                 Self::Dock(class) => class,
@@ -44,6 +50,9 @@ impl RoutePlan {
             }
             Some(note)
         });
+        if let Some(deck) = new_goal {
+            super::cls_host::set_flight_goal(owner, unit, deck, false);
+        }
         if let Some(note) = note {
             note.commit();
         }
@@ -333,21 +342,18 @@ impl MoveHost for ClsGame<'_> {
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::GraphPlanner;
         use crate::units::step::UnitStep;
-        let owner = self.owner;
-        let (from, modifier, mv::PathOptions { revs, graph, arg8 }) = UnitStep::for_owner(owner, unit, |mut step| {
-            let (origin, options) = step.begin_path_request(goal, location);
-            match origin {
-                mv::PathOrigin::Ready(tile) => (tile, None, options),
+        crate::astar::pm::issue_order(self.owner, |world| {
+            let mut step = UnitStep::for_tick(world, unit);
+            let (origin, mv::PathOptions { revs, graph, arg8 }) = step.begin_path_request(goal, location);
+            let (from, modifier) = match origin {
+                mv::PathOrigin::Ready(tile) => (tile, None),
                 mv::PathOrigin::CheckAvoidance(player) => {
                     let player = step.world.player_by_handle(player).expect("live computer player");
                     let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
                         .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
-                    (step.finish_path_request(goal), modifier, options)
+                    (step.finish_path_request(goal), modifier)
                 }
-            }
-        });
-        crate::astar::pm::call(
-            self.owner,
+            };
             crate::astar::pm::PathCall::RequestUnitPath {
                 unit,
                 from,
@@ -357,8 +363,8 @@ impl MoveHost for ClsGame<'_> {
                 graph,
                 modifier,
                 arg8,
-            },
-        );
+            }
+        });
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64) {
         use goal_obj::GoalMutation;

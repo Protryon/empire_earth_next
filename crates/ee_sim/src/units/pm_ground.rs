@@ -24,16 +24,12 @@ use crate::units::pm::*;
 /// complex unit: `with_tile`), the calamity's location (`calamity`: the helicopter's), the healed unit, else the
 /// goal's location; z 0. The second value: the attacked unit is a planet spaceship (the spaceship's test).
 pub(crate) fn step1_target(c: &mut Ctx, u: EeUnitsPmUnit, with_tile: bool, calamity: bool) -> (Ge3DPoint, bool) {
-    let goal = c.h.motion_goal(u.obj);
+    let goal = c.h.sample_goal(u.obj, MotionAim::Turn { with_tile, calamity });
     let attack = goal.attack;
     if attack.unit != 0 && (attack.complex || with_tile) {
         return (attack.point, attack.planet);
     }
-    let target = if calamity && goal.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
-        c.h.calamity_target_location(u.obj)
-    } else {
-        goal.heal.unwrap_or_else(|| c.h.goal_location(u.obj))
-    };
+    let target = goal.heal.unwrap_or(goal.location);
     (target, false)
 }
 
@@ -823,15 +819,9 @@ pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
             ok = false;
         }
         if ok {
-            c.h.set_location_xy(u.obj, p.x, p.y);
-            let elapsed = c.t.tick_time;
-            write_cx(c, u, |cx| {
-                if cx.mCurrentPhysicsAction == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
-                    cx.mAngularVelocity = Default::default();
-                }
-                cx.mCollisionResolutionCount += elapsed;
-            });
-            let mut l = position(&c.h.location(u.obj));
+            let result =
+                c.h.push_to(u.obj, PushMove { xy: [p.x, p.y], elapsed: c.t.tick_time, kind: PushKind::Submerged });
+            let mut l = result.point.unwrap_or_default();
             c.h.adjust_dive_depth(u.obj, &mut l);
             c.h.set_location_point(u.obj, l);
         }

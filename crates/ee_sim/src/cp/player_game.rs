@@ -83,9 +83,6 @@ impl<'a> Cp<'a> {
     fn id(&self) -> u64 {
         self.ctx.player_id as u64
     }
-    fn experiment(&self, name: &str) -> bool {
-        self.session().switches().experiment(self.id(), name)
-    }
     pub(crate) fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
         &self.ctx.session
     }
@@ -928,60 +925,52 @@ impl DamageTaken {
     }
 }
 
-/// `PayImprovement`: EEPlayer's (the classic's ledger is gone since stage 6).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `class` is 0 or a live class.
-pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64, improvement: i32) {
-    let target = recipient(owner, pk::Recipient::Player(player), |world, _| {
-        ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32)
-    })
-    .expect("pinned recipient");
-    let _scope = target.computer.map(|(cp, unit_type)| {
-        let s = cp.scope(cpev::PAY_IMPROVEMENT);
-        s.i(unit_type as i64).i(improvement as i64);
-        s
-    });
-    pk::own_pay_improvement(owner, player, class, improvement);
+/// The payment notification closes before the purchased improvement is queued.
+pub(crate) fn improvement_scope(world: &crate::World, player: u64, class: u64, index: i32) -> Option<EeCpPlaceScope> {
+    let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
+    let mut scope = pc::event_in(world, &buyer.ai_session().shared.recording, player, cpev::PAY_IMPROVEMENT)?;
+    let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
+    scope.word(unit_type as u32);
+    scope.word(index as u32);
+    Some(scope)
 }
 
-pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
-    let target =
-        recipient(owner, pk::Recipient::Player(player), |world, p| (is_node_epoch(world, tech), p.saved.mResourceCaps))
-            .expect("pinned recipient");
-    let Some((cp, (epoch, before))) = target.computer else {
-        return pk::own_pay(owner, player, tech, unit_type, fraction);
+/// A payment cannot invoke a controller callback. Resolve the override,
+/// settle the ledger and account for the actual spending in one edit.
+pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type: i32, fraction: f32) {
+    if player == 0 {
+        return;
+    }
+    let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
+        let epoch = is_node_epoch(world, tech);
+        let id = buyer.raw_id();
+        let session = buyer.ai_session();
+        if epoch && session.switches().cheat_on(u64::from(id), lobby_difficulty(world), ops::CHEAT_EPOCHS as i32) {
+            return;
+        }
+        (id < 64
+            && crate::ai::personality::trace_on(session)
+            && session.switches().experiment(u64::from(id), "spending"))
+        .then_some((id, epoch, buyer.saved.mResourceCaps))
+    } else {
+        None
     };
-    if epoch && cp.cheat_on(ops::CHEAT_EPOCHS) {
-        return;
-    }
-    if !cp.trace_on() {
-        pk::own_pay(owner, player, tech, unit_type, fraction);
-        return;
-    }
-    pk::own_pay(owner, player, tech, unit_type, fraction);
-    let (cost, facts) = cp
-        .select(super::Owner::Player(player), |world, owner| {
-            let after = owner.saved.mResourceCaps;
-            let cost: [i32; 5] = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
-            let facts = crate::tech::tree_objects::from_handle(tech as i64)
-                .and_then(|id| world.tech().node_data(id))
-                .map(|data| data.fields.mUnitClass)
-                .filter(|&made| made > 0)
-                .and_then(|made| world.unit_classes().at(made as usize))
-                .map(|class| {
-                    let f = &class.fields;
-                    let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-                    (f.mCategory, super::player_world::building(f.mCategory), military)
-                });
-            (cost, facts)
-        })
-        .expect("ee_sim::cp: null player handle");
-    let kind = ops::pay_kind(epoch, facts);
-    let id = cp.ctx.player_id as u32;
-    if id < 64 && (0..=7).contains(&kind) && cp.experiment("spending") {
-        crate::ai::next_game::trace::trace_spend(cp.session(), id, kind, &cost);
-    }
+    crate::units::player_econ::game::pay_in(world, player, tech, unit_type, fraction);
+    let Some((id, epoch, before)) = trace else { return };
+    let buyer = world.player_by_handle(player).expect("payment owner");
+    let after = buyer.saved.mResourceCaps;
+    let cost = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
+    let facts = crate::tech::tree_objects::from_handle(tech as i64)
+        .and_then(|id| world.tech().node_data(id))
+        .map(|data| data.fields.mUnitClass)
+        .filter(|&made| made > 0)
+        .and_then(|made| world.unit_classes().at(made as usize))
+        .map(|class| {
+            let f = &class.fields;
+            let military = f.mIsAttackUnit || f.mIsDefenseUnit;
+            (f.mCategory, super::player_world::building(f.mCategory), military)
+        });
+    crate::ai::next_game::trace::trace_spend(buyer.ai_session(), id, ops::pay_kind(epoch, facts), &cost);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1267,87 +1256,79 @@ impl GoalDone {
 // ---------------------------------------------------------------------------------------------------------------
 // The epochs and the civilization
 
-/// Reset the current epoch's SOL and resolve the reached node on the
-/// same tree. The epoch walk itself calls the host outside this edit.
-struct ReachEpoch {
-    player: u64,
+/// Keep the original player and capture across the epoch walk. The tree
+/// and current SOL are resolved before the first reentrant notification.
+pub(crate) struct EpochReached {
+    ctx: EeCpPlaceCtx,
     epoch: i32,
+    node: Option<EpochWalk>,
+    scope: Option<EeCpPlaceScope>,
+}
+pub(crate) struct EpochComplete {
+    player: u64,
+    scope: Option<EeCpPlaceScope>,
 }
 struct EpochWalk {
     tree: crate::tech::nodes::BoundTree,
     node: crate::ids::TechNodeId,
 }
 
-impl PlayerMutation for ReachEpoch {
-    type Output = (bool, Option<EpochWalk>);
-    fn apply_in(self, w: &mut crate::World) -> Self::Output {
-        if !(0..w.tech().epoch_count()).contains(&self.epoch) {
-            return (false, None);
+impl EpochReached {
+    pub(crate) fn begin(world: &mut crate::World, player: u64, epoch: i32) -> Option<Self> {
+        let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
+        let tree = selected.objects.mTechnologies;
+        let ctx = context_in(world, selected).expect("registered computer player");
+        let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::EPOCH_REACHED);
+        if let Some(s) = &mut scope {
+            s.word(epoch as u32);
         }
-        let walk = (|| {
-            let tree = w.player_by_handle(self.player)?.objects.mTechnologies?;
-            let loading = WorldView::from_world(w).is_some_and(|v| v.loading_saved_game());
-            let tech = w.tech_mut();
+        if !world.tech().is_epoch_id(epoch) {
+            if let Some(s) = scope {
+                s.finish_event(world);
+            }
+            return None;
+        }
+        let node = (|| {
+            let tree = tree?;
+            let loading = WorldView::from_world(world).is_some_and(|v| v.loading_saved_game());
+            let tech = world.tech_mut();
             if !loading {
-                let epoch = tech.tree_fields(tree).mCurrentEpoch;
-                if let Some(node) = tech.tree_get(tree, epoch) {
+                let current = tech.tree_fields(tree).mCurrentEpoch;
+                if let Some(node) = tech.tree_get(tree, current) {
                     tech.fields_mut(node).mCurrentSOL = 0;
                 }
             }
-            let id = tech.tree_get(tree, self.epoch)?;
+            let id = tech.tree_get(tree, epoch)?;
             if !tech.node(id)?.is_epoch() {
                 return None;
             }
-            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(w, id)?, node: id })
+            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(world, id)?, node: id })
         })();
-        (true, walk)
+        Some(Self { ctx, epoch, node, scope })
     }
-}
 
-fn enter_epoch_in(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, epoch: i32, node: Option<EpochWalk>) {
-    let s = cp.scope_in(owner, cpev::ENTER_EPOCH);
-    s.i(epoch as i64);
-    if let Some(node) = node {
-        node.tree.walk_in(owner).research_epoch_kind(node.node, 7);
-    }
-    choose_favorites(cp, None);
-    pg::retire_obsolete_units_in(cp);
-    s.close_in(owner);
-}
-
-pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
-    let cp = Cp::in_world(owner, player);
-    let s = cp.scope_in(owner, cpev::EPOCH_REACHED);
-    s.i(epoch as i64);
-    let (real, node) = cp.notify(ReachEpoch { player, epoch });
-    if real {
-        enter_epoch_in(&cp, owner, epoch, node);
-    }
-    s.close_in(owner);
-}
-
-struct MediaEpoch(i32);
-impl crate::units::player::PlayerQuery for MediaEpoch {
-    type Output = Option<(crate::tech::node_media::EpochMedia, usize)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        if !(0..world.tech().epoch_count()).contains(&self.0) {
-            return None;
+    pub(crate) fn enter(mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> EpochComplete {
+        let mut guard = Scope { owner, s: std::cell::RefCell::new(self.scope), events: true };
+        self.ctx.capture = self.ctx.session.shared.recording.active();
+        let cp = Cp { owner, ctx: self.ctx };
+        let s = cp.scope_in(owner, cpev::ENTER_EPOCH);
+        s.i(self.epoch as i64);
+        if let Some(node) = self.node {
+            node.tree.walk_in(owner).research_epoch_kind(node.node, 7);
         }
-        let id = world.player_by_handle(player)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
-        let owner = crate::tech::tree_objects::tree_owner_in(world, id);
-        world.tech().tree(world.tech().fields(node).mTree?)?;
-        let media = crate::tech::node_media::EpochMedia::read(world.tech(), world.tech().epoch_nodes(node))?;
-        Some((media, owner as usize))
+        choose_favorites(&cp, None);
+        pg::retire_obsolete_units_in(&cp);
+        s.close_in(owner);
+        EpochComplete { player: cp.me(), scope: guard.s.get_mut().take() }
     }
 }
 
-pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
-    use crate::units::player::PlayerQuery;
-    let target = recipient(owner, pk::Recipient::Player(player), |world, _| MediaEpoch(epoch).read(world, player))
-        .expect("pinned recipient");
-    if let Some((_cp, Some((media, tree_owner)))) = target.computer {
-        media.apply(owner, tree_owner, loaded);
+impl EpochComplete {
+    pub(crate) fn finish(self, world: &crate::World) -> u64 {
+        if let Some(s) = self.scope {
+            s.finish_event(world);
+        }
+        self.player
     }
 }
 

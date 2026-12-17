@@ -131,7 +131,7 @@ impl SessionClock {
 
     /// Unlike simulation_snapshot, this cannot expose a staged game clock
     /// before its RTS header has been installed.
-    pub(super) fn standalone_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
+    pub(crate) fn standalone_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.standalone_speed.map(|_| state.saved)
     }

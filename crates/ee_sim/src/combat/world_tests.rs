@@ -604,6 +604,52 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
 }
 
 #[test]
+fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    use std::sync::{Arc, Mutex};
+    let mut world = crate::World::new();
+    world.reload_range = Some((1., 1.));
+    let id = crate::ids::ClassId::new(1);
+    let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mCanFireOverWalls = true;
+    stats.fields.mReloadTime = 1001;
+    let mut shooter = Box::new(crate::world::Unit::new(true));
+    shooter.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    shooter.unit.mUnitClass = Some(id);
+    shooter.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let (key, unit) = world.units_mut().insert(shooter, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let random = world.shared.random.clone();
+    random.set_seed(1);
+    let session = Arc::new(TestOwner(Mutex::new(world)));
+    let observer = session.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let owner: &dyn GameWorld = observer.as_ref();
+        owner.update(|w| {
+            let shooter = w.units_mut().get_mut(key).unwrap();
+            assert_eq!(shooter.complex.mReloadTimer, 0);
+            shooter.complex.mIsFiringHigh = true;
+        });
+    })));
+    let owner: &dyn GameWorld = session.as_ref();
+    let shot = || ShotTrigger::Direct { class }.timing(owner, unit);
+    assert_eq!(shot(), (0, Some(ShotLaunch { class, tags: Some(0) })));
+    assert_eq!(random.seed(), 1_210_316_419);
+    let timer = || owner.inspect(|w| w.units().get(key).unwrap().complex.mReloadTimer);
+    assert_eq!(timer(), 1502);
+    // A running timer skips the ordinary draw but still receives the high-shot multiplier.
+    let _ = shot();
+    assert_eq!(timer(), 2253);
+    let seed = random.seed();
+    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mIsFiringHigh = false);
+    let _ = shot();
+    assert_eq!(timer(), 2253);
+    assert_eq!(random.seed(), seed);
+}
+
+#[test]
 fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     use crate::geom::{
         graphic::GraphicGeometry,

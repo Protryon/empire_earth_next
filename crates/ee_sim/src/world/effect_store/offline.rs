@@ -230,8 +230,8 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
     }
 }
 
-pub(crate) fn update(owner: &dyn GameWorld, elapsed: f32) {
-    let mut update = EffectUpdate::new(EffectTick { tick_time: elapsed, ..Default::default() });
+pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick) {
+    let mut update = EffectUpdate::new(tick);
     let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
     let mut attachment = None;
     while let Some(action) = owner.update(|world| {

@@ -74,20 +74,20 @@ type Tile = (i32, i32);
 /// One load goal's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Load {
-    kind: u8,
-    container: Held,
+    pub(super) kind: u8,
+    pub(super) container: Held,
     /// the units to load (each referenced once)
-    units: Vec<u64>,
+    pub(super) units: Vec<u64>,
     /// their saved ids, from `Load` to `RepairPointers`
-    unit_ids: Vec<u32>,
+    pub(super) unit_ids: Vec<u32>,
     pub(super) destination: [f32; 3],
-    container_tile: Tile,
-    unit_tile: Tile,
-    distance: f32,
+    pub(super) container_tile: Tile,
+    pub(super) unit_tile: Tile,
+    pub(super) distance: f32,
     /// the garrison's
-    upgrade: i32,
-    cost: i32,
-    valid: bool,
+    pub(super) upgrade: i32,
+    pub(super) cost: i32,
+    pub(super) valid: bool,
 }
 
 impl Load {
@@ -379,7 +379,7 @@ pub(super) fn apply_references(effect: GoalEffect, host: &mut dyn LoadHost) {
             }
         }
         GoalEffect::Done => {}
-        GoalEffect::Restored(_) | GoalEffect::Detached(_) | GoalEffect::Destroy(_) => {
+        GoalEffect::Restored(_) | GoalEffect::Detached(_) | GoalEffect::Final(_) | GoalEffect::Destroy(_) => {
             unreachable!("passenger edits never restore or delete the goal")
         }
     }

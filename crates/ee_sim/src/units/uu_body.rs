@@ -1214,7 +1214,8 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
 /// A snapped move writes the model first and may need movement callbacks.
 enum TileMove {
     Transform,
-    Snap(Option<super::eu_body::MoveOrigin>),
+    Snap(super::eu_body::MoveOrigin),
+    Snapped,
 }
 
 struct TileUpdate {
@@ -1223,9 +1224,9 @@ struct TileUpdate {
 }
 
 impl TileUpdate {
-    fn prepare(step: super::step::UnitStep<'_>, matrix: &[[f32; 4]; 4]) -> (Self, TileMove) {
+    fn prepare(step: &mut super::step::UnitStep<'_>, matrix: &[[f32; 4]; 4]) -> (Self, TileMove) {
         use crate::units::rec::MapSource;
-        let world = step.world;
+        let world = &mut *step.world;
         let unit = step.handle;
         let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
         let tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
@@ -1243,7 +1244,7 @@ impl TileUpdate {
         let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
         let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
         let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);
-        (Self { note, tile: [x, y] }, TileMove::Snap(origin))
+        (Self { note, tile: [x, y] }, origin.map_or(TileMove::Snapped, TileMove::Snap))
     }
 
     /// A move can change the unit's class and replace the waypoint list.
@@ -1611,34 +1612,46 @@ pub mod game {
 
     pub fn update_tile(owner: &dyn GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
         use crate::units::step::UnitStep;
-        let (update, movement) = UnitStep::for_owner(owner, unit, |step| TileUpdate::prepare(step, matrix));
-        match movement {
-            TileMove::Transform => {
-                let final_pose = crate::units::u12a_small::place_transform(
-                    &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    unit,
-                    matrix,
-                    true,
-                );
-                if update.note.on() {
-                    update.record_pose(&final_pose);
-                }
-            }
-            TileMove::Snap(origin) => {
-                if let Some(origin) = origin {
-                    let [x, y] = update.tile;
-                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()));
-                }
-                UnitStep::for_owner(owner, unit, |step| {
+        // A snap onto the current tile needs no movement callback. Otherwise
+        // resume after the move with fresh class and waypoint links. Keep the
+        // utility note alive through all callbacks and drop it outside the borrow.
+        let mut pending = None;
+        loop {
+            let (update, movement) = UnitStep::for_owner(owner, unit, |mut step| {
+                let (update, movement) = match pending.take() {
+                    Some(update) => (update, TileMove::Snapped),
+                    None => TileUpdate::prepare(&mut step, matrix),
+                };
+                if matches!(movement, TileMove::Snapped) {
                     if let Some((class, point)) = TileUpdate::flight_waypoint(step.world, unit) {
                         let height = crate::units::ucn_noted::height_at_in(step.world, class, unit, point);
                         crate::units::eu_more::record::UnitEdit::Height(height).apply_in(step.world, unit);
                     }
                     update.capture_result(step.world, unit);
-                });
+                }
+                (update, movement)
+            });
+            match movement {
+                TileMove::Transform => {
+                    let final_pose = crate::units::u12a_small::place_transform(
+                        &mut crate::units::cu_body::game::Game::for_owner(owner),
+                        unit,
+                        matrix,
+                        true,
+                    );
+                    if update.note.on() {
+                        update.record_pose(&final_pose);
+                    }
+                    return update.tile;
+                }
+                TileMove::Snap(origin) => {
+                    let [x, y] = update.tile;
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()));
+                    pending = Some(update);
+                }
+                TileMove::Snapped => return update.tile,
             }
         }
-        update.tile
     }
 
     impl ConstructionHost for OwnedGame<'_> {

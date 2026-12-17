@@ -8,6 +8,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use ee_base::util::strings::resource_string;
+use std::ops::ControlFlow;
 
 use crate::ids::TechNodeId;
 use crate::tech::store::TechStore;
@@ -164,8 +165,20 @@ impl EpochMedia {
         rest.find_map(|node| NodeMedia::for_kind(store, node, 7))
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+    fn for_player(world: &crate::World, player: u64, epoch: i32) -> Option<(Self, usize)> {
+        let player = world.player_by_handle(player).filter(|p| p.is_computer())?;
+        if !world.tech().is_epoch_id(epoch) {
+            return None;
+        }
+        let tree = player.objects.mTechnologies?;
+        let node = world.tech().tree_get(tree, epoch).expect("the epoch's node");
+        let owner = super::tree_objects::tree_owner_in(world, tree);
+        world.tech().tree(world.tech().fields(node).mTree?)?;
+        let media = Self::read(world.tech(), world.tech().epoch_nodes(node))?;
+        Some((media, owner as usize))
+    }
+
+    fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
         self.first.apply(owner, player, load);
         while !self.rest.as_slice().is_empty() {
             MediaWalk::Next(&mut self.rest).apply(owner, player, load);
@@ -181,6 +194,8 @@ pub(super) enum MediaWalk<'a> {
     Next(&'a mut std::vec::IntoIter<TechNodeId>),
 }
 
+pub(super) type MediaProgress = ControlFlow<Option<(EpochMedia, usize)>, MediaStep>;
+
 impl MediaWalk<'_> {
     pub(super) fn publish_next(&mut self, world: &mut crate::World, load: bool) -> Option<MediaStep> {
         let media = match self {
@@ -194,15 +209,29 @@ impl MediaWalk<'_> {
         emitted
     }
 
-    pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
-        while let Some(step) = super::store::edit_in(owner, |edit| edit.publish_media(&mut self, load)) {
-            step.finish(owner, player, load);
+    /// Once the last class or effect callback has returned, the final
+    /// publication edit can also choose the computer player's epoch walk.
+    pub(super) fn advance(&mut self, world: &mut crate::World, player: usize, load: bool) -> MediaProgress {
+        if let Some(step) = self.publish_next(world, load) {
+            return ControlFlow::Continue(step);
         }
-        if let Self::Ready(media) = self {
-            #[cfg(not(test))]
-            crate::units::player_kind::epoch_media(owner, player as u64, media.id, load);
-            #[cfg(test)]
-            let _ = media.id;
+        ControlFlow::Break(match self {
+            Self::Ready(media) => EpochMedia::for_player(world, player as u64, media.id),
+            _ => None,
+        })
+    }
+
+    pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+        loop {
+            match super::store::edit_in(owner, |edit| edit.publish_media(&mut self, player, load)) {
+                ControlFlow::Continue(step) => step.finish(owner, player, load),
+                ControlFlow::Break(epoch) => {
+                    if let Some((media, tree_owner)) = epoch {
+                        media.apply(owner, tree_owner, load);
+                    }
+                    break;
+                }
+            }
         }
     }
 }
@@ -248,6 +277,40 @@ mod tests {
         assert_eq!(cost_string(&mut wood, 1.0, true), "Carbon: 5 ");
         assert_eq!(cost_string(&mut wood, 1.0, false), "Wood: 5 ");
         assert_eq!(cost_string(&mut |_, _| 0, 1.0, false), "");
+    }
+
+    #[test]
+    fn epoch_media_uses_the_controller_after_the_class_callback() {
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
+        use crate::units::player_objects::HumanPlayerHandle;
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let data = &mut store.node_data_mut(epoch).unwrap().fields;
+        data.mID = 0;
+        data.mMakesUnit = true;
+        data.mUnitClass = 5;
+        let child = store.prepare_node(epoch);
+        let data = &mut store.node_data_mut(child).unwrap().fields;
+        data.mID = 101;
+        data.mKind = 7;
+        store.index_database_node(epoch, 0, child);
+        store.finish_database(tree, 1);
+        store.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(88);
+        let mut walk = MediaWalk::Ready(NodeMedia::read(store, epoch));
+        let mut player = Box::new(crate::world::Player::new_computer());
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        player.objects.mTechnologies = Some(tree);
+        let handle = world.register_unplaced_player(player);
+        assert!(EpochMedia::for_player(&world, handle, 0).is_none());
+        assert!(matches!(walk.advance(&mut world, handle as usize, true), ControlFlow::Continue(MediaStep::Unit(5))));
+        world.player_by_handle_mut(handle).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+        let ControlFlow::Break(Some((media, 88))) = walk.advance(&mut world, handle as usize, true) else {
+            panic!("expected the updated computer player's epoch media");
+        };
+        assert_eq!(media.first.node, child);
+        assert!(EpochMedia::for_player(&world, handle, 101).is_none());
     }
 
     #[test]

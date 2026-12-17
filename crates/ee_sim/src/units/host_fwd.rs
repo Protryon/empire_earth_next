@@ -7,7 +7,6 @@
 
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
@@ -109,24 +108,19 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
 }
 
-/// Resolve the placed class and the player's corresponding technology node
-/// together after creation callbacks. Charging can reenter.
-struct Purchase(u64);
-impl super::player::PlayerQuery for Purchase {
-    type Output = u64;
-    fn read(self, world: &crate::World, player: u64) -> u64 {
-        let technology = super::rec::ClassRef::Handle(self.0).resolve(world).map_or(0, |c| c.fields.mTechnology);
-        world
+/// Resolve and pay for the placed class after creation callbacks. The
+/// lookup and debit must both use the player's current technology tree.
+pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
+    super::player::PlayerEdit::run(owner, player, |edit| {
+        let world = &mut *edit.world;
+        let technology = super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.mTechnology);
+        let node = world
             .player_by_handle(player)
             .and_then(|p| p.objects.mTechnologies)
             .and_then(|tree| world.tech().tree_get(tree, technology))
-            .map_or(0, crate::ids::TechNodeId::to_raw)
-    }
-}
-
-pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
-    let node = super::player::ee_units_player_refs(owner, p(player)).read(Purchase(class));
-    super::player_kind::pay(owner, player, node, 0x20, 1.);
+            .map_or(0, crate::ids::TechNodeId::to_raw);
+        crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+    });
 }
 
 pub(crate) fn unit_request(
@@ -550,24 +544,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         )
     }
 
-    fn report_unload_failure(&mut self, unit: u64, transport: bool) {
-        use super::eu_more::{Game, UnitRecords};
-        use super::player_events::{EventBatch, UnitAlert};
-        let owner = CuHost::world_owner(self);
-        let mut records = Game::for_owner(owner);
-        let mut events = None;
-        while let Some(boundary) = records.records(|world| {
-            let batch = events.get_or_insert_with(|| {
-                let failure = super::cu_cargo::UnloadFailure { transport };
-                failure
-                    .resolve(world, unit)
-                    .map_or_else(EventBatch::default, |text| EventBatch::unit(world, unit, UnitAlert::Text(text)))
-            });
-            batch.advance(world)
-        }) {
-            boundary.deliver(owner);
-        }
-    }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
     }

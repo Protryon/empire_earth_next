@@ -794,6 +794,15 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
 
 #[test]
 fn conversion_retargets_the_installed_scenario_at_physics_flush() {
+    assert_transfer(false);
+}
+
+#[test]
+fn conversion_rebuilds_a_dynamic_selection_before_moving_the_unit() {
+    assert_transfer(true);
+}
+
+fn assert_transfer(rebuild: bool) {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::EEUnitCategory,
@@ -825,13 +834,32 @@ fn conversion_retargets_the_installed_scenario_at_physics_flush() {
             ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(31)));
-        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mMaxHitPoints = 100;
         stats.fields.mScale = 1.;
         player.objects.upgrades.resize(32, 0);
         player.objects.upgrades[31] = world.register_upgrade(stats);
         world.set_player(target, player);
         world.initialize_player_groups(target);
+        let from = world.player(PlayerId::new(1).unwrap()).unwrap();
+        let handle = player_unit_in(world, from.as_handle(), saved).unwrap().as_handle();
+        world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 35;
         other
+    });
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+    });
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(run(&mut s), Err(EffectError::UnsupportedObject(0)));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 0;
+        object.mFields.mIsDynamic = rebuild;
+        if rebuild {
+            object.mUnits.items.clear();
+        }
     });
     run(&mut s).unwrap();
     s.owner.inspect(|world| {
@@ -847,7 +875,150 @@ fn conversion_retargets_the_installed_scenario_at_physics_flush() {
         assert_eq!(unit.rts.mPlayer, Some(target));
         assert_eq!(unit.unit.mUnitClass, Some(ClassId::new(31)));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
-        assert!(unit.unit.mHitPoints > 0);
+        assert_eq!(unit.unit.mHitPoints, 50);
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
+    });
+}
+
+#[test]
+fn chat_validates_tokens_before_drawing_then_publishes_only_local_lines_in_order() {
+    use ee_sim::world::outputs::Output;
+    let mut s = Session::new();
+    let chat = s.schedule(EeScenarioEffectFields {
+        mType: 4,
+        mMediaAction: 3,
+        mMessagePlayer: 5,
+        mDuration: 3,
+        // Chat has no speaker even when its text references an object.
+        mObject: u32::MAX,
+        ..Default::default()
+    });
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let object = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items = vec![s.saved];
+        object.mFields.mL64 = 42;
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+        store.element_mut(chat).unwrap().as_effect_mut().unwrap().mMessage.assign_bytes(b"Scouts: /#OC0042.");
+    });
+    let send = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, chat, false, &mut 0.);
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(send(&mut s), Err(EffectError::UnsupportedObject(0)));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 0;
+    });
+    for (recipient, seconds, text) in
+        [(7, 3, b"Scouts: /#OC0042.".as_slice()), (8, 4, b"Remote only"), (7, 0, b"Enter town")]
+    {
+        s.owner.update(|world| {
+            let e = world.scenario_mut().element_mut(chat).unwrap().as_effect_mut().unwrap();
+            e.mFields.mMessagePlayer = recipient;
+            e.mFields.mDuration = seconds;
+            e.mMessage.assign_bytes(text);
+        });
+        send(&mut s).unwrap();
+    }
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        store.element_mut(chat).unwrap().as_effect_mut().unwrap().mMessage.assign_bytes(b"Replaced");
+        let scene = store.manager(s.round.victory.manager).unwrap();
+        assert!(scene.messages.items.is_empty());
+        assert!(scene.data.mLastChatText.bytes().is_empty());
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [
+                Output::ScenarioChatLog { text: b"Scouts: 1.".to_vec(), duration_ms: 3000 },
+                Output::ScenarioDisplay(b"Enter town".to_vec()),
+            ]
+        );
+    });
+}
+
+#[test]
+fn flares_use_the_area_center_or_the_carrier_and_announce_only_to_the_selected_seat() {
+    use ee_sim::{
+        ids::TilePos,
+        scenario::{area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas},
+        units::player_events::{AlertSound, EeUnitsPlayerEventList},
+        world::outputs::{Output, PlayerAlert},
+    };
+    let mut s = Session::new();
+    let local = PlayerId::new(1).unwrap();
+    let remote = PlayerId::new(2).unwrap();
+    s.owner.update(|world| {
+        install_task_map(world);
+        let mut player = Box::new(Player::new());
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        player.rts.mPlayerID = 2;
+        world.set_player(remote, player);
+        let mut carrier = Box::new(Unit::new(true));
+        carrier.rts.mTile = Some(TilePos::new(3, 5));
+        carrier.rts.mTileX = 3;
+        carrier.rts.mTileY = 5;
+        let (key, _) = world.units_mut().insert(carrier, false);
+        world.units_mut().get_mut(s.key).unwrap().complex.mContainer = Some(key);
+        let store = world.scenario_mut();
+        let area = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
+        let f = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        f.set_anchor(1, 1);
+        f.set_rectangle(EeScenarioAreaRect { mLeft: 2., mTop: 2., mRight: 6., mBottom: 5. });
+    });
+    let flare = |player, area| {
+        s.schedule(EeScenarioEffectFields {
+            mType: 2,
+            mPlayerAction: 11,
+            mPlayer: player,
+            mUsesLocationArea: area,
+            mLocationArea: 0,
+            mLocationObject: 0,
+            ..Default::default()
+        })
+    };
+    let any = flare(5, true);
+    let center = flare(7, true);
+    let object = flare(7, false);
+    let away = flare(8, true);
+    let send = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(send(&mut s, any), Err(EffectError::Unsupported { kind: 2, action: 11 }));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    let channel = s.owner.update(|world| {
+        for seat in [local, remote] {
+            let events = EeUnitsPlayerEventList::new(world);
+            world.player_mut(seat).unwrap().events = events;
+        }
+        let Output::PlayerAlert(PlayerAlert::Open(channel)) = world.take_outputs().unwrap().remove(0) else {
+            panic!("local alerts")
+        };
+        channel
+    });
+    for id in [center, away, object] {
+        send(&mut s, id).unwrap();
+    }
+    s.owner.update(|world| {
+        let alerts = |seat| world.player(seat).unwrap().events.events.as_deref().unwrap();
+        assert_eq!(alerts(remote).events.len(), 1);
+        assert_eq!(alerts(remote).ping, 0.);
+        assert_eq!(alerts(local).ping, 20000.);
+        assert_eq!(
+            alerts(local).events.iter().map(|(_, e)| (e.kind, e.source_x, e.source_y, e.time)).collect::<Vec<_>>(),
+            [(3, 3, 5, 15000.), (3, 4, 3, 15000.)]
+        );
+        let expected = [(4, 3), (3, 5)]
+            .into_iter()
+            .flat_map(|(x, y)| {
+                [
+                    PlayerAlert::StopPing,
+                    PlayerAlert::PlayIfIdle { channel, sound: AlertSound::Flare },
+                    PlayerAlert::Ping { x, y },
+                ]
+            })
+            .map(Output::PlayerAlert)
+            .collect::<Vec<_>>();
+        assert_eq!(world.take_outputs().unwrap(), expected);
     });
 }

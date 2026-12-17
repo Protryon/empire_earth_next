@@ -114,7 +114,7 @@ mod live {
     use super::*;
     use crate::app::minimap::live::{Movement, UnitDot};
     use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
-    use crate::tech::area_records::{AreaLinks, AreaRecords};
+    use crate::tech::area_records::AreaLinks;
     use crate::units::{cu_world, host_fwd, rec};
     use crate::world::game_hooks::GameWorld;
     use ee_base::math::types::Ge2DPoint;
@@ -134,20 +134,20 @@ mod live {
         }
     }
 
-    fn rebuild(world: &World) {
+    fn rebuild(world: &mut World) {
         let records = &world.shared.areas;
         let mut pass = Pass::start(world);
-        let mut manager = records.manager.lock().unwrap();
-        manager.mEffects.clear();
+        let mut active = EeAreaEffectList::default();
         while let Some(handle) = pass.next(world) {
             let Some(unit) = rec::unit_in(world, handle) else { continue };
             if unit.complex.mIsBuilt {
                 for &effect in &unit.complex.mAreaEffects.items {
                     records.effects.retain(effect.raw());
-                    manager.mEffects.items.push(effect);
+                    active.items.push(effect);
                 }
             }
         }
+        world.active_area_effects = active;
     }
 
     enum Tick {
@@ -162,7 +162,7 @@ mod live {
         Show(UnitDot),
         PublishGraphic,
         Replace { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
-        Release(Arc<AreaRecords>, Vec<crate::ids::AreaEffectHandle>),
+        Release(AreaLinks),
         Notify(Arc<crate::world::game_hooks::SharedWorld>),
     }
 
@@ -211,11 +211,9 @@ mod live {
                         }
                         update_generated(world);
                         // Keep the previous manager list visible during every destructor.
-                        let records = &world.shared.areas;
-                        let previous = records.manager.lock().unwrap().mEffects.items.clone();
-                        if !previous.is_empty() {
+                        if let Some(previous) = AreaLinks::release_active(world) {
                             *self = Self::Rebuild;
-                            return Some(Callback::Release(records.clone(), previous));
+                            return Some(Callback::Release(previous));
                         }
                         Self::Rebuild
                     }
@@ -248,11 +246,7 @@ mod live {
                     links.replace_affecting(owner, &kept);
                     replacement = Some((unit, kept));
                 }
-                Callback::Release(records, effects) => {
-                    for effect in effects {
-                        records.release(owner, effect);
-                    }
-                }
+                Callback::Release(links) => links.release(owner),
                 Callback::Notify(ui) => host_fwd::post_424(&ui),
             }
         }
