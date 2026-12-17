@@ -980,7 +980,9 @@ pub(crate) fn post_daylight(command: DaylightCommand) {
 }
 
 fn apply_daylight(p: P, command: DaylightCommand) {
-    if let Some(hour) = object(p).shared.clock.update(|saved| command.apply(saved)) {
+    // Commit before waiting for the writer. A concurrent scenario may
+    // restart the cycle before we project the snapped hour.
+    if let Some(hour) = object(p).shared.clock.apply_daylight(&[command]) {
         gc::world_write_lock(true);
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, hour);
         gc::world_write_lock(false);
