@@ -284,11 +284,12 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
-            crate::gamecpp::msg_direct::with_statistics(
-                owner.unwrap_or_else(|| rec::user_interface().owner),
-                cur_pl(),
-                |s, time, flags| s.raise(0x15, 1, time, flags),
-            );
+            let owner = owner.unwrap_or_else(|| rec::user_interface().owner);
+            let player = cur_pl() as u64;
+            let time =
+                if super::globals::get!(gPhysics).is_null() { 0 } else { rec::g_physics_saved().mGameTime as u32 };
+            let context = super::world_stats::record_context(rec::g_world());
+            owner.update(std::panic::Location::caller(), |world| context.saved_group_reset(world, player, time));
             0
         }
         EE_SCREENS_GA_OP_PICK => {

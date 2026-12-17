@@ -3,7 +3,7 @@
 
 use ee_sim::app::statistics::{ArchiveSettings, PlayerScore, ScoreSettings, ScoreSheet};
 use ee_sim::units::player::with_player_in;
-use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
+use ee_sim::units::player_stats::RecordContext;
 
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
@@ -26,17 +26,13 @@ pub fn world_stats_suffix(suffix: i32) -> String {
     }
 }
 
-/// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
-/// screen.
-fn record_flags(w: P) -> u32 {
-    if ee_base::util::system::shutdown_in_progress() {
-        EE_UNITS_STATS_SHUTDOWN
-    } else if crate::gamecpp::records::world(w).mLoadingSavedGame {
-        EE_UNITS_STATS_LOADING
-    } else if crate::screens::ui_objects::in_scenario_editor() && !crate::gamecpp::records::world(w).mGameScreenActive {
-        EE_UNITS_STATS_EDITOR
-    } else {
-        0
+pub(crate) fn record_context(w: P) -> RecordContext {
+    let world = super::records::world(w);
+    RecordContext {
+        shutdown: ee_base::util::system::shutdown_in_progress(),
+        loading: world.mLoadingSavedGame,
+        editor: crate::screens::ui_objects::in_scenario_editor(),
+        game_screen_active: world.mGameScreenActive,
     }
 }
 
@@ -88,7 +84,7 @@ pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks:
         starting_resources: ee_data::tables::starting_resources(fields.mResources as usize)
             .map_or([0; 5], |row| row.mAmounts),
         default_name: default_text.as_ref().map(|text| text.as_bytes()),
-        flags: record_flags(w),
+        recording: record_context(w),
     };
     let players = roster(w, count);
     let sheet = owner.inspect(|arena| ScoreSheet::capture(arena, &players, settings));
@@ -97,7 +93,7 @@ pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks:
     let players = roster(w, count);
     let archive = ArchiveSettings {
         teams: std::array::from_fn(|i| super::records::opt_player_mut(gobj::opt_slot(options, i as u32)).mTeam),
-        flags: record_flags(w),
+        recording: record_context(w),
     };
     let result = owner.update(|arena| scores.publish(arena, &players, archive));
     let records = result.records.into_iter().map(record_of).collect();
