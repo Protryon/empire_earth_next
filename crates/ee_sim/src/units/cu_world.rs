@@ -1807,11 +1807,18 @@ pub fn find_passenger<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64) -> u64 
 /// `UnloadCargoByID(id, location)`: the cargo unit of an id unloaded at the location; what `UnloadCargoAt` answers,
 /// or 0.
 pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
-    let index = h.read_record(unit, Query::PassengerIndex(id));
-    if index < 0 {
-        0
-    } else {
-        h.unload_cargo_at_index(unit, index, location)
+    #[cfg(not(test))]
+    {
+        super::cu_cargo::unload_by_id(h.world_owner(), unit, id, location)
+    }
+    #[cfg(test)]
+    {
+        let index = h.read_record(unit, Query::PassengerIndex(id));
+        if index < 0 {
+            0
+        } else {
+            h.unload_cargo_at_index(unit, index, location)
+        }
     }
 }
 

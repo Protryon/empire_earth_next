@@ -750,8 +750,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
 
     /// `unit->UnloadCargoAt(index, *location)` from `UnloadCargoByID`.
-    #[cfg(not(test))]
-    fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64;
     #[cfg(test)]
     fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
         self.record(
@@ -2526,10 +2524,6 @@ pub mod game {
         }
 
         fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
-            crate::units::cu_cargo::unload_cargo_at(self, unit, index as u32 as i64, location)
-        }
-
-        fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
             crate::units::cu_cargo::unload_cargo_at(self, unit, index as u32 as i64, location)
         }
 
