@@ -15,6 +15,7 @@ use crate::{
 use ee_base::fs::field_io::BufferIo;
 
 pub(super) struct TerrainInputs {
+    pub(super) paths: Option<super::super::native_roster::NativePaths>,
     pub(super) images: Vec<NativeImage>,
 }
 
@@ -155,7 +156,7 @@ impl NativeSetup {
         terrain::routes(world, &regions)?;
         pm::install_standalone(world, regions);
         start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
-        self.terrain = Some(TerrainInputs { images: terrain.images });
+        self.terrain = Some(TerrainInputs { images: terrain.images, paths: Some(roster.paths.clone()) });
         Ok(self)
     }
 
