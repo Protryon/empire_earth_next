@@ -197,14 +197,23 @@ pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(true).run(owner, None);
+    Phase::placement(true).run(owner, None, None);
 }
 
 /// Deliver swaps to the installed round only. The game path instead reads
 /// the current published manager after each camera notification.
 #[cfg(not(test))]
 pub fn flush_scenario(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId) {
-    Phase::placement(true).run(owner, Some(manager));
+    Phase::placement(true).run(owner, Some(manager), None);
+}
+
+#[cfg(not(test))]
+pub(crate) fn finish_tick(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    manager: Option<crate::ids::ScenarioManagerId>,
+    end_ms: u32,
+) -> bool {
+    Phase::placement(true).run(owner, manager, Some(end_ms))
 }
 
 /// Keep all swaps visible to swap-kind queries until the last release.
@@ -417,7 +426,7 @@ fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item 
 
 #[cfg(not(test))]
 pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(false).run(owner, None);
+    Phase::placement(false).run(owner, None, None);
 }
 
 #[cfg(not(test))]
@@ -425,7 +434,7 @@ pub(crate) fn drain_roster(
     owner: &dyn crate::world::game_hooks::GameWorld,
     walk: crate::units::player_roster::RosterWalk,
 ) {
-    Phase::Roster(walk).run(owner, None);
+    Phase::Roster(walk).run(owner, None, None);
 }
 
 enum DrainStep {
@@ -544,9 +553,28 @@ impl Phase<'_> {
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         installed: Option<crate::ids::ScenarioManagerId>,
-    ) {
+        end_ms: Option<u32>,
+    ) -> bool {
+        let mut started = false;
+        let mut drained = false;
         loop {
-            match owner.update(|world| self.advance(world, installed)) {
+            let step = owner.update(|world| {
+                if !drained {
+                    let step = self.advance(world, installed);
+                    if !matches!(step, DrainStep::Done) {
+                        return step;
+                    }
+                    // A delivery can set the start flag. Let it finish before
+                    // consuming the flag, without replaying roster removals.
+                    if end_ms.is_some() && world.has_outputs() {
+                        drained = true;
+                        return DrainStep::Deliver;
+                    }
+                }
+                started = end_ms.is_some_and(|end| world.finish_physics_tick(end));
+                DrainStep::Done
+            });
+            match step {
                 DrainStep::NotifyRoster => {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
                     walk.deliver(owner);
@@ -558,7 +586,7 @@ impl Phase<'_> {
                 DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry),
                 DrainStep::Destroy(last) => last.finish(owner),
                 DrainStep::Deliver => continue,
-                DrainStep::Done => return,
+                DrainStep::Done => return started,
             }
         }
     }
@@ -566,7 +594,7 @@ impl Phase<'_> {
 
 #[cfg(not(test))]
 pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::Tick(Transfers::default(), None).run(owner, None);
+    Phase::Tick(Transfers::default(), None).run(owner, None, None);
 }
 
 #[cfg(not(test))]
@@ -588,7 +616,7 @@ pub(crate) fn activate_for_turn(
     local: Option<crate::ids::PlayerId>,
 ) -> bool {
     let mut choice = local.map(|id| LocalChoice { id, pending: false });
-    Phase::Tick(Transfers::default(), choice.as_mut()).run(store, None);
+    Phase::Tick(Transfers::default(), choice.as_mut()).run(store, None, None);
     choice.is_some_and(|choice| choice.pending)
 }
 

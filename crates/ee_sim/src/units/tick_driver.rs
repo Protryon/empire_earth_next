@@ -316,10 +316,6 @@ impl TickCompletion<'_> {
     }
 
     fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) -> bool {
-        match manager {
-            Some(manager) => active::flush_scenario(self.0.owner, manager),
-            None => active::flush_world(self.0.owner),
-        }
-        self.0.clock.finish_tick(end_ms)
+        active::finish_tick(self.0.owner, manager, end_ms)
     }
 }

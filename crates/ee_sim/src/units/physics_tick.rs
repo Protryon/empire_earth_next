@@ -45,7 +45,8 @@ impl SessionClock {
 
     /// Return the pending game-start notification once, on the first
     /// completed tick. An idle or terminal tick never reaches this point.
-    pub fn finish_tick(&self, end_ms: u32) -> bool {
+    #[cfg(test)]
+    pub(crate) fn finish_tick(&self, end_ms: u32) -> bool {
         self.update(|saved| saved.finish_tick(end_ms))
     }
 }
@@ -59,6 +60,11 @@ pub struct Autosave {
 }
 
 impl crate::World {
+    /// Record completion after pending outputs have reached the driver.
+    pub fn finish_physics_tick(&mut self, end_ms: u32) -> bool {
+        self.shared.clock.update(|saved| saved.finish_tick(end_ms))
+    }
+
     /// A live header's timer can reenter after debt admission. Only the
     /// original session may consume the returned rate. No timer callbacks
     /// or header reads occur while editing this world.

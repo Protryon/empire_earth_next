@@ -10,7 +10,7 @@ use ee_sim::ids::PlayerId;
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::world::effects::EffectHandle;
-use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
 use ee_sim::world::Player;
 use ee_sim::World;
 use physics::{Driver, Event, AMBIENT, DECAY_MS, TICKS};
@@ -454,22 +454,53 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     assert!(TickDriver::begin(&store, 11).is_none());
 }
 
+fn through_log(store: &dyn GameWorld, rate: u32, start: u32) -> ee_sim::units::tick_driver::TickCompletion<'_> {
+    store.update(|world| {
+        world.shared.clock.set_rate(rate, 1.);
+        world.shared.clock.update(|s| s.mTicksToProcess = 1);
+    });
+    let tick = TickDriver::begin(store, start).unwrap();
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    let (storms, _) = resources.after_civilization().weather(0., 0., None);
+    let (paths, _) = storms.advance_storms();
+    let (after, capture) = paths.after_weather().after_area().update_units(None);
+    capture.unwrap();
+    let (completion, ai) = after.after_effects().after_calamities().after_log(false, &0);
+    assert!(ai.is_none());
+    completion
+}
+
+#[test]
+fn final_delivery_precedes_tick_completion() {
+    struct Connected(WorldStore);
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if let ee_sim::world::outputs::Output::ProposeReplant { .. } = output {
+                    self.0.shared().clock.update(|saved| {
+                        assert_eq!(saved.mNumTicksDone, 0);
+                        saved.mGameStarted = true;
+                    });
+                }
+            }
+        }
+    }
+    let owner = Connected(WorldStore::default());
+    let completion = through_log(&owner, 2, 11);
+    owner.0.update(|world| world.request_replant(17));
+    assert!(completion.finish(23));
+    let saved = owner.0.shared().clock.saved();
+    assert_eq!(saved.mNumTicksDone, 1);
+    assert!(!saved.mGameStarted);
+}
+
 #[test]
 fn interleaved_completions_keep_the_session_that_admitted_each_tick() {
-    fn through_log(store: &WorldStore, rate: u32, start: u32) -> ee_sim::units::tick_driver::TickCompletion<'_> {
-        let clock = &store.shared().clock;
-        clock.set_rate(rate, 1.);
-        clock.update(|s| s.mTicksToProcess = 1);
-        let tick = TickDriver::begin(store, start).unwrap();
-        let (resources, _) = tick.civilization(CivilizationInputs::default());
-        let (storms, _) = resources.after_civilization().weather(0., 0., None);
-        let (paths, _) = storms.advance_storms();
-        let (after, capture) = paths.after_weather().after_area().update_units(None);
-        capture.unwrap();
-        let (completion, ai) = after.after_effects().after_calamities().after_log(false, &0);
-        assert!(ai.is_none());
-        completion
-    }
     let first = WorldStore::new(World::new());
     let second = WorldStore::new(World::new());
     let a = through_log(&first, 2, 11);

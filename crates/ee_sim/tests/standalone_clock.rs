@@ -1,14 +1,11 @@
 //! Standalone clock sections resume the same draws and timed work without
 //! a published physics worker or a second rate configuration.
 use ee_sim::units::physics_tick::PhysicsTick;
-use ee_sim::{
-    world::{game_hooks::SharedWorld, restore::Restorable},
-    World,
-};
+use ee_sim::{world::restore::Restorable, World};
 
 #[test]
 fn resumes_debt_and_timer_phase_with_independent_random_streams() {
-    let live = World::new();
+    let mut live = World::new();
     let mut other = World::new();
     live.shared.clock.set_standalone_rate(3, 1.125);
     live.shared.random.set_seed(0);
@@ -45,16 +42,17 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     // EECL v1 stores the pending start as the second of nine trailing flags.
     assert_eq!(image[image.len() - 8], 1);
     for (shift_due, game_started) in [(true, true), (false, false)] {
-        let tick = |session: &SharedWorld| {
+        let tick = |world: &mut World| {
+            let session = &world.shared;
             assert!(PhysicsTick::begin(session, 3).is_some());
             session.clock.update(|saved| {
                 assert_eq!(saved.shift_check_due(), shift_due);
                 assert_eq!(saved.area_check_due(), !shift_due);
             });
-            assert_eq!(session.clock.finish_tick(9), game_started);
-            (session.effect_random.random(), session.effect_random.jitter().generate())
+            assert_eq!(world.finish_physics_tick(9), game_started);
+            (world.shared.effect_random.random(), world.shared.effect_random.jitter().generate())
         };
-        assert_eq!(tick(&live.shared), tick(&other.shared));
+        assert_eq!(tick(&mut live), tick(&mut other));
         let restored = other.checkpoint_clock().unwrap();
         assert_eq!(restored[image.len() - 8], 0);
         assert_eq!(restored, live.checkpoint_clock().unwrap());

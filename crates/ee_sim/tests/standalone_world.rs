@@ -708,7 +708,7 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
         assert!(!tick.game_over);
         let saved = shared.clock.saved();
         let (angle, direction) = saved.advance_wind(yaw, &shared.random);
-        shared.clock.finish_tick(start.wrapping_add(13));
+        store.update(|world| world.finish_physics_tick(start.wrapping_add(13)));
         (
             tick.clock_ms.to_bits(),
             saved.mGameTime,
