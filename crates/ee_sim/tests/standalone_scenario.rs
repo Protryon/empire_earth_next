@@ -1090,8 +1090,10 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     let outputs = owner.update(World::take_outputs).unwrap();
     use ee_sim::world::outputs::{
         CinematicCue::*,
-        Output::{Cinematic, ScenarioFade},
+        Output::{Cinematic, ScenarioFade, ScenarioNotice as Notice},
+        ScenarioNotice::{BlinkBriefing, PrepareBriefing},
     };
+    assert!(outputs.starts_with(&[Notice(PrepareBriefing), Notice(BlinkBriefing)]));
     assert!(outputs.ends_with(&[
         Cinematic(AudioLatency(100)),
         Cinematic(HideMessages),

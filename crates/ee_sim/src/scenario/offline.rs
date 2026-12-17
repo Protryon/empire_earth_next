@@ -13,20 +13,8 @@ use std::sync::Arc;
 pub struct Offline;
 
 impl ScenarioServices for Offline {
-    fn mark_options_out(_: u32) {}
-    fn local_player_out() {}
-
     fn redraw_minimap() {}
     fn project_weather(_: crate::world::environment::WeatherProjection) {}
-    fn has_main_form() -> bool {
-        false
-    }
-    fn refresh_group() {}
-    fn blink_civilization() {}
-    fn blink_scenario() {}
-    fn scenario_form() -> usize {
-        0
-    }
 }
 
 impl EffectBindings for Offline {

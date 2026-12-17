@@ -313,7 +313,7 @@ mod live {
         entry::{self, ScenarioGame},
         host::EeScenarioHost,
     };
-    use crate::world::outputs::{MediaRequest, ScenarioCamera};
+    use crate::world::outputs::{MediaRequest, ScenarioCamera, ScenarioNotice};
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, target: FlareTarget) {
             let mut events = None;
@@ -330,7 +330,7 @@ mod live {
         }
 
         fn change_text(&mut self, section: u32, clear: bool) {
-            G::scenario_form();
+            MediaRequest::scenario_notice(ScenarioNotice::PrepareBriefing).submit(self.scene.owner());
             if section <= 2 && (clear || self.ctx.run_mut().is_some()) {
                 let effect = if clear { None } else { entry::opt_elem_id(self.ctx.host().effect) };
                 self.scene.edit(|edit| {
@@ -346,7 +346,7 @@ mod live {
                 });
             }
             trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
-            G::blink_scenario();
+            MediaRequest::scenario_notice(ScenarioNotice::BlinkBriefing).submit(self.scene.owner());
         }
 
         fn expand_message(&mut self, message: &[u8]) {

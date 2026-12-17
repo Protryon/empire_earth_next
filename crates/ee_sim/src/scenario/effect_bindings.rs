@@ -6,17 +6,8 @@ use ee_base::math::types::Ge3DPoint;
 /// Presentation and game services for effects. The caller supplies the game
 /// type, leaving the scenario run and its mutable state in the simulation.
 pub trait ScenarioServices {
-    /// Mirror an already completed seat in the game's saved options.
-    fn mark_options_out(slot: u32);
-    /// Refresh the local UI after the cinematic has ended.
-    fn local_player_out();
     fn redraw_minimap();
     fn project_weather(change: crate::world::environment::WeatherProjection);
-    fn has_main_form() -> bool;
-    fn refresh_group();
-    fn blink_civilization();
-    fn blink_scenario();
-    fn scenario_form() -> usize;
 }
 
 pub trait EffectBindings {

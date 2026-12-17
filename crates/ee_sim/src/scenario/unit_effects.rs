@@ -518,9 +518,7 @@ mod live {
             self.scene.edit(|edit| edit.rename(effect, target))
         }
         fn refresh_panel(&mut self) {
-            if G::has_main_form() {
-                G::refresh_group();
-            }
+            crate::world::outputs::MediaRequest::refresh_group().submit(self.scene.owner());
         }
         fn explore(&mut self, id: u32) {
             stance_group(self, id);
