@@ -105,10 +105,6 @@ pub(super) fn finish_release<R>(
     None
 }
 
-pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
-    rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
-}
-
 pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
     rec::with_unit_class_in(owner, unit, |_, class| class.as_handle()).unwrap_or(0)
 }
