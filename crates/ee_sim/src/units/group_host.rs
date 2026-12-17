@@ -414,8 +414,14 @@ mod live {
 
     #[cfg(not(test))]
     impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
-        fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.install_view(player));
+        fn replace_view(&mut self, player: u64, unit: u64) -> G {
+            let mut change = crate::units::selection::ViewReplacement::new(player, unit);
+            loop {
+                match self.update_world(|world| change.advance(world)) {
+                    Ok(group) => return group,
+                    Err(last) => last.finish(self.world_owner()),
+                }
+            }
         }
         fn play_sound(
             &mut self,

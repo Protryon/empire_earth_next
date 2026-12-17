@@ -1182,24 +1182,33 @@ impl crate::units::selection::SelectionRecords for World {
 }
 
 impl crate::units::selection::SelectionHost for World {
-    fn edit_member(&mut self, player: u64, request: crate::units::selection::SelectionMember) -> Option<u64> {
+    fn edit_members(&mut self, player: u64, requests: crate::units::selection::SelectionMembers<'_>) -> u64 {
         use crate::units::selection::MemberChange;
-        match self.inspect(|world, records| request.resolve(world, records, player))? {
-            MemberChange::Add(group, unit) => {
-                add(self, group, unit);
-                Some(unit)
-            }
-            MemberChange::Remove(group, unit) => {
-                remove_unit(self, group, unit);
-                None
+        let mut last = 0;
+        for i in 0..requests.count() {
+            match self.inspect(|world, records| requests.resolve(i, world, records, player)) {
+                Some(MemberChange::Add(group, unit)) => {
+                    add(self, group, unit);
+                    last = unit;
+                }
+                Some(MemberChange::Remove(group, unit)) => remove_unit(self, group, unit),
+                None => (),
             }
         }
+        last
     }
-    fn set_viewed_unit(&mut self, _player: u64, unit: u64) {
+    fn replace_view(&mut self, player: u64, unit: u64) -> G {
+        let group = self.selection_pair(player).active as G;
+        if self.viewed != 0 {
+            self.log.push(format!("body unit_dereference {:#x} 0 0", self.viewed));
+            self.dereference_unit(self.viewed);
+            self.log.push(format!("body set_viewed {unit:#x} 0 0"));
+        }
         self.viewed = unit;
         if unit != 0 {
             self.reference_unit(unit);
         }
+        group
     }
     fn play_sound(
         &mut self,
@@ -1465,14 +1474,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn delete_herd(&mut self, herd: u64) {
         self.log.push(format!("delete herd {herd:#x}"));
-    }
-    fn release_held_unit(&mut self, unit: u64) {
-        self.log.push(format!("body unit_dereference {:#x} 0 0", unit));
-        self.dereference_unit(unit);
-    }
-    fn set_viewed(&mut self, _player: u64, unit: u64) {
-        self.log.push(format!("body set_viewed {:#x} 0 0", unit));
-        self.viewed = unit;
     }
     fn next_complex(&mut self, player: u64, walk: &mut super::player_body::SwapWalk) -> u64 {
         let previous = walk.previous;
