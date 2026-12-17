@@ -1807,8 +1807,7 @@ impl<'a> ComputerArchive<'a> {
         let mut c = SaveCtx { owner, cp, placement, file, major, minor };
         let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
         let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
-        let pending = c.cp.notify(change);
-        pending.enqueue();
+        c.cp.notify(change);
         r
     }
 }
