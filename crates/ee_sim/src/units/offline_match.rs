@@ -67,15 +67,10 @@ impl<'a> MatchArchive<'a> {
                 MatchUnits::Player(id) => Some(UnitArchive::capture_player(world, id)?),
                 MatchUnits::External => None,
             };
+            // No mutable access between roster and grid capture. A separate
+            // call to save_with_units would have to walk every unit again.
+            let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            let terrain = if sections.terrain {
-                Some(match &units {
-                    Some(units) => TerrainArchive::save_with_units(world, units)?,
-                    None => TerrainArchive::save(world)?,
-                })
-            } else {
-                None
-            };
             let turn = server.checkpoint_turn_in(world)?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             Ok((roster, units, round, terrain, turn, controllers))

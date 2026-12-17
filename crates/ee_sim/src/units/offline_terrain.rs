@@ -97,15 +97,20 @@ impl<'a> TerrainArchive<'a> {
     /// the same borrow that supplies the terrain before omitting those lists.
     pub fn save_with_units(world: &World, units: &UnitArchive) -> Result<Vec<u8>> {
         let occupied = units.placement_dimensions().is_some();
-        if occupied && (units.player().is_some() || units.recapture(world)? != *units) {
+        if occupied && units.recapture(world)? != *units {
             return Err("occupied terrain requires a matching full unit archive");
         }
         Self::save_grid(world, Some(units))
     }
 
-    fn save_grid(world: &World, units: Option<&UnitArchive>) -> Result<Vec<u8>> {
+    /// Only pass units just captured against this exact borrow. The public
+    /// entry point checks snapshots supplied independently.
+    pub(super) fn save_grid(world: &World, units: Option<&UnitArchive>) -> Result<Vec<u8>> {
         let occupied = units.and_then(UnitArchive::placement_dimensions).is_some();
         let seat = units.and_then(UnitArchive::player);
+        if occupied && seat.is_some() {
+            return Err("occupied terrain requires all placed units");
+        }
         if WorldView::from_world(world).is_some() || world.path_manager.is_none() {
             return Err("expected standalone terrain");
         }
