@@ -212,8 +212,9 @@ impl UcHost for Mock {
             7
         }
     }
-    fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
-        self.adjusted.push((unit, params));
+    fn adjust_sound(&mut self, source: UnitSound) {
+        let params = self.sound_parameters(source);
+        self.adjusted.push((source.unit, params));
     }
 
     fn building_disabled(&mut self, unit: u64) -> bool {
@@ -339,6 +340,27 @@ impl UcHost for Mock {
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         self.edits.push((unit, edit));
     }
+}
+
+#[test]
+fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
+    use crate::units::step::UnitStep;
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
+    world.goals_mut().set_kind_state(
+        goal.to_raw(),
+        GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: handle, ..Default::default() }),
+    );
+    let mut healer = Box::new(Unit::new(true));
+    healer.complex.mGoalState = Some(goal);
+    let (id, unit) = world.units_mut().insert(healer, false);
+    assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), Some(goal.to_raw()));
+    world.units_mut().get_mut(target).unwrap().physical_model.location.m[0][3] = 10.;
+    world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 3.;
+    assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), None);
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
 }
 
 #[test]
@@ -802,17 +824,19 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     let centre = crate::units::uc_create::TileCentre(unit);
     assert_eq!(host.action_owner().inspect(|w| centre.point(w)[2]), 2.5);
     assert_eq!(other.action_owner().inspect(|w| centre.point(w)[2]), 0.);
-    assert!(host.centre_move(unit).is_none());
     host.action_owner().update(|w| {
         w.goals_mut().enable_fixture_orders();
         let u = w.units_mut().get_by_handle_mut(unit).unwrap();
-        assert_eq!(u.complex.mCurrentPhysicsAction, 0);
+        u.complex.mCurrentPhysicsAction = 2;
         u.rts.mTileX = 9;
         u.rts.mTileY = 4;
         u.complex.mHeight = 8.;
     });
-    let goal = host.centre_goal(unit);
+    let crate::units::uc_create::CentreMove::Assign(goal) = host.centre_move(unit) else {
+        panic!("expected a fresh movement goal");
+    };
     host.action_owner().inspect(|w| {
+        assert_eq!(w.units().get_by_handle(unit).unwrap().complex.mCurrentPhysicsAction, 0);
         let move_to = crate::units::location::movement_in(w, goal);
         assert_eq!(move_to.location, [9.5, 4.5, 8.]);
         assert!(move_to.forced_move);

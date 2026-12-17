@@ -46,11 +46,6 @@ pub(super) fn clone_in(world: &mut crate::World, goal: u64, target: u64) {
     debug_assert!(matches!(result, Ok(0)));
 }
 
-#[cfg(not(test))]
-pub(crate) fn patient_in_range(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, goal: u64) -> bool {
-    super::goal_objects::read_goal(owner, goal, |r| super::reads::heal_in_range(r.world, unit, r.heal().target))
-}
-
 pub fn heal_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatHealGoal {
     super::goal_objects::read_goal(owner, goal, |r| r.heal())
 }
