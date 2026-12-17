@@ -633,7 +633,30 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
     replace_resource(h, super::step::StepUnit::Handle(unit), resource);
 }
 
+struct WaitingSearch {
+    old: u64,
+    units: Vec<u64>,
+    sample: f32,
+}
+
+enum ResourcePause {
+    Wake(u64),
+    Release(super::cu_records::FinalRelease),
+}
+
 impl super::step::UnitStep<'_> {
+    /// Trace callbacks may have changed waiting goals. With no worker to wake,
+    /// detach the current resource in this same edit.
+    fn detach_after_search(self, resource: u64, search: Option<WaitingSearch>) -> Option<ResourcePause> {
+        if let Some(WaitingSearch { old, units, sample }) = search {
+            let waiting = super::uu_body::waiting_gatherer(&mut super::uu_cases::View(self.world), old, units, sample);
+            if waiting != 0 {
+                return Some(ResourcePause::Wake(waiting));
+            }
+        }
+        self.detach_resource(resource).map(ResourcePause::Release)
+    }
+
     /// Waking a worker can change the resource. Release the current link
     /// and keep it visible through the previous resource's destructor.
     pub(super) fn detach_resource(self, resource: u64) -> Option<super::cu_records::FinalRelease> {
@@ -669,47 +692,52 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
 ) -> Result<u64, E> {
     use super::step::{StepUnit, UnitStep};
     use super::uu_ffi::ResourceSearch;
+    use std::ops::ControlFlow::{Break, Continue};
     enum Stage<F> {
         Begin(F),
-        AfterSearch,
+        Detach(Option<WaitingSearch>),
         AfterRelease,
-    }
-    enum Pause {
-        Search(ResourceSearch),
-        Release(super::cu_records::FinalRelease),
     }
     let mut stage = Stage::Begin(admit);
     loop {
         let (unit, pause) = UnitStep::for_owner(h.world_owner(), source, |mut step| {
             let unit = step.handle;
-            if matches!(stage, Stage::AfterRelease) {
-                step.install_resource(resource);
-                return Ok((unit, None));
-            }
-            if let Stage::Begin(admit) = stage {
-                admit(&mut step)?;
-                match ResourceSearch::release(&mut step) {
-                    None => {
-                        if resource != 0 {
-                            step.acquire_resource(resource);
+            let search = match stage {
+                Stage::Begin(admit) => {
+                    admit(&mut step)?;
+                    match ResourceSearch::release(&mut step) {
+                        None => {
+                            if resource != 0 {
+                                step.acquire_resource(resource);
+                            }
+                            return Ok((unit, Break(None)));
                         }
-                        return Ok((unit, None));
+                        Some(Some(search)) => return Ok((unit, Continue((search, step.world.shared.random.clone())))),
+                        Some(None) => None,
                     }
-                    Some(Some(search)) => return Ok((unit, Some(Pause::Search(search)))),
-                    Some(None) => {}
                 }
-            }
-            Ok((unit, step.detach_resource(resource).map(Pause::Release)))
+                Stage::Detach(search) => search,
+                Stage::AfterRelease => {
+                    step.install_resource(resource);
+                    return Ok((unit, Break(None)));
+                }
+            };
+            Ok((unit, Break(step.detach_after_search(resource, search))))
         })?;
         source = StepUnit::Handle(unit);
         stage = match pause {
-            None => return Ok(unit),
-            Some(Pause::Search(search)) => {
-                let waiting = search.waiting_worker(h.world_owner());
-                wake_worker(h, unit, waiting);
-                Stage::AfterSearch
+            Continue((search, random)) => {
+                // Finish both captures before the draw, even on an empty list.
+                let (old, units) = search.record();
+                let sample = random.generate();
+                Stage::Detach(Some(WaitingSearch { old, units, sample }))
             }
-            Some(Pause::Release(last)) => {
+            Break(None) => return Ok(unit),
+            Break(Some(ResourcePause::Wake(waiting))) => {
+                wake_worker(h, unit, waiting);
+                Stage::Detach(None)
+            }
+            Break(Some(ResourcePause::Release(last))) => {
                 last.finish(h.world_owner());
                 Stage::AfterRelease
             }
