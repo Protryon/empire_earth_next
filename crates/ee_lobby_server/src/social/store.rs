@@ -402,7 +402,8 @@ mod tests {
         assert!(social.take_chat_token(&alice));
     }
 
-    #[tokio::test]
+    // The clock is paused (it moves only through the sleeps), so the 50 ms grace and the 80 ms waits never race.
+    #[tokio::test(start_paused = true)]
     async fn presence_follows_streams_with_a_grace() {
         let mut config = ServerConfig::default();
         config.social.presence_grace = Duration::from_millis(50);

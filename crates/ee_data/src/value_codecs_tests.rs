@@ -50,7 +50,7 @@ fn a_closed_file_is_not_open_and_reads_nothing() {
     let mut v = [1.0f32, 2.0, 3.0];
     let mut io = BufferIo::reader(vec![0; 12]);
     let [a, b, c] = &mut v;
-    let r = fields_io(&mut [a, b, c], &mut io, 0, false, false);
+    let r = fields_io(&mut [a, b, c], &mut io, Some(false), false, false);
     assert_eq!(r, Err(Error::NotOpen));
     assert_eq!(io.position, 0);
     assert_eq!(v, [1.0, 2.0, 3.0]);
@@ -62,12 +62,12 @@ fn the_fields_go_in_the_order_given_and_stop_at_the_first_error() {
     let mut rect = [10.0f32, 20.0, 30.0, 40.0];
     let mut out = BufferIo::writer();
     let [r0, r1, r2, r3] = &mut rect;
-    assert_eq!(fields_io(&mut [r1, r0, r2, r3], &mut out, 1, true, false), Ok(()));
+    assert_eq!(fields_io(&mut [r1, r0, r2, r3], &mut out, Some(true), true, false), Ok(()));
     assert_eq!(&out.bytes[0..4], &20.0f32.to_le_bytes());
     // an unasked open state (-1, GEColor) reads all; a short file keeps what was read
     let mut back = [0.0f32; 4];
     let [b0, b1, b2, b3] = &mut back;
-    let r = fields_io(&mut [b0, b1, b2, b3], &mut BufferIo::reader(out.bytes[..9].to_vec()), -1, false, false);
+    let r = fields_io(&mut [b0, b1, b2, b3], &mut BufferIo::reader(out.bytes[..9].to_vec()), None, false, false);
     assert_eq!(r, Err(Error::EndOfFile));
     assert_eq!(back, [20.0, 10.0, 0.0, 0.0]);
 }
@@ -78,13 +78,13 @@ fn a_failed_texture_coordinate_sets_the_position_back() {
     let [u, v] = &mut uv;
     let mut io = BufferIo::reader(vec![0; 6]);
     io.position = 2;
-    let r = fields_io(&mut [u, v], &mut io, 1, false, true);
+    let r = fields_io(&mut [u, v], &mut io, Some(true), false, true);
     assert_eq!(r, Err(Error::EndOfFile));
     assert_eq!(io.position, 2);
     assert_eq!(uv, [0.0, 0.25]);
     // without the restore the position stays after the read field
     io.position = 2;
     let [u, v] = &mut uv;
-    let _ = fields_io(&mut [u, v], &mut io, 1, false, false);
+    let _ = fields_io(&mut [u, v], &mut io, Some(true), false, false);
     assert_eq!(io.position, 6);
 }
