@@ -26,15 +26,9 @@ pub trait ScenarioServices {
     fn blink_scenario();
     fn scenario_form() -> usize;
     fn fade_screen(visible: bool);
-    fn register_sound(sample: u32, instance: u32);
 }
 
 pub trait EffectBindings {
-    fn play_creation_sound(sound: u64);
-    fn scenario_sound(index: u32) -> usize;
-    fn play_scenario_sound(sound: usize);
-    fn sound_path() -> Vec<u8>;
-    fn load_sound(path: &[u8]) -> (u32, u32);
     fn chat_log(text: &[u8], color: u32);
     fn display(text: &[u8]);
     fn load_graphic(
@@ -49,12 +43,6 @@ pub trait EffectBindings {
 }
 
 use crate::ids::ScenarioElementId;
-pub(super) fn register_loaded_sound((sample, instance): (u32, u32), register: impl FnOnce(u32, u32)) {
-    if instance != u32::MAX {
-        register(sample, instance);
-    }
-}
-
 pub(super) fn effect_technology(
     store: &crate::scenario::store::ScenarioStore,
     id: Option<ScenarioElementId>,
@@ -64,13 +52,6 @@ pub(super) fn effect_technology(
 
 #[cfg(test)]
 mod effect_tech_tests {
-    #[test]
-    fn sound_registration_checks_only_the_instance() {
-        super::register_loaded_sound((5, u32::MAX), |_, _| panic!("missing instance"));
-        let mut pair = None;
-        super::register_loaded_sound((u32::MAX, 9), |s, i| pair = Some((s, i)));
-        assert_eq!(pair, Some((u32::MAX, 9)));
-    }
     use super::*;
 
     /// Only a live effect in the supplied scenario can supply a technology.

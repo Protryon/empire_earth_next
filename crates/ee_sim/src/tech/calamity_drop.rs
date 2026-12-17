@@ -16,6 +16,20 @@ fn launcher(world: &crate::World, links: &EeCalamityLinks) -> Option<u64> {
     units.handle_of(caster.unit.mComplexUnit?)
 }
 
+impl EeCalamityLinks {
+    /// Resolve the caster, trajectory and owner before the class lookup. The
+    /// CBDP record is still emitted if the class or owner proves unavailable.
+    pub(crate) fn drop_site(&self, world: &crate::World, index: i32) -> Option<crate::units::uck_dispatch::DropSite> {
+        use crate::units::{rec::ClassRef, uck_dispatch::DropSite};
+        let creator = launcher(world, self)?;
+        let (target, at) =
+            crate::combat::leaves::DropPlan::explicit_in(world, std::num::NonZeroU64::new(self.mTargetUnit as u64)?);
+        let class = ClassRef::at(usize::try_from(index).ok()?)?;
+        let player = world.player(world.units().get_by_handle(creator)?.rts.mPlayer?)?;
+        Some(DropSite { creator, target, at, class, player: player.raw_id() as i32 })
+    }
+}
+
 /// Unit creation can return a part. Follow its current complex link again
 /// after setting the owner, constructing the attack and starting the goal.
 #[derive(Clone, Copy)]
@@ -47,30 +61,20 @@ pub(super) fn perform(
     links: &EeCalamityLinks,
     class: &super::calamity_class::ClassSnapshot,
 ) {
-    use crate::combat::leaves::DropPlan;
     use crate::units::{
         cu_body::game::Game,
-        goal_calls, goals, rec,
+        goal_obj::GoalSeed,
+        goals,
         step::{StepUnit, UnitStep},
         u12a_small, uck_dispatch,
     };
-    use ee_base::math::um::floor;
 
-    let Some((dropper, target, Ge3DPoint { x, y, z }, projectile, player)) = owner.inspect(|world| {
-        let dropper = launcher(world, links)?;
-        // Capture even if the class or player turns out to be unavailable.
-        let (target, point) = DropPlan::explicit_in(world, std::num::NonZeroU64::new(links.mTargetUnit as u64)?);
-        let class = rec::ClassRef::at(usize::try_from(class.unit_class).ok()?)?.resolve(world)?;
-        let player = world.player(world.units().get_by_handle(dropper)?.rts.mPlayer?)?;
-        Some((dropper, target, point, class.as_handle(), player.raw_id() as i32))
-    }) else {
-        return;
-    };
-    let unit = uck_dispatch::game::create_unit(owner, projectile, dropper, [floor(x), floor(y)], player, false) as u64;
+    let Some((created, drop)) = uck_dispatch::game::create_drop(owner, links, class.unit_class) else { return };
+    let unit = created.unit;
     let Some((dropped, complex)) = UnitStep::for_owner(owner, unit, |step| {
         let dropped = Dropped(step.key?);
         let id = dropped.complex(step.world)?;
-        let launcher = step.world.unit_classes().id_of_handle(projectile);
+        let launcher = step.world.unit_classes().id_of_handle(created.class);
         let complex = step.world.units_mut().get_mut(id)?;
         complex.complex.mLauncherClass = launcher;
         Some((dropped, complex.as_handle()))
@@ -78,11 +82,10 @@ pub(super) fn perform(
         return;
     };
     u12a_small::set_owner(&mut Game::for_owner(owner), complex, complex);
-    let Some(goal) = goal_calls::RequiredAttacker(dropped).attack(owner, target) else { return };
+    let attack = GoalSeed::AttackFromPart { part: dropped.0, target: drop.target };
+    let Some(goal) = attack.allocate_for(owner, false) else { return };
     goals::unit_set_goal_in(owner, dropped, goals::QueueEntry { index: 0, goal }, false);
-    UnitStep::for_owner(owner, StepUnit::Retained(dropped.0), |step| {
-        dropped.launch(step.world, Ge3DPoint::new(x, y, z))
-    });
+    UnitStep::for_owner(owner, StepUnit::Retained(dropped.0), |step| dropped.launch(step.world, drop.at));
 }
 
 #[cfg(test)]
@@ -106,26 +109,40 @@ mod tests {
         assert_eq!(launcher(&world, &links), None);
         world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 1;
         assert_eq!(launcher(&world, &links), Some(dropper));
+        let seat = crate::ids::PlayerId::new(2).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 2;
+        world.set_player(seat, player);
+        world.units_mut().get_mut(complex).unwrap().rts.mPlayer = Some(seat);
+        let (victim, at) =
+            crate::combat::leaves::DropPlan::explicit_in(&world, std::num::NonZeroU64::new(target).unwrap());
+        let drop = links.drop_site(&world, 1).unwrap();
+        assert_eq!((drop.creator, drop.player), (dropper, 2));
+        assert_eq!((drop.target, drop.at), (victim, at));
+        assert!(matches!(drop.class,crate::units::rec::ClassRef::Slot(id) if id == crate::ids::ClassId::new(1)));
+        assert!(links.drop_site(&world, -1).is_none());
         world.units_mut().remove(target_id);
         assert_eq!(launcher(&world, &links), None);
     }
 
     #[test]
     fn a_retired_complex_link_skips_allocation_but_a_rebound_link_uses_the_current_actor() {
-        use crate::units::{goal_calls::RequiredAttacker, goal_obj::GoalMutation};
+        use crate::units::goal_obj::GoalSeed;
         let mut world = crate::World::new();
         let (part, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (first, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(first);
-        let dropped = Dropped(part);
+        world.goals_mut().enable_fixture_orders();
+        let attack = || GoalSeed::AttackFromPart { part, target: 0 };
         world.units_mut().remove(first);
         let before = world.goals().counter();
-        assert!(RequiredAttacker(dropped).prepare_in(&mut world).is_none());
+        assert!(attack().insert_in(&mut world, false).is_none());
         assert_eq!(world.goals().counter(), before);
         let (second, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second);
-        let (_, actor) = RequiredAttacker(dropped).prepare_in(&mut world).unwrap();
-        assert_eq!(actor, handle);
+        let goal = attack().insert_in(&mut world, false).unwrap();
+        let state = crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack();
+        assert_eq!(state.attacker, handle);
     }
 
     #[test]

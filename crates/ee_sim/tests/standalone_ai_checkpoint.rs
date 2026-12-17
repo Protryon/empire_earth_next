@@ -1,0 +1,240 @@
+//! Two computers share a scheduler and a reply cursor. Each interpreter,
+//! its RNG and its per-unit memory still belong to one specific seat.
+use ee_sim::{
+    ai::{
+        llm::{ClientConfig, LlmRequestId, ReplyReplay},
+        lua_value::{self, Value},
+        manifest::Entry,
+        next_game::{self, schedule},
+        next_save, units_bind, units_save, CpHandle, Inputs, LuaModules,
+    },
+    ids::PlayerId,
+    units::{
+        player_body::game::PlayerRetirement,
+        tick_driver::offline::{self, AiCheckpoint, ComputerSeat, Roster, Seat},
+        world_save::SavedSchedule,
+    },
+    world::{game_hooks::WorldStore, outputs::Output},
+    World,
+};
+use std::sync::Arc;
+
+fn id(slot: u8) -> PlayerId {
+    PlayerId::new(slot).unwrap()
+}
+
+const SCRIPT: &[u8] = br#"
+return {
+  step = function(view,memory) return {} end,
+  micro = function(info,memory)
+    memory.me=ai.me()
+    memory.draw=ai.random(10000)
+    if memory.me == 2 then
+      local allies = ai.players()[2].allies
+      if #allies == 33 and allies[32] == 1 and allies[33] == 3 then
+        ai.diplomacy(3, "enemy")
+        local current = ai.players()[2].allies
+        if #current == 1 and current[1] == 1 then
+          ai.tribute(1, {food=11})
+        end
+      end
+      return
+    end
+    if memory.me ~= 3 then return end
+    if not memory.seq then
+      ai.llm({enabled=true,url="private-test-endpoint",api_key="private-test-key"})
+      memory.seq=ai.llm("private-test-question")
+    else
+      memory.answer=ai.llm(memory.seq)
+    end
+  end
+}
+"#;
+
+fn catalog() -> [Entry; 2] {
+    [b"first".as_slice(), b"second"].map(|name| Entry {
+        id: name.to_vec(),
+        script: b"probe".to_vec(),
+        ..Default::default()
+    })
+}
+
+fn install(slots: &[u8]) -> Arc<WorldStore> {
+    let mut seats = vec![Seat::human(id(1))];
+    for &slot in slots {
+        seats.push(Seat::computer(
+            id(slot),
+            ComputerSeat { active: true, started: true, next_population_time: i32::MAX, ..Default::default() },
+        ));
+    }
+    install_roster(Roster { seats, teams: vec![] })
+}
+
+fn install_roster(roster: Roster) -> Arc<WorldStore> {
+    let mut world = World::new();
+    roster.install(&mut world).unwrap();
+    for seat in roster.seats.into_iter().filter(|seat| seat.computer.is_some()) {
+        let tree = world.tech_mut().new_tree();
+        world.tech_mut().prepare_epoch(tree, 0);
+        world.tech_mut().finish_database(tree, 1);
+        world.player_mut(seat.id).unwrap().objects.mTechnologies = Some(tree);
+    }
+    world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
+    let mut modules = LuaModules::default();
+    modules.insert(r"ai\probe.lua".into(), Some(SCRIPT.to_vec()));
+    world.ai_session().configure_modules(modules);
+    world.shared.clock.set_standalone_rate(2, 1.);
+    Arc::new(WorldStore::new(world))
+}
+
+fn start(store: &WorldStore) {
+    // Exercise micro callbacks before either seat's next strategy turn.
+    store
+        .update(|world| schedule::restore_installed_players(world, SavedSchedule { next_player: 1, next_time: 10000 }))
+        .unwrap();
+    for (slot, entry) in [2, 3].into_iter().zip(catalog()) {
+        let cp = CpHandle::from(store.inspect(|world| world.player_handle(id(slot))));
+        next_game::next_state_set_ai(store, cp, &entry.id);
+        let mut memory = b"EELM\x01".to_vec();
+        memory.extend(u64::from(slot).to_le_bytes());
+        lua_value::encode(&Value::Map(vec![]), &mut memory);
+        let strategy = next_save::NextSave { started: true, script: entry.script, memory, ..Default::default() };
+        assert!(next_game::next_load(store, cp, &next_save::encode(&strategy)));
+        let units = units_save::UnitsSave { memory_ms: i32::from(slot) * 1000, ..Default::default() };
+        assert!(store.update(|world| units_bind::units_load(world, cp, &units_save::encode(&units))));
+    }
+}
+
+fn tick(store: &Arc<WorldStore>, mut replies: ReplyReplay) -> Vec<LlmRequestId> {
+    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    let scripts = offline::Scripts { catalog: &catalog(), civilizations: &Default::default(), replies: &mut replies };
+    let inputs = offline::Inputs { scripts: Some(scripts), ..Default::default() };
+    assert!(offline::advance(store, inputs).unwrap().is_some());
+    replies.finish().unwrap();
+    store
+        .update(World::take_outputs)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|output| if let Output::Llm(request) = output { Some(request.id) } else { None })
+        .collect()
+}
+
+fn config() -> ClientConfig {
+    ClientConfig {
+        url: "new-test-endpoint".into(),
+        key: "new-test-key".into(),
+        model: String::new(),
+        enabled: true,
+        timeout_s: 20,
+        think: false,
+        max_tokens: 300,
+        temperature: 80,
+        extra: String::new(),
+    }
+}
+
+fn retire(store: &WorldStore) {
+    for slot in [2, 3] {
+        let mut retire = Some(PlayerRetirement::reset_scripts(store.inspect(|world| world.player_handle(id(slot)))));
+        while let Some(step) = retire {
+            retire = store.update(|world| step.advance(world)).continue_value().unwrap().resume(store);
+        }
+    }
+}
+
+#[test]
+fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
+    let live = install(&[2, 3]);
+    start(&live);
+    let requests = tick(&live, ReplyReplay::default());
+    assert_eq!(requests.len(), 1);
+    let request = requests[0];
+    assert_eq!(request.player, 3);
+    let bytes = AiCheckpoint::save(&live).unwrap();
+    for private in ["private-test-key", "private-test-endpoint", "private-test-question"] {
+        assert!(!bytes.windows(private.len()).any(|part| part == private.as_bytes()));
+    }
+    let checkpoint = AiCheckpoint::decode(&bytes).unwrap();
+    assert_eq!(checkpoint.engine(id(2)), Some(b"first".as_slice()));
+    assert_eq!(checkpoint.engine(id(3)), Some(b"second".as_slice()));
+    let restored = install(&[2, 3]);
+    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.shared().random.set_seed(live.shared().random.seed());
+    checkpoint.restore(&restored, Some(config())).unwrap();
+    assert_eq!(restored.inspect(schedule::snapshot).next_player, 1);
+    assert_eq!(restored.inspect(schedule::snapshot).next_time, 10000);
+    assert_eq!(AiCheckpoint::save(&restored).unwrap(), bytes);
+    let mut payload = request.generation.to_le_bytes().to_vec();
+    payload.extend(2u64.to_le_bytes());
+    payload.extend(request.player.to_le_bytes());
+    payload.extend(request.seq.to_le_bytes());
+    payload.extend(b"acknowledged");
+    let tape = ee_sim::app::capture::record_bytes(u32::from_le_bytes(*b"AIRE"), &payload);
+    for store in [&live, &restored] {
+        assert!(tick(store, ReplyReplay::from_capture(&tape).unwrap()).is_empty());
+    }
+    let after = AiCheckpoint::save(&restored).unwrap();
+    assert_eq!(AiCheckpoint::save(&live).unwrap(), after);
+    assert!(after.windows(b"acknowledged".len()).any(|v| v == b"acknowledged"));
+    retire(&live);
+    retire(&restored);
+}
+
+#[test]
+fn mismatched_players_and_invalid_cursor_fail_before_script_restore() {
+    let live = install(&[2, 3]);
+    start(&live);
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
+    let bytes = AiCheckpoint::save(&live).unwrap();
+    let wrong = install(&[2, 4]);
+    assert!(AiCheckpoint::decode(&bytes).unwrap().restore(&wrong, Some(config())).is_err());
+    assert_eq!(wrong.inspect(World::tick_count), 0);
+    assert!(AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
+    let mut corrupt = bytes.clone();
+    corrupt[5] = 2; // next_player is an index into the two-seat schedule.
+    assert!(AiCheckpoint::decode(&corrupt).is_err());
+    corrupt.clone_from(&bytes);
+    corrupt[14] = 0; // neutral seat
+    assert!(AiCheckpoint::decode(&corrupt).is_err());
+    corrupt.clone_from(&bytes);
+    let replies = corrupt.windows(4).position(|window| window == b"EARP").unwrap();
+    corrupt[replies + 6 + 3 * 8] = 1; // pending reply now points to the human
+    assert!(AiCheckpoint::decode(&corrupt).is_err());
+    retire(&live);
+}
+
+#[test]
+fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
+    use ee_sim::app::teams_ffi;
+    let live = install(&[2, 3]);
+    start(&live);
+    // Admit the catalog before saving. The team order is installed between turns.
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
+    live.update(|world| {
+        for team in 0..32 {
+            teams_ffi::set_team_in(world, team, &[1, 2]);
+        }
+        teams_ffi::set_team_in(world, 32, &[2, 3]);
+        world.player_mut(id(2)).unwrap().saved.mResourceCaps[2] = 20;
+        world.player_mut(id(2)).unwrap().saved.mEnemies[3] = 0;
+        world.player_mut(id(3)).unwrap().saved.mEnemies[2] = 0;
+        world.player_mut(id(1)).unwrap().saved.mResourceCaps[2] = 0;
+    });
+    let saved = AiCheckpoint::save(&live).unwrap();
+    let roster = live.inspect(Roster::capture).unwrap().encode().unwrap();
+    let restored = install_roster(Roster::decode(&roster).unwrap());
+    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.shared().random.set_seed(live.shared().random.seed());
+    AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
+    for store in [&live, &restored] {
+        let _ = tick(store, ReplyReplay::default());
+        store.inspect(|world| {
+            let sender = world.player(id(2)).unwrap();
+            assert_eq!(sender.saved.mEnemies[3], 1);
+            assert_eq!(sender.saved.mResourceCaps[2], 9);
+            assert_eq!(world.player(id(1)).unwrap().saved.mResourceCaps[2], 11);
+            assert!(!teams_ffi::all_in(world).iter().any(|t| t.contains(&2) && t.contains(&3)));
+        });
+        retire(store);
+    }
+}

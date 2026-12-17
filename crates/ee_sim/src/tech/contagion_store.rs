@@ -330,6 +330,19 @@ impl Admission {
     }
 }
 
+/// The cast already holds the target generation during Reset. Admit it
+/// before releasing the world, but leave the helper hidden until infection
+/// callbacks have returned.
+pub(super) fn create_in(
+    world: &mut crate::World,
+    source: InfectionSource,
+    flags: u32,
+    target: u64,
+) -> (i32, Option<ActiveHelper>) {
+    let key = world.units().id_of_handle(target);
+    Admission { origin: Origin::New(source, flags), target }.apply_in(world, key)
+}
+
 /// Reserve an ID before infection and expose the helper after callbacks.
 pub fn create<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, source: InfectionSource, target: u64) -> i32 {
     let flags = w.io.class_flags(source.calamity);

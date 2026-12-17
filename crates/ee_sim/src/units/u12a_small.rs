@@ -65,20 +65,17 @@ pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
 pub fn create<H: CuHost + ?Sized>(h: &mut H) -> u64 {
     #[cfg(not(test))]
-    let unit = crate::units::eu_more::allocate_unit(h.world_owner(), true);
-    #[cfg(test)]
-    let unit = crate::units::eu_more::allocate_unit(true);
+    {
+        super::cu_life::UnitReset::Create.allocate(h.world_owner())
+    }
     #[cfg(test)]
     {
+        let unit = crate::units::eu_more::allocate_unit(true);
         h.reset_rts(unit);
         h.reset_unit(unit);
+        h.reset_complex(unit);
+        unit
     }
-    #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-        super::eu_more::reset_base(super::rec::unit_mut_in(step.world, unit).expect("published unit"));
-    });
-    h.reset_complex(unit);
-    unit
 }
 
 /// Initialize only after publishing the new unit to its arena.
@@ -188,7 +185,7 @@ pub mod game {
         player: u64,
         goal_queues: u32,
     ) -> u64 {
-        create_init(crate::units::eu_more::allocate_unit(owner, true), |unit| {
+        create_init(crate::units::cu_life::UnitReset::Construct.allocate(owner), |unit| {
             crate::units::cu_life::init(
                 &mut Game::for_owner(owner),
                 unit,

@@ -11,19 +11,13 @@ use crate::world::{
     game_hooks::GameWorld,
 };
 
-pub(super) fn start_morale(owner: &dyn GameWorld, caster: u64, target: u64, class: &ClassSnapshot) -> u32 {
+pub(super) fn start_morale(world: &mut crate::World, caster: u64, target: u64, class: &ClassSnapshot) -> u32 {
     let graphic_effect = class.effects[0];
-    if graphic_effect == 0 || caster == 0 || target == 0 {
+    if graphic_effect == 0 || rec::unit_in(world, target).is_none() || rec::unit_in(world, caster).is_none() {
         return 0;
     }
-    UnitStep::for_owner(owner, target, |step| {
-        let world = step.world;
-        if step.key.is_none() || rec::unit_in(world, caster).is_none() {
-            return 0;
-        }
-        let place = EffectPlace::BetweenUnits { from: caster, to: rec::complex_handle_in(world, target) };
-        world.create_effect(EffectRequest { graphic_effect, place }).handle.0
-    })
+    let place = EffectPlace::BetweenUnits { from: caster, to: rec::complex_handle_in(world, target) };
+    world.create_effect(EffectRequest { graphic_effect, place }).handle.0
 }
 
 fn morale_count(world: &mut crate::World, target: u64, positive: bool) -> Option<&mut i32> {
@@ -315,8 +309,10 @@ mod tests {
         let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let count = || owner.inspect(|w| w.units().get(parent).unwrap().complex.mPositiveMorale);
-        assert_eq!(start_morale(owner, 0, target, &class), 0);
-        let opening = start_morale(owner, target, target, &class);
+        let opening = owner.update(|world| {
+            assert_eq!(start_morale(world, 0, target, &class), 0);
+            start_morale(world, target, target, &class)
+        });
         let applied = apply_morale(owner, target, true, opening);
         assert_eq!((opening, applied), (1, 2));
         assert_eq!(count(), i32::MIN);

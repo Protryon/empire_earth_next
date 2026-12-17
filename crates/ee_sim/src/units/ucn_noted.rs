@@ -380,12 +380,12 @@ pub fn ee_units_ucn_return_to_airport(owner: &dyn GameWorld, class: u64, unit: u
 }
 
 /// `RouteDockWaypoint` (note 20).
-pub fn ee_units_ucn_route_dock_waypoint(owner: &dyn GameWorld, class: u64, unit: u64) {
-    let n = begin(owner, CaptureTag::RouteDockWaypoint, |n, w| {
+pub(super) fn dock_inputs(w: &crate::World, class: u64, unit: u64) -> Note {
+    let mut n = note(w, CaptureTag::RouteDockWaypoint);
+    if n.is_on() {
         n.c(w, class).s(w, unit).home(w, unit);
-    });
-    crate::units::cls_carrier_host::ee_units_cr_route_dock_waypoint(owner, unit);
-    ResultNote::State(unit).commit(owner, n);
+    }
+    n
 }
 
 /// `IsBombOnTarget` (note 17).
@@ -470,68 +470,102 @@ pub fn ee_units_ucn_away_from_goal(owner: &dyn GameWorld, class: u64, unit: u64)
 
 // ---- EEUnitClassPeople.cpp: the citizens' searches
 
-/// `FindResourceOfKind` (note 41), excluding units already taken by this goal.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_ucn_resource_of_kind(
-    owner: &dyn GameWorld,
-    class: u64,
-    category: u32,
-    unit: u64,
-    center: u64,
-    wanted: u64,
-    range: i32,
-    kind: u32,
-    units: &[u64],
-    farms: bool,
-) -> u64 {
-    use super::{
-        citizen::{ResourceRequest, ResourceSearch},
-        citizen_host::Arena,
-    };
-    use crate::astar::cm_unit::ReachCheck;
-    let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken: units, farms };
-    let (mut note, (mut search, mut more)) = prepare(owner, CaptureTag::FindResourceOfKind, |n, w| {
-        if n.is_on() {
-            n.c(w, class).u(w, unit).u(w, center).u(w, wanted).i(i64::from(range)).i(i64::from(kind));
-            n.ul(w, units).i(i64::from(farms));
-        }
-        let mut arena = Arena(w);
-        let mut search = ResourceSearch::start(&mut arena, request);
-        let more = search.next_ring(&mut arena);
-        if !more {
-            n.u(w, search.result);
-        }
-        (search, more)
-    });
-    while more {
-        // Random traces and footprint publication can reenter. Keep the
-        // cursor, but release all map and unit borrows for both operations.
-        search.shuffle();
-        let mut reached = None;
+/// The citizen keeps the original class while trying multiple centers.
+/// A new mine search resolves the current class when starting the ring.
+#[derive(Clone, Copy)]
+pub(super) struct ResourceSearch<'a> {
+    pub unit: u64,
+    pub resource: u64,
+    pub kind: u32,
+    pub taken: &'a [u64],
+    pub farms: bool,
+}
+
+impl<'a> ResourceSearch<'a> {
+    pub(super) fn around(self, owner: &dyn GameWorld, center: u64, range: i32) -> u64 {
+        self.run(owner, Some((center, range)))
+    }
+
+    pub(super) fn near_worker(self, owner: &dyn GameWorld) -> u64 {
+        self.run(owner, None)
+    }
+
+    /// Read the goal, assign its planet when needed and prepare the first
+    /// ring before releasing the world for a shuffle.
+    fn run(self, owner: &dyn GameWorld, fixed: Option<(u64, i32)>) -> u64 {
+        use super::{
+            citizen::{ResourceRequest, ResourceSearch},
+            citizen_host::Arena,
+            uc_rest::ResourceOrigin,
+        };
+        use crate::astar::cm_unit::can_get_to_in;
+        let Self { unit, resource: wanted, kind, taken, farms } = self;
+        let mut fallback: Option<(ResourceOrigin, u64)> = None;
+        let mut ring: Option<(Note, ResourceSearch<'a>)> = None;
         loop {
-            let next = super::uu_cases::read_records_in(owner, |view| {
-                let mut arena = Arena(view.0);
-                if let Some(candidate) = reached.take() {
-                    search.rank(&mut arena, candidate);
-                }
-                if let Some(candidate) = search.candidate(&mut arena) {
-                    let check = ReachCheck::read(view.0, unit, candidate.destination());
-                    return Some((candidate, check));
-                }
-                more = search.next_ring(&mut arena);
+            let (n, mut search, more) = super::step::UnitStep::for_owner(owner, unit, |step| {
+                let world = step.world;
+                let (mut n, mut search) = if let Some((n, mut search)) = ring.take() {
+                    // Each reach query (including any planet assignment) ends
+                    // before ranking its candidate against the edited world.
+                    while let Some(candidate) = search.candidate(&mut Arena(&*world)) {
+                        if can_get_to_in(world, unit, candidate.destination()) {
+                            search.rank(&mut Arena(&*world), candidate);
+                        }
+                    }
+                    (n, search)
+                } else {
+                    let (class, category, center, range) = if let Some((origin, center)) = fallback.take() {
+                        (origin.class, origin.category, center, origin.range)
+                    } else if let Some((center, range)) = fixed {
+                        let (class, category) = super::rec::unit_and_class_in(world, unit)
+                            .and_then(|(_, c)| c)
+                            .map(|c| (c.as_handle(), c.fields.mCategory))
+                            .unwrap_or_default();
+                        (class, category, center, range)
+                    } else {
+                        let origin = super::rec::unit_and_class_in(world, unit)
+                            .map(|(u, c)| ResourceOrigin::read(world, u, c))
+                            .unwrap_or_default();
+                        let reachable = origin.storage != 0 && {
+                            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+                            can_get_to_in(world, origin.storage, (x, y))
+                        };
+                        let (center, retry) = origin.centers(unit, reachable);
+                        let result = (origin.class, origin.category, center, origin.range);
+                        fallback = retry.map(|at| (origin, at));
+                        result
+                    };
+                    let mut n = note(world, CaptureTag::FindResourceOfKind);
+                    if n.is_on() {
+                        n.c(world, class)
+                            .u(world, unit)
+                            .u(world, center)
+                            .u(world, wanted)
+                            .i(i64::from(range))
+                            .i(i64::from(kind));
+                        n.ul(world, taken).i(i64::from(farms));
+                    }
+                    let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken, farms };
+                    (n, ResourceSearch::start(&mut Arena(&*world), request))
+                };
+                let more = search.next_ring(&mut Arena(&*world));
                 if !more {
-                    note.u(view.0, search.result);
+                    n.u(world, search.result);
                 }
-                None
+                (n, search, more)
             });
-            let Some((candidate, check)) = next else { break };
-            if check.finish(owner) {
-                reached = Some(candidate);
+            if more {
+                search.shuffle();
+                ring = Some((n, search));
+            } else {
+                n.commit();
+                if search.result != 0 || fallback.is_none() {
+                    return search.result;
+                }
             }
         }
     }
-    note.commit();
-    search.result
 }
 
 /// `FindStorage` (note 43).
@@ -819,5 +853,5 @@ pub fn ee_units_ucn_gate_part(world: &crate::World, class: u64, gate: u64, index
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
 pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
-    crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
+    crate::combat::world::ShotTrigger::Direct { class }.run(owner, unit);
 }

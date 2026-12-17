@@ -387,8 +387,8 @@ pub(super) fn closest_prey(candidates: impl Iterator<Item = (u64, f32)>) -> u64 
 impl ShipSearch {
     /// Chase keeps a moving target and its original search rectangle.
     /// Hunt refreshes the rectangle after dropping the old target.
-    pub(super) fn keep_target(self, unit: &EeHerdUnit) -> bool {
-        self == Self::Chase && unit.tile_x != OFF_MAP && unit.waypoints > 1 && unit.hit_points > 0
+    pub(super) fn keep_target(self, unit: &Member) -> bool {
+        self == Self::Chase && unit.alive() && unit.tile.mX != OFF_MAP && unit.waypoints > 1
     }
 }
 /// `kHeightEpsilon`.
@@ -422,13 +422,32 @@ pub enum GrazeTimers<'a> {
     Set { units: &'a [u64], time: u32 },
 }
 
+/// Facts available directly on a saved member. Re-resolve after a goal,
+/// media or reference-release callback instead of keeping a roster snapshot.
+#[derive(Clone, Copy, Default)]
+pub struct Member {
+    pub handle: u64,
+    pub tile: EeHerdPoint,
+    pub hit_points: i32,
+    pub herd: u64,
+    pub growth: f32,
+    pub has_goal: bool,
+    pub waypoints: usize,
+}
+
+impl Member {
+    fn alive(self) -> bool {
+        self.handle != 0 && self.hit_points > 0
+    }
+}
+
 pub trait HerdHost {
     fn random_long(&mut self, min: i32, max: i32) -> i32;
     fn cancel_request(&mut self, request: u64);
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn resolve(&mut self, id: u32) -> u64;
+    fn member(&mut self, id: u32) -> Member;
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
@@ -447,7 +466,7 @@ pub trait HerdHost {
     fn flee(&mut self, u: u64);
     fn can_damage(&mut self, unit: u64, ammo: i32) -> bool;
     fn clear_attacker(&mut self, u: u64);
-    fn held(&mut self, u: u64, index: usize) -> u64;
+    fn held(&mut self, u: u64, index: usize) -> (u64, f32);
     fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint;
     fn position(&mut self, u: u64) -> Ge3DPoint;
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
@@ -583,9 +602,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `mUnits[i]` as the original's handle read it.
-    fn unit_at(&mut self, i: usize) -> u64 {
+    fn unit_at(&mut self, i: usize) -> Member {
         let handle = self.unit_handle(i);
-        self.h.resolve(handle)
+        self.h.member(handle)
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         self.h.draw() * (max - min) + min
@@ -598,7 +617,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `ReleaseLeader`.
     fn release_leader(&mut self) {
         let leader = self.f().mLeader;
-        let p = self.h.resolve(leader);
+        let p = self.h.member(leader).handle;
         if p != 0 {
             self.h.dereference(p);
         }
@@ -607,15 +626,15 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `ReleaseTarget`.
     fn release_target(&mut self) {
         let target = self.f().mTarget;
-        let p = self.h.resolve(target);
+        let p = self.h.member(target).handle;
         if p != 0 {
             self.h.dereference(p);
         }
         self.f().mTarget = NO_UNIT;
     }
-    fn target(&mut self) -> u64 {
+    fn target(&mut self) -> Member {
         let target = self.f().mTarget;
-        self.h.resolve(target)
+        self.h.member(target)
     }
 
     /// The constructor's body (`EEHerd(player, animal, id)` after `Clear`).
@@ -686,10 +705,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let this = self.h.this();
         for i in (0..self.unit_count()).rev() {
             let u = self.unit_at(i);
-            if self.h.unit(u).herd == this {
-                self.h.set_herd(u, 0);
+            if u.herd == this {
+                self.h.set_herd(u.handle, 0);
             }
-            self.h.dereference(u);
+            self.h.dereference(u.handle);
         }
         self.lists().units.clear();
         self.lists().media.clear();
@@ -753,17 +772,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     fn attack_all(&mut self, target: u64) {
         for i in (0..self.unit_count()).rev() {
             let u = self.unit_at(i);
-            self.h.goal_attack(u, target);
+            self.h.goal_attack(u.handle, target);
         }
     }
 
     fn target_moving(&mut self) -> bool {
-        let t = self.target();
-        if t == 0 {
-            return false;
-        }
-        let u = self.h.unit(t);
-        ShipSearch::Chase.keep_target(&u)
+        ShipSearch::Chase.keep_target(&self.target())
     }
 
     /// `Chase`: on a water continent, a random moving ship when the target is lost; the herd circles it or heads for
@@ -793,24 +807,17 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                     let mut heading = 0.0;
                     let mut face = false;
                     let location;
-                    let target = self.target();
+                    let target = self.target().handle;
                     if self.h.distance_squared(u, target) > 9.0 && !slots.is_empty() {
                         let i = self.h.random_long(0, (slots.len() as i32).wrapping_sub(1)) as usize;
                         location = slots[i].position;
                         face = true;
                         heading = slots[i].heading;
                     } else {
-                        let mut waypoint = self.h.random_long(1, 7) as i64;
-                        let count = self.h.unit(target).waypoints;
-                        if waypoint >= count {
-                            waypoint = count;
-                        }
-                        // the clamp lands one past the last waypoint: that slot reads as the zero location
-                        location = if waypoint < count {
-                            self.h.waypoint(target, waypoint as usize)
-                        } else {
-                            Ge3DPoint::default()
-                        };
+                        let waypoint = self.h.random_long(1, 7);
+                        // An out-of-range draw reads the zero location. Look up
+                        // the waypoint after the draw from the retained ship.
+                        location = self.h.waypoint(target, waypoint as usize);
                     }
                     self.h.goal_move(u, location, MoveGoal { forced: true, face, heading, keep: false });
                 }
@@ -875,20 +882,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut best = 0u64;
         let mut best_hp = 0;
         for i in 0..self.unit_count() {
-            let u = self.unit_at(i);
-            let hp = self.h.unit(u).hit_points;
-            if best != 0 {
-                if hp > best_hp {
-                    best = u;
-                    best_hp = hp;
-                }
-            } else {
-                best = u;
-                best_hp = hp;
+            let member = self.unit_at(i);
+            if best == 0 || member.hit_points > best_hp {
+                best = member.handle;
+                best_hp = member.hit_points;
             }
         }
         let leader = self.f().mLeader;
-        let leader = self.h.resolve(leader);
+        let leader = self.h.member(leader).handle;
         if best == 0 || best == leader {
             return;
         }
@@ -988,9 +989,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let right = start.mX.wrapping_add(1).min(limit);
         let bottom = start.mY.wrapping_add(1).min(limit);
         for k in (0..held).rev() {
-            let young = self.h.held(unit, k as usize);
+            let (young, growth) = self.h.held(unit, k as usize);
             tile = start;
-            if self.h.unit(young).growth > 0.79 {
+            if growth > 0.79 {
                 let mut found = false;
                 let mut other = EeHerdPoint::default();
                 let mut m = 0;
@@ -1040,7 +1041,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if target != 0 {
             self.surround(target);
         }
-        self.target() != 0
+        self.target().handle != 0
     }
 
     /// Dispatch the state after the player's growth and holder releases.
@@ -1067,7 +1068,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut tiles = Vec::new();
         let mut at = None;
         for i in 0..self.unit_count() {
-            if self.unit_at(i) == unit {
+            if self.unit_at(i).handle == unit {
                 at = Some(i);
                 break;
             }
@@ -1078,12 +1079,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.lists().units.remove(at);
         self.h.dereference(unit);
         for i in (0..self.unit_count()).rev() {
-            let u = self.unit_at(i);
-            let t = self.h.unit(u);
-            tiles.push(EeHerdPoint::new(t.tile_x, t.tile_y));
+            tiles.push(self.unit_at(i).tile);
         }
         let leader = self.f().mLeader;
-        if unit == self.h.resolve(leader) {
+        if unit == self.h.member(leader).handle {
             self.release_leader();
         }
         let this = self.h.this();
@@ -1101,7 +1100,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `HasUnit`.
     pub fn has_unit(&mut self, unit: u64) -> bool {
-        (0..self.unit_count()).any(|i| self.unit_at(i) == unit)
+        (0..self.unit_count()).any(|i| self.unit_at(i).handle == unit)
     }
 
     /// Resolve before shuffling. Draws may change the live roster, so use
@@ -1196,14 +1195,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let t = self.target();
-        if t != 0 && self.h.unit(t).hit_points > 0 {
-            let u = self.h.unit(t);
-            if EeHerdPoint::new(u.tile_x, u.tile_y) != self.f().mCenter {
-                self.surround(t);
+        if t.alive() {
+            if t.tile != self.f().mCenter {
+                self.surround(t.handle);
             }
             if self.f().mFollowTime <= time {
                 let t = self.target();
-                self.attack_all(t);
+                self.attack_all(t.handle);
                 self.f().mState = 3;
             }
         } else {
@@ -1220,9 +1218,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     {
         let mut following = true;
         let t = self.target();
-        if t != 0 && self.h.unit(t).hit_points > 0 && self.f().mChaseTime > time {
-            let u = self.h.unit(t);
-            let tile = EeHerdPoint::new(u.tile_x, u.tile_y);
+        if t.alive() && self.f().mChaseTime > time {
+            let tile = t.tile;
             if distance_squared_f(tile, self.f().mCenter) > 9.0 {
                 following = self.chase();
                 self.f().mCenter = tile;
@@ -1247,9 +1244,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let t = self.target();
-        if t != 0 && self.h.unit(t).hit_points > 0 && self.f().mHuntTime > time {
-            let u = self.h.unit(t);
-            let tile = EeHerdPoint::new(u.tile_x, u.tile_y);
+        if t.alive() && self.f().mHuntTime > time {
+            let tile = t.tile;
             if tile == self.f().mCenter {
                 return 1000;
             }
@@ -1271,14 +1267,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `UpdateAttacking` (state 3).
     fn update_attacking(&mut self, time: u32) -> u32 {
         let t = self.target();
-        if t != 0 && self.h.unit(t).hit_points > 0 {
+        if t.alive() {
             for i in (0..self.unit_count()).rev() {
                 let u = self.unit_at(i);
-                if self.h.unit(u).has_goal {
+                if u.has_goal {
                     continue;
                 }
-                let target = self.target();
-                self.h.goal_attack(u, target);
+                let target = self.target().handle;
+                self.h.goal_attack(u.handle, target);
             }
         } else {
             let n = (self.unit_count() as i32).wrapping_sub(1);
@@ -1320,11 +1316,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let a = self.animal();
         if self.f().mState == 0 && a.mAnimalID == 0xb && self.f().mChaseTime <= time {
-            if self.h.draw() <= 0.45 && self.chase() && self.target() != 0 {
-                let t = self.target();
-                let u = self.h.unit(t);
-                self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
-                self.f().mState = 7;
+            if self.h.draw() <= 0.45 && self.chase() {
+                let target = self.target();
+                if target.handle != 0 {
+                    self.f().mCenter = target.tile;
+                    self.f().mState = 7;
+                }
             }
             let a = self.animal();
             let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
@@ -1332,11 +1329,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let a = self.animal();
         if self.f().mState == 0 && a.mAnimalID == 0xa && self.f().mHuntTime <= time {
-            if self.h.draw() <= 0.45 && self.hunt() && self.target() != 0 {
-                let t = self.target();
-                let u = self.h.unit(t);
-                self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
-                self.f().mState = 9;
+            if self.h.draw() <= 0.45 && self.hunt() {
+                let target = self.target();
+                if target.handle != 0 {
+                    self.f().mCenter = target.tile;
+                    self.f().mState = 9;
+                }
             }
             let a = self.animal();
             let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
@@ -1527,7 +1525,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let animal = self.f().mAnimal;
         if animal != 0 {
             for j in (0..self.unit_count()).rev() {
-                let p = self.unit_at(j);
+                let p = self.unit_at(j).handle;
                 let u = self.h.unit(p);
                 self.set_unit_media(u.model, u.unit_id);
                 let media = self.h.animal_media(animal);
@@ -1536,7 +1534,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 }
             }
             let leader = self.f().mLeader;
-            if self.h.resolve(leader) == 0 && self.h.animal_fields(animal).mHasLeader {
+            if self.h.member(leader).handle == 0 && self.h.animal_fields(animal).mHasLeader {
                 self.pick_leader();
             }
         }
@@ -1548,8 +1546,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.lists().loaded_tiles = None;
         let mut young = 0;
         for i in (0..self.unit_count()).rev() {
-            let p = self.unit_at(i);
-            if self.h.unit(p).growth < 1.0 {
+            if self.unit_at(i).growth < 1.0 {
                 young += 1;
             }
         }

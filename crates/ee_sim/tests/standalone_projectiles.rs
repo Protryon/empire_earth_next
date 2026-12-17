@@ -287,3 +287,86 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
     assert!(!last.outputs.iter().any(|event| matches!(event, Output::Effect { .. })));
     assert_eq!(restored.inspect(|w| w.units().holders(id)), Some(1));
 }
+
+#[test]
+fn startup_replays_completed_swaps_in_launch_order() {
+    use ee_sim::{app::active::flush_world, world::outputs::UnitSwap};
+    for started in [false, true] {
+        let (mut world, [(source, from), (victim, to)]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        let table = world.shared.graphic_effects.clone();
+        let launch = |index| EffectRequest {
+            graphic_effect: table.get(index) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        };
+        world.create_effect(launch(1));
+        world.create_effect(launch(2));
+        let swap = UnitSwap { old: victim, new: source };
+        assert!(world.queue_unit_swap(swap));
+        let store = Arc::new(WorldStore::new(world));
+        flush_world(store.as_ref());
+        // This beam is newer than the swap. It keeps its original target.
+        store.update(|w| w.create_effect(launch(2)));
+        let mut server = Server::default();
+        store.shared().clock.update(|s| s.mTicksToProcess = 2);
+        let first = server.step(&store, None, Turn::default());
+        assert!(first.tick.unwrap().is_some());
+        assert!(first.outputs.windows(2).any(|events| events == [Output::SwapCamera(swap), Output::SwapEffects(swap)]));
+        let holders = || store.inspect(|w| [source, victim].map(|id| w.units().holders(id).unwrap()));
+        // Shot attachment, first beam attachment and target, second beam attachment.
+        assert_eq!(holders(), [5, 2]);
+        let last = server.step(&store, None, Turn::default());
+        assert!(last.tick.unwrap().is_some());
+        let hits: Vec<_> = last
+            .outputs
+            .iter()
+            .filter_map(|event| match event {
+                Output::Effect { request: EffectRequest { place: EffectPlace::Placed { at }, .. }, .. } => Some(at.y),
+                _ => None,
+            })
+            .collect();
+        // Both beams use the current target transform. The shot keeps its path.
+        assert_eq!(hits, [11., 1., 7.25]);
+        assert_eq!(holders(), [1, 1]);
+    }
+}
+
+#[test]
+fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
+    use ee_sim::world::outputs::UnitSwap;
+    for started in [false, true] {
+        let (mut world, [(source, from), (victim, to)]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        world.create_effect(EffectRequest {
+            graphic_effect: world.shared.graphic_effects.get(2) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        });
+        let removed = world.units_mut().remove(victim).unwrap();
+        let (other, handle) = world.units_mut().insert(removed.unit, false);
+        assert_eq!(handle, to);
+        assert_ne!(other, victim);
+        world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(other);
+        assert!(!world.queue_unit_swap(UnitSwap { old: source, new: victim }));
+        world.shared.clock.update(|s| s.mTicksToProcess = 2);
+        let store = Arc::new(WorldStore::new(world));
+        let mut server = Server::default();
+        let draws = RandomStream::default();
+        draws.set_seed(123);
+        for pass in 1..=2 {
+            let step = server.step(&store, None, Turn::default());
+            assert!(step.tick.unwrap().is_some());
+            assert!(!step.outputs.iter().any(|event| matches!(event, Output::Effect { reserved: None, .. })));
+            draws.generate();
+            draws.generate();
+            assert_eq!(store.shared().random.seed(), draws.seed());
+            store.inspect(|w| {
+                assert_eq!(w.units().holders(other), Some(1));
+                assert_eq!(w.units().holders(source), Some(if started && pass == 1 { 2 } else { 1 }));
+            });
+        }
+    }
+}

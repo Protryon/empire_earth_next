@@ -117,8 +117,8 @@ impl EeCpLists {
 
 struct Scope(u64);
 
-fn open<H: PlaceHost + ?Sized>(h: &mut H, method: u32) -> Scope {
-    Scope(h.scope_open(method))
+fn open<H: PlaceHost + ?Sized>(h: &mut H, method: u32, unit: Option<u64>) -> Scope {
+    Scope(h.scope_open(method, unit))
 }
 
 fn word<H: PlaceHost + ?Sized>(h: &mut H, s: &Scope, w: i64) {
@@ -156,8 +156,7 @@ fn close<H: PlaceHost + ?Sized>(h: &mut H, s: Scope) {
 
 /// `AddUnit`: the unit referenced and listed.
 pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
     h.unit_reference(unit);
     let handle = h.unit_handle(unit);
     with_center(h, c, |cc| cc.units.push(handle));
@@ -169,8 +168,7 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> Box<CpCenter> {
     let mut c = new_center();
     if unit != 0 {
-        let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT);
-        h.scope_unit(s.0, unit);
+        let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
         h.unit_reference(unit);
         let handle = h.unit_handle(unit);
         c.units.push(handle);
@@ -182,8 +180,7 @@ pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> Box<CpCenter> {
 
 /// `Contains`.
 pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
-    let s = open(h, EE_CP_PLCE_CENTER_CONTAINS);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_CONTAINS, Some(unit));
     let r = rc::contains(h, c, unit);
     word(h, &s, i64::from(r));
     close(h, s);
@@ -193,8 +190,7 @@ pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
 /// `AdoptDropSite`: the drop site becomes the main building of a centre with none within the drop-off distance of
 /// one of its units.
 pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_ADOPT_DROP_SITE);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_ADOPT_DROP_SITE, Some(unit));
     state(h, &s, c);
     if rc::adopt_drop_site(h, c, unit) {
         let handle = h.unit_handle(unit);
@@ -207,7 +203,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 
 /// `GetCenter` (`tile` in and out).
 pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, tile: &mut Tile) {
-    let s = open(h, EE_CP_PLCE_CENTER_GET_CENTER);
+    let s = open(h, EE_CP_PLCE_CENTER_GET_CENTER, None);
     state(h, &s, c);
     let (has_units, main) = with_center(h, c, |cc| (!cc.units.is_empty(), cc.main));
     let set = has_units || h.resolve(main) != 0;
@@ -219,8 +215,7 @@ pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, tile: &mut Tile) {
 
 /// `IsWithinRadius`.
 pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
-    let s = open(h, EE_CP_PLCE_CENTER_IS_WITHIN_RADIUS);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_IS_WITHIN_RADIUS, Some(unit));
     state(h, &s, c);
     let r = rc::is_within_radius(h, c, unit);
     word(h, &s, i64::from(r));
@@ -230,8 +225,7 @@ pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> 
 
 /// `SetUnit`: the main building (the reference moved from the old one).
 pub fn set_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT, Some(unit));
     let main = with_center(h, c, |cc| cc.main);
     let old = h.resolve(main);
     if old != 0 {
@@ -248,8 +242,7 @@ pub fn set_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 
 /// `ReleaseUnit`: the main building released when it is the unit.
 pub fn release_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_RELEASE_UNIT);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_RELEASE_UNIT, Some(unit));
     let main = with_center(h, c, |cc| cc.main);
     let p = h.resolve(main);
     if p == unit {
@@ -262,7 +255,7 @@ pub fn release_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 
 /// `SetActive`: activating a centre also works its centre out (the result unused).
 pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i32) {
-    let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE);
+    let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE, None);
     word(h, &s, i64::from(active));
     word(h, &s, i64::from(arg));
     with_center(h, c, |cc| cc.active = active);
@@ -276,7 +269,7 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i
 
 /// `Save`.
 pub fn save<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32, f: &mut SaveFile) -> i32 {
-    let s = open(h, EE_CP_PLCE_CENTER_SAVE);
+    let s = open(h, EE_CP_PLCE_CENTER_SAVE, None);
     word(h, &s, i64::from(major));
     word(h, &s, i64::from(minor));
     state(h, &s, c);
@@ -290,7 +283,7 @@ pub fn save<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32, f:
 /// pushed it).
 pub fn load<H: PlaceHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut SaveFile) -> (i32, Box<CpCenter>) {
     let mut c = Box::<CpCenter>::default();
-    let s = open(h, EE_CP_PLCE_CENTER_LOAD);
+    let s = open(h, EE_CP_PLCE_CENTER_LOAD, None);
     word(h, &s, i64::from(major));
     word(h, &s, i64::from(minor));
     let r = rc::load_into(f, minor, &mut c);

@@ -895,12 +895,14 @@ fn cloak_checkpoint_resumes_the_original_countdown_and_releases_the_restored_gen
     let bytes = live.store.inspect(AreaCheckpoint::capture).unwrap().encode().unwrap();
     let spells = live.store.inspect(CalamityCheckpoint::capture).unwrap();
     let replay = Session::with_cloaking();
-    replay.store.update(|world| {
+    let areas = AreaCheckpoint::decode(&bytes).unwrap();
+    let loads = replay.store.update(|world| {
         // The unit archive owns gameplay flags, not effect references.
         world.units_mut().get_mut(replay.ids[0]).unwrap().complex.mCloaked = 1;
         spells.restore(world).unwrap();
+        areas.restore(world).unwrap()
     });
-    AreaCheckpoint::decode(&bytes).unwrap().restore(&replay.store).unwrap();
+    loads.deliver(&replay.store);
     assert_eq!(replay.store.inspect(AreaCheckpoint::capture).unwrap().encode().unwrap(), bytes);
     assert!(replay.store.update(World::take_outputs).is_none());
     for session in [&live, &replay] {
@@ -1523,13 +1525,36 @@ fn disaster_casts_hold_player_upgrade_references_until_teardown_without_a_sink()
 }
 
 #[test]
+fn disaster_cast_warns_before_the_first_media_reference_only() {
+    let session = Session::with_class(0, true, METEOR_STORM);
+    let slot = session._header.spells[0].mUnitClassIndex as usize;
+    let seat = PlayerId::new(1).unwrap();
+    session.store.update(|world| {
+        world.unit_classes_mut().insert(ClassId::new(slot as u16), UnitClass::new());
+        let stats = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
+        let player = world.player_mut(seat).unwrap();
+        player.objects.upgrades.resize(slot + 1, 0);
+        player.objects.upgrades[slot] = stats;
+        player.lists = Some(Box::default());
+    });
+    for _ in 0..2 {
+        session.cast_disaster();
+        session.store.inspect(|world| {
+            let lists = world.player(seat).unwrap().lists.as_ref().unwrap();
+            assert_eq!(lists.warnings.len(), 1);
+        });
+    }
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+}
+
+#[test]
 fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release() {
     use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicRequest, GraphicTable};
     use ee_sim::tech::calamity_record::OrderMedia;
-    use ee_sim::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
     use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink};
     use ee_sim::world::heads::CalamityHead;
     use ee_sim::world::outputs::Output;
+    use ee_sim::world::UnitClassUpgrade;
     use std::sync::Arc;
 
     #[derive(Default)]
@@ -1565,8 +1590,18 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     let (first, second, caster) = session.store.update(|world| {
         let [first, second] = [1, 2].map(|slot| {
             let id = PlayerId::new(slot).unwrap();
-            world.set_player(id, Box::new(Player::new()));
-            world.player_handle(id)
+            let mut upgrade = UnitClassUpgrade::new(None);
+            // The new owner has one existing load to release.
+            if slot == 2 {
+                upgrade.fields.mMediaCount = 1;
+                upgrade.fields.mButtonLoadCount = 1;
+            }
+            let stats = world.register_upgrade(upgrade);
+            let mut player = Box::new(Player::new());
+            player.objects.upgrades.resize(12, 0);
+            player.objects.upgrades[11] = stats;
+            world.set_player(id, player);
+            stats
         });
         let mut caster = Box::new(Unit::new(true));
         caster.rts.mPlayer = PlayerId::new(1);
@@ -1620,28 +1655,33 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     let handle = repaired.handles()[0] as usize;
     assert_ne!(handle, 0);
     repaired.install(&session, db);
+    let counts = || {
+        session.store.inspect(|world| {
+            [first, second].map(|key| {
+                let fields = &world.upgrade(key).unwrap().fields;
+                (fields.mMediaCount, fields.mButtonLoadCount)
+            })
+        })
+    };
+    assert_eq!(counts(), [(1, 1), (1, 1)]);
     session.store.update(|world| world.units_mut().get_by_handle_mut(caster).unwrap().rts.mPlayer = PlayerId::new(2));
     assert!(db.release_order(&session, 0));
     db.remove_active(0);
     assert!(phase.take_pending().is_none());
     let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
-    let sound = |load| Output::SoundMedia { handle: 10, load, upgrade: None };
-    let upgrade = |player, request| Output::UpgradeMedia(UpgradeRequest::slot(player, 11, request));
+    let sound = |load| Output::SoundMedia { handle: 10, load };
+    assert_eq!(counts(), [(1, 1), (0, 0)]);
     assert_eq!(
         *session.seen.lock().unwrap(),
         [
             effect(true),
             effect(true),
             sound(true),
-            upgrade(first, EE_UNITS_UPGRADE_MEDIA_LOAD),
-            upgrade(first, Request::LoadButtons),
             Output::OrderMedia(OrderMedia::StartSound { handle }),
             Output::OrderMedia(OrderMedia::StopSounds { handle }),
             effect(false),
             effect(false),
             sound(false),
-            upgrade(second, Request::Unload),
-            upgrade(second, Request::UnloadButtons),
             Output::OrderMedia(OrderMedia::ReleaseSounds { handle }),
         ]
     );

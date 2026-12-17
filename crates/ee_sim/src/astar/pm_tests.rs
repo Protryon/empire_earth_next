@@ -1059,6 +1059,9 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
     });
     assert_eq!(services.held_unit(7), 0x1100);
     assert_eq!(services.saved_path(Some(7), None).unit, 0);
+    let seed = owner.inspect(|world| world.shared.random.seed());
+    assert!(services.begin_unit_path(PathWalker::Saved(7), PathOrigin::Pending { to: (2, 3) }).is_none());
+    assert_eq!(owner.inspect(|world| world.shared.random.seed()), seed);
     owner.update(|world| assert!(!world.unit_ids.unregister(7, 0x1100)));
     assert_eq!(services.held_unit(7), 0);
 }
@@ -1094,12 +1097,12 @@ fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
         unit.waypoints = Some(path);
         world.units_mut().insert(unit, false).1
     });
-    assert!(services.begin_unit_path(unit, PathOrigin::AutoWaypoint).is_none());
+    assert!(services.begin_unit_path(PathWalker::Handle(unit), PathOrigin::AutoWaypoint).is_none());
     assert_eq!(services.path_position(unit, None).count, 1);
     owner.update(|world| {
         world.units_mut().get_by_handle_mut(unit).unwrap().rts.mTile = Some(crate::ids::TilePos::new(1, 2));
     });
-    let route = services.begin_unit_path(unit, PathOrigin::AutoWaypoint).unwrap();
+    let route = services.begin_unit_path(PathWalker::Handle(unit), PathOrigin::AutoWaypoint).unwrap();
     assert_eq!((route.from, route.raw_to), ((1, 2), (2, 3)));
     assert!(matches!(route.search, UnitSearch::Tile(_)));
     assert_eq!(services.path_position(unit, None).count, 0);
@@ -1126,17 +1129,26 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
     assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
     let origin = PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: true };
-    let bound = services.begin_unit_path(0, origin).unwrap();
+    let bound = services.begin_unit_path(PathWalker::Handle(0), origin).unwrap();
     assert_eq!(bound.endpoints, Endpoints { map: handle, tiles });
     assert!(matches!(bound.search, UnitSearch::Graph { player: 0, count: 1 }));
-    let tile =
-        services.begin_unit_path(0, PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: false }).unwrap();
+    let tile = services
+        .begin_unit_path(PathWalker::Handle(0), PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: false })
+        .unwrap();
     assert_eq!(tile.endpoints, bound.endpoints);
     assert!(matches!(tile.search, UnitSearch::Tile(request) if request.to == tiles[1] && request.history.is_none()));
     owner.update(|world| world.remove_map(handle));
-    let unbound = services.begin_unit_path(0, origin).unwrap();
+    let resumed = services
+        .begin_unit_path(
+            PathWalker::Handle(0),
+            PathOrigin::AfterGraph { endpoints: bound.endpoints, attempt: GraphAttempt::Failed },
+        )
+        .unwrap();
+    assert_eq!(resumed.endpoints, bound.endpoints);
+    assert!(matches!(resumed.search, UnitSearch::Tile(request) if request.to == tiles[1]));
+    let unbound = services.begin_unit_path(PathWalker::Handle(0), origin).unwrap();
     assert_eq!(unbound.endpoints, Endpoints { map: 0, tiles });
-    let pending = services.begin_unit_path(0, PathOrigin::Pending { to: tiles[1] }).unwrap();
+    let pending = services.begin_unit_path(PathWalker::Handle(0), PathOrigin::Pending { to: tiles[1] }).unwrap();
     assert_eq!(pending.endpoints.tiles, [(0, 0), tiles[1]]);
     assert!(matches!(pending.search, UnitSearch::Tile(_)));
 }
@@ -1259,14 +1271,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
             first: self.waypoints.first().map(|p| (p.x, p.y)),
         }
     }
-    fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
-        self.calls += 1;
-        if graph != GraphAttempt::Skipped && unit != 0 && !self.waypoints.is_empty() {
-            return None;
-        }
-        let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit, false) };
-        Some(TileRequest { to, kind: 1, history: Some((id, self.time as u32)) })
-    }
     fn drop_path(&mut self, _: u64) {
         self.calls += 1;
         self.dropped += 1;
@@ -1290,8 +1294,17 @@ impl crate::astar::pm_host::PathUnits for Fake {
             self.snaps += 1;
         }
     }
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart> {
+    fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart> {
+        let unit = match walker {
+            PathWalker::Handle(h) => h,
+            PathWalker::Saved(id) => unit(u64::from(id)),
+        };
+        let mut resumed = None;
         let (from, to, graph) = match origin {
+            PathOrigin::AfterGraph { endpoints, attempt } => {
+                resumed = Some((endpoints, attempt));
+                (endpoints.tiles[0], endpoints.tiles[1], false)
+            }
             PathOrigin::AutoWaypoint => {
                 self.calls += 1;
                 return None;
@@ -1303,13 +1316,25 @@ impl crate::astar::pm_host::PathUnits for Fake {
             }
             PathOrigin::Explicit { from, to, graph } => (from, to, graph),
         };
-        let endpoints = self.endpoints(0, [from, to]);
+        let (endpoints, attempt) = resumed.unwrap_or_else(|| (self.endpoints(0, [from, to]), GraphAttempt::Skipped));
         let search = if graph {
             UnitSearch::Graph { player: 1, count: 10 }
         } else {
-            UnitSearch::Tile(self.prepare_tile_request(unit, to, GraphAttempt::Skipped)?)
+            self.calls += 1;
+            let waypoint_count = if unit == 0 { 0 } else { self.waypoints.len() };
+            if attempt != GraphAttempt::Skipped && waypoint_count != 0 {
+                return None;
+            }
+            let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit, false) };
+            UnitSearch::Tile(TileRequest {
+                to,
+                kind: 1,
+                history: Some((id, self.time as u32)),
+                walker: Some(id),
+                waypoint_count,
+            })
         };
-        Some(UnitStart { from, raw_to: to, endpoints, search })
+        Some(UnitStart { unit, from, raw_to: to, endpoints, search })
     }
     fn path_done(&mut self, unit: u64) -> crate::astar::pm_host::PathPosition {
         self.unit_ops += 1;

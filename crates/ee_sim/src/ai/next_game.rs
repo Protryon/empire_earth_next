@@ -1705,14 +1705,15 @@ impl<'t> Strategy<'t> {
         false
     }
 
-    pub(crate) fn finish(self, session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>) {
+    /// The caller closes the trace scope after sampling this turn's activity.
+    pub(crate) fn finish(self, session: &Arc<Session>, scripts: ScriptInputs<'_>) -> &'static str {
         let Self { g, id, view, inputs, progress, .. } = self;
         let ViewProgress::Ready(turn) = progress else { unreachable!("unprepared strategy") };
         let me = g.me_ptr;
         let saved = inputs.expect("completed strategy").saved;
         drop(g);
         strategy_step(session, me, id, &view, scripts, turn);
-        report_strategy(session, me, time, scripts, saved);
+        saved
     }
 }
 
@@ -2513,24 +2514,6 @@ fn trace_view(session: &Session, me: CpHandle, time: u32, view: &View) {
     }
 }
 
-fn report_strategy(session: &Session, me: CpHandle, time: u32, scripts: ScriptInputs<'_>, saved: &'static str) {
-    if trace_on(session) {
-        // Strategy callbacks may replace any seat. Resolve the roster anew
-        // and release it before the losses line and population capture.
-        let report = me
-            .read_for(scripts.owner, |world, (player, _)| trace::Activity::sample(world, player, session, time))
-            .flatten();
-        if let Some(report) = report {
-            let previous = scope(session, "cp");
-            report.write_losses(session, me);
-            let population = crate::cp::player_world::total_population(scripts.owner, me.0, true, true);
-            report.write(session, me, population);
-            scope(session, previous);
-        }
-    }
-    scope(session, saved);
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The save (EEPPlayerHelper, from version 0.252; the block's format is next_save.rs's)
 
@@ -2571,10 +2554,24 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
 pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) -> bool {
+    save_strategy(owner, me, out, None)
+}
+
+/// Capture the optional manifest ID from the same state as the strategy.
+/// The legacy strategy chunk only contains the latter.
+pub(crate) fn save_strategy(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    out: &mut Vec<u8>,
+    engine: Option<&mut Vec<u8>>,
+) -> bool {
     let Some((state, session, _)) = LiveNext::memory_snapshot(owner, me) else {
         return true;
     };
     state.apply(|s| {
+        if let Some(engine) = engine {
+            engine.clone_from(&s.ai);
+        }
         let mut ok = true;
         let memory = if s.restore {
             s.restore_bytes.clone()
@@ -2605,28 +2602,61 @@ pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, 
     })
 }
 
+/// Delay debug and log output until the caller releases the player borrow.
+#[must_use]
+pub(crate) struct StrategyLoad {
+    player: CpHandle,
+    message: String,
+}
+
+impl StrategyLoad {
+    fn restore(player: CpHandle, s: &mut NextState, decoded: next_save::NextSave, bytes: usize) -> Self {
+        s.from_save(decoded);
+        let message = format!(
+            "bytes={} memory={} hash={:08x} script={}",
+            bytes,
+            s.restore_bytes.len(),
+            fnv32(&s.restore_bytes),
+            String::from_utf8_lossy(&s.script)
+        );
+        Self { player, message }
+    }
+
+    pub(crate) fn report(self) {
+        trace(self.player, NEXT, "next.load", &self.message);
+    }
+}
+
+/// A standalone checkpoint requires a new controller. No displaced interpreter
+/// can run a finalizer under the roster edit.
+pub(crate) fn install_strategy(
+    world: &mut crate::World,
+    player: CpHandle,
+    engine: &[u8],
+    decoded: next_save::NextSave,
+    bytes: usize,
+) -> StrategyLoad {
+    let (_, state) = LiveNext::for_player(world, player);
+    state.apply(|s| {
+        assert!(s.lua.is_none(), "checkpoint requires a fresh controller");
+        s.assign_ai(engine);
+        StrategyLoad::restore(player, s, decoded, bytes)
+    })
+}
+
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
 pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
     }
     let Some(d) = next_save::decode(bytes, next_value::MAX_ORDERS) else { return false };
-    Cp { owner, ctx: me }.resume_vm().apply(|s| {
-        s.lua = None;
-        s.from_save(d);
-        trace(
-            me,
-            NEXT,
-            "next.load",
-            &format!(
-                "bytes={} memory={} hash={:08x} script={}",
-                bytes.len(),
-                s.restore_bytes.len(),
-                fnv32(&s.restore_bytes),
-                String::from_utf8_lossy(&s.script)
-            ),
-        );
-    });
+    Cp { owner, ctx: me }
+        .resume_vm()
+        .apply(|s| {
+            s.lua = None;
+            StrategyLoad::restore(me, s, d, bytes.len())
+        })
+        .report();
     true
 }
 

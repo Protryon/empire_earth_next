@@ -2,10 +2,11 @@
 //! Keep the index, never a borrow of the group, across that boundary.
 use super::*;
 
-fn supported(kind: u8) -> bool {
+pub(super) fn supported(kind: u8) -> bool {
     matches!(
         kind,
-        t::DISBAND
+        t::JIT_MANUFACTURING
+            | t::DISBAND
             | t::GO_FANATIC
             | t::HALT_SELECTED_GROUP
             | t::RETURN_TO_BASE
@@ -18,6 +19,7 @@ fn supported(kind: u8) -> bool {
 }
 
 enum Walk {
+    Jit { changed: bool },
     Disband,
     Fanatic,
     Halt,
@@ -47,15 +49,6 @@ impl Step {
         Self { unit, command: Some(command), trace: None, refund: None, repeats: 1 }
     }
 
-    fn commands(self) -> impl Iterator<Item = UnitCommand> {
-        let deletion = matches!(self.command, Some(UnitCommand::Kill)).then_some(self.refund);
-        let other = self.command.filter(|_| deletion.is_none());
-        deletion
-            .into_iter()
-            .flat_map(UnitCommand::deletion)
-            .chain(std::iter::repeat_n(other, self.repeats.into()).flatten())
-    }
-
     fn disband(v: &mut dyn Simulation, player: u64, unit: u64) -> Self {
         let hp = i64::from(v.hp(unit));
         let (max, source) =
@@ -70,6 +63,11 @@ impl Step {
 }
 
 enum Action {
+    #[cfg(not(test))]
+    Fanatic {
+        unit: u64,
+        notice: Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>,
+    },
     Run(Step),
     Research(Step),
     NoRoom,
@@ -119,6 +117,7 @@ impl Orders {
                 }
                 orders.members = 0..v.group_count(group);
                 match kind {
+                    t::JIT_MANUFACTURING => Walk::Jit { changed: false },
                     t::DISBAND => Walk::Disband,
                     t::GO_FANATIC => Walk::Fanatic,
                     t::HALT_SELECTED_GROUP => Walk::Halt,
@@ -155,7 +154,7 @@ impl Orders {
     fn pending(&self) -> bool {
         match &self.walk {
             Walk::Selection(orders) => orders.pending(),
-            Walk::Return { .. } => true,
+            Walk::Jit { .. } | Walk::Return { .. } => true,
             _ => !self.members.is_empty(),
         }
     }
@@ -184,8 +183,15 @@ impl Orders {
                 if matches!(self.walk, Walk::Fanatic) { self.members.next_back()? } else { self.members.next()? };
             let unit = v.group_unit(group, index);
             let step = match self.walk {
+                Walk::Jit { .. } => {
+                    let Some(target) = jit_target(v, unit) else { continue };
+                    Step::one(target, UnitCommand::Jit)
+                }
                 Walk::Disband => Step::disband(v, self.player, unit),
                 Walk::Fanatic if v.in_set(unit, UNIT_SET_FANATICS) && v.hp(unit) > 0 => {
+                    #[cfg(not(test))]
+                    return Some(Action::Fanatic { unit, notice: None });
+                    #[cfg(test)]
                     Step::one(unit, UnitCommand::GoFanatic)
                 }
                 Walk::Halt => Step::one(unit, UnitCommand::Halt),
@@ -197,86 +203,229 @@ impl Orders {
     }
 }
 
-pub(super) fn live<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, kind: u8) -> bool {
-    if !supported(kind) {
-        return false;
-    }
-    let selection = if kind == t::SCRAMBLE_AIRCRAFT { (0, 0) } else { b.selection() };
-    let Some((mut orders, mut pending)) = b.h.inspect(|v| Orders::start(v, &b.m, selection, PlacementMap::Published))
-    else {
-        return true;
-    };
-    let player = orders.player;
-    let mut no_room = false;
-    while let Some(action) = pending {
-        let research = matches!(action, Action::Research(_));
-        match action {
-            Action::NoRoom => no_room = true,
-            Action::Run(step) | Action::Research(step) => {
-                if let Some(trace) = step.trace {
-                    b.decision(DecisionKind::DisbandRefund, &trace);
-                }
-                let unit = step.unit;
-                for command in step.commands() {
-                    b.unit_command(unit, command);
-                }
-                if research {
-                    b.h.player_command(player, PlayerCommand::UpdateJit);
-                }
-            }
-        }
-        if !orders.pending() {
-            break;
-        }
-        pending = b.h.inspect(|v| orders.next(v));
-    }
-    match orders.walk {
-        Walk::Disband if player == b.current() => b.sound(MessageSound::CashRegister),
-        Walk::Destruct => {
-            let unit = b.h.inspect(|v| v.group_unit(orders.group, 0));
-            b.h.player_command(player, PlayerCommand::Acknowledge { unit });
-        }
-        Walk::Return { last, .. } if last != 0 => b.h.player_command(player, PlayerCommand::Acknowledge { unit: last }),
-        _ if no_room && player == b.current() => b.chat_text(ChatText::MayNotUnpack, true),
-        _ => {}
-    }
-    true
+/// A live command starts in its own edit. Playback has already resolved the
+/// first member during admission. Both continue from the original index.
+pub(super) struct Members {
+    orders: Orders,
+    action: Option<Action>,
 }
 
-#[cfg(not(test))]
-pub(super) fn replay(store: &crate::world::game_hooks::WorldStore, slot: u8, record: &Record<'_>) -> bool {
-    if !supported(record.message_type) {
-        return false;
+impl Members {
+    fn start(v: &mut dyn Simulation, record: &Record<'_>, selection: (u64, u64), map: PlacementMap) -> Option<Self> {
+        let (orders, action) = Orders::start(v, record, selection, map)?;
+        Some(Self { orders, action })
     }
-    let Some((mut orders, mut pending)) = store.inspect(|world| {
+
+    #[cfg(not(test))]
+    pub(super) fn begin(world: &mut crate::World, slot: u8, record: &Record<'_>) -> Option<Self> {
         let selection = if record.message_type == t::SCRAMBLE_AIRCRAFT {
             (0, 0)
         } else {
             let p = command_sender(world, slot)?;
             (p.as_handle(), p.objects.mActiveGroup.raw() as u64)
         };
-        Orders::start(&mut View(world), record, selection, PlacementMap::Active)
-    }) else {
-        return true;
-    };
-    while let Some(action) = pending {
-        if let Action::Run(step) | Action::Research(step) = action {
-            if let Some(trace) = step.trace {
-                crate::netmsg::decisions::capture_decision(
-                    &store.shared().recording,
-                    DecisionKind::DisbandRefund,
-                    &trace,
-                );
-            }
-            let unit = step.unit;
-            for command in step.commands() {
-                command.apply(store, unit);
-            }
-        }
-        if !orders.pending() {
-            break;
-        }
-        pending = store.inspect(|world| orders.next(&mut View(world)));
+        let mut members = Self::start(&mut View(world), record, selection, PlacementMap::Active)?;
+        members.admit(world);
+        Some(members)
     }
+
+    /// EEMJITManufacturing (0x4c036f) toggles the sender only after all
+    /// cancellations. Even an empty selection reaches this edit.
+    fn finish_jit(&mut self, world: &mut crate::World) {
+        let Walk::Jit { changed } = &mut self.orders.walk else { return };
+        if let Some(player) = world.player_by_handle_mut(self.orders.player) {
+            player.fields.mJITManufacturing = !player.fields.mJITManufacturing;
+            *changed = true;
+        }
+    }
+
+    /// Apply the health cost or refund in the edit that selected this member.
+    /// Publish both the receipt and emitter before the kill callback.
+    #[cfg(not(test))]
+    fn admit(&mut self, world: &mut crate::World) {
+        if self.action.is_none() {
+            self.finish_jit(world);
+            return;
+        }
+        if let Some(Action::Fanatic { unit, notice }) = &mut self.action {
+            *notice = crate::units::cu_world::go_fanatic(world, *unit);
+            return;
+        }
+        let Some(Action::Run(step)) = &self.action else { return };
+        if let Some(trace) = &step.trace {
+            crate::netmsg::decisions::capture_decision(&world.shared.recording, DecisionKind::DisbandRefund, trace);
+        }
+        if let Some(quote) = step.refund {
+            quote.credit(world);
+        }
+        if let Some(UnitCommand::Disband { player, source, fraction }) = step.command {
+            crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
+            const DISBAND_EMITTER: u32 = 0xbc;
+            let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
+            world.emit_effect(crate::units::host_fwd::unit_request(step.unit, effect as u64, true));
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn finish(self, store: &crate::world::game_hooks::WorldStore) {
+        run(Pass::Ready(self), store, |_| {});
+    }
+}
+
+enum Pass<'a, 'r> {
+    Start(&'a Record<'r>, (u64, u64)),
+    #[cfg(not(test))]
+    Ready(Members),
+    Next(Orders),
+}
+
+impl Pass<'_, '_> {
+    fn read(self, v: &mut dyn Simulation) -> Option<Members> {
+        match self {
+            Self::Start(record, selection) => Members::start(v, record, selection, PlacementMap::Published),
+            Self::Next(mut orders) => {
+                let action = if orders.pending() { orders.next(v) } else { None };
+                Some(Members { orders, action })
+            }
+            #[cfg(not(test))]
+            Self::Ready(_) => unreachable!("already admitted"),
+        }
+    }
+}
+
+enum Feedback {
+    Research(u64),
+    Done(Orders, bool),
+}
+
+impl Feedback {
+    fn deliver(self, h: &mut (impl MsgHost + ?Sized)) {
+        let (orders, no_room) = match self {
+            Self::Research(player) => return h.player_command(player, PlayerCommand::UpdateJit),
+            Self::Done(orders, no_room) => (orders, no_room),
+        };
+        let player = orders.player;
+        match orders.walk {
+            Walk::Jit { changed: true } => h.player_command(player, PlayerCommand::UpdateJit),
+            Walk::Disband if player == h.current() => h.sound(MessageSound::CashRegister),
+            Walk::Destruct => {
+                let unit = h.inspect(|v| v.group_unit(orders.group, 0));
+                h.player_command(player, PlayerCommand::Acknowledge { unit });
+            }
+            Walk::Return { last, .. } if last != 0 => {
+                h.player_command(player, PlayerCommand::Acknowledge { unit: last })
+            }
+            _ if no_room && player == h.current() => h.chat_text(ChatText::MayNotUnpack, true),
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn live<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, kind: u8) -> bool {
+    if !supported(kind) {
+        return false;
+    }
+    let selection = if kind == t::SCRAMBLE_AIRCRAFT { (0, 0) } else { b.selection() };
+    let pass = Pass::Start(&b.m, selection);
+    #[cfg(not(test))]
+    run(pass, b.owner, |event| event.deliver(b.h));
+    #[cfg(test)]
+    run(pass, b.h);
     true
+}
+
+fn run(
+    mut pass: Pass<'_, '_>,
+    #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
+    #[cfg(not(test))] mut notify: impl FnMut(Feedback),
+    #[cfg(test)] host: &mut (impl MsgHost + ?Sized),
+) {
+    let mut no_room = false;
+    #[cfg(not(test))]
+    enum Pending {
+        Replacement(unit_commands::Replaced),
+        Tint(u64),
+    }
+    #[cfg(not(test))]
+    let mut pending = None;
+    loop {
+        #[cfg(not(test))]
+        let next = match pass {
+            Pass::Ready(members) => Some(members),
+            _ => owner.update(|world| {
+                match pending.take() {
+                    Some(Pending::Replacement(done)) => done.finish(world),
+                    Some(Pending::Tint(unit)) => {
+                        crate::units::uc_body::UnitEdit::Tinted(true).apply_in(world, unit);
+                    }
+                    None => {}
+                }
+                let mut members = pass.read(&mut View(world))?;
+                members.admit(world);
+                Some(members)
+            }),
+        };
+        #[cfg(test)]
+        let next = host.inspect(|v| pass.read(v)).map(|mut members| {
+            if members.action.is_none() && matches!(members.orders.walk, Walk::Jit { .. }) {
+                host.simulation_owner().update(|world| members.finish_jit(world));
+            }
+            members
+        });
+        let Some(Members { orders, action }) = next else { return };
+        let exhausted = action.is_none();
+        let research = matches!(action, Some(Action::Research(_)));
+        match action {
+            #[cfg(not(test))]
+            Some(Action::Fanatic { unit, notice: Some(ui) }) => {
+                crate::units::host_fwd::post_424(&ui);
+                pending = Some(Pending::Tint(unit));
+            }
+            #[cfg(not(test))]
+            Some(Action::Fanatic { notice: None, .. }) => {}
+            Some(Action::NoRoom) => no_room = true,
+            Some(Action::Run(step) | Action::Research(step)) => {
+                #[cfg(test)]
+                {
+                    if let Some(trace) = step.trace {
+                        host.decision(DecisionKind::DisbandRefund, &trace);
+                    }
+                    if let Some(quote) = step.refund {
+                        host.refund(quote);
+                    }
+                }
+                if let Some(command) = step.command {
+                    for _ in 0..step.repeats {
+                        #[cfg(not(test))]
+                        {
+                            pending = command.apply(owner, step.unit).map(Pending::Replacement);
+                        }
+                        #[cfg(test)]
+                        host.unit_command(step.unit, command);
+                    }
+                }
+                if research {
+                    let event = Feedback::Research(orders.player);
+                    #[cfg(not(test))]
+                    notify(event);
+                    #[cfg(test)]
+                    event.deliver(host);
+                }
+            }
+            None => {}
+        }
+        #[cfg(not(test))]
+        let complete = pending.is_none();
+        #[cfg(test)]
+        let complete = true;
+        if exhausted || (complete && !orders.pending()) {
+            let event = Feedback::Done(orders, no_room);
+            #[cfg(not(test))]
+            notify(event);
+            #[cfg(test)]
+            event.deliver(host);
+            return;
+        }
+        pass = Pass::Next(orders);
+    }
 }

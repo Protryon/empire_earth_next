@@ -163,6 +163,15 @@ use crate::ids::ScenarioElementId;
 use crate::world::unit_arrays::VecMember;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
+/// Both effects require a full-volume, registered one-shot. Resolve the
+/// current session's catalog only when the trigger reaches the sound.
+pub(super) fn trumpets(owner: &dyn crate::world::game_hooks::GameWorld, sounds: &crate::units::audio::Sounds) {
+    let handle = sounds.handle(crate::game_ids::EESoundID::kSoundTrumpets as u32);
+    if handle != 0 {
+        sounds.one_shot(owner, handle, [1., 0., 1.]);
+    }
+}
+
 fn edit_section(strings: &mut EESMMediaStrings, section: u32, description: Option<&[u8]>) {
     let target = match section {
         0 => &mut strings.mHints,
@@ -195,10 +204,15 @@ fn speaker(
     world: &crate::World,
     object: ScenarioElementId,
     view: Option<crate::world::WorldView<'_>>,
+    installed: bool,
 ) -> Option<(u32, u32)> {
     let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
     let id = *o.mUnits.as_slice().first()?;
-    let unit = crate::units::uu_cases::world_unit_in_view(world, view?, id);
+    let unit = if installed {
+        crate::units::uu_cases::scenario_unit_in(world, id)
+    } else {
+        crate::units::uu_cases::world_unit_in_view(world, view?, id)
+    };
     if unit == 0 {
         return None;
     }
@@ -243,10 +257,11 @@ impl DialogueMedia {
     pub(super) fn read(
         world: &crate::World,
         view: Option<crate::world::WorldView<'_>>,
+        installed: bool,
         effect: ScenarioElementId,
         object: ScenarioElementId,
     ) -> Self {
-        let speaker = speaker(world, object, view);
+        let speaker = speaker(world, object, view, installed);
         let file = world
             .scenario()
             .element(effect)
@@ -273,32 +288,28 @@ fn dialogue_text(text: &[u8]) -> EESMDialogMessage {
     message
 }
 
-/// Nested effects queue their messages first. Resolve the manager only
-/// after the sound path callback, which may change the active scenario.
+/// Nested effects queue their messages first. Resolve the media and manager
+/// after evaluation, and keep the campaign prefix supplied for this round.
 fn queue_dialogue(
     scene: super::world_views::ScenarioContext<'_>,
     request: Dialogue,
     mut message: EESMDialogMessage,
     evaluate: impl FnOnce(Start),
-    sound_path: impl FnOnce() -> Vec<u8>,
-    manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
 ) {
     message.mFields.mDuration = request.duration;
     message.mFields.mIsCinematic = request.cinematic;
     let object = request.start.id;
     evaluate(request.start);
-    let media = scene.records(|records| records.dialogue(request.effect, object));
-    let file = media.apply(&mut message, request.speed);
-    let mut path = sound_path();
-    path.extend_from_slice(&file);
-    message.mSound.assign_bytes(&path);
-    if let Some(current) = manager() {
-        scene.edit(|edit| {
-            if let Some(manager) = edit.manager(current) {
-                manager.messages.items.push(message);
-            }
-        });
-    }
+    scene.edit(|edit| {
+        let media = edit.dialogue(request.effect, object);
+        let file = media.apply(&mut message, request.speed);
+        let mut path = scene.inputs.sound_prefix.to_vec();
+        path.extend_from_slice(&file);
+        message.mSound.assign_bytes(&path);
+        if let Some(manager) = scene.manager().and_then(|id| edit.manager(id)) {
+            manager.messages.items.push(message);
+        }
+    });
 }
 
 #[cfg(not(test))]
@@ -318,10 +329,8 @@ mod live {
         }
 
         fn play_sound(&mut self, filename: &[u8]) {
-            let mut path = b"Sounds\\".to_vec();
-            path.extend_from_slice(&G::sound_path());
-            path.extend_from_slice(filename);
-            crate::scenario::effect_bindings::register_loaded_sound(G::load_sound(&path), G::register_sound);
+            crate::world::outputs::MediaRequest::scenario_sound_file(self.scene.inputs.sound_prefix, filename)
+                .submit(self.scene.owner());
         }
 
         fn change_text(&mut self, section: u32, clear: bool) {
@@ -340,10 +349,7 @@ mod live {
                     }
                 });
             }
-            let sound = G::scenario_sound(crate::game_ids::EESoundID::kSoundTrumpets as u32);
-            if sound != 0 {
-                G::play_scenario_sound(sound);
-            }
+            trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
             G::blink_scenario();
         }
 
@@ -371,16 +377,11 @@ mod live {
             let message = scene.records(|records| TimedMessage::prepare(records.current_lists(), effect, target, seed));
             match message {
                 TimedMessage::Log(duration) => G::chat_log(run.text.bytes(), duration),
-                TimedMessage::Dialogue(request) => queue_dialogue(
-                    scene,
-                    request,
-                    dialogue_text(run.text.bytes()),
-                    |start| {
+                TimedMessage::Dialogue(request) => {
+                    queue_dialogue(scene, request, dialogue_text(run.text.bytes()), |start| {
                         entry::evaluate_object::<G>(scene, start, false);
-                    },
-                    G::sound_path,
-                    || scene.manager(),
-                ),
+                    })
+                }
             }
         }
 
@@ -487,11 +488,11 @@ mod tests {
             let first = f.soldier_addr;
             w.player_by_handle_mut(f.player_addr as u64).unwrap().buckets[id as usize & 0x7f] =
                 crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
-            assert_eq!(speaker(w, object, Some(view)), None);
+            assert_eq!(speaker(w, object, Some(view), false), None);
             w.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.push(id);
             let effect = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects);
             let mut message = EESMDialogMessage::new();
-            assert!(DialogueMedia::read(w, Some(view), effect, object).apply(&mut message, -2).is_empty());
+            assert!(DialogueMedia::read(w, Some(view), false, effect, object).apply(&mut message, -2).is_empty());
             let fields = &message.mFields;
             assert_eq!((fields.mUnitType, fields.mUnitID, fields.mScrollSpeed), (0x2e7, id, -2));
             w.scenario_mut().remove_element(effect);
@@ -511,6 +512,26 @@ mod tests {
             };
             assert_eq!(ms, duration.wrapping_mul(1000));
         }
+    }
+
+    #[test]
+    fn sound_files_are_ordered_owned_requests_without_a_device() {
+        use crate::world::{
+            game_hooks::TestOwner,
+            outputs::{MediaRequest, Output},
+        };
+        let owner = TestOwner::default();
+        let mut name = b"voice.wav".to_vec();
+        MediaRequest::scenario_sound_file(b"campaign\\", &name).submit(&owner);
+        name.clear();
+        MediaRequest::scenario_sound_file(b"", b"chime").submit(&owner);
+        assert_eq!(
+            owner.0.lock().unwrap().take_outputs().unwrap(),
+            [
+                Output::ScenarioSoundFile(b"Sounds\\campaign\\voice.wav".to_vec()),
+                Output::ScenarioSoundFile(b"Sounds\\chime".to_vec()),
+            ]
+        );
     }
 
     #[test]
@@ -542,37 +563,25 @@ mod tests {
                 dialogue
             })
         };
-        queue_dialogue(
-            local.scene(),
-            prepare(true),
-            dialogue_text(b"outer"),
-            |start| {
-                assert_eq!(start.id, object);
-                assert_eq!(start.before.unwrap().mSeed, 13);
-                owner.update(|world| {
-                    let e = world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap();
-                    e.mFields.mDuration = u32::MAX;
-                    e.mFields.mIntValue1 = 7;
-                    e.mFileName.assign_bytes(b"lk.wav");
-                });
-                queue_dialogue(
-                    local.scene(),
-                    prepare(false),
-                    dialogue_text(b"inner"),
-                    |_| {},
-                    Vec::new,
-                    || Some(manager),
-                );
-            },
-            || {
-                owner.update(|world| {
-                    let effect = world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap();
-                    effect.mFileName.assign_bytes(b"ignored");
-                });
-                b"ta".to_vec()
-            },
-            || Some(manager),
-        );
+        let mut scene = local.scene();
+        scene.offline = Some(crate::scenario::trigger_members::OfflineTrigger {
+            manager,
+            difficulty: 0,
+            time_of_day: 0.,
+            cinematic: true,
+        });
+        scene.inputs.sound_prefix = b"een1ve1s_";
+        queue_dialogue(scene, prepare(true), dialogue_text(b"outer"), |start| {
+            assert_eq!(start.id, object);
+            assert_eq!(start.before.unwrap().mSeed, 13);
+            owner.update(|world| {
+                let e = world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap();
+                e.mFields.mDuration = u32::MAX;
+                e.mFields.mIntValue1 = 7;
+                e.mFileName.assign_bytes(b"talk.wav");
+            });
+            queue_dialogue(scene, prepare(false), dialogue_text(b"inner"), |_| {});
+        });
         owner.inspect(|world| {
             let m = world.scenario().manager(manager).expect("live manager");
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };
@@ -581,7 +590,8 @@ mod tests {
             assert!(!first.mFields.mIsCinematic);
             assert_eq!((first.mFields.mUnitType, first.mFields.mScrollSpeed), (0, -1));
             assert_eq!(second.mText.bytes_vec(), b"outer");
-            assert_eq!(second.mSound.bytes_vec(), b"talk.wav");
+            assert_eq!(first.mSound.bytes_vec(), b"een1ve1s_talk.wav");
+            assert_eq!(second.mSound.bytes_vec(), b"een1ve1s_talk.wav");
             assert_eq!(second.mFields.mDuration, 4000);
             assert!(second.mFields.mIsCinematic);
             assert_eq!((second.mFields.mUnitType, second.mFields.mUnitID, second.mFields.mScrollSpeed), (0, 0, -1));

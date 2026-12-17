@@ -114,7 +114,15 @@ mod live {
         }
 
         fn path_member(&self, id: u32) -> Option<u64> {
-            let handle = self.member_by_id(id);
+            // A standalone path callback has no published RTS roster. Resolve
+            // against this world's player bucket, still checking membership
+            // and liveness at delivery time.
+            let handle = if crate::units::rec::standalone_orders(self) {
+                let slot = crate::ids::SavedUnitId::new(id).player()?;
+                self.player_unit(self.player(slot)?.as_handle(), id)
+            } else {
+                self.member_by_id(id)
+            };
             let unit = UnitView::from_world_handle(self, handle)?;
             (unit.is_complex()
                 && unit.hit_points() > 0
@@ -184,25 +192,24 @@ mod live {
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            let sub = crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
-                .map_or(0, |r| r.sub_sector_of_id(r.sub_sector_id_at_in(self, point)));
+            let sub = crate::astar::world_view::search_terrain(self).map_or(0, |r| r.sub_sector_at_in(self, point));
             self.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
         }
         fn path_area_at(&self, x: i64, y: i64) -> u16 {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            let area = crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
+            let area = crate::astar::world_view::search_terrain(self)
                 .map_or(0, |r| r.area_at_in(self, crate::astar::cm_queries::CmArea::PathArea, point));
             self.areas().path_area(area).map_or(0, |pa| pa.rec.id)
         }
         fn slot_area_at(&self, x: i64, y: i64) -> Option<u16> {
-            let manager = crate::astar::world_view::RegisteredManager::in_world(self);
-            let map = manager.record()?;
+            let map = crate::astar::world_view::search_terrain(self)?;
             ((x as u32) < map.width as u32 && (y as u32) < map.height as u32).then(|| self.path_area_at(x, y))
         }
         fn player_units(&self, player: u64) -> Vec<u64> {
             crate::units::player_units::Roster::Player(player).handles_in(self, false)
+        }
+        fn viewed_unit(&self, player: u64) -> u64 {
+            self.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64)
         }
         fn selection_pair(&self, player: u64) -> go::SelectionPair {
             crate::units::player::with_player_in(self, player, |pl| go::SelectionPair {
@@ -234,6 +241,22 @@ mod live {
         }
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)
+        }
+        fn transfer_selection(&mut self, source: go::SelectionSource) -> u64 {
+            let mut pending = None;
+            loop {
+                let release = self.update_world(|world| {
+                    let (copy, _) = pending.get_or_insert_with(|| source.prepare(world, world));
+                    copy.advance(world)
+                });
+                let Some(last) = release else {
+                    return pending.expect("prepared selection").1;
+                };
+                #[cfg(not(test))]
+                last.finish(self.world_owner());
+                #[cfg(test)]
+                let _ = last;
+            }
         }
         fn reference_unit(&mut self, unit: u64) {
             #[cfg(not(test))]
@@ -383,9 +406,6 @@ mod live {
             let tile = crate::units::rec::tile_handle_in(self, position);
             let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
             tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit, i64::from(id)).is_some()
-        }
-        fn viewed_unit(&self, player: u64) -> u64 {
-            self.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64)
         }
         fn sees_all(&self, player: u64) -> bool {
             self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)
@@ -619,16 +639,17 @@ mod tests {
     use crate::world::group::GroupKind;
     use crate::world::{Player, Unit, UnitClass, World};
 
-    struct IsolatedOwner(std::sync::Mutex<World>);
+    struct IsolatedOwner(std::sync::Mutex<World>, std::sync::atomic::AtomicUsize);
 
     impl IsolatedOwner {
         fn new() -> Self {
-            Self(std::sync::Mutex::new(World::new()))
+            Self(std::sync::Mutex::new(World::new()), 0.into())
         }
     }
 
     impl GameWorld for IsolatedOwner {
         fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             match self.0.try_lock() {
                 Ok(guard) => f(&guard),
                 Err(std::sync::TryLockError::Poisoned(e)) => f(&e.into_inner()),
@@ -636,12 +657,45 @@ mod tests {
             }
         }
         fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             match self.0.try_lock() {
                 Ok(mut guard) => f(&mut guard),
                 Err(std::sync::TryLockError::Poisoned(e)) => f(&mut e.into_inner()),
                 Err(std::sync::TryLockError::WouldBlock) => panic!("no nested group_host world borrow"),
             }
         }
+    }
+
+    #[test]
+    fn remote_selection_copies_and_remembers_a_slot_in_one_membership_edit() {
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (slot, selection, expected) = owner.update(|world| {
+            let player = world.register_unplaced_player(Box::new(Player::new()));
+            let slot = group_obj::new_in(world, GroupKind::Saved, player, 4);
+            let selection = group_obj::new_in(world, GroupKind::Selected, player, 0);
+            let expected = [1, 2, 3].map(|id| {
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mIsValid = true;
+                unit.rts.mUnitID = id;
+                unit.rts.mTileX = 2;
+                unit.rts.mTileY = 3;
+                world.units_mut().insert(unit, true).1
+            });
+            world.groups_mut().get_raw_mut(slot as u64).unwrap().units.extend(expected);
+            (slot, selection, expected)
+        });
+        let mut groups = GameGroups::for_owner(owner);
+        let accesses = || cell.1.load(std::sync::atomic::Ordering::Relaxed);
+        let start = accesses();
+        group_obj::select_saved_group(&mut groups, selection, slot, true);
+        // Clear and outline cleanup precede the batch of three additions.
+        assert_eq!(accesses() - start, 3);
+        owner.inspect(|world| {
+            assert_eq!(group_obj::units(world, selection), expected);
+            assert_eq!(group_obj::saved_group_of(world, selection as u64), slot as u64);
+        });
     }
 
     #[test]
@@ -836,7 +890,10 @@ mod tests {
         let copy = group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0);
         group_obj::copy_selection(&mut host_a, copy, sel_a);
         assert_eq!(holders(), before + 1);
+        let accesses = || cell_a.1.load(std::sync::atomic::Ordering::Relaxed);
+        let start = accesses();
         group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(accesses() - start, 1, "retained units can be replaced in one world edit");
         assert_eq!(holders(), before + 1);
         group_obj::dereference(&mut host_a, copy);
         assert_eq!(holders(), before);

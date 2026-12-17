@@ -75,9 +75,4 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     fn fade_screen(visible: bool) {
         super::scenario_host::graphics_post(if visible { 0x506 } else { 0x507 }, 3000);
     }
-    fn register_sound(sample: u32, instance: u32) {
-        if let Some(manager) = super::globals::sound_manager() {
-            manager.register_one_shot(sample, instance);
-        }
-    }
 }

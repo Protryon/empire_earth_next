@@ -696,6 +696,7 @@ impl End {
 /// describes what remains after it returns, without retaining arena records.
 enum Phase {
     RequireQueue,
+    RequireListed { complex_only: bool },
     Missing,
     Abandon(usize),
     Cancel,
@@ -829,9 +830,15 @@ impl QueuePass {
 }
 
 #[cfg(not(test))]
-pub(super) enum QueueActor {
+#[derive(Clone, Copy)]
+pub(crate) enum QueueActor {
     Live(u32),
     Handle(u64),
+    /// Cleanup follows the list length, including slots without an owned queue.
+    Listed {
+        unit: u64,
+        complex_only: bool,
+    },
 }
 
 impl QueuePass {
@@ -855,10 +862,12 @@ impl QueuePass {
         source: QueueActor,
         index: usize,
     ) -> Option<u64> {
-        let pass = Self::new(index, Phase::RequireQueue);
         let (unit, pass) = match source {
-            QueueActor::Live(id) => pass.run_for(owner, UnitQueries::order(id).unit),
-            QueueActor::Handle(unit) => (unit, pass.run(owner, unit)),
+            QueueActor::Live(id) => Self::new(index, Phase::RequireQueue).run_for(owner, UnitQueries::order(id).unit),
+            QueueActor::Handle(unit) => (unit, Self::new(index, Phase::RequireQueue).run(owner, unit)),
+            QueueActor::Listed { unit, complex_only } => {
+                (unit, Self::new(index, Phase::RequireListed { complex_only }).run(owner, unit))
+            }
         };
         (!matches!(pass.phase, Phase::Missing)).then_some(unit)
     }
@@ -895,8 +904,15 @@ impl QueuePass {
             let mut remove = None;
             self.phase = match std::mem::replace(&mut self.phase, Phase::Done) {
                 Phase::Done => return None,
-                Phase::RequireQueue => {
-                    if queue.is_none() {
+                required @ (Phase::RequireQueue | Phase::RequireListed { .. }) => {
+                    let present = match required {
+                        Phase::RequireListed { complex_only } => world.units().get_by_handle(unit).is_some_and(|u| {
+                            (!complex_only || u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+                                && index < u.goal_queues().len()
+                        }),
+                        _ => queue.is_some(),
+                    };
+                    if !present {
                         self.phase = Phase::Missing;
                         return None;
                     }
@@ -1288,6 +1304,26 @@ mod tests {
         let mut append = QueuePass::new(1, Phase::Insert { goal: cast.to_raw(), end: End::Back });
         assert!(matches!(append.apply(&mut world,unit),Some(Callback::Bind {owner,..}) if owner == unit));
         assert_eq!(world.units().get(id).unwrap().complex.mActiveGoal, None);
+    }
+
+    #[test]
+    fn cleanup_rechecks_kind_and_list_length_even_for_unowned_slots() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let row = world.units_mut().get_mut(id).unwrap();
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.push_goal_queue(1);
+        let present = |world: &mut crate::World, index, phase| {
+            let mut pass = QueuePass::new(index, phase);
+            assert!(pass.apply(world, unit).is_none());
+            !matches!(pass.phase, Phase::Missing)
+        };
+        assert!(!present(&mut world, 0, Phase::RequireQueue));
+        assert!(present(&mut world, 0, Phase::RequireListed { complex_only: true }));
+        assert!(!present(&mut world, 1, Phase::RequireListed { complex_only: true }));
+        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
+        assert!(!present(&mut world, 0, Phase::RequireListed { complex_only: true }));
+        assert!(present(&mut world, 0, Phase::RequireListed { complex_only: false }));
     }
 
     #[test]

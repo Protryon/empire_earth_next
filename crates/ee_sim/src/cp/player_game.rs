@@ -93,13 +93,13 @@ impl<'a> Cp<'a> {
         crate::ai::personality::trace_on(self.session())
     }
     fn scope(&self, method: u32) -> Scope<'a> {
-        Scope::open_in(&self.ctx, self.owner, method, true)
+        Scope::open_in(&self.ctx, self.owner, method, true, None)
     }
     fn scope_in<'o>(&self, owner: &'o dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope<'o> {
-        Scope::open_in(&self.ctx, owner, method, true)
+        Scope::open_in(&self.ctx, owner, method, true, None)
     }
     fn place_scope_in<'o>(&self, owner: &'o dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope<'o> {
-        Scope::open_in(&self.ctx, owner, method, false)
+        Scope::open_in(&self.ctx, owner, method, false, None)
     }
 }
 
@@ -185,6 +185,7 @@ impl<'a> Scope<'a> {
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         method: u32,
         events: bool,
+        unit: Option<u64>,
     ) -> Scope<'a> {
         Scope {
             owner,
@@ -194,6 +195,7 @@ impl<'a> Scope<'a> {
                 ctx.player,
                 method,
                 events,
+                unit,
             )),
             events,
         }
@@ -204,12 +206,6 @@ impl<'a> Scope<'a> {
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.s.borrow_mut().as_mut() {
             s.word(w as u32);
-        }
-        self
-    }
-    fn u(&self, unit: u64) -> &Self {
-        if let Some(s) = self.s.borrow_mut().as_mut() {
-            s.record_unit_in(self.owner, unit);
         }
         self
     }
@@ -523,12 +519,17 @@ impl Cp<'_> {
     }
 }
 
-pub fn avoids_enemies_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> bool {
-    let (cp, r) = Cp::with_inputs(owner, player, |world, _| super::events::avoids_enemies(world, unit));
-    let s = cp.scope(cpev::AVOIDS_ENEMIES);
-    s.u(unit);
-    s.i(r as i64);
-    r
+pub(crate) fn avoids_enemies_in(world: &crate::World, player: &crate::world::Player, unit: u64) -> bool {
+    player.computer().expect("computer player");
+    let result = super::events::avoids_enemies(world, unit);
+    if let Some(mut scope) =
+        pc::event_in(world, &player.ai_session().shared.recording, player.as_handle(), cpev::AVOIDS_ENEMIES)
+    {
+        scope.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
+        scope.word(u32::from(result));
+        scope.finish_event(world);
+    }
+    result
 }
 
 /// Inputs to a player affordability check.
@@ -658,8 +659,7 @@ impl PlayerMutation for LoadTown {
 
 pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
     let (owner, player) = (cp.owner, cp.me());
-    let s = cp.scope(cpev::UNIT_PLACED);
-    s.u(unit);
+    let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit));
     pk::own_unit_placed(owner, player, unit);
     let kind = UnitArrival::Placed(&cp.session().shared.recording);
     cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit });
@@ -676,8 +676,7 @@ pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld,
     ctx.capture = ctx.session.shared.recording.active();
     let cp = Cp { owner, ctx };
     let (owner, player) = (cp.owner, cp.me());
-    let s = cp.scope(cpev::UNIT_COMPLETED);
-    s.u(unit);
+    let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit));
     pk::own_unit_completed(owner, player, unit);
     if cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit }) {
         pg::centers_adopt_in(&cp, unit);
@@ -686,8 +685,8 @@ pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld,
 
 pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
     let (owner, player) = (cp.owner, cp.me());
-    let s = cp.scope(cpev::UNIT_TAKEN);
-    s.u(unit).i(swapped as i64);
+    let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit));
+    s.i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
     let trace = cp.trace_on();
     if unit != 0 && !swapped {
@@ -1423,6 +1422,11 @@ pub(crate) struct Update<'t> {
     strategy_scope: Option<&'static str>,
 }
 
+pub(crate) enum TurnPause {
+    Civilization(&'static [u8]),
+    Activity { saved: &'static str },
+}
+
 impl<'t> Update<'t> {
     pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
         let ScheduledPlayer { mut ctx, starting, observer } = seat;
@@ -1518,9 +1522,8 @@ impl<'t> Update<'t> {
     pub(crate) fn dispatch(
         &mut self,
         action: ops::TurnAction,
-        time: u32,
         scripts: crate::ai::next_game::ScriptInputs<'_>,
-    ) -> Option<&'static [u8]> {
+    ) -> Option<TurnPause> {
         let cp = &self.cp;
         match action {
             ops::TurnAction::InitialRegroup => regroup(cp),
@@ -1529,7 +1532,7 @@ impl<'t> Update<'t> {
                 let scope = cp.scope_in(cp.owner, cpev::CHOOSE_CIVILIZATION);
                 let file = pg::choose_civilization_in(cp, map.epoch, map.waterless, map.space);
                 self.choice = Some(CivilizationChoice { scope, file });
-                return file;
+                return file.map(TurnPause::Civilization);
             }
             ops::TurnAction::Civilization(hash) => {
                 let scope = self.choice.take().expect("pending civilization").scope;
@@ -1542,10 +1545,13 @@ impl<'t> Update<'t> {
                     if !strategy.issue(cp) {
                         return None;
                     }
-                    self.strategy.take().expect("completed strategy").finish(cp.session(), time, scripts);
+                    let saved = self.strategy.take().expect("completed strategy").finish(cp.session(), scripts);
+                    if crate::ai::personality::trace_on(cp.session()) {
+                        return Some(TurnPause::Activity { saved });
+                    }
+                    trace_manager(cp, saved);
                 }
-                self.cursor.finish_engine();
-                trace_manager(cp, self.strategy_scope.take().expect("strategy scope"));
+                self.finish_engine();
             }
             ops::TurnAction::Kill(unit) => {
                 crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false)
@@ -1553,6 +1559,11 @@ impl<'t> Update<'t> {
             ops::TurnAction::Release(unit) => crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit),
         }
         None
+    }
+
+    pub(crate) fn finish_engine(&mut self) {
+        self.cursor.finish_engine();
+        trace_manager(&self.cp, self.strategy_scope.take().expect("strategy scope"));
     }
 
     pub(crate) fn finish(self) {
