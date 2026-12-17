@@ -1559,6 +1559,36 @@ fn nested_transport_rejects_cycles_and_broken_links_before_any_restore() {
     assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
 }
 
+// Exercise the production decoder, including the three legacy variable
+// words that precede the optional water state and bob phase.
+fn check_ship_encoding(bytes: &[u8]) {
+    let mut row = vec![0x83];
+    for word in [7_i32, -3, 1] {
+        row.extend_from_slice(&word.to_le_bytes());
+    }
+    let water = row.len();
+    row.push(2);
+    let phase = row.len();
+    row.extend_from_slice(&(-0.625_f32).to_le_bytes());
+    let at = bytes.windows(row.len()).position(|w| w == row).expect("ship movement row");
+    for end in water..row.len() {
+        assert!(UnitArchive::decode(&bytes[..at + end]).is_err());
+    }
+    for count in [4, 0x40, 0x84, 0xff] {
+        let mut invalid = bytes.to_vec();
+        invalid[at] = count;
+        assert!(UnitArchive::decode(&invalid).is_err());
+    }
+    let mut invalid = bytes.to_vec();
+    invalid[at + water] = 4;
+    assert!(UnitArchive::decode(&invalid).is_err());
+    for angle in [f32::NAN, f32::INFINITY, 100.] {
+        let mut invalid = bytes.to_vec();
+        invalid[at + phase..at + row.len()].copy_from_slice(&angle.to_le_bytes());
+        assert!(UnitArchive::decode(&invalid).is_err());
+    }
+}
+
 #[test]
 fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
     use ee_sim::{
@@ -1624,6 +1654,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
             cx.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
         }
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        check_ship_encoding(&bytes);
         let archive = UnitArchive::decode(&bytes).unwrap();
         let mut target = prepared();
         configure(&mut target);
