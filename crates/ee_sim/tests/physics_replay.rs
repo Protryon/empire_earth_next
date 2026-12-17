@@ -780,3 +780,17 @@ fn a_sweep_cannot_record_a_second_session_with_the_same_unit_ids() {
     let phase = updates.run(second.store.as_ref()).unwrap();
     second.store.update(|world| phase.prepare(world));
 }
+
+#[test]
+fn weak_script_access_cannot_consume_a_physics_tick() {
+    let driver = Driver::new(321);
+    let weak = std::sync::Arc::downgrade(&driver.store);
+    let shared = driver.store.shared();
+    shared.clock.update(|clock| clock.mTicksToProcess = 1);
+    let before = shared.clock.saved();
+    let seed = shared.random.seed();
+    assert!(TickDriver::begin(&weak, 42).is_none());
+    assert_eq!(shared.clock.saved(), before);
+    assert_eq!(shared.random.seed(), seed);
+    assert!(TickDriver::begin(driver.store.as_ref(), 42).is_some());
+}

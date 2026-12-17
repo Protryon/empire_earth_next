@@ -245,14 +245,15 @@ impl dyn GameWorld + '_ {
         }
     }
 
-    /// Only the session, never a borrow of the arena, survives into a tick.
+    /// Only a driver holding the store can admit a tick. A script's
+    /// weak link can service commands but cannot recursively start physics.
     #[track_caller]
-    pub(crate) fn tick_session(&self) -> Arc<SharedWorld> {
+    pub(crate) fn tick_session(&self) -> Option<&SharedWorld> {
         match self.access(Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => store.shared(),
-            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").shared(),
+            Access::Standalone(store) | Access::Connected { store, .. } => Some(&store.session),
+            Access::StandaloneVm(_) => None,
             #[cfg(any(test, feature = "test-world"))]
-            Access::Fixture => self.inspect(|world| world.shared.clone()),
+            Access::Fixture => None,
         }
     }
 
@@ -639,12 +640,12 @@ fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
     std::thread::scope(|scope| {
         let (send, receive) = mpsc::channel();
         let guard = store.arena.lock();
-        scope.spawn(move || send.send(owner.tick_session()).unwrap());
+        scope.spawn(move || send.send(owner.tick_session().unwrap()).unwrap());
         let session = receive.recv_timeout(Duration::from_secs(5));
         drop(guard);
         let session = session.expect("session lookup blocked on the world");
         assert!(Arc::ptr_eq(&data, &session.data()));
-        assert!(!Arc::ptr_eq(&session, &other.shared()));
+        assert!(!std::ptr::eq(session, other.session.as_ref()));
     });
 }
 
