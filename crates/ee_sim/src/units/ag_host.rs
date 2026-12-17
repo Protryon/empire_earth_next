@@ -6,7 +6,7 @@ use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 use std::ffi::c_void;
 
-use super::player::PlayerMutation;
+use super::{host::GroupGoal, player::PlayerMutation};
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
@@ -193,10 +193,74 @@ pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Op
     ))
 }
 
+struct Assignment {
+    goal: GroupGoal,
+    action: i32,
+    queued: bool,
+    pending: Option<u64>,
+}
+
+impl Assignment {
+    fn install(
+        &self,
+        world: &mut crate::World,
+        group: u64,
+        constructed: Option<u64>,
+    ) -> Result<(), super::goal_spec::PendingGoal> {
+        use super::{goal_obj::GoalMutation, goal_spec};
+        let goal = match (&self.goal, constructed) {
+            (_, Some(goal)) => Some(goal),
+            (GroupGoal::Prepared(goal), None) => goal.as_ref().map(|g| g.as_ptr() as usize as u64),
+            (GroupGoal::Create(spec), None) => match goal_spec::Order::Spec(spec).prepare_in(world) {
+                Some(pending @ (_, Some(_))) => return Err(pending),
+                Some((goal, None)) => Some(goal),
+                None => None,
+            },
+        };
+        if let Some(goal) = goal {
+            go::install_goal::<GameGroups<'_>>(world, group_key(group), goal, self.queued, Some(self.action));
+        } else {
+            go::GroupOrder { group, action: Some(self.action), ..Default::default() }.apply_in(world);
+        }
+        if let Some(player) = self.pending {
+            go::group_lists_mut(world, player).pending.push(group);
+        }
+        Ok(())
+    }
+}
+
+impl AgGame<'_> {
+    pub(super) fn issue(&mut self, group: u64, goal: GroupGoal, queued: bool, action: i32, pending: Option<u64>) {
+        let mut plan = ag::Plan::new(group);
+        self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending }));
+        ag::plan_from(self, plan);
+    }
+
+    /// Preserve the old assignment through a deferred goal constructor.
+    /// Publish the action even when no goal was allocated. Only a real
+    /// goal replaces the queue and movement flags.
+    fn advance_order(&mut self, plan: &mut ag::Plan, assignment: Option<Assignment>) {
+        let mut constructed = None;
+        let groups = GameGroups::for_owner(self.owner);
+        let call = loop {
+            let edit = groups.update_world(|world| {
+                if let Some(order) = &assignment {
+                    order.install(world, plan.group, constructed)?;
+                }
+                Ok(prepare_order(world, plan))
+            });
+            match edit {
+                Ok(call) => break call,
+                Err(pending) => constructed = Some(super::goal_spec::finish(self.owner, pending)),
+            }
+        };
+        plan.location = call.map(|call| call.location_for_owner(self.owner));
+    }
+}
+
 impl AgHost for AgGame<'_> {
     fn advance_plan(&mut self, plan: &mut ag::Plan) {
-        let call = GameGroups::for_owner(self.owner).update_world(|world| prepare_order(world, plan));
-        plan.location = call.map(|call| call.location_for_owner(self.owner));
+        self.advance_order(plan, None);
     }
     fn next_departure(
         &mut self,

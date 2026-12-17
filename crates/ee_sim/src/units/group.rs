@@ -12,7 +12,7 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::units::host::{EeGoalSpec, Formation, Host, HostRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, Formation, GroupGoal, Host, HostRef, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
@@ -63,9 +63,13 @@ pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef) {
         };
         host.group_keep_mobile(group);
         host.group_clear_goal(group);
-        let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false });
-        host.group_order(group, goal, false, EE_ACTION_FIND_UNEXPLORED_AREA);
-        host.group_plan(group);
+        host.group_order(
+            group,
+            GroupGoal::Create(EeGoalSpec::Explore { b1c: false }),
+            false,
+            EE_ACTION_FIND_UNEXPLORED_AREA,
+            None,
+        );
         host.acknowledge_group(player, group);
     }
 }
@@ -248,9 +252,7 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
         let unit = ids[index as usize];
         host.group_clear_goal(group);
         let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, false, EE_ACTION_ATTACK_LOCATION);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_ATTACK_LOCATION, None);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0);
         host.acknowledge_unit(player, unit);
     }
@@ -289,8 +291,7 @@ pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_
         let spec = EeGoalSpec::PatrolRoute { route, target, b1c: true };
         let goal = host.goal_new(&spec);
         host.group_clear_goal(group);
-        host.group_order(group, goal, false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Prepared(goal), false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT, None);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0);
         host.acknowledge_group(player, group);
     }
@@ -327,9 +328,7 @@ pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     }
     host.group_clear_goal(group);
     let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
-    let goal = host.goal_new(&spec);
-    host.group_order(group, goal, queued, EE_ACTION_GATHER_RESOURCE);
-    host.group_plan(group);
+    host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_GATHER_RESOURCE, None);
     host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0);
     host.acknowledge_group(player, group);
 }
@@ -416,8 +415,7 @@ pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRe
             host.goal_patrol_add_point(goal, x, y, player);
         }
         host.group_clear_goal(group);
-        host.group_order(group, goal, false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Prepared(goal), false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT, None);
         host.acknowledge_group(player, group);
     }
 }
@@ -466,9 +464,7 @@ pub fn attack_unit(
             convert,
             b1c: true,
         };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, queued, EE_ACTION_ATTACK_ENEMY_UNIT);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), queued, EE_ACTION_ATTACK_ENEMY_UNIT, None);
         host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_ATTACK, 0);
         host.acknowledge_unit(player, unit);
     }
@@ -493,9 +489,7 @@ pub fn heal_unit(host: &mut impl Host, player: HostRef, selection: HostRef, targ
         };
         host.group_clear_goal(group);
         let spec = EeGoalSpec::Heal { target: complex, b1c: true };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, false, EE_ACTION_HEAL_UNIT);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_HEAL_UNIT, None);
         host.acknowledge_group(player, group);
     }
 }
@@ -549,8 +543,7 @@ pub fn path_to(
         let goal = host.goal_new(&spec);
         host.group_reset_paths(group);
         host.group_clear_goal(group);
-        host.group_order(group, goal, o.queued, EE_ACTION_PREPARE_TO_MOVE);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Prepared(goal), o.queued, EE_ACTION_PREPARE_TO_MOVE, None);
         host.acknowledge_group(player, group);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
     }
@@ -582,9 +575,7 @@ pub fn dropoff_resource(host: &mut impl Host, player: HostRef, selection: HostRe
     }
     host.group_clear_goal(group);
     let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: dropoff_id, b1c: true };
-    let goal = host.goal_new(&spec);
-    host.group_order(group, goal, false, EE_ACTION_DROPOFF_RESOURCE);
-    host.group_plan(group);
+    host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_DROPOFF_RESOURCE, None);
     host.acknowledge_group(player, group);
 }
 
@@ -663,8 +654,7 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         if let Some(goal) = goal {
             if selected.is_some() && host.goal_can_unload(&goal) {
                 host.group_clear_goal(group);
-                host.group_order(group, Some(goal), false, EE_ACTION_UNLOAD_TRANSPORT);
-                host.group_plan(group);
+                host.group_order(group, GroupGoal::Prepared(Some(goal)), false, EE_ACTION_UNLOAD_TRANSPORT, None);
                 host.acknowledge_unit(player, unit);
                 continue;
             }
@@ -675,9 +665,7 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         }
         host.group_clear_goal(group);
         let spec = EeGoalSpec::Move { point: [x as f32, y as f32], b1c: false };
-        let goal = host.goal_new(&spec);
-        host.group_order(group, goal, false, EE_ACTION_PREPARE_TO_MOVE);
-        host.group_plan(group);
+        host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_PREPARE_TO_MOVE, None);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
         host.acknowledge_unit(player, unit);
     }

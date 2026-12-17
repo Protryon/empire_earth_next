@@ -2826,6 +2826,7 @@ impl Fill {
         self.candidates(world, world)
     }
 
+    #[cfg(test)]
     fn admit(&self, h: &mut impl GroupHost, taken: crate::units::ffi::SelectedMembers) {
         let indices = taken.finish();
         if !indices.is_empty() {
@@ -2865,9 +2866,9 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     h.order_members(g, MemberOrder::Active { by_speed: sort == 1 });
 }
 
-/// A freshly allocated active group has no old goal or members to release.
-/// Prepare the selection in the allocation borrow and leave it before the
-/// fill capture or any member's previous group can call back.
+/// Fill and sort a fresh group in the allocation borrow. Commit the
+/// selection capture before admitting anyone. Only a member leaving its
+/// previous group or a group destructor can interrupt the edit.
 pub(super) fn form_group(
     h: &mut super::group_host::GameGroups<'_>,
     player: u64,
@@ -2875,46 +2876,57 @@ pub(super) fn form_group(
     formation: super::host::Formation,
 ) -> Option<(G, Option<u64>)> {
     use super::host::{Formation, GroupTransfer};
-    let (fill, taken) = h.update_world(|world| {
-        let group = new_in(world, GroupKind::Active, player, 0);
-        let fill = Fill {
-            group,
-            selection,
-            count: len(world, selection),
-            sort: !formation.by_speed(),
-            slot: formation.slot().into(),
-        };
-        (fill, fill.prepare_in(world))
-    });
-    fill.admit(h, taken);
-    let group = fill.group;
-    let kept = h.update_world(|world| {
-        let order = MemberOrder::Active { by_speed: formation.by_speed() };
-        let sorted = order.prepare(world, world, group);
-        order.publish(world, group, sorted);
-        if let Formation::Attack { queued, .. } = formation {
-            live_group(world, group).fields.mIsQueued = queued;
-        }
-        match formation.transfer(members(world, group).is_empty()) {
-            GroupTransfer::Keep => (),
-            GroupTransfer::Pending => group_lists_mut(world, player).pending.push(raw_of(group)),
-            GroupTransfer::Release => return Err(ReleaseGroup(group).apply_in(world)),
-        }
-        let resource = if let Formation::Resource { queued, target } = formation {
-            live_group(world, group).fields.mIsQueued = queued;
-            Some(super::unit_queries::UnitQueries::order(target).resolve(world).handle)
-        } else {
-            None
-        };
-        Ok(resource)
-    });
-    match kept {
-        Ok(resource) => Some((group, resource)),
-        Err(clear) => {
-            if let Some(clear) = clear {
-                destroy(h, clear);
+    use std::ops::ControlFlow;
+    let mut pending = None;
+    loop {
+        let next = h.update_world(|world| {
+            let (group, indices) = pending.get_or_insert_with(|| {
+                let group = new_in(world, GroupKind::Active, player, 0);
+                let fill = Fill {
+                    group,
+                    selection,
+                    count: len(world, selection),
+                    sort: !formation.by_speed(),
+                    slot: formation.slot().into(),
+                };
+                (group, fill.prepare_in(world).finish().into_iter())
+            });
+            let group = *group;
+            for index in indices.by_ref() {
+                let source = MemberSource::Selected { source: selection, index: index as usize };
+                let after = source.publish_in(world, group);
+                if !matches!(after, AddedMember::Done) {
+                    return ControlFlow::Continue((group, after));
+                }
             }
-            None
+            let order = MemberOrder::Active { by_speed: formation.by_speed() };
+            let sorted = order.prepare(world, world, group);
+            order.publish(world, group, sorted);
+            if let Formation::Attack { queued, .. } = formation {
+                live_group(world, group).fields.mIsQueued = queued;
+            }
+            match formation.transfer(members(world, group).is_empty()) {
+                GroupTransfer::Keep => (),
+                GroupTransfer::Pending => group_lists_mut(world, player).pending.push(raw_of(group)),
+                GroupTransfer::Release => return ControlFlow::Break(Err(ReleaseGroup(group).apply_in(world))),
+            }
+            let resource = if let Formation::Resource { queued, target } = formation {
+                live_group(world, group).fields.mIsQueued = queued;
+                Some(super::unit_queries::UnitQueries::order(target).resolve(world).handle)
+            } else {
+                None
+            };
+            ControlFlow::Break(Ok((group, resource)))
+        });
+        match next {
+            ControlFlow::Continue((group, after)) => after.finish(h, group),
+            ControlFlow::Break(Ok(kept)) => return Some(kept),
+            ControlFlow::Break(Err(clear)) => {
+                if let Some(clear) = clear {
+                    destroy(h, clear);
+                }
+                return None;
+            }
         }
     }
 }

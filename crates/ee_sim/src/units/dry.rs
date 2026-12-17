@@ -14,7 +14,7 @@ use std::ffi::c_void;
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
 use crate::units::host::EE_UNIT_ID_NONE;
-use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupTransfer, Host, HostRef};
+use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupTransfer, Host, HostRef};
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
@@ -539,13 +539,15 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn group_clear_goal(&mut self, group: HostRef) {
         self.log(&[CLEAR_GOAL, tag(group) as u32]);
     }
-    fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
+    fn group_order(&mut self, group: HostRef, goal: GroupGoal, queued: bool, action: i32, pending: Option<HostRef>) {
+        let goal = goal.record(self);
         if let Some(goal) = goal {
             self.log(&[SET_GOAL, tag(group) as u32, self.goal_of(goal.as_ptr()).ctor, u32::from(queued)]);
         }
         self.log(&[SET_ACTION, tag(group) as u32, action as u32]);
-    }
-    fn group_plan(&mut self, group: HostRef) {
+        if let Some(player) = pending {
+            self.pending_push(player, group);
+        }
         self.log(&[PLAN, tag(group) as u32]);
     }
     fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {
