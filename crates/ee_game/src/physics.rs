@@ -993,19 +993,22 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         crate::sim_driver::dump::dump_state(&path);
     }
     report_statistics(frame);
-    let r = p;
-    if get!(r, mTicksToProcess) == 0 {
+    let mut saved = object(p).shared.clock.saved();
+    if saved.mTicksToProcess == 0 {
         drain_input(p, frame);
         serve_load_save_requests(p, frame);
+        // Input or a load can replace both the debt and game-over state.
+        saved = object(p).shared.clock.saved();
     }
-    if get!(r, mTicksToProcess) != 0
+    if saved.mTicksToProcess != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
-        || get!(r, mGameOver)
+        || saved.mGameOver
         || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0) == 0
     {
         crate::gamecpp::camera_host::update(frame.owner, &session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
-    if get!(r, mTicksToProcess) == 0 {
+    // Camera work can reenter. Check the session again before admitting a tick.
+    if get!(p, mTicksToProcess) == 0 {
         return;
     }
     let Some(step) = TickDriver::begin(frame.owner, time()) else {
@@ -1447,14 +1450,14 @@ pub fn ee_physics_run_owed_ticks(p: *mut c_void) {
     let p = this(p);
     WorldScope::with_current(|scope| {
         let frame = PhysicsFrame::for_scope(scope);
-        if get!(p, mTicksToProcess) == 0 {
-            drain_input(p, frame);
-        }
-        while get!(p, mTicksToProcess) > 0 {
-            tick(p, frame);
+        loop {
             if get!(p, mTicksToProcess) == 0 {
                 drain_input(p, frame);
+                if get!(p, mTicksToProcess) == 0 {
+                    break;
+                }
             }
+            tick(p, frame);
         }
     })
 }
