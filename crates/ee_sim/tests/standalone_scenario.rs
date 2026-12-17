@@ -509,6 +509,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     player.rts.mSaveVisMap = true;
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
     let mut insert = |number: u32, x| {
         let mut unit = Box::new(Unit::new(true));
         let id = SavedUnitId::from_parts(seat, number);
@@ -540,6 +541,12 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     active.lists.list_mut(Conditions).push(condition);
     active.lists.list_mut(Areas).push(area);
     active.lists.list_mut(Objects).extend([a, b]);
+    let effect = store.new_element(Effects);
+    store.manager_mut(manager).unwrap().lists.list_mut(Effects).push(effect);
+    let e = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+    e.mType = 5;
+    e.mGameAction = 0;
+    e.mDaylightHour = 9;
     let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
     fields.mType = EE_SCENARIO_CONDITION_OBJECT;
     fields.mObjectIndex = 0;
@@ -582,6 +589,107 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 1 << 16));
     assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
     session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 2 << 16));
-    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(true));
+    use ee_sim::scenario::round::{OfflineInputs, OfflineRound};
+    use ee_sim::units::game_over::OfflineVictory;
+    session.shared().clock.update(|c| c.mTickSeconds = 0.5);
+    let victory =
+        OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: Some(seat), wonders: 0 };
+    let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. };
+    let inputs = OfflineInputs { continents: Some(&islands), population: None };
+    assert_eq!(round.run_with_inputs(&session, inputs), Ok(0));
+    assert!(session.inspect(|w| w.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields.mHasFired));
+    assert_eq!(round.time_of_day, 0.125);
     assert_eq!(input.evaluate(&session, 0), Ok(false)); // fired once, no borrowed grid retained
+}
+
+#[test]
+fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer() {
+    use ee_sim::scenario::{
+        condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE,
+        lists::ScenarioElementKind::{Conditions, Triggers},
+        round::{OfflineInputs, PopulationRules},
+        trigger_members::{OfflineTrigger, TriggerError},
+    };
+    let mut world = World::new();
+    let mut data = ee_data::tables::SimulationData::default();
+    for difficulty in &mut data.rules.game_options.difficulties {
+        difficulty.ai_cheats = 0;
+    }
+    data.cp_behaviors[92].mFloatValue = 1.;
+    data.cp_behaviors[93].mFloatValue = 1.;
+    let first = PlayerId::new(1).unwrap();
+    let rival = PlayerId::new(5).unwrap();
+    let mut human = Box::new(Player::new());
+    human.kind.mKind = EeUnitsPlayerKindTag::Human;
+    human.rts.mPlayerID = 1;
+    human.fields.mPopulationLimitBonus = 6;
+    human.fields.mShareBonus = 2;
+    human.saved.mPopulationCount = 40;
+    world.set_player(first, human);
+    let mut computer = Box::new(Player::new_computer());
+    computer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    computer.rts.mPlayerID = 5;
+    computer.fields.mShareBonus = 4;
+    let cp = &mut computer.computer_mut().unwrap().fields;
+    cp.mActive = false;
+    cp.mIgnoreOthers = false;
+    cp.mPopulationCap = 0;
+    cp.mPopLimitAdjustmentEasy = 50;
+    cp.mPopLimitAdjustmentMedium = 50;
+    cp.mPopLimitAdjustmentHard = 50;
+    world.set_player(rival, computer);
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let trigger = store.new_element(Triggers);
+    let condition = store.new_element(Conditions);
+    let active = store.manager_mut(manager).unwrap();
+    active.lists.list_mut(Conditions).push(condition);
+    active.lists.list_mut(Triggers).push(trigger);
+    let c = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
+    c.mType = EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+    c.mPlayer = 7;
+    c.mAttribute = 8;
+    c.mOperator = 2; // equal
+    c.mAmount = 108;
+    let session = WorldStore::new(world);
+    let input = OfflineTrigger { manager, difficulty: 1, time_of_day: 0., cinematic: false };
+    let rules = PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 0 };
+    let test =
+        |rules| input.evaluate_with_inputs(&session, 0, OfflineInputs { population: Some(rules), continents: None });
+    let cap = || session.inspect(|w| w.player(rival).unwrap().computer().unwrap().fields.mPopulationCap);
+    assert_eq!(
+        input.evaluate(&session, 0),
+        Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
+    );
+    assert_eq!(test(PopulationRules { player_limit: 99, ..rules }), Ok(false));
+    assert_eq!(test(rules), Ok(true));
+    assert_eq!(cap(), 0);
+    session.update(|w| {
+        let store = w.scenario_mut();
+        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mIsOn = true;
+        let c = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
+        c.mUsesPlayerAttribute = true;
+        c.mOtherPlayer = 11;
+        c.mOtherAttribute = 8;
+    });
+    // Missing census weights must not write a bogus cap or fire the trigger.
+    assert_eq!(
+        test(rules),
+        Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
+    );
+    assert_eq!(cap(), 0);
+    session.update(|w| w.install_data(std::sync::Arc::new(data)));
+    // No population-band cheat in these installed rules. The adjustment
+    // halves the computer's own limit, including its share bonus.
+    assert_eq!(test(rules), Ok(false));
+    assert_eq!(cap(), 52);
+    let deathmatch = PopulationRules { deathmatch: true, ..rules };
+    assert_eq!(test(deathmatch), Ok(false));
+    assert_eq!(cap(), 52);
+    session.update(|w| {
+        w.player_mut(rival).unwrap().computer_mut().unwrap().fields.mPopulationCap = 0;
+        w.player_mut(first).unwrap().fields.mPopulationLimitBonus = 2;
+    });
+    assert_eq!(test(deathmatch), Ok(true));
+    assert_eq!(cap(), 104);
 }

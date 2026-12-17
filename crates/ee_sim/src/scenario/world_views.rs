@@ -732,6 +732,15 @@ impl<'a> ScenarioRecords<'a> {
         super::calamity_effects::CalamityChoices::new(self.world, published, slot)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn supports_population(
+        &self,
+        choice: u32,
+        rules: Option<crate::units::player_econ::PopulationRules>,
+    ) -> bool {
+        rules.is_some_and(|rules| super::condition::PlayerChoice::supports_population(self.world, choice, rules))
+    }
+
     pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
         let available = players.iter().map(|&player| {
             let Some(published) = roster_player(self.world, self.view, player) else {
@@ -1112,7 +1121,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | MapTileDry(..)
         | ObjectUnitCount(_)
         | ObjectUnitAt(..) => scene.records(|records| records.scalar(op)),
-        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) => None,
+        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => None,
         _ if scene.offline.is_some() => scene.records(|r| {
             let slot = |i| roster_player(r.world, None, i);
             match op {
@@ -1285,7 +1294,7 @@ impl ScenarioRecords<'_> {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
     #[cfg(not(test))]
-    pub(super) continents: Option<&'w crate::astar::cm::EeAStarCmRecord>,
+    pub(super) inputs: super::round::OfflineInputs<'w>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
