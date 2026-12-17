@@ -237,8 +237,36 @@ pub struct EeGeRasterizer {
     screen_id: u32,
 }
 
+/// A rasterizer by its record's address (the game's `GERasterizer*`): an id, its record reached through
+/// [`RasterizerId::record`], which knows only the records the start-up made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RasterizerId(std::num::NonZeroUsize);
+
+impl RasterizerId {
+    /// The rasterizer whose record is at `address` (None for 0).
+    pub fn from_address(address: usize) -> Option<Self> {
+        std::num::NonZeroUsize::new(address).map(Self)
+    }
+
+    /// The rasterizer of `record`.
+    pub fn of(record: &'static RasterizerRecord) -> Self {
+        Self::from_address(core::ptr::from_ref(record).expose_provenance()).expect("a reference")
+    }
+
+    /// The record's address.
+    pub fn address(self) -> usize {
+        self.0.get()
+    }
+
+    /// The rasterizer's record (None for one the start-up did not make).
+    #[cfg(not(test))]
+    pub fn record(self) -> Option<&'static RasterizerRecord> {
+        crate::ge::startup::game_rasterizer(self.address())
+    }
+}
+
 /// `GERasterizer::sRasterizers`: the plug-ins' rasterizers, in load order.
-static RASTERIZERS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+static RASTERIZERS: Mutex<Vec<RasterizerId>> = Mutex::new(Vec::new());
 /// `GERasterizer::sActiveRasterizer`.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
@@ -386,20 +414,20 @@ impl EeGeRastScreen {
 }
 
 /// `GERasterizer::GetActiveRasterizer()`.
-pub fn active() -> *mut c_void {
-    ACTIVE.load(Ordering::SeqCst) as *mut c_void
+pub fn active() -> Option<RasterizerId> {
+    RasterizerId::from_address(ACTIVE.load(Ordering::SeqCst))
 }
 
 /// `GERasterizer::SetActiveRasterizer(inRasterizer)` (the plug-in's activation).
-pub fn set_active(rasterizer: *mut c_void) {
-    ACTIVE.store(rasterizer as usize, Ordering::SeqCst);
+pub fn set_active(rasterizer: Option<RasterizerId>) {
+    ACTIVE.store(rasterizer.map_or(0, RasterizerId::address), Ordering::SeqCst);
 }
 
 /// `GERasterizer::sRasterizers`, the plug-ins' rasterizers in load order (their `GERasterizer*`s).
 pub mod list {
-    use super::RASTERIZERS;
+    use super::{RasterizerId, RASTERIZERS};
 
-    fn locked() -> std::sync::MutexGuard<'static, Vec<usize>> {
+    fn locked() -> std::sync::MutexGuard<'static, Vec<RasterizerId>> {
         RASTERIZERS.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -409,7 +437,7 @@ pub mod list {
     }
 
     /// Adds `rasterizer` last.
-    pub fn add(rasterizer: usize) {
+    pub fn add(rasterizer: RasterizerId) {
         locked().push(rasterizer);
     }
 
@@ -418,15 +446,9 @@ pub mod list {
         locked().len()
     }
 
-    /// The rasterizer at `index`.
-    pub fn get(index: usize) -> Option<usize> {
+    /// `GERasterizer::GetRasterizer(index)`: the rasterizer at `index` (None past the end).
+    pub fn get(index: usize) -> Option<RasterizerId> {
         locked().get(index).copied()
-    }
-
-    /// `GERasterizer::GetRasterizer(index)`: the rasterizer at `index` as the game's `GERasterizer*` (NULL past the
-    /// end).
-    pub fn rasterizer(index: usize) -> *mut std::ffi::c_void {
-        get(index).unwrap_or(0) as *mut std::ffi::c_void
     }
 }
 

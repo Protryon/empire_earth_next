@@ -9,7 +9,6 @@
 //! had it: the pack decides the file's frame count and the load (a pack file always gets a MIP chain), as the GE
 //! texture's facts did when the renderer read them.
 
-
 use super::textures::TextureLoad;
 
 /// `GETextureStem`: the length of a texture's cache name within its name. The name as given, or without its last

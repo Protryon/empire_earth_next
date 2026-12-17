@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
 use crate::ge::texobj_tex::{StageSetting, TextureStage};
+use crate::openformats::find::FindError;
 use crate::renderer::texture_files::{texture_stem, TexturePack};
 
 /// The original's buffer for a made texture's name (`char theName[64]`).
@@ -141,7 +142,7 @@ pub trait ManagerHost: Sync + 'static {
     /// `fprintf(*(FSFileSpec*)file, "%s", text)`: the dump's heading or one of its lines.
     fn dump_text(&self, file: Self::DumpFile, text: &[u8]);
     /// `GEFindTextureFile(path, name, &file)`: the decoded file, or the lookup's status.
-    fn find_file(&self, path: Option<&Self::Path>, name: &[u8]) -> Result<Self::File, i32>;
+    fn find_file(&self, path: Option<&Self::Path>, name: &[u8]) -> Result<Self::File, FindError>;
     /// The decoded file freed (the original's `Close`).
     fn free_file(&self, file: Self::File);
     /// `new GETexture(manager)`.
@@ -261,9 +262,8 @@ mod game_host {
         fn dump_text(&self, file: FileHandle, text: &[u8]) {
             managers::write_dump(file, text)
         }
-        fn find_file(&self, path: Option<&SharedPath>, name: &[u8]) -> Result<PngTexture, i32> {
+        fn find_file(&self, path: Option<&SharedPath>, name: &[u8]) -> Result<PngTexture, FindError> {
             crate::openformats::find::find_texture_in_path(path.map(|path| &**path), name)
-                .map_err(|error| error.status())
         }
         fn free_file(&self, file: PngTexture) {
             drop(file);
@@ -415,7 +415,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
 
     /// `GEFindCachedTextureFile`: a cached texture's files, the pack's first when it was loaded from there (the
     /// original's when the pack's are gone).
-    fn find_cached(&self, name: &[u8], from_pack: bool) -> Result<H::File, i32> {
+    fn find_cached(&self, name: &[u8], from_pack: bool) -> Result<H::File, FindError> {
         if from_pack {
             if let Some(packed) = self.pack.pack_name(name) {
                 if let Ok(file) = self.host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)) {
@@ -652,7 +652,11 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             None => Err(NOT_FOUND),
             Some(tex) => {
                 let cached = host.texture_facts(tex);
-                self.find_cached(&name, cached.from_pack).map(|file| {
+                let found = self.find_cached(&name, cached.from_pack).map_err(|error| match error {
+                    FindError::NotFound => ee_base::fs::Error::NotFound.code(),
+                    FindError::Invalid { .. } => ee_base::fs::Error::Failed.code(),
+                });
+                found.map(|file| {
                     let mut description = EeGeSurfaceDescription::default();
                     surface_description_for(t, &mut description);
                     let size = host.texture_allocated_size(tex);

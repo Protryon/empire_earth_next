@@ -554,7 +554,7 @@ mod imp {
             owner,
             shared.clone(),
             obj as usize,
-            g::get!(gRasterizer) as usize,
+            crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address),
             sid,
             g::get!(gMouse) as usize,
             ee_base::ts::ThreadPriority::Normal,
