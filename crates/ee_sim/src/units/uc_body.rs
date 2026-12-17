@@ -1932,8 +1932,23 @@ pub(crate) mod game {
         fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
             use crate::units::uc_create::Placement;
             match placement {
-                Placement::Tile(tile) => {
-                    self.records.records(|world| crate::units::eu_more::create_simple(world, class, tile, player))
+                Placement::Tile { tile, initialize } => {
+                    let (unit, refresh) = self.records.records(|world| {
+                        let unit = crate::units::eu_more::create_simple(world, class, tile, player);
+                        let refresh = if initialize {
+                            crate::units::uck_dispatch::game::initialize_simple(world, class, unit)
+                        } else {
+                            None
+                        };
+                        (unit, refresh)
+                    });
+                    if let Some((panel, resource)) = refresh {
+                        panel.deliver();
+                        if resource {
+                            self.edit_unit(unit, UnitEdit::ResourceFrom(class));
+                        }
+                    }
+                    unit
                 }
                 Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
                     self.placement_owner(),
