@@ -742,10 +742,15 @@ fn captured_short_search_in_a_reset_pool_continues_with_a_full_route() {
             Ok(())
         }
     }
-    let cell = install_for_test();
-    let owner: &dyn GameWorld = cell.as_ref();
+    let owner: &dyn GameWorld = &TestOwner::default();
     let (unit, recording) = owner.update(|world| {
         movement_grid(world, 32);
+        world.set_standalone_rate(2, 1.);
+        let mut terrain = crate::astar::cm::EeAStarCmRecord::new();
+        terrain.width = 32;
+        terrain.height = 32;
+        terrain.continent_ids = Some(vec![1; 32 * 32].into());
+        install_standalone(world, terrain);
         let class = crate::ids::ClassId::new(1);
         let mut land = crate::world::UnitClass::new();
         land.fields.mTerrainTypes[0] = true;
