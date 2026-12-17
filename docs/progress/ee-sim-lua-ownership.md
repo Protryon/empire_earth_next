@@ -76,10 +76,13 @@ coordinates. Release that guard before the coordinate reads, then use
 a second scope for submitting the new request. Consuming a completed
 route follows the Lua result table allocation.
 
-The weak owner still supports script scratch, budgets, event queues,
-diagnostics, query preparation and message inputs. Binding code cannot
-keep a guard across those operations when they can raise a Lua error.
-The weak owner does not enforce read-only access at the type level.
+The standalone VM owner permits inspections and rejects direct World updates.
+Each Lua callback borrows the existing token and owner together. Binding
+entry, scratch edits, event queues, diagnostics, query preparation and
+message inputs all validate that pair and borrow an editable command for
+their Rust work. Only the read handles and state generation can span
+Lua operations. This guards World updates at runtime. Inspections can
+still reach fields with interior mutability.
 
 The command scope must end before pushing results or otherwise calling
 Lua. Do not move it into `with_bindings`, where a Lua error can bypass
@@ -112,3 +115,7 @@ new physics permission and removes no World acquisitions.
   exhausts the script budget during repeated site searches after taking
   a worker and filling a garrison. It checks the committed edits, unchanged
   gameplay seed and release of the store.
+- `weak_lua_access_can_inspect_but_cannot_edit_its_store` checks direct
+  update refusal. `installed_micro_matches_published_inbox_and_metadata_edits`
+  compares chat delivery, event reads, script memory and saved AI state
+  after the same script runs in both sessions.
