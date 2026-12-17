@@ -274,10 +274,10 @@ impl dyn GameWorld + '_ {
         }
     }
 
-    /// Group orders may draw after the selection borrow ends. Only an
+    /// Unit and combat orders may draw after the selection borrow ends. Only an
     /// active command or driver can lend the stream across that boundary.
     #[track_caller]
-    pub(crate) fn group_random(&self) -> Option<&ee_base::random::RandomStream> {
+    pub(crate) fn gameplay_random(&self) -> Option<&ee_base::random::RandomStream> {
         match self.access(Location::caller()) {
             Access::Standalone(store) | Access::Connected { store, .. } => Some(&store.session.random),
             Access::ScriptCommand(command) => Some(&command.resources().random),

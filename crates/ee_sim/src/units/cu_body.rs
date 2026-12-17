@@ -1366,7 +1366,7 @@ impl Product {
     #[cfg(not(test))]
     fn start(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<(f32, bool)> {
         let owner = h.world_owner();
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         let (item, pinned) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |t| {
             let world = t.world;
             let item = Self::admit(t, node)?;

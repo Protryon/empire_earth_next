@@ -161,7 +161,7 @@ pub struct Game<'a> {
 
 impl PmHost for Game<'_> {
     fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
-        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let installed = self.owner.gameplay_random();
         let (original, kind, gate, pinned) = crate::units::unit_queries::UnitQueries { unit: obj, class: 0 }
             .inspect_link_for(self.owner, |world, unit| {
                 let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));

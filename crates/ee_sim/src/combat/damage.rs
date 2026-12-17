@@ -262,7 +262,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         }
         // Most hits settle in the first post-damage borrow. Only a live,
         // moving space unit needs a break for the two recoil draws.
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         let mut roll = None;
         let (sample, idle) = loop {
             let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {

@@ -875,7 +875,7 @@ impl ShotTrigger {
             Start(ShotTrigger),
             Install(crate::units::cu_world::ReloadTimer),
         }
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         let mut phase = Phase::Start(self);
         let mut frame = 0;
         let mut launch = None;

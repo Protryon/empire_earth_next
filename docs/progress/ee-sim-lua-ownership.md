@@ -55,7 +55,7 @@ read and edit the arena but `tick_session` always returns `None`.
 Connected commands use the existing game owner and output sink.
 
 Three group draw sites in `units/host.rs` and `units/ag_host.rs` borrow
-the session stream through `group_random`. For example,
+the session stream through `gameplay_random`. For example,
 `ai.attack_ground` picks an attacker after filtering the group and
 `ai.heal` draws an acknowledgement after issuing the order. Both
 release the arena before drawing. Commands through the weak VM outside
@@ -64,10 +64,13 @@ this program and test fixtures still have the local fallback.
 The command scope must end before pushing results or otherwise calling
 Lua. Do not move it into `with_bindings`, where a Lua error can bypass
 destructors. A future conversion of another draw site must preserve
-admission and observer ordering. At this step 24 `tick_session` checks
-remain in 19 files under the same search, alongside the three group
-checks. This change avoids the extra stream reference on the group
-path without removing world edits or changing the number of draws.
+admission and observer ordering. All 27 stream selections and availability checks
+in units and combat now request only `gameplay_random`. An admitted Rust
+command borrows the stream for nested unit and combat orders too. Only
+the tick driver requests `tick_session` in those directories. Weak VM
+access outside a command and fixtures retain the draw-specific fallback.
+The number of static stream checks remains 27. This separation grants no
+new physics permission and removes no World acquisitions.
 
 ## Regression coverage
 

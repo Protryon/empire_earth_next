@@ -26,7 +26,7 @@ impl UpdateTarget {
         let host = crate::units::unit_queries::ActionQueries { unit, class, owner };
         // Installed owners lend the stream for the entire action. A script
         // enters through a weak owner and needs to pin its initiating stream.
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         let snapshot = |t: crate::units::unit_queries::Target<'_>| {
             (
                 Self::from_unit(t.unit().expect("a live unit")),

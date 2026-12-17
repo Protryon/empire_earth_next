@@ -508,7 +508,7 @@ impl<'a> ResourceSearch<'a> {
         let Self { unit, resource: wanted, kind, taken, farms } = self;
         let mut fallback: Option<(ResourceOrigin, u64)> = None;
         let mut ring: Option<(Note, ResourceSearch<'a>)> = None;
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         loop {
             let (n, mut search, more, shuffle, pinned) = super::step::UnitStep::for_owner(owner, unit, |step| {
                 let world = step.world;

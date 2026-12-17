@@ -1716,7 +1716,7 @@ pub mod game {
         }
 
         fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
-            let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+            let installed = self.owner.gameplay_random();
             let (plan, pinned) = self.read_site(|world| {
                 let plan = ConversionPlan::read(world, unit, player_index);
                 let pinned = (plan.needs_draw() && installed.is_none()).then(|| world.shared.random.clone());

@@ -100,7 +100,7 @@ impl CarrierHost for ClsGame<'_> {
             let mut host = super::cu_body::game::Game::for_owner(self.owner);
             super::cu_body::kill(&mut host, unit, true, false, false);
         }
-        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let installed = self.owner.gameplay_random();
         let pinned = UnitStep::for_owner(self.owner, unit, |mut step| {
             let home = home_in(step.world, super::rec::unit_in(step.world, unit));
             if home == 0 {
@@ -121,7 +121,7 @@ impl CarrierHost for ClsGame<'_> {
     }
     fn circling_side(&mut self, unit: u64) -> cr::CircleSide {
         use super::uu::PlacementReader;
-        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let installed = self.owner.gameplay_random();
         let choice = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let world = step.world;
             let space = super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map());

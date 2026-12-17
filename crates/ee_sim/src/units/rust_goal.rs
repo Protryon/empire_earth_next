@@ -1020,7 +1020,7 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn scan_rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::RingOutcome {
-        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let installed = self.owner.gameplay_random();
         let Some((rings, recording, pinned)) = read_unit_for(self.owner, unit, |w, u| {
             let rings = search.rings_in(w, u)?;
             Some((rings, w.shared.recording.clone(), installed.is_none().then(|| w.shared.random.clone())))
@@ -1041,7 +1041,7 @@ impl ExploreHost for OpHost<'_> {
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let installed = self.owner.gameplay_random();
         let (plan, pinned) = read_unit_for(self.owner, unit, |w, u| {
             (search.fallback_in(w, u), installed.is_none().then(|| w.shared.random.clone()))
         });
@@ -1282,7 +1282,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
         use super::world::NavalAction;
         use std::ops::ControlFlow::{Break, Continue};
-        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let installed = self.owner.gameplay_random();
         let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let kind = crate::world::UnitView::from_world_handle(step.world, resource)
                 .expect("a unit handle")

@@ -850,7 +850,7 @@ pub mod game {
     }
 
     pub(crate) fn erupt_volcano(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-        super::erupt_volcano(&mut Game::for_owner(owner), class, unit, owner.tick_session().map(|s| s.random.as_ref()))
+        super::erupt_volcano(&mut Game::for_owner(owner), class, unit, owner.gameplay_random())
     }
     pub fn distance_3d(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) -> f32 {
         super::distance_3d(&mut Game::for_owner(owner), unit, point)

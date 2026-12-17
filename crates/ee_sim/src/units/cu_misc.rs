@@ -697,7 +697,7 @@ pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
     let mut stage = Stage::Begin(admit);
     loop {
         let owner = h.world_owner();
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         let (unit, pause) = UnitStep::for_owner(owner, source, |mut step| {
             let unit = step.handle;
             let search = match stage {

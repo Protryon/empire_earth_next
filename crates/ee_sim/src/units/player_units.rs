@@ -1869,7 +1869,7 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
     if player == 0 {
         return;
     }
-    let installed = owner.tick_session().map(|s| s.random.as_ref());
+    let installed = owner.gameplay_random();
     let mut phase = FreeUnitPower::Tick;
     use std::ops::ControlFlow::{Break, Continue};
     while let Some(action) = super::player::PlayerEdit::run(owner, player, |edit| {
