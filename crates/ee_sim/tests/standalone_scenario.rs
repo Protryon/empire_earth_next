@@ -974,6 +974,13 @@ fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_h
     assert_eq!(owner.shared().random.seed(), seed);
     for (source, target, stance, teams) in [(7, 8, 0, 2), (8, 7, 0, 1), (7, 8, 2, 2)] {
         issue(&mut victory, source, target, stance).unwrap();
+        use ee_sim::world::outputs::{Output, ScenarioNotice};
+        assert_eq!(
+            owner.update(World::take_outputs),
+            Some(vec![Output::ScenarioNotice(ScenarioNotice::RedrawMinimap)])
+        );
+        issue(&mut victory, source, target, stance).unwrap();
+        assert_eq!(owner.update(World::take_outputs), None);
         owner.inspect(|w| {
             let p = w.player(PlayerId::new((source - 6) as u8).unwrap()).unwrap();
             assert_eq!(p.saved.mEnemies[(target - 6) as usize], stance);

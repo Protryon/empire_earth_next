@@ -1,14 +1,5 @@
-//! Game services used by scenario effects. The game supplies a concrete implementation at the
-//! scenario entry point. No registration or shared transient state is needed.
-
+//! Graphic resources and placement for scripted effects.
 use ee_base::math::types::Ge3DPoint;
-
-/// Presentation and game services for effects. The caller supplies the game
-/// type, leaving the scenario run and its mutable state in the simulation.
-pub trait ScenarioServices {
-    fn redraw_minimap();
-    fn project_weather(change: crate::world::environment::WeatherProjection);
-}
 
 pub trait EffectBindings {
     fn load_graphic(

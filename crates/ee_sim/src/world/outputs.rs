@@ -59,6 +59,7 @@ pub enum ScenarioNotice {
     PrepareBriefing,
     BlinkBriefing,
     BlinkCivilization,
+    RedrawMinimap,
 }
 
 /// Cinematic presentation is delivered synchronously between scenario
@@ -151,6 +152,8 @@ pub enum Output {
     /// Display immediately, including the empty line sent to non-speakers.
     ScenarioDisplay(Vec<u8>),
     ScenarioNotice(ScenarioNotice),
+    /// Session-local adapter links must be released synchronously, in retirement order.
+    ScenarioWeather(super::environment::WeatherProjection),
     Cinematic(CinematicCue),
     ScenarioCamera(ScenarioCamera),
     /// SMEW payload up to the live camera key count and path cursor.
@@ -216,6 +219,11 @@ impl MediaRequest {
     #[cfg(not(test))]
     pub(crate) fn scenario_camera(command: ScenarioCamera) -> Self {
         Self(Output::ScenarioCamera(command))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_weather(change: super::environment::WeatherProjection) -> Self {
+        Self(Output::ScenarioWeather(change))
     }
 
     pub(crate) fn scenario_notice(notice: ScenarioNotice) -> Self {
