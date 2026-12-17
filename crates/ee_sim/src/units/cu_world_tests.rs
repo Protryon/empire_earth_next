@@ -1089,7 +1089,7 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
     };
     let (_, actor) = add(1, 2);
     let (key, target) = add(2, 4);
-    w.shared.clock.set_standalone_rate(2, 1.);
+    w.set_standalone_rate(2, 1.);
     assert_eq!(Continent::target(&w, actor, target), Continent::Different(false));
     crate::astar::pm::install_standalone(&mut w, cm);
     assert_eq!(Continent::target(&w, actor, target), Continent::Different(true));

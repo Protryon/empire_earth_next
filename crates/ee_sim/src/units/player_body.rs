@@ -2633,7 +2633,7 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
         world.set_player(crate::ids::PlayerId::new(4).unwrap(), player);
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
         assert!(nodes.iter().all(|&id| world.tech().fields(id).mIsAllowed));
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
         assert_eq!(nodes.map(|id| world.tech().fields(id).mIsAllowed), [!waterless, space, true]);
     }

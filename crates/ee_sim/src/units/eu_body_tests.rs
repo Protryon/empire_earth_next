@@ -421,7 +421,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     let visible_tree =
         |w: &crate::World| can_gather(w, &citizen, CATEGORY_LAND_CITIZEN, &resource, (0, 0), (false, false));
     assert!(!visible_tree(&world), "staged map");
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     assert!(visible_tree(&world));
     world.map_mut().unwrap().tile_mut(0, 0).unwrap().set_visibility_word(0, 0);
     assert!(!visible_tree(&world), "hidden resource");
@@ -647,7 +647,7 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
     let (world, [unit, _]) = moving_pair([8, 9]);
     let key = {
         let mut world = world.borrow_mut();
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.mSize = 1;
         map.reserve_tiles(1);

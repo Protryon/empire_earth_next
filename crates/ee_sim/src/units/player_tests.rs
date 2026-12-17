@@ -721,7 +721,7 @@ fn installed_grants_wait_for_admission_and_respect_empty_publication() {
         matches!(grant.next(source.resolve(w), player), Some((_, GrantAction::Research(1025))))
     };
     assert!(!research(&world));
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     assert!(research(&world));
     world.units_mut().get_mut(key).unwrap().complex.mIsBuilt = false;
     assert!(!research(&world));

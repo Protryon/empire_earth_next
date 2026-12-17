@@ -1295,7 +1295,7 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
     world.map_mut().unwrap().rts.mL195608 = 1;
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
     assert_eq!(StepTile::read(&world, map, handle, [0, 0]), StepTile::Current);
@@ -1432,10 +1432,13 @@ fn changing_rates_after_steering_preserves_heading() {
 
 #[test]
 fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
-    let world = crate::World::new();
-    world.shared.clock.update(|clock| clock.mGameTime = 1234);
+    let mut world = crate::World::new();
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 1234,
+        ..world.shared.clock.saved()
+    });
     assert_eq!(EeUnitsPmTick::from_world(&world).game_time, 0);
-    world.shared.clock.set_standalone_rate(4, 2.);
+    world.set_standalone_rate(4, 2.);
     let tick = EeUnitsPmTick::from_world(&world);
     assert_eq!(tick.game_time, 1234);
     assert_eq!(tick.tick_seconds, 0.5);
