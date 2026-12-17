@@ -57,6 +57,11 @@ impl Player {
     fn none() -> Self {
         Self { kind: 4, name: String::new(), color: None, team: None, is_local: false }
     }
+
+    /// Whether the player is a person who connects (a human or an observer).
+    pub fn connects(&self) -> bool {
+        matches!(self.kind, 1 | 2)
+    }
 }
 
 /// The session: the options, the sixteen players, who this player is.
@@ -66,7 +71,7 @@ pub struct Plan {
     pub players: Vec<Player>,
     /// This player's name (the connection request's; the host's matches its player's by it).
     pub name: String,
-    /// The humans who must be connected before the host starts.
+    /// The humans and observers who must be connected before the host starts.
     pub humans: usize,
 }
 
@@ -114,32 +119,39 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
     if let Some(at) = seats.iter().position(|slot| slot.user.as_ref().is_some_and(|user| &user.id == host)) {
         seats.swap(0, at);
     }
-    let mut name = None;
+    let mut observers: Vec<_> =
+        staging.slots.iter().filter(|slot| slot.kind == SlotKind::Observer && slot.user.is_some()).collect();
+    observers.sort_by_key(|slot| slot.index);
+    observers.truncate(GAME_PLAYERS - ROOM_PLAYERS);
     let mut players: Vec<Player> = seats
         .iter()
         .map(|slot| match (slot.kind, &slot.user) {
             (SlotKind::Computer, _) => {
                 Player { kind: 0, name: String::new(), color: None, team: Some(u32::from(slot.team)), is_local: false }
             }
-            (SlotKind::Human, Some(user)) => {
-                let is_local = &user.id == me;
-                if is_local {
-                    name = Some(user.name.clone());
-                }
-                Player {
-                    kind: 1,
-                    name: user.name.clone(),
-                    color: Some(u32::from(slot.color.unwrap_or(slot.index))),
-                    team: Some(u32::from(slot.team)),
-                    is_local,
-                }
-            }
+            (SlotKind::Human, Some(user)) => Player {
+                kind: 1,
+                name: user.name.clone(),
+                color: Some(u32::from(slot.color.unwrap_or(slot.index))),
+                team: Some(u32::from(slot.team)),
+                is_local: &user.id == me,
+            },
             _ => Player::none(),
         })
         .collect();
+    players.resize(ROOM_PLAYERS, Player::none());
+    // an observer: no colour, team or citizens (the game gives them its own colour and team 0)
+    players.extend(observers.iter().filter_map(|slot| slot.user.as_ref()).map(|user| Player {
+        kind: 2,
+        name: user.name.clone(),
+        color: None,
+        team: None,
+        is_local: &user.id == me,
+    }));
     players.resize(GAME_PLAYERS, Player::none());
-    let humans = players.iter().filter(|player| player.kind == 1).count();
-    Some(Plan { options: options(&staging.settings), players, name: name?, humans })
+    let name = players.iter().find(|player| player.is_local).map(|player| player.name.clone())?;
+    let humans = players.iter().filter(|player| player.connects()).count();
+    Some(Plan { options: options(&staging.settings), players, name, humans })
 }
 
 #[cfg(test)]
@@ -299,12 +311,12 @@ pub(crate) mod session {
         true
     }
 
-    /// The host's wait: every human player connected (the server marks a seated player ready).
+    /// The host's wait: every human player and observer connected (the server marks a seated player ready).
     pub(crate) fn all_connected() -> bool {
         op(Op::OptionsReadLock, 0, 0);
         let all = (0..super::GAME_PLAYERS as u32).all(|index| {
             let player = opt_player_mut(gobj::opt_slot(lobby_options_ptr(), index));
-            player.mType != 1 || player.mIsReady
+            !matches!(player.mType, 1 | 2) || player.mIsReady
         });
         op(Op::OptionsReadUnlock, 0, 0);
         all
