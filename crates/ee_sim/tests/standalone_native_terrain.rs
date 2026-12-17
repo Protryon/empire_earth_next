@@ -5,7 +5,7 @@
 //! unit placement and town installation are outside this fixture.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
-use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
+use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
 use ee_data::tables::SimulationData;
 use ee_sim::{
     ai::{json, manifest},
@@ -29,10 +29,6 @@ use std::sync::Arc;
 #[path = "support/advance_paths.rs"]
 mod advance_paths;
 
-fn buffer(bytes: &[u8]) -> MemoryBuffer {
-    MemoryBuffer::over(bytes.into(), 1024, true)
-}
-
 // In current native saves TileTypes is the last variable-length world
 // section. Work back from the six fixed trailer bytes so an unrelated
 // unit or technology record cannot be mistaken for a run.
@@ -53,7 +49,7 @@ fn terrain_types(world: &[u8], side: u32) -> Vec<i32> {
 }
 
 struct Native {
-    map: Box<MemoryBuffer>,
+    map: MemoryBuffer,
     regions: Vec<u8>,
     types: Vec<i32>,
     header: world_save::NativeStart,
@@ -114,50 +110,26 @@ impl Catalog {
 }
 
 fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
-    assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
-    let mut chunks = &save[4..];
-    let directory = world_save::NativeHeader::read(&mut chunks).unwrap();
-    let mut file = buffer(chunks);
-    let mut map = None;
-    let mut player_chunk = None;
-    let mut world = None;
-    let mut physics = None;
-    let mut weather = None;
-    let mut remaining = directory.tags.clone();
-    while !remaining.is_empty() {
-        let mut chunk = Chunk::new();
-        chunk.load_from_file(&mut file).unwrap();
-        let index = remaining.iter().position(|&tag| tag == chunk.tag).unwrap();
-        remaining.swap_remove(index);
-        match chunk.tag {
-            4 => map = chunk.data,
-            5 => player_chunk = chunk.data,
-            7 => world = chunk.data,
-            8 => physics = Some(chunk.payload().unwrap().contents().to_vec()),
-            12 => weather = Some(chunk.payload().unwrap().contents().to_vec()),
-            _ => {}
-        }
-    }
-    let player_chunk = player_chunk.unwrap();
-    let mut players = player_chunk.contents();
+    let chunks = world_save::NativeChunks::read(save).unwrap();
+    assert!(world_save::NativeChunks::read(&save[..save.len() - 1]).is_err());
+    let directory = &chunks.header;
+    let mut players = chunks.players.as_slice();
     let seats = world_save::NativeSeats::read(&mut players).unwrap();
-    assert!(!players.is_empty());
-    assert_eq!(seats.maximum, directory.maximum);
-    let world = world.unwrap();
-    let mut tail = world.contents();
-    let header = world_save::NativeStart::read(&mut tail).unwrap();
-    let roster = world_save::NativeRoster::read(&mut tail, directory.version, seats).unwrap();
+    assert_eq!(seats, chunks.seats);
+    let header = &chunks.start;
+    let roster = &chunks.roster;
+    let side = u32::from_le_bytes(roster.continents[8..12].try_into().unwrap());
     let ids: std::collections::BTreeSet<u32> = roster.players.iter().flatten().map(|id| id.raw()).collect();
     let world_save::Pending::UnitOrder(chain, steps) = &header.units else { unreachable!() };
     assert!(!chain.is_empty());
     assert!(chain.iter().chain(steps.iter().flatten()).all(|id| ids.contains(id)));
-    assert!(!tail.is_empty());
+    assert!(!chunks.terrain_types().unwrap().is_empty());
     if let Some(database) = catalog {
         let catalog = &database.objects;
         let load = |data: &[u8], engines: &[manifest::Entry]| {
-            world_save::NativePlayers::read(data, &directory, catalog, &database.tech, &roster, engines)
+            world_save::NativePlayers::read(data, directory, catalog, &database.tech, roster, engines)
         };
-        let chunk = player_chunk.contents();
+        let chunk = chunks.players.as_slice();
         let all = load(chunk, &database.engines).unwrap();
         assert_eq!(all.seats, seats);
         assert_eq!(all.players.len(), seats.count);
@@ -176,7 +148,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 catalog,
                 &database.tech,
                 owner,
-                &roster,
+                roster,
             )
             .unwrap();
             assert_eq!(state.staged.player.player, decoded.staged.player.player);
@@ -238,7 +210,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 catalog,
                 &database.tech,
                 owner,
-                &roster
+                roster
             )
             .is_err());
             assert_eq!(short.len(), len);
@@ -259,24 +231,13 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         }
         assert!(players.is_empty());
         assert_eq!(
-            load(chunk, &database.engines).unwrap().stage(World::new(), &directory, &header, &[]).err(),
+            load(chunk, &database.engines).unwrap().stage(World::new(), directory, header, &[]).err(),
             Some("native players require a fresh class world")
         );
-        let terrain = world_save::NativeTerrain::decode(map.as_ref().unwrap().contents(), tail).unwrap();
-        let side = terrain.map().size();
-        let setup = all
-            .stage(database.world(), &directory, &header, physics.as_deref().unwrap())
-            .unwrap()
-            .stage_terrain(terrain, &roster, &header)
-            .unwrap()
-            .stage_units(&roster)
-            .unwrap();
-        assert_eq!(setup.map().unwrap().size(), side);
+        let setup = chunks.stage(database.world(), catalog, &database.tech, &database.engines).unwrap();
+        assert_eq!(setup.map().unwrap().size(), i64::from(side));
         assert!(setup.map().unwrap().unit_regions_ref().is_some());
-        assert_eq!(
-            setup.transport_counters()[7],
-            u32::from_le_bytes(physics.as_ref().unwrap().last_chunk().copied().unwrap())
-        );
+        assert_eq!(setup.transport_counters()[7], u32::from_le_bytes(chunks.physics.last_chunk().copied().unwrap()));
         eprintln!("Restored {} native tile images", setup.staged_image_count());
         for (state, controller) in &setup.pending().players {
             let input = &state.staged.player;
@@ -358,7 +319,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         }
         let linked = setup.stage_links().unwrap();
         let mut clock = World::new();
-        clock.restore_native_clock(physics.as_deref().unwrap(), header.speed).unwrap();
+        clock.restore_native_clock(&chunks.physics, header.speed).unwrap();
         let now = clock.saved_physics().mGameTime as u32;
         for (state, _) in &linked.pending().players {
             let id = state.staged.player.player;
@@ -515,10 +476,15 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             Some("native repairs require terrain and unit overrides")
         );
     }
-    let regions = roster.continents;
-    let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
-    let types = terrain_types(world.contents(), side);
-    Native { map: map.unwrap(), regions, types, header, physics: physics.unwrap(), weather: weather.unwrap() }
+    let types = terrain_types(&chunks.world, side);
+    Native {
+        map: MemoryBuffer::over(chunks.map.into_boxed_slice(), 1024, true),
+        regions: chunks.roster.continents,
+        types,
+        header: chunks.start,
+        physics: chunks.physics,
+        weather: chunks.weather,
+    }
 }
 
 fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
