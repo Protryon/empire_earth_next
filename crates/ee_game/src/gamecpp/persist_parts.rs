@@ -871,7 +871,7 @@ pub fn pch_load(
     let mut count: i32 = 0;
     file.read_long(&mut count);
     for _ in 0..count {
-        let mut calamity = super::calamity_objects::empty_calamity();
+        let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
         super::calamity_io_call(db, std::ptr::from_mut(&mut calamity).expose_provenance(), file.0, true);
         list.push(calamity);
@@ -901,7 +901,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
             list.push(0);
             continue;
         }
-        let calamity = Box::into_raw(Box::new(record)) as P;
+        let calamity = record.publish();
         let mut error = 0;
         let caster_id = cal(calamity).mOriginatingUnitID;
         let caster = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
@@ -1211,8 +1211,8 @@ mod tests {
     fn repair_preserves_missing_class_slots_without_loading_media() {
         let owner = crate::sim_world::WorldCell::isolated();
         let helper = new_calamities();
-        let missing = super::super::calamity_objects::empty_calamity();
-        let mut missing_with_caster = super::super::calamity_objects::empty_calamity();
+        let missing = ee_sim::world::heads::CalamityHead::empty();
+        let mut missing_with_caster = ee_sim::world::heads::CalamityHead::empty();
         missing_with_caster.fields.mOriginatingUnitID = 123;
         pch(helper).staged = Some(vec![missing, missing_with_caster]);
         assert_eq!(pch_repair(&owner, helper), 0);

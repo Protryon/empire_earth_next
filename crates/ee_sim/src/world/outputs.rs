@@ -55,6 +55,7 @@ pub enum Output {
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
+    ObserveCalamity(crate::tech::calamity_record::CastObservation),
     Replant {
         unit_id: u32,
     },
@@ -201,6 +202,10 @@ impl crate::World {
         if crate::units::player_units::Roster::Current.resolve(self) == player {
             self.outputs.push(event);
         }
+    }
+
+    pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
+        self.outputs.push(Output::ObserveCalamity(cast));
     }
 
     pub(crate) fn start_calamity(&mut self, start: crate::tech::calamity_record::CalamityStart) {
