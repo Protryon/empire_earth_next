@@ -1103,7 +1103,8 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
         &mut |_| {},
         &mut |i, rec| {
             let mut v = percents.borrow_mut();
-            ee_data::tables::ee_data_damage_table_from_record(rec, &mut v[i as usize * COLS..]);
+            let row = ee_data::tables::DbDamageTable::from_bytes(rec).mDamage;
+            v[i as usize * COLS..][..row.len()].copy_from_slice(&row);
         },
         false,
     );

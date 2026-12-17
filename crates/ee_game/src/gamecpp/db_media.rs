@@ -22,9 +22,9 @@ use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
 use ee_data::media::{self, EeDataMediaUse, MediaLock};
 use ee_data::tables::{
-    ee_data_animal_from_record, ee_data_button_from_record, ee_data_cliff_terrain_from_record,
-    ee_data_terrain_from_record, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
-    EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
+    animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
+    terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
+    EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
 use ee_render::ge::cppobj::TextureShell;
 use ee_render::ge::texobj::EeGeTextureDescription;
@@ -421,8 +421,9 @@ pub fn ee_gamecpp_db_terrain_load(file: FileHandle) -> i32 {
         },
         &mut |i, record| {
             let t = terrain.get();
-            let mut extra = EeDataTerrainExtra::default();
-            ee_data_terrain_from_record(record, terrain_fields(t), &mut extra);
+            let record = DbTerrain::from_bytes(record);
+            *terrain_fields(t) = ee_data::tables::terrain_fields(&record);
+            let extra = terrain_extra(&record);
             let terrain = terrain_obj(t);
             let m = &mut terrain.members;
             copy_name(&mut m.mName, &extra.name);
@@ -628,9 +629,10 @@ pub fn ee_gamecpp_db_cliff_load(file: FileHandle) -> i32 {
                 fields: EeDataCliffTerrainFields::default(),
                 members: EeGameCliffMembers { mName: new_string() },
             });
-            let mut name = EeDataName::default();
-            let p = if ee_data_cliff_terrain_from_record(record, &mut cliff.fields, &mut name) {
-                copy_name(&mut cliff.members.mName, &name);
+            let record = DbCliffTerrain::from_bytes(record);
+            let p = if let Some(fields) = cliff_terrain_fields(&record) {
+                cliff.fields = fields;
+                copy_name(&mut cliff.members.mName, &cliff_terrain_name(&record));
                 if !found {
                     super::globals::set!(gFirstCliffTerrain, i as i32);
                     found = true;
@@ -671,8 +673,8 @@ pub(crate) fn button_fields(button: P) -> Option<EeDataButtonFields> {
 }
 
 fn new_button(record: &[u8]) -> EeGameButton {
-    let mut fields = EeDataButtonFields::default();
-    let name = ee_data_button_from_record(record, &mut fields);
+    let record = DbButton::from_bytes(record);
+    let (fields, name) = (ee_data::tables::button_fields(&record), button_file_name(&record));
     EeGameButton {
         fields,
         usage: EeDataMediaUse::default(),
@@ -839,8 +841,8 @@ pub fn ee_gamecpp_db_animal_load(file: FileHandle) -> i32 {
         &mut |_| {},
         &mut |_, record| {
             let mut animal = Animal::default();
-            let mut m = EeDataAnimalMedia::default();
-            ee_data_animal_from_record(record, &mut animal.fields, &mut m);
+            let (fields, m) = animal_fields(&DbAnimal::from_bytes(record));
+            animal.fields = fields;
             if m.media >= 0 {
                 let media = crate::preload_media::media_get(m.media as u32 as u64);
                 animal.media = media;

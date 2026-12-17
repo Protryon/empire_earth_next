@@ -16,7 +16,7 @@ use ee_data::media::{EeDataMediaUse, MediaLock};
 use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
-use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
+use ee_data::tables::EeDataSoundFields;
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
 
 use ee_base::fs::ResultCode as _;
@@ -111,8 +111,9 @@ fn graphic_new(names: Box<[Box<[u8]>; GRAPHIC_NAMES]>) -> GraphicAllocation {
 
 impl EeGameMusicObject {
     fn from_record(record: &[u8]) -> Arc<Self> {
-        let mut fields = ee_data::tables::EeDataMusicFields::default();
-        let mut name = ee_data::tables::ee_data_music_from_record(record, &mut fields).0;
+        let record = ee_data::tables::DbMusic::from_bytes(record);
+        let fields = ee_data::tables::music_fields(&record);
+        let mut name = ee_data::tables::music_file_name(&record).0;
         name.extend_from_slice(b".sgt");
         Arc::new(Self {
             media_kind: EE_MEDIA_KIND_MUSIC,
@@ -787,7 +788,8 @@ pub fn read_new_music(out: &mut [u8]) -> i32 {
         if result == Ok(()) {
             let (name, reverb) = scan_new_music(&file.0.read_stream());
             let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-            ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out);
+            let record = ee_data::tables::new_music_record(&name[..nlen], reverb).to_bytes();
+            out[..record.len()].copy_from_slice(&record);
             result = file.0.close();
         }
     }
@@ -891,8 +893,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
             Box::<[u8]>::from(name.bytes())
         },
         |_, record, name| {
-            let mut fields = EeDataSoundFields::default();
-            ee_data::tables::ee_data_sound_from_record(record, &mut fields);
+            let fields = ee_data::tables::sound_fields(&ee_data::tables::DbSound::from_bytes(record));
             next.push(Sound::new(name, fields));
         },
     );
@@ -932,7 +933,8 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
         |_, record, names| {
             let mut owner = graphic_new(names);
             let obj = &mut owner.record;
-            let sounds = ee_data::tables::ee_data_graphic_object_from_record(record, &mut obj.fields);
+            let record = ee_data::tables::DbGraphicObject::from_bytes(record);
+            let sounds = ee_data::tables::graphic_object_fields(&record, &mut obj.fields);
             for k in 0..sounds.sound1.len() {
                 let s1 = sound_get(sounds.sound1[k]);
                 obj.mSounds1[k] = s1;
@@ -960,10 +962,8 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
         |_| true,
         |_, _| {},
         |_, record, ()| {
-            let mut fields = EeDataGraphicEffectFields::default();
-            let mut link = EeDataGraphicEffectLinks::default();
-            let is_effect = ee_data::tables::ee_data_graphic_effect_from_record(record, &mut fields, &mut link);
-            rows.push(is_effect.then(|| ee_sim::world::graphic_effects::EffectRow {
+            let effect = ee_data::tables::graphic_effect_fields(&ee_data::tables::DbGraphicEffect::from_bytes(record));
+            rows.push(effect.map(|(fields, link)| ee_sim::world::graphic_effects::EffectRow {
                 fields,
                 object: media_get(link.media as u64),
                 linked: link.linked,
@@ -991,8 +991,7 @@ pub fn load_music(file: FileHandle) -> i32 {
             |_, _| {},
             |index, row, ()| {
                 songs.push(EeGameMusicObject::from_record(row));
-                let mut flags = [false; 14];
-                ee_data::tables::ee_data_music_epoch_flags(row, &mut flags);
+                let flags = ee_data::tables::music_epochs(&ee_data::tables::DbMusic::from_bytes(row));
                 ee_data::ffi::game_rules_mut().set_music_from_flags(index as i32, &flags);
             },
         );
@@ -1273,9 +1272,7 @@ mod tests {
     }
 
     fn test_song(name: &[u8]) -> Arc<EeGameMusicObject> {
-        let mut record = vec![0; ee_data::tables::DbMusic::SIZE];
-        ee_data::tables::ee_data_new_music_record(name, [0.25, 0.5, 0.75, 1.0], &mut record);
-        EeGameMusicObject::from_record(&record)
+        EeGameMusicObject::from_record(&ee_data::tables::new_music_record(name, [0.25, 0.5, 0.75, 1.0]).to_bytes())
     }
 
     #[test]

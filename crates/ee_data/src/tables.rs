@@ -5,8 +5,8 @@
 //! specs.json, so their field names are the record members' (the text's column names) and a one-byte flag is a `u8`
 //! (any byte the file holds; the C++'s `bool` copies took it as nonzero).
 //!
-//! The C++ keeps the objects, their vectors and media (`EEMedia`); a loader reads each record and hands its bytes to
-//! the `ee_data_*_from_record` copy here.
+//! The game keeps the objects, their vectors and media (`EEMedia`); a loader reads each record's bytes as its `Db*`
+//! record (`from_bytes`, `SIZE` bytes) and copies it with the `*_fields` functions here.
 #![allow(non_snake_case)]
 
 use std::sync::{RwLock, RwLockReadGuard};
@@ -170,15 +170,6 @@ pub fn animal_fields(r: &DbAnimal) -> (EeDataAnimalFields, EeDataAnimalMedia) {
     (fields, media)
 }
 
-/// `EEAnimal::Load`'s copy of one record into the class's members and the media it names.
-///
-/// `EEAnimal::Load`'s copy of one record.
-pub fn ee_data_animal_from_record(bytes: &[u8], fields: &mut EeDataAnimalFields, media: &mut EeDataAnimalMedia) {
-    let (f, m) = animal_fields(&DbAnimal::from_bytes(bytes));
-    *fields = f;
-    *media = m;
-}
-
 // ---- EEUnitBehavior and EEToHitTable (db\dbunitbehavior, db\dbweapontohit)
 
 /// One record of dbunitbehavior (`EEUnitBehaviorRecord`, 124 bytes).
@@ -229,17 +220,6 @@ pub fn unit_behavior_fields(r: &DbUnitBehavior) -> Option<EeDataUnitBehaviorFiel
     })
 }
 
-/// `EEUnitBehavior::Load`'s copy of one record; false (and `fields` untouched) for a row without a behaviour.
-pub fn ee_data_unit_behavior_from_record(bytes: &[u8], fields: &mut EeDataUnitBehaviorFields) -> bool {
-    match unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)) {
-        Some(f) => {
-            *fields = f;
-            true
-        }
-        None => false,
-    }
-}
-
 /// One record of dbweapontohit (`EEToHitRecord`, 132 bytes): one weapon kind's row of the to-hit table.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -259,12 +239,6 @@ const _: () = assert!(core::mem::size_of::<DbToHit>() == 132);
 /// `EEToHitTable::Load`'s row: each percentage times `kHeightEpsilon`.
 pub fn to_hit_factors(r: &DbToHit) -> [f32; 6] {
     r.mPercents.map(|p| p as f32 * PERCENT)
-}
-
-/// `EEToHitTable::Load`'s row of six factors from one record.
-/// `EEToHitTable::Load`'s copy of one record.
-pub fn ee_data_to_hit_from_record(bytes: &[u8], out: &mut [f32; 6]) {
-    *out = to_hit_factors(&DbToHit::from_bytes(bytes));
 }
 
 static WEAPON_TO_HIT_FACTORS: RwLock<[[f32; 6]; 6]> = RwLock::new([[0.0; 6]; 6]);
@@ -877,19 +851,16 @@ pub fn terrain_fields(r: &DbTerrain) -> EeDataTerrainFields {
     }
 }
 
-/// The terrain constructor's members.
-///
-/// `EETerrainTable::Load`'s copy of one record: the plain members, and the name, colour and unit class ranges.
-pub fn ee_data_terrain_from_record(bytes: &[u8], fields: &mut EeDataTerrainFields, extra: &mut EeDataTerrainExtra) {
-    let r = DbTerrain::from_bytes(bytes);
+/// `EETerrainTable::Load`'s copy of a record's other members (beside [`terrain_fields`]): the name, colour and unit
+/// class ranges.
+pub fn terrain_extra(r: &DbTerrain) -> EeDataTerrainExtra {
     let component = |c: i32| c as f32 / 255.0;
-    *fields = terrain_fields(&r);
-    *extra = EeDataTerrainExtra {
+    EeDataTerrainExtra {
         name: name_of_field(&r.mName),
         color: [component(r.mRed), component(r.mGreen), component(r.mBlue)],
         first: r.mFirst,
         last: r.mLast,
-    };
+    }
 }
 
 /// A terrain texture's file: `name` numbered `_n` before its extension (the last `.`), or after it without one.
@@ -937,21 +908,9 @@ pub fn cliff_terrain_fields(r: &DbCliffTerrain) -> Option<EeDataCliffTerrainFiel
     })
 }
 
-/// `EECliffTerrainTable::Load`'s copy of one record; false (and the outputs untouched) for a row without one.
-pub fn ee_data_cliff_terrain_from_record(
-    bytes: &[u8],
-    fields: &mut EeDataCliffTerrainFields,
-    name: &mut EeDataName,
-) -> bool {
-    let r = DbCliffTerrain::from_bytes(bytes);
-    match cliff_terrain_fields(&r) {
-        Some(f) => {
-            *fields = f;
-            *name = name_of_field(&r.mName);
-            true
-        }
-        None => false,
-    }
+/// `EECliffTerrainTable::Load`'s name of a record (beside [`cliff_terrain_fields`]).
+pub fn cliff_terrain_name(r: &DbCliffTerrain) -> EeDataName {
+    name_of_field(&r.mName)
 }
 
 // ---- EEButtonObject (db\dbbuttons)
@@ -991,10 +950,8 @@ pub fn button_fields(r: &DbButton) -> EeDataButtonFields {
     EeDataButtonFields { mPosition: r.mPosition, mHotKeyIndex: r.mHotKey, mColumn: r.mColumn, mRow: r.mRow, mID: r.mID }
 }
 
-/// `EEButtonObject::Load`'s copy of one record; returns the texture file's name.
-pub fn ee_data_button_from_record(bytes: &[u8], fields: &mut EeDataButtonFields) -> EeDataName {
-    let r = DbButton::from_bytes(bytes);
-    *fields = button_fields(&r);
+/// `EEButtonObject::Load`'s texture file name of a record (beside [`button_fields`]).
+pub fn button_file_name(r: &DbButton) -> EeDataName {
     name_of_field(&r.mFileName)
 }
 
@@ -1057,23 +1014,6 @@ pub fn button_cell(t: &EeDataButtonTexture, cell: [f32; 2], inset: bool, rect: [
     }
 }
 
-/// `EEButtonObject::LoadTexture`'s cell offset.
-pub fn ee_data_button_cell_offset(column: i32, row: i32, texture: &EeDataButtonTexture, out: &mut [f32; 2]) {
-    *out = button_cell_offset(column, row, texture);
-}
-
-/// `EEButtonObject`'s button cell on a bitmap.
-pub fn ee_data_button_cell(
-    texture: &EeDataButtonTexture,
-    cell_u: f32,
-    cell_v: f32,
-    inset: bool,
-    width: f32,
-    height: f32,
-) -> EeDataButtonCell {
-    button_cell(texture, [cell_u, cell_v], inset, [width, height])
-}
-
 // ---- the damage tables (db\dbfamily)
 
 /// The damage columns of a dbfamily row (`EE_COMBAT_DAMAGE_COLUMNS`).
@@ -1090,17 +1030,10 @@ pub struct DbDamageTable {
     /// The 0-based row index (not read).
     pub mUnusedIndex: i32,
     /// Percent, scaled by `kHeightEpsilon` into the damage table's row.
-    pub mDamage: [i32; 0x44],
+    pub mDamage: [i32; DAMAGE_COLUMNS],
 }
 
 const _: () = assert!(core::mem::size_of::<DbDamageTable>() == 380);
-
-/// `EETerrainTypeTable::LoadDamageTables`' row of percentages from one record.
-/// `EEDamageTable::Load`'s copy of one record's 0x44 damage columns.
-pub fn ee_data_damage_table_from_record(bytes: &[u8], out: &mut [i32]) {
-    let r = DbDamageTable::from_bytes(bytes);
-    out[..DAMAGE_COLUMNS].copy_from_slice(&r.mDamage);
-}
 
 // ---- EESoundObject (db\dbsounds)
 
@@ -1145,11 +1078,6 @@ pub fn sound_fields(r: &DbSound) -> EeDataSoundFields {
         mL24: r.mUnusedPriority,
         mLooping: r.mLooping != 0,
     }
-}
-
-/// `EESoundObject::LoadTable`'s copy of one record.
-pub fn ee_data_sound_from_record(bytes: &[u8], fields: &mut EeDataSoundFields) {
-    *fields = sound_fields(&DbSound::from_bytes(bytes));
 }
 
 // ---- EEGraphicEffect (db\dbgfxeffects)
@@ -1299,25 +1227,6 @@ pub fn graphic_effect_fields(r: &DbGraphicEffect) -> Option<(EeDataGraphicEffect
     Some((fields, links))
 }
 
-/// `EEGraphicEffect`'s copy of one record; false (and the outputs untouched) for a row that is not an effect.
-///
-/// # Safety
-/// `bytes` holds `DbGraphicEffect::SIZE` bytes; `fields` and `links` are writable.
-pub fn ee_data_graphic_effect_from_record(
-    bytes: &[u8],
-    fields: &mut EeDataGraphicEffectFields,
-    links: &mut EeDataGraphicEffectLinks,
-) -> bool {
-    match graphic_effect_fields(&DbGraphicEffect::from_bytes(bytes)) {
-        Some((f, l)) => {
-            *fields = f;
-            *links = l;
-            true
-        }
-        None => false,
-    }
-}
-
 // ---- EEMusicObject (db\dbmusic)
 
 /// A one-byte flag in a record's array (specgen reads `[DbFlag; N]` as `bool[N]`; any byte, nonzero is set).
@@ -1375,10 +1284,8 @@ pub fn music_fields(r: &DbMusic) -> EeDataMusicFields {
     }
 }
 
-/// `EEMusicObject`'s copy of one record (the file name; the caller appends ".sgt").
-pub fn ee_data_music_from_record(bytes: &[u8], fields: &mut EeDataMusicFields) -> EeDataName {
-    let r = DbMusic::from_bytes(bytes);
-    *fields = music_fields(&r);
+/// `EEMusicObject`'s file name of a record (beside [`music_fields`]; the caller appends ".sgt").
+pub fn music_file_name(r: &DbMusic) -> EeDataName {
     name_of_field(&r.mFileName)
 }
 
@@ -1395,17 +1302,8 @@ pub fn new_music_record(file: &[u8], reverb: [f32; 4]) -> DbMusic {
 }
 
 /// The flags of a record for `EERules::SetMusicFromFlags` (14, prehistoric .. nano).
-pub fn ee_data_music_epoch_flags(bytes: &[u8], out: &mut [bool; 14]) {
-    let r = DbMusic::from_bytes(bytes);
-    for (k, flag) in r.mInEpoch.iter().enumerate() {
-        out[k] = *flag != 0;
-    }
-}
-
-/// [`new_music_record`] encoded as bytes from the file name and the four reverb values.
-pub fn ee_data_new_music_record(file: &[u8], reverb: [f32; 4], out: &mut [u8]) {
-    let bytes = new_music_record(file, reverb).to_bytes();
-    out[..bytes.len()].copy_from_slice(&bytes);
+pub fn music_epochs(r: &DbMusic) -> [bool; 14] {
+    r.mInEpoch.map(|flag| flag != 0)
 }
 
 // ---- EEGraphicObject (db\dbgraphics)
@@ -1784,17 +1682,6 @@ pub fn graphic_object_fields(r: &DbGraphicObject, fields: &mut EeDataGraphicObje
         f.mFrameCounts[i] = f.mLastFrames[i].wrapping_sub(f.mStartFrames[i]).wrapping_add(1);
     }
     sounds
-}
-
-/// The graphic object constructor's members.
-///
-/// # Safety
-/// The record loader's copy of one record over the object's members; returns the sounds the states name.
-pub fn ee_data_graphic_object_from_record(
-    bytes: &[u8],
-    fields: &mut EeDataGraphicObjectFields,
-) -> EeDataGraphicObjectSounds {
-    graphic_object_fields(&DbGraphicObject::from_bytes(bytes), fields)
 }
 
 /// The tag-point kind names, one per graphic-effect kind (0x48; the last two empty: never matched).
@@ -3050,9 +2937,7 @@ mod tests {
         r.mSound2 = 5;
         r.mSound3 = 6;
         r.mUnusedListValue3 = 9;
-        let mut f = EeDataAnimalFields::default();
-        let mut m = EeDataAnimalMedia::default();
-        ee_data_animal_from_record(&r.to_bytes(), &mut f, &mut m);
+        let (f, m) = animal_fields(&DbAnimal::from_bytes(&r.to_bytes()));
         assert_eq!(f.mUnitType, 77);
         assert_eq!(f.mMinBirthInterval, 30_000);
         assert_eq!(f.mMaxFollowInterval, 3_000_000i32.wrapping_mul(1000));
@@ -3073,17 +2958,14 @@ mod tests {
         r.mMeleeCanMoveFreely = 1;
         let f = unit_behavior_fields(&r).unwrap();
         assert!(f.mCanFlee && f.mMeleeCanMoveFreely && !f.mCanMoveFreely);
-        let mut out = EeDataUnitBehaviorFields::default();
-        assert!(ee_data_unit_behavior_from_record(&r.to_bytes(), &mut out));
-        assert_eq!(out, f);
+        assert_eq!(unit_behavior_fields(&DbUnitBehavior::from_bytes(&r.to_bytes())), Some(f));
     }
 
     #[test]
     fn to_hit_rows_are_fractions() {
         let mut r = DbToHit::zeroed();
         r.mPercents = [100, 50, 0, 25, 75, 33];
-        let mut out = [0.0f32; 6];
-        ee_data_to_hit_from_record(&r.to_bytes(), &mut out);
+        let out = to_hit_factors(&DbToHit::from_bytes(&r.to_bytes()));
         assert_eq!(out, [100.0 * 0.01, 50.0 * 0.01, 0.0, 25.0 * 0.01, 75.0 * 0.01, 33.0 * 0.01]);
         assert_eq!(out[1].to_bits(), (50.0f32 * 0.01f32).to_bits());
     }
@@ -3143,10 +3025,8 @@ mod tests_round3 {
         (r.mRed, r.mGreen, r.mBlue) = (255, 0, 51);
         r.mFirst = [10, 0, 5];
         r.mLast = [12, 9, 5];
-        let bytes = r.to_bytes();
-        let mut f = EeDataTerrainFields::default();
-        let mut e = EeDataTerrainExtra::default();
-        ee_data_terrain_from_record(&bytes, &mut f, &mut e);
+        let record = DbTerrain::from_bytes(&r.to_bytes());
+        let (f, e) = (terrain_fields(&record), terrain_extra(&record));
         assert_eq!((f.mID, f.mColumns, f.mRows, f.mNumTextures, f.mColorType), (7, 3, 2, 6, 4));
         assert!(f.mIsWater && f.mIsAmbientsOnly && !f.mHasAlpha);
         assert_eq!(name_of(&e.name), b"Grass");
@@ -3155,8 +3035,7 @@ mod tests_round3 {
         assert_eq!(terrain_default().mColorType, -1);
         // a name filling the field has no NUL
         r.mName = [b'x'; 0x68];
-        let bytes = r.to_bytes();
-        ee_data_terrain_from_record(&bytes, &mut f, &mut e);
+        let e = terrain_extra(&DbTerrain::from_bytes(&r.to_bytes()));
         assert_eq!(e.name.as_bytes().len(), 0x68);
     }
 
@@ -3172,10 +3051,8 @@ mod tests_round3 {
         let mut r = DbCliffTerrain::zeroed();
         r.mName[..4].copy_from_slice(b"Rock");
         (r.mIndex, r.mFirstTerrain, r.mLastTerrain, r.mUnusedValue, r.mUnusedFlag) = (0, 40, 44, 9, 1);
-        let bytes = r.to_bytes();
-        let mut f = EeDataCliffTerrainFields::default();
-        let mut n = EeDataName::default();
-        assert!(ee_data_cliff_terrain_from_record(&bytes, &mut f, &mut n));
+        let record = DbCliffTerrain::from_bytes(&r.to_bytes());
+        let (f, n) = (cliff_terrain_fields(&record).unwrap(), cliff_terrain_name(&record));
         assert_eq!(f, EeDataCliffTerrainFields { mFirstTerrain: 40, mLastTerrain: 44, mL1C: 9, mB20: true });
         assert_eq!(name_of(&n), b"Rock");
         r.mIndex = -1;
@@ -3187,9 +3064,8 @@ mod tests_round3 {
         let mut r = DbButton::zeroed();
         r.mFileName[..9].copy_from_slice(b"btn01.png");
         (r.mID, r.mRow, r.mColumn, r.mPosition, r.mHotKey) = (3, 2, 5, 7, 11);
-        let bytes = r.to_bytes();
-        let mut f = EeDataButtonFields::default();
-        let n = ee_data_button_from_record(&bytes, &mut f);
+        let record = DbButton::from_bytes(&r.to_bytes());
+        let (f, n) = (button_fields(&record), button_file_name(&record));
         assert_eq!(name_of(&n), b"btn01.png");
         assert_eq!(f, EeDataButtonFields { mPosition: 7, mHotKeyIndex: 11, mColumn: 5, mRow: 2, mID: 3 });
     }
@@ -3214,9 +3090,7 @@ mod tests_round3 {
         for (k, d) in r.mDamage.iter_mut().enumerate() {
             *d = k as i32 * 3;
         }
-        let mut out = [0i32; DAMAGE_COLUMNS];
-        ee_data_damage_table_from_record(&r.to_bytes(), &mut out);
-        assert_eq!(out, r.mDamage);
+        assert_eq!(DbDamageTable::from_bytes(&r.to_bytes()).mDamage, r.mDamage);
     }
 
     #[test]
@@ -3252,14 +3126,12 @@ mod tests_round3 {
         r.mInEpoch[13] = 7;
         r.mInEpoch[0] = 1;
         r.mReverbMix = 0.5;
-        let bytes = r.to_bytes();
-        let mut f = EeDataMusicFields::default();
-        let n = ee_data_music_from_record(&bytes, &mut f);
+        let record = DbMusic::from_bytes(&r.to_bytes());
+        let (f, n) = (music_fields(&record), music_file_name(&record));
         assert_eq!(name_of(&n), b"song");
         assert!(f.mInEpoch[0] && !f.mInEpoch[1] && f.mInEpoch[13] && f.mInEpoch[14]);
         assert_eq!(f.mReverbMix, 0.5);
-        let mut flags = [false; 14];
-        ee_data_music_epoch_flags(&bytes, &mut flags);
+        let flags = music_epochs(&record);
         assert_eq!(flags.iter().filter(|f| **f).count(), 2);
         let m = new_music_record(&[b'n'; 80], [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(&m.mFileName[..0x33], &[b'n'; 0x33][..]);
