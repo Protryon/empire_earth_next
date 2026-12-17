@@ -120,13 +120,11 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// Copy the stream together with the source purchases. The caller draws
-/// only after power resolution, outside the world borrow.
+/// A snapshot of the source civilization and the power table.
 pub struct AdaptationSource {
     purchases: Purchases,
     power_count: u32,
     category: u32,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 /// Resolve the purchased upgrades and their powers together in the owning world.
@@ -247,7 +245,7 @@ impl AdaptationGrant {
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
     fn create(&mut self, request: Creation) -> u64;
-    fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream);
+    fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion;
     fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition);
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
@@ -601,7 +599,6 @@ impl SiteData for crate::World {
             purchases: Purchases::copy_from(self, &player.civilization),
             power_count: tables.powers.len() as u32,
             category: tables.powers_category,
-            random: self.shared.random.clone(),
         })
     }
     fn utility_input(&self, unit: u64) -> UtilityInput {
@@ -722,22 +719,15 @@ fn ceil(value: f32) -> i32 {
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
-    let (input, player, mut purchases, mut class, settlement, source) = h.read_site(|r| {
-        let input = r.utility_input(unit);
-        let (player, purchases, class) = r.conversion_source(unit, player_index);
-        let adapt = matches!(class.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER)
-            && purchases.has(CIV_POWER_ADAPTATION)
-            && r.health(unit).built;
-        let source = if adapt { r.adaptation_source(unit) } else { None };
-        (input, player, purchases, class, adapt && class.kind == UNIT_TYPE_TOWN_CENTER, source)
-    });
-    let (note, source_id) = input.begin(UtilityOperation::ConvertUnit);
-    note.i(source_id).i(player_index).b(conversion);
+    let Conversion { note, player, mut purchases, mut class, settlement, acquisition } =
+        h.begin_conversion(unit, player_index, conversion);
     let mut old = 0u64;
-    let granted = source.is_some_and(|source| adaptation(h, unit, player, &purchases, source));
+    if let Some(kind) = acquisition {
+        h.grant_adaptation(AdaptationGrant { source: unit, player, points: purchases.points }, kind);
+    }
     // Grants may change the recipient's powers and the source's owner.
     let (fraction, selection) = h.read_site(|r| {
-        if granted {
+        if acquisition.is_some() {
             purchases = r.purchases(player);
         }
         if settlement {
@@ -905,31 +895,71 @@ impl DamageTransfer {
     }
 }
 
-/// EEConvertUnit's adaptation power: a civilization power the unit's owner has and the new one lacks, else a random
-/// upgrade it bought that the new one lacks, bought for the new owner at no cost (the chat line for the local player).
-fn adaptation<H: ConstructionHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
+/// A civilization power takes precedence over all purchased upgrades.
+enum Adaptation {
+    Power { power: u32, category: u32 },
+    Upgrades(Vec<u32>),
+}
+
+impl AdaptationSource {
+    fn plan(self, recipient: &Purchases) -> Adaptation {
+        let first = crate::tech::civ::POWER_FIRST as u32;
+        let missing = (first..first.wrapping_add(self.power_count))
+            .find(|&p| self.purchases.has(i64::from(p)) && !recipient.has(i64::from(p)));
+        match missing {
+            Some(power) => Adaptation::Power { power, category: self.category },
+            None => Adaptation::Upgrades(self.purchases.upgrades),
+        }
+    }
+}
+
+struct ConversionPlan {
+    input: UtilityInput,
     player: u64,
-    recipient: &Purchases,
-    source: AdaptationSource,
-) -> bool {
-    let AdaptationSource { purchases: mut source, power_count, category, random } = source;
-    let first = crate::tech::civ::POWER_FIRST as u32;
-    let missing =
-        (first..first.wrapping_add(power_count)).find(|&p| source.has(i64::from(p)) && !recipient.has(i64::from(p)));
-    let kind = if let Some(power) = missing {
-        Acquisition::Power { power, category }
-    } else {
-        // Always shuffle the whole original list before filtering purchased entries.
-        h.shuffle(&mut source.upgrades, &random);
-        let Some(upgrade) = source.upgrades.into_iter().find(|v| !recipient.upgrades.contains(v)) else {
-            return false;
-        };
-        Acquisition::Upgrade(upgrade)
-    };
-    h.grant_adaptation(AdaptationGrant { source: unit, player, points: recipient.points }, kind);
-    true
+    purchases: Purchases,
+    class: ClassSummary,
+    settlement: bool,
+    adaptation: Option<Adaptation>,
+}
+
+pub struct Conversion {
+    note: Note<'static>,
+    player: u64,
+    purchases: Purchases,
+    class: ClassSummary,
+    settlement: bool,
+    acquisition: Option<Acquisition>,
+}
+
+impl ConversionPlan {
+    fn read(r: &impl SiteData, unit: u64, player_index: i64) -> Self {
+        let input = r.utility_input(unit);
+        let (player, purchases, class) = r.conversion_source(unit, player_index);
+        let adapt = matches!(class.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER)
+            && purchases.has(CIV_POWER_ADAPTATION)
+            && r.health(unit).built;
+        let adaptation = if adapt { r.adaptation_source(unit).map(|source| source.plan(&purchases)) } else { None };
+        Self { input, player, purchases, class, settlement: adapt && class.kind == UNIT_TYPE_TOWN_CENTER, adaptation }
+    }
+
+    fn needs_draw(&self) -> bool {
+        matches!(&self.adaptation,Some(Adaptation::Upgrades(upgrades)) if upgrades.len()>1)
+    }
+
+    fn begin(self, player_index: i64, conversion: bool, shuffle: impl FnOnce(&mut [u32])) -> Conversion {
+        let Self { input, player, purchases, class, settlement, adaptation } = self;
+        let (note, source_id) = input.begin(UtilityOperation::ConvertUnit);
+        note.i(source_id).i(player_index).b(conversion);
+        let acquisition = adaptation.and_then(|choice| match choice {
+            Adaptation::Power { power, category } => Some(Acquisition::Power { power, category }),
+            Adaptation::Upgrades(mut upgrades) => {
+                // Shuffle before excluding upgrades already owned by the recipient.
+                shuffle(&mut upgrades);
+                upgrades.into_iter().find(|v| !purchases.upgrades.contains(v)).map(Acquisition::Upgrade)
+            }
+        });
+        Conversion { note, player, purchases, class, settlement, acquisition }
+    }
 }
 
 /// `EEMakeUnitCopy(unit, player, class)`: a copy of the unit (or a unit of `class`) for the player on its tile, in
@@ -1669,8 +1699,17 @@ pub mod game {
             ) as u64
         }
 
-        fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream) {
-            crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high))
+        fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
+            let (plan, random) = self.read_site(|world| {
+                let plan = ConversionPlan::read(world, unit, player_index);
+                let random = plan.needs_draw().then(|| world.shared.random.clone());
+                (plan, random)
+            });
+            plan.begin(player_index, conversion, |upgrades| {
+                if let Some(random) = random {
+                    crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high));
+                }
+            })
         }
         fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
             let (ready, acquired) = self.edit_site(|world| grant.prepare(world, kind));
