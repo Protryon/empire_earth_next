@@ -18,7 +18,30 @@ impl Default for CollisionSettings {
     }
 }
 
+/// The signed arguments of a Toggle Collision Detection message, in wire order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollisionCommand {
+    pub unit: i32,
+    pub mode: i32,
+}
+
 impl CollisionSettings {
+    /// A nonnegative mode has no effect. The message still counts as an input.
+    pub fn apply(&mut self, command: CollisionCommand) {
+        if command.mode < 0 {
+            if command.unit > 0 {
+                self.set_unit(command.unit as u32);
+            } else {
+                self.cycle_flags();
+            }
+        }
+    }
+
+    /// A saved budget need not be positive, but detection has only four bits.
+    pub fn from_saved(unit: u32, flags: u32) -> Option<Self> {
+        (flags < 16).then_some(Self { unit, flags })
+    }
+
     pub fn unit(&self) -> u32 {
         self.unit
     }
@@ -62,6 +85,20 @@ pub fn collision_period(count: u32, unit: u32) -> u32 {
         1
     } else {
         period
+    }
+}
+
+impl World {
+    /// Last sampled period. The active list may have changed since admission.
+    pub fn collision_period(&self) -> u32 {
+        self.collision_period
+    }
+
+    /// Restore the sampled period independently of the current budget.
+    /// The next player sweep recomputes it from that tick's active list.
+    pub fn restore_collision(&mut self, settings: CollisionSettings, period: std::num::NonZeroU32) {
+        self.collision_settings = settings;
+        self.collision_period = period.get();
     }
 }
 
