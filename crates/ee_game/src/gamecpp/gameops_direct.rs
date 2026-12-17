@@ -358,6 +358,7 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
+    use ee_base::fs::ResultCode as _;
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
@@ -1259,7 +1260,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_base::fs::FileHandle::from_raw(p as usize).open(FILE_ACCESS_READ);
+        let _ = ee_base::fs::FileHandle::from_raw(p as usize).open(FILE_ACCESS_READ);
         0
     }
 
@@ -1267,7 +1268,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_base::fs::FileHandle::from_raw(p as usize).close();
+        let _ = ee_base::fs::FileHandle::from_raw(p as usize).close();
         0
     }
 
@@ -1276,10 +1277,8 @@ mod imp {
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live out value the caller passed
-        ee_base::fs::FsFile::read_u32(
-            &mut ee_base::fs::FileHandle::from_raw(p as usize),
-            super::super::records::at_head_mut::<u32>(a[0] as usize, 0),
-        ) as i64
+        ee_base::fs::FsFile::read_u32(&mut ee_base::fs::FileHandle::from_raw(p as usize))
+            .store_in(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
     }
 
     /// `CxMaxVelocity`.

@@ -219,32 +219,30 @@ mod tests {
 
     #[test]
     fn the_text_stream_keeps_fgets_boundaries_and_embedded_nul_rules() {
-        use ee_base::fs::status;
         let mut sim = crate::World::new();
         let (mut file, path) = temporary_file("lines");
         let manager = sim.scenario_mut().new_manager();
-        assert_eq!(file.0.fopen(c"wb"), status::OK);
+        assert_eq!(file.0.fopen(c"wb"), Ok(()));
         let mut doc = Document { world: &mut sim, view: None, file: &mut file.0, manager, eof: false };
         assert!(doc.write(&[b'x'; 511]));
         assert!(doc.write(b"end\n\0ignored"));
         let extra = b"part\0tail\nlast";
         assert_eq!(doc.file.write_stream(extra), extra.len());
-        assert_eq!(doc.file.close(), status::OK);
-        assert_eq!(doc.file.fopen(c"rb"), status::OK);
+        assert_eq!(doc.file.close(), Ok(()));
+        assert_eq!(doc.file.fopen(c"rb"), Ok(()));
         assert_eq!(doc.read_line().unwrap(), vec![b'x'; 511]);
         assert_eq!(doc.read_line().unwrap(), b"end\n");
         assert_eq!(doc.read_line().unwrap(), b"part");
         assert!(!doc.eof());
         assert_eq!(doc.read_line().unwrap(), b"last");
         assert!(doc.eof());
-        assert_eq!(doc.file.close(), status::OK);
+        assert_eq!(doc.file.close(), Ok(()));
         sim.scenario_mut().remove_manager(manager);
         std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn import_releases_the_manager_for_localization_and_resumes_with_live_records() {
-        use ee_base::fs::status;
         let mut world = crate::World::new();
         let id = {
             let store = world.scenario_mut();
@@ -262,10 +260,10 @@ mod tests {
         };
         let (mut file, path) = temporary_file("validation");
         let data = "{first}\n{5_Effect:renamed}\nnew text\n{last}\n";
-        assert_eq!(file.0.fopen(c"wb"), status::OK);
+        assert_eq!(file.0.fopen(c"wb"), Ok(()));
         assert_eq!(file.0.write_stream(data.as_bytes()), data.len());
-        assert_eq!(file.0.close(), status::OK);
-        assert_eq!(file.0.fopen(c"rb"), status::OK);
+        assert_eq!(file.0.close(), Ok(()));
+        assert_eq!(file.0.fopen(c"rb"), Ok(()));
         let mut transfer = Transfer::new(None, Some(id), &mut file.0, Action::Import { kind: 1, validate: true });
         let first = transfer.resume(&mut world, None).unwrap_err();
         assert_eq!(first.details(), (10027, ErrorArgs::Name(b"first", b"")));
@@ -280,7 +278,7 @@ mod tests {
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].bytes(), b"first");
         assert_eq!(transfer.resume(&mut world, Some(vec![b'!'; 2048])).unwrap(), 9);
-        assert_eq!(file.0.close(), status::OK);
+        assert_eq!(file.0.close(), Ok(()));
         std::fs::remove_file(path).unwrap();
         {
             let store = world.scenario_mut();

@@ -415,13 +415,14 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
         WorldPart::ContinentRegions if !load => {
             let bytes = ctx.owner().inspect(std::panic::Location::caller(), cm_file::encode_regions);
-            cm_file::save(&mut FileHandle::from_raw(file as usize), &bytes);
+            let _ = cm_file::save(&mut FileHandle::from_raw(file as usize), &bytes);
             0
         }
         WorldPart::ContinentRegions => {
             // A short read still replaces the old block with an empty one.
-            let (status, bytes) = cm_file::load(&mut FileHandle::from_raw(file as usize));
-            WorldBlock::Regions(bytes).transfer(ctx);
+            let loaded = cm_file::load(&mut FileHandle::from_raw(file as usize));
+            let status = ee_base::fs::status_code(&loaded);
+            WorldBlock::Regions(loaded.unwrap_or_default()).transfer(ctx);
             i64::from(status)
         }
         WorldPart::ExperimentTimers | WorldPart::ResourceState => {

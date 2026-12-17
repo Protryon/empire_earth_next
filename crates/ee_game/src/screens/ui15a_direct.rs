@@ -37,6 +37,7 @@ use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::with_objects;
 use crate::screens::scratch::{Object, WideSlot as S};
 use crate::screens::str_direct;
+use ee_base::fs::ResultCode as _;
 
 /// cbindgen:ignore
 mod sys {
@@ -116,9 +117,9 @@ pub(crate) fn cem_find_campaign() -> i64 {
     let status = slots::with_campaign_path(0, |path| match path.find_file(&name, &mut directory.0) {
         Ok(found) => {
             slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle().raw());
-            ee_base::fs::status::OK
+            0
         }
-        Err(status) => status,
+        Err(error) => error.code(),
     });
     i64::from(status)
 }
@@ -133,11 +134,11 @@ pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
     str_direct::scenario_extension(EeScreensShimOut::of(&mut joined));
     let name = UString::from_bytes(&joined);
     super::file_archive::with(archive, |a| {
-        let (status, found) = archive_find_file(a, &name);
-        if let Some(found) = found {
-            slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
-        }
-        i64::from(status)
+        let Some((found, status)) = archive_find_file(a, &name) else {
+            return i64::from(ee_base::fs::Error::NotFound.code());
+        };
+        slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
+        i64::from(status.code())
     })
 }
 
@@ -1224,11 +1225,11 @@ pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
 }
 
 pub(crate) fn mff_read_bool(file: usize, field: &mut bool) -> i64 {
-    FileHandle::from_raw(file).read_bool(field) as i64
+    FileHandle::from_raw(file).read_bool().store_in(field) as i64
 }
 
 pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
-    FileHandle::from_raw(file).write_bool(value) as i64
+    FileHandle::from_raw(file).write_bool(value).code() as i64
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {

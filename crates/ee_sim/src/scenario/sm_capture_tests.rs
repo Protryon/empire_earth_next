@@ -54,7 +54,7 @@ impl CaptureFiles for Files {
             CaptureSave::Manager(id) => id.to_raw(),
             CaptureSave::Groups(player) => player,
         };
-        file.state_mut().write(&object.to_le_bytes());
+        let _ = file.state_mut().write(&object.to_le_bytes());
         if let Some((manager, next)) = self.replace_next.take() {
             if let Some(m) = world.scenario_mut().manager_mut(manager) {
                 let triggers = m.lists.list_mut(ScenarioElementKind::Triggers);

@@ -1,6 +1,8 @@
 //! Save sections use fixed-width fields and byte runs from the open FSFile.
 //! Reads update seeded values directly, including partial reads.
 
+use ee_base::fs::ResultCode as _;
+
 /// A single field of the original stream. Reads borrow their destination so a
 /// short read or failure preserves exactly the bytes left untouched by the file.
 #[derive(Debug)]
@@ -55,16 +57,16 @@ impl SaveIo for crate::units::player_save::SaveCtx {
         use ee_base::fs::{FsFile, FsWrite};
         let mut f = self.file();
         match field {
-            Primitive::ReadU32(v) => f.read_u32(v),
-            Primitive::ReadI32(v) => f.read_i32(v),
-            Primitive::ReadF32(v) => f.read_f32(v),
-            Primitive::ReadBool(v) => f.read_bool(v),
-            Primitive::ReadU16(v) => f.read_u16(v),
-            Primitive::WriteU32(v) => f.write_u32(v),
-            Primitive::WriteI32(v) => f.write_i32(v),
-            Primitive::WriteF32(v) => f.write_f32(v),
-            Primitive::WriteBool(v) => f.write_bool(v),
-            Primitive::WriteU16(v) => f.write_u16(v),
+            Primitive::ReadU32(v) => f.read_u32().store_in(v),
+            Primitive::ReadI32(v) => f.read_i32().store_in(v),
+            Primitive::ReadF32(v) => f.read_f32().store_in(v),
+            Primitive::ReadBool(v) => f.read_bool().store_in(v),
+            Primitive::ReadU16(v) => f.read_u16().store_in(v),
+            Primitive::WriteU32(v) => f.write_u32(v).code(),
+            Primitive::WriteI32(v) => f.write_i32(v).code(),
+            Primitive::WriteF32(v) => f.write_f32(v).code(),
+            Primitive::WriteBool(v) => f.write_bool(v).code(),
+            Primitive::WriteU16(v) => f.write_u16(v).code(),
         }
     }
 }
@@ -76,14 +78,28 @@ pub trait FilePrims {
 }
 impl FilePrims for crate::units::player_save::SaveCtx {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
-        let (r, n) = self.file().read_text(data);
-        *read = n;
-        r
+        match self.file().read_text(data) {
+            Ok(n) => {
+                *read = n as u32;
+                0
+            }
+            Err(e) => {
+                *read = 0;
+                e.code()
+            }
+        }
     }
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32 {
-        let (r, n) = self.file().write_text(data);
-        *written = n;
-        r
+        match self.file().write_text(data) {
+            Ok(n) => {
+                *written = n as u32;
+                0
+            }
+            Err(e) => {
+                *written = 0;
+                e.code()
+            }
+        }
     }
 }
 /// Reads 16 improvement levels as 0x40 raw native-endian bytes (`FSFile::Read(char*, 0x40, read)`).

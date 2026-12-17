@@ -786,7 +786,7 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
         0
     );
     assert_eq!(file.state().position(), 24);
-    file.state_mut().set_position(0, 0);
+    let _ = file.state_mut().set_position(0, 0);
     let loaded = world.tech_mut().new_tree();
     assert_eq!(
         ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
@@ -997,7 +997,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         ))),
         0
     );
-    file.state_mut().set_position(0, 0);
+    let _ = file.state_mut().set_position(0, 0);
     assert_eq!(
         second_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
             world,

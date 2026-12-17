@@ -347,22 +347,22 @@ pub(crate) fn file_set_file(file: P, name: &[u8]) {
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
 pub(crate) fn file_open(file: P, access: u32) -> bool {
-    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().open(access)) == 0
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().open(access)) == Ok(())
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) {
-    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().close());
+    let _ = FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().close());
 }
 
 /// `file->Delete()`.
 pub(crate) fn file_delete_on_disk(file: P) {
-    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().basic_delete());
+    let _ = FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().basic_delete());
 }
 
 /// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
 pub(crate) fn file_create_write(file: P) -> bool {
-    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().create()) == 0 && file_open(file, 2)
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().create()) == Ok(()) && file_open(file, 2)
 }
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).

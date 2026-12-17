@@ -2,6 +2,9 @@
 //! `ee_sim::world::Tile`): a tile's checksum, its saved height and visibility words, its dump, and
 //! its unit list operations. Simulation code (the oracle and the saves).
 
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
+
 /// Tile operations for [`checksum`], [`load`], [`save`], and [`dump`].
 pub trait TileCpp {
     fn terrain_type(&mut self, tile: usize) -> i32;
@@ -37,14 +40,14 @@ impl TileCpp for ee_base::seam::Live {
         tile_mut(tile).height = value;
     }
     fn read_float(&mut self, file: usize, out: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(&mut ee_base::fs::FileHandle::from_raw(file as usize), out) as i32
+        ee_base::fs::FsFile::read_f32(&mut ee_base::fs::FileHandle::from_raw(file as usize)).store_in(out)
     }
     fn write_float(&mut self, file: usize, value: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(&mut ee_base::fs::FileHandle::from_raw(file as usize), value) as i32
+        ee_base::fs::FsWrite::write_f32(&mut ee_base::fs::FileHandle::from_raw(file as usize), value).code() as i32
     }
     fn read_visibility(&mut self, tile: usize, file: usize, bytes: &u32) -> i32 {
         let mut buf = vec![0u8; *bytes as usize];
-        let (status, _) = ee_base::fs::FileHandle::from_raw(file as usize).read_text(&mut buf);
+        let status = ee_base::fs::FileHandle::from_raw(file as usize).read_text(&mut buf).code();
         let words = tile_mut(tile).visibility_words_mut();
         let (chunks, _) = buf.as_chunks::<4>();
         for (dst, chunk) in words.iter_mut().zip(chunks) {
@@ -59,7 +62,7 @@ impl TileCpp for ee_base::seam::Live {
             buf.extend_from_slice(&w.to_le_bytes());
         }
         buf.truncate(*bytes as usize);
-        let (status, _) = ee_base::fs::FileHandle::from_raw(file as usize).write_text(&buf);
+        let status = ee_base::fs::FileHandle::from_raw(file as usize).write_text(&buf).code();
         status as i32
     }
     fn write_line(&mut self, file: usize, line: &str) {

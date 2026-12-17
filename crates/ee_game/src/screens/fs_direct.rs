@@ -14,6 +14,7 @@ use ee_base::ustring::{startup_path, UString};
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText};
 use crate::screens::scratch::{values as slots, SpecSlot as S};
+use ee_base::fs::ResultCode as _;
 
 /// A shim's text cut at its first NUL, NUL-terminated (`UString(std::string(bytes).c_str())`'s).
 fn c_text(t: EeScreensShimText) -> Vec<u8> {
@@ -70,26 +71,26 @@ pub(crate) fn spec_set_directory_startup(s: usize, t: EeScreensShimText) {
 
 /// `spec->Open(kFileAccessRead)`.
 pub(crate) fn spec_open_read(s: usize) -> i32 {
-    FileHandle::from_raw(s).open(1)
+    FileHandle::from_raw(s).open(1).code()
 }
 
 /// `spec->Close()`.
 pub(crate) fn spec_close(s: usize) {
-    FileHandle::from_raw(s).close();
+    let _ = FileHandle::from_raw(s).close();
 }
 
 /// `spec->Delete()`.
 pub(crate) fn spec_delete_file(s: usize) -> i32 {
-    FileHandle::from_raw(s).delete()
+    FileHandle::from_raw(s).delete().code()
 }
 
 /// `spec->Create()`.
 pub(crate) fn spec_create(s: usize) {
-    FileHandle::from_raw(s).create();
+    let _ = FileHandle::from_raw(s).create();
 }
 
 fn fopen(s: usize, mode: &core::ffi::CStr) -> i32 {
-    FileHandle::from_raw(s).with(|f| f.as_file_mut().fopen(mode))
+    FileHandle::from_raw(s).with(|f| f.as_file_mut().fopen(mode)).code()
 }
 
 /// `spec->FOpen("a+")`.
@@ -184,13 +185,13 @@ pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimPtrOut) 
     let name = UString::from_bytes(file.bytes().split(|&b| b == 0).next().unwrap_or_default());
     let mut directory = TempSpec::startup();
     let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut directory.0))
-        .unwrap_or(Err(ee_base::fs::status::NOT_FOUND));
+        .unwrap_or(Err(ee_base::fs::Error::NotFound));
     match found {
         Ok(file) => {
             *out.0 = file.into_handle().raw();
-            ee_base::fs::status::OK
+            0
         }
-        Err(status) => status,
+        Err(error) => error.code(),
     }
 }
 
@@ -222,7 +223,7 @@ pub(crate) fn cem_archive_new() -> usize {
 }
 
 pub(crate) fn cem_archive_open(archive: usize) -> i64 {
-    file_archive::with(archive, |a| i64::from(a.open()))
+    file_archive::with(archive, |a| i64::from(a.open().code()))
 }
 
 pub(crate) fn cem_archive_close(archive: usize) {
@@ -251,7 +252,7 @@ pub(crate) fn cem_delete_file(t: EeScreensShimText) {
 
 /// `EEScratch<FSFileSpec>(kScratchCEMDelete).Delete() == kErrorOK`.
 pub(crate) fn cem_delete() -> bool {
-    spec_slot(S::kScratchCEMDelete).delete() == 0
+    spec_slot(S::kScratchCEMDelete).delete() == Ok(())
 }
 
 pub(crate) fn cem_directory_volume() {
@@ -286,25 +287,25 @@ fn cem_file() -> FileHandle {
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn cem_file_open() -> i64 {
-    i64::from(cem_file().open(1))
+    i64::from(cem_file().open(1).code())
 }
 
 /// `file->GetLength(*length)`.
 pub(crate) fn cem_file_length(length: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
-    i64::from(cem_file().length(length.0))
+    i64::from(cem_file().length().store_in(length.0))
 }
 
 /// `file->Read(EEScratch<unsigned char>(kScratchCEMByte))`.
 pub(crate) fn cem_file_read() {
     use std::sync::atomic::Ordering;
     let mut byte = slots::CEM_BYTE.load(Ordering::Relaxed);
-    cem_file().read_u8(&mut byte);
+    cem_file().read_u8().store_in(&mut byte);
     slots::CEM_BYTE.store(byte, Ordering::Relaxed);
 }
 
 /// `file->Close()`.
 pub(crate) fn cem_file_close() {
-    cem_file().close();
+    let _ = cem_file().close();
 }
 
 /// Checksum of the editor's selected scenario file.

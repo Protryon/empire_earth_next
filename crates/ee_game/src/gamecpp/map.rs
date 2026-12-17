@@ -10,6 +10,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_base::fs::ResultCode as _;
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
@@ -400,8 +401,8 @@ pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, mino
         let mut terrain: u32 = 0;
         let mut model: u32 = 0;
         let mut f = ee_base::fs::FileHandle::from_raw(file as usize);
-        ee_base::fs::FsFile::read_u32(&mut f, &mut terrain);
-        ee_base::fs::FsFile::read_u32(&mut f, &mut model);
+        ee_base::fs::FsFile::read_u32(&mut f).store_in(&mut terrain);
+        ee_base::fs::FsFile::read_u32(&mut f).store_in(&mut model);
         let terrain = terrain as i32;
         let t_ptr = db_media::terrain_get(terrain);
         if t_ptr != 0 {

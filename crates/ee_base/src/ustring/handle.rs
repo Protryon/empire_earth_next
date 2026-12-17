@@ -177,12 +177,12 @@ impl UString {
     pub fn format_bytes(&mut self, formatted: &[u8]) {
         self.rec_mut().format_bytes(formatted);
     }
-    /// `Load`: the stored length, then the text; on a failure the string is emptied. The file's status.
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
+    /// `Load`: the stored length, then the text; on a failure the string is emptied.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> crate::fs::Result<()> {
         ustring_load(self.rec_mut(), file)
     }
-    /// `Save`: the length with the terminator, then the text and its terminator. The file's status.
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
+    /// `Save`: the length with the terminator, then the text and its terminator.
+    pub fn save(&self, file: &mut dyn FsWrite) -> crate::fs::Result<()> {
         self.read(|r| ustring_save(r, file))
     }
 }
@@ -382,12 +382,12 @@ impl UWideString {
     pub fn format_bytes(&mut self, formatted: &[u8]) {
         self.rec_mut().format_bytes(formatted);
     }
-    /// `Load`: the byte size, then the bytes; on a failure the string is cleared. The file's status.
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
+    /// `Load`: the byte size, then the bytes; on a failure the string is cleared.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> crate::fs::Result<()> {
         uwstring_load(self.rec_mut(), file)
     }
-    /// `Save`: the byte size (without the terminator's), then the bytes. The file's status.
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
+    /// `Save`: the byte size (without the terminator's), then the bytes.
+    pub fn save(&self, file: &mut dyn FsWrite) -> crate::fs::Result<()> {
         self.read(|r| uwstring_save(r, file))
     }
 }

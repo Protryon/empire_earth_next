@@ -605,7 +605,7 @@ pub(crate) fn ga(
             {
                 ee_base::fs::FileHandle::from_raw(p as usize).with(|source| {
                     if let Some(memory) = source.as_memory_mut() {
-                        memory.state_mut().save_prefixed(&mut ee_base::fs::FileHandle::from_raw(i[1] as usize));
+                        let _ = memory.state_mut().save_prefixed(&mut ee_base::fs::FileHandle::from_raw(i[1] as usize));
                     }
                 });
             }

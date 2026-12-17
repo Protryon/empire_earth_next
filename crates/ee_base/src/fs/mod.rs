@@ -12,7 +12,7 @@ mod archive;
 pub mod archive_obj;
 mod chunk;
 pub mod cppobj;
-pub mod ffi;
+pub mod error;
 pub mod field_io;
 mod file;
 pub mod game_file;
@@ -27,6 +27,7 @@ pub mod spec;
 
 pub use archive::{tokenize_star, Archive, FatEntry, ARCHIVE_IDENTIFIER, ARCHIVE_RESERVED, ARCHIVE_VERSION};
 pub use chunk::EeFsChunk;
+pub use error::{status_and_count, status_code, Error, Result, ResultCode};
 pub use file::{FileIo, FsFile, FsWrite, TextDecoding};
 pub use game_file::GameFile;
 pub use handle::FileHandle;

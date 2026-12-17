@@ -70,7 +70,7 @@ fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
     let mut file = TempSpec::startup();
     let mut names = Vec::new();
     let mut status = search.first_file(pattern, &mut file.0, &startup_path(false), &startup_path(true));
-    while status == 0 {
+    while status == Ok(()) {
         let name = file.0.file.bytes();
         if saved_games_wanted(name) {
             names.push(name.to_vec());
@@ -104,7 +104,7 @@ fn folder(
             let mut original = TempSpec::startup();
             original.0.directory.append_bytes(directory);
             original.0.file.assign_bytes(&name);
-            original.0.basic_delete();
+            let _ = original.0.basic_delete();
         }
     }
 }
@@ -124,14 +124,14 @@ pub fn ee_gamecpp_update_saved_games(
     let time = super::time_of_day();
     let mut log = TempSpec::startup();
     log.0.file.assign_bytes(b"saved game conversion.log");
-    log.0.basic_delete();
-    log.0.create();
-    if log.0.fopen(c"w") == 0 {
+    let _ = log.0.basic_delete();
+    let _ = log.0.create();
+    if log.0.fopen(c"w") == Ok(()) {
         puts(&mut log.0, saved_games_log_start(&time).as_bytes());
         folder(owner, session, &mut log.0, b"Data\\Saved Games\\", c"*.ees");
         folder(owner, session, &mut log.0, b"Data\\Scenarios\\", c"*.scn");
         puts(&mut log.0, b"Conversion completed!\n");
-        log.0.close();
+        let _ = log.0.close();
     }
     super::world_write_lock(false);
 }
@@ -182,10 +182,10 @@ mod tests {
         directory.push(std::path::MAIN_SEPARATOR as u8);
         spec.0.directory.assign_bytes(&directory);
         spec.0.file.assign_bytes(b"conversion.log");
-        assert_eq!(spec.0.fopen(c"wb"), 0);
+        assert_eq!(spec.0.fopen(c"wb"), Ok(()));
         puts(&mut spec.0, b"Beginning conversion of file a\0b.ees\n");
         let on_disk = std::fs::read(dir.join("conversion.log")).unwrap();
-        spec.0.close();
+        let _ = spec.0.close();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(on_disk, b"Beginning conversion of file ab.ees\n");
     }

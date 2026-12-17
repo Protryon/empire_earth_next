@@ -2,7 +2,7 @@
 //! lives at a stable address until the last operation has released the owner.
 //! Never hold the publication lock across a renderer or filesystem callback.
 
-use ee_base::fs::{spec::EeFsSpec, status, FileHandle};
+use ee_base::fs::{spec::EeFsSpec, FileHandle};
 use ee_render::ge::{
     texobj::{EeGeTextureDescription, EeGeTextureManager},
     texobj_tex,
@@ -49,7 +49,7 @@ impl Manager {
     fn lookup(&self, screen_manager: usize, name: &CStr) -> (i32, FileHandle) {
         let mut spec = FileHandle::NULL;
         if screen_manager != self.address() as usize {
-            return (status::NOT_FOUND, spec);
+            return (ee_base::fs::Error::NotFound.code(), spec);
         }
         let result = self.apply(Update::Find(name, &mut spec));
         (result, spec)
@@ -66,27 +66,27 @@ impl Manager {
         match update {
             Update::Dump(file) => {
                 FileHandle::lend_spec(file, |file| manager.dump(file.raw()));
-                status::OK
+                0
             }
             Update::Clear => code(manager.remove_all()),
             Update::Refresh => code(manager.refresh_all()),
             Update::Filter(mode) => {
                 manager.update_mip_filter(mode);
-                status::OK
+                0
             }
             Update::Path => {
                 manager.set_path(data_path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle));
-                status::OK
+                0
             }
             Update::Load(name, desc, texture) => {
                 *texture = manager.load(name.to_bytes(), desc).unwrap_or(0);
-                status::OK
+                0
             }
             Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
             Update::Find(name, spec) => {
                 let path = manager.texture_path();
                 if path.is_null() {
-                    return status::NOT_FOUND;
+                    return ee_base::fs::Error::NotFound.code();
                 }
                 // SAFETY: the manager holds its reference to the path through this call
                 let path = unsafe { ee_base::fs::path_obj::from_handle(path.expose_provenance()) };
@@ -94,9 +94,9 @@ impl Manager {
                 match found {
                     Ok(found) => {
                         *spec = found.into_handle();
-                        status::OK
+                        0
                     }
-                    Err(status) => status,
+                    Err(error) => error.code(),
                 }
             }
         }
@@ -157,7 +157,7 @@ pub(super) fn clear() {
 }
 
 pub(super) fn refresh() -> i32 {
-    current().map_or(status::NOT_FOUND, |manager| manager.apply(Update::Refresh))
+    current().map_or(ee_base::fs::Error::NotFound.code(), |manager| manager.apply(Update::Refresh))
 }
 
 #[cfg(not(test))]
@@ -182,12 +182,13 @@ pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> usize {
 }
 
 pub(super) fn reload(name: &CStr, desc: &EeGeTextureDescription) -> i32 {
-    current().map_or(status::NOT_FOUND, |manager| manager.apply(Update::Reload(name, desc)))
+    current().map_or(ee_base::fs::Error::NotFound.code(), |manager| manager.apply(Update::Reload(name, desc)))
 }
 
 #[cfg(not(test))]
 pub(crate) fn find_file(screen_manager: usize, name: &CStr) -> (i32, FileHandle) {
-    current().map_or((status::NOT_FOUND, FileHandle::NULL), |manager| manager.lookup(screen_manager, name))
+    current()
+        .map_or((ee_base::fs::Error::NotFound.code(), FileHandle::NULL), |manager| manager.lookup(screen_manager, name))
 }
 
 #[cfg(test)]
@@ -202,10 +203,10 @@ mod tests {
         let address = first.address() as usize;
         drop(first);
         assert_eq!(retained.address() as usize, address);
-        assert_eq!(other.lookup(address, c"missing"), (status::NOT_FOUND, FileHandle::NULL));
-        assert_eq!(retained.lookup(0, c"missing"), (status::NOT_FOUND, FileHandle::NULL));
-        assert_eq!(retained.lookup(address, c"missing"), (status::NOT_FOUND, FileHandle::NULL));
-        assert_eq!(retained.apply(Update::Filter(2)), status::OK);
-        assert_eq!(retained.apply(Update::Clear), status::OK);
+        assert_eq!(other.lookup(address, c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
+        assert_eq!(retained.lookup(0, c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
+        assert_eq!(retained.lookup(address, c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
+        assert_eq!(retained.apply(Update::Filter(2)), 0);
+        assert_eq!(retained.apply(Update::Clear), 0);
     }
 }

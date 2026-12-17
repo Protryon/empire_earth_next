@@ -756,7 +756,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     // Its destructor also closes the shared dump stream on early return.
     let mut dump = ee_base::fs::spec::TempSpec::new();
     dump.0.file.assign_str(&name);
-    let opened = dump.0.fopen(c"w") == 0;
+    let opened = dump.0.fopen(c"w") == Ok(());
     crate::gamecpp::gameops_direct::verify(0, &[i64::from(opened), 544], &[]);
     if !opened {
         return;

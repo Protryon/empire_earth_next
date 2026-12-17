@@ -8,6 +8,7 @@
 
 use core::ffi::{c_char, c_void};
 
+use ee_base::fs::ResultCode as _;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{MessageIo, QueueServices};
@@ -246,9 +247,9 @@ pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recordi
             let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
             name[..end].to_vec()
         },
-        file_write: |file, data| FileHandle::from_raw(file as usize).write_bytes(data),
-        file_read: |file, buf| FileHandle::from_raw(file as usize).read_bytes(buf),
-        file_read_u32: |file, value| FileHandle::from_raw(file as usize).read_u32(value),
+        file_write: |file, data| ee_base::fs::status_and_count(&FileHandle::from_raw(file as usize).write_bytes(data)),
+        file_read: |file, buf| ee_base::fs::status_and_count(&FileHandle::from_raw(file as usize).read_bytes(buf)),
+        file_read_u32: |file, value| FileHandle::from_raw(file as usize).read_u32().store_in(value),
     }
 }
 
@@ -328,19 +329,19 @@ impl QueueServices for GameQueue {
         export_size(m)
     }
     fn file_create(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).create())
+        FileError::check(FileHandle::from_raw(f as usize).create().code())
     }
     fn file_delete(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).delete())
+        FileError::check(FileHandle::from_raw(f as usize).delete().code())
     }
     fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).open(access.bits()))
+        FileError::check(FileHandle::from_raw(f as usize).open(access.bits()).code())
     }
     fn file_close(&self, f: FileH) {
-        FileHandle::from_raw(f as usize).close();
+        let _ = FileHandle::from_raw(f as usize).close();
     }
     fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).write_u32(value))
+        FileError::check(FileHandle::from_raw(f as usize).write_u32(value).code())
     }
 }
 

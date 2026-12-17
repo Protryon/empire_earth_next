@@ -1,9 +1,9 @@
 //! `FSChunk`: one persistent in a file: a header of four dwords (major, minor, tag, size) and an `FSMemoryFile`
 //! payload. The saved game's format contract; `FSChunk.cpp` keeps the persistent's virtual `Load`/`Save` around it.
 
+use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::EeFsMemFile;
-use crate::fs::status;
 
 const SAVE_COMPRESS_LEVEL: u32 = 0x1000;
 const MAX_CHUNK_SIZE: u32 = 0x8000_0000;
@@ -54,81 +54,56 @@ impl EeFsChunk {
         self.header_loaded.then_some(self.chunk_size)
     }
 
-    /// `LoadChunkHeader`: major, minor, tag, size; a size of 2 GB or more fails.
-    pub fn load_header(&mut self, file: &mut dyn FsFile) -> i32 {
-        let mut result = file.read_u32(&mut self.major);
-        if result != status::OK {
-            return result;
+    /// `LoadChunkHeader`: major, minor, tag, size; a size of 2 GB or more fails (the header still counts as loaded
+    /// once its size was read).
+    pub fn load_header(&mut self, file: &mut dyn FsFile) -> Result<()> {
+        self.major = file.read_u32()?;
+        self.minor = file.read_u32()?;
+        self.tag = file.read_u32()? as i32;
+        let size = file.read_u32();
+        if let Ok(size) = size {
+            self.chunk_size = size;
         }
-        result = file.read_u32(&mut self.minor);
-        if result != status::OK {
-            return result;
-        }
-        let mut tag = self.tag as u32;
-        result = file.read_u32(&mut tag);
-        self.tag = tag as i32;
-        if result != status::OK {
-            return result;
-        }
-        result = file.read_u32(&mut self.chunk_size);
         self.header_loaded = true;
-        if result == status::OK && self.chunk_size >= MAX_CHUNK_SIZE {
-            result = status::FAILED;
+        size?;
+        if self.chunk_size >= MAX_CHUNK_SIZE {
+            return Err(Error::Failed);
         }
-        result
+        Ok(())
     }
 
     /// `LoadChunkFromFile`: reads the header if needed, then the payload, decompressed.
-    pub fn load_from_file(&mut self, file: &mut dyn FsFile) -> i32 {
-        let mut result = status::OK;
+    pub fn load_from_file(&mut self, file: &mut dyn FsFile) -> Result<()> {
         if !self.header_loaded {
-            result = self.load_header(file);
+            self.load_header(file)?;
         }
-        if result == status::OK && self.chunk_size >= MAX_CHUNK_SIZE {
-            return status::FAILED;
+        if self.chunk_size >= MAX_CHUNK_SIZE {
+            return Err(Error::Failed);
         }
-        if result != status::OK || self.data.is_some() {
-            return result;
+        if self.data.is_some() {
+            return Ok(());
         }
-        self.data = Some(Box::new(EeFsMemFile::new(self.chunk_size as usize, false, 0)));
         let chunk_size = self.chunk_size as usize;
-        let data = self.data().expect("just allocated");
-        result = data.load(file, chunk_size);
-        if result != status::OK {
-            return result;
-        }
-        let (result, length) = data.decompress();
-        if result != status::OK {
-            return result;
-        }
+        let data = self.data.insert(Box::new(EeFsMemFile::new(chunk_size, false, 0)));
+        data.load(file, chunk_size)?;
+        let length = data.decompress()?;
         self.decompressed = true;
         self.data_loaded = true;
         self.chunk_size = length;
-        result
+        Ok(())
     }
 
     /// `SaveChunkToFile`: the header and the payload's first `chunk_size` bytes. A chunk without data writes the
-    /// header and fails with `NOT_OPEN` (the C++ crashed on the null `mData`).
-    pub fn save_to_file(&mut self, file: &mut dyn FsWrite) -> i32 {
-        let mut result = file.write_u32(self.major);
-        if result != status::OK {
-            return result;
-        }
-        result = file.write_u32(self.minor);
-        if result != status::OK {
-            return result;
-        }
-        result = file.write_u32(self.tag as u32);
-        if result == status::OK {
-            result = file.write_u32(self.chunk_size);
-        }
-        if result != status::OK {
-            return result;
-        }
+    /// header and fails with `NotOpen` (the C++ crashed on the null `mData`).
+    pub fn save_to_file(&mut self, file: &mut dyn FsWrite) -> Result<()> {
+        file.write_u32(self.major)?;
+        file.write_u32(self.minor)?;
+        file.write_u32(self.tag as u32)?;
+        file.write_u32(self.chunk_size)?;
         let chunk_size = self.chunk_size as usize;
         match self.data() {
             Some(data) => data.save(file, chunk_size),
-            None => status::NOT_OPEN,
+            None => Err(Error::NotOpen),
         }
     }
 
@@ -146,7 +121,7 @@ impl EeFsChunk {
     /// not checked, as in C++) and fills in the header.
     pub fn finish_save(&mut self, major: u32, minor: u32, tag: i32) {
         let data = self.data().expect("begin_save");
-        let (_, length) = data.compress(SAVE_COMPRESS_LEVEL);
+        let length = data.compress(SAVE_COMPRESS_LEVEL).unwrap_or(0);
         self.major = major;
         self.minor = minor;
         self.tag = tag;
@@ -154,31 +129,31 @@ impl EeFsChunk {
     }
 
     /// `SkipChunk`: reads the header if needed and reads past the payload; `data_loaded` even if the read fails.
-    pub fn skip(&mut self, file: &mut dyn FsFile) -> i32 {
-        let mut result = status::OK;
+    pub fn skip(&mut self, file: &mut dyn FsFile) -> Result<()> {
         if !self.header_loaded {
-            result = self.load_header(file);
+            self.load_header(file)?;
         }
-        if result == status::OK && self.chunk_size >= MAX_CHUNK_SIZE {
-            return status::FAILED;
+        if self.chunk_size >= MAX_CHUNK_SIZE {
+            return Err(Error::Failed);
         }
-        if result == status::OK && !self.data_loaded {
-            let mut left = self.chunk_size as usize;
-            let mut buffer = vec![0; left.min(64 * 1024)];
-            loop {
-                let size = left.min(buffer.len());
-                let (status_code, read) = file.read_bytes(&mut buffer[..size]);
-                if status_code != status::OK || read as usize != size {
-                    result = if status_code == status::OK { status::END_OF_FILE } else { status_code };
-                    break;
-                }
-                left -= size;
-                if left == 0 {
-                    break;
-                }
+        if self.data_loaded {
+            return Ok(());
+        }
+        let mut left = self.chunk_size as usize;
+        let mut buffer = vec![0; left.min(64 * 1024)];
+        // at least one read, even of nothing (which a closed or disk file refuses), as the original
+        let result = loop {
+            let size = left.min(buffer.len());
+            match file.read_bytes(&mut buffer[..size]) {
+                Ok(read) if read == size => left -= size,
+                Ok(_) => break Err(Error::EndOfFile),
+                Err(e) => break Err(e),
             }
-            self.data_loaded = true;
-        }
+            if left == 0 {
+                break Ok(());
+            }
+        };
+        self.data_loaded = true;
         result
     }
 }

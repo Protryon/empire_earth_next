@@ -20,6 +20,7 @@ use ee_base::fs::{FileHandle, FsFile};
 use ee_base::random::LcgRandom;
 
 use super::P;
+use ee_base::fs::ResultCode as _;
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
@@ -240,16 +241,16 @@ fn load_sounds(m: P, file: P) -> i32 {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
     let mut cf = FileHandle::from_raw(file as usize);
-    cf.open(1);
+    let _ = cf.open(1);
     // mRandom.SetSeed(TMGetTime())
     head(m).mRandom.seed = ee_base::time::current_time();
-    let mut result = cf.read_u32(&mut count) as i64;
+    let mut result = cf.read_u32().store_in(&mut count) as i64;
     if result == 0 {
         let mut v = take_sounds(m);
         v.resize_with(count as usize, SoundM::new);
         store_sounds(m, v);
         for _ in 0..count {
-            result = cf.read_bytes(&mut record).0 as i64;
+            result = cf.read_bytes(&mut record).code() as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if slot >= 0 {
                 let s = sound_at(m, slot as u32);
@@ -259,7 +260,7 @@ fn load_sounds(m: P, file: P) -> i32 {
             }
         }
     }
-    cf.close();
+    let _ = cf.close();
     result as i32
 }
 

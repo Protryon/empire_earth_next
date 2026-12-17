@@ -2,6 +2,7 @@
 //! the game registry until destruction. Lookups clone the Arc before invoking any event or keyboard code.
 //! Database keys and form-local copies use the system keyboard and delegate events to the form host.
 
+use ee_base::fs::ResultCode as _;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -368,10 +369,10 @@ impl HotKeyFile for ee_base::fs::GameFile {
         self.open(READ);
     }
     fn read_count(&mut self, count: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self, count)
+        ee_base::fs::FsFile::read_u32(self).store_in(count)
     }
     fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
-        ee_base::fs::FsFile::read_bytes(self, record).0
+        ee_base::fs::status_code(&ee_base::fs::FsFile::read_bytes(self, record))
     }
     fn close(&mut self) {
         self.close();

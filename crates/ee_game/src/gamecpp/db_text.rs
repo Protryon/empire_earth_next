@@ -20,6 +20,7 @@ use ee_base::fs::path_obj::new_memory_file;
 use ee_base::fs::FileHandle;
 
 use super::P;
+use ee_base::fs::ResultCode as _;
 
 /// `kErrorOK`, `kErrorFailed`.
 const DX_OK: i64 = 0;
@@ -44,17 +45,17 @@ const DX_READ: u32 = 1;
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open_read(file: P) -> i64 {
-    FileHandle::from_raw(file as usize).open(DX_READ) as i64
+    FileHandle::from_raw(file as usize).open(DX_READ).code() as i64
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) -> i64 {
-    FileHandle::from_raw(file as usize).close() as i64
+    FileHandle::from_raw(file as usize).close().code() as i64
 }
 
 /// `file->GetLength(length)`.
 pub(crate) fn file_length(file: P, length: &mut u32) -> i64 {
-    FileHandle::from_raw(file as usize).length(length) as i64
+    FileHandle::from_raw(file as usize).length().store_in(length) as i64
 }
 
 /// Read at most the supplied buffer's length.
@@ -244,9 +245,7 @@ pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
     let mut file = directory.clone();
     file.extend_from_slice(&stem);
     file.extend_from_slice(extension.as_bytes());
-    if super::startup::with_data_path(|path| path.has_file_bytes(c_text(&file).as_bytes()))
-        != Some(ee_base::fs::status::OK)
-    {
+    if super::startup::with_data_path(|path| path.has_file_bytes(c_text(&file).as_bytes())) != Some(true) {
         let mut m = file.clone();
         m.extend_from_slice(b": the db table is missing");
         return failed(&m);

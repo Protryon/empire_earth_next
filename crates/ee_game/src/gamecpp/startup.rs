@@ -173,7 +173,7 @@ fn ensure_directory(spec: P) {
     ee_base::fs::FileHandle::from_raw(spec).with(|f| {
         let spec = f.spec_mut();
         if !spec.is_directory() {
-            spec.create_directory();
+            let _ = spec.create_directory();
         }
     });
 }
