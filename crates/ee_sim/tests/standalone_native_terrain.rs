@@ -342,6 +342,29 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(upgrade.total_cost, saved.saved_cost);
             }
         }
+        let linked = setup.stage_links().unwrap();
+        for (state, _) in &linked.pending().players {
+            for (base, complex) in &state.staged.units {
+                let Some(cx) = complex else { continue };
+                let unit = linked.unit(base.id).unwrap();
+                let primary = unit.owned_goal_queue(0).and_then(|q| q.goal(0));
+                assert_eq!(unit.complex.mGoalState.map(|id| id.to_raw()), primary);
+                assert_eq!(unit.complex.mLastAttacker.is_some(), cx.refs.last_attacker != u32::MAX);
+                assert_eq!(unit.complex.mContainer.is_some(), cx.refs.container != u32::MAX);
+                assert_eq!(unit.complex.mHolder.is_some(), cx.refs.holder != u32::MAX);
+                assert_eq!(unit.complex.mCargo.len(), cx.refs.cargo.len());
+                assert_eq!(unit.complex.mHeldUnits.len(), cx.refs.held_units.len());
+                assert_eq!(unit.complex.mCitizenBuildQueue.len(), cx.refs.citizen_build_queue.len());
+                assert!(unit
+                    .complex
+                    .mCitizenBuildQueue
+                    .iter()
+                    .chain(&unit.complex.mHeldUnits)
+                    .chain(&unit.complex.mCargo)
+                    .all(Option::is_some));
+            }
+        }
+        assert_eq!(linked.stage_links().err(), Some("native links require fresh installed units"));
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());

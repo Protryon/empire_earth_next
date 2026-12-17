@@ -3,7 +3,7 @@
 //! population ledger again or issuing any new IDs.
 use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
-    NativeSetup,
+    NativeSetup, Phase,
 };
 use crate::{
     ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
@@ -38,7 +38,10 @@ impl NativeSetup {
     /// fraction as hit points.
     pub fn stage_units(mut self, roster: &NativeRoster) -> Result<Self, &'static str> {
         let world = &mut self.world;
-        if !world.units().is_empty() || roster.players.len() != self.pending.players.len() {
+        if self.phase != Phase::Players
+            || !world.units().is_empty()
+            || roster.players.len() != self.pending.players.len()
+        {
             return Err("native units require empty matching seats");
         }
         for ((state, _), order) in self.pending.players.iter().zip(&roster.players) {
@@ -53,6 +56,7 @@ impl NativeSetup {
             }
             link(world, owner, order)?;
         }
+        super::super::native_ghosts::install(world, roster)?;
         // A resource center may name another seat. None are resolved
         // until every arena entry has both its saved ID and live index.
         for (state, computer) in &self.pending.players {
@@ -66,6 +70,7 @@ impl NativeSetup {
                 ai.stage_centers(world, state.staged.player.player)?;
             }
         }
+        self.phase = Phase::Units;
         Ok(self)
     }
 }

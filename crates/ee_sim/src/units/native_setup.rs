@@ -3,9 +3,10 @@
 //! roster while units, group members and AI references are pending.
 use super::{NativeHeader, NativePlayerState, NativePlayers, NativeResearch};
 use crate::{
-    ids::{ClassId, PlayerId, TechTreeId},
+    ids::{ClassId, PlayerId, SavedUnitId, TechTreeId},
     tech::nodes::EeTechTreeFields,
     units::{
+        dop_repair::links,
         improvement,
         player_body::{game::Construction, InstallPlayer, NewKind, TreeBinding},
         player_objects::CivilizationFile,
@@ -19,12 +20,56 @@ use crate::{
 #[path = "native_units.rs"]
 mod native_units;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Players,
+    Units,
+    Linked,
+}
+
 pub struct NativeSetup {
+    phase: Phase,
+    version: (u32, u32),
+    pending_trim: Vec<SavedUnitId>,
     world: World,
     pending: NativePlayers,
 }
 
 impl NativeSetup {
+    /// Restore references only after all saved owners are registered.
+    /// Repairs acquire holders, so this pass cannot be repeated. An error
+    /// drops the entire private candidate, including earlier acquisitions.
+    pub fn stage_links(mut self) -> Result<Self, &'static str> {
+        if self.phase != Phase::Units {
+            return Err("native links require fresh installed units");
+        }
+        for (state, _) in &self.pending.players {
+            let order = self.owner_order(state.staged.player.player);
+            let records: std::collections::BTreeMap<_, _> =
+                state.staged.units.iter().filter_map(|(base, record)| Some((base.id, record.as_deref()?))).collect();
+            for raw in order {
+                let saved = SavedUnitId::new(raw);
+                let Some(record) = records.get(&saved) else { continue };
+                let key = self.world.units().id_by_saved(saved).ok_or("missing native repair owner")?;
+                links::stage_cargo(&mut self.world, key)?;
+                if super::native_queues::repair_queues(&mut self.world, key, self.version)? {
+                    // The live tail trims automatic waypoints after rebuilding effects.
+                    self.pending_trim.push(saved);
+                }
+                links::stage_parts(&mut self.world, key)?;
+                super::native_contacts::repair_contacts(&mut self.world, key, record)?;
+                links::stage_held(&mut self.world, key)?;
+            }
+            state.stage_patrols(&mut self.world)?;
+        }
+        self.phase = Phase::Linked;
+        Ok(self)
+    }
+
+    pub fn pending_waypoint_trims(&self) -> &[SavedUnitId] {
+        &self.pending_trim
+    }
+
     pub fn pending(&self) -> &NativePlayers {
         &self.pending
     }
@@ -76,7 +121,13 @@ impl NativePlayers {
                 crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
             }
         }
-        Ok(NativeSetup { world, pending: self })
+        Ok(NativeSetup {
+            world,
+            pending: self,
+            phase: Phase::Players,
+            version: header.version,
+            pending_trim: Vec::new(),
+        })
     }
 }
 

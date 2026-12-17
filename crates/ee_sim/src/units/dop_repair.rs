@@ -468,7 +468,7 @@ impl RepairTail {
 
 #[cfg(not(test))]
 pub(crate) mod game;
-mod links;
+pub(super) mod links;
 #[cfg(test)]
 #[path = "dop_repair_tests.rs"]
 mod tests;
