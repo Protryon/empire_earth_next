@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 151
+## Current implementation through round 155
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -55,11 +55,14 @@ piece is the ability to complete the same work from saved state and inputs.
   applies pending effects and advances the round. Supply difficulty,
   speed, step duration and logical dialog completions. The offline path
   omits UI and camera work, advances weather toggles and resolves results.
-  Validate player departures against both replay and network sessions.
+  The same player transition handles live and standalone departures.
+  Keep transport admission and local options mirrors outside the engine.
 * **Orders and replay.** [Tick batches](../../crates/ee_sim/src/netmsg/batch.rs)
   carry clock inputs and order selection, logging and execution. Eight
-  command kinds share a typed execution path. Complete fast selection,
-  group membership, departures and remaining message bodies. Keep
+  command kinds share a typed execution path. [Selection edits](../../crates/ee_sim/src/netmsg/membership.rs)
+  include saved-group recall. The same replay sequence handles stale IDs
+  and group changes during callbacks. The game still drives other message
+  bodies, including diplomacy, direct cargo unload and improvements. Keep
   checksum negotiation and packet storage in the network layer.
 * **Restoration.** Move first-tick repairs and pending work behind a
   portable save interface. Compare an entire restored match with
@@ -225,11 +228,9 @@ not load a campaign or run an entire network match. The integrated game
 remains necessary to check those paths. For a new phase, test both the
 phase in isolation and the same ordering in this fixture.
 
-In round 128 the shared driver reads session services and pinned rules from
-the same world. It sequences civilization work, weather and AI decisions.
-StormState owns movement and lifetime, but gamecpp/weather.rs still stores
-that state and restores geometry from a legacy visual record. Deleting the
-StormHost methods alone does not establish independence at load time.
+In round 128 the shared driver began reading session services and pinned
+rules from the same world. Round 144 moved live storm state to the
+simulation. A legacy save can still supply geometry from a visual record.
 Check missing visual effects as well as ordinary save repair.
 
 Keep three acceptance checks separate.
