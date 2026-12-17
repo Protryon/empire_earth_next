@@ -953,6 +953,8 @@ mod tests {
         assert_eq!(binary.position().unwrap(), 1);
         binary.read_to_end(&mut raw).unwrap();
         assert_eq!(raw, b"\r\ny");
+        // closed before the directory goes: Windows does not delete a file another handle holds open
+        drop(binary);
         assert!(Stream::open(&join(&game, "none"), b"rb").is_err());
         // a text-mode write: Windows' CRT writes CR LF, POSIX the bytes
         let mut w = Stream::open(&file, b"w").unwrap();
