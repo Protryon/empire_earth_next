@@ -18,7 +18,6 @@ use crate::{
     world::Unit,
     World,
 };
-use std::collections::BTreeSet;
 
 impl NativeSetup {
     pub fn unit(&self, id: SavedUnitId) -> Option<&Unit> {
@@ -41,9 +40,10 @@ impl NativeSetup {
         for ((state, _), order) in self.pending.players.iter().zip(&roster.players) {
             let staged = &state.staged;
             let owner = staged.player.player;
-            if order.len() != staged.units.len() || order.len() != staged.player.unit_count as usize {
+            if order.len() != staged.units.len() {
                 return Err("native owner count mismatch");
             }
+            staged.player.check_chain(order)?;
             for (base, complex) in &staged.units {
                 allocate(world, owner, base, complex.as_deref())?;
             }
@@ -132,23 +132,15 @@ fn link(world: &mut World, owner: PlayerId, order: &[SavedUnitId]) -> Result<(),
         return Ok(());
     }
     let mut counts = [0u32; EE_UNITS_PLAYER_UNIT_BUCKETS];
-    let mut prev = None;
-    let mut seen = BTreeSet::new();
     let mut units = Vec::with_capacity(order.len());
     let mut heads = Vec::new();
     for &id in order {
-        if id.player() != Some(owner) || !seen.insert(id) {
-            return Err("invalid native owner order");
-        }
         let handle = world.units().get_by_saved(id).ok_or("missing native owner member")?.as_handle();
         let bucket = id.sequence() as usize % counts.len();
         if counts[bucket] == 0 {
             heads.push((bucket, handle));
-        } else if prev != Some(bucket) {
-            return Err("split native owner bucket");
         }
         counts[bucket] += 1;
-        prev = Some(bucket);
         units.push(handle);
     }
     let player = world.player_mut(owner).ok_or("missing native owner")?;
