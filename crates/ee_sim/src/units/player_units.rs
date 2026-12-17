@@ -1172,7 +1172,7 @@ fn register_completion(
     step: &mut super::step::UnitStep<'_>,
     player: u64,
     pending: Option<wonders::Pending>,
-) -> std::ops::ControlFlow<wonders::Pause, (u32, bool)> {
+) -> std::ops::ControlFlow<(u32, bool), wonders::Pause> {
     use super::player::PlayerQuery;
     use std::ops::ControlFlow::{Break, Continue};
     let power = pending.or_else(|| {
