@@ -302,7 +302,7 @@ pub(crate) fn published_map(world: &crate::World) -> Option<&Map> {
 
 /// An empty published slot must not expose a staged editor map.
 pub(crate) fn storm_map(world: &crate::World) -> Option<&Map> {
-    if WorldView::from_world(world).is_none() && world.shared.clock.standalone_speed().is_some() {
+    if world.standalone_match() {
         return Some(world.map().expect("standalone storm movement requires an installed map"));
     }
     published_map(world)

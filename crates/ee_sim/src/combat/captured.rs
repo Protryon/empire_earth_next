@@ -512,7 +512,7 @@ pub(super) fn attack_factor_in(
         let view = crate::world::WorldView::from_world(w);
         let [p, q] = if let Some(view) = &view {
             players.map(|id| view.player(id as usize).map_or(0, |p| p.handle()))
-        } else if w.shared.clock.standalone_speed().is_some() {
+        } else if w.standalone_match() {
             players.map(|id| {
                 crate::ids::PlayerId::from_index(id as usize)
                     .and_then(|seat| w.player(seat))
