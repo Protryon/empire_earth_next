@@ -484,7 +484,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM as _, ..Default::default() };
     let beam = construct(&MockUnits, token, &args, &fields, Geometry::Beam { tag: 7 });
     let tracer = effect_obj::with_record(beam, |r| r.tracer).unwrap();
-    effect_obj::ee_gfx_effect_release(beam);
+    beam.release();
 
     assert_eq!(tracer.weapon_tag_point, 7);
     assert_eq!(tracer.target_point, Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });

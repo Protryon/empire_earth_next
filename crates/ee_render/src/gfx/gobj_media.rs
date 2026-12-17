@@ -214,7 +214,7 @@ impl PartModels for CacheParts {
 }
 
 fn load_model(load: &EeGfxGobjLoad<'_>, name: &[u8], shared: &[(u32, i32)]) -> Option<ModelHandle> {
-    let model = cache().load(load.collision, load.data_path, name, shared)?;
+    let model = cache().load(load.collision, load.data_path, name, shared).ok()?;
     cache().reference(model);
     Some(model)
 }

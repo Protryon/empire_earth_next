@@ -117,18 +117,6 @@ mod stubs {
         unreachable!("Verify: no C++ in the tests")
     }
 
-    pub(crate) fn eff_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_at(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffAt: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_get(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffGet: no C++ in the tests")
-    }
-
     pub(crate) fn sound_object_get(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("SoundObjectGet: no C++ in the tests")
     }
@@ -185,19 +173,12 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use std::ffi::c_void;
-
     use ee_base::math::types::{Ge3DPoint, GeTransformation};
-    use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
     use super::super::records as rec;
     use super::super::{map, P};
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
-
-    fn v(p: P) -> *mut c_void {
-        p as *mut c_void
-    }
 
     /// A pointer argument as the C++ cast it.
     fn at<'a, T>(x: i64) -> &'a mut T {
@@ -258,11 +239,6 @@ mod imp {
             |rec| rec.links.mModel,
         )
         .raw()
-    }
-
-    /// `gWorld.mEffectManager->mRust`.
-    fn effects() -> Option<&'static EeGfxEffectManager> {
-        super::super::fx_world::current()
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
@@ -498,46 +474,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `EffUnit`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_unit_effect(
-                effects(),
-                v(p),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[1] as usize),
-                b(a[2]),
-                a[3] as i32,
-                a[4] as i32,
-            ) as i64
-        }
-    }
-
-    /// `EffAt`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_at(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_unit_to_point(
-                effects(),
-                v(p),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
-                a[3] as i32,
-            ) as i64
-        }
-    }
-
-    /// `EffGet`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_get(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        effects().and_then(|m| m.find(a[0] as u32)).map_or(0, |e| e.key() as i64)
     }
 
     /// `SoundObjectGet`.

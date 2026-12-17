@@ -241,7 +241,7 @@ fn load_game(
             );
         }
     } else {
-        crate::gamecpp::utilities::ee_gamecpp_exit_game();
+        crate::gamecpp::utilities::exit_game();
         crate::gamecpp::server_direct::error_display(
             &crate::gamecpp::wstr::bytes(error.0),
             Some(load_game_error_done),

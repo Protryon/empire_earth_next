@@ -13,13 +13,13 @@ use crate::dx7::api::*;
 #[cfg(not(test))]
 use crate::dx7::screen::WindowParams;
 use crate::dx7::screen::{self, CaptureState, ScreenHost, SurfaceHost, VideoMode};
-use crate::dx7::surfobj::DxObjects;
+use crate::dx7::surfobj::{DxObjects, GameObjects};
 
 /// The screen.
-pub struct EeDx7Screen {
-    objects: &'static dyn DxObjects,
-    /// The C++ screen (`this`): the parent its surfaces record.
-    owner: H,
+pub struct EeDx7Screen<D: DxObjects = GameObjects> {
+    objects: &'static D,
+    /// The screen's `GEScreen` (`this`): the parent its surfaces record.
+    owner: D::Screen,
     /// `mModes`.
     pub modes: Vec<VideoMode>,
     /// `mDesktopRectangle` (a `GERectangle`: bottom, left, right, top).
@@ -40,9 +40,20 @@ pub struct EeDx7Screen {
 }
 
 /// `sScreens`: the screens (their owners) in creation order. Nothing in the game reads the list: only the tests and
-/// the replays check it.
+/// the replays keep it ([`DxObjects::list_screen`]).
 #[cfg(test)]
 static SCREENS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// A screen joins (`listed`) or leaves `sScreens` (the tests' and the replays' [`DxObjects::list_screen`]).
+#[cfg(test)]
+pub(crate) fn list_screen(owner: usize, listed: bool) {
+    let mut screens = SCREENS.lock().unwrap();
+    if listed {
+        screens.push(owner);
+    } else if let Some(i) = screens.iter().position(|s| *s == owner) {
+        screens.remove(i);
+    }
+}
 /// The fakes' display's capture count (the game's is the display's: [`Gx::capture_state`]).
 #[cfg(test)]
 static TEST_CAPTURE: Mutex<CaptureState> = Mutex::new(CaptureState { captured: 0, first_attached: false });
@@ -77,44 +88,43 @@ pub(crate) fn reset_capture_state() {
 }
 
 /// The surface calls of a screen's `CreateSurface`: they reach the objects only, never the screen's state.
-struct Surfaces {
-    objects: &'static dyn DxObjects,
-    owner: H,
+struct Surfaces<D: DxObjects> {
+    objects: &'static D,
+    owner: D::Screen,
 }
 
-impl SurfaceHost for Surfaces {
-    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H {
-        // SAFETY: `gx_surface` is the GX surface just made; the parent is this live screen
-        unsafe { self.objects.surface_new(surface_h(gx_surface), desc, self.owner) }
+impl<D: DxObjects> SurfaceHost for Surfaces<D> {
+    type Surface = D::Surface;
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> D::Surface {
+        self.objects.surface_new(gx_surface, desc, self.owner)
     }
-    fn push_attached(&mut self, parent: H, child: H) {
-        // SAFETY: both are surfaces this screen just made and holds; neither is borrowed here
-        unsafe { self.objects.push_attached(parent, child) };
+    fn push_attached(&mut self, parent: D::Surface, child: D::Surface) {
+        // both are surfaces this screen just made and holds; neither is borrowed here
+        self.objects.push_attached(parent, child);
     }
 }
 
 /// The constructor's probe over the screen being made.
-struct Probe<'a> {
-    screen: &'a mut EeDx7Screen,
+struct Probe<'a, D: DxObjects> {
+    screen: &'a mut EeDx7Screen<D>,
 }
 
-impl SurfaceHost for Probe<'_> {
-    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H {
+impl<D: DxObjects> SurfaceHost for Probe<'_, D> {
+    type Surface = D::Surface;
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> D::Surface {
         self.screen.surfaces().new_surface(gx_surface, desc)
     }
-    fn push_attached(&mut self, parent: H, child: H) {
+    fn push_attached(&mut self, parent: D::Surface, child: D::Surface) {
         self.screen.surfaces().push_attached(parent, child);
     }
 }
 
-impl ScreenHost for Probe<'_> {
-    fn surface_gx(&mut self, surface: H) -> Option<GxSurface> {
-        // SAFETY: a surface the probe made and holds, not borrowed here
-        unsafe { self.screen.objects.surface_gx(surface) }
+impl<D: DxObjects> ScreenHost for Probe<'_, D> {
+    fn surface_gx(&mut self, surface: D::Surface) -> Option<GxSurface> {
+        self.screen.objects.surface_gx(surface)
     }
-    fn surface_dereference(&mut self, surface: H) {
-        // SAFETY: the surface is live and the probe holds its reference
-        unsafe { self.screen.objects.surface_dereference(surface) };
+    fn surface_dereference(&mut self, surface: D::Surface) {
+        self.screen.objects.surface_dereference(surface);
     }
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool) {
         self.screen.can_min_filter = min_filter;
@@ -126,20 +136,18 @@ impl ScreenHost for Probe<'_> {
     fn set_current_mode(&mut self, index: u32) {
         self.screen.current_mode = index as u32;
     }
-    fn create_probe_window(&mut self) -> (i32, H) {
+    type Window = D::Window;
+    fn create_probe_window(&mut self) -> (i32, Option<D::Window>) {
         self.screen.objects.probe_window()
     }
-    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        // SAFETY: the probe window, live until `delete_window`
-        unsafe { self.screen.capture(gx, host, window, false) }
+    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
+        self.screen.capture(gx, host, window, false)
     }
-    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        // SAFETY: as `capture_window`
-        unsafe { self.screen.release(gx, host, window) }
+    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
+        self.screen.release(gx, host, window)
     }
-    fn delete_window(&mut self, window: H) {
-        // SAFETY: `window` is the probe window, not used again
-        unsafe { self.screen.objects.window_delete(window) };
+    fn delete_window(&mut self, window: D::Window) {
+        self.screen.objects.window_delete(window);
     }
     fn dispatch_window_events(&mut self) {
         self.screen.objects.dispatch_events();
@@ -157,13 +165,13 @@ impl ScreenHost for Probe<'_> {
     }
 }
 
-impl EeDx7Screen {
+impl<D: DxObjects> EeDx7Screen<D> {
     /// The screen's display (`mDirectDraw`).
     pub fn display(&self) -> GxDisplay {
         self.display
     }
 
-    fn surfaces(&self) -> Surfaces {
+    fn surfaces(&self) -> Surfaces<D> {
         Surfaces { objects: self.objects, owner: self.owner }
     }
 
@@ -171,8 +179,8 @@ impl EeDx7Screen {
     /// queries follow in [`Self::start`] (once the screen is in place). `owner` is the screen's handle among
     /// `objects`' (its surfaces' parent).
     pub fn create(
-        objects: &'static dyn DxObjects,
-        owner: H,
+        objects: &'static D,
+        owner: D::Screen,
         display: GxDisplay,
         name: &str,
         attached_to_desktop: bool,
@@ -208,30 +216,17 @@ impl EeDx7Screen {
         } else {
             screen::test_32bit_support(gx, host, &mut probe, dd);
         }
-        #[cfg(test)]
-        SCREENS.lock().unwrap().push(owner.addr());
-        #[cfg(not(test))]
-        let _ = owner;
+        probe.screen.objects.list_screen(owner, true);
     }
 
     /// `~DX7Screen`: leaves the screen list and releases the device.
     pub fn destroy<G: Gx>(self, gx: &mut G) {
-        #[cfg(test)]
-        {
-            let owner = self.owner.addr();
-            let mut screens = SCREENS.lock().unwrap();
-            if let Some(i) = screens.iter().position(|s| *s == owner) {
-                screens.remove(i);
-            }
-        }
+        self.objects.list_screen(self.owner, false);
         gx.release_display(self.display());
     }
 
-    /// `Capture`: takes the screen for `window` (a `GEWindow*`), full-screen exclusive or windowed.
-    ///
-    /// # Safety
-    /// `window` is a live window of the screen's objects.
-    pub unsafe fn capture<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H, exclusive: bool) -> i32 {
+    /// `Capture`: takes the screen for `window`, full-screen exclusive or windowed.
+    pub fn capture<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window, exclusive: bool) -> i32 {
         let os = self.objects.window_os(window);
         let mut state = gx.capture_state();
         let (dd, attached) = (self.display(), self.attached_to_desktop);
@@ -241,10 +236,7 @@ impl EeDx7Screen {
     }
 
     /// `Release`: back to the normal cooperative level; uncounts the capture.
-    ///
-    /// # Safety
-    /// As [`Self::capture`].
-    pub unsafe fn release<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
+    pub fn release<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
         let os = self.objects.window_os(window);
         let mut state = gx.capture_state();
         let result = screen::release(gx, host, self.display(), os, &mut state, &mut self.full_screen);
@@ -259,7 +251,7 @@ impl EeDx7Screen {
         gx: &mut G,
         host: &mut O,
         description: &mut SurfaceDescription,
-        out: &mut H,
+        out: &mut Option<D::Surface>,
     ) -> i32 {
         let mut surfaces = self.surfaces();
         screen::create_surface(gx, host, &mut surfaces, self.display(), description, out)
@@ -345,12 +337,11 @@ pub use ffi::*;
 
 #[cfg(not(test))]
 mod ffi {
-    use core::ffi::c_void;
-
     use super::*;
-    /// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
-    pub type EeDx7NewWindowFn = unsafe fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
-    pub type EeDx7WindowErrorFn = unsafe fn(error: *const core::ffi::c_char);
+    /// The game's side of `CreateAWindow`: the window's constructor (a `GEWindow` over the platform window) and the
+    /// failure's debug line (the platform's error).
+    pub type EeDx7NewWindowFn = fn(window: H, width: u32, height: u32, style: u32) -> H;
+    pub type EeDx7WindowErrorFn = fn(error: &str);
 
     use ee_base::plat_winit::{self as plat, GameWindow};
 
@@ -376,16 +367,12 @@ mod ffi {
             }
         }
         fn failed(&mut self) {
-            let message =
-                std::ffi::CString::new(std::mem::take(&mut self.last_error).replace('\0', " ")).unwrap_or_default();
-            unsafe {
-                (self.error)(message.as_ptr());
-                // Windows: the system's last error (POSIX has none to record)
-                #[cfg(windows)]
-                ee_base::error::record_native_error(
-                    std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32),
-                );
-            }
+            (self.error)(&std::mem::take(&mut self.last_error));
+            // Windows: the system's last error (POSIX has none to record)
+            #[cfg(windows)]
+            ee_base::error::record_native_error(
+                std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32),
+            );
             ee_base::error::native_error();
         }
         fn shown(&mut self) {
@@ -393,14 +380,14 @@ mod ffi {
             ee_base::ts::dispatch_window_events();
         }
         fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {
-            unsafe { (self.new_window)(window, width, height, style) }
+            (self.new_window)(window, width, height, style)
         }
     }
 
     /// `DX7Screen::CreateAWindow(inOrigin, inWidth, inHeight, inClassName, inTitle, outWindow, inStyle, inParent)` (the
     /// class name and the parent are unused, as they were).
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn ee_dx7sc_create_window(
+    pub fn ee_dx7sc_create_window(
         sim: bool,
         x: f32,
         y: f32,
@@ -408,12 +395,12 @@ mod ffi {
         height: u32,
         title: &str,
         style: u32,
-        out_window: *mut *mut c_void,
+        out_window: &mut H,
         new_window: EeDx7NewWindowFn,
         error: EeDx7WindowErrorFn,
     ) -> i32 {
         let mut calls = PlatWindowCalls { title, new_window, error, last_error: String::new() };
-        create_window(&mut calls, sim, x, y, width, height, style, &mut *out_window)
+        create_window(&mut calls, sim, x, y, width, height, style, out_window)
     }
 }
 

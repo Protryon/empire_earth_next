@@ -56,7 +56,6 @@ const DB_TEXTURE_NAME_ROOM: usize = 256;
 // ee/EETerrainColorTable.h, derive from these records and are never constructed in C++)
 
 /// `EETerrainTable`'s members after its records.
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameTerrainMembers {
     pub mName: UString,
@@ -76,7 +75,6 @@ pub struct EeGameTerrainMembers {
 }
 
 /// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members.
-#[repr(C)]
 pub struct EeGameTerrain {
     pub fields: EeDataTerrainFields,
     pub usage: MediaUse,
@@ -84,14 +82,12 @@ pub struct EeGameTerrain {
 }
 
 /// `EECliffTerrainTable`'s members after its record.
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameCliffMembers {
     pub mName: UString,
 }
 
 /// An `EECliffTerrainTable` (db\dbcliffterrain.dat's row).
-#[repr(C)]
 pub struct EeGameCliff {
     pub fields: EeDataCliffTerrainFields,
     pub members: EeGameCliffMembers,
@@ -106,7 +102,6 @@ pub struct EeGameButton {
 }
 
 /// An `EETerrainColorTable` (one colour of the terrain palette).
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameTerrainColor {
     pub mColor: GeColor,
@@ -398,7 +393,7 @@ fn texture_at(t: P, i: i32) -> Option<AnimatedTextureId> {
 
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
-pub fn ee_gamecpp_db_terrain_load(file: FileHandle) -> i32 {
+pub fn terrain_load(file: FileHandle) -> i32 {
     super::globals::set!(gDefaultTerrain, -1);
     let base = Cell::new(0 as i32);
     let terrain = Cell::new(0 as P);
@@ -444,7 +439,7 @@ pub fn ee_gamecpp_db_terrain_load(file: FileHandle) -> i32 {
 }
 
 /// EETerrainTable::Unload: every terrain's textures released, the terrains destroyed, the table emptied.
-pub fn ee_gamecpp_db_terrain_unload() {
+pub fn terrain_unload() {
     let count = terrains().len();
     for i in 0..count {
         let t = terrains().at(i) as P;
@@ -461,7 +456,7 @@ pub fn ee_gamecpp_db_terrain_unload() {
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
-pub fn ee_gamecpp_db_terrain_dump(file: FileHandle) {
+pub fn terrain_dump(file: FileHandle) {
     print(file, b"\n\n**********Terrain Table*********\n\n");
     let count = terrains().len() as u32;
     for i in 0..count {
@@ -493,7 +488,7 @@ fn attach(t: P, set: &mut TerrainTextureSet) {
 
 /// EETerrainTable::Load(GETerrainMesh&) (`load`) and Unload(GETerrainMesh&): the first reference loads the textures
 /// and attaches them to the map's terrain's texture set (`render`'s); the last detaches and releases them.
-pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, render: &mut TerrainRender, load: bool) {
+pub fn terrain_mesh(terrain: *mut c_void, render: &mut TerrainRender, load: bool) {
     let t = terrain as P;
     if t == 0 {
         return;
@@ -503,7 +498,7 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, render: &mut TerrainRend
     let id = TextureSetId(terrain_obj(t).members.mTextureSetID as u32);
     if load {
         let load_step = || {
-            ee_gamecpp_db_terrain_textures(t as *mut c_void);
+            terrain_textures(t as *mut c_void);
             Ok::<(), std::convert::Infallible>(())
         };
         let after = || {
@@ -532,7 +527,7 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, render: &mut TerrainRend
 }
 
 /// EETerrainTable::AttachTextures: the loaded textures (columns mirrored) into a texture set, once any load is done.
-pub fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: &mut TerrainTextureSet) {
+pub fn terrain_attach(terrain: *mut c_void, texture_set: &mut TerrainTextureSet) {
     let t = terrain as P;
     let lock = TablesLock;
     let usage = &terrain_obj(t).usage;
@@ -547,7 +542,7 @@ pub fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: &mut Terr
 /// EETerrainTable::LoadTexture: one terrain texture (the renderer's, R4.5b step 5 part 2) with its terrain stage
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
-pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextureId> {
+pub fn terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextureId> {
     let mip = if super::global_objects::with_settings(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
     let load = EeGfxTextureLoad {
         pixel_depth: pixel_depth(),
@@ -600,11 +595,11 @@ pub(crate) fn terrain_preview_name(t: P) -> Option<String> {
 }
 
 fn load_texture(t: P, n: i32) -> Option<AnimatedTextureId> {
-    ee_gamecpp_db_terrain_texture(t as *mut c_void, &texture_file(t, n))
+    terrain_texture(t as *mut c_void, &texture_file(t, n))
 }
 
 /// EETerrainTable::LoadTextures: every texture of the grid (numbered _n, from the last down).
-pub fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
+pub fn terrain_textures(terrain: *mut c_void) {
     let t = terrain as P;
     let f = *terrain_fields(t);
     let count = f.mRows.wrapping_mul(f.mColumns) as u32 as usize;
@@ -614,7 +609,7 @@ pub fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
 // ---- the cliff terrains
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
-pub fn ee_gamecpp_db_cliff_load(file: FileHandle) -> i32 {
+pub fn cliff_load(file: FileHandle) -> i32 {
     let mut found = false;
     read_records(
         file,
@@ -657,7 +652,7 @@ fn cliff_delete(c: P) {
 }
 
 /// EECliffTerrainTable::Unload: every cliff terrain destroyed, the table emptied; 0.
-pub fn ee_gamecpp_db_cliff_unload() -> i32 {
+pub fn cliff_unload() -> i32 {
     let count = cliff_terrains().len();
     for i in 0..count {
         cliff_delete(cliff_terrains().at(i) as P);
@@ -702,7 +697,7 @@ impl Drop for EeGameButton {
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
-pub fn ee_gamecpp_db_button_load(file: FileHandle) -> i32 {
+pub fn button_load(file: FileHandle) -> i32 {
     read_records(
         file,
         ee_data::tables::DbButton::SIZE,
@@ -720,12 +715,12 @@ pub fn ee_gamecpp_db_button_load(file: FileHandle) -> i32 {
 }
 
 /// EEButtonObject::Unload: every button image destroyed, the table emptied.
-pub fn ee_gamecpp_db_button_unload() {
+pub fn button_unload() {
     buttons().reset(0);
 }
 
 /// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
-pub fn ee_gamecpp_db_button_dump(file: FileHandle) {
+pub fn button_dump(file: FileHandle) {
     print(file, b"\n\n**********Button Database Table*********\n\n");
     for row in buttons().snapshot() {
         let count = row.count() as i32;
@@ -801,7 +796,7 @@ fn button_load_texture(b: &EeGameButton) -> Result<(), MissingTexture> {
 struct MissingTexture;
 
 /// Reload referenced button textures under the table lock and return the first error.
-pub fn ee_gamecpp_db_button_reload() -> i32 {
+pub fn button_reload() -> i32 {
     let mut description = EeGeTextureDescription {
         surface_volatility: 1,
         frame_format: 0,
@@ -834,8 +829,8 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
 // ---- the animal types
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
-pub fn ee_gamecpp_db_animal_load(file: FileHandle) -> i32 {
-    ee_gamecpp_db_animal_unload();
+pub fn animal_load(file: FileHandle) -> i32 {
+    animal_unload();
     read_records(
         file,
         ee_data::tables::DbAnimal::SIZE,
@@ -872,7 +867,7 @@ pub fn ee_gamecpp_db_animal_load(file: FileHandle) -> i32 {
 }
 
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
-pub fn ee_gamecpp_db_animal_unload() {
+pub fn animal_unload() {
     for animal in animals().take().into_iter().rev() {
         for sound in animal.sounds.into_iter().rev() {
             crate::preload_media::media_load(sound, false);
@@ -902,7 +897,7 @@ fn verify(ok: bool, line: u32) {
 
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette texture (16 per row; each
 /// component / 255); the texture load status.
-pub fn ee_gamecpp_db_colors_load() -> i32 {
+pub fn colors_load() -> i32 {
     let mut description = SurfaceDescription {
         mType: DC_SYSTEM_MEMORY,
         mPixelFormat: DC_A8R8G8B8,
@@ -947,7 +942,7 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
 }
 
 /// EETerrainColorTable::Unload: every colour destroyed, the table emptied.
-pub fn ee_gamecpp_db_colors_unload() {
+pub fn colors_unload() {
     let count = terrain_colors().len();
     for i in 0..count {
         let c = terrain_colors().at(i);

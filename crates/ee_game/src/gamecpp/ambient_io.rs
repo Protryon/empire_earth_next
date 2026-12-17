@@ -194,7 +194,7 @@ impl AmbientHost for AmbientIoHost {
             snd(s).mSound = crate::preload_media::sound_get(index);
             if snd(s).mSound != 0 {
                 loaded = true;
-                crate::preload_media::sound_load_media(snd(s).mSound);
+                let _ = crate::preload_media::sound_load_media(snd(s).mSound);
                 looping = Some(crate::preload_media::sound_fields(snd(s).mSound).mLooping);
             }
         }

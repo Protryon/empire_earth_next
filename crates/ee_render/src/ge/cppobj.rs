@@ -274,6 +274,18 @@ impl<T> Clone for Slot<T> {
 
 impl<T> Copy for Slot<T> {}
 
+impl<T> PartialEq for Slot<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<T> core::fmt::Debug for Slot<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Slot({:#x})", self.handle())
+    }
+}
+
 impl<T> Slot<T> {
     /// The slot at `handle` (None for 0).
     ///
@@ -281,6 +293,11 @@ impl<T> Slot<T> {
     /// `handle` is 0 or a live slot holding null or a live object, both live while the value is used.
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(std::ptr::with_exposed_provenance_mut::<*mut T>(handle)).map(Self)
+    }
+
+    /// The slot's address (the `GEWindow*`, the `GETextureManager*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
     }
 
     /// The object's address (null before it is made).
@@ -346,39 +363,33 @@ pub mod made {
     /// `new GETexture(manager)`: a texture shell (one reference) over its object, served by the game's host; its
     /// last reference destroys the object ([`CppCounted`]'s drop).
     #[cfg(not(test))]
-    pub fn texture_make(manager: *mut c_void) -> *mut c_void {
-        texture_shell_make(manager).0.pointer()
-    }
-
-    /// [`texture_make`]'s shell.
-    #[cfg(not(test))]
-    fn texture_shell_make(manager: *mut c_void) -> TextureShell {
+    pub fn texture_make(manager: usize) -> TextureShell {
         use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
         TextureShell(CppCounted::make(CountedKind::Texture, |owner| {
-            Box::into_raw(EeGeTexture::new(&GameTextureHost, owner, manager as usize)).cast()
+            Box::into_raw(EeGeTexture::new(&GameTextureHost, owner, manager)).cast()
         }))
     }
 
     /// `new GETexture(surface, manager)`.
     #[cfg(not(test))]
-    pub fn texture_make_on_surface(surface: SurfaceShell, manager: *mut c_void) -> *mut c_void {
-        let texture = texture_shell_make(manager);
+    pub fn texture_make_on_surface(surface: SurfaceShell, manager: usize) -> TextureShell {
+        let texture = texture_make(manager);
         texture.get().construct_on_surface(surface.handle());
-        texture.0.pointer()
+        texture
     }
 
     /// `new GESurface(gx_surface, desc, parent)`.
     #[cfg(not(test))]
     pub fn surface_make(
-        gx_surface: *mut c_void,
+        gx_surface: Option<crate::dx7::api::GxSurface>,
         desc: &crate::dx7::api::SurfaceDescription,
-        parent: *mut c_void,
-    ) -> *mut c_void {
+        parent: ScreenShell,
+    ) -> SurfaceShell {
         let surface = CppCounted::make(CountedKind::Surface, |owner| {
-            crate::dx7::surfobj::ee_dx7sf_new(std::ptr::with_exposed_provenance_mut(owner), gx_surface, desc, parent)
-                .cast()
+            let owner = NonNull::new(std::ptr::with_exposed_provenance_mut(owner)).expect("an Arc");
+            crate::dx7::surfobj::ee_dx7sf_new(SurfaceShell(Shared(owner)), gx_surface, desc, parent).cast()
         });
-        surface.pointer()
+        SurfaceShell(surface)
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
@@ -397,11 +408,12 @@ pub mod made {
             rasterizer_index: 0,
             dx7: None,
         }));
-        let dx7 = EeDx7Screen::create(&GameObjects, s.cast(), dd, name, attached, shares_primary);
+        let owner = ScreenShell(NonNull::new(s).expect("a box"));
+        let dx7 = EeDx7Screen::create(&GameObjects, owner, dd, name, attached, shares_primary);
         // SAFETY: the screen was just made; its record is borrowed for the constructor only
         let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
         dx7.start(&mut RawGx, &mut RawHost);
-        ScreenShell(NonNull::new(s).expect("a box"))
+        owner
     }
 
     /// `delete (GEScreen*)p`.

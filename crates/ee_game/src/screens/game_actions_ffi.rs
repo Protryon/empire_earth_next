@@ -13,8 +13,8 @@ mod sys {
     pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
     pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_client_reset_fast;
     pub(crate) use crate::gamecpp::session_objs::{boot, reconnect_wait_timed_out};
-    pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
-    pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
+    pub(crate) use crate::gamecpp::utilities::first_selected_unit;
+    pub(crate) use crate::gamecpp::utilities::order_at_cursor;
 }
 
 use super::hud_views::{dispatch, ScreenWorld};
@@ -659,7 +659,7 @@ fn direct_case(
         }
         EE_SCREENS_GAH_FS_CALL => {
             let mut out: *mut c_void = core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize);
-            let res = sys::ee_gamecpp_first_selected_unit(screen.owner?, &mut out) as i64;
+            let res = sys::first_selected_unit(screen.owner?, &mut out) as i64;
             i[1] = out as usize as i64;
             res
         }
@@ -768,7 +768,7 @@ fn direct_case(
                         &owned_session
                     }
                 };
-                sys::ee_gamecpp_order_at_cursor(
+                sys::order_at_cursor(
                     owner,
                     session,
                     pt.as_ptr().cast(),

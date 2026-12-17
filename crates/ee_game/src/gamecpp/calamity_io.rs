@@ -65,7 +65,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
         let mut r = crate::gamecpp::records::calamity_links(self.calamity).mRectangle;
         let mut file = self.file.0;
         if self.loading {
-            let code = rect_load(&mut r, &mut file).code();
+            let code = rect_load(&mut file).map(|v| r = v).code();
             crate::gamecpp::records::edit_calamity(self.calamity, |h| h.links.mRectangle = r);
             code
         } else {
@@ -111,7 +111,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
 fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loading: bool) -> i32 {
     if loading {
-        point_3d_load(p, &mut file).code()
+        point_3d_load(&mut file).map(|v| *p = v).code()
     } else {
         point_3d_save(p, &mut file).code()
     }

@@ -9,8 +9,6 @@
 //! `managers.rs`'s process-wide state.
 
 use std::collections::BTreeMap;
-#[cfg(not(test))]
-use std::ffi::c_void;
 
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
@@ -24,9 +22,8 @@ const PACK_NAME_CAPACITY: usize = 1024;
 /// The texture manager's dump heading.
 const TEXTURE_DUMP_HEADER: &[u8] = b"\n\n*********Texture Manager - Current Loaded Files In Memory*********\n\n";
 
-/// `GESurfaceDescription`. The DX7 plug-in's `dx7::api::SurfaceDescription` mirrors it field for field (and pins
-/// the layout); the two convert by value.
-#[repr(C)]
+/// `GESurfaceDescription`. The DX7 plug-in's `dx7::api::SurfaceDescription` mirrors it field for field; the two
+/// convert by value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeSurfaceDescription {
     /// `mType`: 5 texture, 6 texture with a mip chain.
@@ -120,8 +117,8 @@ pub struct TextureLoad<'a> {
     pub frame_format: u32,
 }
 
-/// The calls the texture manager makes on the objects around it. Locks, files, surfaces, screens and textures are
-/// their addresses (`usize`); a texture is one the manager caches or was handed. The search path is the host's
+/// The calls the texture manager makes on the objects around it. Its lock is the host's [`ManagerHost::Lock`];
+/// files, surfaces, screens and textures are their addresses (`usize`); a texture is one the manager caches or was handed. The search path is the host's
 /// [`ManagerHost::Path`], which the manager holds (a clone is `path->Reference()`, a drop `path->Dereference()`),
 /// and a dump goes to a [`ManagerHost::DumpFile`].
 pub trait ManagerHost: Sync + 'static {
@@ -129,14 +126,16 @@ pub trait ManagerHost: Sync + 'static {
     type Path: Clone;
     /// The file a dump writes to.
     type DumpFile: Copy;
+    /// The manager's lock (`TSCriticalSection`), dropped with the manager.
+    type Lock;
     /// `TSScheduler::CreateCriticalSection` (checked: always `kErrorOK`): the lock.
-    fn lock_create(&self) -> usize;
-    /// `TSScheduler::DestroyCriticalSection(lock)`.
-    fn lock_destroy(&self, lock: usize);
+    fn lock_create(&self) -> Self::Lock;
+    /// `TSScheduler::DestroyCriticalSection(lock)`, as the manager drops.
+    fn lock_destroy(&self, lock: &Self::Lock);
     /// `lock->Enter()`.
-    fn lock_enter(&self, lock: usize);
+    fn lock_enter(&self, lock: &Self::Lock);
     /// `lock->Leave()`.
-    fn lock_leave(&self, lock: usize);
+    fn lock_leave(&self, lock: &Self::Lock);
     /// `fprintf(*(FSFileSpec*)file, "%s", text)`: the dump's heading or one of its lines.
     fn dump_text(&self, file: Self::DumpFile, text: &[u8]);
     /// `GEFindTextureFile(path, name, &file)`: the decoded file, or the lookup's status.
@@ -198,7 +197,7 @@ pub struct EeGeTextureManager<H: ManagerHost> {
     /// `mTextures`: name -> texture (the cache's reference).
     textures: BTreeMap<Vec<u8>, usize>,
     /// `mCriticalSection`.
-    lock: usize,
+    lock: H::Lock,
     /// `mTexturePath` (referenced).
     path: Option<H::Path>,
     /// `mScreen`.
@@ -238,28 +237,21 @@ mod game_host {
         shell(texture).get()
     }
 
-    fn lock<'a>(lock: usize) -> &'a ReentrantMutex {
-        // SAFETY: a lock `lock_create` made and `lock_destroy` has not freed (the trait's contract)
-        unsafe { &*(lock as *const ReentrantMutex) }
-    }
-
     impl ManagerHost for GameManagerHost {
         type Path = SharedPath;
         type DumpFile = FileHandle;
 
-        fn lock_create(&self) -> usize {
-            Box::into_raw(Box::new(ReentrantMutex::new())) as usize
+        type Lock = ReentrantMutex;
+
+        fn lock_create(&self) -> ReentrantMutex {
+            ReentrantMutex::new()
         }
-        fn lock_destroy(&self, lock: usize) {
-            if lock != 0 {
-                drop(unsafe { Box::from_raw(lock as *mut ReentrantMutex) });
-            }
+        fn lock_destroy(&self, _lock: &ReentrantMutex) {}
+        fn lock_enter(&self, lock: &ReentrantMutex) {
+            lock.enter()
         }
-        fn lock_enter(&self, lock: usize) {
-            self::lock(lock).enter()
-        }
-        fn lock_leave(&self, lock: usize) {
-            self::lock(lock).leave()
+        fn lock_leave(&self, lock: &ReentrantMutex) {
+            lock.leave()
         }
         fn dump_text(&self, file: FileHandle, text: &[u8]) {
             managers::write_dump(file, text)
@@ -275,12 +267,12 @@ mod game_host {
             }
         }
         fn texture_new(&self, manager: usize) -> usize {
-            cppobj::made::texture_make(manager as *mut c_void) as usize
+            cppobj::made::texture_make(manager).shared().handle()
         }
         fn texture_new_on_surface(&self, manager: usize, surface: usize) -> usize {
             // SAFETY: the manager passes a live surface of its screen
             let surface = unsafe { cppobj::SurfaceShell::from_handle(surface) }.expect("a surface");
-            cppobj::made::texture_make_on_surface(surface, manager as *mut c_void) as usize
+            cppobj::made::texture_make_on_surface(surface, manager).shared().handle()
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
             shell(texture).shared().count()
@@ -461,7 +453,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `DumpAllLoadedMedia(file)`.
     pub fn dump(&self, file: H::DumpFile) {
         let host = self.host;
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         host.dump_text(file, TEXTURE_DUMP_HEADER);
         let mut at: Option<Vec<u8>> = None;
         while let Some((key, tex)) = next_after(&self.textures, at.as_deref()) {
@@ -469,7 +461,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             host.dump_text(file, text(&dump_line("texture", &key, count)));
             at = Some(key);
         }
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
     }
 
     /// `GetMemoryFootprint`.
@@ -506,7 +498,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     /// texture pack's first when the description takes it); None without a file or for a failed load.
     pub fn load(&mut self, name: &[u8], t: &EeGeTextureDescription) -> Option<usize> {
         let host = self.host;
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         let name = text(name);
         let stem = name[..texture_stem(name)].to_vec();
         let mut tex = self.textures.get(&stem).copied();
@@ -544,7 +536,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                 host.free_file(file);
             }
         }
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
         tex
     }
 
@@ -552,7 +544,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     /// filtered, clamped.
     pub fn make(&mut self, surface: usize) -> usize {
         let host = self.host;
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         let tex = host.texture_new_on_surface(self.owner, surface);
         let name = buffered(managers::next_made_texture_name(), MADE_NAME_CAPACITY);
         self.textures.insert(name, tex);
@@ -568,7 +560,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             host.set_texture_stage(tex, setting);
         }
         host.set_texture_managed(tex);
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
         tex
     }
 
@@ -584,7 +576,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
         let mut result = OK;
         let mut frames: Vec<usize> = Vec::new();
         let mut description = EeGeSurfaceDescription::default();
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         let mut at: Option<Vec<u8>> = None;
         while let Some((key, tex)) = next_after(&self.textures, at.as_deref()) {
             let cached = host.texture_facts(tex);
@@ -634,14 +626,14 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             }
             at = Some(key);
         }
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
         status(result)
     }
 
     /// `ReloadTexture(name, description)`: the cached texture `name` loaded again from its files.
     pub fn reload(&mut self, name: &[u8], t: &EeGeTextureDescription) -> Result<(), i32> {
         let host = self.host;
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         let name = text(name).to_vec();
         let result = match self.textures.get(&name).copied() {
             None => Err(NOT_FOUND),
@@ -674,7 +666,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
                 })
             }
         };
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
         result
     }
 
@@ -682,7 +674,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     pub fn remove_all(&mut self) -> Result<(), i32> {
         let host = self.host;
         let mut result = Ok(());
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         let mut at: Option<Vec<u8>> = None;
         while let Some((key, tex)) = next_after(&self.textures, at.as_deref()) {
             if let Err(e) = self.remove_entry(&key, tex) {
@@ -690,7 +682,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             }
             at = Some(key);
         }
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
         result
     }
 
@@ -698,7 +690,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     pub fn remove(&mut self, texture: usize) -> Result<(), i32> {
         let host = self.host;
         let mut result = Err(NOT_FOUND);
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         let mut at: Option<Vec<u8>> = None;
         while let Some((key, cached)) = next_after(&self.textures, at.as_deref()) {
             if cached == texture {
@@ -707,7 +699,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             }
             at = Some(key);
         }
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
         result
     }
 
@@ -720,7 +712,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `UpdateMIPFilterMode(mode)`: every texture filtering between MIP levels set to `mode`.
     pub fn update_mip_filter(&mut self, mode: u32) {
         let host = self.host;
-        host.lock_enter(self.lock);
+        host.lock_enter(&self.lock);
         let mut at: Option<Vec<u8>> = None;
         while let Some((key, tex)) = next_after(&self.textures, at.as_deref()) {
             if host.texture_stage(tex).mip_filter_mode != 0 {
@@ -728,7 +720,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             }
             at = Some(key);
         }
-        host.lock_leave(self.lock);
+        host.lock_leave(&self.lock);
     }
 }
 
@@ -737,7 +729,7 @@ impl<H: ManagerHost> Drop for EeGeTextureManager<H> {
     fn drop(&mut self) {
         let _ = self.remove_all();
         drop(self.path.take());
-        self.host.lock_destroy(self.lock);
+        self.host.lock_destroy(&self.lock);
     }
 }
 
