@@ -47,10 +47,7 @@ pub(super) fn start(step: &mut WarpStep<'_>) -> bool {
         };
         cu_misc::halt(game, complex);
     }
-    if step.class.effects[0] != 0
-        && crate::units::rec::with_unit_in(owner, step.links.mCasterUnit as u64, |_| ()).is_some()
-    {
-        let (_, handle) = super::calamity_warp_fx::launch(owner, &step.links, step.class);
+    if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, step.class) {
         step.links.mEffectHandle.mValue = handle;
     }
     true
@@ -81,16 +78,10 @@ fn blink_timer(class: &ClassSnapshot, f: &mut EeCalamityFields, elapsed: f32) ->
 
 #[cfg(not(test))]
 fn destroy_effect(step: &mut WarpStep<'_>) {
-    let handle = step.links.mEffectHandle.mValue;
-    if handle == 0 {
-        return;
+    if step.links.mEffectHandle.mValue != 0 {
+        step.links.retire_effect(step.owner, step.capture);
+        step.commit();
     }
-    if step.capture {
-        OrderObservation::DestroyEffect(handle).emit(step.owner);
-    }
-    step.owner.update(|world| world.destroy_effect(crate::world::effects::EffectHandle(handle)));
-    step.links.mEffectHandle.mValue = 0;
-    step.commit();
 }
 
 #[cfg(not(test))]
@@ -148,13 +139,16 @@ fn return_target(step: &mut WarpStep<'_>) {
 pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
     let owner = step.owner;
     let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
-    if !rec::with_unit_in(owner, target, |unit| unit.unit.mHitPoints > 0).unwrap_or(false) {
-        step.fields.mIntPlaceHolder2 = -1;
-        return true;
-    }
-    if tint_due(step.class, step.fields.mTimeAlive, elapsed) {
-        let effect = fx::tint(owner, &step.links, step.class);
-        play(step, effect, true);
+    match fx::status(owner, target, tint_due(step.class, step.fields.mTimeAlive, elapsed)) {
+        fx::Status::Dead => {
+            step.fields.mIntPlaceHolder2 = -1;
+            return true;
+        }
+        fx::Status::Tint(pose) => {
+            let effect = fx::tint(owner, pose, step.class);
+            play(step, effect, true);
+        }
+        fx::Status::Alive => {}
     }
     if depart_due(step.class, &step.fields) {
         depart(step);
@@ -162,10 +156,14 @@ pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
     if return_due(step.class, &step.fields) {
         return_target(step);
     }
-    if rec::with_unit_in(owner, target, |unit| unit.complex.mIsTinted).unwrap_or(false) {
+    let tinted = rec::with_world_unit_in(owner, target, |world, id, unit| {
+        unit.complex.mIsTinted.then(|| (id, world.shared.recording.active()))
+    })
+    .flatten();
+    if let Some((id, capture)) = tinted {
         if let Some(next) = blink_timer(step.class, &mut step.fields, elapsed) {
             step.commit();
-            fx::blink(owner, &step.links);
+            fx::blink(owner, id, capture);
             step.fields.mFloatPlaceHolder1 = next;
         }
     }

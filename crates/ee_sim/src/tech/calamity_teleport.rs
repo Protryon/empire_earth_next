@@ -95,11 +95,11 @@ fn arrive(
     owner: &dyn GameWorld,
     caster: u64,
     class: &ClassSnapshot,
-    (key, unit): (crate::ids::UnitId, u64),
-    [x, y]: [f32; 2],
+    key: crate::ids::UnitId,
+    request: crate::units::uc_produce::FindPlacement,
 ) -> bool {
-    let tile = [x, y].map(|x| ee_base::math::um::floor(x) as u32);
-    let Some(transform) = calamity_placement::find_placement(owner, class, unit, tile) else { return false };
+    let unit = request.unit;
+    let Some(transform) = calamity_placement::find_placement(owner, &request) else { return false };
     calamity_placement::set_transformation(owner, unit, &transform);
     UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
         UnitStep::retained(step.world, key).reserve_destination([transform.x(), transform.y(), transform.z()]);
@@ -120,25 +120,28 @@ fn arrive(
 #[cfg(not(test))]
 pub(super) fn jump(owner: &dyn GameWorld, links: &super::calamity_record::EeCalamityLinks, class: &ClassSnapshot) {
     let caster = links.mCasterUnit as u64;
-    let Some((origin, departure)) = rec::with_world_unit_in(owner, rec::UnitKey::ComplexOf(caster), |_, key, unit| {
-        let point = &unit.complex.mU0DC;
-        ((key, unit.as_handle()), [point.x, point.y])
-    }) else {
-        return;
-    };
     let at = links.mTargetLocation;
-    if arrive(owner, caster, class, origin, [at.x, at.y]) {
-        return;
+    let mut point = [at.x, at.y];
+    let mut original = None;
+    for _ in 0..2 {
+        let tile = point.map(|v| ee_base::math::um::floor(v) as u32);
+        let attempt = rec::with_world_unit_in(owner, rec::UnitKey::ComplexOf(caster), |world, key, unit| {
+            let fallback = &unit.complex.mU0DC;
+            (key, [fallback.x, fallback.y], calamity_placement::search(world, class, unit, tile))
+        });
+        let Some((key, fallback, request)) = attempt else { break };
+        original.get_or_insert(key);
+        if request.is_some_and(|request| arrive(owner, caster, class, key, request)) {
+            return;
+        }
+        // A placement can change the complex link. Re-resolve on retry,
+        // preserving the original part for a failed return.
+        point = fallback;
     }
-    // Placement may change the current complex link. Retry on the new
-    // part but retain the original one for a failed return.
-    let current =
-        rec::with_world_unit_in(owner, rec::UnitKey::ComplexOf(caster), |_, key, unit| (key, unit.as_handle()));
-    if current.is_some_and(|unit| arrive(owner, caster, class, unit, departure)) {
-        return;
-    }
-    if let Some(unit) = rec::with_world_unit_in(owner, origin.0, |_, _, unit| unit.as_handle()) {
-        crate::units::unit_calls::game::kill_for(owner, unit, true, false, false);
+    if let Some(key) = original {
+        if let Some(unit) = rec::with_world_unit_in(owner, key, |_, _, unit| unit.as_handle()) {
+            crate::units::unit_calls::game::kill_for(owner, unit, true, false, false);
+        }
     }
 }
 
