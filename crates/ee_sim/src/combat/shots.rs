@@ -101,6 +101,21 @@ pub(super) struct ShotStart {
     pub target: AttackTarget,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ShotAnimation {
+    Impact,
+    Rotting,
+}
+
+impl ShotAnimation {
+    pub(super) fn index(self) -> i32 {
+        match self {
+            Self::Impact => 4,
+            Self::Rotting => 5,
+        }
+    }
+}
+
 pub(super) enum ImpactEffect {
     Splash { graphic: u64, at: [f32; 3] },
     Death { graphic: u64, at: [f32; 3], project: bool },
@@ -119,16 +134,14 @@ fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
         None
     };
     shot.begin_impact(effect);
-    shot.set_animation(4);
-    shot.drop_path()
+    shot.animate(ShotAnimation::Impact)
 }
 
 fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
     let initial = start.flight;
     match initial.command {
         A_UNIT_ROTTING => {
-            shot.set_animation(5);
-            shot.begin_rotting();
+            shot.animate(ShotAnimation::Rotting);
         }
         A_HIT_TARGET => {
             let current = hit(shot, initial, start.impact);
@@ -140,19 +153,7 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
             } else {
                 shot.fire();
             }
-            let sight = shot.after_fire() > 0.;
-            if sight {
-                shot.sight_here(false);
-            }
-            shot.clear_health();
-            if sight {
-                shot.sight_here(true);
-            }
-            let (mut goal, roll) = shot.ignition();
-            if let Some(roll) = roll {
-                shot.try_fire(roll);
-                goal = shot.flight().goal;
-            }
+            let goal = shot.settle_projectile();
             let action = if goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
             shot.start_action(action);
             shot.action_changed();
