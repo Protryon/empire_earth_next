@@ -341,7 +341,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
 
     let started = u32::from_le_bytes(*b"CALT");
     let status = u32::from_le_bytes(*b"CALS");
-    let bytes = recorded_on("cast", db.recording.clone(), |recording| {
+    let bytes = recorded_on("cast", db.recording.clone(), |_| {
         assert!(!CastOrder { class: 1, ..order }.issue(&mut world).accepted());
         assert!(order.issue(&mut world).accepted());
         let mut events = world.take_outputs().unwrap().into_iter();
@@ -357,7 +357,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(matches!(cast.target, Destination::Location(_)));
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
-        let cast = start.begin(&mut world).unwrap().bind_target(&mut world);
+        let mut cast = start.begin(&mut world).unwrap().bind_target(&mut world);
         let fields = &mut cast.head.fields;
         assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
         assert!(fields.mHasTargetUnit);
@@ -420,7 +420,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     unit.rts.mTileY = 6;
     unit.unit.mHitPoints = 12;
     unit.unit.mComplexUnit = Some(target);
-    let mut cast = media.bind_target(&mut w);
+    let cast = media.bind_target(&mut w);
     assert_eq!((cast.head.tail.mTilePlaceHolder1.mX, cast.head.tail.mTilePlaceHolder1.mY), (5, 6));
     assert_eq!((cast.head.links.mTargetLocation.x, cast.head.links.mTargetLocation.y), (5., 6.));
     assert_eq!(w.units().holders(target), Some(2));
