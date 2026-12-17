@@ -550,9 +550,9 @@ pub fn activate_screen<R: RasterHost>(
 /// The rasterizer's device-enumeration side (`ActivateRasterizer`, `DX7DirectDrawEnumerateExCallback`).
 pub trait EnumerationHost {
     /// A screen the host makes (a `DX7Screen`).
-    type Screen: Copy;
+    type Screen;
     fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> Self::Screen;
-    fn screen_is_valid(&mut self, screen: Self::Screen) -> bool; // the GetIsScreenValid virtual
+    fn screen_is_valid(&mut self, screen: &Self::Screen) -> bool; // the GetIsScreenValid virtual
     fn add_valid_screen(&mut self, screen: Self::Screen);
     fn delete_screen(&mut self, screen: Self::Screen);
     fn set_active(&mut self); // GERasterizer::sActiveRasterizer = this
@@ -577,7 +577,7 @@ pub fn on_device_enumerated<G: Gx>(
         // GXCAPS_3D
         Ok(caps) if caps.dwCaps & 1 == 1 => {
             let screen = enumeration.new_screen(dd, description, attached, primary);
-            if enumeration.screen_is_valid(screen) {
+            if enumeration.screen_is_valid(&screen) {
                 enumeration.add_valid_screen(screen);
             } else {
                 enumeration.delete_screen(screen);
@@ -1224,7 +1224,7 @@ mod tests {
             ));
             77 as H
         }
-        fn screen_is_valid(&mut self, screen: H) -> bool {
+        fn screen_is_valid(&mut self, &screen: &H) -> bool {
             self.log.borrow_mut().push(format!("valid? {}", screen as usize));
             self.valid
         }
