@@ -1524,8 +1524,9 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         world.initialize_player_groups(target);
         let from = world.player(PlayerId::new(1).unwrap()).unwrap();
         let handle = player_unit_in(world, from.as_handle(), saved).unwrap().as_handle();
+        let health = world.class(class).unwrap().fields.mHitPoints;
         let source = world.units_mut().get_by_handle_mut(handle).unwrap();
-        source.unit.mHitPoints = 35;
+        source.unit.mHitPoints = health / 2;
         source.complex.mUnitVariables = vec![3, 9, 12];
         other
     });
