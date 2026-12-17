@@ -696,7 +696,6 @@ pub(crate) enum DropPlan {
 
 impl DropPlan {
     fn read(world: &crate::World, unit: u64, target: u64) -> Self {
-        use super::store::{unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
         let target = if target != 0 {
             target
         } else {
@@ -713,6 +712,12 @@ impl DropPlan {
             }
             super::goal_objects::GoalRecord::in_world(world, goal).attack().target
         };
+        let (id, input) = Self::target_input(world, target);
+        Self::Target { target, id, input }
+    }
+
+    fn target_input(world: &crate::World, target: u64) -> (i32, EeCombatDropIn) {
+        use super::store::{unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
         let row = unit_of_in(world, target).unwrap_or_default();
         // Stored combat links identify the current model whenever a complex
         // link is present, including units that are parts of another unit.
@@ -727,7 +732,7 @@ impl DropPlan {
         #[cfg(test)]
         let offset = None;
         let input = drop_input_in(world, target, complex, offset);
-        Self::Target { target, id: row.id as i32, input }
+        (row.id as i32, input)
     }
 
     /// An explicit target and a unit attack goal are pure predictions. A
@@ -760,19 +765,34 @@ impl DropPlan {
         (victim, [point.x, point.y, point.z], sample)
     }
 
+    fn target_point(target: u64, id: i32, input: &EeCombatDropIn) -> (u64, i32, Ge3DPoint) {
+        if input.kind == DROP_KIND_NONE {
+            return (0, -1, Ge3DPoint::default());
+        }
+        let p = drop_point(input);
+        (target, if target == 0 { -1 } else { id }, Ge3DPoint::new(p.x, p.y, p.z))
+    }
+
+    /// A spell with an explicit live victim cannot follow a location goal.
+    /// Keep prediction and CBDP in the borrow that admitted the caster.
+    pub(crate) fn explicit_in(world: &crate::World, target: std::num::NonZeroU64) -> (u64, Ge3DPoint) {
+        let target = target.get();
+        let (id, input) = Self::target_input(world, target);
+        let (victim, id, point) = Self::target_point(target, id, &input);
+        super::captured::FormulaTrace::for_session(&world.shared).record(
+            b"CBDP",
+            &input,
+            &DropRecord { x: point.x, y: point.y, z: point.z, target: id },
+        );
+        (victim, point)
+    }
+
     fn resolve(self, h: &mut impl WorldHost) -> (u64, Ge3DPoint) {
         let (target, id, input, location) = match self {
             Self::Goal(goal) => {
                 (0, -1, EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() }, h.goal_location(goal))
             }
-            Self::Target { target, id, input } => {
-                if input.kind == DROP_KIND_NONE {
-                    (0, -1, input, Ge3DPoint::default())
-                } else {
-                    let p = drop_point(&input);
-                    (target, if target == 0 { -1 } else { id }, input, Ge3DPoint { x: p.x, y: p.y, z: p.z })
-                }
-            }
+            Self::Target { target, id, input } => Self::target_point(target, id, &input),
         };
         capture(h, TAG_DROP, &input, &DropRecord { x: location.x, y: location.y, z: location.z, target: id });
         (target, location)
