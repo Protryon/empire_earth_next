@@ -299,6 +299,11 @@ The separate platform report lists known third-party windowing, desktop and netw
 still pulled in by `ee_base`. They remain cleanup work. A pass only verifies the Cargo package
 boundary. Run `python -I tools/sim_deps_tests.py` for the guard's offline regression tests.
 
+After workspace tests the gate runs `cargo run --locked -p ee_sim --example standalone_physics`.
+This fixture advances independent sessions for 4,096 ticks and checks three in-memory restores.
+It compares ordered events and individual state fields alongside the lockstep checksum.
+It exercises a subset of gameplay. Keep running integrated scenario, capture and save/load checks.
+
 The editor gate uses the simulation staged by `tools/build_game.py` in `build/game/`. The expected digest follows
 the current editor model. It retains the modeled controls and drops the old toolkit controls. The map list includes
 Age of AI after the 12 script maps. The player rows gained an engine selector, so the script addresses player 2's

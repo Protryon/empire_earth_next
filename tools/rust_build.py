@@ -173,6 +173,7 @@ def gate():
     if sim_dependencies():
         sys.exit("rust gate: sim-deps failed")
     steps = [("test", ["test", "--workspace"]),
+             ("standalone replay", ["run", "--locked", "-p", "ee_sim", "--example", "standalone_physics"]),
              ("clippy", ["clippy", "--workspace", "--no-deps", "--all-targets", "--", "-D", "warnings"]),
              ("rustfmt", ["fmt", "--check", *fmt_packages()])]
     for name, args in steps:
