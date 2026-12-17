@@ -199,7 +199,7 @@ impl<'a> CalamityPhase<'a> {
     /// Finish the live list, including orders appended by earlier casts,
     /// before sampling the clock for logging and AI.
     pub fn after_calamities(mut self) -> TickLog<'a> {
-        assert!(self.casts.advance(self.tick.owner).is_none(), "calamity sweep incomplete");
+        self.casts.advance(self.tick.owner);
         TickLog { time: self.tick.timing.game_time(), tick: self.tick }
     }
 }

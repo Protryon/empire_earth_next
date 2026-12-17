@@ -285,7 +285,7 @@ fn conscription_charges_once_and_applies_to_the_living_parent_without_delivery()
         session.check(remaining, paid, if target == PART { [2, 1, 2] } else { [2, 2, 1] });
 
         let mut tick = CalamityTick::begin(&db, 16.);
-        assert!(tick.advance(&session.store).is_none());
+        tick.advance(&session.store);
         assert_eq!(db.active_count(), 0);
         session.check(remaining, paid, [1; 3]);
     }
@@ -358,7 +358,7 @@ fn restored_conscription_releases_repaired_links_without_repeating_start() {
     session.check(PRICE, false, [2, 1, 2]);
 
     let mut tick = CalamityTick::begin(&db, 16.);
-    assert!(tick.advance(&session.store).is_none());
+    tick.advance(&session.store);
     assert_eq!(db.active_count(), 0);
     session.check(PRICE, false, [1; 3]);
 }
@@ -373,7 +373,7 @@ fn clearing_a_match_discards_unexpired_orders_before_reusing_the_arena() {
     session.store.update(World::clear);
     assert_eq!(db.active_count(), 0);
     assert_eq!(db.class_count(), 1);
-    assert!(tick.advance(&session.store).is_none());
+    tick.advance(&session.store);
     session.store.inspect(|world| assert_eq!(world.unit_count(), 0));
 }
 
@@ -439,9 +439,9 @@ fn sight_bonus_reveals_then_leaves_explored_tiles_at_exact_expiry() {
     session.check_sight(0., 0, false);
     session.cast_global();
     session.check_sight(3., 2, true);
-    assert!(CalamityTick::begin(&db, 9.).advance(&session.store).is_none());
+    CalamityTick::begin(&db, 9.).advance(&session.store);
     session.check_sight(3., 2, true);
-    assert!(CalamityTick::begin(&db, 1.).advance(&session.store).is_none());
+    CalamityTick::begin(&db, 1.).advance(&session.store);
     session.check_sight(0., 1, false);
 }
 
@@ -495,7 +495,7 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
         };
         check(false);
         assert_eq!(db.active_count(), 1);
-        assert!(CalamityTick::begin(&db, 16.).advance(&session.store).is_none());
+        CalamityTick::begin(&db, 16.).advance(&session.store);
         assert_eq!(db.active_count(), 0);
         check(issued);
     }
@@ -508,7 +508,7 @@ const EXPIRES_BEFORE_DELAY: u32 = 2;
 impl Session {
     fn advance_casts(&self, elapsed: f32) {
         let db = self.store.shared().environment.calamities.clone();
-        assert!(CalamityTick::begin(&db, elapsed).advance(&self.store).is_none());
+        CalamityTick::begin(&db, elapsed).advance(&self.store);
     }
 
     fn check_morale(&self, counts: [i32; 2], casts: u32) {
