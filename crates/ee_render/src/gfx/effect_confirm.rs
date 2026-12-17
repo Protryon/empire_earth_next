@@ -13,6 +13,7 @@
 //!   lit, in its colour, with the command texture for its state (state 3's animated); fog and z state restored.
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -26,7 +27,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DCommandConfirmation`
-pub const EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION: i32 = 0x41;
+pub const EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION: EffectKind = EffectKind(0x41);
 
 const GREEN: EeGfxColor = EeGfxColor { red: 0.37, green: 1.0, blue: 0.37 };
 const ORANGE: EeGfxColor = EeGfxColor { red: 0.94, green: 0.61, blue: 0.26 };

@@ -216,6 +216,7 @@ impl EeGfxEffectRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_kinds::EffectKind;
 
     #[test]
     fn storms_own_their_tiles_through_the_interface() {
@@ -234,7 +235,7 @@ mod tests {
 
     #[test]
     fn records_are_made_changed_and_reset() {
-        let mut r = EeGfxEffectRecord::new(0x2b);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x2b));
         r.tile_x = 4;
         r.handle = 9;
         assert_eq!(EeGfxEffectRecord::region_of(40.5, 3.0, 8), (5, 0));

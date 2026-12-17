@@ -74,7 +74,7 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 }
 
 /// A shot made from (1, 2, 3) to `end`.
-fn made(kind: i32, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
+fn made(kind: EffectKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(kind);
     r.shot.path.start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     if kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {

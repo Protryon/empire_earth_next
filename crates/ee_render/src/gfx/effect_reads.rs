@@ -12,6 +12,7 @@
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_kinds::EffectKind;
 use std::sync::OnceLock;
 
 use ee_base::math::transform::RotationOrder;
@@ -779,9 +780,9 @@ impl Ask<'_> {
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit
-    pub fn smoke_unit(&self, kind: i32) -> EeGfxSmokeUnit {
+    pub fn smoke_unit(&self, kind: EffectKind) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
-        if kind == 0x2c {
+        if kind == crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGE_SMOKE {
             let (hp, max, anim, location, command) = self.unit.read(|w, u| {
                 let c = u.complex_unit_in(w).expect("damage smoke's complex unit");
                 (

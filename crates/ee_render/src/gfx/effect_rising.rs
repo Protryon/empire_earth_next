@@ -8,6 +8,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the transformation, the radius)
 //! during the host calls, so no Rust reference to it lives across one.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 use crate::gfx::draw_list::DrawList;
@@ -424,7 +425,7 @@ pub trait Effect3DHost {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         *point
     }
-    fn smoke_unit(&mut self, _kind: i32) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, _kind: EffectKind) -> EeGfxSmokeUnit {
         EeGfxSmokeUnit::default()
     }
     fn smoke_tag_point(&mut self, _index: u32) -> Ge3DPoint {
@@ -695,7 +696,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         (self.ground_point)(point)
     }
-    fn smoke_unit(&mut self, kind: i32) -> EeGfxSmokeUnit {
+    fn smoke_unit(&mut self, kind: EffectKind) -> EeGfxSmokeUnit {
         self.ask().smoke_unit(kind)
     }
     fn smoke_tag_point(&mut self, index: u32) -> Ge3DPoint {

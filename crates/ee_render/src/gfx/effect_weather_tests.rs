@@ -79,7 +79,7 @@ impl Effect3DHost for Host {
 }
 
 /// A storm of `kind` over tiles (2..5, 3) as the tiles' constructor makes it.
-fn storm(kind: i32, h: &mut Host) -> Box<EeGfxEffectRecord> {
+fn storm(kind: EffectKind, h: &mut Host) -> Box<EeGfxEffectRecord> {
     let mut r = Box::new(EeGfxEffectRecord::new(kind));
     let tiles = [[2, 3], [3, 3], [4, 3], [5, 3]];
     r.init_storm(&tiles);

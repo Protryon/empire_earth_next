@@ -11,6 +11,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
 use ee_sim::ids::UnitId;
 use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
@@ -161,7 +162,7 @@ fn record<R>(e: effect_store::EffectKey, f: impl FnOnce(&mut effect_state::EeGfx
 }
 
 impl ManagerHost for Objects<'_> {
-    fn kind(&mut self, e: effect_store::EffectKey) -> i32 {
+    fn kind(&mut self, e: effect_store::EffectKey) -> EffectKind {
         record(e, |r| r.kind)
     }
     fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
@@ -172,7 +173,7 @@ impl ManagerHost for Objects<'_> {
         arena::with(ep(e), |fx| {
             let r = &fx.record;
             let clock = ProjectileClock::admit(
-                ee_sim::world::graphic_effects::GraphicKind(r.kind),
+                r.kind.graphic(),
                 ShotFlight { position: r.shot.position, speed: r.shot.speed },
                 &r.tracer,
                 &self.token.session.graphic_effects,
@@ -223,7 +224,7 @@ impl ManagerHost for Objects<'_> {
         // (unsigned long)mDetailLevel > gEffectDetail
         g.fields().mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
-    fn new_loaded(&mut self, kind: u32) -> effect_store::EffectKey {
+    fn new_loaded(&mut self, kind: EffectKind) -> effect_store::EffectKey {
         EffectId::new_loaded(self.m.units, kind).map_or(0, EffectId::key)
     }
     fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
@@ -249,12 +250,12 @@ impl ManagerHost for Objects<'_> {
 impl EffectId {
     /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; none for a kind without
     /// one).
-    pub fn new_loaded(units: &'static obj::EffectOwner, kind: u32) -> Option<EffectId> {
-        if !crate::gfx::effect_kinds::loadable(kind as i32) {
+    pub fn new_loaded(units: &'static obj::EffectOwner, kind: EffectKind) -> Option<EffectId> {
+        if !kind.loadable() {
             return None;
         }
         let e = EffectId::new(units);
-        e.begin(kind as i32);
+        e.begin(kind);
         Some(e)
     }
 }
@@ -609,7 +610,7 @@ impl EeGfxEffectManager {
             return;
         }
         let words =
-            crate::gfx::ffi_mesh::capture_words(&self.store.borrow(), &|e| record(e, |r| (r.kind as u32, r.handle)));
+            crate::gfx::ffi_mesh::capture_words(&self.store.borrow(), &|e| record(e, |r| (r.kind.0 as u32, r.handle)));
         recording.commit(EFMU, &capture_payload(&words, &[]));
     }
 
@@ -631,7 +632,7 @@ impl EeGfxEffectManager {
             cursor = u64::from(handle) + 1;
             let (kind, player, local_only, saved) = record(e, |r| (r.kind, r.player, r.local_only, r.saved));
             f.write_u32(handle);
-            f.write_i32(kind);
+            f.write_i32(kind.0);
             f.write_i32(player);
             f.write_bool(local_only);
             f.write_bool(saved);

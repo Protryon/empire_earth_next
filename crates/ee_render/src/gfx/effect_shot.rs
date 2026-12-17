@@ -6,6 +6,7 @@
 //! the hit at the end (7); a shell draws alpha blended in pass 5 as well. All on `EEE3DRust` like
 //! `effect_rising.rs`, the record reached through its raw pointer field by field as there.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
@@ -18,9 +19,9 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// The tracers, the shells (a tracer with a pass-5 draw) and the pulse cannon ball.
-pub const EE_GFX_EFFECT_KIND_TRACERS: i32 = 0x21;
-pub const EE_GFX_EFFECT_KIND_SHELLS: i32 = 0x26;
-pub const EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL: i32 = 0x43;
+pub const EE_GFX_EFFECT_KIND_TRACERS: EffectKind = EffectKind(0x21);
+pub const EE_GFX_EFFECT_KIND_SHELLS: EffectKind = EffectKind(0x26);
+pub const EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL: EffectKind = EffectKind(0x43);
 
 /// `kErrorOK`.
 const OK: i32 = 0;
@@ -54,7 +55,7 @@ pub struct EeGfxEffectShot {
 }
 
 /// Whether `kind` is a shot.
-pub fn is_shot(kind: i32) -> bool {
+pub fn is_shot(kind: EffectKind) -> bool {
     matches!(kind, EE_GFX_EFFECT_KIND_TRACERS | EE_GFX_EFFECT_KIND_SHELLS | EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL)
 }
 

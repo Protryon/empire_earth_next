@@ -1,6 +1,7 @@
 //! Tracer endpoint lookup, event delivery, queued draw data and save format.
 //! The simulation owns beam geometry and the transition for each tick.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
@@ -11,7 +12,7 @@ use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFE
 use ee_sim::world::effect_store::tracer::{self, TracerTick};
 
 /// `kEffect3DTracerBeam`
-pub const EE_GFX_EFFECT_KIND_TRACER_BEAM: i32 = 0x40;
+pub const EE_GFX_EFFECT_KIND_TRACER_BEAM: EffectKind = EffectKind(0x40);
 
 /// `kErrorOK`.
 const OK: i32 = 0;
@@ -302,7 +303,7 @@ mod tests {
 
     #[test]
     fn save_and_load_with_and_without_the_weapon_tag_point() {
-        let mut r = EeGfxEffectRecord::new(0x40);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x40));
         r.tracer = EeGfxEffectTracer {
             target_point: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             scroll: 0.25,
@@ -317,7 +318,7 @@ mod tests {
         assert_eq!(save_tracer(&r, &mut m, 0xffff_ffff), 0);
         let types: String = m.items.iter().map(|x| x.0).collect();
         assert_eq!(types, "ufbffffffi");
-        let mut back = EeGfxEffectRecord::new(0x40);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x40));
         let (mut id, mut read) = (0, false);
         assert_eq!(load_tracer(&mut back, &mut m, 0, 0xfa, &mut id, &mut read), 0);
         assert!(read);
@@ -327,14 +328,14 @@ mod tests {
         assert_eq!(back.tracer, want);
         // before 0.250: no weapon tag point read, it is 0
         m.at = 0;
-        let mut old = EeGfxEffectRecord::new(0x40);
+        let mut old = EeGfxEffectRecord::new(EffectKind(0x40));
         old.tracer.weapon_tag_point = 9;
         assert_eq!(load_tracer(&mut old, &mut m, 0, 0xf9, &mut id, &mut read), 0);
         assert_eq!(old.tracer.weapon_tag_point, 0);
         assert_eq!(m.at, 9);
         // an empty file: no id, the tag point 0
         let mut e = Mem::default();
-        let mut none = EeGfxEffectRecord::new(0x40);
+        let mut none = EeGfxEffectRecord::new(EffectKind(0x40));
         none.tracer.weapon_tag_point = 9;
         let mut read2 = false;
         assert_eq!(load_tracer(&mut none, &mut e, 1, 0, &mut id, &mut read2), 3);

@@ -15,6 +15,7 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
@@ -37,12 +38,12 @@ const OK: i32 = 0;
 const ENDED: i32 = 7;
 
 /// The particle emitter (`EEE3DParticleEmitter`).
-pub const EE_GFX_EFFECT_KIND_EMITTER: i32 = 0x3a;
+pub const EE_GFX_EFFECT_KIND_EMITTER: EffectKind = EffectKind(0x3a);
 /// The marching line (`EEE3DMarchingLine`).
-pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: i32 = 0x2d;
+pub const EE_GFX_EFFECT_KIND_MARCHING_LINE: EffectKind = EffectKind(0x2d);
 
 /// Whether `kind` is one of this module's.
-pub fn is_particle(kind: i32) -> bool {
+pub fn is_particle(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_PARTICLE_3D
         || kind == EE_GFX_EFFECT_KIND_EMITTER
         || kind == EE_GFX_EFFECT_KIND_MARCHING_LINE

@@ -4,6 +4,7 @@
 //! blast (0x14, `EEE2DSmokeMuzzleBlast`, no parts: its puffs trail back along its direction) and the smoke puffs (0xb and
 //! 0xc, `EEE2DSmokePlume`, whose state, tick and files were already `effect_state.rs`'s); their classes deleted.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -20,10 +21,25 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DExhaustTrail` .. the kinds of this file.
-pub const EE_GFX_EFFECT_KIND_EXHAUST_TRAIL: i32 = 3;
-pub const EE_GFX_EFFECT_KIND_EXPLOSION: i32 = 4;
-pub const EE_GFX_EFFECT_KIND_FIRE: i32 = 5;
-pub const EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST: i32 = 0x14;
+pub const EE_GFX_EFFECT_KIND_EXHAUST_TRAIL: EffectKind = EffectKind(3);
+pub const EE_GFX_EFFECT_KIND_EXPLOSION: EffectKind = EffectKind(4);
+pub const EE_GFX_EFFECT_KIND_FIRE: EffectKind = EffectKind(5);
+pub const EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST: EffectKind = EffectKind(0x14);
+
+/// Whether `kind` is one of this file's: the exhaust trail, explosion, fire, the two smoke puffs and the smoke muzzle
+/// blast.
+pub fn is_parts(kind: EffectKind) -> bool {
+    use crate::gfx::effect_state::{EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE};
+    matches!(
+        kind,
+        EE_GFX_EFFECT_KIND_EXHAUST_TRAIL
+            | EE_GFX_EFFECT_KIND_EXPLOSION
+            | EE_GFX_EFFECT_KIND_FIRE
+            | EE_GFX_EFFECT_KIND_SMOKE_PLUME
+            | EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE
+            | EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST
+    )
+}
 
 /// The explosion's parts' lift (0x43fb24); the exhaust trail's growth (0x43fb18); the muzzle blast's rise per ms.
 const EXPLOSION_LIFT: f32 = 0.4;

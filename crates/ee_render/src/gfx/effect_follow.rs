@@ -6,6 +6,7 @@
 //!
 //! The record is reached through its raw pointer field by field, as there: the C++ reads it in the host calls.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
@@ -18,7 +19,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY};
 
 /// The shield.
-pub const EE_GFX_EFFECT_KIND_SHIELD: i32 = 0x45;
+pub const EE_GFX_EFFECT_KIND_SHIELD: EffectKind = EffectKind(0x45);
 
 /// The blast wave's and shield's smallest scale.
 const MIN_SCALE: f32 = 0.1;

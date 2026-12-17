@@ -3,6 +3,7 @@
 //! Only borrow the store for one operation at a time. A release or step
 //! can enqueue work and create more effects in this same manager.
 
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::EffectFile;
 use ee_sim::world::effect_store::tracer::Projectile;
 use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
@@ -18,7 +19,7 @@ pub trait StoreAccess {
 
 /// The effects and the goal markers as the manager calls them (the C++'s).
 pub trait ManagerHost {
-    fn kind(&mut self, e: EffectPtr) -> i32;
+    fn kind(&mut self, e: EffectPtr) -> EffectKind;
     fn handle(&mut self, e: EffectPtr) -> u32;
     fn loaded_registration(&mut self, e: EffectPtr) -> (u32, Option<Projectile>) {
         (self.handle(e), None)
@@ -36,7 +37,7 @@ pub trait ManagerHost {
     /// the effect's graphic effect is above the detail setting
     fn above_detail(&mut self, e: EffectPtr) -> bool;
     /// a load-time effect of a saved kind (0: a kind that has none)
-    fn new_loaded(&mut self, kind: u32) -> EffectPtr;
+    fn new_loaded(&mut self, kind: EffectKind) -> EffectPtr;
     fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F) -> i32;
     fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F) -> i32;
     fn goals_update(&mut self);
@@ -152,7 +153,7 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
         if result != 0 {
             return result;
         }
-        let e = h.new_loaded(kind);
+        let e = h.new_loaded(EffectKind(kind as i32));
         if e != 0 {
             result = h.load(e, file);
             let handle = h.handle(e);
@@ -218,7 +219,7 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(
         if !h.saved(e) {
             continue;
         }
-        let kind = h.kind(e) as u32;
+        let kind = h.kind(e).0 as u32;
         result = file.write_u32(kind);
         if result == 0 {
             result = h.save(e, file);
@@ -317,8 +318,8 @@ mod tests {
     }
 
     impl ManagerHost for Host {
-        fn kind(&mut self, e: EffectPtr) -> i32 {
-            self.fx[&e].kind
+        fn kind(&mut self, e: EffectPtr) -> EffectKind {
+            EffectKind(self.fx[&e].kind)
         }
         fn handle(&mut self, e: EffectPtr) -> u32 {
             self.fx[&e].handle
@@ -367,11 +368,11 @@ mod tests {
         fn above_detail(&mut self, e: EffectPtr) -> bool {
             self.fx[&e].above
         }
-        fn new_loaded(&mut self, kind: u32) -> EffectPtr {
-            if kind == 0x11 || kind > 0x47 {
+        fn new_loaded(&mut self, kind: EffectKind) -> EffectPtr {
+            if kind.0 == 0x11 || kind.0 as u32 > 0x47 {
                 return 0;
             }
-            self.new_fx(Fx { kind: kind as i32, saved: true, ..Fx::default() })
+            self.new_fx(Fx { kind: kind.0, saved: true, ..Fx::default() })
         }
         fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F) -> i32 {
             let mut handle = 0;
@@ -647,7 +648,7 @@ mod tests {
             // and the reader consumes exactly those four bytes unsigned.
             assert_eq!(
                 &file.items[..7],
-                &[('u', 3), ('i', 3), ('u', 4), ('u', 1), ('u', 0), ('u', kind as u32), ('i', graphic_id as u32)]
+                &[('u', 3), ('i', 3), ('u', 4), ('u', 1), ('u', 0), ('u', kind.0 as u32), ('i', graphic_id as u32)]
             );
             file.items[6].0 = 'u';
             file.at = 6;

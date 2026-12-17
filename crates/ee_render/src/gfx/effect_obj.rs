@@ -28,6 +28,7 @@ use ee_sim::ids::UnitId;
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_common::{EeGfxEffectFile, File};
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_reads::{self, EeGfxEffectRefs, EffectUnit, Gobj};
 use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxGraphicFacts};
@@ -39,28 +40,30 @@ use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
-    pub const ICON: i32 = 2;
-    pub const MARCHING_ICONS_SQUARE: i32 = 0xf;
-    pub const MARCHING_ICONS_CIRCULAR: i32 = 0x10;
-    pub const LIGHT_GLOW: i32 = 0xd;
-    pub const SHOCKWAVE: i32 = 0x12;
-    pub const EARTHQUAKE: i32 = 0x1a;
-    pub const WATER_RIPPLE: i32 = 0x22;
-    pub const FARM: i32 = 0x29;
-    pub const RAIN: i32 = 0x2a;
-    pub const MARCHING_LINE: i32 = 0x2d;
-    pub const PARTICLE_2D: i32 = 0x2e;
-    pub const PULSE_WAVE: i32 = 0x2f;
-    pub const VORTEX: i32 = 0x31;
-    pub const DECAL: i32 = 0x32;
-    pub const ENERGY_WALL: i32 = 0x34;
-    pub const PARTICLE_3D: i32 = 0x39;
-    pub const GOAL: i32 = 0x3c;
-    pub const SNOW: i32 = 0x3d;
-    pub const DAMAGED: i32 = 0x3e;
-    pub const TRACER_BEAM: i32 = 0x40;
-    pub const CONFIRMATION: i32 = 0x41;
-    pub const EXPLOSION: i32 = 4;
+    use crate::gfx::effect_kinds::EffectKind;
+
+    pub const ICON: EffectKind = EffectKind(2);
+    pub const MARCHING_ICONS_SQUARE: EffectKind = EffectKind(0xf);
+    pub const MARCHING_ICONS_CIRCULAR: EffectKind = EffectKind(0x10);
+    pub const LIGHT_GLOW: EffectKind = EffectKind(0xd);
+    pub const SHOCKWAVE: EffectKind = EffectKind(0x12);
+    pub const EARTHQUAKE: EffectKind = EffectKind(0x1a);
+    pub const WATER_RIPPLE: EffectKind = EffectKind(0x22);
+    pub const FARM: EffectKind = EffectKind(0x29);
+    pub const RAIN: EffectKind = EffectKind(0x2a);
+    pub const MARCHING_LINE: EffectKind = EffectKind(0x2d);
+    pub const PARTICLE_2D: EffectKind = EffectKind(0x2e);
+    pub const PULSE_WAVE: EffectKind = EffectKind(0x2f);
+    pub const VORTEX: EffectKind = EffectKind(0x31);
+    pub const DECAL: EffectKind = EffectKind(0x32);
+    pub const ENERGY_WALL: EffectKind = EffectKind(0x34);
+    pub const PARTICLE_3D: EffectKind = EffectKind(0x39);
+    pub const GOAL: EffectKind = EffectKind(0x3c);
+    pub const SNOW: EffectKind = EffectKind(0x3d);
+    pub const DAMAGED: EffectKind = EffectKind(0x3e);
+    pub const TRACER_BEAM: EffectKind = EffectKind(0x40);
+    pub const CONFIRMATION: EffectKind = EffectKind(0x41);
+    pub const EXPLOSION: EffectKind = EffectKind(4);
 }
 
 /// `Step`'s and `RepairPointers`' "remove me".
@@ -405,7 +408,7 @@ impl EffectId {
             units,
             queued_draws: 0,
             head: EeGfxEffectHead { references: 1, ..EeGfxEffectHead::default() },
-            record: EeGfxEffectRecord::new(0),
+            record: EeGfxEffectRecord::new(EffectKind::default()),
             parts: Vec::new(),
             media: None,
             farm: None,
@@ -418,14 +421,14 @@ impl EffectId {
     /// The kind's class: a 2D kind (`EEEffect2D`'s constructor) references its shared plane model, the ground plane for
     /// the shockwave's, confirmation's, pulse wave's, ripple's, vortex's and decal's, else the standing one; the 2D
     /// particle's motion, age, look and timing cleared (`EEE2DParticle::Clear`).
-    pub fn begin(self, kind: i32) {
+    pub fn begin(self, kind: EffectKind) {
         arena::with(self, |fx| begin_in(fx, kind))
     }
 }
 
-fn begin_in(fx: &mut Effect, kind: i32) {
+fn begin_in(fx: &mut Effect, kind: EffectKind) {
     fx.record.kind = kind;
-    let is_2d = crate::gfx::effect_kinds::is_2d(kind);
+    let is_2d = kind.is_2d();
     fx.head.is_2d = is_2d;
     if !is_2d {
         return;
@@ -462,7 +465,7 @@ impl EffectId {
         token: EffectScope<'_>,
         unit: u64,
         graphic_effect: Option<GraphicEffectId>,
-        kind: i32,
+        kind: EffectKind,
         keeps_unit: bool,
     ) {
         let w = world();
@@ -1363,7 +1366,7 @@ fn facts_at(
     token: EffectScope<'_>,
     g: Option<GraphicEffectId>,
     unit: EffectUnit<'_>,
-    kind: i32,
+    kind: EffectKind,
     op: EeGfxEffect3DOp,
     tick: EeGfxEffectTick,
 ) -> EeGfxGraphicFacts {

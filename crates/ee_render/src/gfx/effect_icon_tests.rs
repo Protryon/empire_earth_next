@@ -119,7 +119,7 @@ fn run(
     x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
 }
 
-fn record(kind: i32) -> Box<EeGfxEffectRecord> {
+fn record(kind: EffectKind) -> Box<EeGfxEffectRecord> {
     Box::new(EeGfxEffectRecord::new(kind))
 }
 
