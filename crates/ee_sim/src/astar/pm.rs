@@ -2560,7 +2560,6 @@ pub fn load_part(
     owner: &dyn crate::world::game_hooks::GameWorld,
     part: SavedPart,
     file: FileHandle,
-    fixups: &crate::world::game_hooks::LoadQueue,
 ) -> Result<(), i32> {
     let mut file = CFile(file);
     let r = with_manager(owner, |m, _| match part {
@@ -2573,15 +2572,13 @@ pub fn load_part(
         return Err(r);
     }
     use crate::world::game_hooks::WorldFixup;
-    let restore = match part {
-        SavedPart::Running => WorldFixup::PathRunning,
-        SavedPart::Searches => WorldFixup::PathSearches,
-        SavedPart::GraphSearches => {
-            fixups.queue_graphs();
-            return Ok(());
-        }
-    };
-    fixups.queue(restore);
+    // File reads and the path manager's checkout must finish before
+    // reacquiring the destination to publish first-tick work.
+    owner.update(|world| match part {
+        SavedPart::Running => world.fixups.queue(WorldFixup::PathRunning),
+        SavedPart::Searches => world.fixups.queue(WorldFixup::PathSearches),
+        SavedPart::GraphSearches => world.fixups.queue_graphs(),
+    });
     Ok(())
 }
 

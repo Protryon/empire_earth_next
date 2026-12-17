@@ -531,13 +531,14 @@ mod live {
         /// `EELoadActiveGroups(file)`: the first read error; the groups come back at the loaded game's first tick.
         pub fn ee_units_groups_load_active(
             file: ee_base::fs::FileHandle,
-            fixups: &crate::world::game_hooks::LoadQueue,
+            owner: &dyn crate::world::game_hooks::GameWorld,
         ) -> i32 {
             match go::load_all(&mut SaveFile { file }) {
                 Err(e) => e,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(go::GroupRestore::new(lists)));
+                    let groups = go::GroupRestore::new(lists);
+                    owner.update(|world| world.fixups.queue(crate::world::game_hooks::WorldFixup::Groups(groups)));
                     0
                 }
             }

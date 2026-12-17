@@ -56,7 +56,6 @@ pub trait Game: Send + Sync {
         view: ee_sim::world::WorldView<'_>,
         human_out: bool,
     );
-    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>);
     fn checksum_fields(&self) -> String;
     /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
     fn first_non_finite(&self) -> Option<String> {
@@ -164,9 +163,6 @@ impl Game for CppGame {
         human_out: bool,
     ) {
         super::sim_host::prepare_human(owner, view, human_out)
-    }
-    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
-        super::sim_host::loaded_physics()
     }
     fn checksum_fields(&self) -> String {
         super::dump::checksum().map(|c| c.text).unwrap_or_default()
