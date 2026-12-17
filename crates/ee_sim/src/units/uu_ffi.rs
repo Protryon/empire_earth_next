@@ -383,7 +383,7 @@ pub(super) struct ResourceSearch {
 impl ResourceSearch {
     /// The outer option indicates that there was a resource to release.
     /// A cancelled search emits no capture and consumes no random draw.
-    pub(super) fn release(mut step: super::step::UnitStep<'_>) -> Option<Option<Self>> {
+    pub(super) fn release(step: &mut super::step::UnitStep<'_>) -> Option<Option<Self>> {
         let resource = step.release_resource()?;
         if resource == 0 || step.world.shared.shutting_down() {
             return Some(None);
@@ -1161,18 +1161,111 @@ pub fn editor_can_place_in(world: &crate::World, player: u64, unit_type: i32, at
     result
 }
 
-/// `EEDepositLoad` (84).
+fn deposit_trace(
+    world: &crate::World,
+    container: u64,
+    carrier: u64,
+    credit: uu_world::DepositCredit,
+    player: u64,
+    res_type: u32,
+) -> Option<String> {
+    let enabled = crate::units::player::with_player_in(world, player, |pl| {
+        pl.is_computer()
+            && crate::ai::personality::trace_on(pl.ai_session())
+            && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
+    })
+    .unwrap_or(false);
+    if !enabled {
+        return None;
+    }
+    let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
+    let unit = target.unit();
+    let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+    let store = crate::units::rec::unit_in(world, container);
+    let now = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
+
+    let b_id = unit.map_or(0, |u| u.rts.mUnitID);
+    let b_cls = class.map_or(0, |c| c.fields.mUnitType);
+    let a_id = store.map_or(0, |u| u.rts.mUnitID);
+    let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
+    let msg = format!(
+        "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
+        b_id,
+        b_cls,
+        res_type,
+        carried,
+        amount,
+        f64::from(bonus),
+        a_id,
+        i64::from(now),
+    );
+    Some(msg)
+}
+
+/// `EEDepositLoad` (84). Keep the capture open across both callbacks. A
+/// deposit with neither a bonus nor an AI trace completes in one edit.
 pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
-    let (load, container_id, deposit, recording) = super::uu_cases::read_records_in(owner, |reader| {
-        let (load, session) = recorded_actor(reader.0, unit);
-        let container_id = session.unit_id(reader.0, container);
-        let deposit = uu_world::deposit_load(reader, unit, container, load);
-        (load, container_id, deposit, session)
-    });
-    let n = Note::for_session(84, Some(recording));
-    n.i(recorded_id(&load));
-    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
-    uu_world::apply_deposit(&mut Scoped(owner), unit, container, deposit);
+    use super::uu_cases::{Attachment, View};
+    use uu_world::{Deposit, DepositCredit};
+    enum Stage {
+        Begin,
+        AfterBonus(Deposit<Attachment>),
+        AfterTrace(DepositCredit),
+    }
+    enum Pause {
+        Bonus(Attachment, Deposit<Attachment>),
+        Trace(u64, String, DepositCredit),
+    }
+    let mut stage = Stage::Begin;
+    let mut note = None;
+    loop {
+        let pause = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let world = step.world;
+            let deposit = match stage {
+                Stage::Begin => {
+                    let (load, session) = recorded_actor(world, unit);
+                    let container_id = session.unit_id(world, container);
+                    let mut deposit = uu_world::deposit_load(&mut View(world), unit, container, load);
+                    let n = note.insert(Note::for_session(84, Some(session)));
+                    n.i(recorded_id(&load));
+                    n.i(container_id).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
+                    if let Some(target) = deposit.effect.take() {
+                        return Some(Pause::Bonus(target, deposit));
+                    }
+                    deposit
+                }
+                Stage::AfterBonus(deposit) => deposit,
+                Stage::AfterTrace(credit) => {
+                    credit.finish(world, container, unit);
+                    return None;
+                }
+            };
+            let credit = deposit.record();
+            let (player, kind) = credit.credit(world, container, unit);
+            if let Some(msg) = deposit_trace(world, container, unit, credit, player, kind) {
+                return Some(Pause::Trace(player, msg, credit));
+            }
+            credit.finish(world, container, unit);
+            None
+        });
+        stage = match pause {
+            None => return,
+            Some(Pause::Bonus(target, deposit)) => {
+                target.emit(owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+                Stage::AfterBonus(deposit)
+            }
+            Some(Pause::Trace(player, msg, credit)) => {
+                // AI sees the stock change before statistics and load clearing.
+                crate::ai::trace_line::trace_out(
+                    crate::ai::CpHandle::from_ptr(super::host_fwd::p(player)),
+                    None,
+                    b"deposit",
+                    msg.as_bytes(),
+                );
+                Stage::AfterTrace(credit)
+            }
+        };
+    }
 }
 
 // ---- round 3: the plain reads (uu_reads.rs) over the world views

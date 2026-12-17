@@ -834,9 +834,10 @@ pub mod game {
             UhGame(self.owner).can_deliver(unit, target, true)
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
-            crate::units::cu_misc::release_resource(
+            crate::units::cu_misc::replace_resource(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 crate::units::step::StepUnit::Live(unit),
+                0,
             );
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
