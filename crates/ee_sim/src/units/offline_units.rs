@@ -1,7 +1,7 @@
 //! Mutable properties of ordinary, ambient and idle complex units in an installed match.
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle or performing a supported ambient action. Completed routes and owned queue timers are portable.
+//! classed and idle or running a supported ambient or land movement action. Completed routes and owned queue timers are portable.
 //! Pending path requests, live goal bodies and attached effects are not.
 
 #[path = "offline_units/active.rs"]
@@ -15,6 +15,9 @@ mod roster;
 
 #[path = "offline_units/ambient.rs"]
 mod ambient;
+
+#[path = "offline_units/worker.rs"]
+mod worker;
 
 #[path = "offline_units/orders.rs"]
 mod orders;
@@ -302,6 +305,11 @@ impl UnitArchive {
                     .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient as u32)
             {
                 return Err("ambient action on wrong unit class");
+            }
+            if row.idle.as_ref().is_some_and(|cx| cx.worker.is_some())
+                && b.class.as_ref().is_none_or(|class| class.category != worker::CITIZEN)
+            {
+                return Err("wrong movement class");
             }
             if row.idle.is_some() && b.class.is_none() {
                 return Err("missing complex unit class");
