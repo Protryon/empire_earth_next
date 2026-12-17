@@ -58,8 +58,6 @@ pub struct EffectResources {
     pub collision: crate::geom::collision::CollisionStore,
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
-    // Legacy fallback media selection consumes a physics draw.
-    pub(super) random: Arc<ee_base::random::RandomStream>,
 }
 
 impl SharedWorld {
@@ -78,7 +76,6 @@ impl SharedWorld {
                 collision: self.collision.shared(),
                 environment: self.environment.clone(),
                 camera: self.camera.clone(),
-                random: self.random.clone(),
             })
         })
     }
