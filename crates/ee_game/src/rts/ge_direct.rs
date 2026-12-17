@@ -4,7 +4,7 @@
 //! logical members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
 //! asserts them), a `GEScreen` a `cppobj::ScreenShell`; the C++ inline member each shim called is the statement here.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
@@ -208,10 +208,6 @@ pub(crate) fn save_capture(
 
 fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::UString {
     crate::gamecpp::records::at_head_mut(raw as usize, 0)
-}
-/// `gGraphicsThreadName`.
-pub fn graphics_thread_name() -> *const c_char {
-    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).as_ptr()
 }
 /// `gGraphicsThreadName` as a UTF-8 string slice.
 pub(crate) fn graphics_thread_name_str() -> &'static str {

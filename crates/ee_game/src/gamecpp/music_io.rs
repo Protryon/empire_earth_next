@@ -286,7 +286,7 @@ impl Drop for Manager {
         if let Some(thread) = self.thread.take() {
             self.signals.exit.set();
             self.signals.done.wait();
-            let _ = SCHEDULER.unregister(Arc::as_ptr(&thread));
+            let _ = SCHEDULER.unregister(&thread);
         }
     }
 }
@@ -396,9 +396,9 @@ mod tests {
     fn music_thread_exits_before_the_last_signal_owner_releases_events() {
         let worker = Manager::spawn(None, ee_base::ts::ThreadPriority::Normal);
         let sender = Arc::clone(&worker.signals);
-        let thread = Arc::as_ptr(worker.thread.as_ref().unwrap());
+        let thread = Arc::clone(worker.thread.as_ref().unwrap());
         drop(worker);
-        assert!(SCHEDULER.lookup(thread).is_none());
+        assert!(!SCHEDULER.is_registered(&thread));
         sender.stop.set();
         assert_eq!(Event::wait_any(&sender.wakeups(), 1000), Some(4));
     }

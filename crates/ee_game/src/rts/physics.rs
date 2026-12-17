@@ -709,7 +709,7 @@ impl PhysicsPlat for Plat {
     }
     fn thread_free(&mut self, thread: Option<Arc<MessageThread>>) {
         if let Some(thread) = thread {
-            let _ = ee_base::ts::SCHEDULER.unregister(Arc::as_ptr(&thread));
+            let _ = ee_base::ts::SCHEDULER.unregister(&thread);
         }
     }
     fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32 {

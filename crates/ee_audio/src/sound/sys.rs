@@ -65,7 +65,7 @@ mod threads {
     }
     /// `DestroyThread`: unregistered from the scheduler (the thread runs on).
     pub(crate) fn thread_free(thread: &Thread) {
-        let _ = SCHEDULER.unregister(Arc::as_ptr(thread));
+        let _ = SCHEDULER.unregister(thread);
     }
     pub(crate) fn thread_set_name(thread: &Thread, name: &str) {
         thread.set_name(name);

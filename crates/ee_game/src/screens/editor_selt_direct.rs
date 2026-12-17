@@ -10,7 +10,7 @@ struct Worker(Arc<MessageThread>);
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        let _ = SCHEDULER.unregister(Arc::as_ptr(&self.0));
+        let _ = SCHEDULER.unregister(&self.0);
     }
 }
 

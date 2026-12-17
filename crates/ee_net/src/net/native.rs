@@ -155,7 +155,7 @@ pub fn thread_name(t: &Thread, name: &str) {
 
 /// `TSScheduler::DestroyThread`: unregistered (the thread runs on).
 pub fn thread_free(t: Thread) {
-    let _ = SCHEDULER.unregister(Arc::as_ptr(&t));
+    let _ = SCHEDULER.unregister(&t);
 }
 
 /// The original units a queue's verification names (`QHost::verify`'s unit), the first out of range

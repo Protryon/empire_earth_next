@@ -13,7 +13,8 @@
 //! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `EEGraphics::Main`: the legacy harness's time shim
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
-use core::ffi::{c_char, c_void};
+#[cfg_attr(test, allow(unused_imports))]
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use ee_base::ts::Event;
 use std::sync::{Arc, Mutex};
@@ -156,7 +157,7 @@ pub struct EeRtsGraphicsFields {
     signals: Arc<GraphicsSignals>,
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// (named by the ctor's asserts)
-    mThread: *mut ee_base::ts::MessageThread,
+    mThread: Option<Arc<ee_base::ts::MessageThread>>,
     pub mRasterizer: *mut EeCxxGeRasterizer,
     pub mMouse: *mut EeCxxRtsMouse,
     /// the screen's secondary surface
@@ -176,7 +177,6 @@ ee_base::seam! {
     fn set_surface_field(graphics: usize, surface: usize) = rust::set_surface_field;
     fn mouse(graphics: usize) -> usize = rust::mouse;
     fn set_mouse(graphics: usize, mouse: usize) = rust::set_mouse;
-    fn thread_name() -> *const c_char = crate::rts::ge_direct::graphics_thread_name;
     fn handle_message(graphics: usize, message: u32, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
     fn restore_surfaces(graphics: usize) -> i32 = rust::game_restore_surfaces;
@@ -215,10 +215,21 @@ ee_base::seam! {
 
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
 pub trait GraphicsPlat {
-    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::MessageThread, parameter: usize) -> i32;
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: ee_base::ts::ThreadPriority) -> i32;
-    fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
-    fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
+    fn thread_new(&mut self, slot: &mut Option<Arc<ee_base::ts::MessageThread>>, parameter: usize) -> i32;
+    fn thread_set_priority(
+        &mut self,
+        thread: &ee_base::ts::MessageThread,
+        priority: ee_base::ts::ThreadPriority,
+    ) -> i32;
+    /// Names the thread `gGraphicsThreadName`.
+    fn thread_set_name(&mut self, thread: &ee_base::ts::MessageThread);
+    fn thread_receive(
+        &mut self,
+        thread: &ee_base::ts::MessageThread,
+        message: &mut u32,
+        first: &mut usize,
+        second: &mut usize,
+    ) -> i32;
     fn fp_precision24(&mut self);
     fn fp_check24(&mut self);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
@@ -340,27 +351,28 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     f.mShowOverdraw = false;
     f.mRenderObjectCount = 0;
     let r = p.thread_new(&mut f.mThread, graphics);
-    let thread = f.mThread.cast();
     p.verify(r == OK, 111, b"TSScheduler::CreateThread(this->mThread, RTSGraphics::Main, (void*)this) == keseOK");
-    let r = p.thread_set_priority(thread, priority);
+    let thread = f.mThread.clone().expect("registered graphics thread");
+    let r = p.thread_set_priority(&thread, priority);
     p.verify(r == OK, 112, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     if let Some(created) = &state.created {
         created.wait();
     }
-    p.thread_set_name(thread, c.thread_name());
+    p.thread_set_name(&thread);
     #[cfg(not(test))]
     {
-        let thread = ee_base::ts::SCHEDULER.lookup(thread.cast()).expect("registered graphics thread");
         *SENDER.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(GraphicsSender { address: graphics, thread, state, stopping: false });
     }
+    #[cfg(test)]
+    drop((thread, state));
 }
 
 /// `RTSGraphics::~RTSGraphics` destroys the events and the thread.
-fn destruct<C: GraphicsCpp>(c: &mut C, graphics: usize, stop: impl FnOnce(*mut c_void)) {
+fn destruct<C: GraphicsCpp>(c: &mut C, graphics: usize, stop: impl FnOnce(Option<Arc<ee_base::ts::MessageThread>>)) {
     let f = gf(c, graphics);
     f.signals = Arc::default();
-    stop(f.mThread.cast());
+    stop(f.mThread.take());
     gf(c, graphics).session = None;
 }
 
@@ -440,7 +452,8 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
         return false;
     }
     let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
-    let r = p.thread_receive(f.mThread.cast(), &mut message, &mut first, &mut second);
+    let thread = f.mThread.clone().expect("live graphics thread");
+    let r = p.thread_receive(&thread, &mut message, &mut first, &mut second);
     p.fp_check24();
     if r == OK {
         c.handle_message(graphics, message, first, second);
@@ -632,18 +645,11 @@ pub fn set_surface<C: GraphicsCpp>(c: &mut C, graphics: usize, surface: usize) {
 pub struct Plat;
 
 #[cfg(not(test))]
-impl Plat {
-    fn thread(thread: *mut c_void) -> Arc<ee_base::ts::MessageThread> {
-        ee_base::ts::SCHEDULER.lookup(thread.cast()).expect("registered graphics thread")
-    }
-}
-
-#[cfg(not(test))]
 impl GraphicsPlat for Plat {
-    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::MessageThread, parameter: usize) -> i32 {
+    fn thread_new(&mut self, slot: &mut Option<Arc<ee_base::ts::MessageThread>>, parameter: usize) -> i32 {
         let started = ee_base::ts::SCHEDULER.spawn_with(
             0,
-            |thread| *slot = Arc::as_ptr(thread).cast_mut(),
+            |thread| *slot = Some(Arc::clone(thread)),
             // SAFETY: the graphics object outlives its thread (its destructor stops the thread first)
             move || unsafe {
                 ee_rtsgcpp_main(parameter as *mut c_void);
@@ -655,15 +661,25 @@ impl GraphicsPlat for Plat {
             1
         }
     }
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: ee_base::ts::ThreadPriority) -> i32 {
-        Self::thread(thread).set_priority(priority);
+    fn thread_set_priority(
+        &mut self,
+        thread: &ee_base::ts::MessageThread,
+        priority: ee_base::ts::ThreadPriority,
+    ) -> i32 {
+        thread.set_priority(priority);
         OK
     }
-    fn thread_set_name(&mut self, thread: *mut c_void, _name: *const c_char) {
-        Self::thread(thread).set_name(crate::rts::ge_direct::graphics_thread_name_str());
+    fn thread_set_name(&mut self, thread: &ee_base::ts::MessageThread) {
+        thread.set_name(crate::rts::ge_direct::graphics_thread_name_str());
     }
-    fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32 {
-        match Self::thread(thread).receive(&ee_base::ts::SCHEDULER) {
+    fn thread_receive(
+        &mut self,
+        thread: &ee_base::ts::MessageThread,
+        message: &mut u32,
+        first: &mut usize,
+        second: &mut usize,
+    ) -> i32 {
+        match thread.receive(&ee_base::ts::SCHEDULER) {
             Ok(m) => {
                 *message = m.message;
                 *first = m.first;
@@ -745,7 +761,9 @@ pub fn destruct_direct(graphics: usize) {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
     crate::gamecpp::render_object::release_scene();
     destruct(&mut Ffi, graphics, |thread| {
-        let _ = ee_base::ts::SCHEDULER.unregister(thread.cast());
+        if let Some(thread) = thread {
+            let _ = ee_base::ts::SCHEDULER.unregister(&thread);
+        }
     })
 }
 
@@ -809,7 +827,7 @@ mod tests {
             session: None,
             mIsQuitting: false,
             mIsSlowPlayback: false,
-            mThread: core::ptr::null_mut(),
+            mThread: None,
             mRasterizer: core::ptr::null_mut(),
             mMouse: core::ptr::null_mut(),
             mSurface: core::ptr::null_mut(),

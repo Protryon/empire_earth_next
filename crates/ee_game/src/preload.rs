@@ -357,7 +357,7 @@ pub fn ee_preload_destruct(preload: &PreloadQueue, p: *mut c_void) {
     let old = preload.remove(p as usize);
     if let Some(loader) = old {
         ee_preload_reset();
-        let _ = SCHEDULER.unregister(Arc::as_ptr(&loader.thread));
+        let _ = SCHEDULER.unregister(&loader.thread);
     }
 }
 
