@@ -365,10 +365,9 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
                 .source()
                 .and_then(|u| u.complex_unit_in(views.world))
                 .and_then(|complex| ee_sim::ids::AreaOwnerHandle::from_raw(complex.handle() as usize));
-            self.unit
-                .token
-                .session
-                .areas
+            views
+                .world
+                .area_effects
                 .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
                 .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
                 .is_some()
