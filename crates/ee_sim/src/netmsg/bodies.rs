@@ -46,7 +46,6 @@ pub enum UnitCommand {
 pub enum PlayerCommand {
     ShowShiftMode { enabled: bool },
     RedrawMinimap,
-    IncrementEpic,
     Cheat { code: i64, arg: i64 },
     Acknowledge { unit: u64 },
     Remove,
@@ -519,6 +518,9 @@ pub fn execute<'r>(
         slot,
         m: Record::new(message_type, record),
     };
+    if message_type == t::INCREMENT_EPIC {
+        return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
+    }
     if message_type == t::SET_DIPLOMATIC_STANCE {
         return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, &b.m)));
     }
@@ -1303,6 +1305,26 @@ pub enum AcceptedEdit<'r> {
     Unload(AcceptedUnload),
     Selection(AcceptedSelection),
     Improve(AcceptedImprovement),
+    Epoch(AcceptedEpoch),
+}
+
+/// EEMIncrementEpic (0x4c0150). Bind the sender's live tree before
+/// releasing the roster. Research and its notifications can reenter.
+pub struct AcceptedEpoch {
+    pub slot: u8,
+}
+
+impl AcceptedEpoch {
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use crate::units::player::PlayerQuery;
+        let tree = owner.inspect(|world| {
+            let sender = accepted::sender(world, self.slot)?;
+            crate::tech::nodes::ActiveTree.read(world, sender.as_handle())
+        });
+        if let Some(tree) = tree {
+            tree.walk_in(owner).advance_epoch();
+        }
+    }
 }
 
 #[path = "unload.rs"]
@@ -1360,14 +1382,10 @@ impl PlayerNotice {
 
 fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
     match message_type {
-        // EEMCheatCode (0x4bced6), EEMIncrementEpic (0x4c0150)
+        // EEMCheatCode (0x4bced6)
         t::CHEAT_CODE => {
             let p = b.sender();
             b.h.player_command(p, PlayerCommand::Cheat { code: b.m.i32(1) as i64, arg: b.m.i32(2) as i64 });
-        }
-        t::INCREMENT_EPIC => {
-            let p = b.sender();
-            b.h.player_command(p, PlayerCommand::IncrementEpic);
         }
         // EEMResign (0x4c44bb): the sender out as resigned (observers excepted); the others see it in the chat
         t::RESIGN => {
@@ -2384,6 +2402,40 @@ mod tests {
             .on(Question::At(0), 0x11)
             .on(Question::At(1), 0x22)
             .on(Question::Unit(UnitField::HitPoints), 1)
+    }
+
+    #[test]
+    fn increment_epic_researches_the_senders_next_epoch_and_stops_at_the_end() {
+        let mut host = Script::default();
+        let mut record = record(t::INCREMENT_EPIC, &[]);
+        let Some(AcceptedEdit::Epoch(order)) = execute(&mut host, 1, t::INCREMENT_EPIC, 7, &mut record, &[]) else {
+            panic!("expected increment epic")
+        };
+        let owner = host.simulation_owner();
+        let (tree, next) = owner.update(|world| {
+            let store = world.tech_mut();
+            let tree = store.new_tree();
+            for index in 0..3 {
+                let node = store.prepare_epoch(tree, index);
+                store.node_data_mut(node).unwrap().fields.mID = index as i32;
+            }
+            store.finish_database(tree, 3);
+            let fields = store.tree_fields_mut(tree);
+            fields.mCurrentEpoch = 0;
+            fields.mEndEpoch = 1;
+            let next = fields.epochs()[1];
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = 7;
+            player.objects.mTechnologies = Some(tree);
+            world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+            (tree, next)
+        });
+        AcceptedEpoch { slot: 6 }.apply(owner);
+        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 0);
+        order.apply(owner);
+        assert!(owner.inspect(|world| world.tech().fields(next).mIsResearched));
+        AcceptedEpoch { slot: 7 }.apply(owner);
+        assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 1);
     }
 
     #[test]

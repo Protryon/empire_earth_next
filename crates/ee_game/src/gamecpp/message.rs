@@ -870,10 +870,6 @@ pub fn msg_player_act(
                 super::minimap::ee_gamecpp_minimap_redraw();
             }
         }
-        PlayerCommand::IncrementEpic => {
-            // pl->mTechnologies->Walk(AdvanceEpoch)
-            crate::tech_tree::host::tree(crate::tech_tree::objects::player_tree(pl)).advance_epoch();
-        }
         PlayerCommand::UpdateJit => {
             if pl == current() {
                 md::ui_update_jit();
