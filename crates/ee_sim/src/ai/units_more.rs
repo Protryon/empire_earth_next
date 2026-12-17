@@ -1523,7 +1523,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         st.tiles.dedup();
         st.sites.clear();
         let Some(map) = crate::world::MapView::from_world_handle(world, published) else { return };
-        let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else { return };
+        let Some(cm) = crate::astar::world_view::search_terrain(world) else { return };
         let (w, h) = (cm.width as i32, cm.height as i32);
         for &(tx, ty) in &st.tiles {
             if tx < 0 || ty < 0 || tx >= w || ty >= h {

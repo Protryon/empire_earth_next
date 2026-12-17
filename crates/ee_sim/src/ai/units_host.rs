@@ -46,9 +46,7 @@ pub(super) fn map_size(world: &crate::World, has_map: bool) -> (i32, i32) {
     if !has_map {
         return (0, 0);
     }
-    crate::astar::world_view::RegisteredManager::in_world(world)
-        .record()
-        .map_or((0, 0), |r| (r.width as i32, r.height as i32))
+    crate::astar::world_view::search_terrain(world).map_or((0, 0), |r| (r.width as i32, r.height as i32))
 }
 
 pub(super) fn wall_line(
@@ -174,7 +172,7 @@ pub(super) fn tuning(
     t.space = map.is_some_and(|m| m.terrain.is_space_map());
     let kind = map.map_or(0, |m| m.fields.mMapCharacteristics);
 
-    if let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() {
+    if let Some(r) = crate::astar::world_view::search_terrain(w) {
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;
         t.space_tiles = r.num_space_tiles;

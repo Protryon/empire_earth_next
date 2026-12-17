@@ -980,8 +980,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
                 hit_points: hp(&u),
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
-                    crate::astar::world_view::RegisteredManager::in_world(world)
-                        .record()
+                    crate::astar::world_view::search_terrain(world)
                         .map_or(0, |cm| cm.unit_region_id_in(world, u.handle(), 2))
                 } else {
                     0
