@@ -31,10 +31,10 @@ mod native_images;
 mod native_paths;
 #[path = "native_placement.rs"]
 mod native_placement;
-#[path = "native_technologies.rs"]
-mod native_technologies;
 #[path = "native_scenario.rs"]
 mod native_scenario;
+#[path = "native_technologies.rs"]
+mod native_technologies;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 pub use native_terrain::NativeTerrain;
@@ -51,6 +51,7 @@ enum Phase {
     Finished,
     Overrides,
     Repaired,
+    Verified,
 }
 
 pub struct NativeSetup {
@@ -179,6 +180,26 @@ impl NativeSetup {
         Ok(self)
     }
 
+    /// Only the complete archive path can authorize a session handoff.
+    /// The independently callable diagnostics stop at Repaired.
+    pub(super) fn verify(mut self, archive: &super::NativeChunks) -> Result<Self, &'static str> {
+        if self.phase != Phase::Repaired
+            || !self.pending_trim.is_empty()
+            || !self.pending_event_sight.is_empty()
+            || !self.footprints.is_empty()
+        {
+            return Err("unfinished native restore work");
+        }
+        if self.world.has_outputs() {
+            return Err("unexpected native host outputs after repairs");
+        }
+        if self.save_checksum(archive.seed, archive.checksum.verbose)? != archive.checksum {
+            return Err("native save checksum mismatch");
+        }
+        self.phase = Phase::Verified;
+        Ok(self)
+    }
+
     /// EEPChecksum includes the initial UI seed, independent of the saved
     /// physics RNG. Iterate the saved slots, including the neutral seat.
     pub fn save_checksum(
@@ -186,7 +207,7 @@ impl NativeSetup {
         seed: u32,
         verbose: bool,
     ) -> Result<ee_base::error::checksum::ErrorChecksum, &'static str> {
-        if self.phase != Phase::Repaired {
+        if !matches!(self.phase, Phase::Repaired | Phase::Verified) {
             return Err("native checksum requires completed repairs");
         }
         let mut checksum = ee_base::error::checksum::ErrorChecksum::new(verbose);

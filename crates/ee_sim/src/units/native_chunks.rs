@@ -109,6 +109,27 @@ impl NativeChunks {
         setup.stage_calamities(&self.calamities)?.stage_scenario(&self.scenario)
     }
 
+    /// Reconstruct the complete candidate before admitting its first
+    /// input. An error discards the candidate and any acquired references.
+    /// Repair callbacks run once. The returned setup has already passed
+    /// the native save checksum and needs no further restore pass.
+    #[cfg(not(test))]
+    pub fn prepare(
+        &self,
+        world: crate::World,
+        objects: &super::NativeCatalog,
+        tech: &super::NativeTechnologies,
+        engines: &[crate::ai::manifest::Entry],
+        display_weather: bool,
+    ) -> Result<super::NativeSetup, &'static str> {
+        self.stage(world, objects, tech, engines, display_weather)?
+            .stage_links()?
+            .finish_units()?
+            .apply_unit_overrides()?
+            .apply_first_tick_repairs()?
+            .verify(self)
+    }
+
     pub fn terrain_types(&self) -> Result<&[u8], &'static str> {
         self.world.get(self.world_suffix..).ok_or("truncated native terrain types")
     }

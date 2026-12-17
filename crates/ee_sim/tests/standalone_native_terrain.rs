@@ -550,6 +550,20 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             repaired.apply_first_tick_repairs().err(),
             Some("native repairs require terrain and unit overrides")
         );
+
+        // Exercise the same archive independently of the per-phase
+        // diagnostics above. The candidate must already be fully repaired.
+        let prepared = chunks.prepare(database.world(), catalog, &database.tech, &database.engines, true).unwrap();
+        assert_eq!(prepared.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap(), actual);
+        assert_eq!(prepared.physics_tick(), clock.saved_physics().mCurrentTick);
+        assert_eq!(prepared.gameplay_seed(), clock.shared.random.seed());
+        assert_eq!(prepared.ai_schedule(), header.schedule);
+        assert!(prepared.weather().is_some());
+        let world_save::SavedOrder::Units { chain: ready, steps: lists } = prepared.unit_order() else {
+            unreachable!()
+        };
+        assert_eq!(&ready, chain);
+        assert_eq!(&lists, steps);
     }
     let types = terrain_types(&chunks.world, side);
     Native {
