@@ -202,7 +202,12 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 /// `EEGetLeadPosition(attacker, target, out)`: where the attacker aims at a moving target (more than one waypoint):
 /// the intercept point along the target's heading (the quadratic of the two speeds) when it lies on the map, else the
 /// target's location. `out` is the caller's point (read by the map test when no root is found, as the original's).
-fn lead_position(world: &crate::World, attacker: EeCombatHandle, complex: EeCombatHandle, out: &mut Ge3DPoint) {
+pub(super) fn lead_position(
+    world: &crate::World,
+    attacker: EeCombatHandle,
+    complex: EeCombatHandle,
+    out: &mut Ge3DPoint,
+) {
     let location = |handle| GeTransformation {
         m: crate::world::view::UnitView::from_world_handle(world, handle)
             .map_or([[0.; 4]; 4], |u| u.transform_in(world)),
@@ -433,22 +438,16 @@ fn fallback_position(w: &crate::World, target: u64, complex: u64, out: &mut Ge3D
 /// unit's wall spot (else it looks for a new target near the old one), else a tile of the ring at half its range
 /// around the target, else the target's position (an unplaced target's tile centre). `out` is the caller's point:
 /// the paths that set only part of it (the tile centre, a failed wall spot) leave the rest as it was.
-pub fn firing_position<H: WorldHost>(
+pub(super) fn firing_position<H: WorldHost>(
     #[cfg(not(test))] h: &mut Stored<'_, H>,
     #[cfg(test)] h: &mut H,
     attacker: EeCombatHandle,
     target: EeCombatHandle,
+    #[cfg(not(test))] (target_unit, sample): (u64, ReachSample),
     out: &mut Ge3DPoint,
 ) {
     #[cfg(not(test))]
     use super::query_views::QueryReads;
-    #[cfg(not(test))]
-    let (target_unit, sample) = h.read_records(|w| {
-        (
-            super::reads::stored_complex(w, target).unwrap_or_else(|| crate::units::rec::complex_handle_in(w, target)),
-            ReachSample::read(w, attacker, target, ReachUse::FiringPosition),
-        )
-    });
     #[cfg(not(test))]
     let result = sample.resolve(h, attacker, target, ReachUse::FiringPosition);
     #[cfg(test)]
@@ -492,34 +491,6 @@ pub fn firing_position<H: WorldHost>(
             out.y = h.tile_y(target) as f32 + 0.5;
         }
     }
-}
-
-/// `EEGetFiringPosition` (`firing` true) or `EEGetLeadPosition` (false) of `attacker` on `target` over `host`.
-pub fn host_attack_position(
-    firing: bool,
-    attacker: u64,
-    target: u64,
-    host: &crate::combat::world::EeCombatWorldHost,
-    point: &mut [f32; 3],
-) {
-    let mut world = *host;
-    let h = &mut Stored::new(&mut world);
-    let mut out = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
-    if firing {
-        firing_position(h, attacker, target, &mut out);
-    } else {
-        let lead = host.query.ctx.is_some();
-        h.read_records(|world| {
-            let complex = super::reads::stored_complex(world, target)
-                .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target));
-            if lead {
-                lead_position(world, attacker, complex, &mut out);
-            } else {
-                out = physical_position(world, complex);
-            }
-        });
-    }
-    *point = [out.x, out.y, out.z];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
