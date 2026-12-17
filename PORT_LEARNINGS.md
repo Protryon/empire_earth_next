@@ -48190,3 +48190,16 @@ A saved game's launch resets the transfer and then accepts each joiner's transfe
 "index out of bounds: the len is 0" (`internet_game.py --share-file saved`, game-again, 1 run in ~10: only when the
 reset came before the joiner's connection). The reset now empties each slot and keeps the list as long as `clients`;
 `accept_for_xfer` grows a short list to its client's index instead of panicking.
+
+## Typed handles across a seam, and a global's symbol list (r4-ge round 5, 2026-12-17)
+
+- A seam call can't take a reference to another crate's type. The test fake needs `FakeArg`, and the orphan rule
+  forbids implementing it for `&mut ForeignType`. When only one host makes the call (the world checksum's per-player
+  part), pass a closure to the generic body instead of a seam method, and the test records the calls itself.
+- An `Option<NonZeroUsize>` newtype (`RasterizerId`) replaces a `*mut c_void` global with no change to the message
+  payloads: `address()` / `from_address()` at the one place a `usize` crosses, `None` where the C++ had null.
+- Removing an `ee_globals!` entry also changes `symbols_are_msvc_names`. Move the name to its retired list and
+  lower the count in the same commit.
+- Worktrees share their remote-tracking refs. A ratchet against `origin/rust` taken minutes after a merge can compare
+  against a newer rust that another lane fetched, and report every crate's unmerged differences. Merge again before
+  reading a ratchet failure.
