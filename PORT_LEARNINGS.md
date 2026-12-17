@@ -48066,3 +48066,16 @@ found and the caller, which already holds `&mut self`, applies it.
 A global behind a lock that callers update through a closure (`update_game_viewport`) must not take the
 lock again inside the closure, directly or through a helper that reads the global: `parking_lot` locks
 are not re-entrant. Read what the update needs before the call, or pass it in.
+
+## One counted type instead of a header prefix (r4-ge round 3, 2026-12-17)
+
+- Two `Arc` types sharing a header by layout (`CppSurface` with `CppCounted` at offset 0, read as a `CppCounted`
+  through the same handle) need `repr(C)` and a kind check before every `Arc` call. Check what the extra fields hold
+  before keeping the second type. A surface's logical width and height were never set, so only its logical shift
+  remained. It moved into the one counted type, and `CppSurface`, `repr(C)` and the kind branches all went.
+- A golden that interleaves two crates' code over one random stream (the visible-terrain golden: the renderer's
+  terrain plan plus ee_sim's viewport and model visibility) stays in the crate that can run both, beside the code
+  most of its cases test. Moving only the other crate's sections would change the golden's bytes and repeat its
+  generator.
+- A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
+  only a strong count, so allow it at that one function and say why.
