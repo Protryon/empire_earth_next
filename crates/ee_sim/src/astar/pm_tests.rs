@@ -688,6 +688,39 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
 }
 
 #[test]
+fn forced_group_completion_leaves_the_queue_front_and_pass_count_untouched() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe(Arc<TestOwner>, AtomicUsize);
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.write(caller, edit);
+        }
+    }
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let probe = Probe(cell.clone(), AtomicUsize::new(0));
+    let machine = owner.update(crate::astar::graph_search::tests::group_search);
+    let request = request::from_record(owner, &RequestRecord::default());
+    with_manager(&probe, |manager, host| {
+        let first = manager.new_node(host, 0, 0);
+        let target = manager.new_node(host, request, 0);
+        manager.node_mut(target).graph_machine = machine;
+        manager.node_mut(target).passes = 4;
+        manager.auto_paths.extend([first, target]);
+        probe.1.store(0, Ordering::Relaxed);
+        manager.complete_auto_path(host, request);
+        assert_eq!(probe.1.load(Ordering::Relaxed), 1);
+        assert_eq!(manager.auto_paths, [first]);
+        assert_eq!(manager.node(target).passes, 4);
+        assert_eq!(manager.free, [target]);
+        assert_eq!(request::record(owner, request).path.len(), 5);
+        assert_eq!(request::references(owner, request), Some(2));
+    })
+    .unwrap();
+}
+
+#[test]
 fn completed_group_route_is_delivered_and_recycled_in_the_borrowed_pass() {
     let mut world = crate::World::new();
     let machine = crate::astar::graph_search::tests::group_search(&mut world);

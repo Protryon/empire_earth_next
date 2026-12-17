@@ -362,6 +362,13 @@ impl Expansion {
         Some(Self { queue, node, pool: m.pool, machine, complete })
     }
 
+    fn advance(self, world: &mut crate::World) -> Option<(bool, i64)> {
+        match self.queue {
+            Queue::Graph => super::graph_search::GraphSearch::resume_queued(world, self.machine, self.complete),
+            Queue::Tile => super::path_search::PathSearch::resume_queued(world, self.machine, self.complete),
+        }
+    }
+
     fn run(self, host: &mut dyn PathHost) -> (bool, i64) {
         match self.queue {
             Queue::Tile => host.run_tile(self.machine, self.complete),
@@ -478,11 +485,7 @@ impl QueuePass {
     /// leave its machine untouched for expansion with published queues.
     fn advance(&mut self, queue: Queue, world: &mut crate::World, m: &mut PathManager) -> bool {
         while let Some(action) = self.next(queue, m) {
-            let answer = match queue {
-                Queue::Graph => super::graph_search::GraphSearch::resume_queued(world, action.machine),
-                Queue::Tile => super::path_search::PathSearch::resume_queued(world, action.machine),
-            };
-            let Some((running, steps)) = answer else { return false };
+            let Some((running, steps)) = action.advance(world) else { return false };
             self.spent = self.spent.wrapping_add(steps);
             if !running {
                 if queue == Queue::Graph && m.finish_queued_request(world, action) {
@@ -939,9 +942,13 @@ impl PathManager {
         if node.unit != EE_PATH_NO_UNIT || world.graph_searches.get(action.machine).is_none_or(|s| s.goal().unit != 0) {
             return false;
         }
-        node.passes = node.passes.wrapping_add(1);
+        if !action.complete {
+            node.passes = node.passes.wrapping_add(1);
+        }
         let end = MachineEnd::FinishRequest(node.request);
-        self.auto_paths.pop_front();
+        // Forced completion and replay can select an interior node.
+        let index = self.auto_paths.iter().position(|&n| n == action.node).expect("queued graph");
+        self.auto_paths.remove(index);
         let pending = self.retire_in(world, end, action.machine, Some(action.node), Queue::Graph.room(self));
         debug_assert!(pending.is_none());
         true
@@ -1152,13 +1159,40 @@ impl PathManager {
     fn expand(&mut self, host: &mut dyn PathHost, action: Expansion) -> (i64, bool) {
         self.active.push((action.pool, action.node));
         let guard = ActiveSearch(self);
-        let (running, steps) = if let Some((generation, saved)) = guard.0.suspend(host) {
-            let result = catch_unwind(AssertUnwindSafe(|| action.run(host)));
-            let growth = (!action.complete && matches!(result, Ok((true, _)))).then_some(action);
-            #[cfg(test)]
-            let growth = growth.filter(|_| !host.uses_fixture_units());
-            guard.0.reclaim(host, generation, saved, growth.map(AfterWriter::Grow));
-            resumed(result)
+        let (running, steps) = if let Some(generation) = guard.0.installation.clone() {
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            // The scheduling borrow ended at an earlier delivery, or a
+            // caller requested this one search out of order. Continue
+            // quietly unless setup or a writer needs the live queues.
+            let mut quiet = None;
+            let publish = guard.0.publish(host.session(), destination, |world, m| {
+                #[cfg(test)]
+                if host.uses_fixture_units() {
+                    return Some(());
+                }
+                let Some((running, steps)) = action.advance(world) else { return Some(()) };
+                let finished = (!running || action.complete)
+                    && action.queue == Queue::Graph
+                    && m.finish_queued_request(world, action);
+                quiet = Some((running, steps, finished));
+                None
+            });
+            if let Some((running, steps, finished)) = quiet {
+                if finished {
+                    return (steps, false);
+                }
+                (running, steps)
+            } else if publish.is_some() {
+                let result = catch_unwind(AssertUnwindSafe(|| action.run(host)));
+                let growth = (!action.complete && matches!(result, Ok((true, _)))).then_some(action);
+                #[cfg(test)]
+                let growth = growth.filter(|_| !host.uses_fixture_units());
+                guard.0.reclaim(host, generation, saved, growth.map(AfterWriter::Grow));
+                resumed(result)
+            } else {
+                return (0, false);
+            }
         } else {
             action.run(host)
         };
