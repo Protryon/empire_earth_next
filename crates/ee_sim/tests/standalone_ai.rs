@@ -1555,6 +1555,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
         store.update(|world| {
             let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
             class.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+            class.mCanPatrol = true;
             let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
             actor.rts.mTile = Some(TilePos::new(16, 16));
             actor.rts.mTileX = 16;
@@ -1588,9 +1589,13 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
                 assert_eq!(owner.rts.mNextUniqueID, next);
                 return;
             }
-            let positions: Vec<_> = routes
+            assert_eq!(routes.len(), 1);
+            let positions: Vec<_> = world
+                .patrol_groups()
+                .get_raw(routes[0])
+                .unwrap()
+                .points()
                 .iter()
-                .flat_map(|&route| world.patrol_groups().get_raw(route).unwrap().points())
                 .map(|&handle| {
                     let point = world.units().get_by_handle(handle).unwrap();
                     assert_eq!(point.rts.mPlayer, Some(seat));
