@@ -20,7 +20,7 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_sim::units::game_over::{BeforeScenario, VictoryCheck, VictoryEvent};
+use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
 use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
 
@@ -1119,17 +1119,20 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
         let shared = object(p).shared.clone();
         crate::gamecpp::minimap::flush_redraw(&shared);
     }
-    let before = frame.owner.inspect(std::panic::Location::caller(), |world| {
-        BeforeScenario::read(world, scenario_id(view), view.in_cinematic())
-    });
     #[cfg(not(test))]
-    {
+    let check = {
         let manager = scenario_id(view);
         let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel);
         let shared = object(p).shared.clone();
-        crate::gamecpp::scenario_host::update_manager(manager, difficulty, view, frame.owner, &shared);
-    }
-    present_outcome(frame, before.after(scenario_id(view), view.into()));
+        crate::gamecpp::scenario_host::update_manager(manager, difficulty, view, frame.owner, &shared)
+    };
+    #[cfg(test)]
+    let check = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        // Unit tests omit the scripted round.
+        let manager = scenario_id(view);
+        ee_sim::units::game_over::BeforeScenario::read(world, manager, view.in_cinematic()).after(manager, view.into())
+    });
+    present_outcome(frame, check);
     let end_ms = time();
     completion.finish(end_ms);
     if get!(r, mGameStarted) {

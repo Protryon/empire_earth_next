@@ -4,10 +4,10 @@ use ee_sim::{
     ids::PlayerId,
     records::{EeRtsWorldFields, EeWorldFields},
     scenario::{
-        entry::{run_offline_round, Offline, Startup},
+        entry::{begin_round, run_offline_round, Offline, Startup},
         lists::ScenarioElementKind::{Effects, Pending},
         manager::EeScenarioTimedEntry,
-        round::TRIGGER_INTERVAL,
+        round::{RoundAction, TRIGGER_INTERVAL},
     },
     units::player_kind::EeUnitsPlayerKindTag,
     world::{
@@ -28,6 +28,52 @@ struct Header {
 
 fn address<T>(record: &T) -> usize {
     std::ptr::from_ref(record).expose_provenance()
+}
+
+// The caller retains the boxed header until the store and read token drop.
+fn publish(world: &mut World, header: &Header) -> PublishedWorld {
+    let publication = PublishedWorld {
+        records: WorldRecords {
+            object: address(header),
+            rts: address(&header.rts),
+            fields: address(&header.fields),
+            game_options: address(&header.options),
+            lobby_options: address(&header.lobby),
+        },
+        clock: world.shared.clock.clone(),
+    };
+    GameSession::publish(world, publication.clone());
+    publication
+}
+
+#[test]
+fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut header = Box::<Header>::default();
+    let mut world = World::new();
+    let store = world.scenario_mut();
+    let original = store.new_manager();
+    let replacement = store.new_manager();
+    let manager = store.manager_mut(original).unwrap();
+    manager.fields.mGameResult = 2;
+    manager.messages.resize(1);
+    store.manager_mut(replacement).unwrap().fields.mGameResult = 1;
+    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(original.to_raw() as usize);
+    header.fields.mInCinematic = true;
+    let publication = publish(&mut world, &header);
+    let owner = WorldStore::new(world);
+    let shared = owner.shared();
+    let read = WorldRead::from_store(&owner, &publication);
+    let view = read.view().unwrap();
+
+    let mut round = begin_round::<Offline>(original, 1, view, &owner, &shared, 1., 0.1);
+    assert!(matches!(round.run(), Continue(RoundAction::Dialog)));
+    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(replacement.to_raw() as usize);
+    header.fields.mInCinematic = false;
+    let Break(check) = round.run() else { panic!("expected a result after the dialog") };
+    assert!(!shared.clock.saved().mGameOver);
+    assert_eq!(owner.update(|world| check.resolve_offline(world)), 1);
+    assert!(shared.clock.saved().mGameOver);
 }
 
 #[test]
@@ -67,17 +113,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     manager.fields.mIsMovingCamera = true;
     manager.messages.resize(2);
     manager.timed.entries.push(EeScenarioTimedEntry { mTime: 100, ..Default::default() });
-    let publication = PublishedWorld {
-        records: WorldRecords {
-            object: address(header.as_ref()),
-            rts: address(&header.rts),
-            fields: address(&header.fields),
-            game_options: address(&header.options),
-            lobby_options: address(&header.lobby),
-        },
-        clock: world.shared.clock.clone(),
-    };
-    GameSession::publish(&mut world, publication.clone());
+    let publication = publish(&mut world, &header);
     let owner = WorldStore::new(world);
     let read = WorldRead::from_store(&owner, &publication);
     let view = read.view().unwrap();
@@ -132,17 +168,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.options.mIsScenarioGame = true;
         let id = world.scenario_mut().new_manager();
         header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
-        let publication = PublishedWorld {
-            records: WorldRecords {
-                object: address(header.as_ref()),
-                rts: address(&header.rts),
-                fields: address(&header.fields),
-                game_options: address(&header.options),
-                lobby_options: address(&header.lobby),
-            },
-            clock: world.shared.clock.clone(),
-        };
-        GameSession::publish(&mut world, publication.clone());
+        let publication = publish(&mut world, &header);
         publication.clock.update(|clock| clock.mGameTime = 200);
         publication.clock.publish();
         for slot in 1..=2 {

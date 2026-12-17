@@ -128,6 +128,8 @@ pub mod game {
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::{manager_load_in, manager_save_in};
     use crate::scenario::{cinematic, objeval, placement};
+    use crate::units::game_over::{BeforeScenario, VictoryCheck};
+    use std::ops::ControlFlow::{self, Break, Continue};
 
     /// Presentation commands use the same arena and shared records as their scenario.
     #[derive(Clone, Copy)]
@@ -488,14 +490,19 @@ pub mod game {
     pub struct Round<'w, G> {
         host: EeScenarioRoundHost<'w, G>,
         schedule: round::Schedule,
+        before: Option<BeforeScenario>,
+        offline_manager: Option<crate::ids::ScenarioManagerId>,
     }
 
     impl<G: ScenarioGame> Round<'_, G> {
         /// Assemble capture before the world is released, including any
         /// trigger that just returned from a reentrant condition callback.
         fn advance(&mut self, world: &mut crate::World) -> (round::Work, sm_capture::RoundRecords) {
-            let (work, trigger) = self.host.resume(world, &mut self.schedule);
             let scene = self.host.scene;
+            // Sample once, before the first dialog, camera or effect. Ending
+            // a cinematic can expose a result already set on entry.
+            self.before.get_or_insert_with(|| BeforeScenario::read(world, self.host.manager, scene.cinematic()));
+            let (work, trigger) = self.host.resume(world, &mut self.schedule);
             let mut capture = if matches!(work, round::Work::CompletedRound) && scene.capturing() {
                 sm_capture::round_in(
                     world,
@@ -515,15 +522,17 @@ pub mod game {
         /// Drive gameplay to the next presentation boundary. Publish SMTE,
         /// optional SMSV and SMUP outside the borrow and before checking
         /// for a cinematic exit or selecting further work.
-        pub fn run(&mut self) -> Option<round::RoundAction> {
+        /// Resume after each presentation request until the single result
+        /// check is returned. The caller must drive that check to completion.
+        pub fn run(&mut self) -> ControlFlow<VictoryCheck, round::RoundAction> {
             use round::{RoundAction, Work};
             let scene = self.host.scene;
             while !self.schedule.finished() {
                 let (work, capture) = scene.owner().update(|world| self.advance(world));
                 capture.publish(scene.recording.expect("live scenario recording"));
                 match work {
-                    Work::Dialog => return Some(RoundAction::Dialog),
-                    Work::Camera => return Some(RoundAction::Camera),
+                    Work::Dialog => return Continue(RoundAction::Dialog),
+                    Work::Camera => return Continue(RoundAction::Camera),
                     Work::Trigger(trigger) => {
                         let mut ctx =
                             EeScenarioHostContext { difficulty: self.host.difficulty(), ..Default::default() };
@@ -534,7 +543,11 @@ pub mod game {
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
                 }
             }
-            None
+            // Re-read both sources after the last callback. Only the offline
+            // driver accepts an explicit manager without a published slot.
+            let manager = scene.manager().or(self.offline_manager).expect("live scenario manager");
+            let before = self.before.take().expect("one result check per round");
+            Break(before.after(manager, self.host.world().into()))
         }
     }
 
@@ -717,6 +730,8 @@ pub mod game {
         Round {
             host: EeScenarioRoundHost::new(manager, Some(difficulty), scene),
             schedule: round::Schedule::new(speed, tick_seconds),
+            before: None,
+            offline_manager: None,
         }
     }
 
@@ -734,25 +749,22 @@ pub mod game {
         speed: f32,
         tick_seconds: f32,
     ) -> i64 {
-        use crate::units::game_over::BeforeScenario;
-        let before = owner.inspect(|world| BeforeScenario::read(world, manager, view.in_cinematic()));
         let scene = v::ScenarioContext::live(view, owner, shared);
         let mut round = Round {
             host: EeScenarioRoundHost::<crate::scenario::entry::Offline>::new(manager, Some(difficulty), scene),
             schedule: round::Schedule::offline(speed, tick_seconds),
+            before: None,
+            offline_manager: Some(manager),
         };
         // The headless cursor commits the dialog inside its first edit.
         // No camera callback can change the manager before resuming.
-        while let Some(action) = round.run() {
-            match action {
-                round::RoundAction::Camera => {}
-                round::RoundAction::Dialog => unreachable!("offline dialog already committed"),
+        loop {
+            match round.run() {
+                Continue(round::RoundAction::Camera) => {}
+                Continue(round::RoundAction::Dialog) => unreachable!("offline dialog already committed"),
+                Break(check) => return owner.update(|world| check.resolve_offline(world)),
             }
         }
-        // Effects can replace the manager or end a cinematic. Read the
-        // published state again, just as the interactive tick does.
-        let check = before.after(scene.manager().unwrap_or(manager), view.into());
-        owner.update(|world| check.resolve_offline(world))
     }
 
     /// Install the built-in entries before the new manager handle escapes.
