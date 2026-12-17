@@ -128,7 +128,7 @@ impl Server {
         if !input.0.is_empty() {
             return Err("invalid weather configuration");
         }
-        let (phase, loads) = store.update(|world| {
+        let (phase, loads) = store.update(|world| -> Result<_, &'static str> {
             if let Some(archive) = saved {
                 archive.check_installed(world)?;
             }
