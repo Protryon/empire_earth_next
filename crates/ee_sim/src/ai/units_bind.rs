@@ -297,14 +297,6 @@ impl<'t> Seat<'t> {
         }
     }
 
-    fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        UnitView::of(self.t, id)
-    }
-
-    fn on_map(u: &UnitView<'_>) -> bool {
-        u.tile_xy().0 != NO_TILE && u.tile().is_some()
-    }
-
     fn tile_seen(&self, tile: &TileView<'_>) -> bool {
         tile_seen(&self.me, tile)
     }
@@ -313,17 +305,18 @@ impl<'t> Seat<'t> {
         tile.visibility(self.me.id() as usize) > 0 || self.me.sees_all()
     }
 
-    /// `EECPUnitsSeen`: its own and its allies' always; others while their tile is seen
-    fn seen(&self, u: &UnitView<'_>, gaia: u64) -> bool {
-        if let Some(p) = u.player() {
-            if p.handle() == self.me.handle() || (p.handle() != gaia && self.is_ally(&p)) {
-                return true;
-            }
+    /// Recheck the attacker after goal callbacks. Friendly units are
+    /// always known, enemies only while their current tile is seen.
+    fn visible_attacker_in(&self, world: &crate::World, id: crate::ids::UnitId, gaia: u64) -> Option<i32> {
+        let u = UnitView::from_world_id(world, id)?;
+        if u.hit_points() <= 0 {
+            return None;
         }
-        if !Self::on_map(u) {
-            return false;
-        }
-        u.tile().is_some_and(|t| self.tile_seen(&t))
+        let shared = u
+            .player_in(world)
+            .is_some_and(|p| p.handle() == self.me.handle() || (p.handle() != gaia && self.is_ally(&p)));
+        (shared || (u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some_and(|tile| self.tile_seen(&tile))))
+            .then(|| u.id() as i32)
     }
 
     /// `EECPUnitsIsResource`
@@ -444,13 +437,6 @@ fn category_class(c: &ClassView<'_>, has_resource: bool) -> &'static CStr {
         return c"animal";
     }
     c"soldier"
-}
-
-fn unit_category(u: &UnitView<'_>) -> &'static CStr {
-    match u.class() {
-        Some(c) => category_class(&c, u.resource_amount() > 0),
-        None => c"soldier",
-    }
 }
 
 fn attack_of(st: &StatsView<'_>) -> f32 {
@@ -1156,28 +1142,80 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
+/// Resolve the links that determine the Lua record in the same read as
+/// visibility. Goal queries can reenter, so leave those until after this
+/// borrow. Only token-backed views and plain values cross the Lua calls.
+struct UnitReport<'t> {
+    record: KnownUnit<'t>,
+    player: i32,
+    unit_type: i32,
+    category: &'static CStr,
+    resource: bool,
+    complex: Option<ComplexReport<'t>>,
+}
+
+struct ComplexReport<'t> {
+    unit: UnitView<'t>,
+    building: bool,
+    pending: bool,
+    action: &'static CStr,
+    relation: Relation,
+}
+
+enum Relation {
+    Own,
+    Ally,
+    Other,
+}
+
+impl<'t> Seat<'t> {
+    fn report_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitReport<'t>> {
+        let record = self.known_in(world, state, id)?;
+        let u = &record.unit;
+        let owner = u.player_in(world);
+        let class = u.class_in(world)?;
+        let resource = self.is_resource(u, owner, record.gaia);
+        let complex = u.complex_unit_in(world).map(|c| {
+            let relation = match owner {
+                Some(p) if p.handle() == self.me.handle() => Relation::Own,
+                None if self.pending_in(world, u.id() as i32).is_some() => Relation::Own,
+                Some(p) if p.handle() != record.gaia && self.is_ally(&p) => Relation::Ally,
+                _ => Relation::Other,
+            };
+            let class = c.class_in(world);
+            let building = class.is_some_and(|k| is_building(&k));
+            let pending = building && !c.is_built() && (u.tile_xy().0 == NO_TILE || u.tile_in(world).is_none());
+            let action = action(&c, contained(world, &c), class, || c.goal_in(world));
+            ComplexReport { unit: c, building, pending, action, relation }
+        });
+        Some(UnitReport {
+            player: owner.map_or(0, |p| p.id() as i32),
+            unit_type: class.unit_type() as i32,
+            category: category_class(&class, u.resource_amount() > 0),
+            resource,
+            complex,
+            record,
+        })
+    }
+}
+
 /// `EECPUnitsPushRecord`: one unit's record (the fields by what the player may know: AI_LUA_UNITS §2.3)
-fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, record: KnownUnit<'_>) {
-    let u = &record.unit;
-    let owner = u.player().map_or(0, |p| p.handle());
-    let own = owner == g.me.handle() || (owner == 0 && s.read(|world, _| g.pending_in(world, u.id() as i32).is_some()));
-    let ally = !own && owner != 0 && owner != record.gaia && u.player().is_some_and(|p| g.is_ally(&p));
-    let c = u.complex_unit();
-    let class = u.class();
+fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, report: UnitReport<'_>) {
+    let u = &report.record.unit;
     l.create_table(0, 24);
     set_int(l, c"id", u.id() as i32);
-    set_type_str(l, s, c"type", class.map_or(0, |k| k.unit_type() as i32));
-    set_str(l, c"category", unit_category(u));
-    set_int(l, c"player", u.player().map_or(0, |p| p.id() as i32));
+    set_type_str(l, s, c"type", report.unit_type);
+    set_str(l, c"category", report.category);
+    set_int(l, c"player", report.player);
     let (x, y) = u.tile_xy();
     set_int(l, c"x", x as i32);
     set_int(l, c"y", y as i32);
-    if let Some(c) = &c {
-        let at = c.location();
+    if let Some(c) = &report.complex {
+        let at = c.unit.location();
         set_int(l, c"px", centi(at[0]));
         set_int(l, c"py", centi(at[1]));
     }
-    if g.is_resource(u, u.player(), record.gaia) {
+    if report.resource {
         let r = (u.resource_type() - RESOURCE_FOOD) as usize;
         set_str(l, c"kind", RESOURCE_KINDS[r]);
         set_int(l, c"amount", u.resource_amount() as i32);
@@ -1197,14 +1235,13 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, record: KnownUnit<'_>) 
         set_int(l, c"speed", centi(st.upgrade().fields.mMaxVelocity));
     }
     set_bool(l, c"armed", armed(u));
-    let Some(c) = c else { return };
+    let Some(ComplexReport { unit: c, building, pending, action: mut act, relation }) = report.complex else { return };
     set_bool(l, c"built", c.is_built());
-    let building = c.class().is_some_and(|k| is_building(&k));
-    if !Seat::on_map(u) && building && !c.is_built() {
+    if pending {
         set_bool(l, c"pending", true); // a foundation the builders have not reached (ai.build's id)
     }
-    let mut act = action(&c, c.container_handle() != 0, c.class(), || c.goal());
-    if !own && !ally {
+    let own = matches!(relation, Relation::Own);
+    if matches!(relation, Relation::Other) {
         // what a human sees of another player's unit: moving, attacking or standing
         if act != c"move" && act != c"attack" && act != c"idle" {
             act = c"busy";
@@ -1266,10 +1303,10 @@ fn push_record(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, record: KnownUnit<'_>) 
     set_int(l, c"stance", f.stance);
     if own {
         set_str(l, c"held", if f.held { c"lua" } else { c"engine" });
-        if let Some(a) = c.last_attacker_id().and_then(|id| g.unit_by_id(id)) {
-            if a.hit_points() > 0 && g.seen(&a, record.gaia) {
-                set_int(l, c"attacker", a.id() as i32);
-            }
+        if let Some(attacker) =
+            c.last_attacker_id().and_then(|id| s.read(|world, _| g.visible_attacker_in(world, id, report.record.gaia)))
+        {
+            set_int(l, c"attacker", attacker);
         }
     }
 }
@@ -1287,7 +1324,7 @@ fn lua_unit(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let id = int_at(l, 1);
-    match s.read(|world, state| g.known_in(world, state, id)) {
+    match s.read(|world, state| g.report_in(world, state, id)) {
         None => l.push_nil(),
         Some(u) => push_record(l, &g, s, u),
     }
@@ -1312,7 +1349,7 @@ fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.set_table(result);
     }
     for k in 0..n {
-        let Some(u) = s.read(|world, st| g.known_in(world, st, st.ids[k])) else { continue };
+        let Some(u) = s.read(|world, st| g.report_in(world, st, st.ids[k])) else { continue };
         push_record(l, &g, s, u);
         let record = l.get_top();
         for f in 1..=fields {

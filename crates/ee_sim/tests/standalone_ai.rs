@@ -216,6 +216,11 @@ fn session_with_micro(
                 end
                 if memory.width == 9 then
                     memory.near = ai.enemy_near(2, 2)
+                    local actor = ai.unit(0x01000001)
+                    local reports = ai.get({0x01000001, 0x02000007}, {"attacker", "player", "stance"})
+                    memory.identifies = actor.attacker == 0x02000007 and reports.attacker[1] == actor.attacker
+                    memory.recognizes = reports.player[2] == 2
+                    memory.shares = reports.stance[2] ~= nil
                     local _, reason = ai.attack({0x01000001}, 0x02000007)
                     memory.attack_reason = reason
                 end
@@ -1127,6 +1132,8 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             attacker.unit.mUnitClass = Some(class);
             attacker.unit.mStats = stats;
             attacker.unit.mHitPoints = 20;
+            world.units_mut().add_holder(key).unwrap();
+            attacker.complex.mLastAttacker = Some(key);
             let (soldier, own) = world.units_mut().insert(attacker, false);
             world.units_mut().get_mut(soldier).unwrap().unit.mComplexUnit = Some(soldier);
             let bucket = &mut world.player_mut(me).unwrap().buckets[1];
@@ -1159,6 +1166,14 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
                 panic!("missing memory")
             };
+            // Ordinary visibility reveals the attacker but only an alliance
+            // grants access to the other unit's stance, even through fog.
+            for (field, visible) in [("identifies", ms != 1000), ("recognizes", ms != 1000), ("shares", war == 0)] {
+                assert!(
+                    values.contains(&(OwnedKey::Str(field.as_bytes().to_vec()), Value::Bool(visible))),
+                    "field {field} ms {ms}: {values:?}"
+                );
+            }
             // The through-fog influence permission never authorizes an attack.
             // Visible but unregistered targets and allies also refuse the order.
             let reason = if ms == 1000 { "not_seen" } else { "bad_argument" };
