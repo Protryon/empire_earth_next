@@ -1699,15 +1699,30 @@ pub(super) fn install_selection(world: &mut World, target: G, source: G) {
 
 /// Only the previous selection is frozen. Releasing an old reference can
 /// reenter gameplay and change the source membership before the copy.
-struct SelectionCopy {
+pub(super) struct SelectionCopy {
     target: G,
     source: G,
-    previous: Vec<u64>,
+    previous: std::vec::IntoIter<u64>,
 }
 
 impl SelectionCopy {
     fn prepare(world: &World, target: G, source: G) -> Self {
-        Self { target, source, previous: units(world, target) }
+        Self { target, source, previous: units(world, target).into_iter() }
+    }
+
+    pub(super) fn for_player(world: &World, records: &impl GroupRecords, player: u64) -> Self {
+        let groups = records.selection_pair(player);
+        Self::prepare(world, groups.selected as G, groups.active as G)
+    }
+
+    pub(super) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
+        for old in self.previous.by_ref() {
+            if let Some(last) = super::cu_records::FinalRelease::take(world, old) {
+                return Some(last);
+            }
+        }
+        install_selection(world, self.target, self.source);
+        None
     }
     fn finish(self, h: &mut impl GroupHost) {
         for old in self.previous {
@@ -2310,10 +2325,8 @@ pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
 /// changes the player's current view.
 pub fn copy_player_selection(h: &mut impl super::selection::SelectionHost, player: u64) -> u64 {
     use super::selection::SelectionRecords;
-    let (copy, viewed) = h.inspect(|world, records| {
-        let groups = records.selection_pair(player);
-        (SelectionCopy::prepare(world, groups.selected as G, groups.active as G), records.viewed_unit(player))
-    });
+    let (copy, viewed) =
+        h.inspect(|world, records| (SelectionCopy::for_player(world, records, player), records.viewed_unit(player)));
     copy.finish(h);
     viewed
 }
