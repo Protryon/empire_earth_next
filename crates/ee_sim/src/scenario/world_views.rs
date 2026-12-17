@@ -96,6 +96,25 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    /// A retained scenario must still refer to the clock behind its
+    /// publication. Do not mutate a replacement clock or its header.
+    fn clock_view(&self, session: &crate::world::game_hooks::SharedWorld) -> Option<WorldView<'view>> {
+        let view = self.view?;
+        (std::ptr::eq(session, self.world.shared.as_ref()) && view.observes_clock(&session.clock)).then_some(view)
+    }
+
+    pub(super) fn set_daylight_running(self, session: &crate::world::game_hooks::SharedWorld, enabled: bool) {
+        if self.clock_view(session).is_some() {
+            self.world.set_time_of_day_running(enabled);
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn set_speed(self, session: &crate::world::game_hooks::SharedWorld, rate: Option<u32>, speed: f32) {
+        let Some(view) = self.clock_view(session) else { return };
+        put_rec(view.rts(), |header| self.world.set_scenario_speed(header, rate, speed));
+    }
+
     #[cfg(not(test))]
     pub(super) fn change_weather(self, enabled: bool) -> Option<crate::world::environment::WeatherChange> {
         let projection = match self.world.storms.set_weather(enabled)?.try_project() {

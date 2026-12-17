@@ -2188,7 +2188,8 @@ mod tests {
     #[test]
     fn snap_remains_visible_before_projection_and_a_later_cycle_change() {
         use DaylightCommand::{Snap, Toggle};
-        let clock = crate::units::physics_save::SessionClock::default();
+        let mut world = crate::World::new();
+        let clock = world.shared.clock.clone();
         clock.publish();
         clock.update(|saved| {
             saved.mTimeOfDayStep = 0.007;
@@ -2197,7 +2198,7 @@ mod tests {
         let hour = clock.apply_daylight(&[Snap]);
         assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
         // Scenario startup can run while the worker waits to project the hour.
-        clock.set_time_of_day_running(true);
+        world.set_time_of_day_running(true);
         assert_eq!(hour, Some(0.35));
         assert!(clock.saved().mTimeOfDayRuns);
         assert_eq!(clock.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));

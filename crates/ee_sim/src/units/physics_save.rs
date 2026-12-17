@@ -201,29 +201,6 @@ impl SessionClock {
         state.simulation_snapshot(self.published_time.game_ms().is_some())
     }
 
-    /// The scenario changes the public multiplier even if the base rate
-    /// is not yet known. A missing rate leaves saved timing untouched.
-    pub(crate) fn set_scenario_speed(
-        &self,
-        header: &mut crate::records::EeRtsWorldFields,
-        admitted: Option<u32>,
-        speed: f32,
-    ) {
-        let previous = std::mem::replace(&mut header.mGameSpeed, speed);
-        if admitted != Some(0) {
-            let _ = self.try_update_state(|state| state.change_cinematic_speed(admitted, previous, speed));
-        }
-    }
-
-    pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
-        // Retirement and this live-only edit must agree on publication.
-        self.update_state(|state| {
-            if self.published_time.game_ms().is_some() {
-                state.saved.mTimeOfDayRuns = enabled;
-            }
-        });
-    }
-
     /// Only modify fields here. Compute values and call into the engine
     /// outside the critical section, since those calls can read this clock.
     pub fn update<R>(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved) -> R) -> R {
@@ -325,6 +302,30 @@ impl crate::World {
     /// owed terminal tick for the ordinary admission and draw sequence.
     pub(crate) fn finish_match(&mut self) {
         self.shared.clock.update(|saved| saved.mGameOver = true);
+    }
+
+    /// The scenario changes the public multiplier even if the base rate
+    /// is not yet known. A missing rate leaves saved timing untouched.
+    pub(crate) fn set_scenario_speed(
+        &mut self,
+        header: &mut crate::records::EeRtsWorldFields,
+        admitted: Option<u32>,
+        speed: f32,
+    ) {
+        let previous = std::mem::replace(&mut header.mGameSpeed, speed);
+        if admitted != Some(0) {
+            let _ = self.shared.clock.try_update_state(|state| state.change_cinematic_speed(admitted, previous, speed));
+        }
+    }
+
+    pub(crate) fn set_time_of_day_running(&mut self, enabled: bool) {
+        // Retirement and this live-only edit must agree on publication.
+        let clock = &self.shared.clock;
+        clock.update_state(|state| {
+            if clock.published_time.game_ms().is_some() {
+                state.saved.mTimeOfDayRuns = enabled;
+            }
+        });
     }
 
     /// A cycle change preserves any fractional daylight already accrued.
@@ -574,23 +575,24 @@ mod tests {
 
     #[test]
     fn publication_gates_live_reads_and_daylight_edits_without_hiding_an_installed_session() {
-        let clock = SessionClock::default();
+        let mut world = crate::World::new();
+        let clock = world.shared.clock.clone();
         clock.set_rate(16, 1.0);
         assert!(clock.simulation_snapshot().is_none());
-        clock.set_time_of_day_running(true);
+        world.set_time_of_day_running(true);
         assert!(!clock.saved().mTimeOfDayRuns);
         clock.publish();
-        clock.set_time_of_day_running(true);
+        world.set_time_of_day_running(true);
         assert!(clock.snapshot().unwrap().mTimeOfDayRuns);
         clock.retire();
-        clock.set_time_of_day_running(false);
+        world.set_time_of_day_running(false);
         assert!(clock.saved().mTimeOfDayRuns);
         assert!(clock.snapshot().is_none());
         assert!(clock.simulation_snapshot().is_none());
         clock.set_standalone_rate(2, 1.0);
         assert_eq!(clock.simulation_snapshot().unwrap().mTickTimeMs, 500);
         assert!(clock.snapshot().is_none());
-        clock.set_time_of_day_running(false);
+        world.set_time_of_day_running(false);
         assert!(clock.standalone_snapshot().unwrap().mTimeOfDayRuns);
     }
 

@@ -152,6 +152,12 @@ restarts submitted during I/O. The separate seed commit still follows
 all eight counter reads. These rules do not apply to EECL, where a
 failed restore never commits any clock fields.
 
+Scenario cycle and cinematic speed edits now borrow the World selected
+by the retained scenario view. Both the scenario session and the
+view's clock observation must match. Cycle edits still check publication
+inside the clock guard. A zero admitted frequency still changes the
+header multiplier without modifying saved timing.
+
 There are no production calls to the general saved-clock edit closure
 in `ee_game/src`. **Daylight remains a synchronous shared mutation.**
 Game `physics.rs::apply_daylight` supplies a typed command to the same
