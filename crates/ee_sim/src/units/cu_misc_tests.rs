@@ -346,6 +346,24 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
 }
 
 #[test]
+fn stale_waiting_candidates_leave_the_current_resource_ready_to_detach() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    UnitStep::new(&mut world, handle, false).acquire_resource(resource);
+    world.units_mut().set_gathering(handle, false);
+    let search = WaitingSearch { old: resource, units: vec![0, u64::MAX], sample: 0.7 };
+    match UnitStep::new(&mut world, handle, false).detach_after_search(0, Some(search)) {
+        None => {}
+        Some(ResourcePause::Wake(other)) => panic!("stale waiting candidate {other}"),
+        Some(ResourcePause::Release(last)) => panic!("unexpected last release of {}", last.unit),
+    }
+    assert_eq!(world.units().holders(id), Some(1));
+    assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
+}
+
+#[test]
 fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();

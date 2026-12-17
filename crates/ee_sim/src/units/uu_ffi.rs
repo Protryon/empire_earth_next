@@ -377,7 +377,6 @@ pub(super) struct ResourceSearch {
     spots: ResourceSpots,
     units: Vec<u64>,
     occupants: UnitsOn,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 impl ResourceSearch {
@@ -393,20 +392,13 @@ impl ResourceSearch {
         let spots = ResourceSpots::collect(&mut reader, resource, &mut tiles);
         let mut units = Vec::new();
         let occupants = UnitsOn::collect(&mut reader, &tiles, &mut units);
-        Some(Some(Self { resource, tiles, spots, units, occupants, random: reader.0.shared.random.clone() }))
+        Some(Some(Self { resource, tiles, spots, units, occupants }))
     }
 
-    pub(super) fn waiting_worker(self, owner: &dyn GameWorld) -> u64 {
-        use super::uu_body::waiting_gatherer;
+    pub(super) fn record(self) -> (u64, Vec<u64>) {
         self.spots.record(&self.tiles);
         self.occupants.record(&self.tiles);
-        // Draw once even when the list is empty. Only inspect commands
-        // and active goals after the draw, in the selected order.
-        let random = self.random.generate();
-        if self.units.is_empty() {
-            return 0;
-        }
-        super::uu_cases::read_records_in(owner, |reader| waiting_gatherer(reader, self.resource, self.units, random))
+        (self.resource, self.units)
     }
 }
 

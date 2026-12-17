@@ -55,38 +55,6 @@ const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const CATEGORY_BUILDING_PRIEST: u32 = 0x1e;
 const ACTION_MOVE_TO_REPAIR_SITE: i32 = 8017;
 
-/// Keep the goal identity across the random draw. Its observer may change the
-/// unit, its class or the goal, so read motion and goal kind afterwards.
-struct ObstacleWait {
-    goal: Option<crate::ids::GoalId>,
-    stream: std::sync::Arc<ee_base::random::RandomStream>,
-}
-impl ObstacleWait {
-    fn read(world: &crate::World, unit: u64) -> Option<Self> {
-        let record = super::rec::unit_in(world, unit);
-        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-            return None;
-        }
-        Some(Self { goal: record.and_then(|u| u.complex.mActiveGoal), stream: world.shared.random.clone() })
-    }
-
-    fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        let random = self.stream.generate() * (1.25 - 0.75) + 0.75;
-        super::step::UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(self.goal, random))
-    }
-}
-
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-struct ReadWait;
-#[cfg(not(test))]
-impl super::cu_records::RecordQuery for ReadWait {
-    type Value = Option<ObstacleWait>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        ObstacleWait::read(world, unit)
-    }
-}
-
 /// Current motion sampled after the wait draw, before any collision count reset.
 #[derive(Default, Clone, Copy)]
 pub struct Motion {
@@ -339,12 +307,20 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
     result
 }
 
-/// Blocked, or the collision count past a random wait (shorter for a melee attacker,
-/// longer for a citizen going to build); the count cleared when it is.
-#[cfg(not(test))]
+/// A blocking unit short-circuits the draw. Keep the original goal identity,
+/// but reread its kind and the current motion after the observer returns.
 pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    use super::cu_records::RecordQuery;
-    ReadWait.live_in(owner, unit).is_none_or(|wait| wait.finish(owner, unit))
+    let query = super::unit_queries::UnitQueries { unit, class: 0 };
+    let pending = query.inspect_target_for(owner, |target| {
+        let record = target.unit();
+        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
+            return None;
+        }
+        Some((record.and_then(|u| u.complex.mActiveGoal), target.world.shared.random.clone()))
+    });
+    let Some((goal, stream)) = pending else { return true };
+    let random = stream.generate() * (1.25 - 0.75) + 0.75;
+    super::step::UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(goal, random))
 }
 
 impl super::step::UnitStep<'_> {

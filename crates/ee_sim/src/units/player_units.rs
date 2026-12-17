@@ -1022,7 +1022,7 @@ struct NextProducer {
     pub producer: u32,
 }
 impl super::player::PlayerQuery for NextProducer {
-    type Output = Option<(u64, std::sync::Arc<ee_base::random::RandomStream>)>;
+    type Output = Option<u64>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let mut next = next_unit_in(world, player, self.previous)?;
         while let Some(unit) = world.units().get_by_handle(next) {
@@ -1032,7 +1032,7 @@ impl super::player::PlayerQuery for NextProducer {
                 .and_then(|id| world.class(id))
                 .is_some_and(|class| class.fields.mUnitType == self.producer)
             {
-                return Some((next, world.shared.random.clone()));
+                return Some(next);
             }
             next = world.units().handle_of_opt(unit.rts.mNext);
         }
@@ -1804,14 +1804,18 @@ enum FreeUnitPower {
 }
 
 enum FreeUnitAction {
-    Draw(NextProducer, std::sync::Arc<ee_base::random::RandomStream>),
     Produce(NextProducer, super::player_upgrades::Production),
     Announce(std::sync::Arc<super::audio::Sounds>),
 }
 
 impl FreeUnitPower {
-    fn advance(mut self, world: &mut crate::World, player: u64) -> Option<FreeUnitAction> {
+    fn advance(
+        mut self,
+        world: &mut crate::World,
+        player: u64,
+    ) -> Option<std::ops::ControlFlow<FreeUnitAction, NextProducer>> {
         use super::player::{CurrentPlayer, PlayerQuery, PlayerSounds};
+        use std::ops::ControlFlow::{Break, Continue};
         loop {
             self = match self {
                 Self::Tick => {
@@ -1826,9 +1830,9 @@ impl FreeUnitPower {
                     Self::Search(NextProducer { previous: 0, producer: TYPE_CAPITOL })
                 }
                 Self::Search(mut cursor) => {
-                    if let Some((unit, stream)) = cursor.read(world, player) {
+                    if let Some(unit) = cursor.read(world, player) {
                         cursor.previous = unit;
-                        return Some(FreeUnitAction::Draw(cursor, stream));
+                        return Some(Continue(cursor));
                     }
                     if cursor.producer == TYPE_TOWN_CENTER {
                         return None;
@@ -1839,14 +1843,14 @@ impl FreeUnitPower {
                     let made = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
                     let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: 0 };
                     if let Some(order) = source.resolve(world).production(made as usize) {
-                        return Some(FreeUnitAction::Produce(cursor, order));
+                        return Some(Break(FreeUnitAction::Produce(cursor, order)));
                     }
                     Self::Search(cursor)
                 }
                 Self::Created => {
                     world.player_by_handle_mut(player).expect("free unit owner").saved.mFreeUnitCounter = 0;
                     if CurrentPlayer.read(world, player) == Some(player) {
-                        return Some(FreeUnitAction::Announce(PlayerSounds.read(world, player)));
+                        return Some(Break(FreeUnitAction::Announce(PlayerSounds.read(world, player))));
                     }
                     Self::Extend
                 }
@@ -1866,12 +1870,15 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
         return;
     }
     let mut phase = FreeUnitPower::Tick;
-    while let Some(action) =
-        super::player::PlayerEdit::run(owner, player, |edit| phase.advance(edit.world, edit.player))
-    {
+    use std::ops::ControlFlow::{Break, Continue};
+    while let Some(action) = super::player::PlayerEdit::run(owner, player, |edit| {
+        phase
+            .advance(edit.world, edit.player)
+            .map(|result| result.map_continue(|cursor| (cursor, edit.world.shared.random.clone())))
+    }) {
         phase = match action {
-            FreeUnitAction::Draw(cursor, stream) => FreeUnitPower::Drawn(cursor, stream.generate()),
-            FreeUnitAction::Produce(cursor, order) => {
+            Continue((cursor, random)) => FreeUnitPower::Drawn(cursor, random.generate()),
+            Break(FreeUnitAction::Produce(cursor, order)) => {
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     order.producer_class,
@@ -1884,7 +1891,7 @@ pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameW
                     FreeUnitPower::Search(cursor)
                 }
             }
-            FreeUnitAction::Announce(sounds) => {
+            Break(FreeUnitAction::Announce(sounds)) => {
                 let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
                 sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]));
                 FreeUnitPower::Extend
