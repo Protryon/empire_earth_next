@@ -47,8 +47,9 @@ impl<'w> AiTick<'w> {
     /// Profiling is diagnostic only and consumes no wall clock during replay.
     /// Before strategy collection, a restored micro script can query installed
     /// players, units, memory, visibility, time and replies without a published
-    /// RTS header. For a started match, restore the installed strategy roster
-    /// with [`crate::ai::next_game::schedule::restore_installed_players`].
+    /// RTS header. Use [`crate::ai::next_game::schedule::start_installed_players`]
+    /// to schedule a new match or [`crate::ai::next_game::schedule::restore_installed_players`]
+    /// for an already started strategy roster.
     /// Commands that need game-only services still require publication.
     pub fn replay(
         self,
@@ -111,7 +112,7 @@ impl<'w> AiTick<'w> {
         scripts: ScriptInputs<'s>,
         input: TurnInput<'_>,
     ) -> Result<Option<Decisions<'w, 's>>, &'static str> {
-        let mut decisions = Decisions { owner: self.owner, scripts, run: self.tick.start(scripts) };
+        let mut decisions = Decisions { owner: self.owner, run: self.tick.start(scripts) };
         match decisions.advance(Some(input))? {
             Advance::Work => Ok(Some(decisions)),
             Advance::Done => Ok(None),
@@ -123,7 +124,6 @@ impl<'w> AiTick<'w> {
 #[must_use]
 pub struct Decisions<'w, 's> {
     owner: &'w dyn GameWorld,
-    scripts: ScriptInputs<'s>,
     run: Run<'s>,
 }
 
@@ -141,7 +141,7 @@ impl Decisions<'_, '_> {
     /// request returns, including a failed civilization file application.
     pub fn run(&mut self) -> Option<Request> {
         loop {
-            if let std::ops::ControlFlow::Break(request) = self.run.dispatch(self.scripts) {
+            if let std::ops::ControlFlow::Break(request) = self.run.dispatch() {
                 return request;
             }
             match self.advance(None).expect("already admitted") {
