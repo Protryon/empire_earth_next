@@ -11,6 +11,7 @@ use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
 const CONSCRIPTION: i32 = 20;
+const LINE_OF_SIGHT: i32 = 25;
 const CASTER: u32 = 0x0100_0001;
 const TARGET: u32 = 0x0100_0002;
 const PART: u32 = 0x0100_0003;
@@ -38,6 +39,10 @@ fn address<T>(record: &T) -> usize {
 
 impl Session {
     fn new(stock: i32, living: bool) -> Self {
+        Self::with_class(stock, living, CONSCRIPTION)
+    }
+
+    fn with_class(stock: i32, living: bool, kind: i32) -> Self {
         let mut world = World::new();
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
@@ -88,7 +93,13 @@ impl Session {
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(parent);
         }
         let mut header = Box::<Header>::default();
-        header.spell.mClassEnum = CONSCRIPTION;
+        header.spell.mClassEnum = kind;
+        if kind == LINE_OF_SIGHT {
+            header.spell.mLifeTime = 10.;
+            header.spell.mSightBonus = 3.;
+            player.rts.mSaveVisMap = true;
+            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
         let publication = PublishedWorld {
@@ -223,4 +234,91 @@ fn clearing_a_match_discards_unexpired_orders_before_reusing_the_arena() {
     assert_eq!(db.class_count(), 1);
     assert!(tick.advance(&session.store).is_none());
     session.store.inspect(|world| assert_eq!(world.unit_count(), 0));
+}
+
+impl Session {
+    fn sight_map() -> Box<ee_sim::world::Map> {
+        let mut map = Box::new(ee_sim::world::Map::new(1.));
+        map.rts.mSize = 12;
+        map.set_player_count(2);
+        map.reserve_tiles(144);
+        map.reset_grid(144);
+        for y in 0..12 {
+            for x in 0..12 {
+                let (index, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+            }
+        }
+
+        map
+    }
+
+    fn with_sight() -> Self {
+        let session = Self::with_class(0, true, LINE_OF_SIGHT);
+        let caster = session.store.update(|world| {
+            let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
+            caster.rts.mTileX = 5;
+            caster.rts.mTileY = 5;
+            caster.rts.mTile = Some(ee_sim::ids::TilePos::new(5, 5));
+            caster.complex.mIsBuilt = true;
+            caster.complex.mSight = 1.;
+            caster.as_handle()
+        });
+        // Seed the original circle. The spell must remove it before adding the larger one.
+        ee_sim::units::unit_calls::game::sight_here_in(&session.store, caster, true);
+        session
+    }
+
+    fn cast_sight(&self) {
+        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Global };
+        let admission = self.store.update(|world| order.issue(world));
+        assert!(admission.accepted());
+        assert!(admission.finish(&self.store));
+    }
+
+    fn check_sight(&self, bonus: f32, outer: u32, active: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(LINE_OF_SIGHT), active);
+            assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
+            assert_eq!(world.units().get(self.ids[0]).unwrap().complex.mSight, 1. + bonus);
+            let map = world.map().unwrap();
+            assert_eq!(map.tile(5, 5).unwrap().visibility(1), 2);
+            assert_eq!(map.tile(8, 5).unwrap().visibility(1), outer);
+            assert_eq!(map.tile(8, 5).unwrap().visibility(0), 0);
+        });
+    }
+}
+
+#[test]
+fn sight_bonus_reveals_then_leaves_explored_tiles_at_exact_expiry() {
+    let session = Session::with_sight();
+    let db = session.store.shared().environment.calamities.clone();
+    session.check_sight(0., 0, false);
+    session.cast_sight();
+    session.check_sight(3., 2, true);
+    assert!(CalamityTick::begin(&db, 9.).advance(&session.store).is_none());
+    session.check_sight(3., 2, true);
+    assert!(CalamityTick::begin(&db, 1.).advance(&session.store).is_none());
+    session.check_sight(0., 1, false);
+}
+
+#[test]
+fn sight_teardown_reverses_only_living_casters_and_always_releases_references() {
+    for dead in [false, true] {
+        let session = Session::with_sight();
+        let db = session.store.shared().environment.calamities.clone();
+        session.cast_sight();
+        session.check_sight(3., 2, true);
+        if dead {
+            // Isolate the Stop health guard from the separate unit death workflow.
+            session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 0);
+        }
+        db.destroy_orders(&session.store);
+        if dead {
+            session.check_sight(3., 2, false);
+        } else {
+            session.check_sight(0., 1, false);
+        }
+    }
 }
