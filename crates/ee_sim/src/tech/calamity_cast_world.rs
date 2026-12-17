@@ -102,7 +102,7 @@ impl<'a> Cast<'a> {
             world: w,
             immunity: if class.cast.blocked_by_immunity {
                 let source = if caster == 0 { 0 } else { player_index as u32 };
-                w.shared.areas.search_in(w, super::area_records::Search::Immunity(3), source, None)
+                w.area_effects.search_in(w, super::area_records::Search::Immunity(3), source, None)
             } else {
                 Default::default()
             },

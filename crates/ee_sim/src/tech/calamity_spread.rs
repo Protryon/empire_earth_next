@@ -29,7 +29,7 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
     let Some(map) = MapSource::Order.select(world) else { return Vec::new() };
     tiles.retain(|&[x, y]| map.tile(i64::from(x as u32), i64::from(y as u32)).is_some());
     if step.class.kind != kind::LEPROSY && step.class.cast.blocked_by_immunity {
-        let search = world.shared.areas.search_in(
+        let search = world.area_effects.search_in(
             world,
             Search::Effect(EE_AREA_EFFECT_CALAMITY_IMMUNITY),
             step.fields.mPlayerNumber,

@@ -1104,7 +1104,7 @@ pub mod game {
                 );
                 i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
                 i.shielded = i32::from(fields.mAffectingAreaEffects.items.iter().any(|&effect| {
-                    world.shared.areas.affecting_template(effect).0
+                    world.area_effects.affecting_template(effect).0
                         == crate::tech::area_effect::EE_AREA_EFFECT_CONVERSION_IMMUNITY
                 }));
                 ConversionProgress::Continue(ConversionCheck { other, input: i, trace })

@@ -52,7 +52,7 @@ impl<F: FileIo> CalamityIo for FileFieldIo<F> {
 
 impl AreaRecords {
     fn saved_reference(&self, world: &crate::World, effect: AreaEffectHandle) -> EeAreaEffectSavedRef {
-        let Some(handle) = self.fields(effect.raw()).mUnit else { return Default::default() };
+        let Some(handle) = world.area_effects.fields(effect.raw()).mUnit else { return Default::default() };
         let Some(owner) = world.units().get_by_handle(handle.raw() as u64) else {
             return EeAreaEffectSavedRef { mOwner: 0, mIndex: -1 };
         };
@@ -75,7 +75,7 @@ impl AreaRecords {
                 }
                 state.add_unit(unit.rts.mUnitID);
                 for effect in own {
-                    let fields = self.fields(effect.raw());
+                    let fields = world.area_effects.fields(effect.raw());
                     state.add_own(EeAreaEffectSavedOwn::capture(&fields));
                 }
                 for &effect in affecting {

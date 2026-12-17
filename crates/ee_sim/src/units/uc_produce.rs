@@ -532,8 +532,7 @@ pub(crate) mod game {
                 let (x, y) = unit.tile_xy();
                 let player = unit.player_in(world).map_or(0, |p| p.id());
                 if world
-                    .shared
-                    .areas
+                    .area_effects
                     .spawn_cloak_in(
                         world,
                         created,

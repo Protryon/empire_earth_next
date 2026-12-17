@@ -1531,7 +1531,7 @@ pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::U
     if flags & 8 != 0 {
         let fields = &source.complex;
         for &handle in fields.mAffectingAreaEffects.items().iter().chain(fields.mAreaEffects.items()) {
-            sum = sum.wrapping_add(crate::tech::area_records::AreaRecords::checksum_in(world, handle) as u32);
+            sum = sum.wrapping_add(crate::tech::area_records::AreaEffects::checksum_in(world, handle) as u32);
         }
     }
     sum

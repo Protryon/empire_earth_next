@@ -100,7 +100,7 @@ impl Propagation {
             Self::Observed(candidates) => std::mem::take(candidates),
             Self::Members(members) => return next_order(world, members, cost, visual),
         };
-        let range = world.shared.areas.radius_in(world, area) * 2.;
+        let range = world.area_effects.radius_in(world, area) * 2.;
         let mut members = group(world, caster, &candidates, range).into_iter().skip(1);
         let event = next_order(world, &mut members, cost, visual);
         *self = Self::Members(members);

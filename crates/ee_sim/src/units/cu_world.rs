@@ -880,7 +880,7 @@ pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) 
 
 pub(super) fn graphic_in(world: &crate::World, u: &crate::world::Unit, kind: i64) -> Option<usize> {
     matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), kind, |effect| {
-        world.shared.areas.affecting_template(effect)
+        world.area_effects.affecting_template(effect)
     })
 }
 

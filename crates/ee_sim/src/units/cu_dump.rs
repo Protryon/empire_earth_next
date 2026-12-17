@@ -261,7 +261,7 @@ impl UnitDump {
                     if !items.is_empty() {
                         text.push_str(heading);
                         for &item in items {
-                            text.push_str(&world.shared.areas.dump_in(world, item));
+                            text.push_str(&world.area_effects.dump_in(world, item));
                         }
                     }
                 }
