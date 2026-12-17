@@ -472,7 +472,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         current.manager_mut(installed).unwrap().lists.list_mut(Objects).push(child);
     }
     let lists = ScenarioLists::new(&current, Some(installed));
-    let pick = |index| fixture_scene(Some(view)).records(|records| records.class_pick(&lists, index)).choose(None);
+    let scene = fixture_scene(Some(view));
+    let pick = |index| scene.choose_class(scene.records(|records| records.class_pick(&lists, index)));
     assert_eq!(pick(0), 9); // parent missing from retained manager
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
     assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));

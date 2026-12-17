@@ -369,12 +369,16 @@ fn every_120th_round_records_the_saves_too() {
         world.scenario_mut().next_capture_round();
     }
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 2.5;
-    let first = round_in(&mut world, &mut files, mid, None, None, (0, 0));
+    world.shared.random.set_seed(71);
+    let first = round_in(&mut world, &mut files, mid, None, (0, 0));
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 3.5;
-    let mut second = round_in(&mut world, &mut files, mid, None, None, (0, 0));
+    world.shared.random.set_seed(72);
+    let mut second = round_in(&mut world, &mut files, mid, None, (0, 0));
     world.scenario_mut().remove_manager(mid);
     second.trigger = Some(Record::payload(tag(b"SMTE")));
     let records: Vec<_> = first.into_records().chain(second.into_records()).collect();
+    assert_eq!(words(&records[0]).last(), Some(&71));
+    assert_eq!(words(&records[3]).last(), Some(&72));
     assert_eq!(words(&records[0])[0], 2.5f32.to_bits());
     assert_eq!(words(&records[3])[0], 3.5f32.to_bits());
     assert_eq!(words(&records[3])[2] & 1, 1);
