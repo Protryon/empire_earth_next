@@ -291,7 +291,7 @@ impl CastObservation {
     }
     pub fn record_start(&self, db: &Calamities, fields: &EeCalamityFields) {
         if let Some((row, _, _)) = self.start.request(db) {
-            db.record_start(self.start.classes[row as usize].unwrap().kind, fields, true);
+            db.record_start(self.start.classes[row as usize].as_ref().unwrap(), fields, true);
         }
     }
     pub fn finish(self, db: &Calamities) {
@@ -353,7 +353,7 @@ pub struct CastMedia<'a> {
 #[must_use]
 pub struct PreparedCast<'a> {
     start: &'a CalamityStart,
-    kind: i32,
+    class: &'a ClassSnapshot,
     head: Box<CalamityHead>,
     pub create_helper: bool,
 }
@@ -385,7 +385,7 @@ impl<'a> CastMedia<'a> {
     pub fn bind_target(self, world: &mut crate::World) -> PreparedCast<'a> {
         let (row, _, _) =
             self.start.request(&world.shared.environment.calamities).expect("cast resumed in its issuing session");
-        let kind = self.start.classes[row as usize].unwrap().kind;
+        let class = self.start.classes[row as usize].as_ref().unwrap();
         let mut head = self.head;
         let fields = &mut head.fields;
         let mut state = cc::EeCalamityReset::default();
@@ -406,7 +406,7 @@ impl<'a> CastMedia<'a> {
                 (u.as_handle(), Ge3DPoint::new(u.rts.mTileX as f32, u.rts.mTileY as f32, 0.))
             }
         };
-        cc::reset(kind, &mut state);
+        cc::reset(class.kind, &mut state);
         fields.mBoolPlaceHolder1 = state.bool1;
         fields.mBoolPlaceHolder2 = state.bool2;
         fields.mFloatPlaceHolder1 = state.float1;
@@ -415,7 +415,7 @@ impl<'a> CastMedia<'a> {
         head.links.mTargetUnit = std::ptr::with_exposed_provenance_mut(target as usize);
         head.links.mTargetLocation = at;
         head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: state.tile_x as u32, mY: state.tile_y as u32 };
-        PreparedCast { start: self.start, kind, head, create_helper: state.create_helper }
+        PreparedCast { start: self.start, class, head, create_helper: state.create_helper }
     }
 }
 
@@ -424,7 +424,7 @@ impl<'a> CastMedia<'a> {
 #[must_use]
 pub struct PublishedCast<'a> {
     start: &'a CalamityStart,
-    kind: i32,
+    class: &'a ClassSnapshot,
     handle: usize,
     helper_target: Option<usize>,
 }
@@ -433,14 +433,14 @@ impl<'a> PreparedCast<'a> {
     pub fn publish(self) -> PublishedCast<'a> {
         let helper_target = self.create_helper.then_some(self.head.links.mTargetUnit.addr());
         let handle = Box::into_raw(self.head).expose_provenance();
-        PublishedCast { start: self.start, kind: self.kind, handle, helper_target }
+        PublishedCast { start: self.start, class: self.class, handle, helper_target }
     }
 
     fn activate_special(mut self, db: &Calamities) -> (usize, u32) {
         debug_assert!(!self.create_helper);
         self.head.fields.mPlayerNumber = self.start.order.player;
         let handle = Box::into_raw(self.head).expose_provenance();
-        let slot = db.activate(handle, self.kind);
+        let slot = db.activate(handle, self.class);
         (handle, slot)
     }
 }
@@ -463,23 +463,23 @@ impl PublishedCast<'_> {
     /// active list and receives a CALK save slot. CALC follows either cleanup.
     pub fn register(self, db: &Calamities, fields: &EeCalamityFields, started: bool) -> Option<u32> {
         self.start.request(db).expect("cast completed in its issuing session");
-        db.record_start(self.kind, fields, started);
-        started.then(|| db.activate(self.handle, self.kind))
+        db.record_start(self.class, fields, started);
+        started.then(|| db.activate(self.handle, self.class))
     }
 }
 
 impl Calamities {
-    fn record_start(&self, kind: i32, fields: &EeCalamityFields, started: bool) {
+    fn record_start(&self, class: &ClassSnapshot, fields: &EeCalamityFields, started: bool) {
         if self.recording.active() {
             let mut r = super::capture_rec::Bytes::default();
-            r.i32(kind.into()).u32(fields.mPlayerNumber).f32(fields.mTimeAlive).u32(u32::from(started));
+            r.i32(class.kind.into()).u32(fields.mPlayerNumber).f32(fields.mTimeAlive).u32(u32::from(started));
             self.recording.commit(super::capture_rec::tag(b"CALS"), &r.0);
         }
     }
-    fn activate(&self, handle: usize, kind: i32) -> u32 {
+    fn activate(&self, handle: usize, class: &ClassSnapshot) -> u32 {
         let mut active = self.active.write().unwrap();
         let slot = active.len();
-        active.push((handle, kind));
+        active.push((handle, class.kind));
         slot as u32
     }
 }

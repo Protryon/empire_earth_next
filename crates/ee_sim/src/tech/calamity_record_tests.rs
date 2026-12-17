@@ -359,7 +359,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let cast = start.begin(&mut world).unwrap().bind_target(&mut world);
         let mut fields = cast.head.fields;
-        let published = PublishedCast { start: cast.start, kind: cast.kind, handle: 51, helper_target: None };
+        let published = PublishedCast { start: cast.start, class: cast.class, handle: 51, helper_target: None };
         published.initialize(&mut fields, None);
         recording.commit(started, b"start");
         assert_eq!(published.register(&db, &fields, false), None);
@@ -425,7 +425,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
-    let published = PublishedCast { start: cast.start, kind: cast.kind, handle: 72, helper_target: None };
+    let published = PublishedCast { start: cast.start, class: cast.class, handle: 72, helper_target: None };
     published.initialize(&mut fields, None);
     assert_eq!(fields.mPlayerNumber, 4);
     db.add_active(71, 8);
