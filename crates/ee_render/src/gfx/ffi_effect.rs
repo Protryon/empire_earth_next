@@ -3,6 +3,7 @@
 //! when it returns, so no Rust reference to the record lives across the C++'s callbacks (the file, the parts, the
 //! world).
 
+use ee_base::fs::FileHandle;
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
@@ -14,18 +15,18 @@ use crate::gfx::effect_state::{
 use crate::gfx::effect_storm::{self, EeGfxStormDraw, EeGfxStormLists, StormHost};
 
 /// The C++ glue's view of an `FSFile&` for the effects (the typed reads and writes, each the `FSFile` call of that
-/// type; `context` is the file).
+/// type; `context` is the file's handle).
 pub struct EeGfxEffectFile {
-    pub context: *mut c_void,
-    pub is_open: fn(context: *mut c_void) -> bool,
-    pub read_u32: fn(context: *mut c_void, value: &mut u32) -> i32,
-    pub read_i32: fn(context: *mut c_void, value: &mut i32) -> i32,
-    pub read_f32: fn(context: *mut c_void, value: &mut f32) -> i32,
-    pub read_bool: fn(context: *mut c_void, value: &mut bool) -> i32,
-    pub write_u32: fn(context: *mut c_void, value: u32) -> i32,
-    pub write_i32: fn(context: *mut c_void, value: i32) -> i32,
-    pub write_f32: fn(context: *mut c_void, value: f32) -> i32,
-    pub write_bool: fn(context: *mut c_void, value: bool) -> i32,
+    pub context: FileHandle,
+    pub is_open: fn(file: FileHandle) -> bool,
+    pub read_u32: fn(file: FileHandle, value: &mut u32) -> i32,
+    pub read_i32: fn(file: FileHandle, value: &mut i32) -> i32,
+    pub read_f32: fn(file: FileHandle, value: &mut f32) -> i32,
+    pub read_bool: fn(file: FileHandle, value: &mut bool) -> i32,
+    pub write_u32: fn(file: FileHandle, value: u32) -> i32,
+    pub write_i32: fn(file: FileHandle, value: i32) -> i32,
+    pub write_f32: fn(file: FileHandle, value: f32) -> i32,
+    pub write_bool: fn(file: FileHandle, value: bool) -> i32,
 }
 
 pub(crate) struct File<'a>(pub(crate) &'a EeGfxEffectFile);

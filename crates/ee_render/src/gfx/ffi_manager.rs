@@ -13,7 +13,6 @@
 
 use crate::gfx::effect_reads::EffectScope;
 use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
-use std::ffi::c_void;
 use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -52,9 +51,9 @@ pub struct EeGfxManagerWorld {
     pub goals: EeGfxGoalHost,
     /// an `FSMemoryFile` as the effects' file (TEST ONLY: EFST and the sweep), its bytes, its rewind and its end
     pub memory_file: fn() -> EeGfxEffectFile,
-    pub memory_file_data: fn(context: *mut c_void) -> Vec<u8>,
-    pub memory_file_rewind: fn(context: *mut c_void),
-    pub memory_file_free: fn(context: *mut c_void),
+    pub memory_file_data: fn(file: ee_base::fs::FileHandle) -> Vec<u8>,
+    pub memory_file_rewind: fn(file: ee_base::fs::FileHandle),
+    pub memory_file_free: fn(file: ee_base::fs::FileHandle),
     /// the save's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`)
     pub save_major: u32,
     pub save_minor: u32,
