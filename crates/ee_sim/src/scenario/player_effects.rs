@@ -138,7 +138,9 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
                 let mut posted = None;
                 loop {
                     match self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
-                        std::ops::ControlFlow::Continue(message) => posted = Some(message.post()),
+                        std::ops::ControlFlow::Continue(message) => {
+                            posted = Some(crate::units::player_rest::ResultChange::Announced(message))
+                        }
                         std::ops::ControlFlow::Break(departed) => break departed,
                     }
                 }

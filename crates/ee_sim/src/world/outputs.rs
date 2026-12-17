@@ -47,6 +47,11 @@ pub enum Output {
     Audio(crate::units::audio::Audio),
     Llm(crate::ai::llm::LlmRequest),
     PlayerAlert(PlayerAlert),
+    /// Deliver before the corresponding saved result is committed.
+    ResultAnnouncement {
+        won: bool,
+        name: Vec<u8>,
+    },
     Effect {
         request: EffectRequest<'static>,
         reserved: Option<EffectHandle>,
@@ -148,6 +153,10 @@ impl MediaRequest {
 }
 
 impl crate::World {
+    pub(crate) fn announce_result(&mut self, won: bool, name: Vec<u8>) {
+        self.outputs.push(Output::ResultAnnouncement { won, name });
+    }
+
     #[cfg(not(test))]
     pub(crate) fn contagion_event(&mut self, event: ContagionEvent) {
         if self.shared.recording.active() {

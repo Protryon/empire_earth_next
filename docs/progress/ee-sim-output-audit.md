@@ -6,7 +6,7 @@ This audit identifies branches and writes in code. It does not establish a first
 
 ## Delivery and reentry
 
-The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **24 production variants**. Eight can wait in a scoped phase. The other 16 require synchronous delivery when connected. `UpgradeMedia` and `Researched` exist only in unit tests.
+The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **25 production variants**. Eight can wait in a scoped phase. The other 17 require synchronous delivery when connected. `UpgradeMedia` and `Researched` exist only in unit tests.
 
 * An update releases the world borrow before dispatch. A barrier flushes the pending prefix in [S/world/game_hooks.rs:476](../../crates/ee_sim/src/world/game_hooks.rs#L476). An output handler can reenter and deliver a nested batch before the next item in the original one. G/physics.rs:1061,1086 scopes deferral through G/sim_world.rs:588.
 * G/sim_world.rs:623–633 binds the farm transport for a proposal batch. Every production batch ends with `release_retired`, even if it contained no media request. The last reader of an old graphics table may have just released a row.
@@ -53,6 +53,13 @@ Keep any required class transitions in S before publishing presentation work. Mo
 `SwapCamera` (736) resolves a held pair. S/world/outputs.rs:281–292 updates contagion and scenario references before `SwapEffects` (737) transfers renderer references. Preserve that order. Since `ab512e45f9`, `GroupMarker` (738) carries decided placements and queue indices. G/gamecpp/message.rs:887–921 checks local state and creates visuals. It no longer chooses a goal. Include markers in the allocation test.
 
 ## Gameplay transitions and returned inputs
+
+Round 179 replaces the direct simulation chat post with `ResultAnnouncement`.
+A result change queues an owned name and outcome, publishes the announcement,
+then rechecks the player before committing the result. Victory sweeps expose
+the same values through their existing event. Only the game looks up localized
+text and formats the chat message.
+
 
 All 20 calamity kinds now start, update and retire in S. The old `StartCalamity` output is gone. See the [execution boundary](ee-sim-calamity-boundary.md). `Contagion` (671), `ObserveOrder` (700) and `ObserveCalamity` (701) record already-decided transitions. Preserve nested capture order and compare with recording off.
 
