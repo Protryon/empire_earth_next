@@ -1,7 +1,11 @@
 //! Owned orders. Each goal belongs to exactly one queue. The current and active
 //! aliases can differ when an automatic waypoint leads the main queue.
 use super::{attacks::Attack, Row, UnitArchive};
-use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
+use crate::combat::{
+    goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
+    goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
+    goal_objects::GroundGoal,
+};
 use crate::{
     ids::{GoalId, SavedUnitId},
     units::{
@@ -18,12 +22,15 @@ use std::collections::{BTreeMap, BTreeSet};
 enum Body {
     Location(EeUnitsLocationGoal),
     Attack(Attack),
+    Ground(GroundGoal),
+    Heal { target: SavedUnitId, location: [u32; 3], elapsed: u32 },
 }
 
 impl Body {
     fn target(&self) -> Option<SavedUnitId> {
         match self {
-            Self::Location(_) => None,
+            Self::Location(_) | Self::Ground(_) => None,
+            Self::Heal { target, .. } => Some(*target),
             Self::Attack(attack) => Some(attack.target),
         }
     }
@@ -48,15 +55,15 @@ impl QueuedGoals {
         self.counter != 0 || !self.queues.is_empty()
     }
 
-    pub(super) fn has_attacks(&self) -> bool {
-        self.attacks().next().is_some()
+    pub(super) fn tagged(&self) -> bool {
+        self.queues.values().flatten().any(|e| e.base.kind != GOAL_LOCATION)
     }
 
     fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
         self.queues.iter().flat_map(|(&(id, _), entries)| {
             entries.iter().filter_map(move |entry| match entry.body {
-                Body::Location(_) => None,
                 Body::Attack(attack) => Some((id, attack)),
+                _ => None,
             })
         })
     }
@@ -85,10 +92,13 @@ impl QueuedGoals {
         ids: &UnitsById,
         mut extra: BTreeMap<SavedUnitId, (u32, u32)>,
     ) -> std::result::Result<(), &'static str> {
+        for target in self.queues.values().flatten().filter_map(|entry| entry.body.target()) {
+            let (holds, _) = extra.get_mut(&target).ok_or("goal target not retained")?;
+            *holds = holds.checked_sub(1).ok_or("missing target reference")?;
+        }
         let mut counts = BTreeMap::new();
         for (owner, attack) in self.attacks() {
-            let (holds, attackers) = extra.get_mut(&attack.target).ok_or("attack target not retained")?;
-            *holds = holds.checked_sub(1).ok_or("missing attack reference")?;
+            let (_, attackers) = extra.get_mut(&attack.target).expect("counted target");
             let key = ids.resolve(attack.target).map_err(|_| "missing attack target")?;
             if attack.nonhuman && world.units().get(key).unwrap().rts.mTileNode.is_some() {
                 *attackers = attackers.checked_sub(1).ok_or("missing attacker count")?;
@@ -139,6 +149,12 @@ impl QueuedGoals {
                         (GoalKind::AttackUnit(g), GOAL_ATTACK_UNIT) => {
                             Body::Attack(Attack::capture(world, ids, unit_id, *g)?)
                         }
+                        (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
+                        (GoalKind::Heal(g), GOAL_HEAL_UNIT) => Body::Heal {
+                            target: ids.saved(world, g.target).map_err(|_| "missing patient")?,
+                            location: g.location,
+                            elapsed: g.elapsed,
+                        },
                         _ => return Err("unsupported queued goal"),
                     };
                     let base = goal_base_in(world, raw).ok_or("missing goal base")?;
@@ -169,6 +185,13 @@ impl QueuedGoals {
         if archive.player.is_some() && self.present() {
             return Err("partial goal archive");
         }
+        for (&id, row) in &archive.rows {
+            let Some(worker) = row.idle.as_ref().and_then(|cx| cx.worker.as_deref()) else { continue };
+            let goal = self.queues.get(&(id, 0)).and_then(|q| q.first()).filter(|g| g.current).map(|g| g.base.kind);
+            if !worker.accepts_goal(goal) {
+                return Err("worker command needs a matching goal");
+            }
+        }
         let mut ids = BTreeSet::new();
         for (&(unit, index), entries) in &self.queues {
             let owner = archive.rows.get(&unit).and_then(|row| row.idle.as_ref()).ok_or("invalid goal owner")?;
@@ -177,6 +200,11 @@ impl QueuedGoals {
             }
             let mut active = false;
             for (position, entry) in entries.iter().enumerate() {
+                if let Some(target) = entry.body.target() {
+                    if target == unit || archive.rows.get(&target).is_none_or(|row| row.idle.is_none()) {
+                        return Err("unsupported goal target");
+                    }
+                }
                 let automatic = match entry.body {
                     Body::Location(goal) => {
                         if !goal.location.into_iter().all(f32::is_finite) || !goal.yaw.is_finite() {
@@ -184,13 +212,11 @@ impl QueuedGoals {
                         }
                         goal.auto_waypoint
                     }
-                    Body::Attack(a) => {
-                        let target = archive.rows.get(&a.target).ok_or("missing attack target")?;
-                        if target.idle.is_none()
-                            || a.target == unit
-                            || !a.location.map(f32::from_bits).into_iter().all(f32::is_finite)
-                        {
-                            return Err("unsupported attack target");
+                    Body::Attack(Attack { location, .. })
+                    | Body::Ground(GroundGoal { target: location })
+                    | Body::Heal { location, .. } => {
+                        if !location.map(f32::from_bits).into_iter().all(f32::is_finite) {
+                            return Err("invalid goal point");
                         }
                         false
                     }
@@ -216,8 +242,8 @@ impl QueuedGoals {
             self.queues.get(key).is_some_and(|saved| {
                 entries
                     .iter()
-                    .map(|e| (e.base.id, e.body.target()))
-                    .eq(saved.iter().map(|e| (e.base.id, e.body.target())))
+                    .map(|e| (e.base.id, e.base.kind, e.body.target()))
+                    .eq(saved.iter().map(|e| (e.base.id, e.base.kind, e.body.target())))
             })
         })
     }
@@ -244,6 +270,18 @@ impl QueuedGoals {
                 };
                 let state = match entry.body {
                     Body::Location(g) => GoalKind::Location(g),
+                    Body::Ground(g) => GoalKind::AttackGround(g),
+                    Body::Heal { target, location, elapsed } => {
+                        let patient = ids.resolve(target).expect("installed patient");
+                        if prior.is_none() {
+                            world.units_mut().add_holder(patient).expect("retained patient");
+                        }
+                        GoalKind::Heal(EeCombatHealGoal {
+                            target: world.units().handle_of(patient).unwrap(),
+                            location,
+                            elapsed,
+                        })
+                    }
                     Body::Attack(a) => {
                         let attacker = world.units().handle_of(key).unwrap();
                         GoalKind::AttackUnit(a.bind(world, ids, attacker, prior.is_none()))
@@ -274,7 +312,7 @@ impl QueuedGoals {
     }
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> Result<()> {
-        let tagged = self.has_attacks();
+        let tagged = self.tagged();
         f.write_u32(self.counter)?;
         f.write_u32(self.queues.len().try_into().map_err(|_| Error::Failed)?)?;
         for (&(unit, index), queue) in &self.queues {
@@ -298,6 +336,20 @@ impl QueuedGoals {
                         }
                         f.write_f32(g.yaw)?;
                         u8::from(g.forced_move) << 3 | u8::from(g.should_face) << 4 | u8::from(g.auto_waypoint) << 5
+                    }
+                    Body::Ground(g) => {
+                        for v in g.target {
+                            f.write_u32(v)?;
+                        }
+                        0
+                    }
+                    Body::Heal { target, location, elapsed } => {
+                        f.write_u32(target.raw())?;
+                        for v in location {
+                            f.write_u32(v)?;
+                        }
+                        f.write_u32(elapsed)?;
+                        0
                     }
                     Body::Attack(a) => {
                         f.write_u32(a.target.raw())?;
@@ -357,6 +409,16 @@ impl QueuedGoals {
                             flags,
                         )
                     }
+                    GOAL_ATTACK_GROUND => {
+                        let target = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
+                        (Body::Ground(GroundGoal { target }), f.read_u8()?)
+                    }
+                    GOAL_HEAL_UNIT => {
+                        let target = SavedUnitId::new(f.read_u32()?);
+                        let location = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
+                        let elapsed = f.read_u32()?;
+                        (Body::Heal { target, location, elapsed }, f.read_u8()?)
+                    }
                     GOAL_ATTACK_UNIT => {
                         let target = SavedUnitId::new(f.read_u32()?);
                         let location = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
@@ -378,6 +440,9 @@ impl QueuedGoals {
                     }
                     _ => return Err(Error::Failed),
                 };
+                if matches!(kind, GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT) && flags & 0x38 != 0 {
+                    return Err(Error::Failed);
+                }
                 let base = GoalBaseSnapshot {
                     id,
                     action,
@@ -394,7 +459,7 @@ impl QueuedGoals {
             queues.insert(key, entries);
         }
         let saved = Self { counter, queues };
-        if !saved.present() || tagged != saved.has_attacks() {
+        if !saved.present() || tagged != saved.tagged() {
             return Err(Error::Failed);
         }
         Ok(saved)

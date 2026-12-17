@@ -1,4 +1,4 @@
-//! Independent land movement between waypoint deliveries. The installed
+//! Land citizen movement and the opening commands of combat and healing orders. The installed
 //! class owns the physics model and linked script. Linked goals, group links
 //! and pending path operations still fail the complex-field round trip.
 use crate::{
@@ -154,9 +154,34 @@ impl Worker {
         Ok(Some(Box::new(value)))
     }
 
+    pub(super) fn accepts_goal(&self, goal: Option<u8>) -> bool {
+        use crate::combat::{
+            goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
+            goal_heal::GOAL_HEAL_UNIT,
+        };
+        use EEUnitActionID::*;
+        let Some((kind, _)) = self.command else {
+            return true;
+        };
+        if kind == kActionInitialAttackState as u32 || kind == kActionCheckRange as u32 {
+            matches!(goal, Some(GOAL_ATTACK_GROUND | GOAL_ATTACK_UNIT))
+        } else {
+            kind != kActionTurnToFaceHealee as u32 || goal == Some(GOAL_HEAL_UNIT)
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         use EEUnitActionID::*;
-        let actions = [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint].map(|a| a as u32);
+        let actions = [
+            kActionIdle,
+            kActionAdvance,
+            kActionPrepareToMove,
+            kActionGetNextMoveWaypoint,
+            kActionInitialAttackState,
+            kActionCheckRange,
+            kActionTurnToFaceHealee,
+        ]
+        .map(|a| a as u32);
         if self.command.is_some_and(|(kind, _)| !actions.contains(&kind))
             || self.contact.as_ref().is_some_and(|c| !c.valid())
             || self.action > 6

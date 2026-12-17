@@ -1,8 +1,9 @@
 //! Mutable properties of ordinary, ambient and idle complex units in an installed match.
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle or running a supported ambient or land movement action. Completed routes and owned queue timers are portable.
-//! Full archives support location orders and attack orders between saved complex units.
+//! classed and idle or running a supported ambient or land citizen action.
+//! Completed routes and owned queue timers are portable.
+//! Full archives support movement, attack-ground, attack-unit and healing orders.
 //! Pending searches, groups and attached effects remain unsupported.
 
 #[path = "offline_units/attacks.rs"]
@@ -63,8 +64,8 @@ const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
 const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
 // EEU6 appends the logical goal counter and queue contents without arena keys.
 const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
-// EEU7 adds per-order kind tags only for rosters with attack orders.
-const ATTACKS: u32 = u32::from_le_bytes(*b"EEU7");
+// EEU7 adds per-order kind tags for queues containing more than location orders.
+const TAGGED_GOALS: u32 = u32::from_le_bytes(*b"EEU7");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 
@@ -530,7 +531,7 @@ impl UnitArchive {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
         if self.queued.present() {
-            file.write_u32(if self.queued.has_attacks() { ATTACKS } else { LOCATIONS })
+            file.write_u32(if self.queued.tagged() { TAGGED_GOALS } else { LOCATIONS })
                 .map_err(|_| "cannot write goal header")?;
         }
         if !self.activity.is_empty() {
@@ -575,7 +576,7 @@ impl UnitArchive {
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
-        let header = if matches!(first, LOCATIONS | ATTACKS) {
+        let header = if matches!(first, LOCATIONS | TAGGED_GOALS) {
             file.read_u32().map_err(|_| "missing goal payload")?
         } else {
             first
@@ -621,8 +622,8 @@ impl UnitArchive {
             return Err("missing extended unit in mixed archive");
         }
         let activity = if header == ACTIVE { Activity::read(&mut file, rows.len())? } else { Activity::default() };
-        let queued = if matches!(first, LOCATIONS | ATTACKS) {
-            QueuedGoals::read(&mut file, first == ATTACKS).map_err(|_| "invalid queued goals")?
+        let queued = if matches!(first, LOCATIONS | TAGGED_GOALS) {
+            QueuedGoals::read(&mut file, first == TAGGED_GOALS).map_err(|_| "invalid queued goals")?
         } else {
             QueuedGoals::default()
         };
