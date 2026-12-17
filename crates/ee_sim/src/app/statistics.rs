@@ -7,7 +7,7 @@
 //! floats are the C++'s `float` and `double` steps in order; `UMFloatToLong` is `lrintf`. The random draws
 //! (`gPhysics->GetRandom`) are made in the C++'s order and count.
 
-use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsRecordTail};
+use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsRecordTail, RecordContext};
 
 /// Match inputs sampled before taking the statistics snapshot. The localized
 /// name affects only the numbering of the displayed computer names.
@@ -16,7 +16,7 @@ pub struct ScoreSettings<'a> {
     pub is_scenario: bool,
     pub starting_resources: [i32; 5],
     pub default_name: Option<&'a [u8]>,
-    pub flags: u32,
+    pub recording: RecordContext,
 }
 
 /// One snapshot of the published roster, including staged players during reload.
@@ -28,7 +28,7 @@ pub struct ScoreSheet {
 
 pub struct ArchiveSettings {
     pub teams: [u32; 16],
-    pub flags: u32,
+    pub recording: RecordContext,
 }
 
 pub struct FinalScores {
@@ -85,7 +85,7 @@ impl ScoreSheet {
                 base: settings.starting_resources,
                 level: settings.starting_resources,
             },
-            scoring: Scoring { slots, time, flags: settings.flags, random: world.shared.random.clone() },
+            scoring: Scoring { slots, time, flags: settings.recording.flags(), random: world.shared.random.clone() },
         }
     }
 
@@ -121,7 +121,7 @@ impl FinalScores {
                 let pl = world.player_by_handle(roster[score.slot]).expect("history player");
                 let mut statistics = (*pl.stats_store).clone();
                 if let Some(played) = score.play_time {
-                    statistics.set(0x18, played as u32, time, archive.flags);
+                    statistics.set(0x18, played as u32, time, archive.recording.flags());
                 }
                 let statistics_end_time = pl.statistics.mEndTime;
                 let color = pl.objects.mColor;

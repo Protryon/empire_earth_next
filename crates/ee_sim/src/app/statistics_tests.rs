@@ -218,7 +218,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
         is_scenario: false,
         starting_resources: [200, 200, 100, 100, 0],
         default_name: Some(b"Computer"),
-        flags: 0,
+        recording: Default::default(),
     };
     let sheet = ScoreSheet::capture(&owner.0.lock().unwrap(), &players, settings);
     assert_eq!(sheet.end_time(), 10_000);
@@ -236,7 +236,8 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     let expected: Vec<_> = (0..22).map(|_| reference.next_in_series()).collect();
     assert_eq!(*draws.lock().unwrap(), expected);
     let mut arena = owner.0.lock().unwrap();
-    let history = scores.publish(&mut arena, &players, ArchiveSettings { teams: [3; 16], flags: 0 });
+    let history =
+        scores.publish(&mut arena, &players, ArchiveSettings { teams: [3; 16], recording: Default::default() });
     let human = &history.records[history.current_index.unwrap()];
     assert_eq!(human.tail.end_time, 9_000);
     assert!(human.tail.is_human && human.tail.is_local);
