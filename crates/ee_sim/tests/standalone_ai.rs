@@ -3316,7 +3316,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
                 i64::from(script::trigger_id(b"GoalIsUnloadTransport")),
                 i64::from(script::trigger_id(b"ContainerInRange")),
             ],
-            any_of: false,
+            all_of: true,
             true_id: script::action_id(b"UnloadTransport"),
             ..Default::default()
         });
