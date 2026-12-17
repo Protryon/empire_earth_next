@@ -40,6 +40,29 @@ phases. Restore a checkpoint before retrying. This executable does not load
 arbitrary retail saves. Initial lobby setup and the complete live command
 and effect set remain outside its coverage.
 
+### Standalone turn boundary
+
+At a drained output boundary, save the exact admitted batch, including
+supplemental command fields. A batch may still have ticks to run. The
+[turn section](../../crates/ee_sim/src/units/offline_checkpoint.rs)
+stores the cursor, delayed daylight, clock and random streams, flight state,
+active casts, area effects, land requests and installed weather routes.
+The installed weather section owns the shared path queue. Saving that queue
+again would duplicate pending requests. External graph requests require
+the keyed weather API.
+
+Restore into a fresh unpublished session. Supply matching content, roster,
+terrain and any units referenced by saved effects before restoring the turn.
+Supply the destination weather manager and map limit independently. Queue
+first-tick repairs after restoring time and seeds. Install AI danger fields
+only after the destination terrain exists. Discard the destination on any
+restore error because an earlier section may already have committed.
+
+The turn section alone cannot restore a match. The caller still supplies
+player state, unit archives, scripts, strategy, scenario state and future
+inputs. The fixture reconstructs its unreferenced opponent unit separately.
+Use the same input order for connected play and the standalone driver.
+
 The [output audit](ee-sim-output-audit.md) records where game delivery can
 still change the next tick. [All 20 calamity classes](ee-sim-calamity-boundary.md)
 now run through retirement in simulation. Capture observes the lifecycle.
