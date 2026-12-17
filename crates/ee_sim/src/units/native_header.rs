@@ -21,7 +21,7 @@ impl NativeHeader {
     /// Read after the outer file length. Advances to the first chunk only
     /// after every option, tag and media string has been consumed.
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
-        let mut file = NativeFields(*bytes);
+        let mut file = NativeFields(bytes);
         file.text()?; // name
         file.text()?; // description
         let version = (file.number()?, file.number()?);

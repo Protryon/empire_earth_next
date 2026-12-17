@@ -27,7 +27,7 @@ pub struct NativeSeats {
 
 impl NativeSeats {
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
-        let mut file = NativeFields(*bytes);
+        let mut file = NativeFields(bytes);
         let count = file.number()? as usize;
         let maximum = file.number()? as usize;
         let local = PlayerId::from_index(file.number()? as usize).ok_or("invalid local player")?;
@@ -61,7 +61,7 @@ impl NativeRoster {
         if !((0, 283)..=save_versions::CURRENT).contains(&version) {
             return Err("unsupported native roster version");
         }
-        let mut input = NativeFields(*bytes);
+        let mut input = NativeFields(bytes);
         let areas = EeAreaEffectRunning::load_from(&mut input).map_err(|_| "invalid area effect lists")?;
         let tiles = OrderSection::Tiles.read(&mut input).map_err(|_| "invalid tile order")?;
         let regions = OrderSection::Regions.read(&mut input).map_err(|_| "invalid region order")?;

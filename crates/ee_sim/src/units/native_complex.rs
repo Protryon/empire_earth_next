@@ -187,7 +187,7 @@ impl NativeComplex {
             return Err("unsupported unit version");
         }
         let mut reader = Stage {
-            file: NativeFields(*bytes),
+            file: NativeFields(bytes),
             error: None,
             edits: Vec::new(),
             pose: None,

@@ -71,7 +71,7 @@ impl NativePlayer {
     /// Read the controller, upgrades and RTS header at a current native
     /// player boundary. Leave the first hash bucket for the unit reader.
     pub fn read(bytes: &mut &[u8], catalog: &NativeCatalog) -> Result<Self, &'static str> {
-        let mut file = NativeFields(*bytes);
+        let mut file = NativeFields(bytes);
         let computer = match file.number()? {
             0 => false,
             1 => true,
@@ -169,7 +169,7 @@ impl NativeBuckets<'_> {
     /// When complex is set the caller must read EEComplexUnit::Load's
     /// remaining fields before calling again. None leaves the observer flag.
     pub fn read_base(&mut self, bytes: &mut &[u8]) -> Result<Option<NativeUnitBase>, &'static str> {
-        let mut file = NativeFields(*bytes);
+        let mut file = NativeFields(bytes);
         let mut bucket = self.bucket;
         let mut left = self.left;
         while left == 0 {
