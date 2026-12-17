@@ -2,23 +2,49 @@
 //! catalog is published. Each compiled epoch owns a row and a node list,
 //! and every row in turn carries a class list.
 use crate::{
-    tech::nodes::{EeTechTreeRecord, EeTechTreeSaved},
+    ids::TechTreeId,
+    tech::{
+        nodes::{EeTechTreeRecord, EeTechTreeSaved},
+        tech_ids::DatabaseEntry,
+    },
     units::save_prim::NativeFields,
+    world::unit_class_fields::ButtonHandle,
 };
 use std::collections::BTreeSet;
 
 pub struct NativeTechnologies {
-    epochs: i32,
+    blocks: Vec<Epoch>,
     ids: BTreeSet<i32>,
 }
 
-fn read_id(file: &mut NativeFields<'_>) -> Result<i32, &'static str> {
-    let bytes = file.take::<{ std::mem::size_of::<EeTechTreeRecord>() }>().ok_or("short technology record")?;
-    let row = EeTechTreeRecord::from_db_bytes(&bytes);
-    for _ in 0..file.number()? {
-        file.number()?;
+struct Epoch {
+    epoch: Entry,
+    nodes: Vec<Entry>,
+}
+
+struct Entry {
+    record: EeTechTreeRecord,
+    classes: Vec<u32>,
+}
+
+impl Entry {
+    fn read(file: &mut NativeFields<'_>) -> Result<Self, &'static str> {
+        let bytes = file.take::<{ std::mem::size_of::<EeTechTreeRecord>() }>().ok_or("short technology record")?;
+        let record = EeTechTreeRecord::from_db_bytes(&bytes);
+        let mut classes = Vec::new();
+        for _ in 0..file.number()? {
+            classes.push(file.number()?);
+        }
+        Ok(Self { record, classes })
     }
-    Ok(row.mID)
+
+    fn bind(&self, world: &crate::World) -> DatabaseEntry {
+        DatabaseEntry {
+            record: self.record,
+            classes: self.classes.clone(),
+            button: ButtonHandle::from_index(world.data(), self.record.mButton),
+        }
+    }
 }
 
 impl NativeTechnologies {
@@ -27,31 +53,67 @@ impl NativeTechnologies {
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = NativeFields(bytes);
         let mut ids = BTreeSet::new();
-        let mut epochs = 0;
+        let mut blocks = Vec::new();
         while !file.0.is_empty() {
-            let nodes = file.number()?;
-            if epochs >= 1000 || read_id(&mut file)? != epochs {
+            let count = file.number()?;
+            let epoch = Entry::read(&mut file)?;
+            if blocks.len() >= 1000 || epoch.record.mID != blocks.len() as i32 {
                 return Err("invalid technology epoch");
             }
-            ids.insert(epochs);
-            epochs += 1;
-            for _ in 0..nodes {
-                let id = read_id(&mut file)?;
+            ids.insert(epoch.record.mID);
+            let mut nodes = Vec::new();
+            for _ in 0..count {
+                let node = Entry::read(&mut file)?;
+                let id = node.record.mID;
                 // The compiler emits unoccupied slots too. As in load_epoch
                 // only node IDs starting at 1000 enter the technology index.
                 if id >= 1000 && !ids.insert(id) {
                     return Err("duplicate technology node");
                 }
+                nodes.push(node);
             }
+            blocks.push(Epoch { epoch, nodes });
         }
-        if epochs == 0 {
+        if blocks.is_empty() {
             return Err("missing technology epochs");
         }
-        Ok(Self { epochs, ids })
+        Ok(Self { blocks, ids })
     }
 
     pub fn epochs(&self) -> i32 {
-        self.epochs
+        self.blocks.len() as i32
+    }
+
+    /// Build the database before unit classes. Even empty node slots pass
+    /// through allocation and retirement, preserving live arena generations.
+    /// Reject a second install before changing an existing technology tree.
+    pub fn install(&self, world: &mut crate::World) -> Result<TechTreeId, &'static str> {
+        if world.tech().existing_global_tree().is_some()
+            || world.tech().node_count() != 0
+            || world.tech().data_count() != 0
+            || !world.unit_classes().is_empty()
+        {
+            return Err("technology database requires an empty world");
+        }
+        let tree = world.tech_mut().global_tree();
+        world.tech_mut().begin_database();
+        for (index, block) in self.blocks.iter().enumerate() {
+            let epoch = world.tech_mut().prepare_epoch(tree, index);
+            let row = block.epoch.bind(world);
+            world.tech_mut().load_database_epoch(epoch, row);
+            for entry in &block.nodes {
+                let node = world.tech_mut().prepare_node(epoch);
+                let row = entry.bind(world);
+                world.tech_mut().load_database_node(node, row);
+                if entry.record.mID >= 1000 {
+                    world.tech_mut().index_database_node(epoch, block.epoch.record.mID, node);
+                } else {
+                    world.discard_database_node(node);
+                }
+            }
+        }
+        world.tech_mut().finish_database(tree, self.epochs());
+        Ok(tree)
     }
 }
 
@@ -69,7 +131,7 @@ impl NativeResearch {
     pub fn read(bytes: &mut &[u8], catalog: &NativeTechnologies) -> Result<Self, &'static str> {
         let mut file = NativeFields(bytes);
         let epochs = file.number()? as i32;
-        if epochs != catalog.epochs {
+        if epochs != catalog.epochs() {
             return Err("technology epoch count mismatch");
         }
         let before_wonders = file.number()? as i32;
@@ -118,6 +180,23 @@ mod tests {
         data.extend(1u32.to_le_bytes());
         data.extend(88u32.to_le_bytes());
     }
+    #[test]
+    fn database_installs_real_nodes_and_discards_unoccupied_slots_once() {
+        let mut table = 2u32.to_le_bytes().to_vec();
+        row(&mut table, 0);
+        row(&mut table, -1);
+        row(&mut table, 1023);
+        let db = NativeTechnologies::decode(&table).unwrap();
+        let mut world = crate::World::new();
+        let tree = db.install(&mut world).unwrap();
+        let node = world.tech().tree_get(tree, 1023).unwrap();
+        assert_eq!(world.tech().node_data(node).unwrap().unit_classes(), &[88]);
+        assert_eq!(world.tech().fields(node).mEpoch, 0);
+        assert_eq!((world.tech().node_count(), world.tech().data_count()), (2, 2));
+        assert!(db.install(&mut world).is_err());
+        assert_eq!(world.tech().tree_get(tree, 1023), Some(node));
+    }
+
     #[test]
     fn epochs_and_saved_flags_bind_to_the_matching_database_only() {
         let mut table = 1u32.to_le_bytes().to_vec();
