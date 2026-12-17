@@ -5,11 +5,13 @@
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
-use ee_lobby_api::{CreateAccount, CreateGame, CreateRoom, GameSettings, Identity, JoinGame, LobbyConfig, ProblemCode};
+use ee_lobby_api::{
+    CreateAccount, CreateGame, CreateRoom, GameMode, GameSettings, Identity, JoinGame, LobbyConfig, ProblemCode,
+};
 use ee_lobby_server::{app, ids, AppState, ServerConfig, MIGRATOR};
 use ee_net::lobby::{
-    settings, ActionKind, ChatEntry, ChatPlace, Connection, LobbyAction, LobbyNotice, LobbyProblem, LobbyService,
-    RememberStore,
+    settings, ActionKind, ChatEntry, ChatPlace, Connection, FileData, LobbyAction, LobbyNotice, LobbyProblem,
+    LobbyService, RememberStore,
 };
 use ee_net::runtime::NetRuntime;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -31,7 +33,8 @@ async fn start_server() -> Option<String> {
     let db = PgPoolOptions::new().max_connections(8).connect_with(admin.database(&name)).await.expect("connect");
     MIGRATOR.run(&db).await.expect("migrations");
 
-    let config = ServerConfig { database_url: name, ..ServerConfig::default() };
+    let files_dir = std::env::temp_dir().join(&name);
+    let config = ServerConfig { database_url: name, files_dir, ..ServerConfig::default() };
     let state = AppState::new(config, db);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let base = format!("http://{}", listener.local_addr().expect("address"));
@@ -230,5 +233,57 @@ fn host_join_ready_and_launch() {
     assert!(alice_launch.is_host() && !bob_launch.is_host());
     assert_eq!((&alice_launch.game_id, &bob_launch.game_id), (&game, &game));
     assert!(alice.state().launch.is_none(), "taken once");
+    assert!(alice.take_notices().is_empty() && bob.take_notices().is_empty());
+}
+
+#[test]
+fn a_shared_file_is_fetched_by_the_joiner_before_the_launch() {
+    let Some((runtime, base)) = setup() else { return };
+    let mut alice = service(&runtime, &base, RememberStore::none());
+    let mut bob = service(&runtime, &base, RememberStore::none());
+    sign_up(&mut alice, "Alice", false);
+    sign_up(&mut bob, "Bob", false);
+    alice.act(LobbyAction::Host(CreateGame {
+        name: "Scenario night".into(),
+        password: None,
+        max_players: 2,
+        skill: None,
+        room_id: None,
+        identity: identity(),
+        settings: GameSettings::default(),
+    }));
+    wait(&mut [&mut alice], "staging", |s| s[0].state().staging.is_some());
+    let game = alice.state().game_id().unwrap().clone();
+    bob.act(LobbyAction::Join {
+        game: game.clone(),
+        request: JoinGame { password: None, identity: identity(), observer: false },
+    });
+    wait(&mut [&mut alice, &mut bob], "both staged", |s| {
+        s.iter().all(|service| service.state().staging.as_ref().is_some_and(|staging| staging.game.players == 2))
+    });
+
+    let bytes: Vec<u8> = (0..70_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    alice.act(LobbyAction::ShareFile {
+        mode: GameMode::Scenario,
+        name: "Island.scn".into(),
+        data: FileData::new(bytes.clone()),
+    });
+    // the host holds what it shared; the joiner fetches the file the game names, and the server counts it
+    wait(&mut [&mut alice, &mut bob], "the file at both ends", |s| {
+        s.iter().all(|service| service.state().game_file().is_some_and(|(_, data)| data.bytes() == bytes))
+            && s[0].state().staging.as_ref().is_some_and(|staging| staging.slots.iter().all(|slot| slot.has_files))
+    });
+    let (name, _) = bob.state().game_file().unwrap();
+    assert_eq!(name, "Island.scn");
+    let settings = &alice.state().staging.as_ref().unwrap().settings;
+    assert_eq!(settings.mode, Some(GameMode::Scenario));
+    assert!(bob.state().file_needed().is_none());
+
+    bob.act(LobbyAction::SetReady(true));
+    wait(&mut [&mut alice, &mut bob], "bob ready", |s| {
+        s[0].state().staging.as_ref().is_some_and(|staging| staging.slots.iter().filter(|slot| slot.ready).count() >= 1)
+    });
+    alice.act(LobbyAction::Launch);
+    wait(&mut [&mut alice, &mut bob], "launch", |s| s.iter().all(|service| service.state().launch.is_some()));
     assert!(alice.take_notices().is_empty() && bob.take_notices().is_empty());
 }

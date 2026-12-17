@@ -1,13 +1,13 @@
 //! The lobby as the UI reads it: plain data, changed only by the service's `poll` (results and events reduced
 //! into it here, without any network).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use ee_lobby_api::{
-    Account, ChatLine, ChatScope, Event, GameSummary, Id, Launch, Room, ServerInfo, Staging, UserSummary,
+    Account, ChatLine, ChatScope, Event, GameSummary, Id, Launch, Room, ServerInfo, Sha256, Staging, UserSummary,
 };
 
-use super::action::{LobbyNotice, LobbyProblem};
+use super::action::{FileData, LobbyNotice, LobbyProblem};
 
 /// The most chat entries kept (the oldest go first).
 pub const CHAT_LIMIT: usize = 500;
@@ -88,6 +88,8 @@ pub struct LobbyState {
     pub staging: Option<Staging>,
     /// The launched game to connect to (its relay ticket); taken by the game with `LobbyService::take_launch`.
     pub launch: Option<Launch>,
+    /// The scenarios and saved games this session holds (shared as the host, or fetched), by their hash.
+    pub files: BTreeMap<Sha256, FileData>,
     /// Bumped on every change: a view can skip rebuilding when it has not moved.
     pub revision: u64,
 }
@@ -104,6 +106,7 @@ impl LobbyState {
             games: Vec::new(),
             staging: None,
             launch: None,
+            files: BTreeMap::new(),
             revision: 0,
         }
     }
@@ -115,6 +118,17 @@ impl LobbyState {
     /// The current game's id.
     pub fn game_id(&self) -> Option<&Id> {
         self.staging.as_ref().map(|staging| &staging.game.id)
+    }
+
+    /// The file the current game names that this session does not hold yet (to fetch before the launch).
+    pub fn file_needed(&self) -> Option<&Sha256> {
+        self.staging.as_ref()?.settings.file.as_ref().filter(|file| !self.files.contains_key(*file))
+    }
+
+    /// The current game's scenario or saved game, once held: its name (the settings') and bytes.
+    pub fn game_file(&self) -> Option<(&str, &FileData)> {
+        let settings = &self.staging.as_ref()?.settings;
+        Some((settings.file_name.as_deref()?, self.files.get(settings.file.as_ref()?)?))
     }
 
     /// The current room's id.
@@ -138,6 +152,7 @@ impl LobbyState {
         self.games.clear();
         self.staging = None;
         self.launch = None;
+        self.files.clear();
         self.touch();
     }
 
@@ -405,4 +420,25 @@ mod tests {
         assert_eq!(state.connection, Connection::SignedOut);
         assert!(state.revision > before);
     }
+
+    #[test]
+    fn the_named_file_is_needed_until_held() {
+        let mut state = signed_in();
+        assert_eq!(state.file_needed(), None, "no game");
+        let sha = "b".repeat(64);
+        let mut staged = staging("game_0001", 1);
+        staged["settings"] = json!({"mode": "saved_game", "file": sha, "fileName": "Siege.sav"});
+        state.apply_event(event(json!({"type": "staging", "staging": staged})));
+        let hash: Sha256 = sha.parse().unwrap();
+        assert_eq!(state.file_needed(), Some(&hash));
+        assert!(state.game_file().is_none());
+        state.files.insert(hash.clone(), FileData::new(vec![1u8, 2, 3]));
+        assert_eq!(state.file_needed(), None);
+        let (name, data) = state.game_file().unwrap();
+        assert_eq!((name, data.bytes()), ("Siege.sav", &[1u8, 2, 3][..]));
+        assert_eq!(format!("{data:?}"), "FileData(3 bytes)", "the bytes stay out of Debug");
+        state.clear_session();
+        assert!(state.files.is_empty(), "files belong to the session");
+    }
+
 }
