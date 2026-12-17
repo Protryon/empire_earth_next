@@ -845,6 +845,9 @@ impl PathManager {
     }
 }
 
+#[path = "pm_land.rs"]
+pub mod land;
+
 // ---- the saved game
 
 /// One typed value of the file (the layouts below are these in order).
@@ -1136,6 +1139,15 @@ pub struct SavedSearch {
 }
 
 impl SavedSearch {
+    pub(super) fn from_node(node: &Node) -> Self {
+        Self {
+            unit: node.unit,
+            tile: [node.tile.0, node.tile.1],
+            node: [node.passes, node.l04, node.l20, node.l24, node.l28, node.l2c],
+            ..Self::default()
+        }
+    }
+
     pub fn write(&self, w: &mut dyn FileOut) {
         let m = &self.m;
         w.put(Item::U32(self.unit));
@@ -1390,8 +1402,7 @@ impl PathManager {
             if unit == 0 || node.request != 0 || node.path_machine == 0 {
                 continue;
             }
-            let mut s = SavedSearch { unit: node.unit, tile: [node.tile.0, node.tile.1], ..SavedSearch::default() };
-            s.node = [node.passes, node.l04, node.l20, node.l24, node.l28, node.l2c];
+            let mut s = SavedSearch::from_node(&node);
             if host.save_tile(node.path_machine, &mut s.m, &mut s.lists) {
                 out.push(s);
             }
