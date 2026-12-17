@@ -23,11 +23,11 @@ const FARM_EPSILON: f32 = 0.001;
 /// The terrain under a field (`GETerrainMesh`'s point rows).
 pub trait FarmTerrain {
     /// `GetZ(x, y)`.
-    fn z(&mut self, x: u32, y: u32) -> f32;
+    fn z(&self, x: u32, y: u32) -> f32;
     /// `*GetVertexNormal(x, y)`.
-    fn normal(&mut self, x: u32, y: u32) -> GeVector;
+    fn normal(&self, x: u32, y: u32) -> GeVector;
     /// `GetMeshZ(x, y)`.
-    fn mesh_z(&mut self, x: f32, y: f32) -> f32;
+    fn mesh_z(&self, x: f32, y: f32) -> f32;
 }
 
 /// A field: its tile area (`mArea`), vertex row length (`mRowLength`) and the farm's tile size (as a float).
@@ -55,7 +55,7 @@ struct Frame {
     base_z: f32,
 }
 
-fn frame(f: &EeGfxFarmField, terrain: &mut dyn FarmTerrain) -> Frame {
+fn frame(f: &EeGfxFarmField, terrain: &dyn FarmTerrain) -> Frame {
     let scale = 1.0 / f.tile_size;
     let x_offset = (f.right - f.left + 1.0) * -0.5;
     let y_offset = (f.bottom - f.top + 1.0) * -0.5;
@@ -71,7 +71,7 @@ fn place(f: &EeGfxFarmField, fr: &Frame) -> EeGfxFarmPlace {
 }
 
 /// `BuildGroundModel`'s mesh into `mesh` (`mRowLength`² vertices, two triangles per tile); returns the place.
-pub fn ground(f: &EeGfxFarmField, terrain: &mut dyn FarmTerrain, mesh: &mut dyn FarmMesh) -> EeGfxFarmPlace {
+pub fn ground(f: &EeGfxFarmField, terrain: &dyn FarmTerrain, mesh: &mut dyn FarmMesh) -> EeGfxFarmPlace {
     let fr = frame(f, terrain);
     let rl = f.row_length;
     let step = 1.0 / (rl.wrapping_sub(1)) as f32;
@@ -137,7 +137,7 @@ pub fn crops(
     f: &EeGfxFarmField,
     rows: u32,
     height: f32,
-    terrain: &mut dyn FarmTerrain,
+    terrain: &dyn FarmTerrain,
     mesh: &mut dyn FarmMesh,
 ) -> EeGfxFarmPlace {
     let mut normal = GeVector { x: 1.0, y: -1.0, z: 1.0 };
@@ -280,7 +280,7 @@ impl FarmMesh for Builder<'_> {
 impl Surface {
     pub fn ground(
         field: &EeGfxFarmField,
-        terrain: &mut dyn FarmTerrain,
+        terrain: &dyn FarmTerrain,
         output: Option<&mut dyn FarmMesh>,
     ) -> (Self, Ge3DPoint) {
         let mut builder = Builder::new(field.ground_counts(), output);
@@ -291,7 +291,7 @@ impl Surface {
         field: &EeGfxFarmField,
         rows: u32,
         height: f32,
-        terrain: &mut dyn FarmTerrain,
+        terrain: &dyn FarmTerrain,
         output: Option<&mut dyn FarmMesh>,
     ) -> (Self, Ge3DPoint) {
         let mut builder = Builder::new(field.crop_counts(rows), output);
@@ -456,13 +456,13 @@ mod tests {
 
     struct Flat;
     impl FarmTerrain for Flat {
-        fn z(&mut self, _: u32, _: u32) -> f32 {
+        fn z(&self, _: u32, _: u32) -> f32 {
             0.0
         }
-        fn normal(&mut self, _: u32, _: u32) -> GeVector {
+        fn normal(&self, _: u32, _: u32) -> GeVector {
             GeVector { x: 0.0, y: 0.0, z: 1.0 }
         }
-        fn mesh_z(&mut self, _: f32, _: f32) -> f32 {
+        fn mesh_z(&self, _: f32, _: f32) -> f32 {
             0.0
         }
     }
@@ -471,7 +471,7 @@ mod tests {
     fn farm_collision_tracks_crop_motion_replacement_and_release_without_rendering() {
         let field = EeGfxFarmField { left: 10.0, top: 20.0, right: 11.0, bottom: 21.0, row_length: 3, tile_size: 2.0 };
         let store = CollisionStore::new();
-        let (ground, _) = Surface::ground(&field, &mut Flat, None);
+        let (ground, _) = Surface::ground(&field, &Flat, None);
         let mut farm = FarmGeometry::new(ground);
         let root = farm.volumes(&store);
         let child = || store.with_model(root.collision_model, |m| m.sub_models[0]).unwrap();
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(store.len(), 2);
         assert_eq!(store.with_model(dummy, |m| m.frames[0].radius), Some(0.0));
 
-        let (crops, _) = Surface::crops(&field, 2, 0.25, &mut Flat, None);
+        let (crops, _) = Surface::crops(&field, 2, 0.25, &Flat, None);
         farm.replace_crops(crops);
         assert!(!store.contains(dummy));
         assert_eq!(farm.volumes(&store), root);

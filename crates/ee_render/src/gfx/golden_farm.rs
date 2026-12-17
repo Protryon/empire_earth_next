@@ -30,14 +30,14 @@ impl Terrain {
 }
 
 impl FarmTerrain for Terrain {
-    fn z(&mut self, x: u32, y: u32) -> f32 {
+    fn z(&self, x: u32, y: u32) -> f32 {
         self.tz(x, y)
     }
-    fn normal(&mut self, x: u32, y: u32) -> GeVector {
+    fn normal(&self, x: u32, y: u32) -> GeVector {
         let a = (x.wrapping_mul(3).wrapping_add(y.wrapping_mul(5)).wrapping_add(self.salt) % 17) as f32 * 0.03125;
         GeVector { x: a, y: 0.25 - a, z: 0.875 }
     }
-    fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
+    fn mesh_z(&self, x: f32, y: f32) -> f32 {
         x * 0.125 - y * 0.0625 + self.tz(x as u32, y as u32) * 0.5
     }
 }
@@ -110,12 +110,12 @@ fn the_farm_meshes_match_the_cpp_golden() {
             row_length: size + 1,
             tile_size: s,
         };
-        let mut terrain = Terrain { salt };
+        let terrain = Terrain { salt };
         let rl = (size + 1) as usize;
         let mut v = vec![EeGfxMeshVertex::default(); rl * rl];
         let mut t = vec![EeGfxMeshTriangle::default(); (size * size * 2) as usize];
         let mut mesh = Mesh::new(&mut v, &mut t);
-        let place = ground(&field, &mut terrain, &mut mesh);
+        let place = ground(&field, &terrain, &mut mesh);
         assert_eq!(mesh.dropped, 0);
         dump_mesh(&mut log, &v, &t, place);
         check(&mut golden, "gmesh", n, &mut log);
@@ -124,7 +124,7 @@ fn the_farm_meshes_match_the_cpp_golden() {
         let mut v = vec![EeGfxMeshVertex::default(); size as usize * rl * r * 2];
         let mut t = vec![EeGfxMeshTriangle::default(); (size * size) as usize * r * 2];
         let mut mesh = Mesh::new(&mut v, &mut t);
-        let place = crops(&field, rows, height, &mut terrain, &mut mesh);
+        let place = crops(&field, rows, height, &terrain, &mut mesh);
         assert_eq!(mesh.dropped, 0);
         with_crops += (rows > 0) as u32;
         dump_mesh(&mut log, &v, &t, place);

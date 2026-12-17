@@ -248,7 +248,8 @@ pub struct EeGfxEffectAnswers3D {
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
     ) -> i32,
-    pub farm_terrain: fn(context: *mut c_void) -> crate::gfx::ffi_mesh::EeGfxFarmTerrain,
+    /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
+    pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
     pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool,
     pub farm_set_variant: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, variant: i32),
     pub farm_doppelganger_any: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,

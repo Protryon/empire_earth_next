@@ -25,7 +25,6 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi_mesh::EeGfxFarmTerrain;
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -205,17 +204,19 @@ impl VolcanoTerrain for MapVolcanoTerrain {
     }
 }
 
-fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
-    crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
-}
+/// The terrain under a farm field: the world's mesh.
+pub struct FarmWorldTerrain;
 
-fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
-    let n = *crate::gamecpp::map::world_terrain().point(x as u32, y as u32).normal.expect("a quantized normal");
-    n
-}
-
-fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
-    crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
+impl ee_render::gfx::farm::FarmTerrain for FarmWorldTerrain {
+    fn z(&self, x: u32, y: u32) -> f32 {
+        crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
+    }
+    fn normal(&self, x: u32, y: u32) -> GeVector {
+        *crate::gamecpp::map::world_terrain().point(x, y).normal.expect("a quantized normal")
+    }
+    fn mesh_z(&self, x: f32, y: f32) -> f32 {
+        crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
+    }
 }
 
 // ---- the 3D kinds' answers (EeGfxEffectAnswers3D)
@@ -381,11 +382,6 @@ pub fn ee_gamecpp_fx_volcano_build(
     }
     x.replay(table);
     result
-}
-
-/// The terrain under a farm field (the world's mesh).
-pub fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
-    EeGfxFarmTerrain { context: std::ptr::null_mut(), z: farm_z, normal: farm_normal, mesh_z: farm_mesh_z }
 }
 
 /// The farm's drop site: the first drop site's tile.

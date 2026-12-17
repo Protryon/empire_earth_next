@@ -3,8 +3,6 @@
 //! moves the stalks and attaches collision to the farm independently of draw state.
 //! The draw copies retain the unit opacity and visibility behavior.
 
-use std::ffi::c_void;
-
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
@@ -12,7 +10,6 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effect_volcano::{load_area, save_area};
-use crate::gfx::ffi_mesh::{CppFarmTerrain, EeGfxFarmTerrain};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
 use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
@@ -96,19 +93,18 @@ pub struct EeGfxFarmUnit {
 }
 
 /// A flat terrain for hosts that answer no farm (the tests').
-pub(crate) fn flat_z(_: *mut c_void, _: u32, _: u32) -> f32 {
-    0.0
-}
-pub(crate) fn flat_normal(_: *mut c_void, _: u32, _: u32) -> GeVector {
-    GeVector { x: 0.0, y: 0.0, z: 1.0 }
-}
-pub(crate) fn flat_mesh_z(_: *mut c_void, _: f32, _: f32) -> f32 {
-    0.0
-}
+pub(crate) struct FlatTerrain;
 
-/// The flat terrain.
-pub(crate) fn flat_terrain() -> EeGfxFarmTerrain {
-    EeGfxFarmTerrain { context: std::ptr::null_mut(), z: flat_z, normal: flat_normal, mesh_z: flat_mesh_z }
+impl crate::gfx::farm::FarmTerrain for FlatTerrain {
+    fn z(&self, _: u32, _: u32) -> f32 {
+        0.0
+    }
+    fn normal(&self, _: u32, _: u32) -> GeVector {
+        GeVector { x: 0.0, y: 0.0, z: 1.0 }
+    }
+    fn mesh_z(&self, _: f32, _: f32) -> f32 {
+        0.0
+    }
 }
 
 /// The record's farm.
@@ -249,11 +245,7 @@ fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut D
     x.material_ranges(a.ground_copy, polygons, vertices);
     let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
     let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let (surface, place) = farm::Surface::ground(
-        &field(a, &u),
-        &mut CppFarmTerrain(h.farm_terrain()),
-        Some(&mut Mesh::new(&mut v, &mut t)),
-    );
+    let (surface, place) = farm::Surface::ground(&field(a, &u), h.farm_terrain(), Some(&mut Mesh::new(&mut v, &mut t)));
     let radius = surface.radius() * size;
     h.with_farm(|farm, _| *farm = Some(Box::new(farm::FarmGeometry::new(surface))));
     x.store_mesh(a.ground, &v, &t);
@@ -300,13 +292,8 @@ fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     x.material_ranges(a.crops_copy, polygons, vertices);
     let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
     let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let (surface, place) = farm::Surface::crops(
-        &field(a, &u),
-        rows,
-        g.size,
-        &mut CppFarmTerrain(h.farm_terrain()),
-        Some(&mut Mesh::new(&mut v, &mut t)),
-    );
+    let (surface, place) =
+        farm::Surface::crops(&field(a, &u), rows, g.size, h.farm_terrain(), Some(&mut Mesh::new(&mut v, &mut t)));
     // A failed media setup can leave no ground to attach this child to.
     h.with_farm(|farm, _| {
         if let Some(farm) = farm {
