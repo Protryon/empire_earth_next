@@ -1085,6 +1085,44 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
 }
 
 #[test]
+fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
+    use ee_sim::units::{eu_hit::game::run_take_hit, player_kind::EeUnitsPlayerKindTag};
+    let (store, player, worker) = citizen_session(8, false);
+    let enemy = PlayerId::new(5).unwrap();
+    store.update(|world| {
+        let mut foe = Box::new(Player::new());
+        foe.kind.mKind = EeUnitsPlayerKindTag::Human;
+        foe.rts.mPlayerID = 5;
+        world.set_player(enemy, foe);
+        let defender = world.player_by_handle_mut(player).unwrap();
+        defender.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        defender.saved.mCombatState = 0;
+        defender.saved.mEnemies[5] = 0;
+    });
+    let hit = |time, hostile, danger| {
+        store.shared().clock.update(|c| c.mGameTime = time);
+        store.update(|world| {
+            world.player_by_handle_mut(player).unwrap().saved.mEnemies[5] = u32::from(hostile);
+            let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
+            assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
+        });
+        run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
+        store.inspect(|world| {
+            let seat = world.player_by_handle(player).unwrap();
+            let cp = &seat.computer().unwrap().fields;
+            assert!(cp.mCitizenDamaged);
+            let zones = cp.lists().zones.iter().map(|zone| (zone.x, zone.y, zone.time)).collect::<Vec<_>>();
+            (seat.saved.mCombatState, zones)
+        })
+    };
+    assert_eq!(hit(1100, false, true), (0, vec![]));
+    assert_eq!(hit(1200, true, false), (2, vec![]));
+    assert_eq!(hit(1300, true, true), (2, vec![(2, 2, 1300)]));
+    assert_eq!(hit(1400, true, true), (2, vec![(2, 2, 1300), (2, 2, 1400)]));
+    retire(&store, player);
+}
+
+#[test]
 fn installed_citizen_refuses_movement_before_path_installation() {
     let (store, player, _) = citizen_session(12, false);
     play(&store, 1, &mut ReplyReplay::default());

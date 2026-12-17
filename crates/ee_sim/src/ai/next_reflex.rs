@@ -42,28 +42,62 @@ impl PlayerMutation for Retreat {
     }
 }
 
+/// An installed roster is usable only after standalone admission. Staged
+/// players in a game still wait for publication, even when slots exist.
+pub(crate) fn enemy(
+    world: &crate::World,
+    me: CpHandle,
+    attacker: i32,
+) -> Option<(crate::world::view::WorldPublication, bool)> {
+    use crate::ai::next_scan::Roster;
+    let owner = world.player_by_handle(me.0)?;
+    let roster = Roster::current(world)?;
+    if attacker <= 0 || attacker as u64 >= roster.num_players() {
+        return None;
+    }
+    if matches!(roster, Roster::Installed(_)) {
+        // A micro-only installation may omit the computer's danger lists.
+        if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.handle() != me.0 {
+            return None;
+        }
+    }
+    let other = roster.player(attacker as usize)?;
+    if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+        return None;
+    }
+    let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
+    Some((publication, other.player().is_human()))
+}
+
 struct CitizenHit<'a, 't> {
     g: &'a G<'t>,
     citizen: u64,
-    foe: PlayerView<'t>,
+    attacker: u32,
     militia: bool,
 }
 
 enum Response<'t> {
-    Militia(UnitView<'t>),
+    Militia(Militia<'t>),
     Defend { raider: UnitView<'t>, near: Vec<(i32, UnitView<'t>)> },
 }
 
 impl<'t> PlayerMutation for CitizenHit<'_, 't> {
     type Output = Option<Response<'t>>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Self { g, citizen, foe, militia } = self;
+        let Self { g, citizen, attacker, militia } = self;
+        let foe = g.player_in(world, u64::from(attacker))?;
         let citizen = UnitView::of_handle_in(g.t, world, citizen)?;
         if militia {
+            let mut enemies = Scan::new(g.t, &foe);
             if world.reflexes.too_soon(g.id(), true, g.game_time(), MILITIA_MS) {
                 return None;
             }
-            return Some(Response::Militia(citizen));
+            return militia_in(world, g, &citizen, &mut enemies).map(Response::Militia);
+        }
+        let human =
+            if g.t.view().is_some() { !foe.player().objects.mHumanPlayer.is_null() } else { foe.player().is_human() };
+        if !human && !experiment(&g.session, g.id(), c"flee") {
+            return None;
         }
         let (cx, cy) = xy(&citizen);
         {
@@ -175,21 +209,38 @@ fn format_f2(v: f32) -> String {
 }
 
 /// `EECPRMMilitia`: the town's answer to an attack group on its citizens when no army does it
-fn militia(cp: &Cp<'_>, g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
+struct Militia<'t> {
+    tile: [i32; 2],
+    raiders: Vec<UnitView<'t>>,
+    citizens: Vec<UnitView<'t>>,
+    soldiers: Vec<UnitView<'t>>,
+    raider_hp: f32,
+    raider_attack: f32,
+    strength: f32,
+    tower: bool,
+    fight: bool,
+    home: Option<(i32, i32)>,
+}
+
+/// Compare both forces under the same borrow as the cooldown reservation.
+/// Keep the original unit order, including ties, until orders can run.
+fn militia_in<'t>(
+    world: &crate::World,
+    g: &G<'t>,
+    citizen: &UnitView<'_>,
+    attacking: &mut Scan<'t>,
+) -> Option<Militia<'t>> {
     let me = g.me_ptr;
     let (x, y) = xy(citizen);
     let mut raiders = Vec::new();
     let (mut raider_hp, mut raider_attack) = (0.0f32, 0.0f32);
     let (mut citizens, mut soldiers) = (Vec::new(), Vec::new());
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
-    // Both sides of the force comparison use the same roster and class
-    // arena. Orders and personality lookups follow after the read.
-    let mut attacking = Scan::new(g.t, attacker);
     let mut defending = Scan::new(g.t, &g.me);
     let mut tower = None;
     let count_towers = g.session.switches().militia_towers_on(u64::from(g.id()));
-    let (fight, home) = (&mut attacking, &mut defending)
-        .read_for(g.world_owner(), |world, (enemies, own)| {
+    let (fight, home) = (attacking, &mut defending)
+        .read_in(world, |world, (enemies, own)| {
             for u in enemies {
                 if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
                     raiders.push(u);
@@ -280,8 +331,36 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView
         })
         .expect("both roster walks are available");
     if raiders.is_empty() {
-        return;
+        return None;
     }
+    Some(Militia {
+        tile: [x, y],
+        raiders,
+        citizens,
+        soldiers,
+        raider_hp,
+        raider_attack,
+        strength: hp_sum * attack_sum,
+        tower: tower.is_some(),
+        fight,
+        home,
+    })
+}
+
+fn militia(cp: &Cp<'_>, g: &G<'_>, plan: Militia<'_>) {
+    let me = g.me_ptr;
+    let Militia {
+        tile: [x, y],
+        raiders,
+        mut citizens,
+        soldiers,
+        raider_hp,
+        raider_attack,
+        strength,
+        tower,
+        fight,
+        home,
+    } = plan;
     if fight {
         // the soldiers first, then only as many of the nearest citizens as the odds need
         let mut all = soldiers.clone();
@@ -336,8 +415,7 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView
         }
     }
     if trace_on(&g.session) {
-        let odds =
-            if raider_hp * raider_attack > 0.0 { hp_sum * attack_sum / (raider_hp * raider_attack) } else { 0.0 };
+        let odds = if raider_hp * raider_attack > 0.0 { strength / (raider_hp * raider_attack) } else { 0.0 };
         trace_line(
             me,
             None,
@@ -349,7 +427,7 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView
                 soldiers.len(),
                 raiders.len(),
                 format_f2(odds),
-                tower.is_some() as i32
+                tower as i32
             )
             .as_bytes(),
         );
@@ -366,18 +444,14 @@ pub(crate) fn ee_ai_next_note_danger(
     attacker: u32,
     militia_enabled: bool,
 ) {
-    let Some(g) = G::new(owner, t, me) else { return };
+    let Some(g) = G::for_seat(owner, t, me) else { return };
     if attacker == 0 || attacker as u64 >= g.players() {
         return;
     }
-    let Some(foe) = g.player(attacker as u64) else { return };
     let mobilize = g.session.switches().militia_on(u64::from(g.id())) && militia_enabled;
-    if !mobilize && foe.player().objects.mHumanPlayer.is_null() && !experiment(&g.session, g.id(), c"flee") {
-        return;
-    }
-    let (raider, mut near) = match cp.notify(CitizenHit { g: &g, citizen, foe, militia: mobilize }) {
+    let (raider, mut near) = match cp.notify(CitizenHit { g: &g, citizen, attacker, militia: mobilize }) {
         None => return,
-        Some(Response::Militia(c)) => return militia(cp, &g, &c, &foe),
+        Some(Response::Militia(plan)) => return militia(cp, &g, plan),
         Some(Response::Defend { raider, near }) => (raider, near),
     };
     near.sort_by_key(|e| e.0); // stable
@@ -432,7 +506,7 @@ pub(crate) fn ee_ai_next_naval_flee(
     victim: u64,
     attacker: u64,
 ) {
-    let Some(g) = G::new(owner, t, me) else { return };
+    let Some(g) = G::for_seat(owner, t, me) else { return };
     let Some(FlightOrigin { victim: (x, y), attacker, boat }) = cp.notify(NavalHit { g: &g, victim, attacker }) else {
         return;
     };

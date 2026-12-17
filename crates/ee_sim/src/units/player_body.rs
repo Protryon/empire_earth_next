@@ -1377,8 +1377,16 @@ pub(crate) fn record_damage(world: &mut crate::World, player: u64, from: usize, 
     if from == 0 {
         return;
     }
-    let Some(view) = crate::world::WorldView::from_world(world) else { return };
-    let attacker = view.player_in(world, from);
+    use crate::ai::MatchRoster;
+    let attacker = match MatchRoster::current(world) {
+        Some(MatchRoster::Published(view)) => view.player_in(world, from),
+        Some(MatchRoster::Installed(world)) => {
+            let Some(slot) = crate::ids::PlayerId::from_index(from) else { return };
+            let Some(attacker) = crate::world::PlayerView::from_world(world, slot) else { return };
+            Some(attacker)
+        }
+        None => return,
+    };
     if attacker.as_ref().is_some_and(|other| other.handle() == player) {
         return;
     }
