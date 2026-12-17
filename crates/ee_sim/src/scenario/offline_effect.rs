@@ -337,7 +337,12 @@ fn check_object(
 /// shuffles area tiles and object evaluation can rebuild a stored selection.
 /// Check those inputs before issuing a load or consuming any random draws.
 #[cfg(not(test))]
-fn check_graphic(world: &crate::World, trigger: OfflineTrigger, e: &EeScenarioEffectFields) -> Result<(), EffectError> {
+fn check_graphic(
+    world: &crate::World,
+    trigger: OfflineTrigger,
+    e: &EeScenarioEffectFields,
+    inputs: crate::scenario::round::OfflineInputs<'_>,
+) -> Result<(), EffectError> {
     use crate::scenario::{trigger_members::supported_object, world_views::ScenarioRecords};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mGameAction };
     let table = &world.shared.graphic_effects;
@@ -351,7 +356,8 @@ fn check_graphic(world: &crate::World, trigger: OfflineTrigger, e: &EeScenarioEf
     }
     let records = ScenarioRecords::installed(world, trigger);
     let lists = records.current_lists();
-    let geography = records.geography();
+    let mut geography = records.geography();
+    geography.continents = inputs.continents;
     if e.mUsesPlaceArea {
         if let Some(area) = lists.area(e.mPlaceArea as usize) {
             let area = &area.mFields;
@@ -535,7 +541,7 @@ impl TimedEffect {
                         check_message(world, trigger, inputs, (e.mMediaAction == 2).then_some(e.mObject), text)?;
                     }
                 } else if e.mType == 5 && e.mGameAction == 3 {
-                    check_graphic(world, trigger, &e)?;
+                    check_graphic(world, trigger, &e, inputs)?;
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
@@ -543,7 +549,8 @@ impl TimedEffect {
                 } else if e.mType == 2 && e.mPlayerAction == 1 {
                     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
                     let lists = ScenarioLists::new(store, Some(manager));
-                    let geography = Geography::new(world, None);
+                    let mut geography = Geography::new(world, None);
+                    geography.continents = inputs.continents;
                     // The live camera allows empty or missing endpoints. Validate
                     // both existing targets before player selection or ResetPath.
                     for (is_area, area, object) in [
@@ -569,7 +576,8 @@ impl TimedEffect {
                 } else if e.mType == 2 && e.mPlayerAction == 11 {
                     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
                     let lists = ScenarioLists::new(store, Some(manager));
-                    let geography = Geography::new(world, None);
+                    let mut geography = Geography::new(world, None);
+                    geography.continents = inputs.continents;
                     let unsupported = EffectError::Unsupported { kind, action: e.mPlayerAction };
                     if !geography.has_map()
                         || PlayerChoice::installed_players(world, (e.mPlayer as i32).into())
