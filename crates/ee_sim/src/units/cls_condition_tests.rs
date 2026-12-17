@@ -670,6 +670,7 @@ fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
     m.landing = Some(Landing::Answer(false));
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 0, "the landing answer");
     m.landing = Some(Landing::CheckBomb);
+    const TRIGGER_UNIT_IN_WEAPON_RANGE: u32 = 2013;
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_WEAPON_RANGE), 1);
     m.landing = Some(Landing::CheckCarrier);
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 0);
