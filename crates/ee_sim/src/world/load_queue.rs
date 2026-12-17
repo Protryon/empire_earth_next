@@ -221,8 +221,22 @@ impl RestoreAction {
 
 #[derive(Default)]
 pub struct LoadQueue {
-    restore: Mutex<Vec<RestoreTask>>,
-    resolve: Mutex<Vec<RestoreTask>>,
+    pending: Mutex<Batches>,
+}
+
+#[derive(Default)]
+struct Batches {
+    restore: Vec<RestoreTask>,
+    resolve: Vec<RestoreTask>,
+}
+
+impl Batches {
+    fn batch(&mut self, phase: LoadPhase) -> &mut Vec<RestoreTask> {
+        match phase {
+            LoadPhase::Restore => &mut self.restore,
+            LoadPhase::Resolve => &mut self.resolve,
+        }
+    }
 }
 
 impl std::fmt::Debug for LoadQueue {
@@ -232,16 +246,12 @@ impl std::fmt::Debug for LoadQueue {
 }
 
 impl LoadQueue {
-    fn batch(&self, phase: LoadPhase) -> std::sync::MutexGuard<'_, Vec<RestoreTask>> {
-        let batch = match phase {
-            LoadPhase::Restore => &self.restore,
-            LoadPhase::Resolve => &self.resolve,
-        };
-        batch.lock().unwrap_or_else(|e| e.into_inner())
+    fn pending(&self) -> std::sync::MutexGuard<'_, Batches> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn restore(&self, record: RestoreRecord) {
-        self.batch(LoadPhase::Restore).push(RestoreTask::Record(record));
+        self.pending().restore.push(RestoreTask::Record(record));
     }
 
     /// Apply the simulation's own clock and generator together on the first tick.
@@ -271,7 +281,7 @@ impl LoadQueue {
 
     #[cfg(test)]
     fn after_load(&self, phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
-        self.batch(phase).push(RestoreTask::Run(f));
+        self.pending().batch(phase).push(RestoreTask::Run(f));
     }
 
     #[cfg(test)]
@@ -283,22 +293,23 @@ impl LoadQueue {
         self.queue_at(LoadPhase::Restore, task);
     }
     pub(crate) fn queue_at(&self, phase: LoadPhase, task: WorldFixup) {
-        self.batch(phase).push(RestoreTask::Edit(RestoreEdit(task)));
+        self.pending().batch(phase).push(RestoreTask::Edit(RestoreEdit(task)));
     }
 
-    /// Abandon a load before its first tick. Release captured resources
-    /// outside both locks, after detaching work from both phases.
+    /// Abandon both phases atomically. Dropping the detached tasks can
+    /// reenter this queue, so release the guard before releasing captures.
     pub fn discard(&self) {
-        let restore = std::mem::take(&mut *self.batch(LoadPhase::Restore));
-        let resolve = std::mem::take(&mut *self.batch(LoadPhase::Resolve));
-        drop((restore, resolve));
+        let abandoned = std::mem::take(&mut *self.pending());
+        drop(abandoned);
     }
 
     /// Detach one phase at a time. Restore work can enqueue a resolution
     /// for this tick. New work for a detached phase waits for the next tick.
     /// No lock survives a yield to the driver.
     pub fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
-        [LoadPhase::Restore, LoadPhase::Resolve].into_iter().flat_map(|phase| std::mem::take(&mut *self.batch(phase)))
+        [LoadPhase::Restore, LoadPhase::Resolve]
+            .into_iter()
+            .flat_map(|phase| std::mem::take(self.pending().batch(phase)))
     }
 
     /// Drive first-tick simulation edits in order. Handle each yielded host
@@ -362,6 +373,28 @@ fn same_thread_queues_preserve_owner_order_and_reentrant_phase_boundaries() {
 }
 
 #[test]
+fn work_posted_while_resolving_waits_for_both_phases_of_the_next_tick() {
+    use std::sync::{mpsc, Arc};
+
+    let queue = Arc::new(LoadQueue::default());
+    let pending = Arc::downgrade(&queue);
+    let (tx, rx) = mpsc::channel();
+    queue.after_load(
+        LoadPhase::Resolve,
+        Box::new(move || {
+            let queue = pending.upgrade().unwrap();
+            let later = tx.clone();
+            queue.after_load(LoadPhase::Resolve, Box::new(move || later.send(2).unwrap()));
+            queue.after_load(LoadPhase::Restore, Box::new(move || tx.send(1).unwrap()));
+        }),
+    );
+    queue.run(|_| unreachable!());
+    assert!(rx.try_iter().next().is_none());
+    queue.run(|_| unreachable!());
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [1, 2]);
+}
+
+#[test]
 fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
     use std::sync::{Arc, Weak};
 
@@ -369,8 +402,11 @@ fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
     impl Drop for Pending {
         fn drop(&mut self) {
             let queue = self.0.upgrade().unwrap();
-            assert!(queue.restore.try_lock().unwrap().is_empty());
-            assert!(queue.resolve.try_lock().unwrap().is_empty());
+            let pending = queue.pending.try_lock().unwrap();
+            assert!(pending.restore.is_empty() && pending.resolve.is_empty());
+            drop(pending);
+            // Work submitted after detachment must survive the discard.
+            queue.restore_tick(7, 11);
         }
     }
 
@@ -383,9 +419,11 @@ fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
     queue.discard();
     assert!(weak.upgrade().is_none());
 
-    queue.after_load_world(Box::new(|_| {}));
     let mut edits = 0;
-    queue.run(|_| edits += 1);
+    queue.run(|task| {
+        assert!(matches!(task, WorldFixup::Clock { tick: 7, seed: 11 }));
+        edits += 1;
+    });
     assert_eq!(edits, 1);
 }
 
