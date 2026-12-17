@@ -21,7 +21,9 @@ affect what a standalone runner must still supply.
   EE-SIM skips render frames, so the old zoom test passed on the first
   request. The compatibility fix consumes that flag after capture on the
   issuing update for every host. The trigger delay and letterbox animation
-  retain the original 3,000 ms duration. Recheck against the scenario golden.
+  retain the original 3,000 ms duration. The corrected
+  build matched all 21 scenario golden digests on seed 2, including SMUP
+  `3330 1237004413d2b0c8`. The other 81 digests matched round 128.
 * `bb2df0c7a0` preserves storm geometry through graphics filtering.
   Verify both an absent visual and an invalid original archive. Only the
   latter should fail restoration.
@@ -39,6 +41,9 @@ affect what a standalone runner must still supply.
   remain two commands. The first read resolves the target and captures
   selection length. The second read site resumes iteration after callbacks
   that may change the remaining members.
+
+For the remaining startup callbacks, see the
+[calamity migration plan](ee-sim-calamity-boundary.md).
 
 ## Delivery and reentry
 
