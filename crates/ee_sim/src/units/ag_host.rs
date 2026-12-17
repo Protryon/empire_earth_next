@@ -514,13 +514,7 @@ impl AgHost for AgGame<'_> {
         )
     }
     fn new_unload(&mut self, u: u64, x: i32, y: i32) -> u64 {
-        // `NewUnloadTransport(u, x, y, true)`
-        let goal = crate::units::goal_obj::goal_new_for(self.owner, GOAL_UNLOAD_TRANSPORT, true);
-        let mut io = EeUnitsGoalIo::default();
-        io.i[0] = x as i64;
-        io.i[1] = y as i64;
-        goal_call(self.owner, crate::units::rust_goal::GoalAction::NewUnload, goal, u, 0, &mut io);
-        goal
+        crate::units::goal_calls::unload_in(self.owner, true, u, [x, y])
     }
     fn can_unload_at_destination(&mut self, goal: u64) -> bool {
         goal_call(
@@ -578,9 +572,6 @@ impl AgHost for AgGame<'_> {
 
 use crate::units::group_obj::GroupHost;
 use crate::units::rust_goal::EeUnitsGoalIo;
-
-/// `kGoalUnloadTransport`
-const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 
 /// One body of a goal (`EEUnitGoal::Call`).
 fn goal_call(

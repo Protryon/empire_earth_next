@@ -38,7 +38,13 @@ pub struct GoalPlan {
 }
 
 /// An allocated goal with an optional constructor awaiting its callbacks.
-pub(crate) type PendingGoal = (u64, Option<GoalPlan>);
+pub(crate) type PendingGoal = (u64, Option<Constructor>);
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Constructor {
+    Plan(GoalPlan),
+    Unload(super::unload::Unload),
+}
 
 impl GoalPlan {
     pub(crate) fn attack(arg: bool, attacker: u64, target: u64, convert: bool) -> Self {
@@ -197,10 +203,19 @@ impl GoalMutation for Order<'_> {
         #[cfg(test)]
         if !world.goals().executes_orders() {
             let goal = GoalSeed::Bare(plan.kind).insert_in(world, plan.arg)?;
-            return Some((goal, Some(plan)));
+            return Some((goal, Some(Constructor::Plan(plan))));
+        }
+        if matches!((plan.kind, plan.op, plan.group_movement), (GOAL_UNLOAD_TRANSPORT, GoalAction::NewUnload, None)) {
+            let (goal, pending) = super::goal_obj::UnloadOrder {
+                transport: plan.a,
+                arg: plan.arg,
+                tile: [plan.i[0] as i32, plan.i[1] as i32],
+            }
+            .prepare_in(world);
+            return Some((goal, pending.map(Constructor::Unload)));
         }
         let (seed, arg, deferred) = prepare(plan);
-        Some((seed.insert_in(world, arg)?, deferred))
+        Some((seed.insert_in(world, arg)?, deferred.map(Constructor::Plan)))
     }
 }
 
@@ -210,8 +225,10 @@ fn make_from(owner: &dyn crate::world::game_hooks::GameWorld, order: Order<'_>) 
 
 /// Constructors can release references and re-enter the world.
 pub(crate) fn finish(owner: &dyn crate::world::game_hooks::GameWorld, (goal, deferred): PendingGoal) -> u64 {
-    if let Some(body) = deferred {
-        initialize(owner, goal, &body);
+    match deferred {
+        Some(Constructor::Plan(body)) => initialize(owner, goal, &body),
+        Some(Constructor::Unload(search)) => search.finish_placement(owner, goal),
+        None => {}
     }
     goal
 }

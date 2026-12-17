@@ -198,13 +198,40 @@ fn find_unload_tiles(u: &mut Unload, host: &mut dyn UnloadHost) {
     u.destination = tiles[3];
 }
 
+/// A loaded carrier may reenter through its class's tile search. Keep the
+/// goal body unpublished until that search returns, as in the constructor.
+pub(super) fn prepare_in(world: &mut crate::World, (goal, transport): (u64, u64), tile: [i32; 2]) -> Option<Unload> {
+    let _ = super::step::UnitStep::for_tick(world, transport).retain();
+    let view = crate::world::UnitView::from_world_handle(world, transport).expect("a unit handle");
+    let carrier = super::rust_goal::carrier_in(world, transport, &view);
+    let order = Unload::for_carrier(carrier, tile.into());
+    if carrier.count > 0 {
+        Some(order)
+    } else {
+        world.put(goal, order);
+        None
+    }
+}
+
+impl Unload {
+    fn for_carrier(carrier: Carrier, destination: Tile) -> Self {
+        Self { transport: Held::of(carrier.unit), destination, range: carrier.range_squared(), ..EMPTY }
+    }
+
+    pub(super) fn finish_placement(mut self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
+        let table = super::rust_goal::EeUnitsGoalHost::default();
+        let mut host = super::rust_goal::OpHost::with_owner(&table, owner);
+        find_unload_tiles(&mut self, &mut host);
+        UnloadOrder { owner, snapshot: None }.put(goal, self);
+    }
+}
+
 /// `EEUGUnloadTransport(transport, x, y, arg)`: the transport referenced, its range; the unload tiles found when it
 /// carries cargo.
 fn create(state: &mut impl UnloadState, goal: u64, transport: u64, x: i32, y: i32, host: &mut dyn UnloadHost) {
     host.reference(transport);
-    let mut u = Unload { transport: Held::of(transport), destination: (x, y), ..EMPTY };
     let carrier = host.carrier(transport);
-    u.range = carrier.range_squared();
+    let mut u = Unload::for_carrier(carrier, (x, y));
     if carrier.count > 0 {
         find_unload_tiles(&mut u, host);
     }
