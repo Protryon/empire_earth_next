@@ -3,7 +3,7 @@
 
 use super::bodies::{
     decode_order, AcceptedImprovement, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders,
-    Research, SelectedAction, SelectedOrders, Simulation, UnitCommand, View,
+    Research, SelectedAction, SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
