@@ -91,6 +91,28 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
 }
 
 #[test]
+fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
+    use ee_sim::units::tick_driver::offline::{advance, Inputs};
+    let (mut world, [(a, from), (b, to)]) = fixture(false);
+    let request = EffectRequest {
+        graphic_effect: world.shared.graphic_effects.get(1) as u64,
+        place: EffectPlace::BetweenUnits { from, to },
+    };
+    let shot = world.create_effect(request).handle;
+    let store = Arc::new(WorldStore::new(world));
+    for _ in 0..2 {
+        assert!(advance(&store, Inputs::default()).unwrap().is_none());
+        store.inspect(|world| {
+            assert_eq!(world.shared.random.seed(), 123);
+            assert_eq!(world.saved_physics().mNumTicksDone, 0);
+            assert_eq!([a, b].map(|id| world.units().holders(id).unwrap()), [1, 2]);
+        });
+    }
+    let outputs = store.update(World::take_outputs).unwrap();
+    assert_eq!(outputs, [Output::Effect { request, reserved: Some(shot) }]);
+}
+
+#[test]
 fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     let (mut world, [(a, from), (b, to)]) = fixture(false);
     let graphics = world.shared.graphic_effects.clone();
