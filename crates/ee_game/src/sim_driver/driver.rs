@@ -1351,7 +1351,7 @@ impl Driver {
             (count, current)
         };
         if loaded {
-            let (p, queue) = self.game.loaded_physics();
+            let p = self.game.physics();
             let what = if !options.campaign.is_empty() {
                 &options.campaign
             } else if scenario {
@@ -1368,10 +1368,12 @@ impl Driver {
                     let _ = f.write_all(line.as_bytes());
                 }
             }
-            if !self.process.dump_load.is_empty() {
-                if let Some(queue) = queue {
+            if p.present && !self.process.dump_load.is_empty() {
+                if let Some(owner) = scope.owner {
                     let path = self.process.dump_load.clone();
-                    queue.restore(ee_sim::world::game_hooks::RestoreRecord::Dump(path));
+                    owner.update(std::panic::Location::caller(), |world| {
+                        world.fixups.restore(ee_sim::world::game_hooks::RestoreRecord::Dump(path));
+                    });
                 }
             }
         } else {

@@ -714,15 +714,16 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
         w.units_mut().insert(unit, false).1
     });
     restore_pending(other, handle, (8, 9));
-    let fixups = owner.inspect(|world| world.shared.fixups.clone());
     let run_fixups = || {
-        for record in fixups.records_for(owner) {
+        for record in crate::world::game_hooks::LoadQueue::records_for(owner) {
             assert!(matches!(record, RestoreRecord::Dump(name) if name == "before resolution"));
             call(owner, PathCall::AddPending { unit: 3, tile: (1, 2) });
         }
     };
-    fixups.queue_graphs();
-    fixups.restore(RestoreRecord::Dump("before resolution".into()));
+    owner.update(|world| {
+        world.fixups.queue_graphs();
+        world.fixups.restore(RestoreRecord::Dump("before resolution".into()));
+    });
     crate::astar::request::await_request(
         owner,
         27,

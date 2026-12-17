@@ -126,34 +126,20 @@ pub fn control_with_event(form: u32, code: u32) -> i32 {
     crate::iced_ui::nav_event_control(form, code).map_or(-1, |control| control as i32)
 }
 
-fn sample_physics<R>(
-    absent: R,
-    sample: impl FnOnce(EeSimDriverPhysics, &ee_sim::world::game_hooks::SharedWorld) -> R,
-) -> R {
+pub fn physics() -> EeSimDriverPhysics {
     let handle = gc::globals::get!(gPhysics) as usize;
     if handle == 0 {
-        return absent;
+        return Default::default();
     }
     let object = gc::records::physics_obj(handle);
     let saved = object.shared.clock.saved();
-    sample(
-        EeSimDriverPhysics {
-            present: true,
-            timer_running: object.rts.timer_running(),
-            game_over: saved.mGameOver as i64 != 0,
-            game_ms: saved.mGameTime as i32,
-            pt: saved.mNumTicksDone,
-        },
-        &object.shared,
-    )
-}
-
-pub fn physics() -> EeSimDriverPhysics {
-    sample_physics(Default::default(), |state, _| state)
-}
-
-pub fn loaded_physics() -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
-    sample_physics(Default::default(), |state, shared| (state, Some(shared.fixups.clone())))
+    EeSimDriverPhysics {
+        present: true,
+        timer_running: object.rts.timer_running(),
+        game_over: saved.mGameOver as i64 != 0,
+        game_ms: saved.mGameTime as i32,
+        pt: saved.mNumTicksDone,
+    }
 }
 
 /// The scenario editor on top with a map.
