@@ -59,15 +59,15 @@ pub(crate) fn functor_effect(fu: P, i: usize) -> P {
 }
 
 fn target(c: P) -> P {
-    super::records::cal_links(c).mTargetUnit as P
+    super::records::cal_links(c).mTargetUnit
 }
 
 fn caster(c: P) -> P {
-    super::records::cal_links(c).mCasterUnit as P
+    super::records::cal_links(c).mCasterUnit
 }
 
 /// The calamity's sound node member (`mSecondarySound` or `mSound`).
-fn sound_slot<'a>(c: P, secondary: bool) -> &'a mut *mut ee_sim::world::unit_fields::EeCxxSoundInstance {
+fn sound_slot<'a>(c: P, secondary: bool) -> &'a mut P {
     let l = super::records::cal_links(c);
     if secondary {
         &mut l.mSecondarySound
@@ -77,7 +77,7 @@ fn sound_slot<'a>(c: P, secondary: bool) -> &'a mut *mut ee_sim::world::unit_fie
 }
 
 fn class_of(c: P) -> P {
-    super::records::cal_links(c).mClass as P
+    super::records::cal_links(c).mClass
 }
 
 fn target_location(c: P) -> Ge3DPoint {
@@ -135,7 +135,7 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
 pub fn calamity_stop_sound(c: P, secondary: bool) {
-    let node = *sound_slot(c, secondary) as P;
+    let node = *sound_slot(c, secondary);
     if node != 0 {
         crate::gamecpp::gameops_direct::sound_stop(node, &[0], &[]);
         calamity_release_sound(c, secondary);
@@ -144,11 +144,11 @@ pub fn calamity_stop_sound(c: P, secondary: bool) {
 
 /// `ReleaseSound` and `ReleaseSecondarySound`: the sound released without stopping it.
 fn calamity_release_sound(c: P, secondary: bool) {
-    let node = *sound_slot(c, secondary) as P;
+    let node = *sound_slot(c, secondary);
     if node != 0 {
         crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
     }
-    *sound_slot(c, secondary) = core::ptr::null_mut();
+    *sound_slot(c, secondary) = 0;
 }
 
 /// The C `%6.6f` (width 6, precision 6).
@@ -206,7 +206,7 @@ pub fn calamity_set_unit(session: &dyn ee_sim::world::game_hooks::GameWorld, c: 
             &mut l.mCasterUnit
         }
     };
-    let old = *slot(c) as P;
+    let old = *slot(c);
     if old != 0 {
         super::unit_dereference(session, old);
         if is_target {
@@ -215,7 +215,7 @@ pub fn calamity_set_unit(session: &dyn ee_sim::world::game_hooks::GameWorld, c: 
             cal(c).mOriginatingUnitID = !0;
         }
     }
-    *slot(c) = u as *mut _;
+    *slot(c) = u;
     if u != 0 {
         super::unit_reference(session, u);
         let id = session.inspect(|w| w.units().get_by_handle(u as u64).expect("referenced calamity unit").rts.mUnitID);
@@ -233,7 +233,7 @@ pub fn calamity_set_unit(session: &dyn ee_sim::world::game_hooks::GameWorld, c: 
 /// `SetSound` (`secondary` false) and `SetSecondarySound`: the current one stopped, the new one kept referenced.
 pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
     calamity_stop_sound(c, secondary);
-    *sound_slot(c, secondary) = node as *mut _;
+    *sound_slot(c, secondary) = node;
     if node != 0 {
         crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
     }
@@ -720,7 +720,7 @@ fn wmax(a: f32, b: f32) -> f32 {
 /// than -1 replaces the computed one (clamped to 0..1).
 pub fn calamity_class_update_sound(c: P, sound: P, volume: f32, _falloff: f32, primary: bool) {
     let at = target_location(c);
-    let node = *sound_slot(c, !primary) as P;
+    let node = *sound_slot(c, !primary);
     if node == 0 {
         return;
     }
@@ -745,7 +745,7 @@ pub fn calamity_class_play_sound(kl: P, c: P) {
             &[crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32, 0.0, 1.0],
         ) as P;
         calamity_set_sound(c, node, false);
-        let n = super::records::cal_links(c).mSound as P;
+        let n = super::records::cal_links(c).mSound;
         if n != 0 {
             crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }

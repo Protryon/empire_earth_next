@@ -32,23 +32,18 @@ pub struct EeCalamityFields {
     pub mHasTargetUnit: bool,
 }
 
-/// `class EECalamityClass` (the calamity's class; C++ only).
-pub struct EeCxxCalamityClass {
-    _opaque: [u8; 0],
-}
-
-/// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
+/// An active calamity's session-local handles and effect handle (`EECalamity`'s second record base, after
 /// [`EeCalamityFields`]): the units it holds a reference to, its class, its sound nodes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityLinks {
     /// referenced (`GetTargetUnit`)
-    pub mTargetUnit: *mut crate::world::unit_fields::EeCxxUnit,
+    pub mTargetUnit: usize,
     /// referenced (EEEffectManager::CreateEffect's unit)
-    pub mCasterUnit: *mut crate::world::unit_fields::EeCxxUnit,
-    pub mClass: *mut EeCxxCalamityClass,
+    pub mCasterUnit: usize,
+    pub mClass: usize,
     /// `SetSound`/`StopSound`
-    pub mSound: *mut crate::world::unit_fields::EeCxxSoundInstance,
-    pub mSecondarySound: *mut crate::world::unit_fields::EeCxxSoundInstance,
+    pub mSound: usize,
+    pub mSecondarySound: usize,
     /// the effect manager's handle (`kNoEffectHandle` when reset)
     pub mEffectHandle: crate::world::unit_fields::EeUnitsEffectHandle,
     /// saved first, no key (provisional name)
@@ -81,17 +76,16 @@ impl CalamityHead {
     /// Before repair a saved calamity owns only its records, with no live
     /// references to units, sounds or loaded class media.
     pub fn empty() -> Self {
-        use core::ptr::null_mut as null;
         let mut fields = EeCalamityFields::default();
         reset(&mut fields);
         Self {
             fields,
             links: EeCalamityLinks {
-                mTargetUnit: null(),
-                mCasterUnit: null(),
-                mClass: null(),
-                mSound: null(),
-                mSecondarySound: null(),
+                mTargetUnit: 0,
+                mCasterUnit: 0,
+                mClass: 0,
+                mSound: 0,
+                mSecondarySound: 0,
                 mEffectHandle: Default::default(),
                 mRectangle: Default::default(),
                 mTargetLocation: Default::default(),
@@ -146,30 +140,27 @@ impl Destruction {
                     *self = Self::Target;
                     // A loaded copy with a caster ID but no live caster did
                     // not acquire any class assets.
-                    if fields.mOriginatingUnitID == u32::MAX || !links.mCasterUnit.is_null() {
-                        return Some(Release::Media {
-                            class: links.mClass.addr(),
-                            caster: links.mCasterUnit.addr() as u64,
-                        });
+                    if fields.mOriginatingUnitID == u32::MAX || links.mCasterUnit != 0 {
+                        return Some(Release::Media { class: links.mClass, caster: links.mCasterUnit as u64 });
                     }
                 }
                 Self::Target => {
                     *self = Self::Caster;
-                    links.mClass = core::ptr::null_mut();
-                    if !links.mTargetUnit.is_null() {
-                        return Some(Release::Unit(links.mTargetUnit.addr() as u64));
+                    links.mClass = 0;
+                    if links.mTargetUnit != 0 {
+                        return Some(Release::Unit(links.mTargetUnit as u64));
                     }
                 }
                 Self::Caster => {
                     *self = Self::Finish;
-                    links.mTargetUnit = core::ptr::null_mut();
-                    if !links.mCasterUnit.is_null() {
-                        return Some(Release::Unit(links.mCasterUnit.addr() as u64));
+                    links.mTargetUnit = 0;
+                    if links.mCasterUnit != 0 {
+                        return Some(Release::Unit(links.mCasterUnit as u64));
                     }
                 }
                 Self::Finish => {
                     *self = Self::Done;
-                    links.mCasterUnit = core::ptr::null_mut();
+                    links.mCasterUnit = 0;
                     return Some(Release::ReleaseSounds);
                 }
                 Self::Done => return None,
@@ -375,8 +366,8 @@ impl CalamityStart {
             0
         };
         let player = media_player(world, caster);
-        head.links.mClass = std::ptr::with_exposed_provenance_mut(class as usize);
-        head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(caster as usize);
+        head.links.mClass = class as usize;
+        head.links.mCasterUnit = caster as usize;
         Some(CastMedia { start: self, destination: request.target, row, class, player, head })
     }
 }
@@ -412,7 +403,7 @@ impl<'a> CastMedia<'a> {
         fields.mFloatPlaceHolder1 = state.float1;
         fields.mIntPlaceHolder1 = state.int1;
         fields.mIntPlaceHolder2 = state.int2;
-        head.links.mTargetUnit = std::ptr::with_exposed_provenance_mut(target as usize);
+        head.links.mTargetUnit = target as usize;
         head.links.mTargetLocation = at;
         head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: state.tile_x as u32, mY: state.tile_y as u32 };
         PreparedCast { start: self.start, class, head, create_helper: state.create_helper }
@@ -431,7 +422,7 @@ pub struct PublishedCast<'a> {
 
 impl<'a> PreparedCast<'a> {
     pub fn publish(self) -> PublishedCast<'a> {
-        let helper_target = self.create_helper.then_some(self.head.links.mTargetUnit.addr());
+        let helper_target = self.create_helper.then_some(self.head.links.mTargetUnit);
         let handle = Box::into_raw(self.head).expose_provenance();
         PublishedCast { start: self.start, class: self.class, handle, helper_target }
     }

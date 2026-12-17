@@ -493,26 +493,26 @@ fn update_capture_uses_the_live_slot_and_post_update_time() {
 fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
     let mut head = CalamityHead::empty();
     head.fields.mOriginatingUnitID = 37;
-    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
+    head.links.mClass = 77;
     let mut release = Destruction::default();
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
-    assert!(head.links.mClass.is_null());
+    assert_eq!(head.links.mClass, 0);
     assert_eq!(release.advance(&head.fields, &mut head.links), None);
-    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
-    head.links.mTargetUnit = std::ptr::with_exposed_provenance_mut(31);
-    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(41);
+    head.links.mClass = 77;
+    head.links.mTargetUnit = 31;
+    head.links.mCasterUnit = 41;
     let mut release = Destruction::default();
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Media { class: 77, caster: 41 }));
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(31)));
-    assert_eq!(head.links.mTargetUnit.addr(), 31);
-    assert!(head.links.mClass.is_null());
+    assert_eq!(head.links.mTargetUnit, 31);
+    assert_eq!(head.links.mClass, 0);
     // A final release can replace the caster before its own release.
-    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(42);
+    head.links.mCasterUnit = 42;
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(42)));
-    assert!(head.links.mTargetUnit.is_null());
+    assert_eq!(head.links.mTargetUnit, 0);
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
-    assert!(head.links.mCasterUnit.is_null());
+    assert_eq!(head.links.mCasterUnit, 0);
     assert_eq!(release.advance(&head.fields, &mut head.links), None);
 }

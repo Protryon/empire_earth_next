@@ -338,7 +338,7 @@ fn loaded_state(r: &mut Record, k: P) {
         r.i32(g as i32);
     }
     r.u32(f.mTargetUnitID as u32);
-    let kl = super::records::cal_links(k).mClass as P;
+    let kl = super::records::cal_links(k).mClass;
     r.i32(if kl != 0 { klass(kl).mClassEnum as i32 } else { -1 });
     for v in [f.mEpicenterFactor, f.mFloatPlaceHolder1, f.mFloatPlaceHolder2, f.mHeight] {
         r.f32(v);
@@ -361,10 +361,10 @@ fn loaded_state(r: &mut Record, k: P) {
             | (f.mHasTargetLocation as u32) << 3
             | (f.mHasTargetUnit as u32) << 4,
     );
-    let held = !super::records::cal_links(k).mTargetUnit.is_null()
-        || !super::records::cal_links(k).mCasterUnit.is_null()
-        || !super::records::cal_links(k).mSound.is_null()
-        || !super::records::cal_links(k).mSecondarySound.is_null();
+    let held = super::records::cal_links(k).mTargetUnit != 0
+        || super::records::cal_links(k).mCasterUnit != 0
+        || super::records::cal_links(k).mSound != 0
+        || super::records::cal_links(k).mSecondarySound != 0;
     r.u32(held as u32);
 }
 
@@ -383,7 +383,7 @@ pub fn ee_gamecpp_capture_calamity_save(
     let mut r = Record::default();
     r.u32(0);
     r.u32(index as u32);
-    r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
+    r.i32(klass(super::records::cal_links(k).mClass).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
     let memory = super::persistent::MemFile::new_with(1000, true, 1);
     let file = memory.handle();
@@ -556,8 +556,7 @@ fn calamity_state(r: &mut Record, k: P) {
         super::records::cal_tile(k),
         super::records::cal_links(k).mEffectHandle.mValue,
     );
-    let (target, caster) =
-        (super::records::cal_links(k).mTargetUnit as P, (super::records::cal_links(k).mCasterUnit as P));
+    let (target, caster) = (super::records::cal_links(k).mTargetUnit, (super::records::cal_links(k).mCasterUnit));
     r.f32(f.mTimeAlive);
     r.f32(f.mFloatPlaceHolder1);
     r.f32(f.mFloatPlaceHolder2);
@@ -658,11 +657,11 @@ fn start_state(owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record,
         r.f32(v);
     }
     r.u32(
-        (!super::records::cal_links(k).mSound.is_null()) as u32
-            | ((!super::records::cal_links(k).mSecondarySound.is_null()) as u32) << 1,
+        (super::records::cal_links(k).mSound != 0) as u32
+            | ((super::records::cal_links(k).mSecondarySound != 0) as u32) << 1,
     );
-    unit_state(r, super::records::cal_links(k).mTargetUnit as P);
-    unit_state(r, super::records::cal_links(k).mCasterUnit as P);
+    unit_state(r, super::records::cal_links(k).mTargetUnit);
+    unit_state(r, super::records::cal_links(k).mCasterUnit);
     let (count, next_id) = owner.inspect(|w| (w.contagions.helpers().len(), w.contagions.next_id));
     r.u32(count as u32);
     r.i32(next_id);
@@ -741,7 +740,7 @@ pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::te
     let env = &shared.environment;
     let db = &env.calamities;
     if let Some((k, slot)) = cast.active(db) {
-        let class = super::records::cal_links(k).mClass as P;
+        let class = super::records::cal_links(k).mClass;
         let record = begin_start(owner, env, class, k, false);
         finish_start(owner, env, k, record, true);
         cast.record_start(db, super::calamity_objects::cal(k));
@@ -781,7 +780,7 @@ pub(crate) fn helper_update(
     helper: &mut EeContagionHelper,
     elapsed: f32,
 ) {
-    let blocked = klass(super::records::cal_links(helper_calamity(helper)).mClass as P).mIsBlockedByImmunity;
+    let blocked = klass(super::records::cal_links(helper_calamity(helper)).mClass).mIsBlockedByImmunity;
     let params = super::calamity_objects::functor(helper.functor as P).params(blocked);
     helper.update(&mut contagion(owner), &params, elapsed, random);
 }
@@ -837,7 +836,7 @@ pub fn ee_gamecpp_capture_contagion(
     }
     let mut r = Record::default();
     let k = helper_calamity(hl);
-    r.i32(if k != 0 { klass(super::records::cal_links(k).mClass as P).mClassEnum as i32 } else { -1 });
+    r.i32(if k != 0 { klass(super::records::cal_links(k).mClass).mClassEnum as i32 } else { -1 });
     helper_state(&mut r, hl);
     r.f32(elapsed);
     {
