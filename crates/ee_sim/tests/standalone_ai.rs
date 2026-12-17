@@ -400,6 +400,13 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     let slot = PlayerId::new(1).unwrap();
     for store in [&live, &restored] {
         store.update(|world| {
+            let rules = ee_data::tables::EeDataGameVariantFields {
+                mEpochCostFactor: 1.,
+                mFirstEpochCostFactor: 1.,
+                mSecondEpochCostFactor: 1.,
+                ..Default::default()
+            };
+            world.install_data(ee_data::tables::SimulationData { variants: vec![rules], ..Default::default() }.into());
             let tree = world.tech_mut().new_tree();
             for i in 0..3 {
                 world.tech_mut().prepare_epoch(tree, i);
