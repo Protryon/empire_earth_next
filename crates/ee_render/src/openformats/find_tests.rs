@@ -797,7 +797,7 @@ fn verify_store_loaded_differential_collision(model: &CemModel, label: &str) -> 
         |r, h| r.info(h).frame_count(),
         label,
     );
-    assert_eq!(cache.remove(root), crate::ge::managers::OK);
+    assert_eq!(cache.remove(root), Ok(()));
     hits
 }
 

@@ -241,7 +241,7 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     for h in [root, child, grandchild] {
         assert!(!cache.collision_id(h).is_null());
     }
-    assert_eq!(cache.remove(root), OK);
+    assert_eq!(cache.remove(root), Ok(()));
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
     let mut slot = None;
     assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
     assert_eq!(cache.references(root), 2);
-    assert_eq!(cache.remove_all(), managers::IN_USE);
+    assert_eq!(cache.remove_all(), Err(RemoveError::InUse));
     cache.reference(root);
     assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
     assert_eq!(cache.references(root), 3);
@@ -320,7 +320,7 @@ fn cache_teardown_drains_simulation_releases_even_without_a_frame() {
     world.shared.models.dereference(first);
     assert!(!cache.is_live(first));
     assert!(cache.is_live(second));
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(second));
     assert!(cache.draws.lock().is_empty());
     assert!(cache.table.take_retired().is_empty());
@@ -342,7 +342,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.dereference(root);
     assert_eq!(cache.references(root), 2);
     // held by a record: the cache keeps it
-    assert_eq!(cache.remove_all(), managers::IN_USE);
+    assert_eq!(cache.remove_all(), Err(RemoveError::InUse));
     assert!(cache.is_live(root));
     cache.dereference(root);
     assert!(!cache.is_live(root) && !cache.is_live(child));
@@ -360,7 +360,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.reference(child);
     cache.dereference(child);
     assert!(cache.is_live(child) && cache.is_live(again));
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(again));
 }
 
@@ -380,7 +380,7 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let b_at = text.find("The b model file is loaded in memory with a reference count of 2.").unwrap();
     assert!(a_at < b_at);
     cache.dereference(b);
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(a) && !cache.is_live(b));
 }
 
@@ -401,5 +401,5 @@ fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
     assert_eq!(frame(0)[2].uv, [0.0, 1.25]);
     // frame 2's source is past the frames: no array, default vertices
     assert_eq!(frame(2), vec![ModelVertex::default(); 3]);
-    assert_eq!(cache.remove(root), OK);
+    assert_eq!(cache.remove(root), Ok(()));
 }

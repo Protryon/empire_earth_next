@@ -705,7 +705,8 @@ pub fn ee_gamecpp_startup_menu_screen(
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
 pub fn ee_gamecpp_startup_graphics_shutdown() {
-    ee_render::model_cache::cache().remove_all();
+    // a root someone still holds stays cached
+    let _ = ee_render::model_cache::cache().remove_all();
     super::texture_manager::clear();
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
     super::app_direct_ops::screen_release_window();
@@ -716,7 +717,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::rast::rast().deactivate();
     super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
-    ee_render::model_cache::cache().remove_all();
+    let _ = ee_render::model_cache::cache().remove_all();
 }
 
 /// `kThreadMessageQuit`: every thread's message loop stops on it.
