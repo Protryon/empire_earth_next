@@ -192,7 +192,7 @@ pub struct EeGeTexture {
 }
 
 /// The game's objects: surfaces and screens are the DX7 plug-in's (`dx7::surfobj`, `dx7::scrobj`; a `GESurface` is a
-/// reference-counted shell over its `EeDx7Surface` with its logical members in place, `cppobj::CppSurface`; a
+/// reference-counted object over its `EeDx7Surface` with its logical shift, a `cppobj::SurfaceShell`; a
 /// `GEScreen` is a `cppobj::ScreenShell`), textures are `cppobj` shells, a manager is its Rust object alone, files are
 /// ee_openformats'.
 #[cfg(not(test))]
@@ -232,7 +232,7 @@ mod game_host {
 
     fn manager<'a>(m: usize) -> &'a mut TextureManager {
         // SAFETY: the texture's live manager (the trait's contract)
-        unsafe { &mut *cppobj::plain::<TextureManager>(m) }
+        unsafe { cppobj::ManagerShell::from_handle(m) }.and_then(cppobj::Slot::get).expect("a texture manager")
     }
 
     impl EeOfTextureInfo {

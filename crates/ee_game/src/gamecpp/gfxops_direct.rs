@@ -88,7 +88,7 @@ mod imp {
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::Ge3DPoint;
     use ee_base::math::types::GeRectangle;
-    use ee_render::ge::cppobj::plain;
+    use ee_render::ge::cppobj::Slot;
     use ee_render::ge::light::EeGeLight;
     use ee_render::gfx::effect_reads::Gobj;
     use ee_sim::combat::captured::effect_weapon_point;
@@ -161,10 +161,6 @@ mod imp {
         crate::gamecpp::texture_manager::current().map_or(0, |m| m.address() as usize)
     }
 
-    fn game_window() -> usize {
-        globals::get!(gGameWindow) as usize
-    }
-
     fn screen_index() -> u32 {
         gobj::with_settings(|p| p.mScreenID as u32)
     }
@@ -203,15 +199,7 @@ mod imp {
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
-        // SAFETY: the game window is a live GE window object or null (checked)
-        unsafe {
-            let window: *mut ee_render::ge::smallobj::EeGeWin = plain(game_window());
-            if window.is_null() {
-                0
-            } else {
-                (*window).size(height)
-            }
-        }
+        crate::gamecpp::game_window().and_then(Slot::get).map_or(0, |window| window.size(height))
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
         ge::surface_lock(p, lock);

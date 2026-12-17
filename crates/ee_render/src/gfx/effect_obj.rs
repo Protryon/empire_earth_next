@@ -276,7 +276,8 @@ pub struct EeGfxEffectAnswers3D {
         points: &mut [Ge3DPoint],
         heights: &mut [f32],
     ) -> i32,
-    pub farm_terrain: fn(context: *mut c_void) -> crate::gfx::ffi_mesh::EeGfxFarmTerrain,
+    /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
+    pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
     pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool,
     pub farm_set_variant: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, variant: i32),
     pub farm_doppelganger_any: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
@@ -1526,10 +1527,10 @@ pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement
 
 /// The game's manager's effect after the one under store key `key` (0: its first), 0 past its last.
 pub(crate) fn current_next(key: usize) -> usize {
-    let m = crate::gfx::manager_obj::current();
+    let Some(m) = crate::gfx::manager_obj::current() else { return 0 };
     let next = match EffectId::from_key(key) {
-        None => crate::gfx::manager_obj::ee_gfx_manager_first(m),
-        Some(e) => crate::gfx::manager_obj::ee_gfx_manager_next(m, e),
+        None => m.first(),
+        Some(e) => m.next(e),
     };
     next.map_or(0, EffectId::key)
 }

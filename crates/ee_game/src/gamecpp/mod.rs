@@ -276,7 +276,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
-    CppObjPlain(usize),
 }
 
 fn exec_host(cmd: HostCmd<'_>) -> isize {
@@ -288,7 +287,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::ReferenceCounted(p) => {
-                ee_render::ge::cppobj::reference(p);
+                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").reference();
                 0
             }
             HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
@@ -322,7 +321,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::message::show_message(title, text, flags);
                 0
             }
-            HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
     }
 }
@@ -833,16 +831,17 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
     records::at_head_mut::<ee_base::ts::ReadWriteLock>(lock, 0)
 }
 
+/// `gGameWindow`: the game window's slot, or None before the window is made and after it is deleted.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
+    // SAFETY: `gGameWindow` is null or the live window's slot, which the game frees only after clearing it
+    unsafe { ee_render::ge::cppobj::WindowShell::from_handle(globals::get!(gGameWindow) as usize) }
+}
+
 /// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.
 pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
-}
-
-/// Returns the inner Rust object of a plain `cppobj` handle.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cppobj_plain<T>(p: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjPlain(p)) as usize)
 }
 
 /// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).

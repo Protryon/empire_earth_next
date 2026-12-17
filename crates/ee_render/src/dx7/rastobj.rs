@@ -107,7 +107,8 @@ mod objects {
     /// `manager` is a live texture manager.
     pub(super) unsafe fn join_texture_manager(screen: ScreenShell, manager: H) {
         screen.get().texture_manager = manager;
-        (*cppobj::plain::<crate::ge::texobj::TextureManager>(manager as usize)).set_screen(screen.handle());
+        let manager = cppobj::ManagerShell::from_handle(manager.expose_provenance()).and_then(cppobj::Slot::get);
+        manager.expect("a texture manager").set_screen(screen.handle());
     }
 
     /// `surface->GetAttachedSurface(0)`.
@@ -141,7 +142,8 @@ mod objects {
     /// # Safety
     /// `window` is a live `GEWindow`.
     pub(super) unsafe fn window_origin(window: H) -> [f32; 2] {
-        let origin = *(*cppobj::plain::<crate::ge::smallobj::EeGeWin>(window as usize)).origin();
+        let window = cppobj::WindowShell::from_handle(window.expose_provenance()).and_then(cppobj::Slot::get);
+        let origin = *window.expect("a window").origin();
         [origin.x, origin.y]
     }
 }

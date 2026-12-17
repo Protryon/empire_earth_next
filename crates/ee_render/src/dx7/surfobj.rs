@@ -119,7 +119,10 @@ impl DxObjects for GameObjects {
     }
     unsafe fn window_os(&self, window: H) -> H {
         #[cfg(not(test))]
-        return (*crate::ge::cppobj::plain::<crate::ge::smallobj::EeGeWin>(window.expose_provenance())).os_window();
+        {
+            use crate::ge::cppobj::{Slot, WindowShell};
+            WindowShell::from_handle(window.expose_provenance()).and_then(Slot::get).expect("a window").os_window()
+        }
         #[cfg(test)]
         {
             let _ = window;

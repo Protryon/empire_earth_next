@@ -238,6 +238,11 @@ mod game_host {
         shell(texture).get()
     }
 
+    fn lock<'a>(lock: usize) -> &'a ReentrantMutex {
+        // SAFETY: a lock `lock_create` made and `lock_destroy` has not freed (the trait's contract)
+        unsafe { &*(lock as *const ReentrantMutex) }
+    }
+
     impl ManagerHost for GameManagerHost {
         type Path = SharedPath;
         type DumpFile = FileHandle;
@@ -251,10 +256,10 @@ mod game_host {
             }
         }
         fn lock_enter(&self, lock: usize) {
-            unsafe { (*(lock as *const ReentrantMutex)).enter() }
+            self::lock(lock).enter()
         }
         fn lock_leave(&self, lock: usize) {
-            unsafe { (*(lock as *const ReentrantMutex)).leave() }
+            self::lock(lock).leave()
         }
         fn dump_text(&self, file: FileHandle, text: &[u8]) {
             managers::write_dump(file, text)

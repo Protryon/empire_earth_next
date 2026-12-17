@@ -4,12 +4,12 @@
 //! `png_to_texture`). The path's own order applies among the files found. A file that does not decode stops the game
 //! with its name and the problem (`ESVerify`).
 
-use crate::ge::model_store::{CemModel, SharedFrames};
 use crate::openformats::gltf_to_model;
 use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
+use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use std::sync::Mutex;
 
 /// Why a model or a texture was not found.

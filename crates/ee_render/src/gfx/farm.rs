@@ -29,13 +29,13 @@ mod tests {
 
     struct Flat;
     impl FarmTerrain for Flat {
-        fn z(&mut self, x: u32, y: u32) -> f32 {
+        fn z(&self, x: u32, y: u32) -> f32 {
             (x + y) as f32 * 0.5
         }
-        fn normal(&mut self, _: u32, _: u32) -> GeVector {
+        fn normal(&self, _: u32, _: u32) -> GeVector {
             GeVector { x: 0.0, y: 0.0, z: 1.0 }
         }
-        fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
+        fn mesh_z(&self, x: f32, y: f32) -> f32 {
             (x + y) * 0.5
         }
     }
@@ -57,7 +57,7 @@ mod tests {
         let mut v = vec![EeGfxMeshVertex::default(); 16];
         let mut t = vec![EeGfxMeshTriangle::default(); 18];
         let mut m = Mesh::new(&mut v, &mut t);
-        let at = ground(&f, &mut Flat, &mut m);
+        let at = ground(&f, &Flat, &mut m);
         assert_eq!(m.dropped, 0);
         assert!(v.iter().all(|x| x.set & EE_GFX_MESH_POINT != 0));
         assert!(t.iter().all(|x| x.set != 0));
@@ -74,7 +74,7 @@ mod tests {
         let mut v = vec![EeGfxMeshVertex::default(); 2 * 3 * 2 * 2];
         let mut t = vec![EeGfxMeshTriangle::default(); 2 * 2 * 2 * 2];
         let mut m = Mesh::new(&mut v, &mut t);
-        crops(&f, 2, 0.5, &mut Flat, &mut m);
+        crops(&f, 2, 0.5, &Flat, &mut m);
         assert_eq!(m.dropped, 0);
         assert!(t.iter().all(|x| x.set != 0));
         // a quad's top is `height` over its foot

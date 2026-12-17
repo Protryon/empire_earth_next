@@ -23,7 +23,6 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord};
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi_mesh::EeGfxFarmTerrain;
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -190,17 +189,19 @@ impl VolcanoTerrain for MapVolcanoTerrain {
     }
 }
 
-fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
-    crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
-}
+/// The terrain under a farm field: the world's mesh.
+pub struct FarmWorldTerrain;
 
-fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
-    let n = *crate::gamecpp::map::world_terrain().point(x as u32, y as u32).normal.expect("a quantized normal");
-    n
-}
-
-fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
-    crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
+impl ee_render::gfx::farm::FarmTerrain for FarmWorldTerrain {
+    fn z(&self, x: u32, y: u32) -> f32 {
+        crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
+    }
+    fn normal(&self, x: u32, y: u32) -> GeVector {
+        *crate::gamecpp::map::world_terrain().point(x, y).normal.expect("a quantized normal")
+    }
+    fn mesh_z(&self, x: f32, y: f32) -> f32 {
+        crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
+    }
 }
 
 // ---- the 3D kinds' answers (EeGfxEffectAnswers3D)
@@ -360,11 +361,6 @@ pub fn ee_gamecpp_fx_volcano_build(
     }
     x.replay(table);
     result
-}
-
-/// The terrain under a farm field (the world's mesh).
-pub fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
-    EeGfxFarmTerrain { context: std::ptr::null_mut(), z: farm_z, normal: farm_normal, mesh_z: farm_mesh_z }
 }
 
 /// The farm's drop site: the first drop site's tile.
@@ -731,7 +727,7 @@ pub fn ee_gamecpp_fx_goal_step(
     };
     if cast != 0 {
         step.has_target = true;
-        step.target = if kind == FX_GOAL_LOAD_GARRISON {
+        let target = if kind == FX_GOAL_LOAD_GARRISON {
             ee_sim::units::goal_obj::invoke_in(
                 owner,
                 cast as u64,
@@ -740,7 +736,10 @@ pub fn ee_gamecpp_fx_goal_step(
             ) as P
         } else {
             ee_sim::combat::goal_attack::attack_of_for(owner, cast as u64).target as P
-        } as *mut c_void;
+        };
+        step.target = read_unit_in(owner, super::records::UnitKey::Handle(target), |world, u| {
+            world.units().id_of_handle(u.as_handle())
+        });
     }
     step
 }
@@ -751,19 +750,12 @@ pub fn ee_gamecpp_fx_goal_location(
     unit: u32,
     queue: u32,
     goal: u32,
-    out: *mut Ge3DPoint,
-) -> bool {
+) -> Option<Ge3DPoint> {
     let previous = goal_unit(owner, group, unit, |_, u| {
         Some(u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0) as P)
     })
     .expect("live unit goal queue");
-    if previous == 0 {
-        return false;
-    }
-    let from = super::goal_location(owner, previous);
-    // SAFETY: the caller's point
-    *super::records::at_head_mut(out as usize, 0) = from;
-    true
+    (previous != 0).then(|| super::goal_location(owner, previous))
 }
 
 pub fn ee_gamecpp_fx_goal_unit_location(
@@ -780,21 +772,20 @@ pub fn ee_gamecpp_fx_goal_unit_location(
 }
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
-pub fn ee_gamecpp_fx_goal_target(owner: &dyn GameWorld, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
-    let (t, class) = read_unit_in(owner, super::records::UnitKey::Handle(target as P), |world, u| {
+pub fn goal_target(owner: &dyn GameWorld, target: ee_sim::ids::UnitId, to: &mut Ge3DPoint) -> ee_sim::ids::UnitId {
+    let (t, outer_id, class) = read_unit_in(owner, super::records::UnitKey::Id(target), |world, u| {
         let units = world.units();
-        let uid = unit_id_in(units, target as u64)?;
+        let handle = u.as_handle() as P;
         let (outer, id) =
-            if u.rts.mTileNode.is_some() { outer_part_with_id_in(units, uid, target as P) } else { (target as P, uid) };
+            if u.rts.mTileNode.is_some() { outer_part_with_id_in(units, target, handle) } else { (handle, target) };
         let class = units.get(id)?.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle() as P);
-        Some((outer, class))
+        Some((outer, id, class))
     })
     .expect("live effect target");
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
         let on_tile = crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0;
         let at = on_tile.then(|| cx_location(complex_of_in(owner, t)));
         let size = class_fields(class).mTileSize as f32;
-        let to = super::records::at_head_mut::<Ge3DPoint>(to as P, 0);
         if let Some(at) = at {
             to.x = at.x();
             to.y = at.y();
@@ -802,16 +793,11 @@ pub fn ee_gamecpp_fx_goal_target(owner: &dyn GameWorld, target: *mut c_void, to:
         to.x = to.x + size * 0.5 - 0.25;
         to.y = to.y - size * 0.5 + 0.25;
     }
-    t as *mut c_void
+    outer_id
 }
 
-pub fn ee_gamecpp_fx_goal_ground(_: &dyn GameWorld, point: *const Ge3DPoint, out: *mut Ge3DPoint) -> bool {
-    let at = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
-    if tile_under(at.x, at.y) == 0 {
-        return false;
-    }
-    *super::records::at_head_mut::<Ge3DPoint>(out as P, 0) = ground_point(&at);
-    true
+pub fn goal_ground(_: &dyn GameWorld, at: &Ge3DPoint) -> Option<Ge3DPoint> {
+    (tile_under(at.x, at.y) != 0).then(|| ground_point(at))
 }
 
 // ---- the world tables' other entries

@@ -6,13 +6,13 @@
 
 use std::collections::HashMap;
 
-use crate::ge::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 use crate::openformats::document::{
     self, Accessor, AttributeKind, ComponentType, Data, Interpolation, Node, PrimitiveKind, Ref, TargetPath, ValueType,
 };
 use crate::openformats::json::{self, JsonNumber, Value};
 use ee_base::math::types::{Ge3DPoint, GeVector};
 use ee_base::png::{fail, Failure};
+use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 
 fn f32r(v: f64) -> f32 {
     v as f32
@@ -908,7 +908,7 @@ fn up_to_nul(s: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ge::model_store::ModelError;
+    use ee_sim::geom::model_store::ModelError;
 
     // One triangle, 2 frames (one morph target), a tag point; the buffer inline as base64.
     fn triangle_gltf() -> Vec<u8> {
