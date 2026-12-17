@@ -74,12 +74,7 @@ impl Choice {
         };
         let published = || WorldView::from_world(world).expect("published weather world");
         let area = match self {
-            Self::Player => {
-                return Draw::Slot(match inputs {
-                    Some(setup) => i32::from(setup.last_slot.raw()) + 1,
-                    None => published().num_players() as i32,
-                })
-            }
+            Self::Player => return Draw::Slot(published().num_players() as i32),
             Self::Town(slot) => {
                 let player = match inputs {
                     Some(_) => PlayerId::from_index(slot)
@@ -89,7 +84,9 @@ impl Choice {
                     None => published().rts().get().mPlayers[slot].addr() as u64,
                 };
                 if player != 0 {
-                    return Draw::Town(StormTowns::read(world, player));
+                    if let Some(towns) = StormTowns::read(world, player) {
+                        return Draw::Town(towns);
+                    }
                 }
                 largest(1)
             }
@@ -142,7 +139,10 @@ impl StormRoute {
         inputs: Option<RouteInputs<'_>>,
     ) -> Self {
         use std::ops::ControlFlow::{Break, Continue};
-        let mut choice = Choice::Player;
+        let mut choice = match inputs {
+            Some(setup) => Choice::Town(random.generate_int(1, i32::from(setup.last_slot.raw())) as usize),
+            None => Choice::Player,
+        };
         let mut goal = None;
         loop {
             choice = match owner.inspect(|world| choice.prepare(world, inputs)) {

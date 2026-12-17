@@ -1,5 +1,5 @@
 //! The environment clock advances once per complete storm sweep, even on an empty map.
-use super::{advance_wind, roll_for_rain, state::later, WindChange, WIND_MINIMUM, WIND_STEP_MAXIMUM};
+use super::{advance_wind, roll_for_rain, state::later_in, WindChange, WIND_MINIMUM, WIND_STEP_MAXIMUM};
 use crate::records::EeEnvironmentFields;
 use crate::world::{environment::Environment, game_hooks::GameWorld};
 
@@ -63,7 +63,7 @@ impl StormSchedule {
             self.state = 0;
         }
         // Game speed is sampled after all random draws.
-        self.next_step = later(owner, time, self.interval as f32);
+        self.next_step = owner.inspect(|world| later_in(world, time, self.interval as f32));
     }
 
     /// Mirror the sweep result without replacing manager configuration or visual fields.
