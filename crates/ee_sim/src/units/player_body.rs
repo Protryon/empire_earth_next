@@ -809,7 +809,7 @@ enum LinkPhase {
     Done,
 }
 
-pub enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
+pub(super) enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
     Unit(super::dop_repair::PendingRepair),
     Blink,
     Groups,
@@ -823,23 +823,22 @@ pub enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
 /// The load pass performs the HUD operation between restoring towns and sites.
 /// No player or world borrow crosses that boundary.
 #[must_use = "finish restoring the player's sites, groups, events and technologies"]
-pub struct PlayerRepair {
+pub(super) struct PlayerRepair {
     player: u64,
     version: (u32, u32),
     air_traffic: i32,
-    blink: bool,
     phase: LinkPhase,
 }
 
 /// Rebuild the base player, patrols, air traffic and towns after applying civilization effects.
-pub fn begin_repair(player: u64, version: (u32, u32)) -> PlayerRepair {
-    PlayerRepair { player, version, air_traffic: OK, blink: false, phase: LinkPhase::Units(0) }
+pub(super) fn begin_repair(player: u64, version: (u32, u32)) -> PlayerRepair {
+    PlayerRepair { player, version, air_traffic: OK, phase: LinkPhase::Units(0) }
 }
 
 impl PlayerRepair {
     /// Resume after the last game callback. A silent HUD check can
     /// restore sites and wonders immediately in the same roster borrow.
-    pub fn advance(&mut self, world: &mut crate::World) -> RepairCallback {
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> RepairCallback {
         self.advance_links(world)
     }
 
@@ -888,9 +887,11 @@ impl PlayerRepair {
                     }
                 }
                 LinkPhase::Blink => {
-                    self.blink = records.has_civ_points(p);
                     self.phase = LinkPhase::Placements;
-                    if self.blink {
+                    if records.has_civ_points(p) {
+                        // The legacy blink routine always returned OK, even
+                        // without a HUD. Its success supersedes traffic status.
+                        self.air_traffic = OK;
                         return RepairCallback::Blink;
                     }
                 }
@@ -919,14 +920,10 @@ impl PlayerRepair {
         }
     }
 
-    /// The blink result replaces the last air traffic result when present.
-    /// That status gates active selection repair. The event result is returned.
-    pub fn repair_groups<H: PlayerBodyHost>(&self, h: &mut H, blink_result: Option<i32>) -> i32 {
-        debug_assert_eq!(self.blink, blink_result.is_some());
+    pub(super) fn repair_groups<H: PlayerBodyHost>(&self, h: &mut H) -> i32 {
         let p = self.player;
         let version = self.version;
-        let mut result = blink_result.unwrap_or(self.air_traffic);
-        if result == OK {
+        if self.air_traffic == OK {
             go::repair_pointers(h, go::GroupSource::Active(p));
         }
         for index in 0..20 {
@@ -937,7 +934,7 @@ impl PlayerRepair {
             h.herd_repair(herd, version);
         }
         h.register_herds(p);
-        result = h.events_repair(p, version);
+        let result = h.events_repair(p, version);
         h.requeue(p);
         go::copy_player_selection(h, p);
         result
@@ -1633,6 +1630,93 @@ pub mod game {
 
     use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
     use std::ops::ControlFlow::{self, Break, Continue};
+
+    /// Restore one player's links after reapplying its purchased civilization.
+    /// Only presentation leaves the engine. A callback can change the next unit
+    /// in the roster, so take a fresh world borrow for each subsequent step.
+    #[must_use]
+    pub struct LoadedPlayerRepair<'a> {
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        links: PlayerRepair,
+        computer: Option<crate::cp::place_game::EeCpPlaceCtx>,
+        pending: Option<&'a mut crate::cp::player_game::DeferredManagers>,
+        events: Option<i32>,
+    }
+
+    impl<'a> LoadedPlayerRepair<'a> {
+        pub fn new(
+            owner: &'a dyn crate::world::game_hooks::GameWorld,
+            player: u64,
+            version: (u32, u32),
+            pending: Option<&'a mut crate::cp::player_game::DeferredManagers>,
+        ) -> Self {
+            let computer = crate::cp::player_game::computer_context(owner, player);
+            Self { owner, links: begin_repair(player, version), computer, pending, events: None }
+        }
+
+        pub fn advance(&mut self, world: &mut crate::World) -> RepairStep<'_, 'a> {
+            let callback = self.links.advance(world);
+            RepairStep { callback, load: self }
+        }
+    }
+
+    #[must_use]
+    pub struct RepairStep<'step, 'session> {
+        callback: RepairCallback,
+        load: &'step mut LoadedPlayerRepair<'session>,
+    }
+
+    #[must_use]
+    #[derive(Debug, Eq, PartialEq)]
+    pub enum RepairProgress {
+        Continue,
+        Blink,
+        Diagnostic(String),
+        Done,
+    }
+
+    impl RepairStep<'_, '_> {
+        /// Run after the world borrow ends, including the final manager pass.
+        pub fn resume(self) -> RepairProgress {
+            use crate::units::player_areas::Areas;
+            let load = self.load;
+            let owner = load.owner;
+            let player = load.links.player;
+            match self.callback {
+                RepairCallback::Unit(repair) => repair.finish(owner),
+                RepairCallback::Relink { unit, group } => crate::units::cu_world::set_patrol_group(
+                    &mut crate::units::cu_body::game::Game::for_owner(owner),
+                    unit,
+                    group,
+                ),
+                RepairCallback::AddBuilding(unit) => {
+                    if player != 0 {
+                        native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
+                    }
+                }
+                RepairCallback::Refresh(route) => route.apply(owner),
+                RepairCallback::Diagnostic(text) => return RepairProgress::Diagnostic(text),
+                RepairCallback::Blink => return RepairProgress::Blink,
+                RepairCallback::Groups => {
+                    load.events = Some(load.links.repair_groups(&mut GameGroups::for_owner(owner)));
+                }
+                RepairCallback::Done => {
+                    if let Some(ctx) = load.computer.take() {
+                        let result = load.events.expect("group repair precedes manager repair");
+                        crate::cp::player_game::repair_managers_in(
+                            owner,
+                            ctx,
+                            load.links.version,
+                            result,
+                            load.pending.take(),
+                        );
+                    }
+                    return RepairProgress::Done;
+                }
+            }
+            RepairProgress::Continue
+        }
+    }
 
     enum ResetPhase {
         Register(Box<crate::world::Player>),
@@ -2751,13 +2835,8 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     let civilization = &mut world.player_by_handle_mut(handle).unwrap().civilization;
     civilization.mNoPointsAdded = false;
     civilization.mAvailablePoints = 1;
-    let mut repair = PlayerRepair {
-        player: handle,
-        version: (0, 254),
-        air_traffic: 3,
-        blink: false,
-        phase: LinkPhase::Routes(Routes::default()),
-    };
+    let mut repair =
+        PlayerRepair { player: handle, version: (0, 254), air_traffic: 3, phase: LinkPhase::Routes(Routes::default()) };
     assert!(matches!(repair.advance(&mut world), RepairCallback::Blink));
     assert_eq!(repair.air_traffic, OK);
     let lists = world.player_by_handle(handle).unwrap().lists.as_ref().unwrap();

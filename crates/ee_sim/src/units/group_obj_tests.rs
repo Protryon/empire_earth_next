@@ -1883,7 +1883,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     let mut repair = begin_repair(PLAYER, (0, 0x100));
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
     set_saved_group_in(&w, active as u64, 2);
-    assert_eq!(repair.repair_groups(&mut w, None), 7);
+    assert_eq!(repair.repair_groups(&mut w), 7);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active as u64)),
@@ -1920,7 +1920,7 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.body_answers.insert("events_repair", [9].into());
     set_saved_group_in(&w, active as u64, 2);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
-    assert_eq!(repair.repair_groups(&mut w, Some(0)), 9);
+    assert_eq!(repair.repair_groups(&mut w), 9);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active as u64)),
