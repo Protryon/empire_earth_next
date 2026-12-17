@@ -134,6 +134,8 @@ pub trait ManagerHost: Sync + 'static {
     type Lock;
     /// A decoded texture file, held from its lookup to its load's end.
     type File;
+    /// The `GETextureManager*` the textures know their manager by.
+    type Manager: Copy;
     /// `TSScheduler::CreateCriticalSection` (checked: always `kErrorOK`): the lock.
     fn lock_create(&self) -> Self::Lock;
     /// `TSScheduler::DestroyCriticalSection(lock)`, as the manager drops.
@@ -149,9 +151,9 @@ pub trait ManagerHost: Sync + 'static {
     /// The decoded file freed (the original's `Close`).
     fn free_file(&self, file: Self::File);
     /// `new GETexture(manager)`.
-    fn texture_new(&self, manager: usize) -> usize;
+    fn texture_new(&self, manager: Self::Manager) -> usize;
     /// `new GETexture(surface, manager)`.
-    fn texture_new_on_surface(&self, manager: usize, surface: SurfaceShell) -> usize;
+    fn texture_new_on_surface(&self, manager: Self::Manager, surface: SurfaceShell) -> usize;
     /// `texture->mReferenceCount`.
     fn texture_reference_count(&self, texture: usize) -> u32;
     /// `texture->Reference()`.
@@ -204,8 +206,8 @@ const ADDRESSING_CLAMP: u32 = 0;
 /// The texture manager.
 pub struct EeGeTextureManager<H: ManagerHost> {
     host: &'static H,
-    /// The `GETextureManager*` the textures know their manager by.
-    owner: usize,
+    /// The `GETextureManager*` the textures know their manager by (set once its owner holds it).
+    owner: Option<H::Manager>,
     /// `mTextures`: name -> texture (the cache's reference).
     textures: BTreeMap<Vec<u8>, usize>,
     /// `mCriticalSection`.
@@ -257,6 +259,7 @@ mod game_host {
 
         type Lock = ReentrantMutex;
         type File = PngTexture;
+        type Manager = cppobj::ManagerShell;
 
         fn lock_create(&self) -> ReentrantMutex {
             ReentrantMutex::new()
@@ -277,10 +280,10 @@ mod game_host {
         fn free_file(&self, file: PngTexture) {
             drop(file);
         }
-        fn texture_new(&self, manager: usize) -> usize {
+        fn texture_new(&self, manager: cppobj::ManagerShell) -> usize {
             cppobj::made::texture_make(manager).shared().handle()
         }
-        fn texture_new_on_surface(&self, manager: usize, surface: SurfaceShell) -> usize {
+        fn texture_new_on_surface(&self, manager: cppobj::ManagerShell, surface: SurfaceShell) -> usize {
             cppobj::made::texture_make_on_surface(surface, manager).shared().handle()
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
@@ -406,10 +409,20 @@ fn status(code: i32) -> Result<(), i32> {
 impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made,
     /// loading through `pack`.
-    pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>, pack: TexturePack) -> Box<Self> {
+    pub fn new(host: &'static H, owner: Option<H::Manager>, path: Option<&H::Path>, pack: TexturePack) -> Box<Self> {
         let path = path.cloned();
         let lock = host.lock_create();
         Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: None, footprint: 0, pack })
+    }
+
+    /// The handle the textures know this manager by.
+    fn owner(&self) -> H::Manager {
+        self.owner.expect("a manager its owner holds")
+    }
+
+    /// The handle the textures know this manager by, once its owner holds it (`GETextureManager*`).
+    pub fn set_owner(&mut self, owner: H::Manager) {
+        self.owner = Some(owner);
     }
 
     /// The texture pack the loads use.
@@ -535,7 +548,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
             if let Some(file) = file {
                 let mut description = EeGeSurfaceDescription::default();
                 surface_description_for(t, &mut description);
-                let made = host.texture_new(self.owner);
+                let made = host.texture_new(self.owner());
                 let (pack_drop, drop, mipmaps) =
                     self.pack.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack);
                 if self.load_texture(
@@ -574,7 +587,7 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     pub fn make(&mut self, surface: SurfaceShell) -> usize {
         let host = self.host;
         host.lock_enter(&self.lock);
-        let tex = host.texture_new_on_surface(self.owner, surface);
+        let tex = host.texture_new_on_surface(self.owner(), surface);
         let name = buffered(managers::next_made_texture_name(), MADE_NAME_CAPACITY);
         self.textures.insert(name, tex);
         for setting in [

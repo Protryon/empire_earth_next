@@ -6,15 +6,49 @@
 #[cfg(not(test))]
 use std::ffi::c_void;
 
-/// `GETextureManager(path)` over the game's host.
+/// The game's texture manager (`GETextureManager`), boxed, owned here: the textures and the screen reach it by its
+/// [`ManagerShell`](crate::ge::cppobj::ManagerShell). Given back with [`OwnedManager::destroy`].
 #[cfg(not(test))]
-pub fn new_texture_manager(
-    owner: *mut c_void,
-    path: Option<&ee_base::fs::path_obj::SharedPath>,
-    pack: crate::renderer::texture_files::TexturePack,
-) -> *mut crate::ge::texobj::TextureManager {
-    use crate::ge::texobj::{GameManagerHost, TextureManager};
-    Box::into_raw(TextureManager::new(&GameManagerHost, owner as usize, path, pack))
+#[derive(Debug)]
+pub struct OwnedManager(crate::ge::cppobj::ManagerShell);
+
+// SAFETY: the owner reaches the manager from several threads through `&self`, but only inside its serialized
+// section (`gamecpp::texture_manager`'s `access` lock and `Held`), never re-entered: one borrow at a time.
+#[cfg(not(test))]
+unsafe impl Send for OwnedManager {}
+// SAFETY: as for `Send`.
+#[cfg(not(test))]
+unsafe impl Sync for OwnedManager {}
+
+#[cfg(not(test))]
+impl OwnedManager {
+    /// `new GETextureManager(path)` over the game's host, loading through `pack`.
+    pub fn new(
+        path: Option<&ee_base::fs::path_obj::SharedPath>,
+        pack: crate::renderer::texture_files::TexturePack,
+    ) -> Self {
+        use crate::ge::texobj::{GameManagerHost, TextureManager};
+        let boxed = std::ptr::NonNull::from(Box::leak(TextureManager::new(&GameManagerHost, None, path, pack)));
+        let shell = crate::ge::cppobj::ManagerShell::of(boxed);
+        shell.get().set_owner(shell);
+        Self(shell)
+    }
+
+    /// The `GETextureManager*` the textures and the screen hold.
+    pub fn shell(&self) -> crate::ge::cppobj::ManagerShell {
+        self.0
+    }
+
+    /// `f` on the manager. Its owner calls it only with the manager's calls serialized, and never from inside one.
+    pub fn with<R>(&self, f: impl FnOnce(&mut crate::ge::texobj::TextureManager) -> R) -> R {
+        f(self.0.get())
+    }
+
+    /// `delete manager`: every texture it can release released (their surfaces through `gx`), then the box freed.
+    pub fn destroy(self, gx: &mut dyn crate::dx7::api::Gx) {
+        // SAFETY: the box `new` leaked, freed once here (the owner is consumed)
+        unsafe { Box::from_raw(self.0.as_ptr()) }.destroy(gx);
+    }
 }
 
 #[cfg(not(test))]

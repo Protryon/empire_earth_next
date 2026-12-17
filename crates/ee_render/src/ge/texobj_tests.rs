@@ -361,7 +361,7 @@ impl Replay {
         let me = self as *mut Replay as usize;
         if t[1] == b"new" {
             let pack = self.pack.clone();
-            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, MockPath::of(t[2]).as_ref(), pack));
+            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, Some(me), MockPath::of(t[2]).as_ref(), pack));
             self.expect(b"ret");
             return;
         }
@@ -550,6 +550,8 @@ fn stage_index(setting: StageSetting) -> (usize, u32) {
 }
 
 impl ManagerHost for Mock {
+    type Manager = usize;
+
     type Lock = usize;
     type File = usize;
 

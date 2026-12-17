@@ -17,6 +17,14 @@ use crate::ge::texobj::{EeGeSurfaceDescription, TextureLoad};
 use crate::ge::texture;
 use ee_base::math::types::GeRectangle;
 
+/// The manager a texture belongs to (`GETextureManager*`): the game's manager shell; under `cargo test`, the fakes'
+/// numbers (no game manager is made there).
+#[cfg(not(test))]
+pub type ManagerRef = crate::ge::cppobj::ManagerShell;
+/// The manager a texture belongs to: the fakes' numbers.
+#[cfg(test)]
+pub type ManagerRef = usize;
+
 /// A decoded texture file's size and frame count (`FileInfo`'s answer).
 pub struct EeOfTextureInfo {
     pub width: u32,
@@ -160,7 +168,7 @@ pub trait TextureHost: Sync {
         description: &mut EeGeSurfaceDescription,
     ) -> Result<SurfaceShell, i32>;
     /// `new GETexture(manager)`: a frame's texture.
-    fn texture_new(&self, manager: usize) -> usize;
+    fn texture_new(&self, manager: ManagerRef) -> usize;
     /// The object of the texture `texture`: a live texture other than the caller, borrowed for the caller's
     /// statement (as a texture shell's [`crate::ge::cppobj::TextureShell::get`]).
     fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture;
@@ -169,9 +177,9 @@ pub trait TextureHost: Sync {
     /// `texture->UReferenceCounter::Dereference()` (the last reference destroys it).
     fn texture_release(&self, gx: &mut dyn Gx, texture: usize);
     /// `manager->RemoveTexture(texture)`: its status.
-    fn manager_remove(&self, gx: &mut dyn Gx, manager: usize, texture: usize) -> i32;
+    fn manager_remove(&self, gx: &mut dyn Gx, manager: ManagerRef, texture: usize) -> i32;
     /// `manager->PromoteTexture(texture)`: its status.
-    fn manager_promote(&self, manager: usize, texture: usize) -> i32;
+    fn manager_promote(&self, manager: ManagerRef, texture: usize) -> i32;
     /// The rasterizer's `CreateTextureHandle(texture)` over `surface` (the game's needs none).
     fn handle_created(&self, _texture: usize, _surface: SurfaceShell) {}
     /// The rasterizer's `DestroyTextureHandle(texture)` over `surface` (the game's needs none).
@@ -183,7 +191,7 @@ pub trait TextureHost: Sync {
 pub struct TextureHandles {
     host: &'static dyn TextureHost,
     owner: usize,
-    manager: usize,
+    manager: ManagerRef,
     is_managed: bool,
     frame_texture: usize,
     is_promoted: bool,
@@ -232,7 +240,7 @@ pub struct EeGeTexture {
     frame_texture: usize,
     /// `mFrames` (`new GETexture*[count]`, `None` for NULL); frame format 0 only.
     frames: Option<Vec<usize>>,
-    manager: usize,
+    manager: ManagerRef,
     data: usize,
     frame_uv_size: f32,
     frame_format: u32,
@@ -262,18 +270,12 @@ mod game_host {
     use crate::dx7::api::SurfaceDescription;
     use crate::dx7::gx::RawHost;
     use crate::ge::cppobj::{self, TextureShell};
-    use crate::ge::texobj::TextureManager;
     // The texture and manager handles are the live objects a texture holds referenced or was handed by its manager
     // (the trait's contract), each of the kind the method names: these make their typed handles.
 
     fn texture_shell(t: usize) -> TextureShell {
         // SAFETY: a live texture (the trait's contract)
         unsafe { TextureShell::from_handle(t) }.expect("a texture")
-    }
-
-    fn manager<'a>(m: usize) -> &'a mut TextureManager {
-        // SAFETY: the texture's live manager (the trait's contract)
-        unsafe { cppobj::ManagerShell::from_handle(m) }.and_then(cppobj::Slot::get).expect("a texture manager")
     }
 
     impl TextureHost for GameTextureHost {
@@ -339,7 +341,7 @@ mod game_host {
                 Err(result)
             }
         }
-        fn texture_new(&self, manager: usize) -> usize {
+        fn texture_new(&self, manager: ManagerRef) -> usize {
             cppobj::made::texture_make(manager).shared().handle()
         }
         fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
@@ -351,14 +353,14 @@ mod game_host {
         fn texture_release(&self, gx: &mut dyn Gx, texture: usize) {
             texture_shell(texture).shared().release(gx);
         }
-        fn manager_remove(&self, gx: &mut dyn Gx, m: usize, texture: usize) -> i32 {
-            match manager(m).remove(gx, texture) {
+        fn manager_remove(&self, gx: &mut dyn Gx, m: ManagerRef, texture: usize) -> i32 {
+            match m.get().remove(gx, texture) {
                 Ok(()) => OK,
                 Err(e) => e,
             }
         }
-        fn manager_promote(&self, m: usize, texture: usize) -> i32 {
-            manager(m).promote(texture);
+        fn manager_promote(&self, m: ManagerRef, texture: usize) -> i32 {
+            m.get().promote(texture);
             OK
         }
     }
@@ -367,7 +369,7 @@ mod game_host {
 impl EeGeTexture {
     /// `GETexture(manager)`: an empty single-frame texture, point filtering, clamped addressing; `owner` is its
     /// `GETexture*`.
-    pub fn new(host: &'static dyn TextureHost, owner: usize, manager: usize) -> Box<Self> {
+    pub fn new(host: &'static dyn TextureHost, owner: usize, manager: ManagerRef) -> Box<Self> {
         Box::new(Self {
             host,
             owner,
@@ -1003,7 +1005,7 @@ impl EeGeTexture {
     }
 
     /// `GetManager()`.
-    pub fn manager(&self) -> usize {
+    pub fn manager(&self) -> ManagerRef {
         self.manager
     }
 

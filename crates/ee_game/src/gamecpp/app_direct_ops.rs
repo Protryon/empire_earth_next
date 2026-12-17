@@ -313,14 +313,13 @@ mod imp {
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::Error::NotFound.code() as i64;
                     };
-                    let manager =
-                        ee_render::ge::cppobj::ManagerShell::from_handle(manager.address().expose_provenance());
+                    let manager = manager.shell();
                     with_lent_gx(|gx| {
                         (*dx7).activate_screen(
                             gx,
                             &mut *base,
                             sid,
-                            manager.expect("the texture manager's slot"),
+                            manager,
                             window,
                             window.get().width(),
                             window.get().height(),

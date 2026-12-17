@@ -181,7 +181,10 @@ impl Drop for TextureFile {
 }
 
 /// `inManager->FindFile(name)`: the file, or the lookup's error (3, not found, for a missing spec).
-pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> Result<TextureFile, i32> {
+pub fn find_in_manager(
+    manager: Option<ee_render::ge::cppobj::ManagerShell>,
+    name: &core::ffi::CStr,
+) -> Result<TextureFile, i32> {
     let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
     let file = TextureFile { file: spec };
     match status {
