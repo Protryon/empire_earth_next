@@ -507,7 +507,21 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
                 assert_eq!(unit.complex.mTurretAngles, cx.fields.mTurretAngles);
             }
         }
+        assert_eq!(restored.ai_schedule(), world_save::SavedSchedule::default());
+        assert_eq!(*restored.ai_timers(), ee_sim::cp::timers::Timers::ZERO);
         let repaired = restored.apply_first_tick_repairs().unwrap();
+        assert_eq!(repaired.ai_schedule(), header.schedule);
+        assert_eq!(*repaired.ai_timers(), roster.timers);
+        for (state, ai) in &repaired.pending().players {
+            let Some(ai) = ai else { continue };
+            let seat = state.staged.player.player;
+            let fields = &repaired.player(seat).unwrap().computer().unwrap().fields;
+            assert!(fields.mIsStarted);
+            assert_eq!(fields.lists().zones, roster.zones[seat.index()]);
+            assert_eq!(fields.lists().history, ai.fields.lists().history);
+            assert_eq!(fields.mRegroupPending, ai.running.regroup_pending);
+            assert_eq!(fields.mNextPopulationTime, ai.running.next_population_time);
+        }
         assert_eq!(repaired.physics_tick(), clock.saved_physics().mCurrentTick);
         assert_eq!(repaired.gameplay_seed(), clock.shared.random.seed());
         assert_eq!(

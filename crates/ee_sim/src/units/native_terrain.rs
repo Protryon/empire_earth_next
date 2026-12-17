@@ -156,6 +156,7 @@ impl NativeSetup {
         terrain::routes(world, &regions)?;
         pm::install_standalone(world, regions);
         start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
+        self.restore_schedule(start.schedule)?;
         self.terrain = Some(TerrainInputs { images: terrain.images, tail: Some(roster.tail.clone()) });
         Ok(self)
     }
