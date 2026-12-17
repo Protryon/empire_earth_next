@@ -102,6 +102,31 @@ fn morale_snapshot_preserves_polarity_and_the_signed_effect_delay() {
 }
 
 #[test]
+fn logic_bomb_snapshot_matches_unsigned_mark_and_disable_times() {
+    let first = EE_CALAMITY_MEDIA_EFFECT1;
+    let second = first << 1;
+    for (present, durations, expected) in [
+        (0, [100, 200], (600, 0)),
+        (first, [100, 200], (100, 0)),
+        (second, [100, 200], (600, 800)),
+        (first | second, [100, 200], (100, 300)),
+        (first | second, [u32::MAX, 2], (u32::MAX, 1)),
+        (first | second, [2, u32::MAX - 2], (2, u32::MAX)),
+    ] {
+        let row = data(kind::LOGIC_BOMB);
+        let media = media(present, [durations[0], durations[1], 0, 0]);
+        let mut fields = EeCalamityClassFields::default();
+        initialize_base(&mut fields, &row);
+        fill(&mut fields, &row, &media);
+        let snapshot = ClassSnapshot::read(123, &fields);
+        let times = (snapshot.bomb_time2, snapshot.bomb_time3);
+        assert_eq!(times, expected);
+        let update = run(&fields, &media, Phase::Update { elapsed: 0.0 });
+        assert_eq!(times, (update.params.bomb_time2, update.params.bomb_time3));
+    }
+}
+
+#[test]
 fn the_earthquake_fill() {
     let mut d = data(kind::EARTHQUAKE);
     d.mFloatParam1 = 0.25;
