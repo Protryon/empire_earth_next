@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 214. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 216. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,17 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 214
+## Match inputs through round 216
+
+* Restore AI home placement, danger fields, active attack orders and the
+  last-attacker hold together. Check component digests on each tick.
+* Use terrain edges from the loaded mesh. Preserve holes in path IDs and
+  the distinction between straight neighbors and diagonal corner links.
+  Transport landing also needs the continent grid.
+* A replay header installs speed and debt in one clock edit. A live timer
+  change can run callbacks between debt installation and input reads.
+  Follow [clock ownership](ee-sim-clock-ownership.md) for publication and
+  reset ordering.
 
 * Keep the received multiplayer seed on the destination World until
   the first repair. Retiring the clock or abandoning a load clears it.
