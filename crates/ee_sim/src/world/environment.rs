@@ -4,6 +4,7 @@
 
 use super::game_hooks::GameWorld;
 use crate::app::capture::Recording;
+use crate::app::storm::archive::StormRecord;
 use crate::app::storm::{StormOutput, StormSchedule, StormState, STORM_BLIZZARD, STORM_SNOW};
 use crate::astar::storage::AStarRect;
 use crate::tech::calamity_record::Calamities;
@@ -172,6 +173,37 @@ impl Environment {
     pub fn active_storm_states(&self) -> Vec<(usize, StormState)> {
         let storms = self.storms.read().unwrap();
         storms.managers.get(&storms.current).into_iter().flatten().map(|s| (s.handle, s.state.clone())).collect()
+    }
+
+    pub(crate) fn checkpoint_storms(&self, manager: usize) -> Option<(bool, Vec<StormRecord>)> {
+        let storms = self.storms.read().unwrap();
+        if manager == 0 || manager != storms.current {
+            return None;
+        }
+        let mut records = Vec::new();
+        for entry in storms.managers.get(&manager).into_iter().flatten() {
+            records.push(StormRecord { effect: u32::try_from(entry.handle).ok()?, state: entry.state.clone() });
+        }
+        Some((storms.enabled, records))
+    }
+
+    /// Install a complete checkpoint into an empty replay session. Caller
+    /// cancels any requests it issued if another manager is already present.
+    pub(crate) fn install_checkpoint(
+        &self,
+        manager: usize,
+        enabled: bool,
+        records: Vec<StormRecord>,
+    ) -> Result<(), Vec<StormRecord>> {
+        let mut storms = self.storms.write().unwrap();
+        if storms.current != 0 || storms.managers.contains_key(&manager) {
+            return Err(records);
+        }
+        let entries = records.into_iter().map(|r| StormEntry { handle: r.effect as usize, state: r.state }).collect();
+        storms.managers.insert(manager, entries);
+        storms.current = manager;
+        storms.enabled = enabled;
+        Ok(())
     }
 
     fn publish(&self, manager: usize, index: usize, snapshot: &StormEntry) {
