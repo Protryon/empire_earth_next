@@ -59,6 +59,46 @@ impl GoalHandle {
     }
 }
 
+/// A whole selection always produces a group. Formation slots normally
+/// publish only when populated. Attack orders first write the queue flag.
+#[derive(Clone, Copy)]
+pub enum Formation {
+    Whole,
+    Pending,
+    Slot { slot: i32, by_speed: bool },
+    Attack { slot: i32, queued: bool },
+    Resource { target: u32, queued: bool },
+}
+
+impl Formation {
+    pub(super) fn slot(self) -> i32 {
+        match self {
+            Self::Whole | Self::Pending | Self::Resource { .. } => 0,
+            Self::Slot { slot, .. } | Self::Attack { slot, .. } => slot,
+        }
+    }
+
+    pub(super) fn by_speed(self) -> bool {
+        matches!(self, Self::Slot { by_speed: true, .. } | Self::Attack { .. })
+    }
+
+    pub(super) fn transfer(self, empty: bool) -> GroupTransfer {
+        match self {
+            Self::Whole => GroupTransfer::Keep,
+            Self::Slot { .. } | Self::Attack { .. } if empty => GroupTransfer::Release,
+            _ => GroupTransfer::Pending,
+        }
+    }
+}
+
+/// The initial reference remains with the command, moves to the player,
+/// or is dropped for an empty formation slot.
+pub(super) enum GroupTransfer {
+    Keep,
+    Pending,
+    Release,
+}
+
 /// The host's calls. A group made by `active_group_new` is the body's until `pending_push` hands it to the player
 /// or `group_release` drops it.
 pub trait Host {
@@ -104,8 +144,8 @@ pub trait Host {
     fn goal_release(&mut self, goal: GoalHandle);
     /// `new EEActiveGroup(player)`
     fn active_group_new(&mut self, player: HostRef) -> HostRef;
-    /// `EEActiveGroup::Fill(selection, sort, slot)` (its test is `group::fill_members`)
-    fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32);
+    /// Allocate, fill and transfer the initial group reference according to the order.
+    fn form_group(&mut self, player: HostRef, selection: HostRef, formation: Formation) -> Option<HostRef>;
     /// `group->Dereference()`: a group nothing took
     fn group_release(&mut self, group: HostRef);
     /// `player->mPendingGroups.push_back(group)` (the player takes the body's reference)
@@ -143,8 +183,6 @@ pub trait Host {
     fn command_unit_type(&mut self, unit: u32) -> i64 {
         self.command_unit(unit, None).unit_type
     }
-    /// Set the queue flag and snapshot IDs after any resource spread.
-    fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>);
     /// `EEActiveGroup::SpreadAroundTile(x, y)`
     fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64);
     /// `unit->mComplexUnit->AddBuildTarget(target)`, then its `mHasShiftQueuedBuild = true`
@@ -523,8 +561,17 @@ pub mod game {
                 .cast(),
             )
         }
-        fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32) {
-            go::fill(&mut GameGroups::for_owner(self.owner), grp(group), grp(selection), sort as i64, slot as i64)
+        fn form_group(&mut self, player: HostRef, selection: HostRef, formation: Formation) -> Option<HostRef> {
+            let (group, resource) =
+                go::form_group(&mut GameGroups::for_owner(self.owner), player.0 as u64, grp(selection), formation)?;
+            if let Some(target) = resource {
+                crate::units::ag::spread_around_resource(
+                    &mut AgGame { owner: self.owner, markers: self.markers },
+                    group as u64,
+                    target,
+                );
+            }
+            Some(HostRef(group.cast()))
         }
         fn group_release(&mut self, group: HostRef) {
             go::dereference(&mut GameGroups::for_owner(self.owner), grp(group))
@@ -594,26 +641,6 @@ pub mod game {
         }
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(self.view_of(unit, |_, u| u.patrol_group_handle()).unwrap_or(0))
-        }
-        fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>) {
-            let target = GameGroups::for_owner(self.owner).update_world(|world| {
-                go::GroupOrder { group: group.0 as u64, queued: Some(queued), ..Default::default() }.apply_in(world);
-                if let Some(id) = resource {
-                    Some(UnitQueries::order(id).resolve(world).handle)
-                } else {
-                    member_ids(world, group, out);
-                    None
-                }
-            });
-            if let Some(target) = target {
-                crate::units::ag::spread_around_resource(
-                    &mut AgGame { owner: self.owner, markers: self.markers },
-                    group.0 as u64,
-                    target,
-                );
-                // Spreading can remove members that cannot reach the resource.
-                self.group_ids(group, out);
-            }
         }
         fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
             crate::units::ag::spread_around_tile(
@@ -1397,10 +1424,34 @@ pub(crate) mod tests {
             self.calls.push(Call::NewGroup(player, group));
             group
         }
-        fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32) {
+        fn form_group(&mut self, player: HostRef, selection: HostRef, formation: Formation) -> Option<HostRef> {
+            let group = self.active_group_new(player);
+            let slot = formation.slot();
             let ids = self.fills.get(&slot).cloned().unwrap_or_default();
+            let empty = ids.is_empty();
             self.groups.insert(group.0 as usize, ids);
-            self.calls.push(Call::Fill(group, selection, sort, slot));
+            self.calls.push(Call::Fill(group, selection, i32::from(formation.by_speed()), slot));
+            if let Formation::Attack { queued, .. } = formation {
+                self.calls.push(Call::Queued(group, queued));
+            }
+            match formation.transfer(empty) {
+                GroupTransfer::Keep => (),
+                GroupTransfer::Pending => self.pending_push(player, group),
+                GroupTransfer::Release => {
+                    self.group_release(group);
+                    return None;
+                }
+            }
+            if let Formation::Resource { target, queued } = formation {
+                self.calls.push(Call::Queued(group, queued));
+                if !self.mobile.is_empty() {
+                    if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+                        ids.retain(|id| self.mobile.contains(id));
+                    }
+                }
+                self.calls.push(Call::SpreadResource(group, target));
+            }
+            Some(group)
         }
         fn group_release(&mut self, group: HostRef) {
             self.groups.remove(&(group.0 as usize));
@@ -1479,19 +1530,6 @@ pub(crate) mod tests {
             }
             self.calls.push(Call::ObjectType(unit));
             self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
-        }
-        fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>) {
-            self.calls.push(Call::Queued(group, queued));
-            if let Some(target) = resource {
-                if !self.mobile.is_empty() {
-                    let mobile = self.mobile.clone();
-                    if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                        ids.retain(|id| mobile.contains(id));
-                    }
-                }
-                self.calls.push(Call::SpreadResource(group, target));
-            }
-            self.group_ids(group, out);
         }
         fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
             self.calls.push(Call::SpreadTile(group, x, y));
