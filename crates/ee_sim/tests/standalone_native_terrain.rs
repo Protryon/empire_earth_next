@@ -259,21 +259,24 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         }
         assert!(players.is_empty());
         assert_eq!(
-            load(chunk, &database.engines).unwrap().stage(World::new(), &directory).err(),
+            load(chunk, &database.engines).unwrap().stage(World::new(), &directory, &header, &[]).err(),
             Some("native players require a fresh class world")
         );
         let terrain = world_save::NativeTerrain::decode(map.as_ref().unwrap().contents(), tail).unwrap();
         let side = terrain.map().size();
         let setup = all
-            .stage(database.world(), &directory)
+            .stage(database.world(), &directory, &header, physics.as_deref().unwrap())
             .unwrap()
-            .stage_terrain(terrain, &roster, &header, physics.as_deref())
+            .stage_terrain(terrain, &roster, &header)
             .unwrap()
             .stage_units(&roster)
             .unwrap();
         assert_eq!(setup.map().unwrap().size(), side);
         assert!(setup.map().unwrap().unit_regions_ref().is_some());
-        assert!(setup.transport_counters().is_some());
+        assert_eq!(
+            setup.transport_counters()[7],
+            u32::from_le_bytes(physics.as_ref().unwrap().last_chunk().copied().unwrap())
+        );
         eprintln!("Restored {} native tile images", setup.staged_image_count());
         for (state, controller) in &setup.pending().players {
             let input = &state.staged.player;

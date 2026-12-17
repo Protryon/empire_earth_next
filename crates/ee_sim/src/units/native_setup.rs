@@ -40,6 +40,7 @@ enum Phase {
 
 pub struct NativeSetup {
     terrain: Option<native_terrain::TerrainInputs>,
+    counters: [u32; 8],
     phase: Phase,
     version: (u32, u32),
     pending_trim: Vec<SavedUnitId>,
@@ -147,7 +148,13 @@ impl NativeSetup {
 impl NativePlayers {
     /// Consume a fresh class world from NativeCatalog::build_world. Discard
     /// the whole candidate on error, including any already registered seats.
-    pub fn stage(self, mut world: World, header: &NativeHeader) -> Result<NativeSetup, &'static str> {
+    pub fn stage(
+        self,
+        mut world: World,
+        header: &NativeHeader,
+        start: &super::NativeStart,
+        physics: &[u8],
+    ) -> Result<NativeSetup, &'static str> {
         if world.players().next().is_some()
             || world.tech().existing_global_tree().is_none()
             || world.unit_classes().is_empty()
@@ -157,6 +164,9 @@ impl NativePlayers {
         if header.maximum != self.seats.maximum || self.seats.count != self.players.len() {
             return Err("native setup seat mismatch");
         }
+        // Player installation queues fixups. Load the clock and stream while the
+        // candidate is still fresh and before path lookup requires match timing.
+        let counters = world.restore_native_clock(physics, start.speed)?;
         world.standalone_options = Some(header.options);
         let difficulty = header.options.mDifficulty;
         let classes = world.unit_classes().iter().count();
@@ -187,6 +197,7 @@ impl NativePlayers {
             pending: self,
             phase: Phase::Players,
             terrain: None,
+            counters,
             version: header.version,
             pending_trim: Vec::new(),
             pending_event_sight: Vec::new(),

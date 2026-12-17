@@ -16,7 +16,6 @@ use ee_base::fs::field_io::BufferIo;
 
 pub(super) struct TerrainInputs {
     pub(super) images: Vec<NativeImage>,
-    counters: Option<[u32; 8]>,
 }
 
 pub struct NativeTerrain {
@@ -135,7 +134,6 @@ impl NativeSetup {
         terrain: NativeTerrain,
         roster: &NativeRoster,
         start: &NativeStart,
-        physics: Option<&[u8]>,
     ) -> Result<Self, &'static str> {
         let world = &mut self.world;
         if self.phase != Phase::Players || world.map().is_some() || world.path_manager.is_some() {
@@ -143,12 +141,6 @@ impl NativeSetup {
         }
         if terrain.map.player_count() < self.pending.seats.count as u64 {
             return Err("native terrain missing player visibility");
-        }
-        // RunningState validates the installed order terrain. Without a standalone
-        // clock that lookup deliberately falls back to the live game manager.
-        let counters = physics.map(|bytes| world.restore_native_clock(bytes, start.speed)).transpose()?;
-        if !world.standalone_match() {
-            return Err("native paths require a standalone clock");
         }
         world.install_map(terrain.map);
         world.area_ids = start.area_ids;
@@ -163,7 +155,7 @@ impl NativeSetup {
         terrain::routes(world, &regions)?;
         pm::install_standalone(world, regions);
         start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
-        self.terrain = Some(TerrainInputs { images: terrain.images, counters });
+        self.terrain = Some(TerrainInputs { images: terrain.images });
         Ok(self)
     }
 
@@ -171,7 +163,7 @@ impl NativeSetup {
         self.world.map()
     }
 
-    pub fn transport_counters(&self) -> Option<[u32; 8]> {
-        self.terrain.as_ref()?.counters
+    pub fn transport_counters(&self) -> [u32; 8] {
+        self.counters
     }
 }
