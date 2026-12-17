@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 use crate::fs::error::{status_code, Result};
 use crate::fs::spec::*;
+use crate::ustring::UString;
 
 const PATTERNS: [&str; 11] = ["*.*", "*", "*.txt", "a", "b.*", "s*", "?", "*.dat", "none*", "SUB*", "*."];
 const MODES: [&std::ffi::CStr; 6] = [c"r", c"rb", c"w", c"wb", c"a+", c"r+b"];
