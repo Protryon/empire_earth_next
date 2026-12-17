@@ -48,20 +48,46 @@ pub(super) fn apply_morale(owner: &dyn GameWorld, target: u64, positive: bool, p
     })
 }
 
-pub(super) fn stop_morale(owner: &dyn GameWorld, target: u64, positive: bool, applied: bool, effect: u32) {
-    UnitStep::for_owner(owner, target, |step| {
-        if step.key.is_none() {
-            return;
-        }
-        if applied {
-            if let Some(count) = morale_count(step.world, target, positive) {
-                *count = count.wrapping_sub(1);
+/// Remove the previous visual and its applied counter together. A failed
+/// effect reservation can still have applied a morale change.
+pub(super) enum EffectEnd {
+    Visual(u32),
+    Morale { target: u64, positive: bool, applied: bool, effect: u32 },
+}
+
+impl EffectEnd {
+    pub(super) fn apply(self, world: &mut crate::World) {
+        let effect = match self {
+            Self::Visual(effect) => effect,
+            Self::Morale { target, positive, applied, effect } => {
+                if rec::unit_in(world, target).is_none() {
+                    return;
+                }
+                if applied {
+                    if let Some(count) = morale_count(world, target, positive) {
+                        *count = count.wrapping_sub(1);
+                    }
+                }
+                effect
             }
-        }
+        };
         if effect != 0 {
-            step.world.destroy_effect(EffectHandle(effect));
+            world.destroy_effect(EffectHandle(effect));
         }
-    });
+    }
+
+    /// Capture observes the old link and can change the target. Sample the
+    /// complex part only after delivery and commit the link after this returns.
+    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool) {
+        let effect = match self {
+            Self::Visual(0) => return,
+            Self::Visual(effect) | Self::Morale { effect, .. } => effect,
+        };
+        if capture && effect != 0 {
+            super::calamity_record::OrderObservation::DestroyEffect(effect).emit(owner);
+        }
+        owner.update(|world| self.apply(world));
+    }
 }
 
 /// SightOffHere can move the caster or change its complex unit. Keep the
@@ -316,7 +342,7 @@ mod tests {
         let applied = apply_morale(owner, target, true, opening);
         assert_eq!((opening, applied), (1, 2));
         assert_eq!(count(), i32::MIN);
-        stop_morale(owner, target, true, true, applied);
+        EffectEnd::Morale { target, positive: true, applied: true, effect: applied }.finish(owner, false);
         assert_eq!(count(), i32::MAX);
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
@@ -359,11 +385,11 @@ mod tests {
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let count = || owner.inspect(|w| w.units().get(id).unwrap().complex.mNegativeMorale);
         assert_eq!(apply_morale(owner, target, false, 80), 80);
-        stop_morale(owner, 0, false, true, 80);
-        stop_morale(owner, target, false, false, 0);
+        EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }.finish(owner, false);
+        EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }.finish(owner, false);
         assert_eq!(count(), 1);
         assert_eq!(owner.update(crate::World::take_outputs), None);
-        stop_morale(owner, target, false, true, 80);
+        EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }.finish(owner, false);
         assert_eq!(count(), 0);
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(80))]);
     }
