@@ -263,7 +263,12 @@ fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
 
 fn production_step(session: &std::sync::Arc<WorldStore>) {
     use ee_sim::units::tick_driver::offline::{advance, Inputs};
-    session.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    session.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTicksToProcess: 1,
+            ..world.shared.clock.saved()
+        })
+    });
     assert!(advance(session, Inputs::default()).unwrap().is_some());
 }
 

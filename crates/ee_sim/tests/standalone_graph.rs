@@ -359,7 +359,12 @@ fn region_deadline_requires_the_matching_pending_tiles() {
         world
     };
     let source = WorldStore::new(installed(Some((1, 1))));
-    source.shared().clock.update(|c| c.mGameTime = 120);
+    source.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 120,
+            ..world.shared.clock.saved()
+        })
+    });
     pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: false });
     let land = source.inspect(pm::land::checkpoint).unwrap();
     assert!(land.starts_with(b"LR02"));

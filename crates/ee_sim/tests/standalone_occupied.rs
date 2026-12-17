@@ -21,7 +21,10 @@ fn player(n: u8) -> PlayerId {
 fn generated(occupied: bool) -> WorldStore {
     let mut world = World::new();
     world.shared.clock.set_standalone_rate(4, 1.);
-    world.shared.clock.update(|s| s.mCurrentTick = 171);
+    world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mCurrentTick: 171,
+        ..world.shared.clock.saved()
+    });
     world.shared.random.set_seed(544);
     world.start_offline_projectiles();
     let seats = [1, 2].map(|n| {

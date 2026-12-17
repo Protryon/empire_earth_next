@@ -144,10 +144,13 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     let mut traces = [Vec::new(), Vec::new(), Vec::new()];
     let mut batches =
         [(&mut first, 2, 1), (&mut second, 4, 2), (&mut replay, 2, 1)].map(|(session, ticks, speed_divisor)| {
-            let clock = &session.store.shared().clock;
-            let header = TickHeader { inputs: inputs.len() as u32, ticks, speed_divisor };
-            let batch = clock.update(|state| header.admit(state));
-            clock.set_rate(2, batch.speed);
+            let receiver = session.store.shared();
+            let batch = session.store.update(|world| {
+                let advance = world.admit_live_batch(ticks);
+                let batch = advance.batch(speed_divisor, inputs.len() as u32);
+                world.admit_timer_rate(&receiver, 2, batch.speed);
+                batch
+            });
             (session, batch)
         });
     for (index, _) in inputs.iter().enumerate() {
@@ -880,7 +883,12 @@ fn queue_land(store: &WorldStore, unit: u64) {
 fn advance_land(store: &WorldStore, unit: u64) {
     use ee_sim::astar::pm::{call, PathCall};
     use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 8);
+    store.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTicksToProcess: 8,
+            ..world.shared.clock.saved()
+        })
+    });
     for n in 0..8 {
         let tick = TickDriver::begin(store, n).unwrap();
         let (resources, _) = tick.civilization(CivilizationInputs::default());
