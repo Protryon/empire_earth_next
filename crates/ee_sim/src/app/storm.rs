@@ -4,7 +4,7 @@
 
 #[path = "storm_creation.rs"]
 mod creation;
-pub use creation::StormRoute;
+pub use creation::{Precipitation, StormRoute};
 use ee_base::math::um::lrintf;
 use ee_base::random::RandomStream;
 use std::ffi::CStr;

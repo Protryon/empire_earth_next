@@ -19,63 +19,113 @@ pub struct StormRoute {
     pub goal: [i32; 2],
 }
 
-fn largest(world: &crate::World, kind: i32) -> u64 {
-    let cm = RegisteredManager::in_world(world).record().expect("registered continent manager");
-    let index = cm.largest_continent_in(world, kind) as u16 as usize;
-    cm.table(EeAStarCmTable::Continents)[index]
+/// Route geometry depends on precipitation. Severity is handled by the storm timer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Precipitation {
+    Rain,
+    Snow,
+    Other,
 }
 
-fn sample(owner: &dyn GameWorld, mut next: AreaSample) -> Option<[i32; 2]> {
-    loop {
-        let draw = owner.inspect(|world| next.read(world));
-        match draw.draw() {
-            std::ops::ControlFlow::Break(result) => return result.map(|p| [p.mX, p.mY]),
-            std::ops::ControlFlow::Continue(read) => next = read,
+impl From<i32> for Precipitation {
+    fn from(value: i32) -> Self {
+        if is_rain(value) {
+            Self::Rain
+        } else if is_snow(value) {
+            Self::Snow
+        } else {
+            Self::Other
         }
     }
 }
 
-impl StormRoute {
-    /// Town selection follows the published player slots, even when they
-    /// differ from the installed roster. Read the slot after drawing it.
-    pub fn choose(owner: &dyn GameWorld, kind: i32, random: &Arc<RandomStream>) -> Self {
-        let count = owner.inspect(|w| WorldView::from_world(w).expect("published weather world").num_players() as i32);
-        let slot = random.generate_int(1, count - 1) as usize;
-        let towns = owner.inspect(|w| {
-            let view = WorldView::from_world(w).expect("published weather world");
-            let player = view.rts().get().mPlayers[slot].addr() as u64;
-            (player != 0).then(|| StormTowns::read(w, player))
-        });
-        let town = towns.map_or(0, |towns| towns.draw(random));
-        let destination = if town != 0 {
-            town
-        } else {
-            let land = owner.inspect(|w| largest(w, 1));
-            if land == 0 {
-                owner.inspect(|w| largest(w, 0))
-            } else {
-                land
+fn largest(world: &crate::World, category: i32) -> u64 {
+    let cm = RegisteredManager::in_world(world).record().expect("registered continent manager");
+    let index = cm.largest_continent_in(world, category) as u16 as usize;
+    cm.table(EeAStarCmTable::Continents)[index]
+}
+
+enum Choice {
+    Player,
+    Town(usize),
+    Destination(u64),
+    Origin,
+    Fallback,
+    Sample(AreaSample),
+}
+
+enum Draw {
+    Slot(i32),
+    Town(StormTowns),
+    Point(crate::astar::cm_inline::PointDraw),
+}
+
+impl Choice {
+    /// Resolve all consecutive lookups in the current world. Only owned draw
+    /// inputs leave this phase, since tracing can replace the roster or terrain.
+    fn prepare(self, world: &crate::World) -> Draw {
+        let area = match self {
+            Self::Player => {
+                return Draw::Slot(WorldView::from_world(world).expect("published weather world").num_players() as i32)
             }
+            Self::Town(slot) => {
+                let view = WorldView::from_world(world).expect("published weather world");
+                let player = view.rts().get().mPlayers[slot].addr() as u64;
+                if player != 0 {
+                    return Draw::Town(StormTowns::read(world, player));
+                }
+                largest(world, 1)
+            }
+            Self::Destination(0) => largest(world, 1),
+            Self::Destination(town) => town,
+            Self::Origin => largest(world, 2),
+            Self::Fallback => 0,
+            Self::Sample(next) => return Draw::Point(next.read(world)),
         };
-        let point = |area| sample(owner, AreaSample::at(area)).expect("supplied storm area");
-        let goal = point(destination);
-        let start = if is_rain(kind) {
-            let water = owner.inspect(|w| largest(w, 2));
-            (water != 0).then(|| point(water))
-        } else if is_snow(kind) {
-            let region = if random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
-            sample(owner, AreaSample::terrain(region, random))
-        } else {
-            None
-        };
-        let start = start.unwrap_or_else(|| point(owner.inspect(|w| largest(w, 0))));
-        Self { start, goal }
+        let area = if area == 0 { largest(world, 0) } else { area };
+        Draw::Point(AreaSample::at(area).read(world))
+    }
+}
+
+impl StormRoute {
+    /// Draw the slot before resolving the player and finish the destination
+    /// before selecting a water or snow origin.
+    pub fn choose(owner: &dyn GameWorld, climate: Precipitation, random: &Arc<RandomStream>) -> Self {
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut choice = Choice::Player;
+        let mut goal = None;
+        loop {
+            choice = match owner.inspect(|world| choice.prepare(world)) {
+                Draw::Slot(count) => Choice::Town(random.generate_int(1, count - 1) as usize),
+                Draw::Town(towns) => Choice::Destination(towns.draw(random)),
+                Draw::Point(point) => match point.draw() {
+                    Continue(next) => Choice::Sample(next),
+                    Break(None) => Choice::Fallback,
+                    Break(Some(p)) => {
+                        let position = [p.mX, p.mY];
+                        if let Some(goal) = goal {
+                            return Self { start: position, goal };
+                        }
+                        goal = Some(position);
+                        match climate {
+                            Precipitation::Rain => Choice::Origin,
+                            Precipitation::Snow => {
+                                let region =
+                                    if random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
+                                Choice::Sample(AreaSample::terrain(region, random))
+                            }
+                            Precipitation::Other => Choice::Fallback,
+                        }
+                    }
+                },
+            };
+        }
     }
 
     /// The footprint is the ordered list of visited tiles, not the returned
     /// path. Keep the map-size read before the step draw and the map after.
     #[cfg(not(test))]
-    pub fn footprint(self, owner: &dyn GameWorld, kind: i32, random: &RandomStream) -> Vec<[i32; 2]> {
+    pub fn footprint(self, owner: &dyn GameWorld, climate: Precipitation, random: &RandomStream) -> Vec<[i32; 2]> {
         use crate::astar::{modifier_obj::TilePlan, pm_entry, world_view::published_map};
         use crate::world::environment::StormRect;
         let Self { start, goal } = self;
@@ -83,7 +133,13 @@ impl StormRoute {
         let inner = StormRect::at(start).grown(4, size);
         let outer = inner.grown(4, size);
         let steps = random.generate_int(0x2d, 0x87);
-        let shaper = TilePlan::storm(inner.astar(), outer.astar(), steps, is_rain(kind), is_snow(kind));
+        let shaper = TilePlan::storm(
+            inner.astar(),
+            outer.astar(),
+            steps,
+            climate == Precipitation::Rain,
+            climate == Precipitation::Snow,
+        );
         let bounds = StormRect::at(start).grown(30, size);
         let map = owner
             .inspect(|w| WorldView::from_world(w).expect("published weather world").rts().get().mMap.addr() as u64);
@@ -106,7 +162,7 @@ impl StormRoute {
 
     /// First requested after the weather effect is installed, and repeated
     /// after a loaded or expired request is cancelled.
-    pub fn request(self, owner: &dyn GameWorld, kind: i32) -> u64 {
+    pub fn request(self, owner: &dyn GameWorld, climate: Precipitation) -> u64 {
         use crate::astar::{pm, request::EePathAsgFlags};
         let Self { start, goal } = self;
         pm::call(
@@ -118,7 +174,7 @@ impl StormRoute {
                 flags: EePathAsgFlags { player: 0, flags: [true; 17] },
                 kind: 1,
                 revs: 500,
-                modifier: Some(GraphPlanner::storm(is_rain(kind))),
+                modifier: Some(GraphPlanner::storm(climate == Precipitation::Rain)),
                 unlimited: false,
             },
         )
@@ -159,7 +215,7 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
     })));
     for (kind, draws) in [(STORM_RAIN, 7), (STORM_SNOW, 8), (STORM_HURRICANE, 7), (STORM_BLIZZARD, 8)] {
         random.set_seed(27);
-        let route = StormRoute::choose(cell.as_ref(), kind, &random);
+        let route = StormRoute::choose(cell.as_ref(), kind.into(), &random);
         // Both continents have one point. Snow has neither cliffs nor
         // hills, so the reverse-order tie break picks water as well.
         assert_eq!(route, StormRoute { goal: [3, 7], start: [8, 5] });

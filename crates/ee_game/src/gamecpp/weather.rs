@@ -127,9 +127,9 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 /// effect can itself run game callbacks.
 fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, s: P) {
     let kind = fields(s).mType;
-    let route = StormRoute::choose(world, kind, &env.random);
+    let route = StormRoute::choose(world, kind.into(), &env.random);
     sm(s).route = route;
-    let visited = route.footprint(world, kind, &env.random);
+    let visited = route.footprint(world, kind.into(), &env.random);
     let graphic = if st::is_rain(kind) {
         env.graphic_effects().get(EFFECT_RAIN as u32)
     } else if st::is_snow(kind) {
@@ -169,7 +169,7 @@ fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     cancel_request(world, s);
     let route = sm(s).route;
     let kind = fields(s).mType;
-    *request(s) = route.request(world, kind) as P;
+    *request(s) = route.request(world, kind.into()) as P;
 }
 
 /// `Release`: the route request cancelled, the effect ended and released.
