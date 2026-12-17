@@ -272,9 +272,6 @@ pub trait TreeRecords {
         let id = self.tree().0;
         self.write_store(|s| f(s.tree_fields_mut(id)))
     }
-    fn epoch_nodes(&mut self, epoch: TechNodeId) -> Vec<TechNodeId> {
-        self.read_store(|s, _| s.epoch_nodes(epoch))
-    }
     fn epochs(&mut self) -> i32 {
         self.tree_fields(|t| t.epochs().len() as i32)
     }
@@ -477,20 +474,22 @@ pub fn node_research<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, unit: Optio
     let (result, event) = h.write_store(|s| {
         let node = view(s, n);
         let decision = tree::research_node(&node);
-        let event = decision.research.then(|| {
-            s.fields_mut(n).mIsResearched = true;
-            let event = s.node_data(n).expect("loaded technology").fields.mResearchedEvent;
-            (event, node.id)
-        });
-        (decision.result, event)
+        if !decision.research {
+            let fields = s.fields_mut(n);
+            fields.mResearchDelay = tree::research_delay_after(fields.mResearchDelay);
+            return (decision.result, None);
+        }
+        s.fields_mut(n).mIsResearched = true;
+        let event = s.node_data(n).expect("loaded technology").fields.mResearchedEvent;
+        (decision.result, Some((event, node.id)))
     });
     if let Some((event, id)) = event {
         h.trigger(event, id, unit);
         h.refresh(TechRefresh::Group);
         h.on_researched(id);
+        // The event can set a new delay. Read that value after all notifications.
+        h.update_node(n, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay));
     }
-    // The event can set a new delay. Read that value after all notifications.
-    h.update_node(n, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay));
     result
 }
 
@@ -763,18 +762,24 @@ pub fn epoch_research_self<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId) {
     h.research_epoch(e, id, None);
 }
 
+fn research_members<H: TechHost + ?Sized>(h: &mut H, epoch: TechNodeId, filter: store::ResearchFilter) {
+    let mut members = store::ResearchMembers::new(epoch, filter);
+    while members.pending() {
+        let next = h.read_store(|store, _| members.next(store));
+        for id in members.skipped.drain(..) {
+            h.walk_step(id, 0);
+        }
+        let Some((node, id)) = next else { break };
+        h.walk_step(id, 1);
+        h.research_node(node, None);
+    }
+}
+
 /// `EETechTreeEpoch::ResearchAll`: the epoch, then its nodes researched with it (every node when asked).
 pub fn epoch_research_all<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, all_nodes: bool) {
     h.walk_begin();
     epoch_research_self(h, e);
-    for n in h.epoch_nodes(e) {
-        let d = h.node_data(n);
-        let takes = tree::research_all_takes(d.mResearchedWithEpoch, all_nodes);
-        h.walk_step(d.mID as i32, i32::from(takes));
-        if takes {
-            h.research_node(n, None);
-        }
-    }
+    research_members(h, e, store::ResearchFilter::All { all_nodes });
     let epoch_id = h.node_id(e);
     h.walk(1, true, Some(e), epoch_id, i32::from(all_nodes), 0);
 }
@@ -782,14 +787,7 @@ pub fn epoch_research_all<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, all_no
 /// `EETechTreeEpoch::ResearchKind`: the epoch's nodes of one kind (only those researched with it when asked).
 pub fn epoch_research_kind<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, kind: i32, epoch_only: bool) {
     h.walk_begin();
-    for n in h.epoch_nodes(e) {
-        let d = h.node_data(n);
-        let takes = tree::research_kind_takes(d.mKind as i32, kind, epoch_only, d.mResearchedWithEpoch);
-        h.walk_step(d.mID as i32, i32::from(takes));
-        if takes {
-            h.research_node(n, None);
-        }
-    }
+    research_members(h, e, store::ResearchFilter::Kind { kind, epoch_only });
     h.walk(2, true, Some(e), kind, i32::from(epoch_only), 0);
 }
 
