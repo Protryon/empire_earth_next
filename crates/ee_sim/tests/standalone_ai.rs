@@ -118,6 +118,22 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 10 then
+                    local x, y = ai.find_site(33, 3, 3, {max=0})
+                    memory.site = x == 3 and y == 3
+                    local _, build = ai.build(ids, 33, 3, 3)
+                    memory.build = build
+                    local _, invalid = ai.wall(ids, 32, 2, 3, 10, 3)
+                    memory.invalid = invalid
+                    local _, gate = ai.gate(34, 2, 3)
+                    memory.gate = gate
+                    local blocked = ai.wall_stretches(2, 3, 5, 3)
+                    memory.blocked = blocked
+                    memory.no_path = #ai.wall_path(ids[1], 2, 3, 5, 3) == 0
+                        and ai.wall_route(2, 2, 3, 5, 3) == nil
+                    local result, reason, n = ai.wall(ids, 32, 2, 3, 5, 3)
+                    memory.wall = result == "ok" and reason == "none" and n == 1
+                end
                 if memory.width == 8 then
                     memory.threat = ai.danger(0, 0)
                     memory.lost = ai.danger(0, 0, "lost")
@@ -926,6 +942,106 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
         }
         retire(&store, player);
     }
+}
+
+#[test]
+fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
+    use ee_sim::{
+        ids::ClassId,
+        units::{
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player::{refs_of, with_ref},
+        },
+        world::{Map, Unit, UnitClass},
+    };
+    let (store, player, _) = session(None);
+    let me = PlayerId::new(1).unwrap();
+    let worker = store.update(|world| {
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 10;
+        map.terrain.create_flat_mesh(5, 5);
+        map.reserve_tiles(100);
+        map.reset_grid(100);
+        for y in 0..10 {
+            for x in 0..10 {
+                let (tile, _) = map.take_next_tile(2.).unwrap();
+                map.set_grid_slot(x, y, Some(tile));
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+            }
+        }
+        world.install_map(map);
+        let citizen = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        let tree = world.tech_mut().new_tree();
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        // Wall orders need an affordable technology even when the terrain
+        // admits no wall pieces. The generic building lacks its technology.
+        for (tech, class) in [(citizen, 17), (1130, 32), (1132, 34)] {
+            let node = world.tech_mut().prepare_node(epoch);
+            let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+            fields.mID = tech;
+            fields.mUnitClass = class;
+            world.tech_mut().index_database_node(epoch, 0, node);
+        }
+        world.tech_mut().finish_database(tree, 1);
+        let owner = world.player_mut(me).unwrap();
+        owner.objects.mTechnologies = Some(tree);
+        owner.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        owner.rts.mSeesAll = true;
+        owner.rts.mSlot = 8;
+        let category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        for (class, kind, tech) in [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132)] {
+            let mut row = UnitClass::new();
+            row.fields.mCategory = kind;
+            row.fields.mUnitType = class;
+            row.fields.mTechnology = tech;
+            row.fields.mIsWall = class == 32;
+            row.fields.mTileSize = 1;
+            row.fields.mBuildsOnElevation = true;
+            row.fields.mTerrainTypes[0] = class == 33;
+            world.unit_classes_mut().insert(ClassId::new(class as u16), row);
+        }
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(me);
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = 0x0100_0001;
+        unit.rts.mIsValid = true;
+        unit.rts.mTileX = 2;
+        unit.rts.mTileY = 2;
+        unit.unit.mHitPoints = 50;
+        unit.unit.mUnitClass = Some(ClassId::new(17));
+        unit.complex.mIsCommandable = true;
+        let (key, worker) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        worker
+    });
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), worker, true));
+    play(&store, 1, &mut ReplyReplay::default());
+    let saved = script_save(&store, player);
+    let state = next_save::decode(&saved.strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for (key, expected) in [
+        ("site", Value::Bool(true)),
+        ("blocked", Value::Bool(false)),
+        ("no_path", Value::Bool(true)),
+        ("wall", Value::Bool(true)),
+        ("build", Value::Str(b"cannot_afford".to_vec())),
+        ("gate", Value::Str(b"cannot_place".to_vec())),
+        ("invalid", Value::Str(b"bad_argument".to_vec())),
+    ] {
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), expected)), "{key}: {values:?}");
+    }
+    store.inspect(|world| {
+        let p = world.player(me).unwrap();
+        assert_eq!(p.rts.mSlot, 8);
+        assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
+        let pending = &p.group_lists.as_ref().unwrap().pending;
+        assert_eq!(pending.len(), 1);
+        let wall = world.groups().get_raw(pending[0]).unwrap();
+        assert_eq!(wall.units, [worker]);
+        assert_eq!(wall.player, player);
+    });
+    retire(&store, player);
 }
 
 #[test]

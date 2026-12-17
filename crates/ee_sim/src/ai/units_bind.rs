@@ -199,6 +199,18 @@ impl<'t> BindingWorld<'t> {
         self.world.and_then(|w| w.map())
     }
 
+    /// A published null map stays null during loading. Only admitted
+    /// standalone scripts can address the installed order grid directly.
+    fn order_map_handle(self, l: LuaCtx<'_>, s: StateRef<'_>) -> Option<u64> {
+        if self.world.is_some() {
+            return self.map().map(|map| map.handle());
+        }
+        if !l.standalone() {
+            return None;
+        }
+        s.read(|world, _| Some(crate::units::rec::MapSource::Order.select(world)?.as_handle()))
+    }
+
     /// Published slots can still refer to staged players. Only fall back to
     /// the installed arena when the session has no published roster.
     fn slot_in(self, world: &crate::World, slot: usize) -> Option<PlayerView<'t>> {
@@ -1891,6 +1903,7 @@ enum Test {
     Mobile,
     CanAttack,
     Citizen,
+    Builder,
     Building,
     Gate,
 }
@@ -1911,7 +1924,9 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
                         .is_some_and(|k| k.family() == FAMILY_ICBM)
                 })
         }
-        Test::Citizen => class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN)),
+        Test::Citizen | Test::Builder => {
+            class.is_some_and(|k| matches!(k.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN))
+        }
         Test::Building => class.is_some_and(|k| is_building(&k)) && c.is_built(),
         Test::Gate => {
             use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
@@ -1936,7 +1951,10 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if c.complex_fields().mIsDisabled
+            if (matches!(test, Test::Builder)
+                && g.t.view().is_none()
+                && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
+                || c.complex_fields().mIsDisabled
                 || (!inside && (contained(world, &c) || c.tile_xy().0 == NO_TILE))
                 || !passes_test(world, &c, class, test)
             {
@@ -2162,9 +2180,18 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "gather", id, 0)
 }
 
+fn builders<'a, 't>(l: LuaCtx<'a>, input: BindingWorld<'t>, verb: &str) -> Result<(Seat<'t>, StateRef<'a>), i32> {
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        return Err(result(l, BAD_ARGUMENT, 0, 0));
+    };
+    let state = begin(l, &g, false, Test::Builder, verb)?;
+    Ok((g, state))
+}
+
 /// `EECPUnitsNewBuilding`: the newest own building of a class whose tile is (x, y), else the first such pending
 /// foundation (0: none)
-fn new_building(g: &Game<'_>, state: StateRef, unit_type: i32, x: i32, y: i32, above: i32) -> i32 {
+fn new_building(g: &Seat<'_>, state: StateRef, unit_type: i32, x: i32, y: i32, above: i32) -> i32 {
     let mut best = state.read(|world, _| {
         let mut best = 0;
         for u in g.me.units_in(world) {
@@ -2200,7 +2227,10 @@ fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
 fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Citizen, "build");
+    let (g, s) = match builders(l, input, "build") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     let unit_type = class_arg(l, s, 2);
     let tech = s.read(|world, _| {
         class_at(world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c)).map(|c| c.technology())
@@ -2665,15 +2695,26 @@ const NOT_IN_EPOCH: i32 = 10;
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Citizen, "wall");
+    let (g, s) = match builders(l, input, "wall") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     // the class: "wall" (or nil) is the epoch's wall as the classic wall manager takes it (GetWallClass)
     let named = l.type_of(2) == LUA_TNIL || (l.type_of(2) == LUA_TSTRING && l.str_eq(2, c"wall"));
     let unit_type = if named && g.me.tech_tree_id().is_some() { world_ops::wall_class(&g) } else { class_arg(l, s, 2) };
     let tech = s.read(|world, _| class_at(world, unit_type).filter(|c| c.wall()).map(|c| c.technology()));
     let Some(tech) = tech.filter(|_| (3..=6).all(|i| is_int(l, i))) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x1, y1, x2, y2) = (int_at(l, 3), int_at(l, 4), int_at(l, 5), int_at(l, 6));
-    let on_map = |x: i32, y: i32| g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some());
-    if !on_map(x1, y1) || !on_map(x2, y2) {
+    let valid = s.read(|world, _| {
+        let map = match g.t.view() {
+            Some(view) => view.map(),
+            None => crate::units::rec::MapSource::Order.select(world).map(crate::world::MapView::from_map),
+        };
+        map.is_some_and(|map| {
+            [(x1, y1), (x2, y2)].into_iter().all(|(x, y)| map.tile(i64::from(x), i64::from(y)).is_some())
+        })
+    });
+    if !valid {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     // (no CanProduce: EEPlanWall and EEBuildWall check the placement and pay the pieces; a wall tech is never
@@ -2928,10 +2969,10 @@ fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    let Some(g) = input.game() else { return 0 };
+    let Some(g) = input.command_seat(l) else { return 0 };
     let unit_type = class_arg(l, s, 1);
     let Some(size) = s.read(|world, _| class_at(world, unit_type).map(|c| tile_size(&c))) else { return 0 };
-    let Some(map) = g.world.map() else { return 0 };
+    let Some(handle) = input.order_map_handle(l, s) else { return 0 };
     if !is_int(l, 2) || !is_int(l, 3) {
         return 0;
     }
@@ -2946,35 +2987,43 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let margin = opt_bool(l, 4, c"margin", false);
     let far = opt_bool(l, 4, c"far", false);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * if margin { 6 } else { 4 });
-    let mut found: Option<(i32, i32)> = None;
-    let mut k = min;
-    while k <= max && found.is_none() {
-        let r = if far { max - (k - min) } else { k };
-        let mut dy = -r;
-        while dy <= r && found.is_none() {
-            for dx in -r..=r {
-                if dx > -r && dx < r && dy > -r && dy < r {
-                    continue; // the ring only
-                }
-                let (tx, ty) = (x + dx, y + dy);
-                let tile = if tx >= 0 && ty >= 0 { map.tile(tx as i64, ty as i64) } else { None };
-                if !tile.is_some_and(|t| g.tile_explored(&t)) {
-                    continue;
-                }
-                if safe && s.with(|st| st.layer_at(Layer::Threat, tx, ty)) > 0 {
-                    continue;
-                }
-                if host_ops::can_place(g.world_owner(), me_ptr, unit_type, tx, ty)
-                    && (!margin || case_ops::block_takes(g.world_owner(), me_ptr.as_ptr(), unit_type, tx, ty, size))
-                {
-                    found = Some((tx, ty));
-                    break;
+    let found = s.read(|world, state| {
+        use crate::units::uu_ffi::{block_takes_at, can_place_unit_on_tile_in, PlaceTileCheck};
+        let map = crate::world::MapView::from_world_handle(world, handle)?;
+        for k in min..=max {
+            let r = if far { max - (k - min) } else { k };
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs() != r && dy.abs() != r {
+                        continue;
+                    }
+                    let (tx, ty) = (x.wrapping_add(dx), y.wrapping_add(dy));
+                    if tx < 0
+                        || ty < 0
+                        || !map.tile(i64::from(tx), i64::from(ty)).is_some_and(|t| g.tile_explored(&t))
+                        || (safe && state.layer_at(Layer::Threat, tx, ty) > 0)
+                    {
+                        continue;
+                    }
+                    let req = PlaceTileCheck {
+                        player: me_ptr.0,
+                        unit: 0,
+                        unit_type,
+                        tile: [tx, ty],
+                        skip_player_checks: false,
+                        ignore_owner: true,
+                    };
+                    if can_place_unit_on_tile_in(world, req).0
+                        && (!margin
+                            || block_takes_at(world, me_ptr.0, unit_type, [tx - 1, ty - 1], [size.wrapping_add(2); 2]))
+                    {
+                        return Some((tx, ty));
+                    }
                 }
             }
-            dy += 1;
         }
-        k += 1;
-    }
+        None
+    });
     let Some((fx, fy)) = found else { return 0 };
     l.push_integer(fx as i64);
     l.push_integer(fy as i64);

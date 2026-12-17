@@ -1017,7 +1017,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let named = l.type_of(1) == LUA_TNIL || (l.type_of(1) == LUA_TSTRING && l.str_eq(1, c"gate"));
     let unit_type = if named && tree(&g).is_some() { world_ops::gate_class(&g) } else { class_arg(l, s, 1) };
     let tech = s.read(|world, _| {
@@ -1035,7 +1035,14 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     let (x, y) = (int_at(l, 2), int_at(l, 3));
-    let Some(map) = g.world.map().filter(|m| m.tile(x as i64, y as i64).is_some()) else {
+    let Some(map) = s.read(|world, _| {
+        let map = match input.world {
+            Some(view) => view.map()?,
+            None => crate::world::MapView::from_map(crate::units::rec::MapSource::Order.select(world)?),
+        };
+        map.tile(i64::from(x), i64::from(y))?;
+        Some(map.handle())
+    }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     if !known {
@@ -1043,7 +1050,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     }
-    let side = host_ops::gate_side(g.world_owner(), me_ptr, s, map.handle(), x, y);
+    let side = host_ops::gate_side(g.world_owner(), me_ptr, s, map, x, y);
     if side == 0 {
         trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);
@@ -1751,22 +1758,21 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
 pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    if !(1..=4).all(|i| is_int(l, i)) || input.map().is_none() {
+    let Some(published) = (1..=4).all(|i| is_int(l, i)).then(|| input.order_map_handle(l, s)).flatten() else {
         l.push_boolean(true);
         l.create_table(0, 0);
         return 2;
-    }
+    };
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(s, ends, |t| host_ops::wall_line(s.owner, t, &crate::ai::lua_host::session(l).shared.recording));
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
-    let blocked = host_ops::wall_blocked(me_ptr, s, input.map().map_or(0, |m| m.handle()));
+    let blocked = host_ops::wall_blocked(me_ptr, s, published);
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {
         return 2;
     }
     // the stretches between the blocks: (first, last) indexes into the line, in `sites`
-    let published = input.map().map_or(0, |m| m.handle());
     let sites_len = s.scan(|world, st| {
         st.sites.clear();
         let map = crate::world::MapView::from_world_handle(world, published);
@@ -1819,13 +1825,22 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let (unit, map) = {
-        let Some(g) = input.game() else { return 1 };
-        let Some(map) = g.world.map() else { return 1 };
+        let Some(g) = input.command_seat(l) else { return 1 };
+        let Some(map) = input.order_map_handle(l, s) else { return 1 };
         if !is_int(l, 1) {
             return 1;
         }
-        let unit = g.own(s, int_at(l, 1)).map_or(0, |u| u.handle());
-        (unit, map.handle())
+        let id = int_at(l, 1);
+        let unit = s.read(|world, state| {
+            let unit = g.own_in(world, state, id)?;
+            if input.world.is_none()
+                && (world.path_manager.is_none() || world.unit_store.object_of(unit.id() as u32) != Some(unit.handle()))
+            {
+                return None;
+            }
+            Some(unit.handle())
+        });
+        (unit.unwrap_or(0), map)
     };
     if unit == 0 {
         return 1;
@@ -1848,12 +1863,20 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let enemy = int_at(l, 1);
-    let citizen = input.game().and_then(|g| {
-        if g.world.map().is_none() || enemy <= 0 || enemy as u64 >= g.world.num_players() {
+    let citizen = input.command_seat(l).and_then(|_| {
+        if enemy <= 0 {
             return None;
         }
-        g.world.player(enemy as usize)?;
-        s.read(|world, _| world.unit_classes().handle_at(TYPE_CITIZEN as usize))
+        s.read(|world, _| {
+            if let Some(view) = input.world {
+                view.map()?;
+            } else {
+                world.path_manager.as_ref()?;
+                crate::units::rec::MapSource::Order.select(world)?;
+            }
+            input.slot_in(world, enemy as usize)?;
+            world.unit_classes().handle_at(TYPE_CITIZEN as usize)
+        })
     });
     let Some(citizen) = citizen else {
         l.push_nil();

@@ -2,8 +2,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_void;
-
 use super::more;
 use super::*;
 
@@ -42,21 +40,6 @@ pub(super) fn improve_cost(
         modifier.map_or(0, |adjust| adjust.apply(value))
     });
     Some(more::EeAiUnitsImproveCost { level, max: upgrade.mMaxLevel as i32, cost })
-}
-
-pub(super) fn block_takes(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    me: *mut c_void,
-    unit_type: i32,
-    x: i32,
-    y: i32,
-    size: i32,
-) -> bool {
-    let me64 = me as usize as u64;
-    let x = x.wrapping_sub(1);
-    let y = y.wrapping_sub(1);
-    let span = size.wrapping_add(2);
-    crate::units::uu_ffi::block_takes_in(owner, me64, unit_type, [x, y], [span; 2])
 }
 
 /// Selection, dispatch and slot restoration are one program. Continue in
