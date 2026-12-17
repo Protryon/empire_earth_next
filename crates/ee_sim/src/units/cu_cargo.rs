@@ -323,7 +323,7 @@ impl Jit {
 /// from the back).
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    QueueRefunds::Jit(Jit::default()).run(h, unit);
+    ProductionQueue::Jit(Jit::default()).run(h, unit);
     #[cfg(test)]
     let notice = {
         let mut changed = false;
@@ -557,7 +557,7 @@ impl Cancellation {
 
     #[cfg(not(test))]
     fn run(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
-        QueueRefunds::Cancel(self).run(h, unit);
+        ProductionQueue::Cancel(self).run(h, unit);
     }
     #[cfg(test)]
     fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
@@ -577,29 +577,78 @@ impl Cancellation {
     }
 }
 
-/// Both operations release a node, credit the producing player and only
-/// then examine the next live queue entry. The ledger changes stock and
-/// income in place. Media and UI notifications run after settlement.
+/// Enqueue and cancellation settle the unit's queue, the owning player's
+/// ledger and the node's eligibility together. Only post UI and capture
+/// after settlement, when observers can inspect the updated queue.
 #[cfg(not(test))]
-enum QueueRefunds {
+enum ProductionQueue {
+    Enqueue { technology: i64, front: bool, capture: bool },
     Jit(Jit),
     Cancel(Cancellation),
 }
 
 #[cfg(not(test))]
-impl QueueRefunds {
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+impl ProductionQueue {
+    fn buy(mut step: UnitStep<'_>, technology: i64, front: bool) -> Option<ProductionNotice> {
+        let unit = step.handle;
+        use super::cu_records::RecordQuery;
+        use super::player::PlayerQuery;
+        use super::player_econ::game::{Heroes, Purchase};
+        use super::player_units::HeroTotal;
+        use crate::cp::player_game::AffordQuery;
+        let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
+        let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
+        let purchase = Purchase { query, base: false };
+        if offer.player == 0 || !purchase.read(step.world, offer.player) {
+            return None;
+        }
+        match ResearchAdmission(offer.node).resolve(step.world, unit) {
+            Eligibility::Disallowed => return None,
+            Eligibility::CheckHeroes(limit) => {
+                let heroes = Heroes(HeroTotal { living: true, orders: true });
+                if heroes.read(step.world, offer.player) >= limit {
+                    return None;
+                }
+            }
+            Eligibility::Allowed => {}
+        }
+        let flag = Query::JitManufacturing.get(step.world, unit) != 0;
+        let entry = super::cu_records::production_entry(technology, i64::from(flag));
+        let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
+        Change::Field(edit).apply(step.world, unit);
+        let notice = ProductionNotice::for_world(step.world);
+        HeroSlot::Reserve.apply_node(&mut step, offer.node);
+        crate::cp::player_game::pay_in(step.world, offer.player, offer.node, offer.kind, 1.);
+        let node = super::tech_cases::nd(offer.node).expect("live node");
+        finish_paid_research(step.world, node).then_some(notice)
+    }
+
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), source: impl Into<super::step::StepUnit>) {
         use std::ops::ControlFlow::{Break, Continue};
         enum Outcome {
             Done(Option<ProductionNotice>),
-            StopResearch,
+            StopResearch(u64),
         }
         let owner = h.world_owner();
-        let outcome = UnitStep::for_owner(owner, unit, |step| {
+        let mut trace = None;
+        let outcome = UnitStep::for_owner(owner, source, |step| {
+            let unit = step.handle;
             let world = step.world;
             loop {
                 let step = UnitStep::for_tick(world, unit);
                 let refund = match &mut self {
+                    Self::Enqueue { technology, front, capture } => {
+                        if *capture && step.capture {
+                            let prefix = super::cu_more::research_prefix(
+                                step.world.shared.recording.clone(),
+                                long(*technology),
+                                *front,
+                                |query| query.get(step.world, unit),
+                            );
+                            trace = Some((prefix, unit));
+                        }
+                        break Outcome::Done(Self::buy(step, *technology, *front));
+                    }
                     Self::Jit(jit) => match jit.advance(step) {
                         Continue(node) => RefundTarget::Queued(node),
                         Break(notice) => break Outcome::Done(notice),
@@ -616,18 +665,30 @@ impl QueueRefunds {
                     super::player_econ::game::refund_in(world, player, super::tech_cases::nd(node), kind, 1.0);
                 }
                 if matches!(refund, RefundTarget::Current(_)) {
-                    break Outcome::StopResearch;
+                    break Outcome::StopResearch(unit);
                 }
             }
         });
         match outcome {
             Outcome::Done(Some(notice)) => h.post_jit(notice),
             Outcome::Done(None) => {}
-            Outcome::StopResearch => {
+            Outcome::StopResearch(unit) => {
                 super::tech_cases::ResearchChange::Cancel.run(owner, unit);
             }
         }
+        if let Some((mut record, unit)) = trace {
+            // A group refresh can reenter queue editing. Read the tail
+            // from the original producer handle after that callback.
+            record.u32(h.read_record(unit, Query::QueueSize) as u32);
+            record.commit();
+        }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn queue_order(h: &mut impl CuHost, unit: u32, technology: i32, front: bool) {
+    ProductionQueue::Enqueue { technology: i64::from(technology), front, capture: true }
+        .run(h, super::step::StepUnit::Live(unit));
 }
 
 pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
@@ -705,74 +766,42 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
 pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, front: bool) {
     #[cfg(not(test))]
-    let Some((changed, notice)) = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        use super::cu_records::RecordQuery;
-        use super::player::PlayerQuery;
-        use super::player_econ::game::{Heroes, Purchase};
-        use super::player_units::HeroTotal;
-        use crate::cp::player_game::AffordQuery;
-        let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
-        let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
-        let purchase = Purchase { query, base: false };
-        if offer.player == 0 || !purchase.read(step.world, offer.player) {
-            return None;
-        }
-        match ResearchAdmission(offer.node).resolve(step.world, unit) {
-            Eligibility::Disallowed => return None,
-            Eligibility::CheckHeroes(limit) => {
-                let heroes = Heroes(HeroTotal { living: true, orders: true });
-                if heroes.read(step.world, offer.player) >= limit {
-                    return None;
-                }
+    ProductionQueue::Enqueue { technology, front, capture: false }.run(h, unit);
+    #[cfg(test)]
+    {
+        let (node, notice) = {
+            let node = h.read_record(unit, super::tech_cases::ResearchOffer(technology)).node;
+            if !h.can_afford(unit, node) {
+                return;
             }
-            Eligibility::Allowed => {}
+            match h.read_record(unit, ResearchAdmission(node)) {
+                Eligibility::Disallowed => return,
+                Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
+                _ => {}
+            }
+            let flag = h.read_record(unit, Query::JitManufacturing) != 0;
+            let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
+            let notice = h.production_edit(
+                unit,
+                if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) },
+            );
+            HeroSlot::Reserve.apply(h, unit, node);
+            h.pay(unit, node);
+            (node, notice)
+        };
+        let changed = {
+            let index = long(h.node_unit_class(unit, node));
+            let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index)) == 0;
+            if no_class && h.record(super::cu_records::Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4]) != 3 {
+                h.set_node_allowed(unit, node, false);
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            h.post_jit(notice);
         }
-        let flag = Query::JitManufacturing.get(step.world, unit) != 0;
-        let entry = super::cu_records::production_entry(technology, i64::from(flag));
-        let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
-        Change::Field(edit).apply(step.world, unit);
-        let notice = ProductionNotice::for_world(step.world);
-        HeroSlot::Reserve.apply_node(&mut step, offer.node);
-        crate::cp::player_game::pay_in(step.world, offer.player, offer.node, offer.kind, 1.);
-        let node = super::tech_cases::nd(offer.node).expect("live node");
-        Some((finish_paid_research(step.world, node), notice))
-    }) else {
-        return;
-    };
-    #[cfg(test)]
-    let (node, notice) = {
-        let node = h.read_record(unit, super::tech_cases::ResearchOffer(technology)).node;
-        if !h.can_afford(unit, node) {
-            return;
-        }
-        match h.read_record(unit, ResearchAdmission(node)) {
-            Eligibility::Disallowed => return,
-            Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
-            _ => {}
-        }
-        let flag = h.read_record(unit, Query::JitManufacturing) != 0;
-        let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
-        let notice = h.production_edit(
-            unit,
-            if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) },
-        );
-        HeroSlot::Reserve.apply(h, unit, node);
-        h.pay(unit, node);
-        (node, notice)
-    };
-    #[cfg(test)]
-    let changed = {
-        let index = long(h.node_unit_class(unit, node));
-        let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index)) == 0;
-        if no_class && h.record(super::cu_records::Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4]) != 3 {
-            h.set_node_allowed(unit, node, false);
-            true
-        } else {
-            false
-        }
-    };
-    if changed {
-        h.post_jit(notice);
     }
 }
 
@@ -2219,54 +2248,73 @@ impl<H: CuHost + ?Sized> BuildQueue for (&mut H, u64) {
     }
 }
 
-impl UnitStep<'_> {
-    pub(super) fn queue_build(&mut self, target: u32) {
-        if self.handle == 0 {
-            return;
-        }
-        let actor = crate::units::rec::complex_handle_in(self.world, self.handle);
-        let site = crate::units::ffi::UnitLookup::Live.resolve_in(self.world, target) as u64;
-        UnitStep::for_tick(self.world, actor).append(site);
-        crate::units::eu_more::record::UnitEdit::QueueShiftBuild.apply_in(self.world, self.handle);
-    }
-}
-
-#[cfg(not(test))]
-pub(super) enum RepairOrder {
+/// Group orders follow the selected part to its worker. Farm assignments
+/// and direct calls already name the worker. Resolve both IDs in the same
+/// edit that retains the target or saves the interrupted repair.
+#[derive(Clone, Copy)]
+pub(super) enum BuildOrder {
     Direct { unit: u64, target: u64 },
-    Build { unit: u32, target: u32 },
+    Live { unit: u32, target: u32 },
     Linked { part: u32, target: u32 },
 }
 
-#[cfg(not(test))]
-impl RepairOrder {
-    pub(super) fn issue<H: CuHost + ?Sized>(self, h: &mut H) {
+enum BuildAction {
+    Append,
+    Repair,
+}
+
+impl BuildOrder {
+    fn source(self) -> super::step::StepUnit {
         use super::step::StepUnit;
-        let source = match self {
+        match self {
             Self::Direct { unit, .. } => StepUnit::Handle(unit),
-            Self::Build { unit, .. } => StepUnit::Live(unit),
+            Self::Live { unit, .. } => StepUnit::Live(unit),
             Self::Linked { part, .. } => StepUnit::Live(part),
+        }
+    }
+
+    fn prepare(self, step: UnitStep<'_>, action: BuildAction) -> Option<(u64, u64)> {
+        let part = step.handle;
+        let worker = if matches!(self, Self::Linked { .. }) {
+            if part == 0 {
+                return None;
+            }
+            super::rec::complex_handle_in(step.world, part)
+        } else {
+            part
         };
-        let pair = UnitStep::for_owner(h.world_owner(), source, |mut step| {
-            let live = super::ffi::UnitLookup::Live;
-            let target = match self {
-                Self::Direct { target, .. } => target,
-                Self::Build { target, .. } => live.resolve_in(step.world, target) as u64,
-                Self::Linked { target, .. } => {
-                    if step.handle == 0 {
-                        return None;
-                    }
-                    let actor = super::rec::complex_handle_in(step.world, step.handle);
-                    let target = live.resolve_in(step.world, target) as u64;
-                    UnitStep::for_tick(step.world, actor).save_current();
-                    return Some((actor, target));
+        let target = match self {
+            Self::Direct { target, .. } => target,
+            Self::Live { target, .. } | Self::Linked { target, .. } => {
+                super::ffi::UnitLookup::Live.resolve_in(step.world, target) as u64
+            }
+        };
+        let mut queue = UnitStep::for_tick(step.world, worker);
+        match action {
+            BuildAction::Append => {
+                queue.append(target);
+                if matches!(self, Self::Linked { .. }) {
+                    super::eu_more::record::UnitEdit::QueueShiftBuild.apply_in(queue.world, part);
                 }
-            };
-            step.save_current();
-            Some((step.handle, target))
-        });
-        if let Some((unit, target)) = pair {
-            finish_repair(h, unit, target);
+                None
+            }
+            BuildAction::Repair => {
+                queue.save_current();
+                Some((worker, target))
+            }
+        }
+    }
+
+    fn issue(self, owner: &dyn crate::world::game_hooks::GameWorld, action: BuildAction) -> Option<(u64, u64)> {
+        UnitStep::for_owner(owner, self.source(), |step| self.prepare(step, action))
+    }
+    pub(super) fn append(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let _ = self.issue(owner, BuildAction::Append);
+    }
+    #[cfg(not(test))]
+    pub(super) fn repair(self, h: &mut (impl CuHost + ?Sized)) {
+        if let Some((worker, target)) = self.issue(h.world_owner(), BuildAction::Repair) {
+            finish_repair(h, worker, target);
         }
     }
 }
@@ -2280,7 +2328,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
         finish_repair(h, unit, target);
     }
     #[cfg(not(test))]
-    RepairOrder::Direct { unit, target }.issue(h);
+    BuildOrder::Direct { unit, target }.repair(h);
 }
 fn finish_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.drop_finished_goals(unit);
@@ -2298,7 +2346,7 @@ pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     #[cfg(test)]
     (h, unit).append(target);
     #[cfg(not(test))]
-    UnitStep::for_owner(h.world_owner(), unit, |mut step| step.append(target));
+    BuildOrder::Direct { unit, target }.append(h.world_owner());
 }
 
 /// `AddContact(other)`: `other` added to the contacts unless there.

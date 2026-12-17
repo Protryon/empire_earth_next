@@ -143,6 +143,9 @@ impl ConstructionHost for Mock {
 }
 
 impl SiteData for Mock {
+    fn live_unit(&self, id: u32) -> u64 {
+        u64::from(id)
+    }
     fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
         self.cast
     }
@@ -1203,9 +1206,9 @@ fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
         v.maximum = 8;
         v.current = 7;
     });
-    work_farm(&mut h, 60, UNIT);
+    work_farm(&mut h, 60, UNIT as u32);
     h.vitals.get_mut(&60).unwrap().current = 8;
-    work_farm(&mut h, 60, UNIT);
+    work_farm(&mut h, 60, UNIT as u32);
     assert_eq!(h.assigned, [(UNIT, 60, Some(PLAYER)), (UNIT, 60, None)]);
     assert_eq!(h.actions, [(UNIT, ACTION_MOVE_TO_REPAIR_SITE), (UNIT, ACTION_MOVE_TO_RESOURCE)]);
 }
