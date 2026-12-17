@@ -156,19 +156,6 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
             ee_won_lobby::lanview::LobbyDialogKind::MessageBox => {
                 won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(d.title, d.details, false))
             }
-            ee_won_lobby::lanview::LobbyDialogKind::YesNo => {
-                // the lobby's question (lobbyops YesNo) is its OkCancelDialog: OK and Cancel
-                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::ok_cancel(d.title, d.details))
-            }
-            ee_won_lobby::lanview::LobbyDialogKind::StatusWait { cancelable } => {
-                won_dialogs::WonDialog::Status(won_dialogs::StatusDialog::new(d.title, d.details, cancelable))
-            }
-            ee_won_lobby::lanview::LobbyDialogKind::AddFriend => {
-                won_dialogs::WonDialog::AddFriend(won_dialogs::AddFriendDialog::new())
-            }
-            ee_won_lobby::lanview::LobbyDialogKind::Password => {
-                won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(d.details))
-            }
             // the lobby's LAN name and port dialogs (Options -> Add, Change): the name starts empty, as the lobby's
             ee_won_lobby::lanview::LobbyDialogKind::LanName => {
                 won_dialogs::WonDialog::LanName(won_dialogs::LanNameDialog::new(String::new()))
@@ -188,41 +175,16 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                     adapters, selected,
                 ))
             }
-            ee_won_lobby::lanview::LobbyDialogKind::ConnectWait => {
-                use ee_won_lobby::lanview::ConnectLine;
-                let (is_host, rows) = ee_won_lobby::lanview::connect_dialog()?;
-                let players = rows
-                    .into_iter()
-                    .map(|r| won_dialogs::ConnectPlayerRow {
-                        slot: r.slot,
-                        name: r.name,
-                        ping_ms: None,
-                        state: match r.line {
-                            ConnectLine::Ready => won_dialogs::ConnectPlayerState::Connected,
-                            ConnectLine::Searching => won_dialogs::ConnectPlayerState::Connecting,
-                            ConnectLine::Failed => won_dialogs::ConnectPlayerState::Failed,
-                        },
-                    })
-                    .collect();
-                won_dialogs::WonDialog::ConnectWait(won_dialogs::ConnectWaitDialog::new(
-                    String::new(),
-                    is_host,
-                    players,
-                ))
-            }
-            ee_won_lobby::lanview::LobbyDialogKind::LobbyFile => {
-                let (names, selected) = ee_won_lobby::lanview::file_dialog()?;
-                won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::from_lobby(names, selected))
-            }
-            ee_won_lobby::lanview::LobbyDialogKind::CreateGame { internet } => won_dialogs::WonDialog::CreateGame {
-                internet,
-                form: ee_won_lobby::lanview::create_game_defaults(internet),
-            },
-            // Direct Connect -> Add: both inputs start empty, as the dialog's Reset leaves them
-            ee_won_lobby::lanview::LobbyDialogKind::DirectConnect => {
-                won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog::new())
-            }
-            ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse => {
+            // the WON LAN room's and Internet's dialogs: never opened since the lobby service took both pages
+            ee_won_lobby::lanview::LobbyDialogKind::YesNo
+            | ee_won_lobby::lanview::LobbyDialogKind::StatusWait { .. }
+            | ee_won_lobby::lanview::LobbyDialogKind::AddFriend
+            | ee_won_lobby::lanview::LobbyDialogKind::Password
+            | ee_won_lobby::lanview::LobbyDialogKind::ConnectWait
+            | ee_won_lobby::lanview::LobbyDialogKind::LobbyFile
+            | ee_won_lobby::lanview::LobbyDialogKind::CreateGame { .. }
+            | ee_won_lobby::lanview::LobbyDialogKind::DirectConnect
+            | ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse => {
                 return None;
             }
         })
@@ -279,32 +241,21 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::SetLanPort(port) => {
             ee_won_lobby::lanview::submit_lan_port(port);
         }
-        won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
         won_dialogs::Action::ConfirmAccepted => ee_won_lobby::lanview::end_dialog(true),
         won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
             ee_won_lobby::lanview::end_dialog(false);
         }
-        won_dialogs::Action::SubmitPassword(password) => {
-            ee_won_lobby::lanview::submit_password(&password);
-        }
         won_dialogs::Action::SelectNetworkAdapter(host) => {
             ee_won_lobby::lanview::activate_adapter(host);
         }
-        // the connect dialog's one button (Abort Launch / Leave Game) ends it cancelled, as the lobby's does
-        won_dialogs::Action::AbortLaunch => ee_won_lobby::lanview::end_dialog(false),
-        won_dialogs::Action::LoadSavedGame { index } => {
-            ee_won_lobby::lanview::load_saved_game(index);
-        }
-        won_dialogs::Action::DeleteSavedGame { index } => {
-            ee_won_lobby::lanview::delete_saved_game(index);
-        }
-        won_dialogs::Action::CreateGame(form) => {
-            ee_won_lobby::lanview::submit_create_game(form);
-        }
-        // the Direct Connect dialog's Add: its name and address into the lobby's dialog, which adds the game
-        won_dialogs::Action::DirectConnect { name, address } => {
-            ee_won_lobby::lanview::submit_direct_connect(&name, &address);
-        }
+        // the dialogs of the LAN room and the Internet are the service's (above)
+        won_dialogs::Action::LeaveGame
+        | won_dialogs::Action::SubmitPassword(_)
+        | won_dialogs::Action::AbortLaunch
+        | won_dialogs::Action::LoadSavedGame { .. }
+        | won_dialogs::Action::DeleteSavedGame { .. }
+        | won_dialogs::Action::CreateGame(_)
+        | won_dialogs::Action::DirectConnect { .. } => {}
         // the Internet's dialogs are the service's (above)
         won_dialogs::Action::AddFriend(_) | won_dialogs::Action::RetryLobby => {}
     }

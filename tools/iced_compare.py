@@ -84,14 +84,10 @@ EXPECTED_VIEWS = {
     'chat-input-observer': 'chat_input:observer',
     'joiner-lan-password': 'lan_password_prompt',
     'joiner-dialog-error': 'message_box',
-    'host-dialog-confirm': 'yes_no',
     'host-dialog-lan-name': 'lan_name',
     'host-dialog-lan-port': 'lan_port',
     'host-dialog-adapter': 'choose_adapter',
-    'host-dialog-file': 'lobby_file',
     'host-dialog-direct-connect': 'direct_connect',
-    'host-connect-wait': 'connect_wait',
-    'joiner-connect-wait': 'connect_wait',
     # the launched LAN game (lan_game.py --launch-holds): both ends' load held at the same frame, then both halted at
     # one tick with the host's pause menu open
     'host-splash-mp': 'splash_multiplayer',
@@ -109,14 +105,10 @@ EXPECTED_WON_INTERNET_STATE = {
     # the LAN gate's lobby dialogs (lan_game.py --password-join): the lobby's own state line on both runs
     'joiner-lan-password': dict(won_subview='lan'),
     'joiner-dialog-error': dict(won_subview='lan', won_dialog='message_box'),
-    'host-dialog-confirm': dict(won_dialog='yes_no'),
     'host-dialog-lan-name': dict(won_subview='lan', won_dialog='lan_name'),
     'host-dialog-lan-port': dict(won_subview='lan', won_dialog='lan_port'),
     'host-dialog-adapter': dict(won_subview='lan', won_dialog='choose_adapter'),
-    'host-dialog-file': dict(won_dialog='lobby_file'),
     'host-dialog-direct-connect': dict(won_subview='lan', won_dialog='direct_connect'),
-    'host-connect-wait': dict(won_dialog='connect_wait'),
-    'joiner-connect-wait': dict(won_dialog='connect_wait'),
 }
 
 # Groups of milestones representing distinct screens/tabs/sub-tabs that MUST NOT be pixel-identical
@@ -340,19 +332,13 @@ EXPECTED_MILESTONES = {
     ),
     'won': (
         'host-create-dialog',
-        'host-dialog-add-friend',
-        'host-connect-wait',
         'host-dialog-adapter',
-        'host-dialog-confirm',
-        'host-dialog-file',
         'host-dialog-lan-name',
         'host-dialog-lan-port',
         'host-dialog-direct-connect',
         'host-direct-connect',
         'host-internet-create-account',
-        'host-internet-lobby',
         'host-internet-login',
-        'host-internet-tou',
         'host-lan-screen',
         'host-lobby-help',
         'host-lobby-open',
@@ -362,7 +348,6 @@ EXPECTED_MILESTONES = {
         'host-staging-host',
         'host-staging-ready',
         'host-staging-team-chat',
-        'joiner-connect-wait',
         'joiner-dialog-error',
         'joiner-lan-list',
         'joiner-lan-password',
@@ -1043,7 +1028,7 @@ def parse_size(spec):
 
 def run(exercise, data, extra, owner, size=DEFAULT_SIZE, blank=False):
     if exercise == 'won':
-        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--won', '--lobby-only', '--password-join',
+        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--password-join',
                       '--launch-holds', '--timeout', '1200']
     else:
         driver_cmd = [sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']

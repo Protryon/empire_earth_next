@@ -49,50 +49,9 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
         lanview::player_name()
     }
 
-    fn pending_pings(&mut self) -> usize {
-        ee_won_lobby::lanview::server::pending_pings()
-    }
-
+    /// (the found games are the lobby protocol's browser's: none before the network start-up)
     fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        lanview::games()
-            .into_iter()
-            .map(|g| lan_lobby::LanGameRow {
-                key: g.key,
-                name: g.name,
-                address: g.address,
-                players: g.players,
-                max_players: g.max_players,
-                ping: g.ping,
-                has_password: g.has_password,
-                in_progress: g.in_progress,
-                joinable: g.joinable,
-                skill: g.skill,
-                details: g.details,
-                starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
-                map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
-            })
-            .collect()
-    }
-
-    fn direct_games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        lanview::direct_games()
-            .into_iter()
-            .map(|g| lan_lobby::LanGameRow {
-                key: g.key,
-                name: g.name,
-                address: g.address,
-                players: g.players,
-                max_players: g.max_players,
-                ping: g.ping,
-                has_password: g.has_password,
-                in_progress: g.in_progress,
-                joinable: g.joinable,
-                skill: g.skill,
-                details: g.details,
-                starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
-                map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
-            })
-            .collect()
+        Vec::new()
     }
 
     fn lobby_options(&mut self) -> lanview::LobbyOptionsState {
@@ -105,7 +64,7 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
 }
 
 pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
-    // `lan.protocol: lobby`: the page's games, Host and Join are the lobby protocol's
+    // the page's games, Host and Join are the lobby protocol's
     if super::lan_protocol_live::active() {
         if let Some(snapshot) = super::lan_protocol_live::read_snapshot() {
             return snapshot;
@@ -116,29 +75,17 @@ pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
 
 pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
     if super::lan_protocol_live::active() {
-        return super::lan_protocol_live::dispatch(action);
+        super::lan_protocol_live::dispatch(action);
     }
-    dispatch_won_lan_action(action);
 }
 
-/// A LAN screen action on the WON lobby.
+/// A LAN page action the WON lobby still takes (its tabs, Options, Help, the LAN name, Exit).
 pub(super) fn dispatch_won_lan_action(action: lan_lobby::Action) {
     use lan_lobby::Action as A;
     match action {
         A::SelectTab(tab) => lanview::set_active_tab(tab),
-        A::AddDirectConnect => lanview::add_direct_connect(),
-        A::RemoveDirectConnect(key) => {
-            lanview::remove_direct_connect(key);
-        }
         A::SetPlayerName(name) => lanview::set_player_name(&name),
         A::Preset(change) => change.apply(),
-        A::Inspect(target, request) => lanview::server::request(target.server, &target.name, request),
-        A::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
-        A::RefreshGames => lanview::refresh(),
-        A::JoinGame { target, password } => {
-            lanview::join(target.server, &target.name, &password);
-        }
-        A::HostGame { name, password } => lanview::host(&name, &password),
         A::SetOptionFlag { flag, value } => lanview::set_lobby_option_flag(flag, value),
         A::SetDefaultTab(tab_name) => lanview::set_default_tab(&tab_name),
         A::SetConnectionSpeed(idx) => lanview::set_connection_speed_index(idx),
@@ -150,5 +97,13 @@ pub(super) fn dispatch_won_lan_action(action: lan_lobby::Action) {
         A::RestoreDefaults => lanview::restore_defaults(),
         A::HelpAction(act) => lanview::help_action(act),
         A::ExitLobby => lanview::exit_lobby(),
+        // the browser's own (the lobby protocol's LAN page)
+        A::AddDirectConnect
+        | A::RemoveDirectConnect(_)
+        | A::Inspect(..)
+        | A::StopRefresh
+        | A::RefreshGames
+        | A::JoinGame { .. }
+        | A::HostGame { .. } => {}
     }
 }

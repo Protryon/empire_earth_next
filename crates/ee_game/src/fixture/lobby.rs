@@ -1,7 +1,6 @@
-//! The WON fixture passes commands and snapshot requests to the game's lobby pump.
-//! Only that thread reads the lobby model. The harness drives the visible widgets with
-//! `iclick` and `itype`. The test profile also supports `woninternet` for offline login
-//! scenarios, `wonhold` for the connect dialog and `wongametype` for the file picker.
+//! The fixture passes commands and snapshot requests to the game's lobby pump.
+//! Only that thread reads the lobby's state. The harness drives the visible widgets with
+//! `iclick` and `itype`; no lobby command is taken any more (each is rejected).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -48,25 +47,6 @@ pub fn lobby_command(command: &str) -> (String, i64, i64) {
     (op, a.unwrap_or(0), b.unwrap_or(0))
 }
 
-#[cfg(feature = "test_profile")]
-fn run_command(op: &str, a: i64) -> (&'static str, Option<i64>) {
-    match op {
-        // the launch's connect dialog held as listed (1) or let go on (0) (eeglue hold_connect_status)
-        "wonhold" if a == 0 || a == 1 => {
-            ee_won_lobby::eeglue::hold_connect_status(a == 1);
-            ("lobby-held", None)
-        }
-        // the game room's Game Type (the lobby's ChangeGameType: a saved game opens its file dialog, a modal run
-        // after this pass)
-        "wongametype" if (0..=2).contains(&a) => ("lobby-selected", Some(DEFERRED_GAME_TYPE + a)),
-        _ => ("lobby-rejected", None),
-    }
-}
-
-/// A deferred `wongametype <n>`: this plus n.
-#[cfg(feature = "test_profile")]
-const DEFERRED_GAME_TYPE: i64 = 100;
-
 fn won_dialog_kind_name(kind: Option<lanview::LobbyDialogKind>) -> &'static str {
     use lanview::LobbyDialogKind as K;
     match kind {
@@ -110,31 +90,12 @@ pub fn pump() {
         let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
         (std::mem::take(&mut s.command), s.seq)
     };
-    #[cfg(feature = "test_profile")]
-    let mut deferred_modal = None;
     if !command.is_empty() {
         let (op, a, b) = lobby_command(&command);
-        #[cfg(feature = "test_profile")]
-        let verdict = {
-            let (verdict, deferred) = run_command(&op, a);
-            deferred_modal = deferred;
-            verdict
-        };
-        #[cfg(not(feature = "test_profile"))]
-        let verdict = "lobby-rejected";
-        host::stderr(&format!("TEST UI {verdict} {op} control {a} value {b} on form 0 (seq {seq}, top form 0)\n"));
+        host::stderr(&format!("TEST UI lobby-rejected {op} control {a} value {b} on form 0 (seq {seq}, top form 0)\n"));
     }
     let text = model_snapshot();
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
-    #[cfg(feature = "test_profile")]
-    match deferred_modal {
-        Some(n) if (DEFERRED_GAME_TYPE..=DEFERRED_GAME_TYPE + 2).contains(&n) => {
-            use lanview::StagingGameType as T;
-            let choice = [T::RandomMap, T::SavedGame, T::Scenario][(n - DEFERRED_GAME_TYPE) as usize];
-            lanview::choose_game_type(choice)
-        }
-        _ => {}
-    }
 }
 
 fn append_dialog_text(text: &mut String, dialog: &ee_won_lobby::lanview::LobbyDialog) {
@@ -143,59 +104,19 @@ fn append_dialog_text(text: &mut String, dialog: &ee_won_lobby::lanview::LobbyDi
     }
 }
 
-/// Staging fields retain the original fixture definitions. The lobby model decides which players count towards allready.
+/// The lobby's page and dialog (a LAN game's state is the `lannet` line's).
 fn model_snapshot() -> String {
-    use ee_won_lobby::lobbyprv::ee_won_lobbyprv_staging_slot as slot;
-    use ee_won_lobby::modelobj::{shell_call, shell_get, EeWonModelCall as Action, EeWonModelField as Field};
-    let game = slot(0) as isize;
-    let client = slot(1) as isize;
-    let clients = if game != 0 { shell_get(game, Field::GameClients) } else { 0 };
-    let call = |h, op| shell_call(h, op, 0, 0, 0);
     let mut text = format!(
-        "lobby shown {} screen {} lan {} login {} modal {} game {} host {} clients {} ready {} allready {} name {}\n",
+        "lobby shown {} screen {} lan {} login {} modal {}\n",
         u8::from(crate::won_glue::ee_app_won_lobby_state(1)),
         ee_won_lobby::gameprv::ee_won_lobby_game_screen_type(),
         u8::from(lanview::on_lan_screen()),
         u8::from(lanview::on_login_screen()),
         u8::from(lanview::model_dialog_active()),
-        u8::from(game != 0),
-        u8::from(game != 0 && shell_get(game, Field::GameIsHost) != 0),
-        if clients != 0 { call(clients, Action::ListCount) } else { 0 },
-        u8::from(client != 0 && call(client, Action::ClientIsReady) != 0),
-        u8::from(clients != 0 && call(game, Action::GameAllReady) != 0),
-        lobby_gui_text(lanview::game_name().encode_utf16()),
     );
-    // The offline command smoke can verify delivery without exposing any message body.
-    if game != 0 {
-        let lines = lanview::chat();
-        let mut incoming = 0;
-        let mut outgoing = 0;
-        let mut notices = 0;
-        let mut emotes = 0;
-        for line in &lines {
-            match &line.whisper {
-                Some(lanview::GameWhisper::Incoming(_)) => incoming += 1,
-                Some(lanview::GameWhisper::Outgoing(_)) => outgoing += 1,
-                None if line.system => notices += 1,
-                None if line.emote => emotes += 1,
-                None => {}
-            }
-        }
-        text.push_str(&format!(
-            "wonchat total {} incoming {incoming} outgoing {outgoing} notices {notices} emotes {emotes}\n",
-            lines.len()
-        ));
-    }
     let subview = won_subview_name(lanview::on_internet_screen(), lanview::on_lan_screen(), lanview::on_login_screen());
     let dialog = won_dialog_kind_name(lanview::active_dialog_kind());
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
-    // the Direct Connect list's games (the same in both runs): "wondirect <n> <name>|..."
-    let direct: Vec<String> = lanview::direct_games().iter().map(|g| lobby_gui_text(g.name.encode_utf16())).collect();
-    text.push_str(&format!(
-        "wondirect {} {}\n",
-        direct.len(),
-        if direct.is_empty() { "-".to_owned() } else { direct.join("|") }
-    ));
     if let Some(dialog) = lanview::active_dialog() {
         append_dialog_text(&mut text, &dialog);
     }
@@ -261,10 +182,10 @@ mod tests {
 
     #[test]
     fn commands_parse_as_sscanf_does() {
-        assert_eq!(lobby_command("wonhold 1 0"), ("wonhold".into(), 1, 0));
-        assert_eq!(lobby_command("wongametype -5 7x"), ("wongametype".into(), -5, 7));
-        assert_eq!(lobby_command("wonhold"), ("wonhold".into(), 0, 0));
-        assert_eq!(lobby_command("wongametype x 3"), ("wongametype".into(), 0, 0));
+        assert_eq!(lobby_command("lobbyop 1 0"), ("lobbyop".into(), 1, 0));
+        assert_eq!(lobby_command("lobbyop -5 7x"), ("lobbyop".into(), -5, 7));
+        assert_eq!(lobby_command("lobbyop"), ("lobbyop".into(), 0, 0));
+        assert_eq!(lobby_command("lobbyop x 3"), ("lobbyop".into(), 0, 0));
         assert_eq!(lobby_command(&format!("{} 1 2", "o".repeat(40))).0.len(), 31);
     }
 
@@ -272,23 +193,8 @@ mod tests {
     fn empty_lobby_still_reports_the_model_without_window_controls() {
         assert_eq!(
             model_snapshot(),
-            concat!(
-                "lobby shown 0 screen 0 lan 0 login 0 modal 0 game 0 host 0 clients 0 ready 0 allready 0 name -\n",
-                "wonstate subview none dialog none\n",
-                "wondirect 0 -\n"
-            )
+            concat!("lobby shown 0 screen 0 lan 0 login 0 modal 0\n", "wonstate subview none dialog none\n")
         );
-    }
-
-    #[cfg(feature = "test_profile")]
-    #[test]
-    fn fixture_commands_validate_dialog_requests_before_the_next_pump() {
-        assert_eq!(run_command("wongametype", 1), ("lobby-selected", Some(DEFERRED_GAME_TYPE + 1)));
-        // the Internet screens are the lobby service's: no woninternet command
-        assert_eq!(run_command("woninternet", 3), ("lobby-rejected", None));
-        for (op, a) in [("wonhold", 2), ("wongametype", 3), ("unknown", 1)] {
-            assert_eq!(run_command(op, a), ("lobby-rejected", None));
-        }
     }
 
     #[test]

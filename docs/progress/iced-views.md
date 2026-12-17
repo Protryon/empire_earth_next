@@ -3,8 +3,8 @@
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 104
-- **Covered by live parity milestone**: 98
-- **Explicitly excluded (with reason)**: 6
+- **Covered by live parity milestone**: 92
+- **Explicitly excluded (with reason)**: 12
 - **Backed by snapshot golden**: 103/104
 - **`dbuiforms.csv` forms audited**: 38/38
 
@@ -85,8 +85,8 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_internet_root` | `won_internet` | 31 | WON Root / Multiplayer Entry Screen (Init Failed: no WON server reachable) | `won:host-lobby-open` (+ `won:joiner-lobby-open`) | `won_internet_root_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | `won:host-internet-login` | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_create_account` | `won_internet` | 36 | WON Internet — Create Account Screen | `won:host-internet-create-account` | `won_internet_create_account_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | `won:host-internet-tou` | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | `won:host-internet-lobby` | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
+| `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | — | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | The Terms of Use come from a lobby server's info (sign-up). Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server. |
+| `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | — | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server. |
 | `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
@@ -96,15 +96,15 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect (Name / Address) | `won:host-dialog-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
 | `lan_lobby_options_tab` | `lan_lobby` | 30 | WON LAN Screen — Options Tab (Common & Network Options) | `won:host-lobby-options` | `lan_lobby_options` | `lan_lobby_tests::pixels_of_options_tab` |  |
 | `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | `won:host-lobby-help` | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes |
-| `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | `won:host-connect-wait` (+ `won:joiner-connect-wait`) | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` |  |
-| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | `won:host-dialog-file` | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_probes` |  |
+| `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | — | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` | No longer opened: the lobby protocol's launch waits for the connections without a dialog (lobby_launch.rs); the WON LAN room that opened it is deleted. |
+| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_probes` | Opened from the LAN staging room's Game Type -> Saved Game; the WON fixture command that chose it (wongametype) is deleted with the WON LAN room and the iced combo has no fixture key for its rows. |
 | `won_dialog_lan_name` | `won_dialogs` | — | WON Dialog — LAN Name Prompt | `won:host-dialog-lan-name` | `won_dialog_lan_name` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_lan_port` | `won_dialogs` | — | WON Dialog — LAN Port Prompt | `won:host-dialog-lan-port` | `won_dialog_lan_port` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | `won:host-dialog-adapter` | `won_dialog_choose_adapter` | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` |  |
-| `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | `won_dialog_add_friend` | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` |  |
+| `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | — | `won_dialog_add_friend` | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` | Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server. |
 | `won_dialog_startup_error` | `won_dialogs` | — | WON Dialog — Lobby Initialization Error | — | `won_dialog_startup_error_800x600` | `won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets` | The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors. |
 | `won_dialog_error` | `won_dialogs` | — | WON Dialog — Error / Message Box (OK) | `won:joiner-dialog-error` | `won_dialog_error` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
-| `won_dialog_confirm` | `won_dialogs` | — | WON Dialog — Confirm (Yes / No) | `won:host-dialog-confirm` | `won_dialog_confirm` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
+| `won_dialog_confirm` | `won_dialogs` | — | WON Dialog — Confirm (Yes / No) | — | `won_dialog_confirm` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` | No longer opened: leaving a lobby protocol staging room asks no question (the WON LAN room's dissolve question is deleted). |
 | `won_staging_host_options` | `won_staging` | — | WON Staging — Host Game Options | `won:host-staging-host` | `won_staging_host_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
 | `won_staging_host_ready` | `won_staging` | — | WON Staging — Host Ready (Launch Enabled) | `won:host-staging-ready` | `won_staging_host_1024x768` | `won_staging_tests::host_launch_and_kick_interactive_simulator` |  |
 | `won_staging_host_team_chat` | `won_staging` | — | WON Staging — Host Team Chat Tab | `won:host-staging-team-chat` | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` |  |

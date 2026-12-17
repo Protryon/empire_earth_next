@@ -6,17 +6,15 @@ named iced widgets and checks the lobby's state through the in-process fixture.
 
   python -I tools/harness/lan_game.py [--exe EXE] [--data TREE] [--out DIR] [--play-seconds 60] [--timeout 900] [--slot K]
 
-The LAN page runs on the lobby protocol (lan.protocol: lobby, the default; docs/progress/lan-on-lobby-protocol-plan.md):
-the host's pocket lobby, the discovery browser and the Internet's staging room, read through the fixture's `lannet`
-line (tools/harness/README.md, "The LAN game gate"). --direct-join: the joiner adds the host's address on the Direct
-Connect tab and joins by it instead of the LAN list. --won: the WON LAN lobby (lan.protocol: won) and its fixture lines,
-for iced_compare --exercise won (--lobby-only, --launch-holds, --browser-filters need it) until L6 deletes it.
+The LAN page runs on the lobby protocol (docs/progress/lan-on-lobby-protocol-plan.md): the host's pocket lobby, the
+discovery browser and the Internet's staging room, read through the fixture's `lannet` line (tools/harness/README.md,
+"The LAN game gate"). --direct-join: the joiner adds the host's address on the Direct Connect tab and joins by it
+instead of the LAN list. --lobby-only and --launch-holds capture the lobby's screens for iced_compare --exercise won.
 
-With --chat-smoke (lobby protocol): a staging chat line each way. With --won: observe and resume, then private
-messages, emotes, local help and clearing.
+With --chat-smoke: a staging chat line each way.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
-Both the summary and the resumed LAN lobby must draw before the run passes (lobby protocol: the joiner back on the
-LAN page, out of the game).
+Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
+the game).
 The Internet lobby is tools/harness/internet_game.py's (--with-game drives its screens).
 
 Evidence: --out (default build/lan_game/<time>[-s<K>]): host/ and joiner/ (game.log, ui/, the frames), summary.json.
@@ -47,8 +45,6 @@ from fixture_driver import MAIN
 LEGACY_GAME_FORM = 30        # the retired lobby return form must stay off the stack
 # TEST ONLY (test profile, ctlgame.rs adapter_list): one more adapter after this machine's, the same on both ends
 FAKE_ADAPTER = 'Fixture Adapter,10.11.12.13'
-# the saved games the host's file dialog lists (the stage's Data/Saved Games: data\Saved Games\*.ees)
-FIXTURE_SAVES = ('Fixture Game', 'Fixture Game 2')
 
 
 def parse_lannet(text):
@@ -68,25 +64,18 @@ def parse_lannet(text):
 
 
 def parse_lobby(text):
-    """The fixture's lobby lines -> dict(open, lobby={...}, won_subview, won_dialog, direct=[...])"""
-    out = dict(open=False, lobby=None, won_subview=None, won_dialog=None, direct=[])
+    """The fixture's lobby lines -> dict(open, lobby={shown, screen, lan, login, modal}, won_subview, won_dialog)"""
+    out = dict(open=False, lobby=None, won_subview=None, won_dialog=None)
     for line in text.splitlines():
         p = line.split()
         try:
             if p[:2] == ['lobbyopen', '1']:
                 out['open'] = True
-            elif p[:1] == ['lobby'] and len(p) >= 23:
-                row = {}
-                for k in range(1, 23, 2):
-                    row[p[k]] = p[k + 1] if p[k] == 'name' else int(p[k + 1])
-                out['lobby'] = row
-            elif p[:1] == ['wonchat'] and len(p) == 11:
-                out['chat'] = {p[i]: int(p[i + 1]) for i in range(1, 11, 2)}
+            elif p[:1] == ['lobby'] and len(p) >= 11:
+                out['lobby'] = {p[k]: int(p[k + 1]) for k in range(1, 11, 2)}
             elif p[:1] == ['wonstate'] and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
                 out['won_subview'] = p[2]
                 out['won_dialog'] = p[4]
-            elif p[:1] == ['wondirect'] and len(p) >= 3:
-                out['direct'] = [] if p[1] == '0' else p[2].split('|')
         except (IndexError, ValueError):
             pass
     return out
@@ -128,7 +117,7 @@ class End(fixture_game.Game):
                 return st
             if time.monotonic() > end:
                 lines = [v for v in self.raw().splitlines()
-                         if v.split(' ')[0] in ('lobbyopen', 'lobby', 'wonstate', 'wondirect', 'wonchat', 'iced', 'iced_top_form', 'form', 'stack')]
+                         if v.split(' ')[0] in ('lobbyopen', 'lobby', 'wonstate', 'iced', 'iced_top_form', 'form', 'stack')]
                 raise RuntimeError(f'[{self.label}] timeout waiting for {what}; the lobby state:\n' + '\n'.join(lines))
             time.sleep(0.25)
 
@@ -214,14 +203,10 @@ def lobby_dialog(raw):
 # A view and the iced widgets it draws when iced stands in for the lobby (its probe keys)
 LOBBY_VIEW_KEYS = {'lan_password_prompt': {'lan_join_password', 'lan_join_confirm', 'lan_join_cancel'},
                    'message_box': {'won_error_back'},
-                   'yes_no': {'won_confirm_ok', 'won_confirm_cancel'},
                    'lan_name': {'won_lan_name_input', 'won_lan_name_ok', 'won_lan_name_cancel'},
                    'lan_port': {'won_lan_port_input', 'won_lan_port_ok', 'won_lan_port_cancel'},
                    'choose_adapter': {'won_adapter_ok', 'won_adapter_cancel'},
-                   'lobby_file': {'won_file_delete', 'won_file_load', 'won_file_cancel'},
                    'direct_connect': {'won_dc_name', 'won_dc_address', 'won_dc_add', 'won_dc_cancel'}}
-# the connect dialog's one button: the host's Abort Launch, a player's Leave Game
-CONNECT_KEYS = {True: {'won_connect_abort'}, False: {'won_connect_leave'}}
 
 
 def lobby_view(raw):
@@ -242,63 +227,9 @@ def lobby_view(raw):
     want = LOBBY_VIEW_KEYS.get(view)
     if view == 'lan_password_prompt' and kind == 'password':
         want = {'won_password_input', 'won_password_ok', 'won_password_cancel'}
-    if view == 'connect_wait' and st['lobby'] is not None:
-        want = CONNECT_KEYS[st['lobby']['host'] == 1]
     if want is not None and not want <= keys:
         view += ':iced=' + ','.join(sorted(keys))
     return view
-
-
-def capture_lobby_tabs(g):
-    """From the LAN screen, visit Direct Connect, Options, and Help tabs, capturing each, then return to LAN."""
-    g.iclick('lan_tab_direct', 'Direct Connect tab')
-    g.iced_widget('lan_dc_add', 'Direct Connect tab shown')
-    g.capture('direct-connect')
-    capture_direct_connect_dialog(g)
-
-    g.iclick('lan_tab_options', 'Options tab')
-    g.iced_widget('lan_opt_user_add', 'Options tab shown')
-    g.capture('lobby-options')
-    capture_lan_name_port(g)
-
-    g.iclick('lan_tab_help', 'Help tab')
-    g.iced_widget('lan_help_home', 'Help tab shown')
-    fixture_game.wait_iced_synced(g, 'Help tab drawn')
-    g.capture('lobby-help')
-
-    g.iclick('lan_tab_lan', 'the LAN tab')
-    g.iced_widget('lan_host', 'the LAN tab restored', 30)
-
-
-DIRECT_NAME, DIRECT_ADDRESS = 'loopback', '127.0.0.1'
-
-
-def open_direct_connect_dialog(g):
-    g.iclick('lan_dc_add', 'Add (Direct Connect)')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'direct_connect', 'the Direct Connect dialog', 30)
-
-
-def capture_direct_connect_dialog(g):
-    """On the Direct Connect tab: Add (the lobby's DirectConnectDialog), captured with its identity, cancelled."""
-    open_direct_connect_dialog(g)
-    time.sleep(1)
-    g.capture('dialog-direct-connect', view=lobby_view)
-    close_lobby_dialog(g, 'direct_connect', 'won_dc_cancel')
-
-
-def direct_connect_check(g):
-    """Add the loopback address through the model prompt, verify the Direct Connect tab and return to LAN."""
-    g.iclick('lan_tab_direct', 'Direct Connect tab')
-    open_direct_connect_dialog(g)
-    g.itype('won_dc_name', DIRECT_NAME, 'the Direct Connect name')
-    g.itype('won_dc_address', DIRECT_ADDRESS, 'the Direct Connect address')
-    g.iclick('won_dc_add', 'Add (the Direct Connect dialog)')
-    st = g.wait_lobby(lambda s: s.get('won_dialog') == 'none' and DIRECT_NAME in s.get('direct', []),
-                      'the loopback game in the Direct Connect list', 60)
-    g.note(f'LOBBY Direct Connect list: {st.get("direct")}')
-    g.direct_connect = st.get('direct')
-    g.iclick('lan_tab_lan', 'the LAN tab')
-    g.iced_widget('lan_host', 'the LAN tab restored', 30)
 
 
 def close_lobby_dialog(g, kind, cancel_key):
@@ -327,124 +258,12 @@ def capture_lan_name_port(g):
     close_lobby_dialog(g, 'choose_adapter', 'won_adapter_cancel')
 
 
-def capture_file_dialog(g):
-    """The host's Game Type -> Saved Game (the lobby's own change, on both runs: the fixture's wongametype): the lobby's
-    file dialog lists the stage's saved games; captured with its identity and cancelled (the room stays a random
-    map)."""
-    seq = g.command('wongametype 1 0')
-    verdict = g.lobby_verdict(seq)
-    if verdict != 'lobby-selected':
-        raise RuntimeError(f'[{g.label}] Game Type -> Saved Game: the lobby says {verdict!r}')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'lobby_file', 'the file dialog', 30)
-    time.sleep(1)
-    fixture_game.wait_iced_synced(g, 'the file dialog drawn')
-    g.capture('dialog-file', view=lobby_view)
-    # A model question over the file picker owns the clicks until it is answered. Cancel must
-    # uncover the same picker and leave the staged saves intact.
-    g.iclick('won_file_row_0', 'select the first saved game')
-    g.iclick('won_file_delete', 'ask to delete the saved game')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'yes_no', 'the delete question', 30)
-    g.iclick('won_confirm_cancel', 'keep the saved game')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'lobby_file', 'the file picker restored', 30)
-    g.iced_widget('won_file_row_1', 'both saved games still listed')
-    folder = fixture_game.STAGE / 'Data' / 'Saved Games'
-    if not all((folder / f'{name}.ees').is_file() for name in FIXTURE_SAVES):
-        raise RuntimeError('cancelling delete removed a staged saved game')
-    close_lobby_dialog(g, 'lobby_file', 'won_file_cancel')
-
-
-def write_fixture_saves():
-    """The saved games the file dialog lists (empty files: only their names are read until one is loaded)."""
-    folder = fixture_game.STAGE / 'Data' / 'Saved Games'
-    folder.mkdir(parents=True, exist_ok=True)
-    for name in FIXTURE_SAVES:
-        (folder / f'{name}.ees').write_bytes(b'')
-
-
-def check_staging_tabs(g, game_name, host):
-    """Options and the Game tab must keep the joined match, role and both participants."""
-    def same_game(st):
-        lobby = st['lobby']
-        return (lobby is not None and lobby['game'] == 1 and lobby['host'] == int(host)
-                and lobby['clients'] >= 2 and lobby['name'] == game_name)
-
-    g.iclick('ws_options', 'Options from the game room')
-    g.iced_widget('lan_opt_user_add', 'Options shown over the joined game')
-    g.wait_lobby(same_game, 'both players remain in the game while browsing Options', 30)
-    g.iclick('lan_tab_game', 'return to the active Game tab')
-    g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room restored')
-    g.wait_lobby(same_game, 'both players remain in the game after returning', 30)
-
-
-def check_staging_observers(host, joiner):
-    """Each player can leave and rejoin the playing seats without leaving the room."""
-    def seats_match(g, observing=None):
-        keys = {w['key'] for w in g.state()['iced'].values()}
-        return all((f'ws_slot_team_{seat}' in keys) == (seat != observing) for seat in (0, 1))
-
-    for client, seat in ((joiner, 1), (host, 0)):
-        for g in (host, joiner):
-            g.wait_lobby(lambda _: seats_match(g), 'both playing seats', 15)
-        client.iclick(f'ws_slot_observe_{seat}', 'watch the game')
-        for g in (host, joiner):
-            g.wait_lobby(lambda _: seats_match(g, seat), f'observing seat {seat}', 15)
-        client.iclick(f'ws_slot_observe_{seat}', 'resume playing')
-        for g in (host, joiner):
-            g.wait_lobby(lambda _: seats_match(g), 'both playing seats restored', 15)
-        client.note(f'OBSERVE PASS both ends updated for seat {seat}')
-
-
 def capture_staging_team_chat(host, joiner):
     for g in (host, joiner):
         g.iclick('ws_tab_team_chat', 'Team Chat tab')
     time.sleep(1)
     host.capture('staging-team-chat')
     joiner.capture('staging-team-chat')
-
-
-def check_staging_chat(host, joiner):
-    """Both clients connected through LAN. Count the received lines on each end independently."""
-    def send(g, text, team=False):
-        key = 'ws_team_chat' if team else 'ws_chat'
-        g.itype(key + '_input', text, 'staging chat command')
-        g.iclick(key + '_send', 'send staging chat input')
-
-    def expect(g, incoming=0, outgoing=0, notices=0, emotes=0):
-        expected = dict(total=incoming + outgoing + notices + emotes, incoming=incoming,
-                        outgoing=outgoing, notices=notices, emotes=emotes)
-        g.wait_lobby(lambda s: s.get('chat') == expected, f'chat counts {expected}', 30)
-
-    for g in (host, joiner):
-        expect(g)
-    send(host, '/w lanjoiner hello')
-    expect(host, outgoing=1)
-    expect(joiner, incoming=1)
-    # A private command in Team Chat must never become a team line.
-    send(joiner, '/r hi', team=True)
-    for g in (host, joiner):
-        expect(g, incoming=1, outgoing=1)
-    send(host, '/me waves')
-    for g in (host, joiner):
-        expect(g, incoming=1, outgoing=1, emotes=1)
-    send(joiner, '/help')
-    joiner.wait_lobby(lambda s: s.get('chat', {}).get('notices', 0) >= 6, 'local chat help lines', 30)
-    send(joiner, '/clr')
-    expect(joiner)
-    expect(host, incoming=1, outgoing=1, emotes=1)
-    send(host, '/clear')
-    expect(host)
-    host.note('STAGING CHAT PASS whisper, reply, emote, local help and clear')
-
-
-def capture_leave_confirm(g):
-    g.iclick('ws_leave', 'Leave')
-    g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'yes_no', 'the dissolve question', 60)
-    g.iced_widget('won_confirm_cancel', 'the iced question')
-    time.sleep(1)
-    g.capture('dialog-confirm', view=lobby_view)
-    g.iclick('won_confirm_cancel', 'No (stay)')
-    g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['game'] == 1,
-                 'the question answered, still in the game', 60)
 
 
 SPLASH = 23                  # the loading screen (form 23)
@@ -546,22 +365,9 @@ def launch_holds(host, joiner, a, launch, summary):
     ends = (host, joiner)
     for g in ends:   # set before the start (any top form): the load must not report itself loaded before the hold
         fixture_cmd(g, 'loadhold 0 0 1', 'load-held', 'the load hold')
-    # the launch's connect dialog held as listed on both ends (the test profile's wonhold: the players' connection
-    # statuses wait), captured, then let go on
-    for g in ends:
-        seq = g.command('wonhold 1 0')
-        if g.lobby_verdict(seq) != 'lobby-held':
-            raise RuntimeError(f'[{g.label}] the connect hold: the lobby says {g.lobby_verdict(seq)!r}')
     launch()
     for g in ends:
-        g.wait_lobby(lambda s, g=g: lobby_dialog(g.raw()) == 'connect_wait', 'the connect dialog', 120)
-    time.sleep(1)
-    for g in ends:
-        g.capture('connect-wait', view=lobby_view)
-    for g in ends:
-        seq = g.command('wonhold 0 0')
-        if g.lobby_verdict(seq) != 'lobby-held':
-            raise RuntimeError(f'[{g.label}] the connect hold released: the lobby says {g.lobby_verdict(seq)!r}')
+        g.wait_net(lambda s: s['launched'] >= 1, 'the launch handed to the game', 60)
     for g in ends:
         g.wait(lambda s: s['form'] == SPLASH, 'the loading screen', 180)
     for g in ends:
@@ -601,29 +407,6 @@ def launch_holds(host, joiner, a, launch, summary):
     wait_iced_drawn(host, 'PauseMenu', 'the iced pause menu drawn after the pointer moved')
     host.capture('pause-menu-mp', view=pause_view)
     fixture_game.press(host, {}, PAUSE, 'return_to_game', (GAME,), 'the pause menu closed')
-
-
-def return_via_summary(g):
-    """Require the rendered summary, then click Exit and check the lobby resumes."""
-    fg = fixture_game
-    fg.press(g, None, GAME, 'hud_options', (PAUSE,), 'pause menu to leave the LAN match')
-    fg.press(g, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'confirm exit')
-    st = fg.press(g, None, fg.MESSAGE_BOX, 'ok', (fg.POST_GAME,), 'LAN post-game summary', 120)
-    if GAME in st['stack'] or LEGACY_GAME_FORM in st['stack']:
-        raise RuntimeError(f'[{g.label}] unexpected game form under the summary: {st["stack"]}')
-    wait_iced_drawn(g, 'PostGame', 'the post-game summary drawn')
-    g.iced_widget('exit', 'the summary Exit button')
-    if g.capture('lan-summary') is None:
-        raise RuntimeError(f'[{g.label}] missing post-game summary frame')
-    seq = fg.click_widget(g, None, fg.POST_GAME, 'exit', 'return to LAN lobby')
-    g.wait(lambda s: s['command'] >= seq and fg.POST_GAME not in s['stack'] and GAME not in s['stack'],
-           'summary and game form closed', 120)
-    g.wait_lobby(lambda s: s['open'] and s['lobby'] is not None and s['lobby']['shown'] == 1 and
-                 s['won_subview'] == 'lan' and s['lobby']['game'] == 0, 'LAN lobby resumed', 120)
-    wait_iced_drawn(g, 'LanLobby', 'the resumed LAN lobby drawn')
-    g.iced_widget('lan_tab_lan', 'the LAN tab after the game')
-    if g.capture('lan-return') is None:
-        raise RuntimeError(f'[{g.label}] missing resumed lobby frame')
 
 
 def open_lobby(g):
@@ -835,24 +618,6 @@ def net_return_via_summary(g):
         raise RuntimeError(f'[{g.label}] missing resumed lobby frame')
 
 
-def host_game(g, name, password=None):
-    g.iclick('lan_host', 'Host Game')
-    # the capture waits for frames that drew the dialog (a capture taken at once can show the LAN screen without it):
-    # its name box probed (a frame laid it out), then frames drawn after that one (the dialog is the LAN screen's)
-    g.iced_widget('lan_create_name', 'the Create Game dialog')
-    wait_iced_drawn(g, 'LanLobby', 'the Create Game dialog drawn')
-    g.capture('create-dialog')
-    g.itype('lan_create_name', name, 'the game name')
-    if password:
-        g.itype('lan_create_password', password, 'the game password')
-    g.iclick('lan_create_confirm', 'Create Game')
-    st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1 and s['lobby']['host'] == 1, 'the hosted game', 60)
-    g.note(f'LOBBY hosting {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
-    g.iced_widget('ws_launch', 'the iced game room')
-    time.sleep(1)
-    g.capture('staging-host')
-
-
 def iced_lan(raw):
     """The iced LAN lobby's selection line ("iced_lan selected <0|1> joinable <0|1>", while it is the top screen) ->
     (selected, joinable), None without it."""
@@ -893,81 +658,6 @@ def iced_join_prompt(g, what, timeout=90):
     select_joinable_game(g, what, timeout)
     g.iclick('lan_join', f'Join Game ({what})')
     g.iced_widget('lan_join_password', f'the password prompt ({what})', timeout=30)
-
-
-def join_password(g):
-    """The protected game's join through the iced LAN screen: its password prompt captured, a wrong password (the
-    lobby's message box, drawn by iced, captured and closed: the join ends), then the right one."""
-    iced_join_prompt(g, 'the join')
-    time.sleep(1)
-    g.capture('lan-password', view=lobby_view)
-    g.itype('lan_join_password', WRONG_PASSWORD, 'a wrong password')
-    g.iclick('lan_join_confirm', 'OK (wrong password)')
-    g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'message_box', 'the wrong password message', 90)
-    g.iced_widget('won_error_back', 'the iced message box')
-    time.sleep(1)
-    g.capture('dialog-error', view=lobby_view)
-    g.iclick('won_error_back', 'OK (the message)')
-    g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['game'] == 0,
-                 'the join ended', 60)
-    iced_join_prompt(g, 'the join again')
-    g.itype('lan_join_password', GAME_PASSWORD, 'the password')
-    g.iclick('lan_join_confirm', 'OK (the password)')
-
-
-def check_browser_filters(g, name):
-    """Sort, hide the selected game, then bring it back with a matching name filter."""
-    select_joinable_game(g, 'browser sorting')
-    g.iclick('won_game_info', 'request game details')
-    g.iced_widget('won_game_details', 'game detail response from the host', timeout=30)
-    g.capture('lan-game-details')
-    g.iclick('won_game_info', 'hide game details')
-    g.wait_lobby(lambda _: not any(w['key'] == 'won_game_details' for w in g.state()['iced'].values()),
-                 'the expanded game row closed', 10)
-    g.iclick('won_sort_name', 'sort by game name')
-    if iced_lan(g.raw()) != (1, 1):
-        raise RuntimeError('Sorting lost the selected game')
-    missing = 'nomatch' if 'nomatch' not in name.lower() else name + 'x'
-    g.itype('won_filter_name', missing, 'filter out this game')
-    g.wait_lobby(lambda _: iced_lan(g.raw()) == (0, 0) and
-                 not any(w['key'] == 'lan_game_row_0' for w in g.state()['iced'].values()),
-                 'the filtered game hidden and deselected', 10)
-    g.capture('lan-filter-hidden')
-    g.itype('won_filter_name', name[:4], 'match part of the hosted game name')
-    g.iced_widget('lan_game_row_0', 'game matching the name filter')
-    if iced_lan(g.raw()) != (0, 0):
-        raise RuntimeError('Showing the filtered game restored a stale selection')
-    g.capture('lan-filter-visible')
-    g.itype('won_filter_name', '', 'clear the game name filter')
-
-
-def join_game(g, name, timeout, password=False, browser_filters=False):
-    """Waits for the iced LAN list to show a game (Refresh every 20 s), selects the first and joins it."""
-    end = time.monotonic() + timeout
-    last_refresh = time.monotonic()
-    while not any(w['key'] == 'lan_game_row_0' for w in g.state()['iced'].values()):
-        g.check_alive()
-        if time.monotonic() > end:
-            raise RuntimeError(f'[{g.label}] no LAN game appeared in {timeout} s in the iced list')
-        if time.monotonic() - last_refresh > 20:
-            last_refresh = time.monotonic()
-            g.iclick('lan_refresh', 'Refresh')
-        time.sleep(1)
-    g.capture('lan-list')
-    if browser_filters:
-        check_browser_filters(g, name)
-    if password:
-        join_password(g)
-    else:
-        select_joinable_game(g, 'the join')
-        g.iclick('lan_join', 'Join Game')
-    st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1, 'the joined game', 90)
-    if name and st['lobby']['name'] != name:
-        raise RuntimeError(f'[{g.label}] joined {st["lobby"]["name"]!r}, not {name!r}')
-    g.note(f'LOBBY joined {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
-    g.iced_widget('ws_ready', 'the iced game room')
-    time.sleep(1)
-    g.capture('staging-joiner')
 
 
 def play(a, ends, out, summary):
@@ -1035,6 +725,11 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password):
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
     host.capture('staging-ready')
     capture_staging_team_chat(host, joiner)
+    if a.lobby_only:
+        if a.launch_holds:
+            launch_holds(host, joiner, a, lambda: host.iclick('ws_launch', 'Start Game'), summary)
+        summary['result'] = 'PASS'
+        return
     host.iclick('ws_launch', 'Start Game')
     for g in ends:
         g.wait_net(lambda s: s['launched'] >= 1, 'the launch handed to the game', 60)
@@ -1081,8 +776,6 @@ def exercise(a):
     wait_lobby_port_free(getattr(a, 'slot', None))
     tree = fixture_game.data_tree(a)
     pins = fixture_game.stage(a, tree)
-    if getattr(a, 'lobby_only', False):
-        write_fixture_saves()
     summary = dict(exercise='lan-game', exe=str(a.exe), data=str(tree),
                    config=pins, started=time.strftime('%Y-%m-%d %H:%M:%S'),
                    result='FAIL', game_name=a.game_name)
@@ -1093,13 +786,11 @@ def exercise(a):
         time.sleep(3)   # the game log's name is the start second
         joiner = End(a, out, 'joiner')
         ends.append(joiner)
-        won = a.won
-        summary['protocol'] = 'won' if won else 'lobby'
+        summary['protocol'] = 'lobby'
         open_lan_screen(host)
-        if not won:
-            st = host.wait_net(lambda s: s['page'] == 1, 'the LAN page on the lobby protocol (lan.protocol default)')
-            host.note(f'LOBBY the LAN page runs on the lobby protocol: {st}')
-        (capture_lobby_tabs if won else net_lobby_tabs)(host)
+        st = host.wait_net(lambda s: s['page'] == 1, 'the LAN page on the lobby protocol')
+        host.note(f'LOBBY the LAN page runs on the lobby protocol: {st}')
+        net_lobby_tabs(host)
         open_lan_screen(joiner)
         summary['switches'] = {g.label: fixture_game.switches_taken(g, a) for g in ends}   # the slot's port offset
         summary['iced'] = True
@@ -1108,51 +799,7 @@ def exercise(a):
         summary['password_join'] = bool(password)
         set_lan_name(host, 'lanhost')
         set_lan_name(joiner, 'lanjoiner')
-        if not won:
-            exercise_lobby(a, host, joiner, ends, out, summary, password)
-            return summary
-        host_game(host, a.game_name, password=password)
-        if getattr(a, 'lobby_only', False):
-            direct_connect_check(joiner)
-        summary['browser_filters'] = getattr(a, 'browser_filters', False)
-        join_game(joiner, a.game_name, a.discovery_timeout, password=bool(password),
-                  browser_filters=summary['browser_filters'])
-        st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
-        host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')
-        summary['staging'] = dict(host=st['lobby'], joiner=joiner.lobby()['lobby'])
-        for g in (host, joiner):
-            check_staging_tabs(g, st['lobby']['name'], g is host)
-        summary['staging_tabs'] = True
-        if getattr(a, 'chat_smoke', False):
-            check_staging_observers(host, joiner)
-            summary['observe_smoke'] = True
-        joiner.iclick('ws_ready', 'Ready')
-        joiner.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['ready'] == 1, 'the joiner ready', 30)
-        host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)
-        host.capture('staging-ready')
-        capture_staging_team_chat(host, joiner)
-        if getattr(a, 'chat_smoke', False):
-            check_staging_chat(host, joiner)
-            summary['chat_smoke'] = True
-        if getattr(a, 'lobby_only', False):
-            capture_file_dialog(host)
-            capture_leave_confirm(host)
-            if getattr(a, 'launch_holds', False):
-                launch_holds(host, joiner, a, lambda: host.iclick('ws_launch', 'Start Game'), summary)
-            summary['result'] = 'PASS'
-        else:
-            host.iclick('ws_launch', 'Start Game')
-            for g in ends:
-                # The lobby loop stops updating its snapshot when the game takes over.
-                st = g.wait(lambda s: s['form'] in (SPLASH, GAME), 'loading or running the LAN game', 180)
-                if LEGACY_GAME_FORM in st['stack']:
-                    raise RuntimeError(f'[{g.label}] obsolete lobby return form during launch: {st["stack"]}')
-                g.note(f'GAME launch; forms {st["stack"]}')
-            play(a, ends, out, summary)
-            if getattr(a, 'return_via_summary', False):
-                return_via_summary(joiner)
-                summary['return_via_summary'] = True
-            summary['result'] = 'PASS'
+        exercise_lobby(a, host, joiner, ends, out, summary, password)
     except Exception as e:
         summary['error'] = str(e)
         print(f'FAIL {e}', flush=True)
@@ -1196,9 +843,7 @@ def main():
     ap.add_argument('--chat-smoke', action='store_true',
                     help='verify LAN observer toggles, staging commands and private delivery through the iced controls')
     ap.add_argument('--lobby-only', action='store_true',
-                    help='stop with PASS after capturing the LAN/WON lobby and staging screens (for iced_compare --exercise won)')
-    ap.add_argument('--browser-filters', action='store_true',
-                    help='query the host details, sort a selected game, hide it with a filter, then restore the row and join')
+                    help='stop with PASS after capturing the LAN lobby and staging screens (for iced_compare --exercise won)')
     ap.add_argument('--password-join', action='store_true',
                     help='host the game with a password; the joiner is asked for it, gives a wrong one first (the '
                          'lobby\'s message box), then the right one (iced_compare --exercise won captures both)')
@@ -1211,8 +856,6 @@ def main():
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--direct-join', action='store_true',
                     help='the joiner adds the host\'s address (127.0.0.1) on the Direct Connect tab and joins by it')
-    ap.add_argument('--won', action='store_true',
-                    help='the WON LAN lobby (lan.protocol: won) and its fixture lines (for iced_compare --exercise won)')
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
@@ -1227,12 +870,6 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
-    if not a.won and (a.lobby_only or a.launch_holds or a.browser_filters):
-        ap.error('--lobby-only, --launch-holds and --browser-filters drive the WON LAN lobby: add --won')
-    if a.won and a.direct_join:
-        ap.error('--direct-join is the lobby protocol\'s')
-    if a.won:
-        a.config.append('lan.protocol=won')
     if not a.exe.exists():
         ap.error(f'{a.exe} does not exist: python -I tools/build_game.py --test-profile')
     a.out_kind = 'lan_game'
