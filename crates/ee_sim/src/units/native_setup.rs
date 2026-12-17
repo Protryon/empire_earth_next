@@ -19,6 +19,8 @@ use crate::{
 
 #[path = "native_areas.rs"]
 mod native_areas;
+#[path = "native_calamities.rs"]
+mod native_calamities;
 #[path = "native_cp.rs"]
 mod native_cp;
 #[path = "native_effects.rs"]
@@ -49,6 +51,7 @@ pub struct NativeSetup {
     terrain: Option<native_terrain::TerrainInputs>,
     counters: [u32; 8],
     phase: Phase,
+    calamities_staged: bool,
     version: (u32, u32),
     pending_trim: Vec<SavedUnitId>,
     pending_event_sight: Vec<(PlayerId, [i32; 2])>,
@@ -235,6 +238,7 @@ impl NativePlayers {
             world,
             pending: self,
             phase: Phase::Players,
+            calamities_staged: false,
             terrain: None,
             counters,
             version: header.version,
