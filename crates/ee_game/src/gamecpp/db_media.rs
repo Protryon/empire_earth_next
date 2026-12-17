@@ -191,7 +191,9 @@ fn use_count(usage: &MediaUse) -> u32 {
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
     // SAFETY: a live GE texture held by the database media tables
-    unsafe { TextureShell::from_handle(texture) }.expect("a texture").dereference();
+    unsafe { TextureShell::from_handle(texture) }
+        .expect("a texture")
+        .dereference(&mut ee_render::ge::cppobj::outer_gx());
 }
 
 /// `gTexturePixelDepth`.

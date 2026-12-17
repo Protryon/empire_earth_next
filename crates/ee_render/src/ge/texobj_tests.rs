@@ -346,16 +346,16 @@ impl Replay {
         let ret: Vec<u8> = match t[1] {
             b"free" => {
                 // SAFETY: the manager's last use
-                drop(unsafe { Box::from_raw(self.mgr) });
+                unsafe { Box::from_raw(self.mgr) }.destroy(&mut crate::ge::cppobj::outer_gx());
                 Vec::new()
             }
             b"load" | b"reload" => {
                 let (_, name, after) = split_named(&line);
                 let d = Self::description(&after);
                 if t[1] == b"load" {
-                    tok(m.load(&name, &d).unwrap_or(0))
+                    tok(m.load(&mut crate::ge::cppobj::outer_gx(), &name, &d).unwrap_or(0))
                 } else {
-                    code(m.reload(&name, &d))
+                    code(m.reload(&mut crate::ge::cppobj::outer_gx(), &name, &d))
                 }
             }
             b"make" => tok(m.make(id(t[2]))),
@@ -363,9 +363,9 @@ impl Replay {
                 m.promote(id(t[2]));
                 b"0".to_vec()
             }
-            b"refresh_all" => code(m.refresh_all()),
-            b"remove" => code(m.remove(id(t[2]))),
-            b"remove_all" => code(m.remove_all()),
+            b"refresh_all" => code(m.refresh_all(&mut crate::ge::cppobj::outer_gx())),
+            b"remove" => code(m.remove(&mut crate::ge::cppobj::outer_gx(), id(t[2]))),
+            b"remove_all" => code(m.remove_all(&mut crate::ge::cppobj::outer_gx())),
             b"set_path" => {
                 m.set_path(MockPath::of(t[2]).as_ref());
                 Vec::new()
@@ -571,15 +571,15 @@ impl ManagerHost for Mock {
     fn texture_reference(&self, texture: usize) {
         replay().expect(&cat(&[b"Reference ", &tok(texture)]));
     }
-    fn texture_release(&self, texture: usize) {
+    fn texture_release(&self, _gx: &mut dyn Gx, texture: usize) {
         replay().expect(&cat(&[b"BaseDereference ", &tok(texture)]));
     }
-    fn texture_dereference(&self, texture: usize) {
+    fn texture_dereference(&self, _gx: &mut dyn Gx, texture: usize) {
         let r = replay();
         r.expect(&cat(&[b"TexDereference ", &tok(texture)]));
         r.nested();
     }
-    fn texture_load(&self, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
+    fn texture_load(&self, _gx: &mut dyn Gx, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
         replay().load(texture, load, screen)
     }
     fn texture_facts(&self, texture: usize) -> TextureFacts {
@@ -653,7 +653,7 @@ impl ManagerHost for Mock {
         d.is_3d_renderable = s[3] != 0;
         d.is_transparency_enabled = s[4] != 0;
     }
-    fn texture_recreate(&self, texture: usize, screen: usize) -> i32 {
+    fn texture_recreate(&self, _gx: &mut dyn Gx, texture: usize, screen: usize) -> i32 {
         let r = replay().expect_answer(&cat(&[b"TexRecreate ", &tok(texture), b" ", &tok(screen)]));
         num(&r[0]) as i32
     }

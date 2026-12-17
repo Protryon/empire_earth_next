@@ -13,6 +13,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use crate::dx7::api::Gx;
 use crate::ge::cppobj::{ScreenShell, SurfaceShell};
 use crate::ge::viewport::GeViewport;
 
@@ -139,9 +140,9 @@ pub trait RasterizerHost: Sync {
     /// (`AddValidScreen`'s), in their order, as fresh screen records.
     fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>);
     /// `surface->Dereference()`.
-    fn surface_release(&self, surface: usize);
+    fn surface_release(&self, gx: &mut dyn Gx, surface: usize);
     /// `texture->Dereference()` (GETexture's own).
-    fn texture_dereference(&self, texture: usize);
+    fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize);
 }
 
 /// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
@@ -174,15 +175,15 @@ impl RasterizerHost for GameRasterizerHost {
         let (status, screens) = unsafe { (*game.dx7).activate_rasterizer() };
         (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
-    fn surface_release(&self, surface: usize) {
+    fn surface_release(&self, gx: &mut dyn Gx, surface: usize) {
         // SAFETY: a surface a screen record holds referenced
         let shared = unsafe { crate::ge::cppobj::Shared::from_handle(surface) };
-        shared.expect("a surface").release();
+        shared.expect("a surface").release(gx);
     }
-    fn texture_dereference(&self, texture: usize) {
+    fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize) {
         // SAFETY: the texture a screen record holds referenced
         let shell = unsafe { crate::ge::cppobj::TextureShell::from_handle(texture) };
-        shell.expect("a texture").dereference();
+        shell.expect("a texture").dereference(gx);
     }
 }
 
@@ -300,13 +301,13 @@ impl EeGeRasterizer {
     }
 
     /// `Deactivate()`: every screen's record deleted (releasing its surfaces and texture), no active rasterizer.
-    pub fn deactivate(&mut self) {
+    pub fn deactivate(&mut self, gx: &mut dyn Gx) {
         for state in std::mem::take(&mut self.screens) {
             for surface in [state.primary_surface, state.secondary_surface, state.render_target].into_iter().flatten() {
-                self.host.surface_release(surface.handle());
+                self.host.surface_release(gx, surface.handle());
             }
             if !state.texture.is_null() {
-                self.host.texture_dereference(state.texture as usize);
+                self.host.texture_dereference(gx, state.texture as usize);
             }
         }
         ACTIVE.store(0, Ordering::SeqCst);

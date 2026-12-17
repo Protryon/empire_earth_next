@@ -48223,3 +48223,16 @@ reset came before the joiner's connection). The reset now empties each slot and 
   `'static` in tests).
 - `git add <path>` of a file already removed with `git rm` fails ("pathspec did not match"). When chained with
   `&&` it skips the commit, and the next `git add -A` folds both slices into one commit.
+
+## Typed handles across a seam, and a global's symbol list (r4-ge round 5, 2026-12-17)
+
+- A seam call can't take a reference to another crate's type. The test fake needs `FakeArg`, and the orphan rule
+  forbids implementing it for `&mut ForeignType`. When only one host makes the call (the world checksum's per-player
+  part), pass a closure to the generic body instead of a seam method, and the test records the calls itself.
+- An `Option<NonZeroUsize>` newtype (`RasterizerId`) replaces a `*mut c_void` global with no change to the message
+  payloads: `address()` / `from_address()` at the one place a `usize` crosses, `None` where the C++ had null.
+- Removing an `ee_globals!` entry also changes `symbols_are_msvc_names`. Move the name to its retired list and
+  lower the count in the same commit.
+- Worktrees share their remote-tracking refs. A ratchet against `origin/rust` taken minutes after a merge can compare
+  against a newer rust that another lane fetched, and report every crate's unmerged differences. Merge again before
+  reading a ratchet failure.
