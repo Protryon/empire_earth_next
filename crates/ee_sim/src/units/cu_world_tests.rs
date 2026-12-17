@@ -1278,3 +1278,52 @@ fn holding_again_adds_a_growth_reference_without_releasing_the_parent() {
     assert_eq!(world.units().holders(child), Some(3));
     assert_eq!(world.units().get(parent).unwrap().complex.mHeldUnits, [Some(child), Some(child)]);
 }
+
+#[test]
+fn effect_cleanup_keeps_each_list_visible_until_its_release_returns() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let generated = crate::ids::AreaEffectHandle::from_raw(1).unwrap();
+    let affecting = crate::ids::AreaEffectHandle::from_raw(2).unwrap();
+    world.units_mut().get_mut(id).unwrap().complex.mAreaEffects.items.push(generated);
+    let mut copy = UnitEffects::copy_source(unit);
+    let Some(EffectWork::Release(links)) = copy.advance(&mut world) else { panic!("generated first") };
+    assert_eq!(links.items, [generated]);
+    let fields = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(fields.mAreaEffects.items, [generated]);
+    // Releasing the generated effect changed the affecting list.
+    fields.mAffectingAreaEffects.items.push(affecting);
+    let Some(EffectWork::Release(links)) = copy.advance(&mut world) else { panic!("affecting second") };
+    assert_eq!(links.items, [affecting]);
+    let fields = &world.units().get(id).unwrap().complex;
+    assert!(fields.mAreaEffects.items.is_empty());
+    assert_eq!(fields.mAffectingAreaEffects.items, [affecting]);
+    assert!(copy.advance(&mut world).is_none());
+    assert!(world.units().get(id).unwrap().complex.mAffectingAreaEffects.items.is_empty());
+
+    // A death with no affecting entries reaches the generated list in this edit.
+    world.units_mut().get_mut(id).unwrap().complex.mAreaEffects.items.push(generated);
+    let mut death = UnitEffects::death(unit);
+    let Some(EffectWork::Release(links)) = death.advance(&mut world) else { panic!("generated after strongest") };
+    assert_eq!(links.items, [generated]);
+    assert!(death.advance(&mut world).is_none());
+    assert!(world.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
+}
+
+#[test]
+fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missing() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [0, 0, 0, 4];
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let (id, unit) = world.units_mut().insert(source, false);
+    let session = TestOwner(std::sync::Mutex::new(world));
+    let owner: &dyn GameWorld = &session;
+    let mut pass = UnitEffects::rebuild(unit);
+    let install = owner.update(|w| pass.advance(w)).unwrap();
+    install.deliver(owner);
+    assert!(owner.update(|w| pass.advance(w)).is_none());
+    assert_eq!(owner.inspect(|w| w.units().get(id).unwrap().complex.mNumAreaEffects), 1);
+}

@@ -569,8 +569,13 @@ pub fn copy_from<H: CuHost + ?Sized>(
     });
     s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them
-    s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
-    s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
+    #[cfg(not(test))]
+    super::cu_world::UnitEffects::copy_source(other).run(s.h.world_owner());
+    #[cfg(test)]
+    {
+        s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
+        s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
+    }
     let container = copy_records(s.h, pair, |records| {
         records.copy(CopyStep::Production);
         records.retain(Query::HomeBase);
@@ -976,7 +981,7 @@ pub fn init<H: CuHost + ?Sized>(
     #[cfg(not(test))]
     UnitReset::Init(goal_queues as usize).run(h.world_owner(), Some(unit), Some((class, player)));
     #[cfg(not(test))]
-    super::cu_world::install_effects(h, unit, Some(InitialPlacement { class, placement, player }));
+    super::cu_world::UnitEffects::place(unit, InitialPlacement { class, placement, player }).run(h.world_owner());
     #[cfg(test)]
     {
         let s = &mut S { h, unit };
