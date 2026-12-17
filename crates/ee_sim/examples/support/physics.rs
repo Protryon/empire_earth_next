@@ -99,6 +99,11 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
         stats.fields.mRange = 1.;
         let mut data = world.data().as_ref().clone();
         data.hit_factors[0][0] = 1.;
+        // A zero high-ground threshold treats level ground as elevated,
+        // so a default zero height multiplier collapses hits to minimum damage.
+        for row in [EEWorldConstant::kWorldHighGroundHeight, EEWorldConstant::kWorldLowGroundHeight] {
+            data.world_entries[row as usize].mFloatValue = 1.;
+        }
         world.install_data(data.into());
         DamageTables::build(&[[100; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(world);
         let mut other = UnitClassUpgrade::new(Some(id));

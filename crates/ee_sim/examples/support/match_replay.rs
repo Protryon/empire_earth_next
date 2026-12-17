@@ -659,9 +659,9 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
             let worker = world.units().get_by_saved(WORKER).unwrap();
             let target = world.units().get_by_saved(guard).unwrap();
             assert_eq!(worker.unit.mHitPoints, 50);
-            assert_eq!(target.unit.mHitPoints, 49);
+            assert_eq!(target.unit.mHitPoints, 46);
             let enemy = world.player(opponent()).unwrap();
-            assert_eq!(enemy.fields.mDamageFrom[1], 1);
+            assert_eq!(enemy.fields.mDamageFrom[1], 4);
             let cp = enemy.computer().unwrap();
             assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), [9, 9]);
             assert!(cp.fields.lists().zones.is_empty(), "home defense should not mark a retreat zone");
