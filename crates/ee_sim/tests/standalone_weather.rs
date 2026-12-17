@@ -141,8 +141,8 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
         }
         assert_eq!(live.store.update(World::take_outputs), loaded.store.update(World::take_outputs));
     }
-    assert!(a.environment.active_storm_handles().is_empty());
-    assert!(b.environment.active_storm_handles().is_empty());
+    assert!(a.environment.active_storm_states().is_empty());
+    assert!(b.environment.active_storm_states().is_empty());
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn reverse_sweep_releases_snow_before_the_rain_probe_and_wind_draw() {
     assert!(rain.output.reset_color);
     assert!(!env.in_snow([2, 2]));
     assert!(env.storm_state(3, 22).is_none());
-    assert_eq!(env.active_storm_handles(), [21]);
+    assert_eq!(env.storm_handles(3), [21]);
 
     // Expiration freed a slot. The successful rain probe takes two draws
     // without spawning another storm. Wind must receive the third.
