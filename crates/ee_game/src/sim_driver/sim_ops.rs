@@ -153,15 +153,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
     Some(r)
 }
 
-/// `u != NULL ? u->GetUnitID() : 0` (the record's id).
-pub(super) fn unit_id(u: usize) -> i64 {
-    if u == 0 {
-        0
-    } else {
-        gc::records::rts(u).mUnitID as i64
-    }
-}
-
 /// The complex unit's physical model's location (`mPhysicalModel.GetLocation()`, copied).
 pub fn location(cx: usize) -> GeTransformation {
     gc::records::with_unit_in(crate::sim_world::cell(), cx, |unit| unit.physical_model.location)

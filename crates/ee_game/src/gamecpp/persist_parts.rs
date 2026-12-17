@@ -901,9 +901,13 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     let Some(owner) = owner else { return 0 };
-    let list = save_active_calamities(&owner.calamities, file);
-    // Resolve the held IDs before any file operation can reenter the world.
-    source.inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units())).save(
+    // Contagion helpers refer to the indices of the same ordered cast list.
+    // Capture both before entering the legacy file writer.
+    let (list, contagions) = source.inspect(std::panic::Location::caller(), |world| {
+        (world.active_casts.active_handles(), world.contagions.archive(world.units()))
+    });
+    save_active_calamities(&owner.calamities, &list, file);
+    contagions.save(
         &mut crate::gamecpp::calamity_io::GameContagion,
         file.0,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
@@ -914,20 +918,18 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
 /// The file writer obtains the current ID from the retained unit. A
 /// pending disaster unit can gain an ID after binding. Updating the cast's
 /// cached ID here would change the simulation checksum just by saving.
-fn save_active_calamities(active: &ee_sim::tech::calamity_record::Calamities, file: Pf) -> Vec<P> {
-    let list = active.active_handles();
+fn save_active_calamities(classes: &ee_sim::tech::calamity_record::Calamities, list: &[P], file: Pf) {
     file.write_long(list.len() as i32);
-    for &calamity in &list {
-        let found = active.class_index(super::records::cal_links(calamity).mClass as u64).is_some();
+    for &calamity in list {
+        let found = classes.class_index(super::records::cal_links(calamity).mClass as u64).is_some();
         verify(
             found,
             349,
             c"EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)",
         );
         // SAFETY: a live calamity and the open file (EECalamity::Save)
-        super::calamity_io_call(active, calamity, file.0, false);
+        super::calamity_io_call(classes, calamity, file.0, false);
     }
-    list
 }
 
 // ---------------------------------------------------------------------------------------------- the checksum
@@ -1089,29 +1091,30 @@ mod tests {
 
     #[test]
     fn a_staged_calamity_chunk_cannot_alias_the_live_session() {
-        use ee_sim::world::environment::Environment;
         use std::sync::Arc;
         let live = new_calamities();
         let pending = new_calamities();
-        let first = Arc::new(Environment::default());
-        let second = Arc::new(Environment::default());
-        let activate = |env: &Environment| {
+        let mut first = ee_sim::World::new();
+        let mut second = ee_sim::World::new();
+        let activate = |world: &mut ee_sim::World| {
             let class = ee_sim::tech::calamity_class::ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
             let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());
             head.links.mClass = class.handle as usize;
-            env.calamities.activate_order(head, &class).0
+            world.active_casts.activate_order(head, &class).0
         };
-        let live_handle = activate(&first);
-        let pending_handle = activate(&second);
+        let live_handle = activate(&mut first);
+        let pending_handle = activate(&mut second);
         assert_ne!(live_handle, pending_handle);
-        pch(live).owner = Some(first);
+        pch(live).owner = Some(first.shared.environment.clone());
         assert!(calamity_owner(pending).is_none());
         let in_flight = calamity_owner(live).unwrap();
         let retired = Arc::downgrade(&in_flight);
         delete_calamities(live);
-        pch(pending).owner = Some(second);
-        assert_eq!(in_flight.calamities.active_handles(), [live_handle]);
-        assert_eq!(calamity_owner(pending).unwrap().calamities.active_handles(), [pending_handle]);
+        pch(pending).owner = Some(second.shared.environment.clone());
+        assert!(!Arc::ptr_eq(&in_flight, &calamity_owner(pending).unwrap()));
+        assert_eq!(first.active_casts.active_handles(), [live_handle]);
+        drop(first);
+        assert_eq!(second.active_casts.active_handles(), [pending_handle]);
         drop(in_flight);
         assert!(retired.upgrade().is_none());
         delete_calamities(pending);
@@ -1170,21 +1173,23 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
         let (key, target) = world.units_mut().insert(unit, false);
-        let db = ee_sim::tech::calamity_record::Calamities::default();
+        let db = world.shared.environment.calamities.clone();
         db.replace_classes(vec![Some(snapshot)]);
         let mut storm = Box::new(CalamityHead::empty());
         storm.links.mClass = class;
         storm.links.mTargetUnit = target as usize;
         storm.fields.mHasTargetUnit = true;
-        let (handle, _) = db.activate_order(storm, &snapshot);
+        let (handle, _) = world.active_casts.activate_order(storm, &snapshot);
         // The roster assigns an ID after the pending storm is bound.
         world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037;
-        let checksum = db.sync_checksum();
+        let checksum = world.active_casts.sync_checksum();
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = Pf(memory.handle());
-        assert_eq!(save_active_calamities(&db, file), [handle]);
+        let handles = world.active_casts.active_handles();
+        assert_eq!(handles, [handle]);
+        save_active_calamities(&db, &handles, file);
         assert_eq!(crate::gamecpp::records::cal_mut(handle).mTargetUnitID, u32::MAX);
-        assert_eq!(db.sync_checksum(), checksum);
+        assert_eq!(world.active_casts.sync_checksum(), checksum);
 
         crate::gamecpp::mem_file_rewind(file.0);
         let mut count = 0;
