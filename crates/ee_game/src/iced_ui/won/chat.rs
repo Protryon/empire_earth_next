@@ -1,5 +1,5 @@
 //! ChatCtrl.cfg gives each input its own 100 sent lines and a 256-character limit.
-use ee_won_lobby::lanview::WhisperTarget;
+use crate::lobby::types::WhisperTarget;
 use std::collections::VecDeque;
 
 /// Result of parsing a chat input line (a whisper: `/<whisper command> <user> <msg>`).
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn typed_whisper_binds_at_the_delimiter_even_after_erasing_the_body() {
         let mut field = ChatInput::default();
-        let original = WhisperTarget { id: ee_won_lobby::lanview::ClientId(7), user_id: 22, name: "Mara".into() };
+        let original = WhisperTarget { id: crate::lobby::types::ClientId(7), user_id: 22, name: "Mara".into() };
         let replacement = WhisperTarget { user_id: 33, ..original.clone() };
         field.edit_message("/tell Mara ".into(), "w", "", None, |_| Some(original.clone()));
         assert!(parse_chat_input(&field.value, "w").is_none());

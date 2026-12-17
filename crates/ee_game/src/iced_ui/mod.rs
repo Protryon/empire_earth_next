@@ -66,6 +66,14 @@ pub fn lannet_line() -> String {
     won::lan_protocol_live::lannet_line()
 }
 
+/// The fixture's names of the lobby's view and of its dialog on top (its `wonstate` line).
+pub fn lobby_view_names() -> (&'static str, &'static str) {
+    #[cfg(not(test))]
+    return (won::subview_name(), won::dialog_name());
+    #[cfg(test)]
+    ("none", "none")
+}
+
 /// The LAN lobby's launch hand-off: the lobby launch code installs itself here.
 pub use won::lan_launch;
 
@@ -854,7 +862,7 @@ fn pop_screen(activate_below: bool) -> bool {
             if screen == ScreenId::PostGame {
                 crate::screens::post_game_ffi::closed();
                 if entry.resume_lobby {
-                    crate::won_glue::post_return_from_game();
+                    crate::lobby::shell::post_return_from_game();
                 }
             }
             #[cfg(not(test))]

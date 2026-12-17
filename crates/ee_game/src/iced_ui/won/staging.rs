@@ -1,8 +1,8 @@
 //! The staging screen's live model (`won_staging.rs`): the lobby service's staging room (the Internet page's or the
-//! LAN page's), its texts through `ee_won_lobby::lobbystrings`, the map types from the game's random map generators
+//! LAN page's), its texts through `crate::lobby::strings`, the map types from the game's random map generators
 //! (as the old GUI's map type combo, `EELobbyFillMapTypeCombo`) and the game's player colours.
 
-use ee_won_lobby::lobbystrings;
+use crate::lobby::strings;
 
 use super::super::won_staging as ws;
 
@@ -10,7 +10,7 @@ use super::super::won_staging as ws;
 const PLAYER_COLORS: usize = 16;
 
 fn texts() -> ws::Texts {
-    ws::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned))
+    ws::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned))
 }
 
 fn map_types() -> Vec<String> {

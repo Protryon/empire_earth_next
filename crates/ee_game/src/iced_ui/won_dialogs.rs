@@ -10,11 +10,11 @@
 //! 6. [`LobbyFileDialog`] (`EELobbyFileDialog`): Multiplayer saved-game list, Load, Delete (with nested Yes/No confirmation), Cancel.
 //! 7. [`StatusDialog`], [`ConfirmDialog`] (OK/Cancel & Yes/No), and [`ErrorScreen`] (`errscreen.rs`).
 //!
-//! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `ee_won_lobby::lobbystrings`); a dialog's own
+//! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `crate::lobby::strings`); a dialog's own
 //! title and details (a status wait's, a message box's) come with it from the lobby.
 
+use crate::lobby::types::{CreateGame, GameAccess};
 use ee_iced::{ButtonSkin, Element, FlatButton, ProbeWrap, SkinnedButton, UiRenderer};
-use ee_won_lobby::lanview::{CreateGame, GameAccess};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, text, text_input, Space, Stack};
 
@@ -90,7 +90,7 @@ const FILE_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
     "won_file_row_15",
 ];
 
-/// The lobby's texts the dialogs show, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
+/// The lobby's texts the dialogs show, from its resource files (`crate::lobby::strings`, the old GUI's ids:
 /// `resource.name`). A dialog's own title and details (a status wait's, a message box's) come with the dialog,
 /// already resolved by the lobby.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -596,7 +596,7 @@ impl ChooseNetworkAdapterDialog {
         ChooseNetworkAdapterDialog { adapters: detected, selected, local_host }
     }
 
-    /// The lobby's dialog as it lists its rows (`ee_won_lobby::lanview::adapter_dialog`): its order and selection.
+    /// The lobby's dialog as it lists its rows (`lobby::shell::ask_adapter`): its order and selection.
     pub fn from_lobby(adapters: Vec<NetworkAdapterEntry>, selected: Option<usize>) -> Self {
         let selected = selected.filter(|&i| i < adapters.len());
         ChooseNetworkAdapterDialog { adapters, selected, local_host: 0 }
@@ -719,7 +719,7 @@ impl LobbyFileDialog {
         LobbyFileDialog { files, selected: None }
     }
 
-    /// The lobby's dialog as it lists its entries (`ee_won_lobby::lanview::file_dialog`).
+    /// The lobby's dialog as it lists its entries.
     pub fn from_lobby(files: Vec<String>, selected: Option<usize>) -> Self {
         let selected = selected.filter(|&i| i < files.len());
         LobbyFileDialog { files, selected }

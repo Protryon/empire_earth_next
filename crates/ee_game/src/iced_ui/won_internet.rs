@@ -21,9 +21,9 @@ pub mod users;
 
 use super::won::chat::{parse_chat_commands, with_history, ChatInput, Recall};
 pub use super::won::chat::{parse_chat_input, whisper_commands, ParsedChat};
+use crate::lobby::types::{InternetFriend, InternetFriendAction};
+use crate::lobby::types::{InternetTab, WhisperTarget};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{InternetFriend, InternetFriendAction};
-use ee_won_lobby::lanview::{InternetTab, WhisperTarget};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
@@ -47,7 +47,7 @@ pub const MAX_PROBED_GAMES: usize = 16;
 /// Maximum number of player rows probed in the Player List sidebar.
 pub const MAX_PROBED_PLAYERS: usize = 16;
 
-/// The lobby's texts the screens show, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
+/// The lobby's texts the screens show, from its resource files (`crate::lobby::strings`, the old GUI's ids:
 /// `resource.name`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
@@ -387,7 +387,7 @@ fn fill_marks(template: &str, l1: &str, l2: &str, s1: &str) -> String {
 }
 
 fn fill_marks_with_room(template: &str, l1: &str, l2: &str, l3: &str, s1: &str) -> String {
-    ee_won_lobby::lobbystrings::chat_line(template, [l1, l2, l3], [s1, ""])
+    crate::lobby::strings::chat_line(template, [l1, l2, l3], [s1, ""])
 }
 
 /// Why a form cannot be sent (its text: [`Texts::error`]).
@@ -582,7 +582,7 @@ impl ChatChannel {
 /// One chat room in the Room List sidebar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WonRoomRow {
-    pub id: ee_won_lobby::lanview::RoomId,
+    pub id: crate::lobby::types::RoomId,
     pub name: String,
     pub user_count: u16,
     pub max_users: u16,
@@ -633,7 +633,7 @@ impl WonGameRow {
 /// One player in the Internet Lobby Player List sidebar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WonPlayerRow {
-    pub options: ee_won_lobby::lanview::PlayerOptions,
+    pub options: crate::lobby::types::PlayerOptions,
     pub id: u16,
     pub name: String,
     pub is_friend: bool,
@@ -646,7 +646,7 @@ pub struct WonPlayerRow {
 impl WonPlayerRow {
     fn whisper_target(&self) -> WhisperTarget {
         WhisperTarget {
-            id: ee_won_lobby::lanview::ClientId(self.id),
+            id: crate::lobby::types::ClientId(self.id),
             user_id: self.options.user_id,
             name: self.name.clone(),
         }
@@ -801,7 +801,7 @@ impl CreateAccountForm {
         if self.rules == AccountRules::Lobby {
             return true;
         }
-        ee_won_lobby::lanview::is_valid_birth_date(
+        crate::lobby::types::is_valid_birth_date(
             self.birth_month.parse().unwrap_or_default(),
             self.birth_day.parse().unwrap_or_default(),
             self.birth_year.parse().unwrap_or_default(),
@@ -844,7 +844,7 @@ pub trait WonInternetHost {
     /// The lobby's texts (UI thread).
     fn texts(&mut self) -> Texts;
     fn connection_status(&mut self) -> ConnectionStatus;
-    fn init_warning(&mut self) -> Option<ee_won_lobby::lanview::InitWarning> {
+    fn init_warning(&mut self) -> Option<crate::lobby::types::InitWarning> {
         None
     }
     fn motd(&mut self) -> String;
@@ -853,7 +853,7 @@ pub trait WonInternetHost {
     fn is_logged_in(&mut self) -> bool;
     fn tou_text(&mut self) -> String;
     fn rooms(&mut self) -> Vec<WonRoomRow>;
-    fn current_room(&mut self) -> Option<ee_won_lobby::lanview::RoomId> {
+    fn current_room(&mut self) -> Option<crate::lobby::types::RoomId> {
         None
     }
     fn pending_pings(&mut self) -> usize {
@@ -869,7 +869,7 @@ pub trait WonInternetHost {
         None
     }
     /// Optional authoritative sub-view from the live lobby (None in standalone tests).
-    fn routing_prompt(&mut self) -> Option<(u64, ee_won_lobby::lanview::InternetPrompt)> {
+    fn routing_prompt(&mut self) -> Option<(u64, crate::lobby::types::InternetPrompt)> {
         None
     }
 
@@ -886,9 +886,9 @@ pub struct WonInternetSnapshot {
     pub staging_tab: Option<InternetTab>,
     pub sub_view: WonSubView,
     pub host_sub_view: Option<WonSubView>,
-    pub routing_prompt: Option<(u64, ee_won_lobby::lanview::InternetPrompt)>,
+    pub routing_prompt: Option<(u64, crate::lobby::types::InternetPrompt)>,
     pub connection_status: ConnectionStatus,
-    pub init_warning: Option<ee_won_lobby::lanview::InitWarning>,
+    pub init_warning: Option<crate::lobby::types::InitWarning>,
     pub motd: String,
     pub server_news: String,
     pub username: String,
@@ -897,7 +897,7 @@ pub struct WonInternetSnapshot {
     /// the create account form's rules
     pub account_rules: AccountRules,
     pub rooms: Vec<WonRoomRow>,
-    pub current_room: Option<ee_won_lobby::lanview::RoomId>,
+    pub current_room: Option<crate::lobby::types::RoomId>,
     pub selected_room: Option<usize>,
     pub pending_pings: usize,
     pub games: Vec<WonGameRow>,
@@ -1053,7 +1053,7 @@ pub enum Message {
     SubmitLogin,
     OpenCreateAccount,
     RetryInit,
-    IgnoreInit(ee_won_lobby::lanview::InitWarning),
+    IgnoreInit(crate::lobby::types::InitWarning),
     // Create Account & TOU
     CreateUsernameChanged(String),
     CreatePasswordChanged(String),
@@ -1073,9 +1073,9 @@ pub enum Message {
     ResizePanes(Split),
     ChangeRoom,
     RefreshRooms,
-    PickRoom(ee_won_lobby::lanview::RoomId, String),
+    PickRoom(crate::lobby::types::RoomId, String),
     JoinPickedRoom,
-    SelectRoom(ee_won_lobby::lanview::RoomId, String),
+    SelectRoom(crate::lobby::types::RoomId, String),
     OpenCreateRoomModal,
     CreateRoomNameChanged(String),
     ToggleCreateRoomPassword,
@@ -1117,14 +1117,14 @@ pub enum WonInternetAction {
     OpenCreateAccount,
     BackToMainMenu,
     RetryInit,
-    IgnoreInit(ee_won_lobby::lanview::InitWarning),
+    IgnoreInit(crate::lobby::types::InitWarning),
     Login { username: String, password: String, remember_password: bool },
     CreateAccount { username: String, password: String, email: String, month: u8, day: u8, year: u16, newsletter: bool },
     AcceptTou,
     DeclineTou,
     RefreshRooms,
-    PreviewServer { id: ee_won_lobby::lanview::RoomId, name: String },
-    JoinRoom { room_id: ee_won_lobby::lanview::RoomId, room_name: String },
+    PreviewServer { id: crate::lobby::types::RoomId, name: String },
+    JoinRoom { room_id: crate::lobby::types::RoomId, room_name: String },
     CreateRoom { name: String, password: Option<String> },
     JoinGame { game_id: u32, game_name: String },
     HostGame,
@@ -1137,7 +1137,7 @@ pub enum WonInternetAction {
     SendWhisper { target: WhisperTarget, text: String },
     Reply { target: WhisperTarget, text: String },
     Friend(InternetFriendAction),
-    PlayerMenu { target: users::Target, command: ee_won_lobby::lanview::PlayerCommand },
+    PlayerMenu { target: users::Target, command: crate::lobby::types::PlayerCommand },
     AddFriend(users::Target),
     ToggleIgnore { target: users::Target, ignored: bool },
     Logout,
@@ -1421,7 +1421,7 @@ impl WonRootScreen {
     }
 
     fn apply_routing_prompt(&mut self) {
-        use ee_won_lobby::lanview::InternetPrompt;
+        use crate::lobby::types::InternetPrompt;
         let Some((_, prompt)) = &self.snapshot.routing_prompt else {
             return;
         };

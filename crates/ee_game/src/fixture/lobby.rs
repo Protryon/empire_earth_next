@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use super::host::{self, EeFixtureSink};
-use ee_won_lobby::lanview;
 
 struct Pending {
     snapshot: String, // the last snapshot the lobby thread wrote
@@ -47,39 +46,6 @@ pub fn lobby_command(command: &str) -> (String, i64, i64) {
     (op, a.unwrap_or(0), b.unwrap_or(0))
 }
 
-fn won_dialog_kind_name(kind: Option<lanview::LobbyDialogKind>) -> &'static str {
-    use lanview::LobbyDialogKind as K;
-    match kind {
-        None => "none",
-        Some(K::MessageBox) => "message_box",
-        Some(K::StartupError) => "startup_error",
-        Some(K::YesNo) => "yes_no",
-        Some(K::StatusWait { .. }) => "status_wait",
-        Some(K::TermsOfUse) => "tou",
-        Some(K::AddFriend) => "add_friend",
-        Some(K::Password) => "password",
-        Some(K::LanName) => "lan_name",
-        Some(K::LanPort) => "lan_port",
-        Some(K::ChooseAdapter) => "choose_adapter",
-        Some(K::ConnectWait) => "connect_wait",
-        Some(K::LobbyFile) => "lobby_file",
-        Some(K::CreateGame { .. }) => "create_game",
-        Some(K::DirectConnect) => "direct_connect",
-    }
-}
-
-fn won_subview_name(on_internet: bool, on_lan: bool, on_login: bool) -> &'static str {
-    if on_internet {
-        "internet_lobby"
-    } else if on_lan {
-        "lan"
-    } else if on_login {
-        "login"
-    } else {
-        "none"
-    }
-}
-
 /// Run on the UI thread before the next lobby pass. Consume the request before
 /// invoking any dialog action so nested pumps can service subsequent polls.
 pub fn pump() {
@@ -98,34 +64,34 @@ pub fn pump() {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
 }
 
-fn append_dialog_text(text: &mut String, dialog: &ee_won_lobby::lanview::LobbyDialog) {
-    for message in [&dialog.title, &dialog.details].into_iter().filter(|s| !s.is_empty()) {
+fn append_dialog_text(text: &mut String, title: &str, details: &str) {
+    for message in [title, details].into_iter().filter(|s| !s.is_empty()) {
         text.push_str(&format!("wontext {}\n", lobby_gui_text(message.encode_utf16())));
     }
 }
 
 /// The lobby's page and dialog (a LAN game's state is the `lannet` line's).
 fn model_snapshot() -> String {
+    use crate::lobby::shell;
+    let (subview, dialog) = crate::iced_ui::lobby_view_names();
     let mut text = format!(
         "lobby shown {} screen {} lan {} login {} modal {}\n",
-        u8::from(crate::won_glue::ee_app_won_lobby_state(1)),
-        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type(),
-        u8::from(lanview::on_lan_screen()),
-        u8::from(lanview::on_login_screen()),
-        u8::from(lanview::model_dialog_active()),
+        u8::from(shell::is_shown()),
+        shell::screen_type(),
+        u8::from(shell::on_lan_page()),
+        u8::from(subview == "login"),
+        u8::from(dialog != "none"),
     );
-    let subview = won_subview_name(lanview::on_internet_screen(), lanview::on_lan_screen(), lanview::on_login_screen());
-    let dialog = won_dialog_kind_name(lanview::active_dialog_kind());
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
-    if let Some(dialog) = lanview::active_dialog() {
-        append_dialog_text(&mut text, &dialog);
+    if let Some(shell::Dialog::Message { title, details }) = shell::dialog() {
+        append_dialog_text(&mut text, &title, &details);
     }
     text
 }
 
 /// LobbyPost: the command `s` with sequence number i0 for the lobby thread -> 1, 0 the lobby is not open.
 pub(super) fn post(command: &str, seq: u64) -> i64 {
-    if !crate::won_glue::ee_app_won_lobby_state(0) {
+    if !crate::lobby::shell::is_open() {
         return 0;
     }
     {
@@ -140,7 +106,7 @@ pub(super) fn post(command: &str, seq: u64) -> i64 {
 /// LobbySnapshot: the last snapshot the lobby's own thread took into the sink, and a new one asked for -> 1,
 /// 0 the lobby is not open.
 pub(super) fn snapshot(sink: &mut EeFixtureSink) -> i64 {
-    if !crate::won_glue::ee_app_won_lobby_state(0) {
+    if !crate::lobby::shell::is_open() {
         return 0;
     }
     let text = STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot.clone();
@@ -155,19 +121,11 @@ mod tests {
 
     #[test]
     fn model_prompts_emit_the_title_and_message_without_a_toolkit_window() {
-        use ee_won_lobby::lanview::{LobbyDialog, LobbyDialogKind};
         let mut text = String::new();
-        let mut prompt = LobbyDialog {
-            kind: LobbyDialogKind::StartupError,
-            title: "Lobby Error".into(),
-            details: "Bad | resource\nname".into(),
-        };
-        append_dialog_text(&mut text, &prompt);
+        append_dialog_text(&mut text, "Lobby Error", "Bad | resource\nname");
         assert_eq!(text, "wontext Lobby_Error\nwontext Bad___resource_name\n");
         text.clear();
-        prompt.title.clear();
-        prompt.details.clear();
-        append_dialog_text(&mut text, &prompt);
+        append_dialog_text(&mut text, "", "");
         assert!(text.is_empty());
     }
 
@@ -195,22 +153,5 @@ mod tests {
             model_snapshot(),
             concat!("lobby shown 0 screen 0 lan 0 login 0 modal 0\n", "wonstate subview none dialog none\n")
         );
-    }
-
-    #[test]
-    fn won_state_names_cover_subviews_and_dialogs() {
-        use lanview::LobbyDialogKind as K;
-        assert_eq!(won_subview_name(true, false, false), "internet_lobby");
-        assert_eq!(won_subview_name(false, true, false), "lan");
-        assert_eq!(won_subview_name(false, false, true), "login");
-        assert_eq!(won_subview_name(false, false, false), "none");
-        assert_eq!(won_dialog_kind_name(None), "none");
-        assert_eq!(won_dialog_kind_name(Some(K::TermsOfUse)), "tou");
-        assert_eq!(won_dialog_kind_name(Some(K::StartupError)), "startup_error");
-        assert_eq!(won_dialog_kind_name(Some(K::AddFriend)), "add_friend");
-        assert_eq!(won_dialog_kind_name(Some(K::Password)), "password");
-        assert_eq!(won_dialog_kind_name(Some(K::ChooseAdapter)), "choose_adapter");
-        assert_eq!(won_dialog_kind_name(Some(K::ConnectWait)), "connect_wait");
-        assert_eq!(won_dialog_kind_name(Some(K::LobbyFile)), "lobby_file");
     }
 }

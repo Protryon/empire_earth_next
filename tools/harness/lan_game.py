@@ -430,9 +430,14 @@ def open_lobby(g):
     g.capture('lobby-open')
 
 
-def open_lan_screen(g):
-    """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen)."""
+def open_lan_screen(g, internet=False):
+    """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen). With `internet`, the Internet
+    page's Login view on the way (no lobby server here: it offers Retry, not Create Account)."""
     open_lobby(g)
+    if internet:
+        g.wait_lobby(lambda s: s['won_subview'] == 'login', 'the Internet page\'s Login view', 60)
+        fixture_game.wait_iced_synced(g, 'Login drawn')
+        g.capture('internet-login')
     g.iclick('won_tab_lan', 'Other Multiplayer', 90)
     g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['lan'] == 1, 'the LAN screen', 60)
     g.iced_widget('lan_host', 'LAN browser')
@@ -787,7 +792,7 @@ def exercise(a):
         joiner = End(a, out, 'joiner')
         ends.append(joiner)
         summary['protocol'] = 'lobby'
-        open_lan_screen(host)
+        open_lan_screen(host, internet=a.lobby_only)
         st = host.wait_net(lambda s: s['page'] == 1, 'the LAN page on the lobby protocol')
         host.note(f'LOBBY the LAN page runs on the lobby protocol: {st}')
         net_lobby_tabs(host)

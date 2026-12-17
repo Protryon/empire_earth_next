@@ -1,7 +1,7 @@
 //! A lobby game's launch, Internet or LAN (docs/progress/lobby-protocol-plan.md P5,
 //! docs/progress/lan-on-lobby-protocol-plan.md L5): the lobby's [`Launch`] (this player's peer: 0 hosts; a relay
 //! ticket or the host's address) and the staging room it launched. Both routes make the same session
-//! (`won_glue::internet`); only the sockets under it differ.
+//! (`lobby::launch`); only the sockets under it differ.
 //!
 //! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::install` blocks on the runtime)
 //!    and becomes the socket layer of the next network session (`tokio_host::begin_session`, when the session's
@@ -9,12 +9,12 @@
 //!    sockets: the host's server listens on the game ports (33334/33335 plus the harness offset), a client
 //!    connects to the host's address as it reached the host's pocket lobby, a moment after the launch (the host's
 //!    server is made on its own UI thread at the same time).
-//! 2. On the UI thread the session is made from the staging room (`won_glue::internet`): the host's server with the
+//! 2. On the UI thread the session is made from the staging room (`lobby::launch`): the host's server with the
 //!    room's options and players (filled before its threads start) and its own connection request, or a client
 //!    connecting to the host. A saved game or scenario the room names (held as the launch's file) is written where
 //!    the game loads it first.
 //! 3. The host waits for every human to be connected (the LAN's connect dialog), a client for its connection to be
-//!    accepted; then the lobby's run ends into the game (`eeglue::launch_external`): the host starts the hosted game,
+//!    accepted; then the lobby's run ends into the game (`lobby::shell::launch_external`): the host starts the hosted game,
 //!    both hide the lobby, and the host's start-loading message starts the loading everywhere.
 //! 4. Back from the game (the post-game summary closed, the lobby shown again: [`returned`]) the player leaves the
 //!    launched game on its lobby service (the Internet's or the LAN page's), so its staging room closes (a LAN
@@ -31,7 +31,7 @@ use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_net::lobby::FileData;
 
 use super::lan_launch::{DirectLaunch, DirectLauncher};
-use crate::won_glue::internet::{self, session, Plan};
+use crate::lobby::launch::{self as internet, session, Plan};
 
 /// How long the host waits for its players, and a client for its connection.
 const CONNECT_WAIT: Duration = Duration::from_secs(90);
@@ -244,7 +244,7 @@ pub(super) fn pump() {
             let connected = if host { session::all_connected() } else { CONNECTION.load(Ordering::Acquire) == 1 };
             if connected {
                 eprintln!("lobby: everyone is connected; the game starts");
-                if ee_won_lobby::eeglue::launch_external(host) {
+                if crate::lobby::shell::launch_external(host) {
                     *playing() = Some((game, origin));
                     Phase::Idle
                 } else {

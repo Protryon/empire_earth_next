@@ -966,10 +966,10 @@ fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
 
         // the translation's game strings and lobby texts
         let mut host = RealAuditHost { strings: Some(rc_strings(&language.join(rc))) };
-        let mut lobby_texts = ee_won_lobby::lobbystrings::LobbyStrings::default();
+        let mut lobby_texts = crate::lobby::strings::LobbyStrings::default();
         for file in ["_LobbyResource.cfg", "_GameResource.cfg", "_WONStatus.cfg"] {
             if let Ok(bytes) = std::fs::read(language.join("WONLobby").join(lobby_dir).join(file)) {
-                lobby_texts.parse(&ee_won_lobby::lobbystrings::decode(&bytes));
+                lobby_texts.parse(&crate::lobby::strings::decode(&bytes));
             }
         }
         let lobby = |r: &str, n: &str| lobby_texts.get(r, n).map(str::to_owned).or_else(|| lobby_lookup(r, n));

@@ -8,13 +8,13 @@
 //! - **The game file's transfer** (a scenario or a saved game): each player's percentage.
 //! - **The game room's chat, Ready (the others), Start Game and Leave / Dissolve Game.**
 //!
-//! Every text is the lobby's, by the old GUI's ids (`ee_won_lobby::lobbystrings`: [`Texts`]); the lists the
+//! Every text is the lobby's, by the old GUI's ids (`crate::lobby::strings`: [`Texts`]); the lists the
 //! game's option values index are `GameOptionsCtrl`'s, the map types and colours come from the game. A pure-Rust
 //! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
 use super::won::chat::{parse_chat_commands, with_history, ChatInput, ParsedChat, Recall};
+use crate::lobby::types::{GameWhisper, InternetTab, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{GameWhisper, InternetTab, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Space};
 
@@ -188,7 +188,7 @@ const STATUS_WARN_COLOR: Color = Color::from_rgb8(235, 180, 65);
 const STATUS_BAD_COLOR: Color = Color::from_rgb8(230, 95, 95);
 const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
 
-/// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
+/// The lobby's texts the screen shows, from its resource files (`crate::lobby::strings`, the old GUI's ids:
 /// `resource.name`). The numbered lists are the ones the game's option values index (`GameOptionsCtrl`: "keep these
 /// numbered options in this order because they are looked up by id").
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -380,7 +380,7 @@ impl Texts {
 
     /// A percentage in the lobby's words (`TransferPercent`).
     pub fn percent(&self, pct: u8) -> String {
-        ee_won_lobby::lobbystrings::fill(&self.transfer_percent, &[&pct.to_string()])
+        crate::lobby::strings::fill(&self.transfer_percent, &[&pct.to_string()])
     }
 
     /// A slot's or an observer's occupant as the slot list names it.
@@ -762,7 +762,7 @@ impl ChatEntry {
             }
             None => return (format!("{}: {}", self.sender, self.text), Color::WHITE),
         };
-        (ee_won_lobby::lobbystrings::chat_line(template, [&self.sender, recipient, ""], [&self.text, ""]), color)
+        (crate::lobby::strings::chat_line(template, [&self.sender, recipient, ""], [&self.text, ""]), color)
     }
 }
 
@@ -870,7 +870,7 @@ impl Snapshot {
             _ => None,
         });
         players.chain(observers).map(|(player_id, name)| {
-            let id = ee_won_lobby::lanview::ClientId(player_id);
+            let id = crate::lobby::types::ClientId(player_id);
             let user_id = self.chat_peers.iter().find(|p| p.id == id && p.name == *name).map_or(0, |p| p.user_id);
             WhisperTarget { id, user_id, name: name.clone() }
         })
@@ -1814,7 +1814,7 @@ impl WonStagingScreen {
         if self.snapshot.internet && self.snapshot.is_host {
             for request in &self.snapshot.join_requests {
                 let template = if request.comment.is_empty() { &t.ask_to_join } else { &t.ask_to_join_expl };
-                let line = ee_won_lobby::lobbystrings::chat_line(
+                let line = crate::lobby::strings::chat_line(
                     template,
                     [&request.player, &t.accept, &t.reject],
                     [&request.comment, ""],
@@ -2052,7 +2052,7 @@ impl WonStagingScreen {
         let mut lines = column![].spacing(1.0 * sy).width(Length::Fill);
         let width = ((TEAM_CHAT_LOG[2] - TEAM_CHAT_LOG[0] - 12.) * sx - 12.).max(1.);
         if !self.snapshot.settings.game_name.is_empty() && !t.entering_room.is_empty() {
-            let filled = ee_won_lobby::lobbystrings::fill(&t.entering_room, &[&self.snapshot.settings.game_name]);
+            let filled = crate::lobby::strings::fill(&t.entering_room, &[&self.snapshot.settings.game_name]);
             let entering = chat_text(&filled, "");
             lines = lines.push(self.chat_label::<R>(&entering, sy, ENTERING_CHAT_COLOR, width));
         }

@@ -3,7 +3,7 @@
 //! the pixels.
 
 use super::*;
-use ee_won_lobby::lobbystrings::LobbyStrings;
+use crate::lobby::strings::LobbyStrings;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -990,7 +990,7 @@ fn game_and_team_recall_are_independent_and_do_not_follow_the_next_game() {
 
 #[test]
 fn private_commands_from_either_staging_field_never_broadcast() {
-    use ee_won_lobby::lanview::ClientId;
+    use crate::lobby::types::ClientId;
     let peer = WhisperTarget { id: ClientId(7), user_id: 45, name: "Jules César".into() };
     let other = WhisperTarget { id: ClientId(8), user_id: 46, name: "Scipio".into() };
     let incoming = |who: &WhisperTarget| ChatEntry {
@@ -1035,7 +1035,7 @@ fn private_commands_from_either_staging_field_never_broadcast() {
         let mut replacement = snap.clone();
         replacement.chat_peers[0].user_id += 1;
         s.update(Message::TeamChatInputChanged("/w Scipio draft".into()));
-        replacement.chat_peers[1].id = ee_won_lobby::lanview::ClientId(0x400f);
+        replacement.chat_peers[1].id = crate::lobby::types::ClientId(0x400f);
         s.refresh_snapshot(replacement);
         assert!(s.update(Message::SendTeamChat).is_empty());
         assert_eq!(s.team_chat_input(), "/w Scipio draft");
@@ -1134,7 +1134,7 @@ fn overflow_keeps_the_newest_messages_and_join_decisions_visible() {
 
 #[test]
 fn roster_kick_requires_a_current_explicit_selection() {
-    use ee_won_lobby::lanview::ClientId;
+    use crate::lobby::types::ClientId;
     theme::load_test_fonts();
     let mut snap = sample_host_snapshot(false, true);
     let peer = WhisperTarget { id: ClientId(7), name: "Scipio".into(), user_id: 37 };

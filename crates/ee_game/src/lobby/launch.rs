@@ -1,9 +1,8 @@
 //! A lobby game's network session as the game's options and players (docs/progress/lobby-protocol-plan.md P5; the
 //! one launch of Internet, LAN and Direct Connect games since docs/progress/lan-on-lobby-protocol-plan.md L5): the
-//! lobby service's [`Staging`] mapped the way the WON LAN mapped its staging room (`ee_won_lobby` eeglue.rs
-//! `fill_game_options`, `fill_players`, `slot_to_player`). The settings hold the staging screen's indexes (as the
-//! LAN's room options do; a missing one is the screen's default); the game's options and players are made from them
-//! with the glue's ops ([`session`]).
+//! lobby service's [`Staging`] mapped the way the old LAN lobby mapped its staging room (its `fill_game_options`,
+//! `fill_players` and `slot_to_player`). The settings hold the staging screen's indexes (a missing one is the
+//! screen's default); [`session`] writes the game's options and players from them and makes the network objects.
 //!
 //! Carried: the options, the player slots (humans with their colour and team, computers with their team), and the
 //! observers: an observer slot's player is a game player of type 2 after the room's eight (the game makes them a
@@ -11,7 +10,7 @@
 //! the room's file (shared by the host, fetched by every other player's service before the launch) is written where
 //! the game loads it (`lobby_launch`), and its name is the game's map type, with each player's loaded type set
 //! (`Options::file_name`). What is still missing for files: a file picker on the Internet staging screen, and a
-//! multiplayer saved game's seats (the LAN's `EELobbyLoadSavedGame` reserved slots).
+//! multiplayer saved game's seats (the old LAN lobby's reserved slots).
 //!
 //! Not carried, as the game has nowhere to put them:
 //! - a computer slot's own difficulty: the game's options have the one `Difficulty` (the room's), no per-player one;
@@ -190,82 +189,142 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
 }
 
 #[cfg(test)]
-#[path = "internet_tests.rs"]
+#[path = "launch_tests.rs"]
 mod tests;
 
-/// The session made with the glue's ops (the WON LAN's `host_game` / `join_game` statements, on the game's UI
-/// thread), over the relay `relay_host::install` chose for the next session (an Internet game) or `tokio_host`'s LAN
-/// sockets (a LAN or Direct Connect game).
-#[cfg(not(test))]
-pub(crate) mod session {
-    use super::{Options, Plan, Player};
-    use crate::gamecpp::global_objects as gobj;
-    use crate::gamecpp::records::{lobby_options_ptr, opt_player_mut};
-    use crate::won_glue::{field, glue_host, host, lobby_host_me, lobby_player_record, Op, JOIN};
+/// A joining player's start of loading may arrive before its own launch has hidden the lobby: the splash is posted
+/// then, once the lobby is hidden ([`finish_join_loading`]), so the game form does not open under the lobby.
+#[derive(Debug, PartialEq, Eq)]
+enum JoinLoad {
+    Idle,
+    Connecting,
+    Pending,
+}
 
-    /// One glue op: a record field's, else the host's.
-    fn op(op: Op, a: isize, b: isize) -> isize {
-        field(op, a, &glue_host).or_else(|| host(op, a, b, 0)).unwrap_or(0)
+impl JoinLoad {
+    fn defer(&mut self) -> bool {
+        if *self == Self::Idle {
+            return false;
+        }
+        *self = Self::Pending;
+        true
     }
 
-    /// The game's player name (`SetPlayerNameFromClient`: the account's).
+    fn finish(&mut self) -> bool {
+        std::mem::replace(self, Self::Idle) == Self::Pending
+    }
+}
+
+fn join_load() -> std::sync::MutexGuard<'static, JoinLoad> {
+    static LOAD: std::sync::Mutex<JoinLoad> = std::sync::Mutex::new(JoinLoad::Idle);
+    LOAD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The start of loading arrived: true when it waits for the lobby to hide (a client still connecting).
+pub(crate) fn defer_join_loading() -> bool {
+    join_load().defer()
+}
+
+/// The lobby is hidden: a start of loading that waited is posted now.
+#[cfg(not(test))]
+pub(crate) fn finish_join_loading() {
+    if join_load().finish() {
+        crate::screens::ui_objects::ui_post_start_loading();
+    }
+}
+
+/// The session made on the game's UI thread, over the relay `relay_host::install` chose for the next session (an
+/// Internet game) or `tokio_host`'s LAN sockets (a LAN or Direct Connect game).
+#[cfg(not(test))]
+pub(crate) mod session {
+    use super::{join_load, JoinLoad, Options, Plan, Player};
+    use crate::gamecpp::global_objects as gobj;
+    use crate::gamecpp::globals::have;
+    use crate::gamecpp::records::{lobby_options, lobby_options_ptr, opt_player_mut};
+    use crate::screens::game_cpp::{Cpp, Ffi};
+    use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
+
+    /// The lobby options' lock (`TSReadWriteLock`).
+    fn options_lock<'a>() -> &'a ee_base::ts::ReadWriteLock {
+        crate::gamecpp::ts_lock(*crate::gamecpp::records::at_head_mut::<usize>(lobby_options_ptr() + gobj::OPT_LOCK, 0))
+    }
+
+    /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
         crate::gamecpp::wstr::assign(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_PLAYER_NAME, name.as_bytes());
     }
 
-    /// Any network object deleted (a new one is made over the relay).
+    /// The default network adapter for the session's sockets.
+    fn default_adapter() {
+        gobj::with_settings_mut(|settings| settings.mNetworkAdapter = 0);
+    }
+
+    /// Any network object deleted (a new one is made for the session).
     fn delete_communications() {
-        if op(Op::CommExists, 0, 0) != 0 {
-            op(Op::CommDelete, 0, 0);
-            op(Op::CommClear, 0, 0);
+        if have!(gCommunications) {
+            Ffi.delete_communications();
+            // a cancelled connection cannot start loading on a later launch
+            *join_load() = JoinLoad::Idle;
+            crate::gamecpp::session_objs::clear_communications();
         }
     }
 
-    /// `OptionsBegin`: the lobby options locked for writing, from the defaults, multiplayer, no cheats.
-    fn options_begin() {
-        for step in [Op::OptionsWriteLock, Op::OptionsCopyLobby, Op::OptionsSetMultiplayer, Op::OptionsClearCheats] {
-            op(step, 0, 0);
-        }
+    /// The lobby options written from the defaults, multiplayer, no cheats: `fill` runs under the write lock.
+    fn write_options(fill: impl FnOnce()) {
+        let lock = options_lock();
+        lock.write_lock();
+        let defaults = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
+        crate::gamecpp::options::ee_gamecpp_options_assign(
+            crate::gamecpp::records::user_interface().owner,
+            lobby_options_ptr() as *mut std::ffi::c_void,
+            defaults as *const std::ffi::c_void,
+        );
+        let options = lobby_options();
+        options.mIsMultiplayer = true;
+        options.mCheatCodes = false;
+        fill();
+        lock.write_unlock();
     }
 
     fn fill_options(o: &Options) {
-        let set = |step: Op, value: isize| {
-            op(step, value, 0);
-        };
-        set(Op::OptSetLoadType, o.load_type as isize);
+        let options = lobby_options();
+        options.mLoadType = o.load_type;
         if let Some(size) = o.map_size {
-            set(Op::OptSetMapSize, size as isize);
+            options.mMapSize = size;
         }
+        // a game file's name is the map type, else a random map generator's
+        let map_type = lobby_options_ptr() + gobj::OPT_MAP_TYPE;
         match &o.file_name {
-            // the game file's name as the map type (the LAN's `OptionMapTypeName`)
-            Some(name) => crate::gamecpp::wstr::assign(lobby_options_ptr() + gobj::OPT_MAP_TYPE, name.as_bytes()),
-            None => set(Op::OptionMapTypeGenerator, o.map_type as isize),
+            Some(name) => crate::gamecpp::wstr::assign(map_type, name.as_bytes()),
+            None => {
+                let name = crate::screens::ui_objects::map_generators().text(o.map_type, false);
+                crate::gamecpp::preferences::set_text(map_type, true, name.as_bytes());
+            }
         }
-        set(Op::OptSetResources, o.resources as isize);
-        set(Op::OptSetEpochStart, o.epoch_start as isize);
-        set(Op::OptSetEpochEnd, o.epoch_end as isize);
-        set(Op::OptSetVariant, o.variant as isize);
-        set(Op::OptSetDifficulty, o.difficulty as isize);
+        options.mResources = o.resources;
+        options.mEpochStart = o.epoch_start;
+        options.mEpochEnd = o.epoch_end;
+        options.mVariant = o.variant;
+        options.mDifficulty = o.difficulty;
         if let Some(speed) = o.speed {
-            set(Op::OptSetGameSpeed, speed as isize);
+            options.mGameSpeed = speed;
         }
-        set(Op::OptSetUnitLimit, o.unit_limit as isize);
-        set(Op::OptSetWondersForVictory, o.wonders as isize);
-        set(Op::OptSetRevealMap, o.reveal_map as isize);
-        set(Op::OptSetAllowCustomCivs, o.custom_civs as isize);
-        set(Op::OptSetLockTeams, o.lock_teams as isize);
-        set(Op::OptSetLockSpeed, o.lock_speed as isize);
-        set(Op::OptSetVictory, o.victory as isize);
+        options.mUnitLimit = o.unit_limit;
+        options.mWondersForVictory = o.wonders;
+        options.mRevealMap = o.reveal_map;
+        options.mAllowCustomCivs = o.custom_civs;
+        options.mLockTeams = o.lock_teams;
+        options.mLockSpeed = o.lock_speed;
+        options.mVictory = o.victory;
     }
 
-    /// `fill_players`: each player made in the glue's record and committed to its slot; the local one also copied
-    /// to the host's own (`HostMe`). With a game file each player's loaded type is its type, as on the LAN.
+    /// Each player written to its slot of the options. With a game file each player's loaded type is its type.
     fn fill_players(players: &[Player], file: bool) {
         let citizens = crate::gamecpp::session_objs::citizens_default();
         for (index, player) in players.iter().enumerate() {
-            op(Op::PlayerNew, 0, 0);
-            let record = lobby_player_record() as usize;
-            let fields = opt_player_mut(record);
+            let slot = gobj::opt_slot(lobby_options_ptr(), index as u32);
+            let fields = opt_player_mut(slot);
+            *fields = crate::app::game_options::player_default();
             fields.mType = player.kind;
             if player.kind != 4 {
                 fields.mIsReady = false;
@@ -283,92 +342,162 @@ pub(crate) mod session {
             if file {
                 fields.mLoadedType = player.kind as i32;
             }
-            if !player.name.is_empty() {
-                crate::gamecpp::wstr::assign(gobj::opt_player_name(record), player.name.as_bytes());
-            }
-            if player.is_local {
-                op(Op::PlayerCopyTo, lobby_host_me(), 0);
-            }
-            op(Op::PlayerCommit, index as isize, 0);
+            crate::gamecpp::wstr::assign(gobj::opt_player_name(slot), player.name.as_bytes());
         }
     }
 
-    /// EELobbyHostGame for a lobby game: the server (over the relay, or listening on the LAN game ports), the
-    /// options and players from the plan, then the host's own connection request. False when the server was not
-    /// published.
+    /// A connection request (`kMessageConnectionRequest`) from `name`; the request owns one message reference
+    /// until the network takes it.
+    struct Request(usize);
+
+    impl Request {
+        fn new(name: &str) -> Self {
+            Self(crate::gamecpp::server_direct::connection_request(false, name.as_bytes()))
+        }
+
+        fn into_message(mut self) -> usize {
+            std::mem::take(&mut self.0)
+        }
+    }
+
+    impl Drop for Request {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                crate::lle::nemsg::release(self.0);
+            }
+        }
+    }
+
+    /// The host's game: the server (over the relay, or listening on the LAN game ports), the options and players
+    /// from the plan, then the host's own connection request. False when the server was not published.
     ///
     /// The options and players are filled before the server's threads start: a client connects as soon as the
-    /// launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players`
-    /// (the host then waits for a player who is already connected). The relay holds the clients until the host's
-    /// own connection request is in ([`ee_net::net::relay_host::admit_peers`]): that request clears the server's
-    /// seats, and a client seated before it is dropped at the start (an observer who cannot leave).
+    /// launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players` (the host
+    /// then waits for a player who is already connected). The relay holds the clients until the host's own
+    /// connection request is in ([`ee_net::net::relay_host::admit_peers`]): that request clears the server's seats,
+    /// and a client seated before it is dropped at the start (an observer who cannot leave).
     pub(crate) fn host_game(plan: &Plan) -> bool {
-        op(Op::HostMeNew, 0, 0);
         set_player_name(&plan.name);
-        op(Op::SetNetworkAdapter, 0, 0);
+        default_adapter();
         delete_communications();
-        op(Op::ServerNew, 0, 0);
-        options_begin();
-        fill_options(&plan.options);
-        fill_players(&plan.players, plan.options.file_name.is_some());
-        op(Op::OptionsEnd, 0, 0);
-        op(Op::HostMeReady, 0, 0);
-        op(Op::HostMeHuman, 0, 0);
-        op(Op::ServerStartThreads, 0, 0);
-        if op(Op::ServerPublished, 0, 0) == 0 {
+        crate::gamecpp::session_objs::server_new(b"TestGame", 0, 0, 0, false, false);
+        write_options(|| {
+            fill_options(&plan.options);
+            fill_players(&plan.players, plan.options.file_name.is_some());
+        });
+        let net = crate::gamecpp::net::global();
+        if let Some(server) = net.server {
+            server.start_threads().ok();
+        }
+        if net.sv_get(EeNetSvGet::GameWasPublished) == 0 {
             delete_communications();
             return false;
         }
-        op(Op::HostRequest, 0, 0);
+        net.local_input(Request::new(&plan.name).into_message(), 0xff).ok();
         // the server forgets every client's seat at the host's own request: the clients' frames, held by the relay
         // until now, come after it (nothing is held on the LAN)
         ee_net::net::relay_host::admit_peers();
         true
     }
 
-    /// EELobbyJoinGame for a lobby game: a client connecting to `address` (over the relay any name is the host; on
-    /// the LAN the host's address, on the game port with this slot's offset), then its connection request. False
-    /// when the connect could not start.
+    /// A client's game: connecting to `address` (over the relay any name is the host; on the LAN the host's
+    /// address, on the game port with this slot's offset), then its connection request. False when the connect
+    /// could not start.
     pub(crate) fn join_game(plan: &Plan, address: &str) -> bool {
         set_player_name(&plan.name);
-        op(Op::SetNetworkAdapter, 0, 0);
+        default_adapter();
         delete_communications();
-        op(Op::ClientNew, 0, 0);
-        op(Op::ClientStartThreads, 0, 0);
-        if op(Op::CommExists, 0, 0) == 0 {
+        Ffi.new_client();
+        let net = crate::gamecpp::net::global();
+        let Some(client) = net.client else { return false };
+        client.start_threads().ok();
+        write_options(|| {});
+        *join_load() = JoinLoad::Connecting;
+        if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {
             return false;
         }
-        options_begin();
-        op(Op::OptionsEnd, 0, 0);
-        {
-            let mut join = JOIN.lock().unwrap_or_else(|e| e.into_inner());
-            join.service = b"EEService".to_vec();
-            join.game_name = Vec::new();
-            join.address = address.as_bytes().to_vec();
-            join.name = plan.name.as_bytes().to_vec();
+        let request = Request::new(&plan.name);
+        client.send_start_connect_message(request.0).ok();
+        let net = crate::gamecpp::net::global();
+        if net.is_client() {
+            net.local_input(request.into_message(), 0xff).ok();
         }
-        if op(Op::JoinConnect, 0, 0) == 0 {
-            return false;
-        }
-        op(Op::JoinRequestNew, 0, 0);
-        op(Op::JoinSendStart, 0, 0);
-        op(Op::JoinProcessRequest, 0, 0);
         true
     }
 
     /// The host's wait: every human player and observer connected (the server marks a seated player ready).
     pub(crate) fn all_connected() -> bool {
-        op(Op::OptionsReadLock, 0, 0);
+        let lock = options_lock();
+        lock.read_lock();
         let all = (0..super::GAME_PLAYERS as u32).all(|index| {
             let player = opt_player_mut(gobj::opt_slot(lobby_options_ptr(), index));
             !matches!(player.mType, 1 | 2) || player.mIsReady
         });
-        op(Op::OptionsReadUnlock, 0, 0);
+        lock.read_unlock();
         all
     }
 
     /// Discards the session (a failed launch).
     pub(crate) fn abandon() {
         delete_communications();
+    }
+
+    /// The host's start (`EELobbyStartHostedGame`): the server closed to new players and loading, the humans
+    /// counted, the start-loading message sent with a fresh random seed, the options kept as the last game's.
+    pub(crate) fn start_hosted_game() {
+        let lock = options_lock();
+        lock.read_lock();
+        let net = crate::gamecpp::net::global();
+        if let Some(server) = net.server {
+            server.allow_new_players(false).ok();
+        }
+        net.sv_set(EeNetSvSet::GameState, 2);
+        crate::screens::es_direct::server_set_load_responses(false);
+        let humans = (0..super::GAME_PLAYERS as u32)
+            .filter(|&index| matches!(opt_player_mut(gobj::opt_slot(lobby_options_ptr(), index)).mType, 1 | 2))
+            .count() as u8;
+        net.sv_set(EeNetSvSet::Ping, 0);
+        if let Some(server) = net.server {
+            server.reset_xfer().ok();
+        }
+        crate::screens::es_direct::server_set_load_state(true);
+        if let Some(server) = net.server {
+            server.allow_new_players(false).ok();
+        }
+        crate::native_runtime::seed_ui_random_from_clock();
+        // `ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {humans, rand()}), 0xff)`
+        let values = [i64::from(humans), i64::from(crate::native_runtime::ui_random())]
+            .map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
+        let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
+        crate::screens::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
+        crate::gamecpp::preferences::set_last_lobby_options();
+        lock.read_unlock();
+    }
+}
+
+/// `EEGetLocalAddress`: the protocol's local address on `adapter` (a `UWideString` of the lobby's, alive for the
+/// process).
+pub(crate) fn local_address(protocol: usize, adapter: u32) -> usize {
+    static ADDRESS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let address = *ADDRESS.get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::new())) as usize);
+    let local = ee_net::net::ffi_protocol::pr_local_address(protocol, adapter);
+    crate::gamecpp::wstr::assign(address, &local);
+    address
+}
+
+#[cfg(test)]
+mod join_load_tests {
+    use super::JoinLoad;
+
+    #[test]
+    fn join_loading_posts_once_in_either_order() {
+        let mut early = JoinLoad::Connecting;
+        assert!(early.defer());
+        assert!(early.finish());
+        assert!(!early.finish());
+
+        let mut late = JoinLoad::Connecting;
+        assert!(!late.finish());
+        assert!(!late.defer());
     }
 }

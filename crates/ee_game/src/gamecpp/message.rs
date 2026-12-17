@@ -685,7 +685,7 @@ pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) 
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
-    if !crate::won_glue::defer_join_loading() {
+    if !crate::lobby::launch::defer_join_loading() {
         crate::screens::ui_objects::ui_post_start_loading();
     }
 }
