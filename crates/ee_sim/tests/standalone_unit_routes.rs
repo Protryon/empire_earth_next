@@ -146,9 +146,14 @@ fn worker_content(world: &mut World, arrival: bool) {
     if arrival {
         transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint");
     }
-    for name in
-        [b"CheckRange".as_slice(), b"InitialAttackState", b"TurnToFaceHealee", b"MoveToResource", b"GatherResource"]
-    {
+    for name in [
+        b"CheckRange".as_slice(),
+        b"InitialAttackState",
+        b"TurnToFaceHealee",
+        b"MoveToResource",
+        b"GatherResource",
+        b"RepairBuilding",
+    ] {
         let action = script::action_id(name);
         script.actions.insert(action, Box::new(script::Action::new(action as u32)));
     }
@@ -834,5 +839,124 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
         let resource = w.units().id_by_saved(victim_id()).unwrap();
         w.units_mut().release_holder(resource).unwrap();
         assert_eq!(UnitArchive::capture(w).unwrap_err(), "unaccounted gathering capacity");
+    });
+}
+
+fn building_content(w: &mut World, time: i32) {
+    use ee_sim::{ids::StatsHandle, world::UnitClassUpgrade};
+    worker_content(w, true);
+    let mut site = UnitClass::new();
+    site.fields.mIsComplex = 1;
+    site.fields.mUnitType = 19;
+    site.fields.mTechnology = 42;
+    site.fields.mTileSize = 2;
+    w.unit_classes_mut().insert(ClassId::new(19), site);
+    let tree = w.tech_mut().new_tree();
+    w.player_mut(owner()).unwrap().objects.mTechnologies = Some(tree);
+    let epoch = w.tech_mut().prepare_epoch(tree, 0);
+    let node = w.tech_mut().prepare_node(epoch);
+    let data = &mut w.tech_mut().node_data_mut(node).unwrap().fields;
+    data.mID = 42;
+    data.mBuildTime = time;
+    w.tech_mut().index_database_node(epoch, 0, node);
+    for (unit, kind) in [(saved(), 18), (victim_id(), 19)] {
+        let class = ClassId::new(kind);
+        let mut stats = UnitClassUpgrade::new(Some(class));
+        stats.fields.mMaxHitPoints = 100;
+        stats.fields.mBuildTimeScale = 1.;
+        stats.fields.mWorkRate = 50;
+        let handle = w.register_upgrade(stats);
+        let upgrades = &mut w.player_mut(unit.player().unwrap()).unwrap().objects.upgrades;
+        upgrades.resize(20, 0);
+        upgrades[kind as usize] = handle;
+        if let Some(id) = w.units().id_by_saved(unit) {
+            let row = w.units_mut().get_mut(id).unwrap();
+            row.unit.mUnitClass = Some(class);
+            row.unit.mStats = StatsHandle::from_u64(handle);
+        }
+    }
+}
+
+#[test]
+fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            build, goal_calls, goal_obj,
+            goals::{unit_set_goal_in, QueueEntry},
+            rust_goal::GoalAction,
+            script,
+            sweep_game::UnitSweepHost,
+            unit_sweep::Order,
+        },
+        world::game_hooks::WorldStore,
+    };
+    let source = attack_order(|_| {});
+    let (worker, player, target) = source.update(|w| {
+        building_content(w, 1000);
+        (
+            w.units().get_by_saved(saved()).unwrap().as_handle(),
+            w.player(owner()).unwrap().as_handle(),
+            w.units().get_by_saved(victim_id()).unwrap().as_handle(),
+        )
+    });
+    let goal = goal_calls::build_in(&source, true, player, target);
+    unit_set_goal_in(&source, worker, QueueEntry { index: 0, goal }, false);
+    source.update(|w| {
+        let command = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"RepairBuilding"));
+        w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
+            Some(ActionHandle::from_u64(command).unwrap());
+    });
+    goal_obj::invoke_in(&source, goal, GoalAction::Work, (worker, 0));
+    let bytes = source.update(|w| {
+        let site = w.units().id_by_saved(victim_id()).unwrap();
+        let row = w.units_mut().get_mut(site).unwrap();
+        assert_eq!(row.complex.mNumBuilders, 1);
+        assert_eq!(row.unit.mHitPoints, 79);
+        row.complex.mNumBuilders = 2;
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "unaccounted builder count");
+        w.units_mut().get_mut(site).unwrap().complex.mNumBuilders = 1;
+        assert_eq!(w.units().get_by_saved(saved()).unwrap().complex.mProductionTime, 210);
+        UnitArchive::capture(w).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    // Shift tech IDs. Reusing the source index would now read the epoch.
+    let _ = dest.tech_mut().new_node(false);
+    building_content(&mut dest, 900);
+    assert_eq!(archive.install(&mut dest), Err("mismatched construction time"));
+    assert!(dest.units().get_by_saved(saved()).is_none());
+    let tree = dest.player(owner()).unwrap().objects.mTechnologies.unwrap();
+    let node = dest.tech().tree_get(tree, 42).unwrap();
+    dest.tech_mut().node_data_mut(node).unwrap().fields.mBuildTime = 1000;
+    archive.install(&mut dest).unwrap();
+    let site = dest.units().id_by_saved(victim_id()).unwrap();
+    let builder = dest.units().get_by_saved(saved()).unwrap();
+    let new_worker = builder.as_handle();
+    let new_goal = builder.complex.mGoalState.unwrap().to_raw();
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        assert_eq!(build::technology_in(&dest, new_goal), 42);
+        assert_eq!(
+            build::target_type_and_class_in(&dest, new_goal),
+            (19, dest.class(ClassId::new(19)).unwrap().as_handle())
+        );
+        assert_eq!(dest.units().holders(site), Some(2));
+        assert_eq!(dest.units().get(site).unwrap().complex.mNumBuilders, 1);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let restored = WorldStore::new(dest);
+    goal_obj::invoke_in(&source, goal, GoalAction::Work, (worker, 0));
+    goal_obj::invoke_in(&restored, new_goal, GoalAction::Work, (new_worker, 0));
+    let expected = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    restored.inspect(|w| {
+        assert_eq!(w.units().get(site).unwrap().unit.mHitPoints, 84);
+        assert_eq!(UnitArchive::capture(w).unwrap().encode().unwrap(), expected);
+    });
+    UnitSweepHost(&restored).order(new_worker, Order::Move([1., 2., 0.]));
+    restored.inspect(|w| {
+        assert_eq!(w.units().holders(site), Some(1));
+        assert_eq!(w.units().get(site).unwrap().complex.mNumBuilders, 0);
     });
 }

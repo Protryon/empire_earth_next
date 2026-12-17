@@ -3,11 +3,13 @@
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle or running a supported ambient or land citizen action.
 //! Completed routes and owned queue timers are portable.
-//! Full archives support movement, attack-ground, attack-unit, healing and gathering orders.
+//! Full archives support movement, attack-ground, attack-unit, healing, gathering and build/repair orders.
 //! Pending searches, groups and attached effects remain unsupported.
 
 #[path = "offline_units/attacks.rs"]
 mod attacks;
+#[path = "offline_units/construction.rs"]
+mod construction;
 #[path = "offline_units/gather.rs"]
 mod gather;
 #[path = "offline_units/queued.rs"]
@@ -76,6 +78,7 @@ const ROSTER: u8 = ALL - 1;
 // Optional tail of a complex record. Space units accumulate recoil after
 // each eligible shot. Preserve all existing zero-roll encodings.
 const WITH_ROLL: u8 = 4;
+const WITH_CONSTRUCTION: u8 = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
@@ -594,9 +597,15 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
+                let construction =
+                    if row.idle.as_ref().is_some_and(Idle::has_construction) { WITH_CONSTRUCTION } else { 0 };
                 let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
                 file.write_u8(
-                    u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1 | roll | row.resources.flags(),
+                    u8::from(row.idle.is_some())
+                        | u8::from(row.binding.stored) << 1
+                        | roll
+                        | construction
+                        | row.resources.flags(),
                 )
                 .map_err(|_| "cannot write unit kind")?;
                 if let Some(idle) = &row.idle {
@@ -645,14 +654,16 @@ impl UnitArchive {
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
                 let has_roll = flags & WITH_ROLL != 0;
-                if flags & !(7 | resources::FLAGS) != 0
-                    || ((has_roll || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                let has_construction = flags & WITH_CONSTRUCTION != 0;
+                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION) != 0
+                    || ((has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
                 {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle = Some(Idle::read(&mut file, has_roll).map_err(|_| "invalid idle unit")?);
+                    row.idle =
+                        Some(Idle::read(&mut file, has_roll, has_construction).map_err(|_| "invalid idle unit")?);
                     row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
                 }
             }

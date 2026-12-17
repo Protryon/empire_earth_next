@@ -64,18 +64,18 @@ pub fn save_has_live_state(major: u32, minor: u32) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Build {
     pub(super) location: [f32; 3],
-    center: [f32; 3],
-    player: u64,
-    target: Held,
-    class: u64,
-    node: u64,
-    technology: i32,
-    target_type: i32,
-    scale: i32,
-    first_tick_amount: i32,
-    worker_counted: bool,
-    first_tick_adjusted: bool,
-    repair: bool,
+    pub(super) center: [f32; 3],
+    pub(super) player: u64,
+    pub(super) target: Held,
+    pub(super) class: u64,
+    pub(super) node: u64,
+    pub(super) technology: i32,
+    pub(super) target_type: i32,
+    pub(super) scale: i32,
+    pub(super) first_tick_amount: i32,
+    pub(super) worker_counted: bool,
+    pub(super) first_tick_adjusted: bool,
+    pub(super) repair: bool,
 }
 
 impl Build {
