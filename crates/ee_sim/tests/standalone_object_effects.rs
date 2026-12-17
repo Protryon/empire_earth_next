@@ -2984,50 +2984,18 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     assert_eq!(invoke_in(&restored, member, GoalAction::PatrolTarget, (0, 0)) as u64, target);
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
 
-    let capture = |w: &World| UnitArchive::capture(w).unwrap().encode().unwrap();
-    let advance = |store: &WorldStore, next: usize| {
-        let (member, actor, points) = store.inspect(inspect);
-        assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
-        invoke_in(store, member, GoalAction::Step, (actor, 0));
-        assert_eq!(invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64, points[next]);
-        assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
-    };
-    // Exercise the production tile and position edits at each arrival.
-    // The arrival command is explicit here so no pathfinder tick is needed.
-    let arrive = |store: &WorldStore| {
-        let (member, actor, _) = store.inspect(inspect);
-        let at = invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64;
-        let (x, y) = store.inspect(|w| {
-            let p = w.units().get_by_handle(at).unwrap();
-            (p.rts.mTileX, p.rts.mTileY)
-        });
-        let mut game = Game::for_owner(store);
-        ee_sim::units::u12a_small::set_location_xy(&mut game, actor, x as f32 + 0.5, y as f32 + 0.5, true);
-        store.inspect(|w| {
-            let unit = w.units().get_by_handle(actor).unwrap();
-            assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (x, y));
-            assert!(w.map().unwrap().tile(i64::from(x), i64::from(y)).unwrap().has_unit(actor));
-        });
-        start_action(&mut game, actor, kActionGetNextPatrolPoint as i64);
-    };
-    for next in [1, 2, 1] {
-        for store in [&s.owner, &restored] {
-            advance(store, next);
-            arrive(store);
-        }
-        assert_eq!(s.owner.inspect(capture), restored.inspect(capture));
-    }
-    // Reload after turning around. Resetting the direction to forward
-    // would send the patrol back to point 2 instead of point 0.
-    let returning = reload(&restored.inspect(capture));
-    for store in [&s.owner, &returning] {
+    for store in [&s.owner, &restored] {
         // PrepareToMove requests the path immediately on the action change.
         store.shared().clock.set_standalone_rate(10, 1.);
         store.shared().random.set_seed(37);
         store.update(install_patrol_graph);
-        advance(store, 0);
+        let (member, actor, [_, second, _]) = store.inspect(inspect);
+        assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
+        invoke_in(store, member, GoalAction::Step, (actor, 0));
+        assert_eq!(invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64, second);
+        assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
     }
-    walk_patrol(s.owner, returning, mover, reload);
+    walk_patrol(s.owner, restored, mover, reload);
 }
 
 #[path = "support/graph.rs"]
@@ -3087,23 +3055,27 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
             }
         })
     };
-    let mut reloaded = [false; 2];
-    let mut leg = 0;
-    let mut last = None;
     let capture = |w: &World| UnitArchive::capture(w).unwrap().encode().unwrap();
-    for n in 1..=180 {
-        let sample = tick(&source);
-        assert_eq!(sample, tick(&resumed), "patrol tick {n}");
-        assert_eq!(source.shared().random.seed(), resumed.shared().random.seed());
-        if sample.target == mover.raw() + 2 + leg as u32 {
-            assert_eq!(sample.tile, [(3, 4), (3, 2)][leg]);
-            assert!(reloaded[leg], "no movement checkpoint on leg {leg}");
-            if leg == 1 {
-                return;
+    // Markers are issued in order. On the return trip through the middle
+    // marker, resetting direction on restore would choose 3 instead of 1.
+    let markers = [(3, 4), (3, 2), (5, 3)];
+    for [from, to, next] in [[0, 1, 2], [1, 2, 1], [2, 1, 0], [1, 0, 1]] {
+        let mut reloaded = false;
+        for n in 1..=90 {
+            let sample = tick(&source);
+            assert_eq!(sample, tick(&resumed), "leg {from}->{to}, tick {n}");
+            assert_eq!(source.shared().random.seed(), resumed.shared().random.seed());
+            let marker = mover.raw() + 1;
+            if sample.target != marker + to as u32 {
+                assert_eq!(sample.target, marker + next as u32);
+                assert_eq!(sample.tile, markers[to]);
+                assert!(reloaded, "no movement checkpoint on leg {from}->{to}");
+                break;
             }
-            leg = 1;
-        }
-        if !reloaded[leg] && sample.speed > 0. && sample.tile == (3, 3) && !sample.points.is_empty() {
+            assert!(n < 90, "patrol stalled on leg {from}->{to}: {sample:?}");
+            if reloaded || sample.speed <= 0. || sample.tile == markers[from] || sample.points.is_empty() {
+                continue;
+            }
             assert!(sample.requests > 0);
             let image = resumed.inspect(capture);
             assert_eq!(source.inspect(capture), image);
@@ -3114,9 +3086,7 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
             assert_eq!(server.checkpoint_turn(&fresh).unwrap(), turn);
             assert_eq!(fresh.inspect(capture), image);
             resumed = Arc::new(fresh);
-            reloaded[leg] = true;
+            reloaded = true;
         }
-        last = Some(sample);
     }
-    panic!("patrol stalled on leg {leg}: {last:?}, reloaded={reloaded:?}");
 }
