@@ -141,7 +141,7 @@ fn launch_projectile(
             attach(token, e, from, g, kind, false);
             if args.entry == EffectEntry::BetweenUnits {
                 let target_id = obj::effect_units(e).retain_effect_unit(to);
-                crate::gfx::effect_arena::with(e, |fx| (fx.head.target, fx.head.target_id) = (to, target_id));
+                crate::gfx::effect_arena::with(e, |fx| fx.head.target = obj::EffectUnitSlot::held(to, target_id));
             }
         }
         ProjectileLaunch::Shot { .. } => attach(token, e, to, g, kind, false),
