@@ -409,7 +409,7 @@ pub enum AddedMember {
 }
 
 impl AddedMember {
-    pub(super) fn finish(self, h: &mut impl GroupHost, g: G) {
+    pub(crate) fn finish(self, h: &mut impl GroupHost, g: G) {
         match self {
             Self::Done => {}
             Self::Saved(owner, index) => h.post_saved_group(&owner, index),
@@ -446,6 +446,13 @@ pub(super) struct Addition {
 }
 
 impl MemberSource {
+    pub(crate) fn publish_in(self, world: &mut World, g: G) -> AddedMember {
+        match self.prepare(world, world, g) {
+            Ok(add) => add.publish(world, g),
+            Err(after) => after,
+        }
+    }
+
     pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, g: G) -> Result<Addition, AddedMember> {
         use AddedMember::Done;
         let unit = match self {
@@ -584,10 +591,7 @@ pub trait GroupHost {
         })
     }
     fn add_from(&mut self, g: G, source: MemberSource) -> AddedMember {
-        self.update_world(|world| match source.prepare(world, world, g) {
-            Ok(add) => add.publish(world, g),
-            Err(after) => after,
-        })
+        self.update_world(|world| source.publish_in(world, g))
     }
 
     fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
