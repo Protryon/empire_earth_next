@@ -1227,12 +1227,12 @@ mod tests {
         let (handle, _) = db.activate_order(storm, &snapshot);
         // The roster assigns an ID after the pending storm is bound.
         world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037;
-        let checksum = crate::gamecpp::calamity_objects::calamity_checksum_all(&db);
+        let checksum = db.sync_checksum();
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = Pf(memory.handle());
         assert_eq!(save_active_calamities(&db, file), [handle]);
         assert_eq!(cal(handle).mTargetUnitID, u32::MAX);
-        assert_eq!(crate::gamecpp::calamity_objects::calamity_checksum_all(&db), checksum);
+        assert_eq!(db.sync_checksum(), checksum);
 
         crate::gamecpp::mem_file_rewind(file.0);
         let mut count = 0;
