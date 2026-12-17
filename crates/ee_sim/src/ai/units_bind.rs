@@ -2161,17 +2161,6 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "attack_ground", x, y)
 }
 
-/// Both ends of the harvest order use a gather goal. The group resolves
-/// its target by saved ID and samples the height at its tile centre. A
-/// synthetic map may have grid slots outside the playable mesh.
-fn harvest_target(world: &crate::World, id: i32, target: UnitView<'_>) -> bool {
-    let (x, y) = target.tile_xy();
-    world.unit_store.object_of(id as u32) == Some(target.handle())
-        && target.class_in(world).is_some()
-        && target.tile_in(world).is_some()
-        && world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
-}
-
 /// `ai.gather(ids, resource, {queue})`: a resource on an explored tile with some left
 fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (g, s) = match begin_selection(l, input, Test::Citizen, "gather") {
@@ -2186,7 +2175,7 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if target.tile_xy().0 == NO_TILE || !target.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)) {
             return UNEXPLORED;
         }
-        if input.world.is_none() && !harvest_target(world, id, target) {
+        if input.world.is_none() && !crate::units::uu::installed_harvest_target(world, id as u32, target) {
             return BAD_ARGUMENT;
         }
         OK
@@ -2608,7 +2597,7 @@ fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
         if !farm && !target.is_built() {
             return None;
         }
-        (input.world.is_some() || harvest_target(world, id, target)).then_some(id)
+        (input.world.is_some() || crate::units::uu::installed_harvest_target(world, id as u32, target)).then_some(id)
     }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };

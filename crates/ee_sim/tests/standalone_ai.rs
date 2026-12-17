@@ -1438,7 +1438,11 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
                 u.unit.mResourceType = 2;
                 u.unit.mResourceAmount = 5;
             }),
-            Plan::Approach => {}
+            Plan::Approach => {
+                // A stale tile occupant must not take the citizen's order.
+                let field = add_field(&store, player, 0x0100_0003, [6, 8], true);
+                store.update(|world| world.units_mut().get_by_handle_mut(field).unwrap().rts.mIsValid = false);
+            }
         }
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
