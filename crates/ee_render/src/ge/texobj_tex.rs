@@ -345,7 +345,7 @@ mod game_host {
             cppobj::made::texture_make(manager).shared().handle()
         }
         fn texture(&self, texture: usize) -> *mut EeGeTexture {
-            texture_shell(texture).object()
+            texture_shell(texture).object().as_ptr()
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
             texture_shell(texture).shared().count()

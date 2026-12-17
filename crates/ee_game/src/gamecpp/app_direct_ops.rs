@@ -138,8 +138,9 @@ mod imp {
         wstr::narrow::bytes(g as usize)
     }
 
-    fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
-        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::WindowShell::object)
+    /// `gGameWindow`, which these calls need made.
+    fn made_game_window() -> ee_render::ge::cppobj::WindowShell {
+        super::super::game_window().expect("the game window")
     }
 
     enum AppCmd<'a> {
@@ -205,7 +206,7 @@ mod imp {
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
-                    (*game_window_rust()).resize(w, h);
+                    made_game_window().get().resize(w, h);
                     0
                 }
                 AppCmd::GameSizeFromPreferences => {
@@ -230,7 +231,7 @@ mod imp {
                 }
 
                 AppCmd::MouseSetWindowBounds => {
-                    let window = &*game_window_rust();
+                    let window = made_game_window().get();
                     let (w, h) = (window.width() as f32, window.height() as f32);
                     crate::rts::mouse::with(|m| {
                         m.set_bounds(
@@ -241,8 +242,8 @@ mod imp {
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
-                    if let Some(window) = game_window_rust().as_mut() {
-                        *out = *window.origin();
+                    if let Some(window) = super::super::game_window() {
+                        *out = *window.get().origin();
                     }
                     0
                 }
@@ -319,7 +320,7 @@ mod imp {
                 }
                 AppCmd::RastActivateScreen(full, format) => {
                     let dx7 = crate::gamecpp::rast::rasterizer_objects().1;
-                    let win_rust = game_window_rust();
+                    let window = made_game_window();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::Error::NotFound.code() as i64;
@@ -329,9 +330,9 @@ mod imp {
                     (*dx7).activate_screen(
                         sid,
                         manager.expect("the texture manager's slot"),
-                        super::super::game_window().expect("the game window"),
-                        (*win_rust).width(),
-                        (*win_rust).height(),
+                        window,
+                        window.get().width(),
+                        window.get().height(),
                         mode,
                         full,
                         format,
