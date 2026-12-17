@@ -252,10 +252,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             eu_more::init_complex(step.world, unit, kind, player as u64)
         });
     }
-    // The base EEUnit contributes zero for all checksum flags.
-    fn unit_checksum(&mut self, _flags: i64) -> i32 {
-        0
-    }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }

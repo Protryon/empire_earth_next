@@ -188,16 +188,22 @@ pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]
 }
 
 fn saved_patient(h: &impl GoalHost, goal: u64) -> (EeCombatHealGoal, u32) {
-    read_goal(h.session(), goal, |record| {
-        let state = record.heal();
-        let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.mUnitID);
-        (state, id)
-    })
+    read_goal(h.session(), goal, patient_in)
+}
+
+fn patient_in(record: GoalRecord<'_>) -> (EeCombatHealGoal, u32) {
+    let state = record.heal();
+    let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.mUnitID);
+    (state, id)
 }
 
 /// The patient's ID plus elapsed milliseconds, wrapping as a signed long.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let (x, id) = saved_patient(h, goal);
+    read_goal(h.session(), goal, checksum_in)
+}
+
+pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
+    let (x, id) = patient_in(record);
     (id as i32).wrapping_add(x.elapsed as i32)
 }
 

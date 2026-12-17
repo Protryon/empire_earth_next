@@ -1,39 +1,29 @@
-//! Lockstep checksum. The normal network check (flag 1) runs in a single
-//! shared borrow. Diagnostic checks can invoke live goals and move the map
-//! cursor, so sample their successors only after each operation returns.
+//! Lockstep checksum. Sample unit records and their orders under one shared
+//! borrow. Map sampling updates its cursor, so the remaining contributions
+//! follow separately in map, continent and calamity order.
 
 use crate::World;
 
-pub struct SyncChecksum {
+pub struct ChecksumParts {
     sum: u32,
     flags: u32,
-    unit: u64,
 }
 
-impl SyncChecksum {
-    pub fn begin(world: &World, flags: u32) -> Self {
-        let (sum, head) = world.checksum_inputs(flags);
-        Self { sum, flags, unit: head as u64 }
-    }
-
-    /// The unit store has already supplied the first two contributions.
-    pub fn pending_unit(&self) -> Option<(u64, u32)> {
-        (self.unit != 0).then_some((self.unit, self.flags & !3))
-    }
-
-    pub fn unit_completed(&mut self, world: &World, contribution: u32) {
-        self.sum = self.sum.wrapping_add(contribution);
-        self.unit = world.units().get_by_handle(self.unit).and_then(|u| u.tile_node).map_or(0, |link| link.next as u64);
-    }
-
-    /// Read the final roster, tick and random stream after any goal callbacks.
-    pub fn finish_units(self, world: &World, processed: u32) -> ChecksumParts {
-        assert_eq!(self.unit, 0, "unfinished checksum traversal");
-        let mut sum = self.sum;
-        if self.flags & (0x200 | 0x40) != 0 {
+impl ChecksumParts {
+    pub fn read(world: &World, flags: u32, processed: u32) -> Self {
+        // The store covers tile and physics flags. For diagnostics follow
+        // the placed-unit chain, including links through non-complex units.
+        let (mut sum, head) = world.checksum_inputs(flags);
+        let mut handle = head as u64;
+        while handle != 0 {
+            let Some(unit) = world.units().get_by_handle(handle) else { break };
+            sum = sum.wrapping_add(super::cu_life::diagnostic_checksum(world, unit, flags));
+            handle = unit.tile_node.map_or(0, |link| link.next as u64);
+        }
+        if flags & (0x200 | 0x40) != 0 {
             if let Some(view) = crate::world::WorldView::from_world(world) {
                 let players = view.published_players().map(|p| p.handle());
-                sum = sum.wrapping_add(super::group_obj::PlayerGroups::sync_checksum(world, players, self.flags));
+                sum = sum.wrapping_add(super::group_obj::PlayerGroups::sync_checksum(world, players, flags));
             }
         }
         sum = sum
@@ -41,18 +31,9 @@ impl SyncChecksum {
             .wrapping_add(world.shared.random.seed())
             .wrapping_add(processed)
             .wrapping_add(crate::ai::checksum(world));
-        ChecksumParts { sum, flags: self.flags }
+        Self { sum, flags }
     }
-}
 
-/// Map sampling updates the map cursor. Continent state must be read after
-/// that update and before accessing the live calamity list.
-pub struct ChecksumParts {
-    sum: u32,
-    flags: u32,
-}
-
-impl ChecksumParts {
     pub fn includes_map(&self) -> bool {
         self.flags & 4 != 0
     }
@@ -78,7 +59,7 @@ mod tests {
         world.shared.clock.update(|clock| clock.mCurrentTick = 7);
         world.shared.random.set_seed(u32::MAX);
         other.shared.random.set_seed(19);
-        let check = || SyncChecksum::begin(&world, 1).finish_units(&world, 5).finish(0, 0, 0);
+        let check = || ChecksumParts::read(&world, 1, 5).finish(0, 0, 0);
         assert_eq!(check(), 11);
         other.shared.random.generate();
         assert_eq!(check(), 11);
@@ -86,22 +67,37 @@ mod tests {
     }
 
     #[test]
-    fn unit_callback_changes_the_following_link_and_final_seed() {
+    fn diagnostic_sum_follows_live_links_through_base_units() {
+        use crate::units::{
+            goals::EeUnitsGoalQueue,
+            kinds,
+            location::{EeUnitsLocationGoal, GOAL_LOCATION},
+        };
         let mut world = World::new();
-        let (id, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let (_, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
+        world.goals_mut().set_kind_state(
+            goal,
+            crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [1., -1., 0.], ..Default::default() }),
+        );
+        let mut first = Box::new(crate::world::Unit::new(true));
+        first.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
+        first.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![goal], ..Default::default() }));
+        let (id, _) = world.units_mut().insert(first, true);
+        let mut second = Box::new(crate::world::Unit::new(true));
+        second.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+        for goals in [vec![goal, 0], vec![], vec![goal]] {
+            second.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
+        }
+        let (_, next) = world.units_mut().insert(second, true);
         world.units_mut().chain_first = Some(id);
-        let mut check = SyncChecksum::begin(&world, 0x13f);
-        assert_eq!(check.pending_unit(), Some((first, 0x13c)));
+        world.shared.random.set_seed(7);
+        assert_eq!(ChecksumParts::read(&world, 0x20, 3).finish(0, 0, 0), 10);
         world.units_mut().get_mut(id).unwrap().tile_node =
             Some(crate::world::unit::RtsUnitLink { next: next as usize, prev: 0 });
-        check.unit_completed(&world, u32::MAX);
-        assert_eq!(check.pending_unit(), Some((next, 0x13c)));
-        world.shared.random.set_seed(7);
-        check.unit_completed(&world, 1);
-        assert_eq!(check.pending_unit(), None);
-        let parts = check.finish_units(&world, 3);
+        let parts = ChecksumParts::read(&world, 0x13c, 3);
         assert!(parts.includes_map() && parts.includes_continents() && parts.includes_calamities());
-        assert_eq!(parts.finish(1, 2, 3), 16);
+        let one = 1f32.to_bits().wrapping_add((-1f32).to_bits());
+        assert_eq!(parts.finish(1, 2, 3), 16u32.wrapping_add(one.wrapping_mul(2)));
+        assert_eq!(ChecksumParts::read(&world, 8, 3).finish(0, 0, 0), 10);
     }
 }

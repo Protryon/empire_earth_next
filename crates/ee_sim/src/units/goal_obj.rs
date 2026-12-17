@@ -25,6 +25,13 @@ pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.kind)
 }
 
+/// The diagnostic line reports the base kind byte and the low 32 bits
+/// of the same order's checksum.
+pub fn checksum_entry(world: &World, goal: u64) -> (u8, u32) {
+    let record = GoalRecord::in_world(world, goal);
+    (record.base.map_or(0, |g| g.kind), record.checksum() as u32)
+}
+
 /// A goal object's `mID` in `w` (0 for none/stale).
 pub fn goal_id_at_in(w: &World, goal: usize) -> u32 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.id)
@@ -200,6 +207,41 @@ impl<'a> GoalRecord<'a> {
         #[cfg(test)]
         let kind = kind.or_else(|| world.goals().kind_state(goal));
         Self { world, base, kind, attempts: base.map_or(0, |g| g.path_attempts) }
+    }
+
+    /// Checksum handlers only read the held identities. Use the same defaults as
+    /// the action bodies when an order is between allocation and initialization.
+    pub(super) fn checksum(self) -> i64 {
+        use super::rust_goal::{Held, GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT};
+        use super::{build, calamity, explore, gather, load, location, patrol, unload};
+        use crate::world::GoalKind;
+        let id = |held: Held| match held {
+            Held::Object(handle) => {
+                crate::world::UnitView::from_world_handle(self.world, handle).expect("a unit handle").id()
+            }
+            _ => 0,
+        };
+        match (self.base.map_or(0, |g| g.kind), self.kind) {
+            (GOAL_LOCATION, Some(GoalKind::Location(value))) => location::checksum_of(*value),
+            (GOAL_LOCATION, _) => location::checksum_of(Default::default()),
+            (build::GOAL_BUILD_REPAIR, _) => build::BuildIdentity::read(self).checksum(),
+            (GOAL_PATROL, _) => patrol::checksum_in(self),
+            (GOAL_GATHER, Some(GoalKind::Gather(value))) => gather::checksum_of(*value, id),
+            (GOAL_GATHER, _) => gather::checksum_of(gather::Gather::empty(), id),
+            (GOAL_CAST_CALAMITY, Some(GoalKind::Calamity(value))) => calamity::checksum_of(*value, id),
+            (GOAL_CAST_CALAMITY, _) => calamity::checksum_of(calamity::EMPTY, id),
+            (GOAL_EXPLORE, Some(GoalKind::Explore(value))) => value.checksum(),
+            (GOAL_EXPLORE, _) => explore::Explore::default().checksum(),
+            (GOAL_UNLOAD_TRANSPORT, Some(GoalKind::Unload(value))) => unload::checksum_of(*value, id),
+            (GOAL_UNLOAD_TRANSPORT, _) => unload::checksum_of(unload::EMPTY, id),
+            (load::GOAL_LOAD_TRANSPORT | load::GOAL_LOAD_GARRISON, Some(GoalKind::Load(value))) => {
+                load::checksum_of(value, id)
+            }
+            (kind @ (load::GOAL_LOAD_TRANSPORT | load::GOAL_LOAD_GARRISON), _) => {
+                load::checksum_of(&load::Load::empty(kind), id)
+            }
+            _ => crate::combat::goal_dispatch::checksum_in(self),
+        }
     }
 
     fn order(self) -> GoalOrder {
@@ -655,6 +697,7 @@ pub(super) struct GoalCall {
 impl GoalCall {
     /// Resolve the queue entry and the pointed-to record in one generation.
     /// No reads or callbacks intervene before the resulting call runs.
+    #[cfg(test)]
     pub(super) fn queued(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,

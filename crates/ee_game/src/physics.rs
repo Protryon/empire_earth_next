@@ -183,7 +183,6 @@ mod sys {
     // the game's Rust the C++ cases called (not built in the tests)
     pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
-    pub(crate) use ee_sim::units::unit_calls::game::checksum;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
             owner.update(std::panic::Location::caller(), |w| ee_sim::units::us_check::game::check_store(w, at, tick));
@@ -295,9 +294,6 @@ mod sys {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
-        panic!("no world in the tests")
-    }
-    pub fn checksum(_: &crate::sim_world::WorldCell, _: u64, _: u32) -> i64 {
         panic!("no world in the tests")
     }
     pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
@@ -875,26 +871,10 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if dump {
         dump_out_of_synch(p, flags, frame);
     }
-    use ee_sim::units::sync_checksum::SyncChecksum;
+    use ee_sim::units::sync_checksum::ChecksumParts;
     let caller = std::panic::Location::caller();
-    let start = frame.owner.inspect(caller, |world| {
-        let check = SyncChecksum::begin(world, flags);
-        match check.pending_unit() {
-            None => Ok(check.finish_units(world, object(p).members.mInputMessagesProcessed as u32)),
-            Some(_) => Err(check),
-        }
-    });
-    let parts = match start {
-        Ok(parts) => parts,
-        Err(mut check) => {
-            while let Some((unit, unit_flags)) = check.pending_unit() {
-                let value = sys::checksum(frame.owner, unit, unit_flags) as u32;
-                frame.owner.inspect(caller, |world| check.unit_completed(world, value));
-            }
-            let processed = object(p).members.mInputMessagesProcessed as u32;
-            frame.owner.inspect(caller, |world| check.finish_units(world, processed))
-        }
-    };
+    let processed = object(p).members.mInputMessagesProcessed as u32;
+    let parts = frame.owner.inspect(caller, |world| ChecksumParts::read(world, flags, processed));
     let map = if parts.includes_map() {
         let map = frame.world.rts().get().mMap as usize;
         let recording = object(p).shared.recording.clone();

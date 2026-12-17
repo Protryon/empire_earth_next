@@ -856,13 +856,16 @@ fn id_or(unit: Held, none: u32, host: &mut dyn GatherHost) -> u32 {
 
 /// The checksum after the base goal's: the waiting area's and destination's bits, the ids, the flags.
 pub fn checksum(goal: u64, host: &mut dyn GatherHost) -> i64 {
-    let g = state(host, goal);
+    checksum_of(state(host, goal), |held| id_or(held, 0, host))
+}
+
+pub(super) fn checksum_of(g: Gather, mut id: impl FnMut(Held) -> u32) -> i64 {
     let mut sum = 0i32;
     for v in g.waiting_area.iter().chain(g.destination.iter()) {
         sum = sum.wrapping_add(bits(*v));
     }
-    sum = sum.wrapping_add(id_or(g.resource, 0, host) as i32);
-    sum = sum.wrapping_add(id_or(g.storage, 0, host) as i32);
+    sum = sum.wrapping_add(id(g.resource) as i32);
+    sum = sum.wrapping_add(id(g.storage) as i32);
     sum = sum.wrapping_add(i32::from(g.waiting)).wrapping_add(i32::from(g.gathering));
     i64::from(sum)
 }
