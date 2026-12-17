@@ -395,7 +395,24 @@ impl AreaSample {
     }
 }
 
+/// A completed area sample without a pending random draw or capture write.
+pub(crate) enum AreaResult {
+    Miss,
+    Hit([i32; 2]),
+}
+
 impl PointDraw {
+    pub(crate) fn resolved(&self) -> Option<AreaResult> {
+        if self.record.is_some() {
+            return None;
+        }
+        match &self.draw {
+            AreaDraw::Chosen(p) => Some(AreaResult::Hit([p.x, p.y])),
+            AreaDraw::Recorded(query) if self.area == 0 && !query.on() => Some(AreaResult::Miss),
+            _ => None,
+        }
+    }
+
     /// Run outside the borrow. After sampling X, reread vertical bounds.
     /// After Y, check the current hull. After sixteen misses use sparse runs.
     pub fn draw(self) -> ControlFlow<Option<EeHerdPoint>, AreaSample> {
@@ -611,10 +628,12 @@ mod tests {
         super::super::world_view::install_manager(&mut world, |r| Box::into_raw(Box::new(r)));
         let random = &world.shared.random;
         let seed = random.seed();
+        let unrecorded = AreaSample::terrain(TerrainRegion::Hill, random).read(&world);
+        assert!(matches!(unrecorded.resolved(), Some(AreaResult::Miss)));
         let bytes = recorded_on("empty hills", world.shared.recording.clone(), |_| {
-            let (choice, record) = AreaRead::Choose(TerrainRegion::Hill, random.clone()).resolve(&world, 0, None);
-            assert!(record.is_none());
-            assert!(matches!(choice, AreaDraw::Recorded(_)));
+            let choice = AreaSample::terrain(TerrainRegion::Hill, random).read(&world);
+            assert!(choice.resolved().is_none());
+            assert!(matches!(choice.draw(), ControlFlow::Break(None)));
         });
         assert_eq!(random.seed(), seed);
         let payload: Vec<_> = [Kind::RandomArea as i32, 7, 0, -1, -1].into_iter().flat_map(i32::to_le_bytes).collect();

@@ -1,0 +1,283 @@
+//! A complete placed population. The x chain, tile lists and combat search
+//! lists have independent tie orders. Store each in traversal order. The
+//! terrain and optional empty region grid belong to the caller.
+use super::{Row, UnitArchive};
+use crate::{
+    ids::{SavedUnitId, TileNodeHandle, TilePos},
+    units::placement::{link_in, HEAD},
+    world::{unit::UnitsById, Map},
+    World,
+};
+use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
+use std::collections::{BTreeMap, BTreeSet};
+
+type Rows = BTreeMap<SavedUnitId, Row>;
+type Lists = BTreeMap<usize, Vec<SavedUnitId>>;
+const NO_COMPLEX: SavedUnitId = SavedUnitId::new(u32::MAX);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Placement {
+    side: usize,
+    region_size: usize,
+    chain: Vec<SavedUnitId>,
+    tiles: Lists,
+    regions: Lists,
+}
+
+fn dimensions(map: &Map) -> Result<(usize, usize), &'static str> {
+    let side = usize::try_from(map.size()).map_err(|_| "invalid map side")?;
+    if side == 0 || side > usize::from(u16::MAX) || map.grid_len() != side * side || map.standalone_influence.is_some()
+    {
+        return Err("unsupported unit terrain");
+    }
+    let Some(regions) = map.unit_regions_ref() else { return Ok((side, 0)) };
+    let size = usize::try_from(regions.size()).map_err(|_| "invalid region size")?;
+    if size == 0 || side.div_ceil(size).pow(2) != regions.count() {
+        return Err("invalid region grid");
+    }
+    Ok((side, size))
+}
+
+fn empty_lists(world: &World) -> bool {
+    world.units().chain_first.is_none()
+        && world.map().is_none_or(|map| {
+            (0..map.tile_array_len()).all(|i| map.tile_by_array_index(i).unwrap().is_units_empty())
+                && map
+                    .unit_regions_ref()
+                    .is_none_or(|table| (0..table.count()).all(|i| table.at(i).unwrap().is_empty()))
+        })
+}
+
+impl Placement {
+    pub(super) fn capture(
+        world: &World,
+        ids: &UnitsById,
+        mut placed: BTreeSet<SavedUnitId>,
+        complete: bool,
+    ) -> Result<Option<Self>, &'static str> {
+        if placed.is_empty() {
+            if complete && !empty_lists(world) {
+                return Err("unit lists without placed units");
+            }
+            return Ok(None);
+        }
+        let map = world.map().ok_or("placed units require a map")?;
+        let (side, region_size) = dimensions(map)?;
+        let saved = |handle| ids.saved(world, handle).map_err(|_| "invalid placed unit");
+        let mut chain = Vec::new();
+        let mut prev = HEAD;
+        let mut next = world.units().chain_first;
+        while let Some(key) = next {
+            let unit = world.units().get(key).ok_or("broken unit chain")?;
+            let link = unit.tile_node.ok_or("missing chain node")?;
+            let id = saved(unit.as_handle())?;
+            if !placed.remove(&id) || link.prev != prev {
+                return Err("duplicate, foreign or mislinked placed unit");
+            }
+            chain.push(id);
+            prev = unit.as_handle() as usize;
+            next = if link.next == 0 {
+                None
+            } else {
+                Some(world.units().id_of_handle(link.next as u64).ok_or("stale chain link")?)
+            };
+        }
+        if !placed.is_empty() {
+            return Err("placed unit missing from chain");
+        }
+        let mut tiles = Lists::new();
+        let mut occupied = BTreeSet::new();
+        for i in 0..map.grid_len() {
+            let Some(tile) = map.tile_by_grid_index(i).filter(|t| !t.is_units_empty()) else { continue };
+            if !occupied.insert(tile.as_handle()) {
+                return Err("aliased unit tile");
+            }
+            tiles.insert(i, tile.units().iter().copied().map(saved).collect::<Result<_, _>>()?);
+        }
+        if (0..map.tile_array_len()).any(|i| {
+            map.tile_by_array_index(i).is_some_and(|t| !t.is_units_empty() && !occupied.contains(&t.as_handle()))
+        }) {
+            return Err("detached occupied tile");
+        }
+        let mut regions = Lists::new();
+        if let Some(table) = map.unit_regions_ref() {
+            for i in 0..table.count() {
+                let Some(list) = table.at(i).filter(|list| !list.is_empty()) else { continue };
+                let units = list.iter().map(|&h| if h == 0 { Ok(NO_COMPLEX) } else { saved(h) });
+                regions.insert(i, units.collect::<Result<_, _>>()?);
+            }
+        }
+        Ok(Some(Self { side, region_size, chain, tiles, regions }))
+    }
+
+    pub(super) fn validate(&self, rows: &Rows) -> Result<(), &'static str> {
+        if self.chain.is_empty()
+            || self.side == 0
+            || self.side > usize::from(u16::MAX)
+            || self.region_size > i32::MAX as usize
+        {
+            return Err("invalid unit grid");
+        }
+        let mut seen = BTreeSet::new();
+        let mut tiles = Lists::new();
+        let mut regions = Lists::new();
+        let mut last_x = 0;
+        for &id in &self.chain {
+            let row = rows.get(&id).ok_or("unknown placed unit")?;
+            let [x, y] = row.tile.map(|v| v as usize);
+            if !seen.insert(id) || !row.valid || row.node_freed || x < last_x || x >= self.side || y >= self.side {
+                return Err("invalid unit chain order or coordinates");
+            }
+            last_x = x;
+            tiles.entry(y * self.side + x).or_default().push(id);
+            let size = self.region_size;
+            if size != 0 && !row.binding.class.as_ref().is_some_and(|c| matches!(c.kind, 0x104 | 0xdf)) {
+                let index = (x / size) * self.side.div_ceil(size) + y / size;
+                regions.entry(index).or_default().push(if row.idle.is_some() { id } else { NO_COMPLEX });
+            }
+        }
+        for (actual, expected) in [(&self.tiles, tiles), (&self.regions, regions)] {
+            if actual.len() != expected.len() {
+                return Err("missing or extra occupied cells");
+            }
+            for (index, mut units) in expected {
+                let mut list = actual.get(&index).ok_or("misplaced unit list")?.clone();
+                list.sort_unstable();
+                units.sort_unstable();
+                if units != list {
+                    return Err("inconsistent unit membership");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A fresh destination may have holes, but every occupied coordinate
+    /// must resolve uniquely and no existing links may be overwritten.
+    fn check_empty(&self, world: &World) -> Result<(), &'static str> {
+        let map = world.map().ok_or("missing destination map")?;
+        if dimensions(map)? != (self.side, self.region_size) || !empty_lists(world) {
+            return Err("destination map does not match empty terrain");
+        }
+        let mut occupied = BTreeMap::new();
+        for &i in self.tiles.keys() {
+            let tile = map.tile_by_grid_index(i).ok_or("missing occupied tile")?;
+            occupied.insert(tile.as_handle(), i);
+        }
+        for i in 0..map.grid_len() {
+            if map.tile_by_grid_index(i).and_then(|t| occupied.get(&t.as_handle())).is_some_and(|&index| index != i) {
+                return Err("aliased destination tile");
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn attach(&self, world: &mut World, ids: &UnitsById) {
+        let mut previous = HEAD;
+        for &id in &self.chain {
+            let key = ids.resolve(id).expect("validated unit");
+            let unit = world.units_mut().get_mut(key).expect("validated unit");
+            unit.rts.mTile = Some(TilePos::new(unit.rts.mTileX as u16, unit.rts.mTileY as u16));
+            unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            unit.tile_node = Some(Default::default());
+            let handle = unit.as_handle();
+            link_in(world, handle, previous);
+            previous = handle as usize;
+            world.units_mut().add_holder(key);
+        }
+        let handle = |world: &World, id| {
+            world.units().handle_of(ids.resolve(id).expect("validated unit")).expect("validated handle")
+        };
+        for (&index, units) in &self.tiles {
+            // add_unit_raw prepends, while combat regions append.
+            for &id in units.iter().rev() {
+                let unit = handle(world, id);
+                world.map_mut().unwrap().tile_by_grid_index_mut(index).unwrap().add_unit_raw(unit);
+            }
+        }
+        if self.region_size != 0 {
+            let side = self.side.div_ceil(self.region_size);
+            for (&index, units) in &self.regions {
+                for &id in units {
+                    let unit = if id == NO_COMPLEX { 0 } else { handle(world, id) };
+                    world.map_mut().unwrap().unit_regions_mut().unwrap().add(
+                        (index / side) as u32,
+                        (index % side) as u32,
+                        unit,
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl UnitArchive {
+    pub(super) fn new_placement(&self, world: &World, current: &Self) -> Result<Option<&Placement>, &'static str> {
+        match (&self.placement, &current.placement) {
+            (Some(order), None) => {
+                order.check_empty(world)?;
+                Ok(Some(order))
+            }
+            (Some(order), Some(existing))
+                if order == existing && order.chain.iter().all(|id| self.rows[id].tile == current.rows[id].tile) =>
+            {
+                Ok(None)
+            }
+            (None, None) => Ok(None),
+            _ => Err("destination placement mismatch"),
+        }
+    }
+}
+
+impl Placement {
+    pub(super) fn write(&self, file: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
+        file.write_u32(self.side as u32)?;
+        file.write_u32(self.region_size as u32)?;
+        file.write_u32(self.chain.len() as u32)?;
+        for id in &self.chain {
+            file.write_u32(id.raw())?;
+        }
+        for lists in [&self.tiles, &self.regions] {
+            file.write_u32(lists.len() as u32)?;
+            for (&index, list) in lists {
+                file.write_u32(index as u32)?;
+                file.write_u32(list.len() as u32)?;
+                for id in list {
+                    file.write_u32(id.raw())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn read(file: &mut MemoryBuffer, count: usize) -> ee_base::fs::Result<Self> {
+        use ee_base::fs::Error::Failed;
+        let side = file.read_u32()? as usize;
+        let region_size = file.read_u32()? as usize;
+        let read_units = |file: &mut MemoryBuffer, limit| {
+            let n = file.read_u32()? as usize;
+            if n == 0 || n > limit {
+                return Err(Failed);
+            }
+            (0..n).map(|_| file.read_u32().map(SavedUnitId::new)).collect::<ee_base::fs::Result<Vec<_>>>()
+        };
+        let chain = read_units(file, count)?;
+        let mut read_lists = || {
+            let mut remaining = chain.len();
+            let mut lists = Lists::new();
+            for _ in 0..file.read_u32()? {
+                let index = file.read_u32()? as usize;
+                if lists.last_key_value().is_some_and(|(&last, _)| last >= index) {
+                    return Err(Failed);
+                }
+                let units = read_units(file, remaining)?;
+                remaining -= units.len();
+                lists.insert(index, units);
+            }
+            Ok(lists)
+        };
+        let tiles = read_lists()?;
+        let regions = read_lists()?;
+        Ok(Self { side, region_size, chain, tiles, regions })
+    }
+}

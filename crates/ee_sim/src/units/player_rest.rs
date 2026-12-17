@@ -9,14 +9,6 @@
 use crate::units::player_lists::PlayerList;
 use crate::units::player_upgrades::LoadedClass;
 
-/// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
-#[cfg(not(test))]
-const IDS_MSG_GAME: i64 = 31813;
-#[cfg(not(test))]
-const IDS_PLAYER_HAS_BEEN_DEFEATED: i64 = 31814;
-#[cfg(not(test))]
-const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
-
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
 
@@ -488,7 +480,6 @@ pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
 /// Silent results are stored immediately. Keep an owned name across
 /// chat delivery and resolve the player's allocation again for the write.
 pub struct GameResult {
-    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     player: u64,
     state: u32,
     announcement: Vec<u8>,
@@ -525,7 +516,7 @@ impl GameResult {
                 [&civ[..], b" - (", &name[..], b")"].concat()
             }
         };
-        Some(Self { shared: world.shared.clone(), player, state, announcement })
+        Some(Self { player, state, announcement })
     }
 
     pub(super) fn store(self, world: &mut crate::World) {
@@ -543,13 +534,17 @@ impl ResultChange {
     #[cfg(not(test))]
     pub fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         while let Some(message) = owner.update(|world| self.advance(world)) {
-            self = message.post();
+            self = Self::Announced(message);
         }
     }
 
     pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
         match self {
-            Self::Request { player, state } => GameResult::prepare(world, player, state),
+            Self::Request { player, state } => {
+                let mut change = GameResult::prepare(world, player, state)?;
+                world.announce_result(change.state == 1, std::mem::take(&mut change.announcement));
+                Some(change)
+            }
             Self::Announced(change) => {
                 change.store(world);
                 None
@@ -559,51 +554,10 @@ impl ResultChange {
 }
 
 impl GameResult {
-    /// String lookup and posting both run without a World borrow.
-    #[cfg(not(test))]
-    pub fn post(self) -> ResultChange {
-        self.post_chat();
-        ResultChange::Announced(self)
+    /// Victory sweeps expose an announcement directly between world edits.
+    pub fn announcement(&self) -> (bool, &[u8]) {
+        (self.state == 1, &self.announcement)
     }
-
-    #[cfg(not(test))]
-    pub fn post_chat(&self) {
-        let name = &self.announcement;
-        let shared = &self.shared;
-        let id = if self.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
-        let resource = |id: i64| {
-            let mut text = ee_base::util::strings::resource_string_for_get(id as u16).unwrap_or_default();
-            text.pop();
-            text
-        };
-        let (reason, title) = (resource(id), resource(IDS_MSG_GAME));
-        let line = format_s(&reason, name);
-        let message = crate::world::ui_posts::ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
-        shared.ui.post_chat(message);
-    }
-}
-
-/// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
-pub fn format_s(format: &[u8], text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(format.len() + text.len());
-    let mut i = 0;
-    while i < format.len() {
-        match (format[i], format.get(i + 1)) {
-            (b'%', Some(b's')) => {
-                out.extend_from_slice(text);
-                i += 2;
-            }
-            (b'%', Some(b'%')) => {
-                out.push(b'%');
-                i += 2;
-            }
-            (c, _) => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    out
 }
 
 /// `kUnitTypeRoboticFarm`, the unit set of buildings whose footprint is never cleared

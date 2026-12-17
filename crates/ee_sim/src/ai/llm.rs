@@ -278,6 +278,27 @@ pub struct ReplyCheckpoint {
 
 #[cfg(not(test))]
 impl ReplyCheckpoint {
+    /// The reply section itself has no roster. Bind each assigned engine
+    /// and the unique in-flight request to the surrounding match snapshot.
+    pub(crate) fn validate_players<'a>(
+        &self,
+        seats: impl Iterator<Item = (crate::ids::PlayerId, &'a [u8])>,
+    ) -> Result<(), &'static str> {
+        let mut pending = self.slot.pending;
+        for (id, engine) in seats {
+            if super::manifest::find_id(&self.catalog, engine).is_none() {
+                return Err("unknown AI engine in checkpoint");
+            }
+            if pending.is_some_and(|request| request.player == i32::from(id.raw())) {
+                pending = None;
+            }
+        }
+        if pending.is_some() {
+            return Err("missing AI checkpoint request owner");
+        }
+        Ok(())
+    }
+
     /// Call after finishing an admitted replay turn and draining its outputs.
     /// A pending request already belongs to the tape and is never reissued.
     pub fn save(world: &crate::World) -> Result<Self, &'static str> {

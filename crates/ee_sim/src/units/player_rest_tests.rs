@@ -444,11 +444,14 @@ fn a_game_result_is_announced_once_for_another_player() {
     let remote = pl.as_handle();
     other.set_player(PlayerId::new(1).unwrap(), pl);
     let change = ResultChange::Request { player: remote, state: 2 }.advance(&mut other).unwrap();
-    assert!(std::sync::Arc::ptr_eq(&change.shared, &other.shared));
     let pl = other.player_by_handle_mut(remote).unwrap();
     assert_eq!(pl.saved.mGameResult, 0, "chat precedes the saved result");
     pl.names.mName.assign_str("new name");
-    assert_eq!(change.announcement, b"Ann");
+    assert_eq!(
+        other.take_outputs().unwrap(),
+        [crate::world::outputs::Output::ResultAnnouncement { won: false, name: b"Ann".to_vec() }]
+    );
+    assert!(world.take_outputs().is_none());
     assert!(ResultChange::Announced(change).advance(&mut other).is_none());
     assert_eq!(other.player_by_handle(remote).unwrap().saved.mGameResult, 2);
     assert!(GameResult::prepare(&mut other, remote, 2).is_none());
@@ -748,8 +751,7 @@ fn a_computer_players_result_names_its_civilization() {
     let player = pl.as_handle();
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     let result = GameResult::prepare(&mut world, player, 1).unwrap();
-    let line = format_s(b"Player '%s' is victorious! 100%%", &result.announcement);
-    assert_eq!(line, b"Player 'Rome - (Ann)' is victorious! 100%");
+    assert_eq!(result.announcement(), (true, b"Rome - (Ann)".as_slice()));
 }
 
 #[test]

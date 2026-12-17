@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 176
+## Current implementation through round 180
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -20,8 +20,8 @@ yet load and advance a complete match by itself.
 
 The [two-seat replay](../../crates/ee_sim/examples/support/match_replay.rs)
 uses the [standalone tick](../../crates/ee_sim/src/units/tick_offline.rs)
-after applying the ordered commands. A fixed map, player roster and Lua
-catalog supply the match setup. Physics, unit order, strategy, reply state,
+after applying the ordered commands. The parent supplies the initial map, roster and Lua
+catalog. At restore, the child decodes the map and roster from the archive. Physics, unit order, strategy, reply state,
 rain and snow, pathfinding and the scenario manager use their simulation
 codecs. Fresh processes resume after ticks 8, 12, 24, 1,027 and 3,072. The
 first save has a temporarily inactive unit. The opponent gains wood on tick
@@ -75,6 +75,23 @@ Keep accepted farm commands separate from outgoing proposals. Record the
 tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
+
+### Standalone restoration through round 180
+
+The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
+the roster, optional terrain, units, turn, scenario and controller state.
+The [child process](../../crates/ee_sim/examples/support/process.rs)
+installs identities before restoring casts and shots. The archive carries
+the opponent's ordinary unit. The child still constructs the human fixture
+and installs compatible content. Keep future commands and credentials out
+of checkpoint bytes.
+
+Two pieces work separately. The terrain codec saves dense square weather
+maps without occupants. The unit codec can restore a complete placed
+population on compatible terrain, preserving the x chain, tile lists and
+region traversal order. Combining these is required for a self-contained
+occupied map. Complex units have to be idle. Tests must exercise different
+destination handles and reject missing tiles before changing unit state.
 
 ### Remaining feature work in the live tick
 

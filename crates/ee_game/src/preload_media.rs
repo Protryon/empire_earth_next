@@ -603,13 +603,6 @@ impl Sound {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn play_default(sound: usize) {
-    if let Some(row) = sound_obj(sound) {
-        row.play(row.sample(), [row.fields().mVolume, 0., 1.], false);
-    }
-}
-
 impl Sound {
     fn play(&self, sample: u32, [volume, pan, pitch]: [f32; 3], looping: bool) {
         if let Some(m) = sound_manager() {

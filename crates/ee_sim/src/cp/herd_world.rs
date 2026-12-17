@@ -61,10 +61,29 @@ use crate::units::player::PlayerMutation;
 struct SavedMember(u32);
 
 impl Selection for SavedMember {
-    type Matched<'w> = u64;
+    type Matched<'w> = &'w crate::world::Unit;
+    fn select_in(self, w: &crate::World) -> Option<Self::Matched<'_>> {
+        crate::units::ffi::resolve_unit_in(w, self.0)
+    }
+}
 
-    fn select_in(self, w: &crate::World) -> Option<u64> {
-        crate::units::ffi::resolve_unit_in(w, self.0).map(|unit| unit.as_handle())
+impl SavedMember {
+    fn handle_in(self, world: &crate::World) -> Option<u64> {
+        self.select_in(world).map(crate::world::Unit::as_handle)
+    }
+}
+
+impl From<&crate::world::Unit> for super::herd::Member {
+    fn from(unit: &crate::world::Unit) -> Self {
+        Self {
+            handle: unit.as_handle(),
+            tile: super::herd::EeHerdPoint::new(unit.rts.mTileX, unit.rts.mTileY),
+            hit_points: unit.unit.mHitPoints,
+            herd: crate::ids::HerdHandle::opt_u64(unit.complex.mHerd),
+            growth: unit.complex.mGrowth,
+            has_goal: unit.complex.mGoalState.is_some(),
+            waypoints: unit.waypoints.as_deref().map_or(0, |path| path.len()),
+        }
     }
 }
 
@@ -74,7 +93,7 @@ impl Selection for HerdMembers<'_> {
     type Matched<'w> = Vec<u64>;
 
     fn select_in(self, w: &crate::World) -> Option<Vec<u64>> {
-        Some(self.0.iter().map(|&id| SavedMember(id).select_in(w).unwrap_or(0)).collect())
+        Some(self.0.iter().map(|&id| SavedMember(id).handle_in(w).unwrap_or(0)).collect())
     }
 }
 
@@ -92,8 +111,8 @@ impl PreySearch {
         data: &ee_data::tables::SimulationData,
     ) -> Self {
         let leader = SavedMember(fields.mLeader)
-            .select_in(world)
-            .or_else(|| fields.mLists.units.first().and_then(|&id| SavedMember(id).select_in(world)))
+            .handle_in(world)
+            .or_else(|| fields.mLists.units.first().and_then(|&id| SavedMember(id).handle_in(world)))
             .unwrap_or(0);
         let mut herds = Vec::new();
         if let Some(owner) = super::Owner::Installed(fields.mPlayer).select_in(world) {
@@ -272,10 +291,11 @@ impl<'a> PlayerMutation for TargetSearch<'a> {
                     return Break(region.scan(world));
                 };
                 if matches!(&region, Region::Ships { search: ShipSearch::Chase, .. })
-                    && ShipSearch::Chase.keep_target(&member_record(world, old))
+                    && ShipSearch::Chase.keep_target(&super::herd::Member::from(old))
                 {
                     return Break((Targets::Keep, Measurements::default()));
                 }
+                let old = old.as_handle();
                 (region, crate::units::FinalRelease::take(world, old))
             }
             Self::Resume(region) => (region, None),
@@ -418,7 +438,7 @@ impl PlayerMutation for GrazeTimers<'_> {
             .iter()
             .rev()
             .map(|&id| {
-                let handle = SavedMember(id).select_in(world).unwrap_or(0);
+                let handle = SavedMember(id).handle_in(world).unwrap_or(0);
                 super::read_unit_in(world, handle, |_, u| {
                     let r = u.rts_fields();
                     super::herd::EeHerdPoint::new(r.mTileX, r.mTileY)
@@ -473,7 +493,7 @@ fn restore_link(world: &mut crate::World, saved: u32, herd: Option<u64>) -> u32 
         return NO_UNIT;
     }
     let id = RestoredMember(saved).select_in(world).unwrap_or(NO_UNIT);
-    if let Some(key) = SavedMember(id).select_in(world).and_then(|h| world.units().id_of_handle(h)) {
+    if let Some(key) = SavedMember(id).handle_in(world).and_then(|h| world.units().id_of_handle(h)) {
         let _ = world.units_mut().add_holder(key);
         if let Some(herd) = herd {
             world.units_mut().get_mut(key).unwrap().complex.mHerd = crate::ids::HerdHandle::from_u64(herd);
@@ -494,7 +514,7 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: u64, f: &mut super:
     for saved in f.mLists.units.iter_mut().rev() {
         *saved = restore_link(world, *saved, Some(herd));
     }
-    f.mLists.units.retain(|&id| SavedMember(id).select_in(world).is_some());
+    f.mLists.units.retain(|&id| SavedMember(id).handle_in(world).is_some());
     if let Some(unit) = f.mLists.units.first().and_then(|&id| crate::units::ffi::resolve_unit_in(world, id)) {
         let actual = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAnimalID);
         if animal.is_none_or(|a| a.mAnimalID != actual) {
@@ -535,7 +555,7 @@ impl Growth {
             }
             self.remaining = self.remaining.checked_sub(1)?;
             let saved = fields.mLists.units[self.remaining];
-            let Some(child) = SavedMember(saved).select_in(world).and_then(|u| world.units().id_of_handle(u)) else {
+            let Some(child) = SavedMember(saved).handle_in(world).and_then(|u| world.units().id_of_handle(u)) else {
                 // An unresolved roster entry read as the default zero-growth unit.
                 self.young = self.young.wrapping_add(1);
                 continue;
@@ -609,7 +629,7 @@ impl super::herd::ExitWalk<'_> {
     fn next_unit(&mut self, world: &crate::World) -> Option<u64> {
         use super::herd::ExitState;
         for &id in &mut self.members {
-            let unit = SavedMember(id).select_in(world).unwrap_or(0);
+            let unit = SavedMember(id).handle_in(world).unwrap_or(0);
             match exit_state_in(world, unit) {
                 ExitState::Outside => continue,
                 ExitState::HeadingOut => self.all_outside = false,
@@ -741,7 +761,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                     }
                     Formation::Chase { target_id } => {
                         let units = members();
-                        let target = SavedMember(target_id).select_in(w).unwrap_or(0);
+                        let target = SavedMember(target_id).handle_in(w).unwrap_or(0);
                         (units, position(target))
                     }
                     Formation::Surround { target } => {
@@ -880,7 +900,7 @@ pub mod game {
                     fields.mTarget = restore_link(world, fields.mTarget, None);
                     let units = &fields.mLists.units;
                     if !keep_continent && !units.is_empty() {
-                        let first = SavedMember(units[0]).select_in(world).unwrap_or(0);
+                        let first = SavedMember(units[0]).handle_in(world).unwrap_or(0);
                         fields.mContinent = continent_at_unit(world, first);
                     }
                     if let Some(loaded) = &fields.mLists.loaded_tiles {
@@ -1033,8 +1053,8 @@ pub mod game {
             self.read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve(&mut self, id: u32) -> u64 {
-            SavedMember(id).read_for(self.owner, |_, handle| handle).unwrap_or(0)
+        fn member(&mut self, id: u32) -> Member {
+            SavedMember(id).read_for(self.owner, |_, u| Member::from(u)).unwrap_or_default()
         }
         fn reference(&mut self, u: u64) {
             crate::units::cu_fwd_view::add_unit_ref_in(self.owner, u);
@@ -1098,9 +1118,13 @@ pub mod game {
                 self.dereference(attacker)
             }
         }
-        fn held(&mut self, u: u64, index: usize) -> u64 {
-            self.with_unit(u, |w, u| w.units().handle_of_opt(u.complex.mHeldUnits.get(index).copied().flatten()))
-                .unwrap_or(0)
+        fn held(&mut self, u: u64, index: usize) -> (u64, f32) {
+            self.with_unit(u, |w, u| {
+                let child = w.units().get(u.complex.mHeldUnits.get(index).copied().flatten()?)?;
+                Some((child.as_handle(), child.complex.mGrowth))
+            })
+            .flatten()
+            .unwrap_or_default()
         }
         fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint {
             let [x, y, z] = self
@@ -1192,7 +1216,7 @@ pub mod game {
     }
 
     fn grazing_member(world: &crate::World, id: u32) -> (u64, EeHerdUnit) {
-        let handle = SavedMember(id).select_in(world).unwrap_or_default();
+        let handle = SavedMember(id).handle_in(world).unwrap_or_default();
         let mut info = EeHerdUnit::default();
         crate::cp::read_unit_in(world, handle, |w, u| unit_record(w, u, &mut info));
         (handle, info)
@@ -1580,10 +1604,15 @@ mod tests {
         fields.mLists.units = vec![42, 7];
         let search = PreySearch::begin(&w, 0, &fields, w.data());
         assert_eq!(search.leader, current);
+        w.units_mut().get_by_handle_mut(current).unwrap().unit.mHitPoints = 47;
+        w.units_mut().get_by_handle_mut(prior).unwrap().unit.mHitPoints = 16;
+        let member = |world: &crate::World| super::super::herd::Member::from(SavedMember(42).select_in(world).unwrap());
+        assert_eq!(member(&w).hit_points, 47);
         let ids = [0xffff_ffff, 42, 7, 42];
         assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![0, current, 0, current]));
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, true);
         assert_eq!(HerdMembers(&ids).select_in(&w), Some(vec![0, prior, 0, prior]));
+        assert_eq!(member(&w).hit_points, 16);
         assert_eq!(search.leader, current);
         assert!(search.herds.is_empty());
         assert_eq!(PreySearch::begin(&w, 0, &fields, w.data()).leader, prior);

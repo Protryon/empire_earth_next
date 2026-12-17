@@ -12,7 +12,7 @@ use crate::{
     tech::{area_records::AreaCheckpoint, calamity_record::CalamityCheckpoint},
 };
 
-const MAGIC: &[u8] = b"EETR\x01";
+pub(super) const MAGIC: &[u8] = b"EETR\x01";
 
 impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
@@ -103,5 +103,75 @@ impl Server {
             deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
         };
         Ok(Self { cursor, time_of_day, yaw, weather })
+    }
+}
+
+use crate::{
+    ids::PlayerId,
+    save_versions::LoadSource,
+    scenario::{
+        round::OfflineRound,
+        stream::{manager_load_bytes, manager_save_bytes},
+    },
+    units::game_over::OfflineVictory,
+    World,
+};
+
+pub(super) const ROUND: &[u8] = b"EERN\x01";
+
+impl OfflineRound {
+    /// Preserve the victory rules and trigger timing alongside the game's
+    /// manager payload. The destination assigns a fresh manager ID.
+    pub fn checkpoint(&self, world: &mut World) -> Result<Vec<u8>, &'static str> {
+        if !self.time_of_day.is_finite() || !self.speed.is_finite() {
+            return Err("nonfinite round timing");
+        }
+        let victory = self.victory;
+        let mut out = ROUND.to_vec();
+        out.extend([
+            victory.enabled as u8,
+            victory.cinematic as u8,
+            victory.scenario as u8,
+            victory.local.map_or(u8::MAX, PlayerId::raw),
+        ]);
+        out.extend(victory.wonders.to_le_bytes());
+        out.extend(self.difficulty.to_le_bytes());
+        out.extend(self.time_of_day.to_le_bytes());
+        out.extend(self.speed.to_le_bytes());
+        let manager = manager_save_bytes(world.scenario_mut(), victory.manager).map_err(|_| "invalid round manager")?;
+        put_bytes(&mut out, &manager)?;
+        Ok(out)
+    }
+
+    /// Install into a world with its roster already restored. Validate the
+    /// complete header before allocating a new manager or any child entries.
+    pub fn restore(world: &mut World, bytes: &[u8]) -> Result<Self, &'static str> {
+        let mut input = Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?);
+        let [enabled, cinematic, scenario, slot] = input.read()?;
+        let local = if slot == u8::MAX {
+            None
+        } else {
+            Some(PlayerId::new(slot).filter(|&id| world.player(id).is_some()).ok_or("missing local player")?)
+        };
+        let wonders = u32::from_le_bytes(input.read()?);
+        let difficulty = i32::from_le_bytes(input.read()?);
+        let time_of_day = f32::from_le_bytes(input.read()?);
+        let speed = f32::from_le_bytes(input.read()?);
+        let payload = input.bytes()?;
+        if !input.0.is_empty() || (enabled | cinematic | scenario) > 1 || !time_of_day.is_finite() || !speed.is_finite()
+        {
+            return Err("invalid round checkpoint");
+        }
+        let manager = manager_load_bytes(world.scenario_mut(), payload, LoadSource::SavedGame)
+            .map_err(|_| "invalid round manager")?;
+        let victory = OfflineVictory {
+            manager,
+            enabled: enabled != 0,
+            cinematic: cinematic != 0,
+            scenario: scenario != 0,
+            local,
+            wonders,
+        };
+        Ok(Self { victory, difficulty, time_of_day, speed })
     }
 }

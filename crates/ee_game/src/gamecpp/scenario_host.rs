@@ -11,7 +11,7 @@ use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{g_physics_saved, g_player, g_rts, g_world, rts};
+use crate::gamecpp::records::{g_physics_saved, g_player, g_rts, rts};
 use crate::gamecpp::{wstr, P};
 use crate::physics::ee_physics_out_of_synch_checksum;
 
@@ -251,6 +251,7 @@ pub(crate) fn update_manager(
 ) -> ee_sim::units::game_over::VictoryCheck {
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
+    let prefix = sound_prefix(view);
     let mut round = entry::begin_round::<Game>(
         manager,
         difficulty,
@@ -259,7 +260,8 @@ pub(crate) fn update_manager(
         shared,
         view.game_speed(),
         g_physics_saved().mTickSeconds,
-    );
+    )
+    .with_sound_prefix(&prefix);
     loop {
         match round.run() {
             Continue(Dialog) => present_dialog(owner, shared, view, manager),
@@ -291,7 +293,8 @@ pub(crate) fn prepare_and_apply_pending(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     prepare: bool,
 ) {
-    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared);
+    let prefix = sound_prefix(view);
+    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared).with_sound_prefix(&prefix);
     if prepare {
         release_media(owner, startup.prepare_media());
     }
@@ -300,11 +303,10 @@ pub(crate) fn prepare_and_apply_pending(
     }
 }
 
-/// The campaign's sound folder ("" outside a campaign).
-fn sme_sound_path() -> Vec<u8> {
-    let opts = crate::gamecpp::records::world_options_ptr(g_world());
-    let fields = crate::gamecpp::records::world_options_mut(g_world());
-    if !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0 {
+/// Select the campaign prefix from the same publication as this round.
+fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
+    let opts = view.game_options_handle() as usize;
+    if view.game_options().get().mCampaignChecksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
         wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
     } else {
         Vec::new()
@@ -312,22 +314,6 @@ fn sme_sound_path() -> Vec<u8> {
 }
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn play_creation_sound(sound: u64) {
-        crate::preload_media::play_default(sound as usize);
-    }
-    fn scenario_sound(index: u32) -> usize {
-        crate::preload_media::sound_get(index) as usize
-    }
-    fn play_scenario_sound(sound: usize) {
-        crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
-    }
-    fn sound_path() -> Vec<u8> {
-        sme_sound_path()
-    }
-    fn load_sound(path: &[u8]) -> (u32, u32) {
-        // (the simulation's binding keeps the C++ out parameters: none is u32::MAX)
-        super::startup::load_sound(path, false).unwrap_or(super::startup::NO_SOUND)
-    }
     fn chat_log(text: &[u8], color: u32) {
         wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
     }

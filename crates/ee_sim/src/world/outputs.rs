@@ -42,11 +42,34 @@ pub enum ContagionEvent {
     Cure { id: u32 },
 }
 
+/// Numeric localization inputs captured before granting a civilization upgrade.
+#[derive(Debug, PartialEq)]
+pub enum Acquired {
+    Power(u32),
+    Upgrade { value: f32, category: i32, attribute: i32, power: bool },
+    Unknown,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Output {
+    Adaptation {
+        colour: [f32; 3],
+        name: Vec<u8>,
+        acquired: Acquired,
+    },
+    Insurance {
+        colour: [f32; 3],
+        resource: i64,
+        shown: i32,
+    },
     Audio(crate::units::audio::Audio),
     Llm(crate::ai::llm::LlmRequest),
     PlayerAlert(PlayerAlert),
+    /// Deliver before the corresponding saved result is committed.
+    ResultAnnouncement {
+        won: bool,
+        name: Vec<u8>,
+    },
     Effect {
         request: EffectRequest<'static>,
         reserved: Option<EffectHandle>,
@@ -76,6 +99,9 @@ pub enum Output {
     ShowEpochName,
     TechMedia(crate::tech::node_media::Media),
     ScenarioSound(std::num::NonZeroUsize),
+    /// One-shot file request. No sample or device instance is returned.
+    ScenarioSoundFile(Vec<u8>),
+    #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
     SoundMedia {
@@ -111,8 +137,18 @@ impl Output {
 pub(crate) struct MediaRequest(Output);
 
 impl MediaRequest {
+    #[cfg(not(test))]
+    pub(crate) fn insurance(colour: [f32; 3], resource: i64, shown: i32) -> Self {
+        Self(Output::Insurance { colour, resource, shown })
+    }
+
+    #[cfg(test)]
     pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
         Self(Output::UpgradeMedia(request))
+    }
+
+    pub(crate) fn scenario_sound_file(prefix: &[u8], filename: &[u8]) -> Self {
+        Self(Output::ScenarioSoundFile([b"Sounds\\".as_slice(), prefix, filename].concat()))
     }
 
     pub(crate) fn audio(request: crate::units::audio::Audio) -> Self {
@@ -133,27 +169,7 @@ impl MediaRequest {
 
     #[track_caller]
     pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
-        // A standalone store retains ordinary output records, but has no
-        // consumer to complete an upgrade transaction before the next call.
-        #[cfg(not(test))]
-        let request = if let Output::UpgradeMedia(request) = self.0 {
-            use super::game_hooks::Access;
-            match owner.access(std::panic::Location::caller()) {
-                Access::Standalone(store) => return store.apply_upgrade(request),
-                Access::StandaloneVm(store) => {
-                    return store.upgrade().expect("closed Lua session").apply_upgrade(request)
-                }
-                Access::Connected { .. } => {}
-                #[cfg(feature = "test-world")]
-                Access::Fixture => {}
-            }
-            Self::upgrade(request)
-        } else {
-            self
-        };
-        #[cfg(test)]
-        let request = self;
-        owner.update(|world| request.queue(world));
+        owner.update(|world| self.queue(world));
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {
@@ -166,6 +182,15 @@ impl MediaRequest {
 }
 
 impl crate::World {
+    #[cfg(not(test))]
+    pub(crate) fn announce_adaptation(&mut self, colour: [f32; 3], name: Vec<u8>, acquired: Acquired) {
+        self.outputs.push(Output::Adaptation { colour, name, acquired });
+    }
+
+    pub(crate) fn announce_result(&mut self, won: bool, name: Vec<u8>) {
+        self.outputs.push(Output::ResultAnnouncement { won, name });
+    }
+
     #[cfg(not(test))]
     pub(crate) fn contagion_event(&mut self, event: ContagionEvent) {
         if self.shared.recording.active() {
@@ -307,6 +332,8 @@ impl crate::World {
 
     /// Return owned events in production order so no borrow spans host I/O.
     pub fn take_outputs(&mut self) -> Option<Vec<Output>> {
+        #[cfg(not(test))]
+        self.queued_endpoints.clear();
         self.has_outputs().then(|| std::mem::take(&mut self.outputs))
     }
 }

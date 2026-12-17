@@ -305,24 +305,18 @@ impl MoveHost for ClsGame<'_> {
         use crate::astar::modifier_obj::GraphPlanner;
         use crate::units::step::UnitStep;
         let owner = self.owner;
-        let (origin, mv::PathOptions { revs, graph, arg8 }) =
-            UnitStep::for_owner(owner, unit, |step| step.begin_path_request(goal, location));
-        let (from, modifier) = match origin {
-            mv::PathOrigin::Ready(tile) => (tile, None),
-            mv::PathOrigin::CheckAvoidance(player) => {
-                let avoid = crate::cp::player_game::avoids_enemies_in(owner, player, unit);
-                UnitStep::for_owner(owner, unit, |step| {
-                    let modifier = avoid.then(|| {
-                        let id = rec::unit_in(step.world, unit)
-                            .and_then(|u| u.rts.mPlayer)
-                            .and_then(|id| step.world.player(id))
-                            .map_or(0, |p| p.raw_id());
-                        GraphPlanner::enemy_avoidance(id)
-                    });
-                    (step.finish_path_request(goal), modifier)
-                })
+        let (from, modifier, mv::PathOptions { revs, graph, arg8 }) = UnitStep::for_owner(owner, unit, |mut step| {
+            let (origin, options) = step.begin_path_request(goal, location);
+            match origin {
+                mv::PathOrigin::Ready(tile) => (tile, None, options),
+                mv::PathOrigin::CheckAvoidance(player) => {
+                    let player = step.world.player_by_handle(player).expect("live computer player");
+                    let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
+                        .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
+                    (step.finish_path_request(goal), modifier, options)
+                }
             }
-        };
+        });
         crate::astar::pm::call(
             self.owner,
             crate::astar::pm::PathCall::RequestUnitPath {

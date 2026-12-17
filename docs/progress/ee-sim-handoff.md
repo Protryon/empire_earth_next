@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 176, 2026-12-17. Simulation checkpoint `a4c928c71c`. Fetch `origin/rust`
+Round 180, 2026-12-17. Simulation checkpoint `bcc161e8a2`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -155,6 +155,8 @@ removed from the count before measuring round 65.
 | 171–173 (`d378fe8bd2`) | 0 | 0 | 0 | 0 | 0 |
 | 174–175 (`b0de6ce110`) | 0 | 0 | 0 | 0 | 0 |
 | 176 (`a4c928c71c`) | 0 | 0 | 0 | 0 | 0 |
+| 177–178 (`af093bc31a`) | 0 | 0 | 0 | 0 | 0 |
+| 179–180 (`bcc161e8a2`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -608,6 +610,8 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 171–173 | 33 | 54 | 87 | 1,121 |
 | 174–175 | 31 | 54 | 85 | 1,125 |
 | 176 | 26 | 51 | 77 | 1,130 |
+| 177–178 | 22 | 48 | 70 | 1,128 |
+| 179–180 | 22 | 46 | 68 | 1,130 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1288,6 +1292,43 @@ to running in the same tick. An unpublished citizen can run before the
 physics clock exists. The integrated renderer retains projectile timing
 on repair and unit replacement.
 
+## Rounds 177–178
+
+The two-seat replay carries the roster, player ledger, scenario and
+victory settings, an ordinary unit archive, the exact AI cursor and the
+installed scripted controllers. The child compares the full ledger and
+command cursor alongside the physics, weather, scenario and AI words.
+A construction test issues a wall order, pays for one foundation and stops
+when the second piece is unaffordable.
+
+The simulation runs upgrade transactions for connected and standalone
+sessions. The game still delivers sounds and graphics between edits.
+The connected cast regression verifies counts before and after the caster
+changes players. Storm scheduling, warp placement, drop creation, stance
+orders and technology purchases share more of their existing world borrows.
+
+The same compiler probes at round 168 and round 178 show the limits of
+the direct count. UnitStep::for_owner stayed at 276. Calls to with_unit_in
+fell from 40 to 35 and map_records from 42 to 39. Concrete WorldStore
+inspect/update sites rose from 5/6 to 9/10, including archive entry points.
+These layers overlap. Measure them separately with --boundaries.
+
+## Rounds 179–180
+
+The standalone match archive now carries a dense weather map and its routing
+data. The replay child installs the roster, terrain and opponent units before
+restoring the server turn, scenario and AI. The human actors still come from
+the fixture. Separately, the unit archive can restore a complete population
+on an existing map with different local handles while preserving x chain,
+tile and combat region order. Coverage includes idle complex units. Active
+orders and arbitrary retail matches remain outside this checkpoint.
+
+The game formats result, adaptation and insurance messages and plays scenario
+sound files. The simulation selects the outcome, values and filename. The
+output audit lists 28 production variants, 20 requiring synchronous delivery.
+The compiler probe counted 275 UnitStep::for_owner sites, down one from
+round 178. Concrete WorldStore calls were eight inspections and 11 updates.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1348,6 +1389,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 179–180 evidence.** The Linux Rust gate passed with 9,251 tests and eight ignored. Windows x64 cross-target Clippy and both 4,096-tick replays passed. The release build at 667ad9473f differs only in placement test setup. The live tour, two-AI, LAN, 28 scenarios, editor, 686-tick restore and eight save/load comparisons passed for round 180. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+
+**Rounds 177–178 evidence.** Linux Rust gates passed with 9,223 tests at eebb711bea and 9,230 at af093bc31a, eight ignored each. Both revisions passed Windows x64 cross-target Clippy and both 4,096-tick replays. The live tour, two-AI, LAN, 28 scenarios, editor, 686-tick restore and eight save/load comparisons passed for round 178. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Round 176 evidence.** The Linux Rust gate passed with 9,211 tests and eight
 ignored. The two 4,096-tick replays, Windows x64 cross-target Clippy and

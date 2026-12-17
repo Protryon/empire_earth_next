@@ -83,6 +83,9 @@ pub use crate::units::player_econ::PopulationRules;
 /// dependencies are errors only when their predicates are reached.
 #[derive(Clone, Copy, Default)]
 pub struct OfflineInputs<'a> {
+    /// Campaign sound prefix, for example `een1ve1s_`.
+    /// This prefix is also stored in queued dialogue in a saved game.
+    pub sound_prefix: &'a [u8],
     pub continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
     pub population: Option<PopulationRules>,
     /// The session's epoch range and deathmatch rules drive AI attack delays.

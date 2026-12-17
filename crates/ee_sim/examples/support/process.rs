@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x05";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x0a";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -62,17 +62,31 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     let (mut driver, mut round) = if snapshot.is_empty() {
         (Driver::restore(archive), None)
     } else {
-        let (length, rest) = snapshot.split_first_chunk::<4>().ok_or_else(invalid)?;
-        let (turn, state) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
+        let mut state =
+            ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
+        let terrain = state.terrain.take().ok_or_else(invalid)?;
+        let units = state.units.as_ref().ok_or_else(invalid)?;
+        let opponent = ee_sim::ids::PlayerId::new(2).unwrap();
+        if units.player() != Some(opponent) {
+            return Err(invalid());
+        }
         let driver = Driver::new(1);
         driver.store.shared().clock.retire();
-        // The fixture has no shots or casts attached to the opponent.
-        // All other units and terrain must be installed before turn restore.
-        driver.store.update(super::climate::install_map);
-        super::climate::install_terrain(&driver.store);
-        let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
-        let server = ee_sim::units::tick_driver::offline::Server::restore_turn(&driver.store, turn, Some(weather))
+        // Install every target identity before restoring live casts and shots.
+        driver
+            .store
+            .update(|world| {
+                state.roster.install_with_human(world, ee_sim::ids::PlayerId::new(1).unwrap())?;
+                terrain.install(world)?;
+                units.install(world)?;
+                if world.player(opponent).is_none_or(|seat| seat.rts.mUnitCount != 1) {
+                    return Err("expected the replay opponent's unit");
+                }
+                Ok::<_, &'static str>(())
+            })
             .map_err(io::Error::other)?;
+        let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
+        let server = state.restore_turn(&driver.store, Some(weather)).map_err(io::Error::other)?;
         let driver = driver.restore_state(archive);
         let round = match_replay::setup(&driver, Some((state, server)))?;
         (driver, Some(round))
@@ -109,7 +123,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         bytes.clear();
         frame_words(&frame, |word| bytes.extend(word.to_le_bytes()));
         if let Some(r) = &round {
-            match_replay::observe(&driver, r, |word| bytes.extend(word.to_le_bytes()));
+            match_replay::observe(&driver, r, |_, word| bytes.extend(word.to_le_bytes()));
         }
         output.write_all(&bytes)?;
     }
@@ -139,12 +153,13 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
         }
         if tick > checkpoints[0] {
             let mut index = 0;
-            let mut check = |word| {
-                let got = read_word(&mut remaining).expect("missing restored frame");
-                assert_eq!(got, word, "fresh process tick {tick}, word {index}, seed {:08x}", frame.seed);
+            let mut check = |phase, word| {
+                let got = read_word(&mut remaining)
+                    .unwrap_or_else(|_| panic!("missing restored {phase} at tick {tick}, word {index}"));
+                assert_eq!(got, word, "fresh process tick {tick}, {phase} word {index}, seed {:08x}", frame.seed);
                 index += 1;
             };
-            frame_words(&frame, &mut check);
+            frame_words(&frame, |word| check("physics", word));
             if let Some(r) = &round {
                 match_replay::observe(&reference, r, check);
             }

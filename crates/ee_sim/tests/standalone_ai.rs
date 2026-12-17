@@ -946,13 +946,22 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
 
 #[test]
 fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
+    check_wall_order(false);
+}
+
+#[test]
+fn installed_citizen_places_and_pays_for_one_wall_foundation() {
+    check_wall_order(true);
+}
+
+fn check_wall_order(funded: bool) {
     use ee_sim::{
         ids::ClassId,
         units::{
             kinds::EE_OBJECT_COMPLEX_UNIT,
             player::{refs_of, with_ref},
         },
-        world::{Map, Unit, UnitClass},
+        world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
     let (store, player, _) = session(None);
     let me = PlayerId::new(1).unwrap();
@@ -973,17 +982,32 @@ fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
         let citizen = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         let tree = world.tech_mut().new_tree();
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
-        // Wall orders need an affordable technology even when the terrain
-        // admits no wall pieces. The generic building lacks its technology.
+        // The generic building lacks its technology. Only the funded wall
+        // can occupy the terrain and has enough wood for exactly one tile.
         for (tech, class) in [(citizen, 17), (1130, 32), (1132, 34)] {
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             fields.mID = tech;
             fields.mUnitClass = class;
+            if funded && class == 32 {
+                fields.mMakesUnit = true;
+                fields.mCosts[3] = 7;
+                world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(32);
+                world.tech_mut().fields_mut(node).mIsAvailable = true;
+            }
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.tech_mut().finish_database(tree, 1);
+        let mut stats = UnitClassUpgrade::new(Some(ClassId::new(32)));
+        stats.fields.mMaxHitPoints = 100;
+        stats.fields.mScale = 1.;
+        stats.fields.mCostScale = 1.;
+        let upgrade = world.register_upgrade(stats);
         let owner = world.player_mut(me).unwrap();
+        owner.objects.upgrades.resize(35, 0);
+        owner.objects.upgrades[32] = upgrade;
+        owner.rts.mNextUniqueID = 2;
+        owner.saved.mResourceCaps[3] = 7;
         owner.objects.mTechnologies = Some(tree);
         owner.computer_mut().unwrap().fields.mLists = Some(Box::default());
         owner.rts.mSeesAll = true;
@@ -997,7 +1021,12 @@ fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
             row.fields.mIsWall = class == 32;
             row.fields.mTileSize = 1;
             row.fields.mBuildsOnElevation = true;
-            row.fields.mTerrainTypes[0] = class == 33;
+            row.fields.mTerrainTypes[0] = class == 33 || (funded && class == 32);
+            if class == 32 {
+                row.fields.mIsComplex = 1;
+                row.fields.mIsLandBuildingClass = true;
+                row.fields.mHitPoints = 100;
+            }
             world.unit_classes_mut().insert(ClassId::new(class as u16), row);
         }
         let mut unit = Box::new(Unit::new(true));
@@ -1042,6 +1071,20 @@ fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
         let wall = world.groups().get_raw(groups.running[0]).unwrap();
         assert_eq!(wall.units, [worker]);
         assert_eq!(wall.player, player);
+        let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)));
+        if funded {
+            let (key, piece) = pieces.next().expect("first wall foundation");
+            assert_eq!(piece.rts.mPlayer, Some(me));
+            assert_eq!([piece.rts.mTileX, piece.rts.mTileY], [2, 3]);
+            assert_eq!(piece.unit.mComplexUnit, Some(key));
+            assert_eq!(piece.unit.mHitPoints, 1);
+            assert!(piece.complex.mIsPaidFor);
+            assert!(!piece.complex.mIsBuilt);
+            assert_eq!(p.saved.mResourceCaps[3], 0);
+        } else {
+            assert_eq!(p.saved.mResourceCaps[3], 7);
+        }
+        assert!(pieces.next().is_none());
     });
     retire(&store, player);
 }
@@ -1203,21 +1246,29 @@ mod opponent;
 
 #[test]
 fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
-    use ee_sim::units::{player_kind::EeUnitsPlayerKindTag, tick_driver::offline};
+    use ee_sim::units::tick_driver::offline::{self, ComputerSeat, Roster, Seat};
     use opponent::Opponent;
 
-    fn roster() -> Arc<WorldStore> {
+    fn roster(saved: Option<&[u8]>) -> Arc<WorldStore> {
         let mut world = World::new();
-        for index in [1u8, 2] {
-            let slot = PlayerId::new(index).unwrap();
-            let mut p = Box::new(if index == 2 { Player::new_computer() } else { Player::new() });
-            p.rts.mPlayerID = u32::from(index);
-            p.rts.mSlot = index;
-            p.kind.mKind = if index == 2 { EeUnitsPlayerKindTag::Computer } else { EeUnitsPlayerKindTag::Human };
-            p.lists = Some(Box::default());
-            world.set_player(slot, p);
-            world.initialize_player_groups(slot);
-        }
+        let roster = if let Some(bytes) = saved {
+            Roster::decode(bytes).unwrap()
+        } else {
+            let human = Seat::human(PlayerId::new(1).unwrap());
+            let mut ai = Seat::computer(
+                PlayerId::new(2).unwrap(),
+                ComputerSeat {
+                    active: true,
+                    started: true,
+                    population_cap: 31,
+                    next_population_time: i32::MAX,
+                    ..Default::default()
+                },
+            );
+            ai.saved.mResourceCaps[5] = 1_000_000;
+            Roster { seats: vec![human, ai], teams: vec![] }
+        };
+        roster.install(&mut world).unwrap();
         world.shared.clock.set_standalone_rate(1, 1.);
         world.shared.clock.publish();
         Arc::new(WorldStore::new(world))
@@ -1238,18 +1289,18 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
         words
     }
 
-    let live = roster();
+    let live = roster(None);
     let mut original = Opponent::install(&live, None).unwrap();
     for tick in 1..=24 {
         step(&live, &mut original, tick);
     }
     let bytes = original.save().unwrap();
-    assert!(Opponent::install(&roster(), Some(&bytes[..bytes.len() - 1])).is_err());
-    let resumed = roster();
+    let seats = live.inspect(Roster::capture).unwrap().encode().unwrap();
+    assert!(offline::AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
+    let resumed = roster(Some(&seats));
     resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
     resumed.shared().random.set_seed(live.shared().random.seed());
-    resumed.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
-    let mut restored = Opponent::install(&resumed, Some(&bytes)).unwrap();
+    let mut restored = Opponent::install(&resumed, Some(offline::AiCheckpoint::decode(&bytes).unwrap())).unwrap();
     for tick in 25..=275 {
         assert_eq!(step(&live, &mut original, tick), step(&resumed, &mut restored, tick), "opponent on tick {tick}");
     }
