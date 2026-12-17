@@ -4,7 +4,10 @@
 //! - the LAN games L3's discovery browser found ([`LanLobby::set_found`]) as the LAN tab's rows, with their pings;
 //! - the saved Direct Connect list (`lan.direct`, [`DirectEntry`]) as the Direct Connect tab's rows, its Add dialog
 //!   (`won_dialogs`' Direct Connect form) and Remove;
-//! - Join (a found game's pocket lobby, or a saved address) and Host (the pocket lobby) by the LAN name.
+//! - Join (a found game's pocket lobby, or a saved address) and Host (the pocket lobby) by the LAN name;
+//! - the host's saved game: the staging room's Game Type -> Saved Game opens the saved-game list (`won_dialogs`'
+//!   file dialog, as the WON LAN room's `EELobbyFileDialog`); the chosen one is shared through the pocket lobby
+//!   ([`LanSession::share_saved_game`]) and every other player's service fetches it before the launch.
 //!
 //! The tabs, Options, Help, the LAN name and Exit stay the WON lobby's ([`LanCommand::Forward`]) until L6.
 
@@ -16,7 +19,7 @@ use ee_net::lobby::lan::{found_lobby_url, lobby_url, DirectEntry};
 use ee_won_lobby::lanview::GameKey;
 
 use super::super::lan_lobby::{self, LanGameRow};
-use super::super::won_dialogs;
+use super::super::{won_dialogs, won_staging as ws};
 use super::backend::LobbyBackend;
 use super::lan_backend::{LanHostForm, LanSession};
 use super::problem;
@@ -33,6 +36,10 @@ pub enum LanDialog {
     DirectConnect,
     /// A refusal with its text.
     Message { title: String, text: String },
+    /// The host's saved games to share (their file names in `Data\Saved Games`, `.ees` included), one selected.
+    SavedGames { files: Vec<String>, selected: Option<usize> },
+    /// The game at `lobby` needs a password: asked, then joined again by `name`.
+    Password { lobby: ee_net::lobby::lan::Url, name: String },
 }
 
 /// What the live host does after a LAN screen action.
@@ -44,6 +51,17 @@ pub enum LanCommand {
     Refresh,
     /// The WON lobby's (the tabs, Options, Help, the LAN name, Exit).
     Forward(lan_lobby::Action),
+    /// List the saved games for the host to choose from ([`LanLobby::show_saved_games`]).
+    ListSavedGames,
+}
+
+/// What the live host does after a dialog's action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DialogCommand {
+    /// Done here.
+    None,
+    /// Share this saved game (its file name in `Data\Saved Games`) with the game's players.
+    ShareSavedGame(String),
 }
 
 /// A found game's row key: its pocket lobby's IPv4 address and port (an IPv6 lobby's address folded to four
@@ -175,6 +193,16 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
         self.lobby.backend()
     }
 
+    /// Once a frame: the service's notices through the staging room's controller (the launches returned), and a
+    /// join refused for its password asks for one.
+    pub fn poll(&mut self) -> Vec<ee_lobby_api::Launch> {
+        let launches = self.lobby.poll();
+        if let Some((lobby, name)) = self.lobby.backend_mut().password_needed() {
+            self.dialog = Some(LanDialog::Password { lobby, name });
+        }
+        launches
+    }
+
     /// The staging room is up (hosting or joined).
     pub fn in_staging(&self) -> bool {
         self.lobby.in_staging()
@@ -215,6 +243,28 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
         found.chain(self.direct.iter().filter_map(direct_socket)).collect()
     }
 
+    /// A typed Direct Connect address that is not one (`WONStatus.InvalidAddress`, then the address).
+    fn show_bad_address(&mut self, address: &str) {
+        let text = (self.lookup)("WONStatus", "InvalidAddress").unwrap_or_else(|| "The address is invalid.".to_owned());
+        let text = format!("{text}\n{}", address.trim());
+        self.dialog = Some(LanDialog::Message { title: problem::title(&self.lookup), text });
+    }
+
+    /// The saved games for the host to choose from (after [`LanCommand::ListSavedGames`]), by file name.
+    pub fn show_saved_games(&mut self, files: Vec<String>) {
+        self.dialog = Some(LanDialog::SavedGames { files, selected: None });
+    }
+
+    /// The staging room's action: the host's Game Type -> Saved Game lists the saved games first (the game type
+    /// changes with the shared file; a cancel keeps the room's), the rest is the staging room's.
+    pub fn staging_action(&mut self, action: ws::Action) -> LanCommand {
+        if action == ws::Action::SetGameMode(ws::GameMode::SavedGame) {
+            return LanCommand::ListSavedGames;
+        }
+        self.lobby.staging_action(action);
+        LanCommand::None
+    }
+
     fn show_message(&mut self, code: ProblemCode, detail: Option<String>) {
         let mut text = problem::text(code, &self.language, &self.lookup);
         if let Some(detail) = detail {
@@ -246,12 +296,12 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
                         .map(|game| Ok(found_lobby_url(game.lobby))),
                     Server::Direct(key) => (0..self.direct.len())
                         .find(|&i| direct_key(i) == key)
-                        .map(|i| lobby_url(&self.direct[i].address).map_err(|error| error.to_string())),
+                        .map(|i| lobby_url(&self.direct[i].address).map_err(|_| self.direct[i].address.clone())),
                     Server::Internet(_) => None,
                 };
                 match lobby {
                     Some(Ok(lobby)) => self.lobby.backend_mut().join(lobby, player_name, &password),
-                    Some(Err(why)) => self.show_message(ProblemCode::Invalid, Some(why)),
+                    Some(Err(address)) => self.show_bad_address(&address),
                     // the row went away meanwhile
                     None => self.show_message(ProblemCode::NotFound, None),
                 }
@@ -279,20 +329,54 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
             Some(LanDialog::Message { title, text }) => {
                 won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(title.clone(), text.clone(), false))
             }
+            Some(LanDialog::Password { .. }) => {
+                let prompt = (self.lookup)("LobbyGlobal", "Password").unwrap_or_default();
+                won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(prompt))
+            }
+            Some(LanDialog::SavedGames { files, selected }) => {
+                let names = files.iter().map(|file| saved_game_name(file).to_owned()).collect();
+                won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::from_lobby(names, *selected))
+            }
             None => return self.lobby.dialogs_snapshot(texts),
         };
         Some(won_dialogs::Snapshot { dialog, texts })
     }
 
     /// A dialog's action: the browser's dialog, else the staging room's.
-    pub fn dialogs_action(&mut self, action: won_dialogs::Action) {
-        let Some(dialog) = self.dialog.take() else { return self.lobby.dialogs_action(action) };
+    pub fn dialogs_action(&mut self, action: won_dialogs::Action) -> DialogCommand {
+        let Some(dialog) = self.dialog.take() else {
+            self.lobby.dialogs_action(action);
+            return DialogCommand::None;
+        };
         match (dialog, action) {
-            (LanDialog::DirectConnect, won_dialogs::Action::DirectConnect { name, address }) => {
-                if let Err(error) = lobby_url(&address) {
-                    return self.show_message(ProblemCode::Invalid, Some(error.to_string()));
+            (LanDialog::Password { lobby, name }, won_dialogs::Action::SubmitPassword(password)) => {
+                self.lobby.backend_mut().join(lobby, &name, &password)
+            }
+            (dialog @ LanDialog::Password { .. }, won_dialogs::Action::DirectConnect { .. })
+            | (dialog @ LanDialog::Password { .. }, won_dialogs::Action::CreateGame(_)) => self.dialog = Some(dialog),
+            (LanDialog::SavedGames { files, selected }, won_dialogs::Action::LoadSavedGame { index }) => {
+                match index.or(selected).and_then(|index| files.get(index)) {
+                    Some(file) => return DialogCommand::ShareSavedGame(file.clone()),
+                    // Load with nothing selected does nothing
+                    None => self.dialog = Some(LanDialog::SavedGames { files, selected }),
                 }
-                let Some(entry) = DirectEntry::new(&name, &address) else { return };
+            }
+            // a saved game is not deleted from here; other typed actions keep the list open
+            (LanDialog::SavedGames { files, selected }, action)
+                if !matches!(action, won_dialogs::Action::DismissDialog) =>
+            {
+                let selected = match action {
+                    won_dialogs::Action::DeleteSavedGame { index } => index.or(selected),
+                    _ => selected,
+                };
+                self.dialog = Some(LanDialog::SavedGames { files, selected });
+            }
+            (LanDialog::DirectConnect, won_dialogs::Action::DirectConnect { name, address }) => {
+                if lobby_url(&address).is_err() {
+                    self.show_bad_address(&address);
+                    return DialogCommand::None;
+                }
+                let Some(entry) = DirectEntry::new(&name, &address) else { return DialogCommand::None };
                 match self.direct.iter_mut().find(|known| known.address == entry.address) {
                     Some(known) => known.name = entry.name,
                     None => self.direct.push(entry),
@@ -303,9 +387,18 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
             (LanDialog::DirectConnect, won_dialogs::Action::SubmitPassword(_) | won_dialogs::Action::CreateGame(_)) => {
                 self.dialog = Some(LanDialog::DirectConnect)
             }
-            // OK on a message, Cancel on the form
+            // OK on a message, Cancel on the form or the list
             _ => {}
         }
+        DialogCommand::None
+    }
+}
+
+/// A saved game's name as the list shows it: its file name without `.ees`.
+pub fn saved_game_name(file: &str) -> &str {
+    match file.len().checked_sub(4) {
+        Some(at) if file.is_char_boundary(at) && file[at..].eq_ignore_ascii_case(".ees") => &file[..at],
+        _ => file,
     }
 }
 
