@@ -332,7 +332,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     let db = world.shared.environment.calamities.clone();
     let other = Calamities::default();
     let order = CastOrder { class: 2, caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
-    assert!(!order.issue(&mut world));
+    assert!(!order.issue(&mut world).accepted());
     assert!(world.take_outputs().is_none());
     for index in [&*db, &other] {
         let row = |handle| Some(ClassSnapshot { handle, kind: kind::VOLCANO, ..Default::default() });
@@ -342,8 +342,8 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     let started = u32::from_le_bytes(*b"CALT");
     let status = u32::from_le_bytes(*b"CALS");
     let bytes = recorded_on("cast", db.recording.clone(), |recording| {
-        assert!(!CastOrder { class: 1, ..order }.issue(&mut world));
-        assert!(order.issue(&mut world));
+        assert!(!CastOrder { class: 1, ..order }.issue(&mut world).accepted());
+        assert!(order.issue(&mut world).accepted());
         let mut events = world.take_outputs().unwrap().into_iter();
         let Some(Output::ObserveCalamity(denied)) = events.next() else { panic!("missing rejected order") };
         assert!(denied.active(&db).is_none());
@@ -404,7 +404,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let db = w.shared.environment.calamities.clone();
     db.replace_classes(vec![Some(ClassSnapshot { handle: 17, kind: kind::TIME_WARP, ..Default::default() })]);
     let order = CastOrder { class: 0, caster: 0x0100_0001, target: CastTarget::Unit(0x0100_0002), player: 4 };
-    assert!(order.issue(&mut w));
+    assert!(order.issue(&mut w).accepted());
     let Some(Output::StartCalamity(start)) = w.take_outputs().unwrap().into_iter().next() else {
         panic!("missing cast")
     };

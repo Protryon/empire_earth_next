@@ -237,9 +237,9 @@ impl CastOrder {
 
     /// The result describes creation, even when the subsequent Start fails.
     /// Rejected orders still produce CALC unless the database is unloaded.
-    pub fn issue(self, world: &mut crate::World) -> bool {
+    pub fn issue(self, world: &mut crate::World) -> CastAdmission {
         let Some(classes) = world.shared.environment.calamities.classes.read().unwrap().clone() else {
-            return false;
+            return CastAdmission::Rejected;
         };
         let cast = classes.get(self.class as usize).copied().flatten().and_then(|class| self.resolve(world, class));
         let start = CalamityStart { order: self, classes, cast };
@@ -250,6 +250,9 @@ impl CastOrder {
         // CALT/CALS/CALK/CALC, after the caller finishes paying for the cast.
         if let Some((row, _, _)) = start.request(&db) {
             let class = start.classes[row as usize].unwrap();
+            if class.kind == kind::CONSCRIPTION {
+                return CastAdmission::Conscription(start);
+            }
             if matches!(class.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
                 debug_assert!(class.assets().next().is_none());
                 let prepared = start.begin(world).expect("resolved special order").bind_target(world);
@@ -263,7 +266,86 @@ impl CastOrder {
         } else if db.recording.active() {
             world.observe_calamity(CastObservation { start, active: None });
         }
-        cast.is_some()
+        if cast.is_some() {
+            CastAdmission::Issued
+        } else {
+            CastAdmission::Rejected
+        }
+    }
+}
+
+use crate::world::game_hooks::{Access, GameWorld};
+
+/// Finish immediately after the issuing borrow ends. Conscription can pay
+/// and apply effects that themselves need the world.
+#[must_use]
+#[derive(Debug, PartialEq)]
+pub enum CastAdmission {
+    Rejected,
+    Issued,
+    Conscription(CalamityStart),
+}
+
+impl CastAdmission {
+    pub fn accepted(&self) -> bool {
+        !matches!(self, Self::Rejected)
+    }
+
+    pub fn finish(self, owner: &dyn GameWorld) -> bool {
+        let Self::Conscription(start) = self else { return self.accepted() };
+        let Some((db, mut prepared)) = owner.update(|world| {
+            let db = world.shared.environment.calamities.clone();
+            let cast = start.begin(world)?.bind_target(world);
+            Some((db, cast))
+        }) else {
+            return false;
+        };
+        debug_assert!(!prepared.create_helper);
+        prepared.head.fields.mPlayerNumber = start.order.player;
+        let handle = std::ptr::from_mut(&mut *prepared.head).expose_provenance();
+        let capture = db.recording.active();
+        if capture {
+            OrderObservation::Begin { handle }.emit(owner);
+        }
+        let links = &prepared.head.links;
+        let actors = [links.mCasterUnit as u64, links.mTargetUnit as u64];
+        let order =
+            owner.inspect(|world| super::calamity_orders::OrderPhase::Conscript.prepare(world, actors, [0.; 3]));
+        let result = order.execute(owner);
+        debug_assert_eq!(result, 1);
+        if capture {
+            OrderObservation::Started { handle }.emit(owner);
+        }
+        db.record_start(prepared.class, &prepared.head.fields, true);
+        let (handle, slot) = db.activate_order(prepared.head, prepared.class);
+        if capture {
+            OrderObservation::Saved { handle, slot }.emit(owner);
+        }
+        start.finish(&db);
+        true
+    }
+}
+
+/// Synchronous capture points. A handle is valid only for the duration of
+/// delivery, so these observations must never enter a standalone output queue.
+#[derive(Debug, PartialEq)]
+pub enum OrderObservation {
+    Begin { handle: usize },
+    Started { handle: usize },
+    Saved { handle: usize, slot: u32 },
+    Updating { handle: usize, elapsed: f32 },
+    SpecialAttack(u32),
+    SpecialLocation,
+    Updated { handle: usize, result: i32 },
+    Aged { handle: usize, slot: u32, before: f32 },
+    Stopped { handle: usize },
+}
+
+impl OrderObservation {
+    pub fn emit(self, owner: &dyn GameWorld) {
+        if matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. }) {
+            owner.update(|world| world.observe_order(self));
+        }
     }
 }
 
@@ -430,9 +512,7 @@ impl<'a> PreparedCast<'a> {
     fn activate_special(mut self, db: &Calamities) -> (usize, u32) {
         debug_assert!(!self.create_helper);
         self.head.fields.mPlayerNumber = self.start.order.player;
-        let handle = Box::into_raw(self.head).expose_provenance();
-        let slot = db.activate(handle, self.class);
-        (handle, slot)
+        db.activate_order(self.head, self.class)
     }
 }
 

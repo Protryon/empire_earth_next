@@ -116,6 +116,16 @@ impl PreparedOrder {
         })
     }
 
+    // Payment and goal installation are linked by integration tests only.
+    #[cfg(test)]
+    pub fn execute(self, _: &dyn crate::world::game_hooks::GameWorld) -> i32 {
+        match self.0 {
+            Order::Conscription(None) => 1,
+            Order::Expired => 7,
+            _ => panic!("live order execution requires the integration build"),
+        }
+    }
+
     #[cfg(not(test))]
     pub fn execute(self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
         use crate::units::{

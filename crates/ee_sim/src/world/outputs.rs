@@ -55,6 +55,7 @@ pub enum Output {
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
+    ObserveOrder(crate::tech::calamity_record::OrderObservation),
     ObserveCalamity(crate::tech::calamity_record::CastObservation),
     /// A transport proposal only. Applying it locally would bypass server
     /// validation and duplicate the order when its accepted frame arrives.
@@ -204,6 +205,10 @@ impl crate::World {
         if crate::units::player_units::Roster::Current.resolve(self) == player {
             self.outputs.push(event);
         }
+    }
+
+    pub(crate) fn observe_order(&mut self, order: crate::tech::calamity_record::OrderObservation) {
+        self.outputs.push(Output::ObserveOrder(order));
     }
 
     pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
