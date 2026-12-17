@@ -1,5 +1,7 @@
 //! Volcano placement, footprint clearance and the shared storm/volcano retirement.
-use super::calamity_record::{DisasterStep, OrderMedia, OrderObservation};
+use super::calamity_class::ClassSnapshot;
+#[cfg(not(test))]
+use super::calamity_record::{DisasterStep, OrderObservation};
 use crate::{
     terrain::TerrainField,
     units::rec,
@@ -43,20 +45,15 @@ fn maximum_height(terrain: &TerrainField, at: Ge3DPoint) -> f32 {
     maximum.unwrap_or(at.z)
 }
 
-pub(super) fn start(step: &mut DisasterStep<'_>) {
-    let target = step.links.mTargetLocation;
-    let at = Ge3DPoint::new(target.x - 0.5, target.y - 1.5, target.z);
-    if step.capture {
-        OrderObservation::StartPoint(at).emit(step.owner);
-    }
-    let maximum = step.owner.update(|world| {
-        world.emit_effect(EffectRequest { graphic_effect: step.class.effects[0], place: EffectPlace::Placed { at } });
-        let map = rec::MapSource::Published.select(world).expect("volcano on a published map");
-        maximum_height(&map.terrain, at)
-    });
-    step.fields.mHeight = maximum + step.class.start_size;
-    step.commit();
-    OrderMedia::StartSound { handle: step.handle }.emit(step.owner);
+pub(super) fn launch_point(target: Ge3DPoint) -> Ge3DPoint {
+    Ge3DPoint::new(target.x - 0.5, target.y - 1.5, target.z)
+}
+
+pub(super) fn launch(world: &mut crate::World, class: &ClassSnapshot, target: Ge3DPoint) -> f32 {
+    let at = launch_point(target);
+    world.emit_effect(EffectRequest { graphic_effect: class.effects[0], place: EffectPlace::Placed { at } });
+    let map = rec::MapSource::Order.select(world).expect("volcano on a live map");
+    maximum_height(&map.terrain, at) + class.start_size
 }
 
 #[cfg(not(test))]
@@ -139,6 +136,28 @@ pub(super) fn kill_target(owner: &dyn GameWorld, target: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_launch_uses_installed_terrain_and_emits_at_the_shifted_target() {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.terrain.create_flat_mesh(32, 32);
+        map.terrain.set_z(29, 36, 4.);
+        world.install_map(map);
+        world.shared.clock.set_standalone_rate(2, 1.);
+        let class = ClassSnapshot { start_size: 2., effects: [91, 0, 0, 0], ..Default::default() };
+        assert_eq!(launch(&mut world, &class, Ge3DPoint::new(33., 34., 1.)), 6.);
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [crate::world::outputs::Output::Effect {
+                request: EffectRequest {
+                    graphic_effect: 91,
+                    place: EffectPlace::Placed { at: Ge3DPoint::new(32.5, 32.5, 1.) }
+                },
+                reserved: None,
+            }]
+        );
+    }
 
     #[test]
     fn highest_corner_uses_the_shifted_six_tile_square() {

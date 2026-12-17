@@ -331,10 +331,16 @@ impl CastAdmission {
                 let started = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::start(&mut step),
                     kind::HURRICANE => super::calamity_hurricane::start(&mut step),
-                    _ => super::calamity_disaster::start(&mut step),
+                    kind::METEOR_STORM => super::calamity_disaster::start_meteor(&mut step),
+                    _ => unreachable!("volcano launch prepared during binding"),
                 };
                 step.write(&mut prepared.head);
                 started
+            }
+            (_, Some(CastLaunch::Volcano(height))) => {
+                OrderMedia::StartSound { handle }.emit(owner);
+                prepared.head.fields.mHeight = height;
+                true
             }
             (_, Some(CastLaunch::Infection(launch))) => {
                 let mut step = InfectionStep::read(owner, class, handle, &prepared.head, capture);
@@ -718,6 +724,7 @@ struct CastMedia<'a> {
 
 /// Prepared after target retention and Begin, never during save repair.
 enum CastLaunch {
+    Volcano(f32),
     Infection(super::calamity_disease_fx::Launch),
     Bomb(Option<super::calamity_bomb_fx::Launch>),
     Teleport(Option<super::calamity_teleport::Launch>),
@@ -839,7 +846,10 @@ impl<'a> CastBinding<'a> {
                 // infect the held target before assigning the casting player.
                 let Some(player) = player else { return Some((shared, assets, Break(ready))) };
                 if INFECTIONS.contains(&ready.class.kind)
-                    || matches!(ready.class.kind, kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION | kind::TELEPORT)
+                    || matches!(
+                        ready.class.kind,
+                        kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION | kind::TELEPORT | kind::VOLCANO
+                    )
                 {
                     if ready.create_helper {
                         ready.create_helper = false;
@@ -880,6 +890,10 @@ impl<'a> CastBinding<'a> {
                 Bind::Launch(cast) if capture => {
                     let handle = cast.handle();
                     OrderObservation::Begin { handle }.emit(owner);
+                    if cast.class.kind == kind::VOLCANO {
+                        let at = super::calamity_volcano::launch_point(cast.head.links.mTargetLocation);
+                        OrderObservation::StartPoint(at).emit(owner);
+                    }
                 }
                 _ => {}
             }
@@ -974,6 +988,9 @@ impl PreparedCast<'_> {
         use super::{calamity_orders as orders, calamity_update::kind};
         let links = &self.head.links;
         self.launch = Some(match self.class.kind {
+            kind::VOLCANO => {
+                CastLaunch::Volcano(super::calamity_volcano::launch(world, self.class, links.mTargetLocation))
+            }
             kind::LOGIC_BOMB => CastLaunch::Bomb(super::calamity_bomb_fx::Launch::prepare(world, links, self.class)),
             kind::TELEPORT => CastLaunch::Teleport(super::calamity_teleport::Launch::prepare(
                 world,
