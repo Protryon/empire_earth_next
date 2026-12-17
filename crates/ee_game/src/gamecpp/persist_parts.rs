@@ -794,18 +794,12 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
 
 /// `EEPMultiplayerHelper::Load`: the physics state and the eight network tick counters; only the server's or client's
 /// physics tick restored from them; the first read error.
-pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
-    // the message number, the client's CT and PT, the communications' CT and last tick, the server's last CT, CT, PT
-    let mut v: [u32; 8] = [0; 8];
-    // SAFETY: the game's physics and the live file (EEPhysics::Load)
-    let mut r = physics::physics_load(physics() as usize, file.0, (major as u32, minor as u32)) as i64;
-    for x in v.iter_mut() {
-        if r != PF_OK {
-            break;
-        }
-        r = file.read_ulong(x);
-    }
-    if r == PF_OK && super::net::present() {
+pub(super) fn pmh_load(major: u32, minor: u32, file: Pf, destination: super::persistent::LoadDestination<'_>) -> i32 {
+    let v = match physics::load_multiplayer(physics() as usize, file.0, (major, minor), destination.session) {
+        Ok(counters) => counters,
+        Err(status) => return status,
+    };
+    if super::net::present() {
         let comms = super::net::global();
         if comms.is_server() {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
@@ -813,7 +807,7 @@ pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
             client.set_current_physics_tick(v[2] as u32).ok();
         }
     }
-    r as i32
+    PF_OK as i32
 }
 
 /// `EEPMultiplayerHelper::Save`: the physics state and the server's or client's network tick counters (nothing for
@@ -951,7 +945,20 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     let Some(owner) = owner else { return 0 };
-    let active = &owner.calamities;
+    let list = save_active_calamities(&owner.calamities, file);
+    // Resolve the held IDs before any file operation can reenter the world.
+    source.inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units())).save(
+        &mut crate::gamecpp::calamity_io::GameContagion,
+        file.0,
+        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+        &list,
+    )
+}
+
+/// The file writer obtains the current ID from the retained unit. A
+/// pending disaster unit can gain an ID after binding. Updating the cast's
+/// cached ID here would change the simulation checksum just by saving.
+fn save_active_calamities(active: &ee_sim::tech::calamity_record::Calamities, file: Pf) -> Vec<P> {
     let list = active.active_handles();
     file.write_long(list.len() as i32);
     for &calamity in &list {
@@ -961,24 +968,10 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
             349,
             c"EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)",
         );
-        let target = crate::gamecpp::records::calamity_links(calamity).mTargetUnit;
-        let id = if target != 0 {
-            // SAFETY: the target's record
-            crate::gamecpp::records::with_unit(target, |rec| rec.rts.mUnitID)
-        } else {
-            u32::MAX
-        };
-        crate::gamecpp::records::edit_calamity(calamity, |r| r.fields.mTargetUnitID = id);
         // SAFETY: a live calamity and the open file (EECalamity::Save)
         super::calamity_io_call(active, calamity, file.0, false);
     }
-    // Resolve the held IDs before any file operation can reenter the world.
-    source.inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units())).save(
-        &mut crate::gamecpp::calamity_io::GameContagion,
-        file.0,
-        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
-        &list,
-    )
+    list
 }
 
 // ---------------------------------------------------------------------------------------------- the checksum
@@ -1207,6 +1200,45 @@ mod tests {
         assert_eq!(hdr_mut(b.0).mName.bytes(), b"Load game name");
         assert_eq!(hdr_media(b.0, |media| media[6].length()), 0);
         assert!(hdr_tags(b.0).is_empty());
+    }
+
+    #[test]
+    fn saving_a_registered_storm_archives_its_id_without_changing_the_live_checksum() {
+        use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
+        use ee_sim::world::{heads::CalamityHead, Unit};
+
+        let mut fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
+        let class = std::ptr::from_mut(&mut fields).expose_provenance();
+        let snapshot = ClassSnapshot { handle: class as u64, kind: 4, ..Default::default() };
+        let mut world = ee_sim::World::new();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = u32::MAX;
+        let (key, target) = world.units_mut().insert(unit, false);
+        let db = ee_sim::tech::calamity_record::Calamities::default();
+        db.replace_classes(vec![Some(snapshot)]);
+        let mut storm = Box::new(CalamityHead::empty());
+        storm.links.mClass = class;
+        storm.links.mTargetUnit = target as usize;
+        storm.fields.mHasTargetUnit = true;
+        let (handle, _) = db.activate_order(storm, &snapshot);
+        // The roster assigns an ID after the pending storm is bound.
+        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037;
+        let checksum = crate::gamecpp::calamity_objects::calamity_checksum_all(&db);
+        let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+        let file = Pf(memory.handle());
+        assert_eq!(save_active_calamities(&db, file), [handle]);
+        assert_eq!(crate::gamecpp::records::calamity_fields(handle).mTargetUnitID, u32::MAX);
+        assert_eq!(crate::gamecpp::calamity_objects::calamity_checksum_all(&db), checksum);
+
+        crate::gamecpp::mem_file_rewind(file.0);
+        let mut count = 0;
+        assert_eq!(file.read_long(&mut count), 0);
+        assert_eq!(count, 1);
+        let mut decoded = CalamityHead::empty();
+        let record = std::ptr::from_mut(&mut decoded).expose_provenance();
+        assert_eq!(crate::gamecpp::calamity_io_call(&db, record, file.0, true), 0);
+        assert!(decoded.fields.mHasTargetUnit);
+        assert_eq!(decoded.fields.mTargetUnitID, 0x0100_0037);
     }
 
     #[test]

@@ -3,11 +3,12 @@
 
 use super::{is_rain, is_snow};
 use crate::astar::{
-    cm::EeAStarCmTable,
+    cm::{EeAStarCmRecord, EeAStarCmTable},
     cm_inline::{AreaSample, TerrainRegion},
     modifier_obj::GraphPlanner,
     world_view::RegisteredManager,
 };
+use crate::ids::PlayerId;
 use crate::units::player_lists::StormTowns;
 use crate::world::{game_hooks::GameWorld, WorldView};
 use ee_base::random::RandomStream;
@@ -39,10 +40,10 @@ impl From<i32> for Precipitation {
     }
 }
 
-fn largest(world: &crate::World, category: i32) -> u64 {
-    let cm = RegisteredManager::in_world(world).record().expect("registered continent manager");
-    let index = cm.largest_continent_in(world, category) as u16 as usize;
-    cm.table(EeAStarCmTable::Continents)[index]
+#[derive(Clone, Copy)]
+struct RouteInputs<'a> {
+    last_slot: PlayerId,
+    terrain: &'a EeAStarCmRecord,
 }
 
 enum Choice {
@@ -63,26 +64,42 @@ enum Draw {
 impl Choice {
     /// Resolve all consecutive lookups in the current world. Only owned draw
     /// inputs leave this phase, since tracing can replace the roster or terrain.
-    fn prepare(self, world: &crate::World) -> Draw {
+    fn prepare(self, world: &crate::World, inputs: Option<RouteInputs<'_>>) -> Draw {
+        let terrain = inputs.map(|setup| setup.terrain);
+        let largest = |category| {
+            let cm =
+                terrain.or_else(|| RegisteredManager::in_world(world).record()).expect("registered continent manager");
+            let index = cm.largest_continent_in(world, category) as u16 as usize;
+            cm.table(EeAStarCmTable::Continents)[index]
+        };
+        let published = || WorldView::from_world(world).expect("published weather world");
         let area = match self {
             Self::Player => {
-                return Draw::Slot(WorldView::from_world(world).expect("published weather world").num_players() as i32)
+                return Draw::Slot(match inputs {
+                    Some(setup) => i32::from(setup.last_slot.raw()) + 1,
+                    None => published().num_players() as i32,
+                })
             }
             Self::Town(slot) => {
-                let view = WorldView::from_world(world).expect("published weather world");
-                let player = view.rts().get().mPlayers[slot].addr() as u64;
+                let player = match inputs {
+                    Some(_) => PlayerId::from_index(slot)
+                        .and_then(|id| world.player(id))
+                        .filter(|player| player.lists.is_some())
+                        .map_or(0, crate::world::Player::as_handle),
+                    None => published().rts().get().mPlayers[slot].addr() as u64,
+                };
                 if player != 0 {
                     return Draw::Town(StormTowns::read(world, player));
                 }
-                largest(world, 1)
+                largest(1)
             }
-            Self::Destination(0) => largest(world, 1),
+            Self::Destination(0) => largest(1),
             Self::Destination(town) => town,
-            Self::Origin => largest(world, 2),
+            Self::Origin => largest(2),
             Self::Fallback => 0,
-            Self::Sample(next) => return Draw::Point(next.read(world)),
+            Self::Sample(next) => return Draw::Point(next.read_with_terrain(world, terrain)),
         };
-        let area = if area == 0 { largest(world, 0) } else { area };
+        let area = if area == 0 { largest(0) } else { area };
         Draw::Point(AreaSample::at(area).read(world))
     }
 }
@@ -98,11 +115,37 @@ impl StormRoute {
     /// Draw the slot before resolving the player and finish the destination
     /// before selecting a water or snow origin.
     pub fn choose(owner: &dyn GameWorld, climate: Precipitation, random: &Arc<RandomStream>) -> Self {
+        Self::plan(owner, climate, random, None)
+    }
+
+    /// Choose endpoints using the supplied continent tables and installed
+    /// simulation players. Slot zero is Gaia. Vacant slots below the upper
+    /// bound remain eligible and use the same land fallback as empty towns.
+    /// Supply the owning world's random stream and its restored continent
+    /// tables, including slot zero. This selects endpoints only. Pathfinding
+    /// and footprint construction still require the game's path manager.
+    pub fn choose_standalone(
+        owner: &dyn GameWorld,
+        climate: Precipitation,
+        random: &Arc<RandomStream>,
+        last_slot: PlayerId,
+        terrain: &EeAStarCmRecord,
+    ) -> Self {
+        assert_ne!(last_slot.raw(), 0, "storm routes need a non-Gaia slot");
+        Self::plan(owner, climate, random, Some(RouteInputs { last_slot, terrain }))
+    }
+
+    fn plan(
+        owner: &dyn GameWorld,
+        climate: Precipitation,
+        random: &Arc<RandomStream>,
+        inputs: Option<RouteInputs<'_>>,
+    ) -> Self {
         use std::ops::ControlFlow::{Break, Continue};
         let mut choice = Choice::Player;
         let mut goal = None;
         loop {
-            choice = match owner.inspect(|world| choice.prepare(world)) {
+            choice = match owner.inspect(|world| choice.prepare(world, inputs)) {
                 Draw::Slot(count) => Choice::Town(random.generate_int(1, count - 1) as usize),
                 Draw::Town(towns) => Choice::Destination(towns.draw(random)),
                 Draw::Point(point) => match point.draw() {
@@ -236,4 +279,50 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
         assert_eq!(random.seed(), expected.seed);
     }
     random.set_trace(None);
+}
+
+#[test]
+fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registration() {
+    use crate::astar::continent_grid::TilePoint;
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::world::{game_hooks::WorldStore, Player};
+
+    let mut world = crate::World::new();
+    let mut terrain = EeAStarCmRecord::new();
+    let table = EeAStarCmTable::Continents;
+    let continents = &mut terrain.tables_mut().tables[table as usize];
+    continents.push(0);
+    for (id, category, x, y) in [(1u16, 1, 3, 7), (2, 2, 8, 5)] {
+        let (_, handle) = world.areas_mut().alloc(table);
+        let obj = world.areas_mut().continent_mut(handle).unwrap();
+        obj.rec.id = id;
+        obj.rec.category = category;
+        obj.base.tiles.set.create(&[TilePoint { x, y }]);
+        continents.push(handle);
+    }
+    let slot = PlayerId::new(1).unwrap();
+    let mut human = Box::<Player>::default();
+    human.rts.mPlayerID = 1;
+    let (_, town) = world.towns_mut().alloc_town(human.as_handle());
+    world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists[PlayerList::Towns].push(town);
+    human.lists = Some(lists);
+    world.set_player(slot, human);
+    let random = world.shared.random.clone();
+    let owner = WorldStore::new(world);
+    for (climate, draws, goal) in [(Precipitation::Rain, 8, [4, 6]), (Precipitation::Snow, 8, [3, 7])] {
+        random.set_seed(27);
+        let route = StormRoute::choose_standalone(&owner, climate, &random, slot, &terrain);
+        assert_eq!(route, StormRoute { start: [8, 5], goal });
+        let mut expected = ee_base::random::URandom::new(27);
+        // One slot, a town or snow draw, then three sparse draws per endpoint.
+        for _ in 0..draws {
+            expected.generate();
+        }
+        assert_eq!(random.seed(), expected.seed);
+        if climate == Precipitation::Rain {
+            assert!(owner.update(|world| world.take_player(slot)).is_some());
+        }
+    }
 }

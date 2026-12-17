@@ -162,18 +162,6 @@ pub(crate) fn with_class<R>(c: P, read: impl FnOnce(&ee_sim::world::UnitClass) -
         .expect("live unit class")
 }
 
-/// Edit unit class `c` under the game `World`'s exclusive borrow.
-#[track_caller]
-pub(crate) fn with_class_mut<R>(c: P, edit: impl FnOnce(&mut ee_sim::world::UnitClass) -> R) -> R {
-    let caller = std::panic::Location::caller();
-    crate::sim_world::cell()
-        .update(caller, |world| {
-            let id = ClassRef::Handle(c as u64).resolve(world)?.id();
-            world.class_mut(id).map(edit)
-        })
-        .expect("live unit class")
-}
-
 /// Read class upgrade `s` (a unit's `mStats`, its transitional handle) under a shared borrow of the game's `World`.
 #[track_caller]
 pub(crate) fn with_upgrade<R>(s: P, read: impl FnOnce(&ee_sim::world::UnitClassUpgrade) -> R) -> R {

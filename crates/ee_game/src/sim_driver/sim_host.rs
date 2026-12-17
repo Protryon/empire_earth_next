@@ -244,7 +244,7 @@ pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSav
 
 /// `gWorldTable`'s row `id`.
 fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::ee_data_world_entry(id)
+    ee_data::tables::world_entry_or_default(id)
 }
 
 /// The player's first living building (0: none).

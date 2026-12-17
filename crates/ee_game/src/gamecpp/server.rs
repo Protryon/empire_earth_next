@@ -466,12 +466,14 @@ impl SessHost for session_objs::Frame {
         super::records::with_player_mut(crate::gamecpp::records::g_player(index), |p| p.rts.mSlot = slot);
     }
     fn remove_player(&mut self, index: u32) {
-        let _world = super::WorldReadGuard::acquire();
-        super::world::ee_gamecpp_world_remove_disconnected(
-            crate::sim_world::cell(),
-            super::records::g_world() as *mut c_void,
-            index,
-        );
+        use ee_sim::units::player_diplomacy::Departure;
+        let scope = crate::sim_world::WorldScope::read();
+        let Some(owner) = scope.owner else { return };
+        // Unregistering a peer can retire this transport before we get here.
+        let Some(_session) = self.message_world(&owner.shared()) else { return };
+        if owner.update(std::panic::Location::caller(), |world| Departure::disconnect_in(world, index)) {
+            super::world::mark_options_out(index);
+        }
     }
     fn execute_selection(&mut self, m: u64) {
         let scope = crate::sim_world::WorldScope::read();

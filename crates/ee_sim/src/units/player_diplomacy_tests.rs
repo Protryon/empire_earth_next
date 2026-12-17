@@ -412,7 +412,7 @@ fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_li
     w.player_by_handle_mut(b).unwrap().saved.mEnemies[1] = 0;
     assert!(join().apply_in(&mut w));
     assert_eq!(all_in(&w), &[vec![1, 2]]);
-    Departure::Finished { reveal: true, time: 93 }.record(&mut w, a, 1);
+    Departure::Finished { local: false, won: true, scenario: true, time: 93 }.record(&mut w, a, 1);
     assert_eq!(all_in(&w), &[vec![2]]);
     let former = w.player_by_handle(a).unwrap();
     assert!(former.rts.mSeesAll);
@@ -443,4 +443,29 @@ fn disconnect_checks_observer_status_before_marking_out() {
     let pl = w.register_unplaced_player(p);
     Departure::Disconnected.record(&mut w, pl, 1);
     assert!(!w.player_by_handle(pl).unwrap().saved.mDisconnected);
+}
+
+#[test]
+fn guard_blocks_only_a_local_loss_and_finishing_keeps_the_network_slot() {
+    let mut world = crate::World::new();
+    world.shared.defeat_guard.configure(true);
+    let mut seat = Box::new(crate::world::Player::new());
+    seat.rts.mObserverMode = false;
+    seat.rts.mSlot = 9;
+    seat.rts.mSeesAll = false;
+    let player = seat.as_handle();
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), seat);
+    crate::app::teams_ffi::append_in(&mut world, vec![vec![1]]);
+    let finish = |local| Departure::Finished { won: false, scenario: true, local, time: 731 };
+    assert!(!finish(true).record(&mut world, player, 1));
+    assert!(crate::app::teams_ffi::contains_in(&world, 0, 1));
+    assert!(!world.player_by_handle(player).unwrap().rts.mObserverMode);
+    assert!(finish(false).record(&mut world, player, 1));
+    assert!(!crate::app::teams_ffi::contains_in(&world, 0, 1));
+    let seat = world.player_by_handle(player).unwrap();
+    assert!(seat.rts.mObserverMode);
+    assert!(!seat.rts.mSeesAll);
+    assert!(!seat.saved.mDisconnected);
+    assert_eq!((seat.statistics.mEndTime, seat.rts.mSlot), (731, 9));
+    assert_eq!(world.shared.defeat_guard.hits(), 1);
 }

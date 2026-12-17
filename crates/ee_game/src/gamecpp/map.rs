@@ -460,7 +460,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
             db_media::terrain_set_texture_set_id(terrain, id.0 as i32);
         }
     }
-    let types = ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as u32;
+    let types = ee_data::tables::EeDataList::TerrainTypes.count() as u32;
     for j in 0..types {
         let Some(kind) = ee_data::tables::terrain_type(j as usize) else { continue };
         set.clear();

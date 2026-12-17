@@ -605,6 +605,9 @@ mod tests {
 
     #[test]
     fn a_timer_is_busy_while_running_and_reports_its_elapsed_time() {
+        // the platform clock's tests set the harness factor and reset it, which moves `plat::milliseconds` under a
+        // running timer (an elapsed of -9.5 s wrapped to 4294957 s): hold the guard they hold
+        let _clock = crate::plat_core::test_globals();
         let t = Timer::new(Duration::from_secs(3600), true);
         assert_eq!(t.start(), Err(TimerError::NoTarget));
         assert_eq!(t.stop(), Err(TimerError::NotRunning));

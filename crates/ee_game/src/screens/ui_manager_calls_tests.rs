@@ -95,7 +95,7 @@ fn retired_test_campaign_and_demo_forms_have_no_runtime_owner() {
 }
 
 #[test]
-fn won_forms_are_skipped_including_the_game_return_form() {
+fn lobby_forms_are_skipped_including_the_game_return_form() {
     for id in [21, 30, 31, 32, 36, 37, 38] {
         assert!(!crate::iced_ui::creates_toolkit_form(id));
         assert!(!crate::iced_ui::creates_toolkit_control(id, 0));

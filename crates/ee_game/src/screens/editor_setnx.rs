@@ -59,8 +59,8 @@ pub(crate) fn terrain(index: usize) -> Option<Terrain> {
 
 #[cfg(not(test))]
 pub(crate) fn load() -> Tables {
-    use ee_data::tables::{ee_data_list_count, terrain_type, EeDataList};
-    let colours = (0..ee_data_list_count(EeDataList::TerrainTypes))
+    use ee_data::tables::{terrain_type, EeDataList};
+    let colours = (0..EeDataList::TerrainTypes.count())
         .filter_map(|index| {
             let c = terrain_type(index)?;
             c.mIsInEditor.then_some(Colour { index, id: c.mID })

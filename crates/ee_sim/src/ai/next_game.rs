@@ -31,11 +31,27 @@ use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View
 use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
-/// Script inputs supplied by the game at the start of a physics tick.
+#[derive(Clone, Copy)]
+enum VmSource<'a> {
+    Game(&'static dyn crate::world::game_hooks::GameWorld),
+    Standalone(&'a Arc<crate::world::game_hooks::WorldStore>),
+}
+
+impl VmSource<'_> {
+    fn binding(self) -> lua_host::BindingOwner {
+        match self {
+            Self::Game(owner) => lua_host::BindingOwner::Game(owner),
+            Self::Standalone(store) => lua_host::BindingOwner::Standalone(Arc::downgrade(store)),
+        }
+    }
+}
+
+/// Script inputs supplied by the caller at the start of a physics tick.
 /// Saved games persist the AI id and script, and resolve capabilities again on open.
 #[derive(Clone, Copy)]
 pub struct ScriptInputs<'a> {
-    pub(crate) owner: &'static dyn crate::world::game_hooks::GameWorld,
+    pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
+    source: VmSource<'a>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     world: &'a WorldRead<'a>,
 }
@@ -43,12 +59,20 @@ pub struct ScriptInputs<'a> {
 impl<'a> ScriptInputs<'a> {
     /// Gameplay interpreters retain the cell and a publication identity.
     /// Neither a temporary read token nor a borrowed record may escape.
-    pub fn new(
+    pub(crate) fn new(
         owner: &'static dyn crate::world::game_hooks::GameWorld,
         token: &'a WorldRead<'a>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { owner, catalog, world: token }
+        Self { owner, source: VmSource::Game(owner), catalog, world: token }
+    }
+
+    pub(crate) fn standalone(
+        store: &'a Arc<crate::world::game_hooks::WorldStore>,
+        world: &'a WorldRead<'a>,
+        catalog: &'a [crate::ai::manifest::Entry],
+    ) -> Self {
+        Self { owner: store.as_ref(), source: VmSource::Standalone(store), catalog, world }
     }
 }
 
@@ -2081,7 +2105,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         read: Some(Box::new(move |path: &str| source.module(path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
-        world: scripts.map(|s| (s.world.publication(), s.owner)),
+        world: scripts.map(|s| (s.world.publication(), s.source.binding())),
         open: scripts.map(|_| crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn),
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
     };

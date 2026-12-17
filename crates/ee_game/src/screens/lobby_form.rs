@@ -1,6 +1,6 @@
 //! Random Map setup (form 26) and its two load screens (form 4). LobbyHost connects the
 //! control model to the game’s slots, options, save headers and messages. The iced screen
-//! draws from the slot state directly. Network staging belongs to the WON lobby.
+//! draws from the slot state directly. Network staging belongs to the lobby.
 //!
 //! The state the original kept in its event objects and statics is a [`LobbyForm`] record: each slot's type menu
 //! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `mSlot`: the left and right click events
@@ -78,7 +78,7 @@ pub const EE_SCREENS_LE_CUSTOM_CIVS: u32 = 0x1a1e;
 pub const EE_SCREENS_LE_LOCK_TEAMS: u32 = 0x1a1f;
 pub const EE_SCREENS_LE_LOCK_SPEED: u32 = 0x1a20;
 pub const EE_SCREENS_LE_CHEAT_CODES: u32 = 0x1a21;
-/// Random Map is opened from the single-player menu. Multiplayer uses WON staging.
+/// Random Map is opened from the single-player menu. Multiplayer uses lobby staging.
 pub const EE_SCREENS_LE_ACTIVATE_SINGLE: u32 = 0x1a25;
 /// The boot question's answers (no event object: the host's callbacks, the slot's copy held by the host).
 pub const EE_SCREENS_LE_BOOT_YES: u32 = 0x1a26;
@@ -108,7 +108,7 @@ pub const EE_SCREENS_OP_LE_HAS_TRIGGER: u32 = 0x1c9; // (control, trigger) -> Ge
 pub const EE_SCREENS_OP_LE_FORM_VISIBLE: u32 = 0x1d0; // (form) -> the manager's IsFormVisible
 pub const EE_SCREENS_GAME_LE_DISCONNECT: u32 = 0x1d5; // NEMClientDisconnectionNotification(false) sent
 pub const EE_SCREENS_GAME_LE_REMOVE_HOST: u32 = 0x1d6; // EEARemovePlayer(0xfe) posted
-pub const EE_SCREENS_GAME_LE_WON_REJOIN: u32 = 0x1d7; // -> WON's room rejoined (true without WON)
+pub const EE_SCREENS_GAME_LE_LOBBY_REJOIN: u32 = 0x1d7; // -> the lobby's room rejoined (true without a lobby)
 pub const EE_SCREENS_GAME_LE_START_SERVER: u32 = 0x1d9; // (humans, players) the server closed for the start
 pub const EE_SCREENS_GAME_LE_START_LOADING: u32 = 0x1da; // (humans, seed) EEMStartLoading sent
 pub const EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS: u32 = 0x1db; // the preferences' SetLastGameOptions(gGameOptions)
@@ -116,7 +116,7 @@ pub const EE_SCREENS_GAME_LE_FULL_PLAYER: u32 = 0x1dd; // (slot) EEMFullPlayerIn
 pub const EE_SCREENS_GAME_LE_RULE: u32 = 0x1df; // (which: LE_RULE_*, argument) -> a value of the rules' tables
 pub const EE_SCREENS_GAME_LE_FIND_GENERATOR: u32 = 0x1e0; // (source) -> its map type's generator's line, bit 31: none
 pub const EE_SCREENS_GAME_LE_BOOT_FREE: u32 = 0x1e1; // the boot question's slot copy freed
-pub const EE_SCREENS_GAME_LE_BOOT_REFUSE: u32 = 0x1e2; // (type) WON's counts and the server's RefuseClient(copy)
+pub const EE_SCREENS_GAME_LE_BOOT_REFUSE: u32 = 0x1e2; // (type) the lobby game's counts and the server's RefuseClient(copy)
 pub const EE_SCREENS_GAME_LE_XFER: u32 = 0x1e3; // (slot, old id) the old transfer aborted, the header's file sent -> id
 pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's mNumPlayers
 pub const EE_SCREENS_GAME_LE_APPLY_SAVED: u32 = 0x1e5; // the loaded header's options applied, EEMFullGameOptions sent
@@ -177,7 +177,7 @@ pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 /// One of the rules' values (EE_SCREENS_LE_RULE_*): gameoptions.yaml, db tables, generators, default colours, world constants.
 #[cfg(not(test))]
 pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
-    use ee_data::tables::{ee_data_list_count, ee_data_world_entry, game_variant, starting_resources, EeDataList};
+    use ee_data::tables::{game_variant, starting_resources, world_entry_or_default, EeDataList};
     if matches!(which, EE_SCREENS_LE_RULE_EPOCHS | EE_SCREENS_LE_RULE_EPOCH_TITLE) {
         let owner = crate::gamecpp::records::user_interface().owner;
         return if which == EE_SCREENS_LE_RULE_EPOCHS {
@@ -199,10 +199,10 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
         EE_SCREENS_LE_RULE_DIFFICULTY_NAME => rules.difficulties.get(arg as usize).map_or(0, |r| r.name_id as u32),
         EE_SCREENS_LE_RULE_SPEEDS => rules.speeds.len() as u32,
         EE_SCREENS_LE_RULE_SPEED_NAME => rules.speeds.get(arg as usize).map_or(0, |r| r.name_id as u32),
-        EE_SCREENS_LE_RULE_VARIANTS => ee_data_list_count(EeDataList::GameVariants) as u32,
+        EE_SCREENS_LE_RULE_VARIANTS => EeDataList::GameVariants.count() as u32,
         EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => game_variant(arg as usize).map_or(0, |row| row.mSelectable as u32),
         EE_SCREENS_LE_RULE_VARIANT_NAME => game_variant(arg as usize).map_or(0, |row| row.mNameID as u32),
-        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => ee_data_list_count(EeDataList::StartingResources) as u32,
+        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => EeDataList::StartingResources.count() as u32,
         EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME | EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => {
             starting_resources(arg as usize).map_or(0, |row| row.mNameID as u32)
         }
@@ -215,7 +215,7 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
             }
         }
         EE_SCREENS_LE_RULE_STARTING_CITIZENS => {
-            ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32)
+            world_entry_or_default(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32)
                 .mLongValue as u32
         }
         _ => 0,
@@ -1711,7 +1711,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             });
         }
         EE_SCREENS_LE_CANCEL => {
-            let close = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_WON_REJOIN, 0, 0) != 0;
+            let close = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0) != 0;
             if op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_IS_CLIENT, 0, 0) != 0 {
                 op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_DISCONNECT, 0, 0);
             } else {

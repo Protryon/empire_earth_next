@@ -605,7 +605,7 @@ fn player_present(player: u8) -> bool {
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
 pub fn citizens_default() -> u32 {
     let row = ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32;
-    ee_data::tables::ee_data_world_entry(row).mLongValue as u32
+    ee_data::tables::world_entry_or_default(row).mLongValue as u32
 }
 
 /// `kSlotServer`.

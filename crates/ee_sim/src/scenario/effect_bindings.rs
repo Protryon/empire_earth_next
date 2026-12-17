@@ -6,11 +6,14 @@ use ee_base::math::types::Ge3DPoint;
 /// Presentation and game services for effects. The caller supplies the game
 /// type, leaving the scenario run and its mutable state in the simulation.
 pub trait ScenarioServices {
-    fn remove_player(owner: &dyn crate::world::game_hooks::GameWorld, won: bool, player: u32);
-    fn set_time_of_day(hour: f32);
-    fn set_game_speed(speed: f32);
+    /// Mirror an already completed seat in the game's saved options.
+    fn mark_options_out(slot: u32);
+    /// Refresh the local UI after the cinematic has ended.
+    fn local_player_out();
+    /// Source clock frequency before the scenario changes the speed.
+    fn tick_rate(clock: &crate::units::physics_save::SessionClock, previous_speed: f32) -> u32;
     fn redraw_minimap();
-    fn enable_environment(enabled: bool);
+    fn project_weather(change: crate::world::environment::WeatherProjection);
     fn start_camera_path();
     fn move_camera(units: [usize; 2], points: [Ge3DPoint; 2], tracking: [bool; 2], duration: f32, zoom: f32);
     fn camera_offset() -> Ge3DPoint;
@@ -19,7 +22,6 @@ pub trait ScenarioServices {
     fn append_camera_key(key: crate::scenario::store::ScenarioCameraKey);
     fn has_main_form() -> bool;
     fn refresh_group();
-    fn add_civilization_points(player: u32, points: i32);
     fn blink_civilization();
     fn blink_scenario();
     fn scenario_form() -> usize;
@@ -35,7 +37,10 @@ pub trait EffectBindings {
     fn load_sound(path: &[u8]) -> (u32, u32);
     fn chat_log(text: &[u8], color: u32);
     fn display(text: &[u8]);
-    fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>)>;
+    fn load_graphic(
+        table: &std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
+        index: u32,
+    ) -> Option<(usize, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>)>;
     fn unload_graphic(graphic: usize);
     fn weather(tiles: &[[i32; 2]], graphic: usize);
     fn placed(point: &Ge3DPoint, graphic: usize);

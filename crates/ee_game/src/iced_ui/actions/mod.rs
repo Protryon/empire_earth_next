@@ -10,7 +10,7 @@
 //! | in game: the HUD and its dialogs | `in_game.rs` | P3-3 | `bridge/hud.rs` |
 //! | post-game | `post_game.rs` | P3-4 | `bridge/post_game.rs` |
 //! | the scenario and campaign editors | `editor.rs` | P3-5 | `bridge/editor.rs`, `bridge/campaign_editor.rs` |
-//! | the WON / LAN lobby | `lobby.rs` | P3-6 | `won::dispatch_*`, outside the UI's lock |
+//! | the Internet / LAN lobby | `lobby.rs` | P3-6 | `lobby_screens::dispatch_*`, outside the UI's lock |
 
 pub(super) mod editor;
 pub(super) mod in_game;

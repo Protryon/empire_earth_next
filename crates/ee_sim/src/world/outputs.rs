@@ -142,8 +142,15 @@ impl MediaRequest {
         // consumer to complete an upgrade transaction before the next call.
         #[cfg(not(test))]
         let request = if let Output::UpgradeMedia(request) = self.0 {
-            if let super::game_hooks::Access::Standalone(store) = owner.access(std::panic::Location::caller()) {
-                return store.apply_upgrade(request);
+            use super::game_hooks::Access;
+            match owner.access(std::panic::Location::caller()) {
+                Access::Standalone(store) => return store.apply_upgrade(request),
+                Access::StandaloneVm(store) => {
+                    return store.upgrade().expect("closed Lua session").apply_upgrade(request)
+                }
+                Access::Connected { .. } => {}
+                #[cfg(feature = "test-world")]
+                Access::Fixture => {}
             }
             Self::upgrade(request)
         } else {

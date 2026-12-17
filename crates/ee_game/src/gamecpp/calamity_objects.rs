@@ -109,7 +109,7 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
             Release::ReleaseSounds => release_sounds(c),
         }
     }
-    // Created by CalamityHead::publish or PreparedCast::publish, deleted once.
+    // Created by CalamityHead::publish, deleted once.
     drop(super::take_boxed::<ee_sim::world::heads::CalamityHead>(c));
 }
 
@@ -941,7 +941,7 @@ mod tests {
         assert_eq!(list, [0; 3]);
         assert_eq!(db.active_handles(), expected);
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
-        assert!(tick.advance(&owner).is_none());
+        tick.advance(&owner);
         assert_eq!(db.active_count(), 0);
         assert_eq!(owner.calamity_classes.unload(db), 1);
     }

@@ -66,10 +66,59 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
     result
 }
 
+/// Try the game directory first. Both loads share their outputs because a
+/// failed parse can already have appended valid upgrades before the error.
+pub(crate) fn resolve(
+    io: &mut impl Cpp,
+    files: &ee_sim::tech::capture_rec::CivilizationFiles,
+    file: &[u8],
+) -> Result<ee_sim::tech::civ_file::Civilization, i32> {
+    use crate::gamecpp::wstr;
+    let name = wstr::WStr::new();
+    let mut upgrades = Vec::new();
+    let game_file = load_civilization(io, files, file, false, name.0, &mut upgrades) == 0;
+    if !game_file {
+        let result = load_civilization(io, files, file, true, name.0, &mut upgrades);
+        if result != 0 {
+            return Err(result);
+        }
+    }
+    let mut choice = ee_sim::tech::civ_file::Civilization { name: wstr::bytes(name.0), upgrades };
+    if game_file {
+        if let Some(id) = choice.premade_name(files.tables(), file, wstr::len(name.0) as u32) {
+            wstr::resource(name.0, i64::from(id));
+            choice.name = wstr::bytes(name.0);
+        }
+    }
+    Ok(choice)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
+
+    #[test]
+    fn user_fallback_keeps_partial_upgrades_and_both_capture_records() {
+        let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
+        let mut fake = Fake::default();
+        let partial = [0u32, 2, 9].map(u32::to_le_bytes).concat();
+        let user = [0u32, 1, 3].map(u32::to_le_bytes).concat();
+        fake.text("civl_buffer", &partial).text("civl_buffer", &user);
+        let choice = resolve(&mut fake, &files, b"Mine").unwrap();
+        assert_eq!(choice.upgrades, [9, 3]);
+        let calls = fake.calls();
+        assert_eq!(calls.matches("civl_capture(").count(), 2);
+        assert!(calls.contains("civl_directory(true, out)"));
+    }
+
+    #[test]
+    fn two_failed_loads_return_the_user_error_without_a_choice() {
+        let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
+        let mut fake = Fake::default();
+        fake.answer("civl_open", &[5, 6]);
+        assert_eq!(resolve(&mut fake, &files, b"None"), Err(6));
+    }
 
     #[test]
     fn a_file_not_on_the_data_path_is_the_startup_volumes() {

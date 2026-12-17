@@ -1,28 +1,23 @@
 //! Game services used by the active scenario run.
-use super::records::{g_player, g_world};
 use crate::app::camera::EeAppCameraKey;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::scenario::store::ScenarioCameraKey;
-use std::ffi::c_void;
 
 impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_host::Game {
-    fn remove_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, won: bool, player: u32) {
-        super::world::ee_gamecpp_world_remove_player(owner, g_world() as *mut c_void, won, player);
+    fn mark_options_out(slot: u32) {
+        super::world::mark_options_out(slot);
     }
-    fn set_time_of_day(hour: f32) {
-        super::world::ee_gamecpp_world_set_time_of_day(hour);
+    fn local_player_out() {
+        super::world::local_player_out();
     }
-    fn set_game_speed(speed: f32) {
-        super::app_direct::set_game_speed(speed);
+    fn tick_rate(_: &ee_sim::units::physics_save::SessionClock, _: f32) -> u32 {
+        super::records::physics_rts(super::globals::get!(gPhysics) as super::P).mTicksPerSecond
     }
     fn redraw_minimap() {
         super::minimap::redraw_if_installed();
     }
-    fn enable_environment(enabled: bool) {
-        super::weather::ee_gamecpp_env_set_enabled(
-            crate::gamecpp::records::world_fields().mEnvironmentManager as *mut c_void,
-            enabled,
-        );
+    fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
+        super::weather::project_weather(change);
     }
     fn start_camera_path() {
         super::camera_io::start_path();
@@ -67,10 +62,6 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     }
     fn refresh_group() {
         super::records::with_main_form(|r| r.mRefreshGroup = true);
-    }
-    fn add_civilization_points(player: u32, points: i32) {
-        let player = g_player(player as usize);
-        crate::civilization::ee_gamecpp_civ_add_points(crate::sim_world::cell(), player as u64, points);
     }
     fn blink_civilization() {
         crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);

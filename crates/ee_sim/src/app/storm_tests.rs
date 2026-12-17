@@ -50,6 +50,8 @@ fn the_step_routes_moves_lingers_and_ends() {
         }
     }
     header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+    // An explicit game publication takes precedence over a standalone clock.
+    world.shared.clock.set_standalone_rate(2, 1.);
     // Installed and published maps can diverge during editor transitions.
     world.install_map(Box::new(crate::world::Map::new(1.)));
     let session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());

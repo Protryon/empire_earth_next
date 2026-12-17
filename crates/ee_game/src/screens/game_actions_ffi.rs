@@ -303,7 +303,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         // Recorded EE1 calls have no connected service in AoC.
-        _ if matches!(key, EE_SCREENS_GAH_N_WON | EE_SCREENS_GAH_N_WON_CLEAR | EE_SCREENS_GAH_N_WON_REJOIN) => 0,
+        _ if matches!(key, EE_SCREENS_GAH_N_LOBBY | EE_SCREENS_GAH_N_LOBBY_CLEAR | EE_SCREENS_GAH_N_LOBBY_REJOIN) => 0,
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_COMMS) => have!(gCommunications) as i64,
         _ if key == EE_SCREENS_GAH_N_CLEAR => {
             crate::gamecpp::session_objs::clear_communications();

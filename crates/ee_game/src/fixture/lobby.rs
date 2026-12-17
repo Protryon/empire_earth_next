@@ -66,7 +66,7 @@ pub fn pump() {
 
 fn append_dialog_text(text: &mut String, title: &str, details: &str) {
     for message in [title, details].into_iter().filter(|s| !s.is_empty()) {
-        text.push_str(&format!("wontext {}\n", lobby_gui_text(message.encode_utf16())));
+        text.push_str(&format!("lobbytext {}\n", lobby_gui_text(message.encode_utf16())));
     }
 }
 
@@ -82,7 +82,7 @@ fn model_snapshot() -> String {
         u8::from(subview == "login"),
         u8::from(dialog != "none"),
     );
-    text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
+    text.push_str(&format!("lobbyview subview {subview} dialog {dialog}\n"));
     if let Some(shell::Dialog::Message { title, details }) = shell::dialog() {
         append_dialog_text(&mut text, &title, &details);
     }
@@ -123,7 +123,7 @@ mod tests {
     fn model_prompts_emit_the_title_and_message_without_a_toolkit_window() {
         let mut text = String::new();
         append_dialog_text(&mut text, "Lobby Error", "Bad | resource\nname");
-        assert_eq!(text, "wontext Lobby_Error\nwontext Bad___resource_name\n");
+        assert_eq!(text, "lobbytext Lobby_Error\nlobbytext Bad___resource_name\n");
         text.clear();
         append_dialog_text(&mut text, "", "");
         assert!(text.is_empty());
@@ -151,7 +151,7 @@ mod tests {
     fn empty_lobby_still_reports_the_model_without_window_controls() {
         assert_eq!(
             model_snapshot(),
-            concat!("lobby shown 0 screen 0 lan 0 login 0 modal 0\n", "wonstate subview none dialog none\n")
+            concat!("lobby shown 0 screen 0 lan 0 login 0 modal 0\n", "lobbyview subview none dialog none\n")
         );
     }
 }

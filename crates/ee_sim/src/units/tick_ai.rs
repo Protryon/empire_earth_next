@@ -3,12 +3,16 @@
 //! selection happens after the preceding arena edit has released its borrow.
 
 use super::{GameWorld, TickCompletion, TickLog};
-use crate::ai::llm::{Delivery, ReplySlot};
+use crate::ai::llm::{Delivery, ReplyReplay, ReplySlot};
+use crate::ai::manifest::Entry;
 pub use crate::ai::next_game::schedule::Request;
 use crate::ai::next_game::{
     schedule::{Advance, Run, Tick},
     trace, ScriptInputs,
 };
+use crate::tech::civ_file::Civilization;
+use crate::world::game_hooks::{Access, WorldStore};
+use std::{collections::BTreeMap, sync::Arc};
 
 #[must_use]
 pub struct AiTick<'w> {
@@ -37,10 +41,56 @@ impl<'w> AiTick<'w> {
         self.tick.input_tick
     }
 
+    /// Run a recorded turn with the same micro and strategy code as the game.
+    /// The caller installs Lua modules on the AI session at setup. A missing
+    /// civilization file still commits the choice, as a failed game load does.
+    /// Profiling is diagnostic only and consumes no wall clock during replay.
+    pub fn replay(
+        self,
+        store: &Arc<WorldStore>,
+        catalog: &[Entry],
+        civilizations: &BTreeMap<Vec<u8>, Civilization>,
+        replies: &mut ReplyReplay,
+    ) -> Result<(), &'static str> {
+        if !matches!(self.owner.access(std::panic::Location::caller()), Access::Standalone(actual) if std::ptr::eq(actual, store.as_ref()))
+        {
+            return Err("AI replay belongs to another store");
+        }
+        let reply = store.update(|world| self.tick.admit_replay(world, store, catalog, replies))?;
+        let world = self.tick.publication.clone().read_for(store.as_ref());
+        let scripts = ScriptInputs::standalone(store, &world, catalog);
+        let Some(mut decisions) = self.start(scripts, reply) else { return Ok(()) };
+        while let Some(request) = decisions.run() {
+            match request {
+                Request::StartProfile => {}
+                Request::EndProfile => decisions.report_profile(0),
+                Request::Civilization { player, path } => {
+                    if let Some(choice) = civilizations.get(path) {
+                        choice.apply(store.as_ref(), player);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Bind a live game turn to one arena and one immutable script catalog.
+    /// Only file reads, profiling and output delivery need the game.
+    pub fn start_game<'s>(
+        self,
+        owner: &'static dyn GameWorld,
+        token: &'s crate::world::WorldRead<'s>,
+        catalog: &'s [Entry],
+        reply: Option<Delivery>,
+    ) -> Option<Decisions<'w, 's>> {
+        assert!(std::ptr::addr_eq(self.owner, owner), "AI tick belongs to another world");
+        self.start(ScriptInputs::new(owner, token, catalog), reply)
+    }
+
     /// Consume this tick's reply exactly once before looking for due work.
     /// An idle scan or skipped seat completes without needing a script VM.
-    pub fn start<'s>(self, reply: Option<Delivery>) -> Option<Decisions<'w, 's>> {
-        let mut decisions = Decisions { owner: self.owner, run: self.tick.start(reply) };
+    fn start<'s>(self, scripts: ScriptInputs<'s>, reply: Option<Delivery>) -> Option<Decisions<'w, 's>> {
+        let mut decisions = Decisions { owner: self.owner, scripts, run: self.tick.start(reply) };
         match decisions.advance() {
             Advance::Work => Some(decisions),
             Advance::Done => None,
@@ -52,19 +102,20 @@ impl<'w> AiTick<'w> {
 #[must_use]
 pub struct Decisions<'w, 's> {
     owner: &'w dyn GameWorld,
+    scripts: ScriptInputs<'s>,
     run: Run<'s>,
 }
 
-impl<'s> Decisions<'_, 's> {
+impl Decisions<'_, '_> {
     fn advance(&mut self) -> Advance {
         self.owner.update(|world| self.run.advance_in(world))
     }
 
     /// Run through all internal decisions. Resume only after an external
     /// request returns, including a failed civilization file application.
-    pub fn run(&mut self, scripts: ScriptInputs<'s>) -> Option<Request> {
+    pub fn run(&mut self) -> Option<Request> {
         loop {
-            if let std::ops::ControlFlow::Break(request) = self.run.dispatch(scripts) {
+            if let std::ops::ControlFlow::Break(request) = self.run.dispatch(self.scripts) {
                 return request;
             }
             match self.advance() {

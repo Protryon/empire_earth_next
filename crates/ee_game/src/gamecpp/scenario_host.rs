@@ -7,7 +7,6 @@ use core::ptr::{addr_of, null_mut};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
-use crate::gamecpp::app_direct;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
@@ -137,14 +136,6 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn fade_in() {
         graphics_post(0x506, 0);
     }
-    fn save_game_speed() -> f32 {
-        let s = crate::gamecpp::records::world_rts().mGameSpeed;
-        crate::gamecpp::records::with_world_fields_mut(|r| r.mSavedGameSpeed = s);
-        s
-    }
-    fn restore_game_speed() {
-        app_direct::set_game_speed(crate::gamecpp::records::world_fields().mSavedGameSpeed);
-    }
     fn close_main_form() {
         crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
     }
@@ -249,8 +240,8 @@ fn move_camera_to_start(
     }
 }
 
-/// Borrow through scheduling and capture assembly. Publish records and run
-/// all presentation and trigger callbacks after releasing that borrow.
+/// The simulation yields only when a dialog or camera operation must
+/// finish before the next scheduling decision.
 pub(crate) fn update_manager(
     manager: ee_sim::ids::ScenarioManagerId,
     difficulty: i32,
@@ -270,10 +261,8 @@ pub(crate) fn update_manager(
     );
     while let Some(action) = round.run() {
         match action {
-            Advance => owner.update(std::panic::Location::caller(), |world| round.advance(world)),
             Dialog => present_dialog(owner, shared, view, manager),
             Camera => move_camera_to_start(owner, shared, manager),
-            CheckEnding(check) => owner.update(std::panic::Location::caller(), |world| check.apply(world)),
         }
     }
 }
@@ -300,11 +289,7 @@ pub(crate) fn prepare_and_apply_pending(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     prepare: bool,
 ) {
-    use ee_sim::scenario::{
-        entry::Startup,
-        lists::MediaCursor,
-        manager_compose::{MediaRelease, PendingReplay},
-    };
+    use ee_sim::scenario::{entry::Startup, lists::MediaCursor, manager_compose::MediaRelease};
     let mut startup = Startup::new(view, owner, shared);
     if prepare {
         let manager = startup.manager();
@@ -325,12 +310,7 @@ pub(crate) fn prepare_and_apply_pending(
             loaded = Some(media);
         }
     }
-    // The media callbacks may have published a different manager.
-    let mut pending = PendingReplay::new(startup.manager());
-    while let Some(effect) = owner.update(std::panic::Location::caller(), |world| pending.resume(world.scenario_mut()))
-    {
-        startup.replay::<Game>(effect);
-    }
+    startup.apply_pending::<Game>();
 }
 
 /// The campaign's sound folder ("" outside a campaign).
@@ -367,7 +347,10 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
     fn display(text: &[u8]) {
         super::server_direct::display_message(text, false, true);
     }
-    fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
+    fn load_graphic(
+        _: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
+        index: u32,
+    ) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
         crate::preload_media::load_graphic_effect(index)
     }
     fn unload_graphic(graphic: usize) {

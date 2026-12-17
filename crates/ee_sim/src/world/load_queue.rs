@@ -11,7 +11,6 @@ use std::sync::Mutex;
 /// Never retain the source owner, open files or host closures in a save queue.
 pub enum RestoreRecord {
     World(crate::units::world_save::Pending),
-    Terrain(Vec<i32>),
     Areas(crate::tech::area_effect_save::EeAreaEffectRunning),
     Dump(String),
 }
@@ -23,6 +22,7 @@ pub(crate) enum WorldFixup {
         tick: u32,
         seed: u32,
     },
+    Terrain(Vec<i32>),
     Technologies(Vec<Vec<i32>>),
     Player(PlayerRestore),
     ClearTowns,
@@ -112,6 +112,15 @@ impl WorldFixup {
             Self::Clock { tick, seed } => {
                 world.shared.random.set_seed(seed);
                 world.shared.clock.update(|clock| clock.mCurrentTick = tick);
+            }
+            Self::Terrain(types) => {
+                // A live load may have installed a second map while the published one
+                // still owns this restore. Only standalone sessions lack that header.
+                let map = match crate::world::WorldView::from_world(world) {
+                    Some(view) => view.rts().get().mMap as u64,
+                    None => world.map().map_or(0, |map| map.as_handle()),
+                };
+                crate::units::world_save::restore_terrain(world, map, &types);
             }
             Self::Technologies(lists) => restore_technologies(world, &lists),
             Self::Player(saved) => saved.apply(world),
@@ -240,6 +249,11 @@ impl LoadQueue {
         self.queue(WorldFixup::Clock { tick, seed });
     }
 
+    /// Reapply the saved terrain to the destination map after loading.
+    pub fn restore_terrain(&self, types: Vec<i32>) {
+        self.queue(WorldFixup::Terrain(types));
+    }
+
     /// Saved lists contain disallowed node IDs in ascending order.
     pub fn restore_technologies(&self, lists: Vec<Vec<i32>>) {
         self.queue(WorldFixup::Technologies(lists));
@@ -287,23 +301,24 @@ impl LoadQueue {
         [LoadPhase::Restore, LoadPhase::Resolve].into_iter().flat_map(|phase| std::mem::take(&mut *self.batch(phase)))
     }
 
-    #[cfg(test)]
-    pub(crate) fn run_for(&self, owner: &dyn GameWorld, mut restore: impl FnMut(RestoreRecord)) -> usize {
-        let mut count = 0;
-        for task in self.tasks() {
-            count += 1;
+    /// Drive first-tick simulation edits in order. Handle each yielded host
+    /// record before advancing. No World borrow or queue lock crosses a yield.
+    /// Drain the iterator to finish both phases.
+    pub fn records_for<'a>(&'a self, owner: &'a dyn GameWorld) -> impl Iterator<Item = RestoreRecord> + 'a {
+        self.tasks().filter_map(move |task| {
             match task {
-                RestoreTask::Record(record) => restore(record),
+                RestoreTask::Record(record) => return Some(record),
                 RestoreTask::Edit(mut edit) => {
                     while let Some(next) = owner.update(|world| edit.apply(world)) {
                         let Some(resume) = next.run(owner) else { break };
                         edit = resume;
                     }
                 }
+                #[cfg(test)]
                 RestoreTask::Run(run) => run(),
             }
-        }
-        count
+            None
+        })
     }
 
     #[cfg(test)]
@@ -379,22 +394,20 @@ fn host_records_share_restore_order_and_cannot_outlive_discard() {
     let owner = super::WorldStore::default();
     let shared = owner.shared();
     let queue = &shared.fixups;
-    queue.restore(RestoreRecord::Terrain(vec![1]));
+    queue.restore(RestoreRecord::Dump("discarded".into()));
     queue.discard();
     queue.restore_tick(7, 11);
-    queue.restore(RestoreRecord::Terrain(vec![2]));
+    queue.restore(RestoreRecord::Dump("now".into()));
     queue.restore_tick(9, 13);
-    assert_eq!(
-        queue.run_for(&owner, |record| {
-            let RestoreRecord::Terrain(tiles) = record else { panic!() };
-            assert_eq!(tiles, [2]);
-            assert_eq!(shared.random.seed(), 11);
-            queue.restore(RestoreRecord::Dump("later".into()));
-        }),
-        3
-    );
+    let mut records = queue.records_for(&owner);
+    assert!(matches!(records.next(), Some(RestoreRecord::Dump(path)) if path == "now"));
+    assert_eq!(shared.random.seed(), 11);
+    queue.restore(RestoreRecord::Dump("later".into()));
+    assert!(records.next().is_none());
     assert_eq!(shared.random.seed(), 13);
-    assert_eq!(queue.run_for(&owner, |r| assert!(matches!(r, RestoreRecord::Dump(path) if path == "later"))), 1);
+    let mut later = queue.records_for(&owner);
+    assert!(matches!(later.next(), Some(RestoreRecord::Dump(path)) if path == "later"));
+    assert!(later.next().is_none());
 }
 
 #[test]
@@ -416,9 +429,9 @@ fn restoring_restrictions_uses_the_installed_tree_even_without_game_records() {
         w.set_player(slot, player);
         node
     });
-    queue.run_for(&owner, |_| panic!());
+    assert!(queue.records_for(&owner).next().is_none());
     assert!(!owner.inspect(|w| w.tech().fields(node).mIsAllowed));
     queue.restore_technologies(vec![vec![], vec![]]);
-    queue.run_for(&owner, |_| panic!());
+    assert!(queue.records_for(&owner).next().is_none());
     assert!(owner.inspect(|w| w.tech().fields(node).mIsAllowed));
 }

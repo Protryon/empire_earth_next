@@ -755,7 +755,6 @@ fn save_tech_allowed(file: Pf) -> i64 {
 pub(crate) fn restore_record(owner: &'static crate::sim_world::WorldCell, record: RestoreRecord) {
     match record {
         RestoreRecord::World(pending) => restore(&mut PwCtx { owner: Some(owner), ..Default::default() }, &pending),
-        RestoreRecord::Terrain(types) => apply_tile_types(owner, &types),
         #[cfg(test)]
         RestoreRecord::Areas(_) => unreachable!("test builds skip the area save chunk"),
         #[cfg(not(test))]
@@ -842,7 +841,7 @@ fn load_tile_types(owner: &crate::sim_world::WorldCell, file: Pf, fixups: &LoadQ
         return r;
     }
     apply_tile_types(owner, &types);
-    fixups.restore(RestoreRecord::Terrain(types));
+    fixups.restore_terrain(types);
     PF_OK
 }
 

@@ -820,6 +820,26 @@ impl<W: ContagionIo> ManagerSave for ArchiveStream<'_, W> {
 }
 
 impl EeContagionManager {
+    /// Reconnect a checkpoint to already validated local records. The
+    /// caller publishes all unit holders together after the entire list
+    /// has been resolved. Never apply infection or advance either timer.
+    pub(super) fn stage_helper(
+        &mut self,
+        fields: EeContagionHelperFields,
+        class: &super::calamity_class::ClassSnapshot,
+        calamity: u64,
+        units: Vec<u64>,
+    ) {
+        self.helpers.push(EeContagionHelper {
+            fields,
+            units,
+            unit_ids: Vec::new(),
+            functor: class.functor_handle,
+            calamity,
+            class_flags: class.class_flags,
+        });
+    }
+
     /// The helpers, in the list's order.
     pub fn helpers(&self) -> impl ExactSizeIterator<Item = &EeContagionHelper> {
         self.helpers.iter()
