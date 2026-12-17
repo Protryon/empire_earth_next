@@ -14,6 +14,8 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
+use crate::dx7::api::Gx;
+
 /// What a counted object is, and so how its Rust object is destroyed with its last reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CountedKind {
@@ -54,22 +56,33 @@ impl CppCounted {
     }
 }
 
-impl Drop for CppCounted {
-    fn drop(&mut self) {
+impl CppCounted {
+    /// The last reference's teardown: the Rust object destroyed by its kind, its GX surfaces released through `gx`.
+    fn destroy(self, gx: &mut dyn Gx) {
         let rust = self.rust.get();
         // SAFETY: the last reference is gone; the Rust object was made for this owner and is destroyed once
         unsafe {
             match self.kind {
                 CountedKind::Borrowed => {}
-                CountedKind::Texture => Box::from_raw(rust.cast::<crate::ge::texobj_tex::EeGeTexture>()).destroy(),
-                #[cfg(not(test))]
-                CountedKind::Surface => (*Box::from_raw(rust.cast::<crate::dx7::surfobj::EeDx7Surface>()))
-                    .delete(&mut crate::dx7::gx::RawGx),
-                #[cfg(test)]
-                CountedKind::Surface => {}
+                CountedKind::Texture => Box::from_raw(rust.cast::<crate::ge::texobj_tex::EeGeTexture>()).destroy(gx),
+                CountedKind::Surface => Box::from_raw(rust.cast::<crate::dx7::surfobj::EeDx7Surface>()).delete(gx),
             }
         }
     }
+}
+
+/// The GX for a release whose caller has none in reach yet (the system's, locked per call), until the frame hands
+/// one down (the graphics-system plan's step (c)). Never inside a call that already holds the system. Under
+/// `cargo test`, a recorder (no game surface is made there).
+#[cfg(not(test))]
+pub fn outer_gx() -> crate::dx7::gx::RawGx {
+    crate::dx7::gx::RawGx
+}
+
+/// The GX for a release whose caller has none in reach yet: under `cargo test`, a recorder.
+#[cfg(test)]
+pub fn outer_gx() -> crate::dx7::api::test_recorder::Recorder {
+    crate::dx7::api::test_recorder::Recorder::default()
 }
 
 /// A reference-counted object a host holds (`GETexture*`, `GESurface*`): its kind, its strong count and its last
@@ -123,10 +136,14 @@ impl Shared {
         self.header().rust.get()
     }
 
-    /// `UReferenceCounter::Dereference()`: the last reference destroys the object and its Rust object.
-    pub fn release(self) {
-        // SAFETY: a reference the caller holds (`from_handle`'s contract), not used after
-        unsafe { Arc::decrement_strong_count(self.0.as_ptr()) }
+    /// `UReferenceCounter::Dereference()`: the last reference destroys the object and its Rust object, releasing
+    /// its GX surfaces through `gx`.
+    pub fn release(self, gx: &mut dyn Gx) {
+        // SAFETY: a reference the caller holds (`from_handle`'s contract), given up here and not used after
+        let arc = unsafe { Arc::from_raw(self.0.as_ptr()) };
+        if let Some(last) = Arc::into_inner(arc) {
+            last.destroy(gx);
+        }
     }
 }
 
@@ -160,9 +177,9 @@ impl TextureShell {
     }
 
     /// `texture->Dereference()`: the texture may delete itself, so no borrow outlives the call.
-    pub fn dereference(self) {
+    pub fn dereference(self, gx: &mut dyn Gx) {
         // SAFETY: a texture shell holds its live texture (`from_handle`'s contract); the borrow ends with the read
-        unsafe { (*self.object()).handles() }.dereference();
+        unsafe { (*self.object()).handles() }.dereference(gx);
     }
 }
 
@@ -493,8 +510,9 @@ mod tests {
         assert_eq!(shared.count(), 1);
         shared.reference();
         assert_eq!(shared.count(), 2);
-        shared.release();
-        shared.release();
+        let mut gx = crate::dx7::api::test_recorder::Recorder::default();
+        shared.release(&mut gx);
+        shared.release(&mut gx);
         let mut slot = std::ptr::from_mut(&mut target);
         let handle = std::ptr::from_mut(&mut slot).expose_provenance();
         unsafe {

@@ -49,10 +49,10 @@ impl RasterizerHost for Log {
         log(Call::Activate);
         (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(fake_screen(0x50))])
     }
-    fn surface_release(&self, _surface: usize) {
+    fn surface_release(&self, _gx: &mut dyn crate::dx7::api::Gx, _surface: usize) {
         log(Call::SurfaceRelease);
     }
-    fn texture_dereference(&self, _texture: usize) {
+    fn texture_dereference(&self, _gx: &mut dyn crate::dx7::api::Gx, _texture: usize) {
         log(Call::TextureDereference);
     }
 }
@@ -97,7 +97,7 @@ fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces()
     s.primary_surface = Some(fake_surface(0x51));
     s.texture = 0x52 as *mut c_void;
     calls();
-    r.deactivate();
+    r.deactivate(&mut crate::ge::cppobj::outer_gx());
     assert_eq!(calls(), [Call::SurfaceRelease, Call::TextureDereference]);
     assert_eq!(r.screen_count(), 0);
 }
@@ -133,7 +133,7 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     assert_eq!(active().map(RasterizerId::address), Some(0x11));
     // the screens the plug-in found valid are the rasterizer's
     assert_eq!((q.screen_count(), q.screen(0).screen.handle()), (1, 0x50));
-    q.deactivate();
+    q.deactivate(&mut crate::ge::cppobj::outer_gx());
     assert_eq!(active(), None);
     drop((p, q));
     calls();

@@ -282,7 +282,9 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     unsafe {
         match cmd {
             HostCmd::ReleaseCounted(p) => {
-                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").release();
+                ee_render::ge::cppobj::Shared::from_handle(p)
+                    .expect("a reference-counted object")
+                    .release(&mut ee_render::ge::cppobj::outer_gx());
                 0
             }
             HostCmd::ReferenceCounted(p) => {
