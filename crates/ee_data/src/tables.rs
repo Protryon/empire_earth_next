@@ -9,7 +9,6 @@
 //! the `ee_data_*_from_record` copy here.
 #![allow(non_snake_case)]
 
-use std::ffi::c_void;
 use std::sync::{RwLock, RwLockReadGuard};
 
 /// `kHeightEpsilon`: a percentage's factor.
@@ -2785,7 +2784,7 @@ pub enum EeDataList {
     Colors = 5,
 }
 
-/// One entry of a list (boxed: its address is the C++'s object pointer until the list is cleared).
+/// One entry of a list (boxed: its address is the sim's upgrade and behaviour handle until the list is cleared).
 enum Entry {
     StartingResources(EeDataStartingResourcesFields),
     GameVariant(EeDataGameVariantFields),
@@ -2793,19 +2792,6 @@ enum Entry {
     Upgrade(EeDataUpgradeFields),
     TerrainType(EeDataTerrainTypeFields),
     Color(EeDataPlayerColors),
-}
-
-impl Entry {
-    fn fields(&mut self) -> *mut c_void {
-        match self {
-            Entry::StartingResources(f) => f as *mut _ as *mut c_void,
-            Entry::GameVariant(f) => f as *mut _ as *mut c_void,
-            Entry::UnitBehavior(f) => f as *mut _ as *mut c_void,
-            Entry::Upgrade(f) => f as *mut _ as *mut c_void,
-            Entry::TerrainType(f) => f as *mut _ as *mut c_void,
-            Entry::Color(f) => f as *mut _ as *mut c_void,
-        }
-    }
 }
 
 const LISTS: usize = 6;
@@ -2871,12 +2857,22 @@ pub fn ee_data_list_load(list: EeDataList, index: usize, bytes: &[u8]) {
     }
 }
 
-/// The entry at `index` (its members: the class's base), NULL for a NULL slot or past the end.
-pub fn ee_data_list_get(list: EeDataList, index: usize) -> *mut c_void {
+/// Terrain type `index` (`EETerrainTypeTable::sTable[index]`), None for a NULL slot or past the end.
+pub fn terrain_type(index: usize) -> Option<EeDataTerrainTypeFields> {
+    let t = tables();
+    match t[EeDataList::TerrainTypes as usize].get(index)?.as_deref()? {
+        Entry::TerrainType(f) => Some(*f),
+        _ => None,
+    }
+}
+
+/// Records the colour set the map registered for terrain type `index` (`mColorSetID`); a NULL slot keeps none.
+pub fn set_terrain_type_color_set(index: usize, id: i32) {
     let mut t = tables();
-    match t[list as usize].get_mut(index) {
-        Some(Some(e)) => e.fields(),
-        _ => std::ptr::null_mut(),
+    if let Some(Some(entry)) = t[EeDataList::TerrainTypes as usize].get_mut(index) {
+        if let Entry::TerrainType(f) = &mut **entry {
+            f.mColorSetID = id;
+        }
     }
 }
 
@@ -2958,12 +2954,10 @@ mod list_tests {
         assert_eq!((preset.mNameID, preset.mAmounts[0]), (902, 20));
         assert_eq!(starting_resources(2), None);
         assert_eq!(starting_resources(usize::MAX), None);
-        assert!(!ee_data_list_get(EeDataList::StartingResources, 1).is_null());
         match tables()[EeDataList::StartingResources as usize][1].as_deref() {
             Some(Entry::StartingResources(f)) => assert_eq!(f.mAmounts[0], 20),
             _ => panic!("expected StartingResources"),
         }
-        assert!(ee_data_list_get(EeDataList::StartingResources, 2).is_null());
 
         ee_data_list_clear(EeDataList::UnitBehaviors);
         ee_data_list_begin(EeDataList::UnitBehaviors, 3);
@@ -2974,15 +2968,13 @@ mod list_tests {
         b.mIndex = -1;
         ee_data_list_load(EeDataList::UnitBehaviors, 0, &b.to_bytes());
         assert_eq!(ee_data_list_count(EeDataList::UnitBehaviors), 3);
-        assert!(ee_data_list_get(EeDataList::UnitBehaviors, 0).is_null());
-        assert!(ee_data_list_get(EeDataList::UnitBehaviors, 1).is_null());
-        let p = ee_data_list_get(EeDataList::UnitBehaviors, 2);
-        assert!(!p.is_null());
+        assert_eq!(unit_behavior(0), None);
+        assert_eq!(unit_behavior(1), None);
         match tables()[EeDataList::UnitBehaviors as usize][2].as_deref() {
             Some(Entry::UnitBehavior(f)) => assert!(f.mCanFlee),
             _ => panic!("expected UnitBehavior"),
         }
-        assert_eq!(ee_data_list_get(EeDataList::UnitBehaviors, 2), p);
+        assert!(unit_behavior(2).is_some_and(|f| f.mCanFlee));
         ee_data_list_clear(EeDataList::UnitBehaviors);
         assert_eq!(ee_data_list_count(EeDataList::UnitBehaviors), 0);
         assert_eq!(ee_data_list_record_size(EeDataList::Upgrades), 240);
