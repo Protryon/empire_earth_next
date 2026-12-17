@@ -37,3 +37,5 @@ lettre = { version = "0.11.24", default-features = false, features = ["builder",
 [dev-dependencies]
 reqwest = { workspace = true, features = ["json", "stream"] }
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect"] }
+# paused time: the presence grace tests advance the clock themselves
+tokio = { workspace = true, features = ["test-util"] }

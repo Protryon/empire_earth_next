@@ -118,8 +118,8 @@ pub(crate) fn lifecycle(world: &super::world_form::WorldForm, slot: super::world
                 main_form::close(&mut host);
                 super::icon_bar_ops::sounds(&mut super::game_cpp::Ffi, false);
                 crate::iced_ui::hud_model::close();
-                if ee_won_lobby::gameprv::take_game_return() {
-                    crate::won_glue::post_return_from_game();
+                if crate::lobby::shell::take_game_return() {
+                    crate::lobby::shell::post_return_from_game();
                 }
             }
             Slot::CopyData => {

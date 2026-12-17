@@ -31,7 +31,7 @@ fn lobby_fonts_match_the_resource_files() {
         let dir = entry.unwrap().path();
         let Ok(bytes) = std::fs::read(dir.join("_LobbyResource.cfg")) else { continue };
         let language = dir.file_name().unwrap().to_str().unwrap().to_owned();
-        let text = ee_won_lobby::lobbystrings::decode(&bytes);
+        let text = crate::lobby::strings::decode(&bytes);
         let fonts = cfg_fonts(&text);
         assert_eq!(fonts.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), names, "{language}");
         let table = LOBBY_FONTS.iter().find(|f| f.language == language).unwrap_or_else(|| panic!("{language}"));

@@ -2,8 +2,8 @@
 //! The game room is owned by `won_staging`. The browser reads its snapshot through
 //! `won/lan.rs` and sends actions to the lobby on the UI thread.
 
+use crate::lobby::types::{GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space};
 
@@ -54,7 +54,7 @@ const STATUS_FULL_COLOR: Color = Color::from_rgb8(220, 95, 95);
 const ROW_SELECTED_BG: Color = Color::BLACK;
 const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 
-/// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
+/// The lobby's texts the screen shows, from its resource files (`crate::lobby::strings`, the old GUI's ids:
 /// `resource.name`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {

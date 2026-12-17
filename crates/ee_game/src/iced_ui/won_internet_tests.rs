@@ -2,7 +2,7 @@
 //! the lobby's English resource files, its messages and actions, the widgets and their probe keys, the pixels.
 
 use super::*;
-use ee_won_lobby::lobbystrings::LobbyStrings;
+use crate::lobby::strings::LobbyStrings;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -87,21 +87,21 @@ impl WonInternetHost for FakeWonInternetHost {
 fn sample_rooms() -> Vec<WonRoomRow> {
     vec![
         WonRoomRow {
-            id: ee_won_lobby::lanview::RoomId { group: Some(1), ..Default::default() },
+            id: crate::lobby::types::RoomId { group: Some(1), ..Default::default() },
             name: "Main Lobby".into(),
             user_count: 42,
             max_users: 100,
             has_password: false,
         },
         WonRoomRow {
-            id: ee_won_lobby::lanview::RoomId { group: Some(2), ..Default::default() },
+            id: crate::lobby::types::RoomId { group: Some(2), ..Default::default() },
             name: "Clan Wars".into(),
             user_count: 14,
             max_users: 64,
             has_password: true,
         },
         WonRoomRow {
-            id: ee_won_lobby::lanview::RoomId { group: Some(3), ..Default::default() },
+            id: crate::lobby::types::RoomId { group: Some(3), ..Default::default() },
             name: "Beginners".into(),
             user_count: 9,
             max_users: 64,
@@ -455,7 +455,7 @@ fn room_creation_validation_and_selection() {
     assert_eq!(
         s.update(Message::SelectRoom(s.snapshot.rooms[1].id, s.snapshot.rooms[1].name.clone())),
         vec![WonInternetAction::JoinRoom {
-            room_id: ee_won_lobby::lanview::RoomId { group: Some(2), ..Default::default() },
+            room_id: crate::lobby::types::RoomId { group: Some(2), ..Default::default() },
             room_name: "Clan Wars".into()
         }]
     );
@@ -511,7 +511,7 @@ fn game_menu_requests_details_for_the_same_room_after_sorting() {
 
 #[test]
 fn browser_preset_actions_target_the_current_filter_after_refresh() {
-    use ee_won_lobby::server_filter::{Field, PresetChange};
+    use crate::lobby::filters::{Field, PresetChange};
     use server_list::Edit::{Filter, Preset};
     let mut data = sample_lobby_snapshot();
     data.rooms.clear();
@@ -1073,7 +1073,7 @@ fn internet_lobby_and_modals_interaction_and_probes() {
 
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(t.rooms_title.as_str()).expect("rooms header");
-    let expected_header = ee_won_lobby::lobbystrings::fill(
+    let expected_header = crate::lobby::strings::fill(
         &t.list_summary,
         &["3", t.no_filter.strip_prefix('(').and_then(|s| s.strip_suffix(')')).unwrap_or(&t.no_filter)],
     );
@@ -1307,7 +1307,7 @@ fn room_selection_does_not_follow_a_group_to_another_server() {
 
 #[test]
 fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
-    use ee_won_lobby::lanview::InternetPrompt;
+    use crate::lobby::types::InternetPrompt;
     let mut lobby = sample_lobby_snapshot();
     lobby.routing_prompt = Some((1, InternetPrompt::CreateRoom));
     let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
@@ -1318,7 +1318,7 @@ fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
 }
 
 fn friends_screen(main_tab: bool) -> WonRootScreen {
-    use ee_won_lobby::lanview::FriendStatus;
+    use crate::lobby::types::FriendStatus;
     let mut snapshot = sample_lobby_snapshot();
     if main_tab {
         snapshot.rooms.clear();
@@ -1435,7 +1435,7 @@ fn pixels_friends_selection_and_options() {
 fn user_menu_screen(main: bool) -> WonRootScreen {
     let mut s = friends_screen(main);
     for player in &mut s.snapshot.players {
-        player.options = ee_won_lobby::lanview::PlayerOptions {
+        player.options = crate::lobby::types::PlayerOptions {
             user_id: u32::from(player.id) + 70_000,
             blocked: (!player.is_local).then_some(false),
             chat: "Main Lobby".into(),
@@ -1447,7 +1447,7 @@ fn user_menu_screen(main: bool) -> WonRootScreen {
 
 #[test]
 fn user_menu_rejects_reused_ids_and_stale_capabilities() {
-    use ee_won_lobby::lanview::PlayerCommand as Cmd;
+    use crate::lobby::types::PlayerCommand as Cmd;
     use users::Edit::*;
     let mut s = user_menu_screen(false);
     let open = |id, user_id, name: &str| Message::Users(Open(users::Target { id, user_id, name: name.to_owned() }));
@@ -1472,7 +1472,7 @@ fn user_menu_rejects_reused_ids_and_stale_capabilities() {
 
 #[test]
 fn user_context_menu_clicks_route_to_the_right_account_in_both_layouts() {
-    use ee_won_lobby::lanview::PlayerCommand as Cmd;
+    use crate::lobby::types::PlayerCommand as Cmd;
     use iced_core::{mouse, Event};
     use users::Edit::*;
     theme::load_test_fonts();
@@ -1508,7 +1508,7 @@ fn user_context_menu_clicks_route_to_the_right_account_in_both_layouts() {
 
 #[test]
 fn optional_init_warning_offers_ignore_and_rejects_stale_clicks() {
-    use ee_won_lobby::lanview::InitWarning;
+    use crate::lobby::types::InitWarning;
     theme::load_test_fonts();
     let warning = InitWarning::MissingAccountServer;
     for size in [SIZE_800, SIZE_1024] {
@@ -1560,7 +1560,7 @@ fn room_picker_waits_for_confirmed_membership_and_rechecks_reordered_rows() {
 fn room_picker_requests_groups_only_for_a_valid_server_and_preserves_membership() {
     let mut snapshot = sample_lobby_snapshot();
     let current = snapshot.current_room;
-    let id = ee_won_lobby::lanview::RoomId { address: 42, port: 10, group: None };
+    let id = crate::lobby::types::RoomId { address: 42, port: 10, group: None };
     let name = String::from("Remote");
     snapshot.rooms.push(WonRoomRow { id, name: name.clone(), ..Default::default() });
     let mut screen = WonRootScreen::new(Assets::synthetic(), snapshot);
@@ -1570,7 +1570,7 @@ fn room_picker_requests_groups_only_for_a_valid_server_and_preserves_membership(
     assert!(screen.update(Message::PickRoom(id, "Stale".into())).is_empty());
     assert_eq!(screen.update(pick), [Action::PreviewServer { id, name }]);
     let mut updated = screen.snapshot.clone();
-    let room_id = ee_won_lobby::lanview::RoomId { group: Some(1), ..id };
+    let room_id = crate::lobby::types::RoomId { group: Some(1), ..id };
     let room_name = String::from("Remote chat");
     updated.rooms.push(WonRoomRow { id: room_id, name: room_name.clone(), ..Default::default() });
     screen.refresh_snapshot(updated);
@@ -1596,7 +1596,7 @@ fn compact_change_room_opens_the_picker_and_dismisses_without_reopening() {
     assert_eq!(click_key(&s, SIZE_800, "won_picker_create"), [Message::OpenCreateRoomModal]);
     assert_eq!(click_key(&s, SIZE_800, "won_picker_cancel"), [Message::CancelLobbyModal]);
     s.update(Message::CancelLobbyModal);
-    empty.routing_prompt = Some((4, ee_won_lobby::lanview::InternetPrompt::ChooseRoom));
+    empty.routing_prompt = Some((4, crate::lobby::types::InternetPrompt::ChooseRoom));
     s.refresh_snapshot(empty.clone());
     assert_eq!(s.lobby_modal(), &LobbyModal::ChooseRoom);
     s.update(Message::CancelLobbyModal);
@@ -1894,7 +1894,7 @@ fn replies_never_become_public_or_follow_an_incoming_whisper_mid_draft() {
     let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
     s.update(Message::ChatInputChanged("/r secret".into()));
     assert!(s.update(Message::SendChat).is_empty());
-    let first = WhisperTarget { id: ee_won_lobby::lanview::ClientId(0x4007), user_id: 37, name: "Jules César".into() };
+    let first = WhisperTarget { id: crate::lobby::types::ClientId(0x4007), user_id: 37, name: "Jules César".into() };
     snap.reply_target = Some(first.clone());
     s.refresh_snapshot(snap.clone());
     assert!(s.update(Message::SendChat).is_empty());

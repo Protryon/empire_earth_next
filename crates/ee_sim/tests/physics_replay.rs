@@ -467,3 +467,22 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     assert!(ai.is_none());
     completion.finish(5010);
 }
+
+#[test]
+fn replay_retires_a_restored_conscription_before_the_log_phase() {
+    use ee_sim::tech::calamity_class::ClassSnapshot;
+    use ee_sim::world::heads::CalamityHead;
+
+    for connected in [false, true] {
+        let mut driver = Driver::new(123);
+        let db = driver.store.shared().environment.calamities.clone();
+        let class = ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
+        db.replace_classes(vec![Some(class)]);
+        let mut record = Box::new(CalamityHead::empty());
+        record.links.mClass = class.handle as usize;
+        db.activate_order(record, &class);
+        let expected = Driver::new(123).step(connected);
+        assert_eq!(driver.step(connected), expected);
+        assert_eq!(db.active_count(), 0);
+    }
+}

@@ -31,10 +31,16 @@ pub fn transform_save(t: &GeTransformation, file: &mut (impl FileIo + ?Sized)) -
 
 /// The value types' file codecs (`GE3DPoint`, `GEOrientation`, `GERectangle`, `GEColor` `Load`/`Save`): the fields in
 /// the order given through the file's own float reads or writes, stopping at the first error. `open` is the file's
-/// `GetIsOpen()` (false: `NotOpen` with no access), or -1 for the codecs that do not ask (`GEColor`). `restore`:
+/// `GetIsOpen()` (false: `NotOpen` with no access), or None for the codecs that do not ask (`GEColor`). `restore`:
 /// the position is read first (its error returned as is) and set back after a failed field.
-pub fn fields_io(fields: &mut [&mut f32], io: &mut impl FieldIo, open: i32, write: bool, restore: bool) -> Result<()> {
-    if open == 0 {
+pub fn fields_io(
+    fields: &mut [&mut f32],
+    io: &mut impl FieldIo,
+    open: Option<bool>,
+    write: bool,
+    restore: bool,
+) -> Result<()> {
+    if open == Some(false) {
         return Err(Error::NotOpen);
     }
     let position = if restore { io.position()? } else { 0 };
@@ -59,7 +65,7 @@ fn file_fields_io(
     ask_open: bool,
     write: bool,
 ) -> Result<()> {
-    let open = if ask_open { i32::from(file.is_open()) } else { -1 };
+    let open = ask_open.then(|| file.is_open());
     fields_io(fields, &mut FileFieldIo(file), open, write, false)
 }
 
@@ -185,8 +191,8 @@ mod tests {
     fn fields_io_handles_not_open_and_restore() {
         let mut io = MemIo { floats: vec![1.0, 2.0, 3.0], fail_at: Some(1), pos: 55, ..Default::default() };
         let (mut a, mut b) = (0.0f32, 0.0f32);
-        assert_eq!(fields_io(&mut [&mut a, &mut b], &mut io, 0, false, false), Err(Error::NotOpen));
-        assert_eq!(fields_io(&mut [&mut a, &mut b], &mut io, 1, false, true), Err(Error::Failed));
+        assert_eq!(fields_io(&mut [&mut a, &mut b], &mut io, Some(false), false, false), Err(Error::NotOpen));
+        assert_eq!(fields_io(&mut [&mut a, &mut b], &mut io, Some(true), false, true), Err(Error::Failed));
         assert_eq!(a, 1.0);
         assert_eq!(io.pos, 55);
     }

@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 130
+## Current implementation through round 135
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -18,15 +18,44 @@ ordered events every tick with presentation immediate, delayed by up to
 yet load and advance a complete match by itself.
 
 The [output audit](ee-sim-output-audit.md) records where game delivery can
-still change the next tick. Start with [conscription](ee-sim-calamity-boundary.md).
-The start operation runs via the game's capture helper even when capture is
-off. Moving the price calculation into simulation did not remove this
-dependency. Test without a game consumer before retiring that path.
+still change the next tick. [Six calamity classes](ee-sim-calamity-boundary.md)
+now run through retirement in simulation, including delayed morale and
+logic bomb effects. Fourteen still enter through game capture code even
+with recording off. Next move cloak membership and cleanup.
+Keep testing without a game consumer.
 
 Keep accepted farm commands separate from outgoing proposals. Record the
 tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
+
+### Remaining feature work in the live tick
+
+Follow [advance_tick, finish_tick and drain_input](../../crates/ee_game/src/physics.rs).
+Several calls already delegate calculations to simulation. The missing
+piece is the ability to complete the same work from saved state and inputs.
+
+* **Spells and area effects.** Alongside the fourteen remaining casts, move
+  the periodic [area manager passes](../../crates/ee_game/src/screens/area_effect_obj.rs)
+  and template initialization. Simulation already owns lifetimes and unit
+  lists. Exercise cloak membership changes and removal across a save.
+* **Weather.** Simulation computes daylight, yaw and storm routes. The
+  [game manager](../../crates/ee_game/src/gamecpp/weather.rs) still owns
+  storm objects, the schedule, wind updates and storm save repair. Test
+  movement and expiry without creating any visual effects.
+* **AI and civilizations.** Supply the same script data, seed and accepted
+  replies offline. The [civilization adapter](../../crates/ee_game/src/screens/civ_whole_ffi.rs)
+  still uses game services to apply an AI request. Keep file discovery
+  outside and apply the approved content through the same simulation path.
+* **Scenarios and results.** The [scenario host](../../crates/ee_game/src/gamecpp/scenario_host.rs)
+  drives the round, ending checks and replay of pending effects after
+  media preparation. Supply difficulty and advance those steps offline.
+  VictoryCheck already evaluates standings. Complete departures and final
+  state without a UI handler driving the next step.
+* **Orders and replay.** Convert incoming packets into ordered tick inputs,
+  including selection, speed and player removal. Move first-tick repairs
+  and pending work behind a portable save and restore interface. Compare
+  an entire restored match with uninterrupted play at each tick.
 
 ## Why the boundary matters
 

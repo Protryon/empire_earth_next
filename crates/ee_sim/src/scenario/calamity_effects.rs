@@ -4,7 +4,7 @@
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
-use crate::tech::calamity_record::{CastOrder, CastTarget};
+use crate::tech::calamity_record::{CastAdmission, CastOrder, CastTarget};
 
 /// Index in the scenario calamity table, distinct from the class handle and target type.
 #[derive(Clone, Copy)]
@@ -119,7 +119,24 @@ impl From<ImmediateCast> for CastScan {
     }
 }
 
+pub(super) enum CastStep {
+    Skip,
+    Issued(CastAdmission),
+}
+
 impl CastScan {
+    /// Finish each issued cast before looking up another target. An issued
+    /// order may fail creation, but it still consumed this attempt.
+    fn issue_next(
+        &mut self,
+        scene: super::world_views::ScenarioContext<'_>,
+        state: &EeScenarioRunState,
+        kind: CalamityIndex,
+    ) -> Option<bool> {
+        let admission = scene.edit(|edit| edit.cast(state, kind, self))?;
+        Some(admission.finish(scene.owner()))
+    }
+
     /// A successful attempt must release this borrow before its queued start can run.
     /// The next step resolves fresh handles even if the manager was replaced.
     pub(super) fn step(
@@ -127,7 +144,7 @@ impl CastScan {
         world: &mut crate::World,
         state: &EeScenarioRunState,
         kind: CalamityIndex,
-    ) -> Option<bool> {
+    ) -> Option<CastStep> {
         match self {
             Self::At { tile, destination } => {
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), 0, *destination))
@@ -141,7 +158,7 @@ impl CastScan {
                     .get(*index)?;
                 *index += 1;
                 let handle = crate::units::uu_cases::world_unit_in(world, id);
-                let Some(unit) = world.units().get_by_handle(handle) else { return Some(false) };
+                let Some(unit) = world.units().get_by_handle(handle) else { return Some(CastStep::Skip) };
                 let tile = [unit.rts.mTileX, unit.rts.mTileY];
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), handle, mode.destination(id, tile)))
             }
@@ -153,14 +170,14 @@ impl CastScan {
                         .map(crate::world::Tile::unit_snapshot)
                         .unwrap_or_default()
                 })?;
-                let Some(unit) = crate::units::rec::unit_in(world, handle) else { return Some(false) };
+                let Some(unit) = crate::units::rec::unit_in(world, handle) else { return Some(CastStep::Skip) };
                 let tile = [unit.rts.mTileX as u32, unit.rts.mTileY as u32];
                 let target = CastTarget::Unit(unit.rts.mUnitID);
-                let accepted = issue_checked(world, state, kind, tile, handle, target);
-                if accepted {
+                let attempt = issue_checked(world, state, kind, tile, handle, target);
+                if matches!(attempt, CastStep::Issued(_)) {
                     scan.seen.insert(handle);
                 }
-                Some(accepted)
+                Some(attempt)
             }
         }
     }
@@ -173,16 +190,15 @@ fn issue_checked(
     tile: [u32; 2],
     handle: u64,
     destination: CastTarget,
-) -> bool {
+) -> CastStep {
     use crate::tech::calamity_cast_world::Cast;
-    let Some(cast) = Cast::prepare(world, [state.mCalamity, 0, handle]) else { return false };
+    let Some(cast) = Cast::prepare(world, [state.mCalamity, 0, handle]) else { return CastStep::Skip };
     let p = state.mPoint;
     if cast.check(&[p.x, p.y, p.z], tile, true) != 0 {
-        return false;
+        return CastStep::Skip;
     }
     // A permitted attempt counts as seen even if execution fails.
-    immediate_order(kind.0, destination).issue(world);
-    true
+    CastStep::Issued(immediate_order(kind.0, destination).issue(world))
 }
 
 /// Resolve each group against its retained player slot. The caster and
@@ -272,7 +288,7 @@ mod live {
             let Some(state) = self.ctx.run_state_mut() else { return };
             let mut scan = CastScan::from(request);
             loop {
-                let attempt = self.scene.edit(|edit| edit.cast(state, kind, &mut scan));
+                let attempt = scan.issue_next(self.scene, state, kind);
                 if attempt.is_none() || matches!(scan, CastScan::At { .. }) {
                     break;
                 }
@@ -455,15 +471,13 @@ mod tests {
         state.mPoint = ee_base::math::types::Ge3DPoint::new(2.5, 1.5, -0.);
         let bytes = recorded_on("scenario location", recording, |_| {
             let cast = |x, y| {
-                owner.scene().edit(|edit| {
-                    edit.cast(
-                        &state,
-                        CalamityIndex(1),
-                        &mut CastScan::At { tile: [x, y], destination: CastTarget::Location(x, y) },
-                    )
-                })
+                CastScan::At { tile: [x, y], destination: CastTarget::Location(x, y) }.issue_next(
+                    owner.scene(),
+                    &state,
+                    CalamityIndex(1),
+                )
             };
-            assert_eq!(cast(0, 1), Some(false));
+            assert_eq!(cast(0, 1), None);
             assert!(owner.update(|world| world.take_outputs()).is_none());
             assert_eq!(cast(1, 0), Some(true));
         });
@@ -495,6 +509,11 @@ mod tests {
             let Destination::Location(p) = resolved.target else { panic!("expected location") };
             assert_eq!((p.x, p.y, p.z), (1.5, 0.5, 3.25));
         });
+
+        // The tile passes the scenario check, but this class cannot target
+        // a unit. The issued order still completes before the next scan.
+        let mut rejected = CastScan::At { tile: [1, 0], destination: CastTarget::Unit(3) };
+        assert_eq!(rejected.issue_next(owner.scene(), &state, CalamityIndex(1)), Some(false));
     }
 
     #[test]
