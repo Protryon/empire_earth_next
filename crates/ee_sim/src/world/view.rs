@@ -399,7 +399,7 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     replacement.clock.update(|s| s.mGameTime = 17);
     replacement.clock.publish();
     assert!(view.observes_clock(&clock));
-    clock.set_time_of_day_running(true);
+    owner.set_time_of_day_running(true);
     assert!(view.physics().unwrap().mTimeOfDayRuns);
     assert!(!view.observes_clock(&replacement.clock));
     owner.published_rts = Some(other);
