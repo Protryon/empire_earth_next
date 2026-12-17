@@ -3249,3 +3249,101 @@ fn installed_test_spawn_enforces_opt_in_roster_and_terrain() {
         retire(&store, player);
     }
 }
+
+#[test]
+fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
+    use ee_sim::{
+        ids::{ClassId, TileNodeHandle, TilePos},
+        units::{pm, script},
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    let (store, player, worker, carrier) = boarding_fixture(
+        r#"
+        if not memory.load then
+            memory.load = ai.load({0x01000001},0x01000002)
+        elseif not memory.unload and ai.unit(0x01000002).cargo == 1 then
+            memory.unload = ai.unload({0x01000002},6,7)
+        end
+    "#,
+        false,
+    );
+    store.update(|world| {
+        let mut script = Box::new(script::Script::default());
+        let start = script::action_id(b"PrepareToMove");
+        let mut approach = script::Action::new(start as u32);
+        approach.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(b"ContainerInRange"))],
+            any_of: true,
+            true_id: script::action_id(b"LoadIntoContainer"),
+            ..Default::default()
+        });
+        script.actions.insert(start, Box::new(approach));
+        script::link(&mut script);
+        let board = script.install(world, b"board");
+        let row = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
+        row.links.mAIScript = board;
+        row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        let mut script = Box::new(script::Script::default());
+        for command in [start, script::action_id(b"UnloadTransport")] {
+            script.actions.insert(command, Box::new(script::Action::new(command as u32)));
+        }
+        script::link(&mut script);
+        let drive = script.install(world, b"drive");
+        world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = drive;
+        for (unit, x) in [(worker, 7), (carrier, 8)] {
+            let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+            let key = u.unit.mComplexUnit.unwrap();
+            u.complex.mCurrentPhysicsAction = 3;
+            u.waypoints = Some(Box::default());
+            u.rts.mTileX = x;
+            u.rts.mTileY = 8;
+            u.rts.mTile = Some(TilePos::new(x as u16, 8));
+            u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            u.tile_node = Some(Default::default());
+            u.physical_model.location.m[0][3] = x as f32 + 0.5;
+            u.physical_model.location.m[1][3] = 8.5;
+            world.units_mut().add_holder(key);
+            world.map_mut().unwrap().tile_mut(i64::from(x), 8).unwrap().add_unit_raw(unit);
+        }
+    });
+    store.shared().clock.set_standalone_rate(10, 1.);
+    let mut replies = ReplyReplay::default();
+    let mut loaded = None;
+    let mut commands = Vec::new();
+    for tick in 1..=40 {
+        play(&store, tick, &mut replies);
+        let finished = store.inspect(|world| {
+            let ship = world.units().get_by_handle(carrier).unwrap();
+            let passenger = world.units().get_by_handle(worker).unwrap();
+            let current = [passenger, ship].map(|u| script::registered_command(world, u.complex.mCommand));
+            if commands.last() != Some(&current) {
+                commands.push(current);
+            }
+            let map = world.map().unwrap();
+            if !ship.complex.mCargo.is_empty() {
+                loaded.get_or_insert(tick);
+                assert_eq!(ship.complex.mCargo, [passenger.unit.mComplexUnit.unwrap()]);
+                assert_eq!(ship.complex.mCargoRoom, 7);
+                assert_eq!(passenger.complex.mContainer, ship.unit.mComplexUnit);
+                assert!(passenger.rts.mTile.is_none() && passenger.rts.mTileNode.is_none());
+                assert!(!map.tile(7, 8).unwrap().has_unit(worker));
+                return false;
+            }
+            if loaded.is_none() {
+                return false;
+            }
+            assert_eq!(ship.complex.mCargoRoom, 8);
+            assert!(passenger.complex.mContainer.is_none());
+            let tile = passenger.rts.mTile.unwrap();
+            assert!(passenger.rts.mTileNode.is_some());
+            assert!(map.tile(tile.x.into(), tile.y.into()).unwrap().has_unit(worker));
+            assert!(passenger.unit.mHitPoints > 0);
+            true
+        });
+        if finished {
+            retire(&store, player);
+            return;
+        }
+    }
+    panic!("passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}");
+}
