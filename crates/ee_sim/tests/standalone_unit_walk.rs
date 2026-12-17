@@ -48,6 +48,18 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
         let (second, _) = add(2, 0);
         let (flying, a) = add(3, 25);
         let (landed, b) = add(4, 0);
+        // The hand-built group owns one reference per member, in addition
+        // to the live unit's arena reference.
+        for unit in [flying, landed] {
+            assert_eq!(world.units_mut().add_holder(unit), Some(2));
+        }
+        let selected = world.groups_mut().alloc(Group {
+            player: player.as_handle(),
+            kind: GroupKind::Selected,
+            references: 1,
+            ..Default::default()
+        });
+        player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(selected.to_raw() as usize);
         let group = world.groups_mut().alloc(Group {
             player: player.as_handle(),
             kind: GroupKind::Selected,
@@ -75,7 +87,6 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             assert!(world.units().get(landed).unwrap().complex.mHomeBase.is_none());
         })
     };
-    send(0x0100_0001, true, 9);
     check(None, 25);
     send(0x0100_0001, true, 0);
     check(Some(first), 25);
@@ -83,6 +94,15 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
     check(Some(second), 0);
     send(0x0100_0001, true, 0);
     check(Some(second), 0);
+    // The rejected selection ID clears the active group and releases
+    // its holders. Subsequent orders would require a fresh selection.
+    send(0x0100_0001, true, 9);
+    check(Some(second), 0);
+    store.inspect(|world| {
+        for unit in [flying, landed] {
+            assert_eq!(world.units().holders(unit), Some(1));
+        }
+    });
 }
 
 #[test]
