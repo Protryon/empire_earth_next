@@ -309,6 +309,11 @@ impl WindowShell {
         NonNull::new(std::ptr::with_exposed_provenance_mut(handle)).map(Self)
     }
 
+    /// The window's address (the `GEWindow*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
+    }
+
     /// The window's address.
     pub fn object(self) -> *mut crate::ge::smallobj::GameWindow {
         self.0.as_ptr()
