@@ -96,7 +96,7 @@ fn ground_point(at: &Ge3DPoint) -> Ge3DPoint {
 
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
 fn play_animation_sound(at: &Ge3DPoint, object: P, sound: u64, frame: u32, start: bool) -> u64 {
-    super::utilities::ee_gamecpp_play_animation_sound(
+    super::utilities::play_animation_sound(
         (at as *const Ge3DPoint).cast(),
         core::ptr::with_exposed_provenance_mut(object),
         0,

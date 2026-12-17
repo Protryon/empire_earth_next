@@ -1,8 +1,8 @@
 //! `GEWindow`: the game window's platform window, its client size and origin. (`GEFont` and `GEText` went: nothing
 //! made one since the old UI's text moved to the platform's fonts; `GEMaterial` went with the models' materials.)
 //!
-//! The game holds a window as a `GEWindow*`, a box holding the window's pointer (`game_hosts::probe_new_window`), so
-//! the DX7 plug-in and the game's glue read it through a `cppobj::WindowShell`. Its platform calls are
+//! The game holds a window as a `GEWindow*`, the address of its boxed [`GameWindow`] (`game_hosts::probe_new_window`),
+//! which the DX7 plug-in and the game's glue read through a `cppobj::WindowShell`. Its platform calls are
 //! [`WindowPlatform`]'s.
 
 use std::collections::BTreeMap;
@@ -87,6 +87,20 @@ impl GameWindow {
     ) -> Self {
         publish_size(owner, width, height);
         Self { platform, owner, window: window as usize, origin: Ge2DPoint::default(), width, height, full_screen }
+    }
+
+    /// [`Self::new`] in a box, held by the game as its own address (the `GEWindow*`).
+    pub fn boxed(
+        platform: &'static dyn WindowPlatform,
+        window: *mut c_void,
+        width: u32,
+        height: u32,
+        full_screen: bool,
+    ) -> Box<Self> {
+        let mut boxed = Box::new(Self::new(platform, 0, window, width, height, full_screen));
+        boxed.owner = core::ptr::from_ref(&*boxed).expose_provenance();
+        publish_size(boxed.owner, width, height);
+        boxed
     }
 
     /// `GetClientOrigin()`: the platform window's position, kept in the window.

@@ -126,7 +126,7 @@ mod objects {
 
     /// `window->GetClientOrigin()`.
     pub(super) fn window_origin(window: WindowShell) -> [f32; 2] {
-        let origin = *window.get().expect("a made window").origin();
+        let origin = *window.get().origin();
         [origin.x, origin.y]
     }
 }

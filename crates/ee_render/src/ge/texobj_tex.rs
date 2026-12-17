@@ -26,11 +26,29 @@ pub struct EeOfTextureInfo {
 
 /// One frame of a decoded texture file (`FileFrame`'s answer): `width` x `height` pixels, top row first, `channels`
 /// (3 or 4) bytes per pixel, R, G, B(, A); `pixels` borrows from the file.
-pub struct EeOfTextureFrame {
+pub struct EeOfTextureFrame<'a> {
     pub width: u32,
     pub height: u32,
     pub channels: u32,
-    pub pixels: *const u8,
+    pub pixels: &'a [u8],
+}
+
+/// A decoded texture file a texture loads from (the game's a PNG texture).
+pub trait TextureFile {
+    /// The file's width, height and frame count.
+    fn info(&self) -> EeOfTextureInfo;
+    /// Frame `index` of the file.
+    fn frame(&self, index: u32) -> EeOfTextureFrame<'_>;
+}
+
+impl TextureFile for ee_base::png::PngTexture {
+    fn info(&self) -> EeOfTextureInfo {
+        EeOfTextureInfo { width: self.width, height: self.height, frame_count: self.frames.len() as u32 }
+    }
+    fn frame(&self, index: u32) -> EeOfTextureFrame<'_> {
+        let f = &self.frames[index as usize];
+        EeOfTextureFrame { width: f.width, height: f.height, channels: f.channels, pixels: &f.pixels }
+    }
 }
 
 /// `kErrorOK`, `kErrorAlreadyExists`, `kErrorOutOfMemory` (lle/LowLevelEngineCore.h).
@@ -103,8 +121,9 @@ pub fn ge_rect(r: &EeGeTexRect) -> GeRectangle {
     GeRectangle { bottom: r[3], left: r[0], right: r[2], top: r[1] }
 }
 
-/// The calls a texture makes on the objects around it. Surfaces, screens, decoded files, textures and managers are
-/// their `GE...*` addresses (`usize`, 0 for none); a texture's are the ones it holds referenced.
+/// The calls a texture makes on the objects around it. Surfaces, screens, textures and managers are their `GE...*`
+/// addresses (`usize`, 0 for none); a texture's are the ones it holds referenced. (A decoded file is a
+/// [`TextureFile`] the load borrows.)
 pub trait TextureHost: Sync {
     /// `surface->Reference()`.
     fn surface_reference(&self, surface: usize);
@@ -136,10 +155,6 @@ pub trait TextureHost: Sync {
     fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32;
     /// `screen->CreateSurface(description, &surface)`: the new surface (one reference) or the status.
     fn create_surface(&self, screen: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32>;
-    /// The decoded file's width, height and frame count.
-    fn file_info(&self, file: usize) -> EeOfTextureInfo;
-    /// Frame `frame` of the decoded file.
-    fn file_frame(&self, file: usize, frame: u32) -> EeOfTextureFrame;
     /// `new GETexture(manager)`: a frame's texture.
     fn texture_new(&self, manager: usize) -> usize;
     /// The object of the texture `texture` (live).
@@ -232,8 +247,7 @@ pub struct EeGeTexture {
 
 /// The game's objects: surfaces and screens are the DX7 plug-in's (`dx7::surfobj`, `dx7::scrobj`; a `GESurface` is a
 /// reference-counted object over its `EeDx7Surface` with its logical shift, a `cppobj::SurfaceShell`; a
-/// `GEScreen` is a `cppobj::ScreenShell`), textures are `cppobj` shells, a manager is its Rust object alone, files are
-/// ee_openformats'.
+/// `GEScreen` is a `cppobj::ScreenShell`), textures are `cppobj` shells, a manager is its Rust object alone.
 #[cfg(not(test))]
 pub struct GameTextureHost;
 
@@ -244,8 +258,6 @@ mod game_host {
     use crate::dx7::gx::{RawGx, RawHost};
     use crate::ge::cppobj::{self, ScreenShell, SurfaceShell, TextureShell};
     use crate::ge::texobj::TextureManager;
-    use ee_base::png::PngTexture;
-
     // The handles are the live objects a texture holds referenced or was handed by its manager (the trait's
     // contract), each of the kind the method names: these make their typed handles.
 
@@ -264,27 +276,9 @@ mod game_host {
         unsafe { ScreenShell::from_handle(s) }.expect("a screen")
     }
 
-    fn file<'a>(f: usize) -> &'a PngTexture {
-        // SAFETY: a decoded file the manager found and frees after the load (the trait's contract)
-        unsafe { &*(f as *const PngTexture) }
-    }
-
     fn manager<'a>(m: usize) -> &'a mut TextureManager {
         // SAFETY: the texture's live manager (the trait's contract)
         unsafe { cppobj::ManagerShell::from_handle(m) }.and_then(cppobj::Slot::get).expect("a texture manager")
-    }
-
-    impl EeOfTextureInfo {
-        fn of(texture: &PngTexture) -> Self {
-            EeOfTextureInfo { width: texture.width, height: texture.height, frame_count: texture.frames.len() as u32 }
-        }
-    }
-
-    impl EeOfTextureFrame {
-        fn of(texture: &PngTexture, index: u32) -> Self {
-            let f = &texture.frames[index as usize];
-            EeOfTextureFrame { width: f.width, height: f.height, channels: f.channels, pixels: f.pixels.as_ptr() }
-        }
     }
 
     impl TextureHost for GameTextureHost {
@@ -346,14 +340,8 @@ mod game_host {
                 Err(result)
             }
         }
-        fn file_info(&self, f: usize) -> EeOfTextureInfo {
-            EeOfTextureInfo::of(file(f))
-        }
-        fn file_frame(&self, f: usize, frame: u32) -> EeOfTextureFrame {
-            EeOfTextureFrame::of(file(f), frame)
-        }
         fn texture_new(&self, manager: usize) -> usize {
-            cppobj::made::texture_make(manager as *mut c_void) as usize
+            cppobj::made::texture_make(manager).shared().handle()
         }
         fn texture(&self, texture: usize) -> *mut EeGeTexture {
             texture_shell(texture).object()
@@ -480,9 +468,9 @@ impl EeGeTexture {
     /// `GEStoreFrame(surface, frame)`: frame `frame` of the decoded file `file` stored into `surface` as the
     /// original's Targa reader stored a texture file's frame (`pixel::store_frame`); a frame larger than the surface's
     /// pixels is refused (`kErrorFailed`) before the lock.
-    fn store_frame(&self, surface: usize, file: usize, frame: u32) -> i32 {
+    fn store_frame(&self, surface: usize, file: &dyn TextureFile, frame: u32) -> i32 {
         let host = self.host;
-        let f = host.file_frame(file, frame);
+        let f = file.frame(frame);
         let desc = host.surface_description(surface);
         let mut target = pixel::StoreTarget {
             pixel_depth: desc.pixel_depth,
@@ -503,21 +491,14 @@ impl EeGeTexture {
         target.bytes_per_row = bytes_per_row;
         let src_len = f.width as usize * f.height as usize * f.channels as usize;
         let dst_len = target.bytes_per_row as usize * target.pixel_height as usize;
-        // SAFETY: the decoded frame's pixels (`width * height * channels` bytes) and the locked surface's memory
-        // (`bytes_per_row * height` bytes) are live for the store
-        let (pixels, dst) = unsafe {
-            (
-                if src_len == 0 || f.pixels.is_null() {
-                    &[][..]
-                } else {
-                    std::slice::from_raw_parts(f.pixels, src_len)
-                },
-                if dst_len == 0 || memory.is_null() {
-                    &mut [][..]
-                } else {
-                    std::slice::from_raw_parts_mut(memory, dst_len)
-                },
-            )
+        let pixels = &f.pixels[..src_len.min(f.pixels.len())];
+        // SAFETY: the locked surface's memory (`bytes_per_row * height` bytes) is live for the store
+        let dst = unsafe {
+            if dst_len == 0 || memory.is_null() {
+                &mut [][..]
+            } else {
+                std::slice::from_raw_parts_mut(memory, dst_len)
+            }
         };
         pixel::store_frame(&target, f.width, f.height, f.channels, pixels, dst);
         host.surface_unlock(surface)
@@ -719,7 +700,7 @@ impl EeGeTexture {
     /// surfaces of `screen`, one texture per frame (format 0) or a grid of cells in one surface (format 1).
     pub fn load(
         &mut self,
-        file: usize,
+        file: &dyn TextureFile,
         description: &mut EeGeSurfaceDescription,
         screen: usize,
         create_mipmaps: bool,
@@ -748,7 +729,7 @@ impl EeGeTexture {
         }
         self.num_mip_levels_to_drop = drop_levels as u32;
         self.create_mipmaps = create_mipmaps;
-        let info = host.file_info(file);
+        let info = file.info();
         let (width, height, count) = (info.width, info.height, info.frame_count);
         result = OK;
         if frame_format == 0 {

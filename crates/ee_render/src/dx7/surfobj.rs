@@ -115,7 +115,7 @@ impl DxObjects for GameObjects {
         unreachable!("no game window under cargo test")
     }
     fn window_os(&self, window: WindowShell) -> H {
-        window.get().expect("a made window").os_window()
+        window.get().os_window()
     }
     fn window_delete(&self, window: WindowShell) {
         // SAFETY: the probe window, made by `probe_window` and not used again

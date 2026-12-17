@@ -91,12 +91,6 @@ impl Shared {
         self.0.as_ptr().expose_provenance()
     }
 
-    /// The object's pointer (`GETexture*`, `GESurface*`), its provenance kept.
-    #[cfg(not(test))]
-    fn pointer(self) -> *mut c_void {
-        self.0.as_ptr().cast()
-    }
-
     fn header<'a>(self) -> &'a CppCounted {
         // SAFETY: live by `from_handle`'s contract; the borrow ends with the caller's statement
         unsafe { self.0.as_ref() }
@@ -262,9 +256,7 @@ impl SurfaceShell {
 }
 
 /// A GE object that is one pointer to its Rust object: the slot the game hands around by its address (a
-/// `GEWindow*` is the slot its [`GameWindow`] was made with; a `GETextureManager*` the game's manager slot).
-///
-/// [`GameWindow`]: crate::ge::smallobj::GameWindow
+/// `GETextureManager*` is the game's manager slot).
 pub struct Slot<T>(NonNull<*mut T>);
 
 impl<T> Clone for Slot<T> {
@@ -314,8 +306,37 @@ impl<T> Slot<T> {
     }
 }
 
-/// A `GEWindow*`.
-pub type WindowShell = Slot<crate::ge::smallobj::GameWindow>;
+/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::probe_new_window`).
+///
+/// [`GameWindow`]: crate::ge::smallobj::GameWindow
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowShell(NonNull<crate::ge::smallobj::GameWindow>);
+
+impl WindowShell {
+    /// The window at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// `handle` is 0 or a live window, live while the value is used.
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        NonNull::new(std::ptr::with_exposed_provenance_mut(handle)).map(Self)
+    }
+
+    /// The window's address (the `GEWindow*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
+    }
+
+    /// The window's address.
+    pub fn object(self) -> *mut crate::ge::smallobj::GameWindow {
+        self.0.as_ptr()
+    }
+
+    /// The window, borrowed for the caller's statement.
+    pub fn get<'a>(self) -> &'a mut crate::ge::smallobj::GameWindow {
+        // SAFETY: live by `from_handle`'s contract
+        unsafe { &mut *self.0.as_ptr() }
+    }
+}
 
 /// A `GETextureManager*`.
 #[cfg(not(test))]
@@ -364,25 +385,19 @@ pub mod made {
     /// `new GETexture(manager)`: a texture shell (one reference) over its object, served by the game's host; its
     /// last reference destroys the object ([`CppCounted`]'s drop).
     #[cfg(not(test))]
-    pub fn texture_make(manager: *mut c_void) -> *mut c_void {
-        texture_shell_make(manager).0.pointer()
-    }
-
-    /// [`texture_make`]'s shell.
-    #[cfg(not(test))]
-    fn texture_shell_make(manager: *mut c_void) -> TextureShell {
+    pub fn texture_make(manager: usize) -> TextureShell {
         use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
         TextureShell(CppCounted::make(CountedKind::Texture, |owner| {
-            Box::into_raw(EeGeTexture::new(&GameTextureHost, owner, manager as usize)).cast()
+            Box::into_raw(EeGeTexture::new(&GameTextureHost, owner, manager)).cast()
         }))
     }
 
     /// `new GETexture(surface, manager)`.
     #[cfg(not(test))]
-    pub fn texture_make_on_surface(surface: SurfaceShell, manager: *mut c_void) -> *mut c_void {
-        let texture = texture_shell_make(manager);
+    pub fn texture_make_on_surface(surface: SurfaceShell, manager: usize) -> TextureShell {
+        let texture = texture_make(manager);
         texture.get().construct_on_surface(surface.handle());
-        texture.0.pointer()
+        texture
     }
 
     /// `new GESurface(gx_surface, desc, parent)`.
