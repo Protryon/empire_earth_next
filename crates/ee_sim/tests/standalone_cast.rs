@@ -1535,7 +1535,21 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
             key
         })
     });
-    assert_eq!(save(&live), save(&replay));
+    // A second save includes the registered storm. Release the replay's
+    // references without running Stop, then bind the other world's cast to
+    // this roster. The storm must neither respawn nor gain a second holder.
+    let placed = save(&live);
+    assert_eq!(placed, save(&replay));
+    let active_holders = replay.store.inspect(|world| world.units().holders(storms[1]).unwrap());
+    assert!(replay.store.shared().environment.calamities.release_order(&replay.store, 0));
+    let saved = CalamityCheckpoint::decode(&placed).unwrap();
+    replay.store.update(|world| {
+        world.active_casts.remove_active(0);
+        assert_eq!(world.units().holders(storms[1]), Some(active_holders - 1));
+        saved.restore(world).unwrap();
+        assert_eq!(world.units().holders(storms[1]), Some(active_holders));
+    });
+    assert_eq!(save(&replay), placed);
     for (elapsed, active) in [(3., true), (1., false), (1., false)] {
         let state = [(&live, storms[0]), (&replay, storms[1])].map(|(session, key)| {
             session.advance_casts(elapsed);
