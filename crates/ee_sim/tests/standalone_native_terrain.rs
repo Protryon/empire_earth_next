@@ -233,6 +233,36 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             }
         }
         assert!(players.is_empty());
+        assert_eq!(
+            load(chunk, &database.engines).unwrap().stage(World::new(), &directory).err(),
+            Some("native players require a fresh class world")
+        );
+        let setup = all.stage(database.world(), &directory).unwrap();
+        for (state, controller) in &setup.pending().players {
+            let input = &state.staged.player;
+            let id = input.player;
+            let player = setup.player(id).unwrap();
+            assert_eq!(player.player_id(), Some(id));
+            assert_eq!(player.is_computer(), controller.is_some());
+            assert_eq!(player.rts.mNextUniqueID, input.next_unique_id);
+            assert_eq!(player.names.mName.bytes(), input.name);
+            assert_eq!(player.stats_store.as_ref(), &state.statistics);
+            assert_eq!(player.saved.mScenarioVariables, input.variables);
+            assert_ne!(player.objects.mSelectedGroup.raw(), 0);
+            assert_ne!(player.objects.mActiveGroup.raw(), 0);
+            let tree = setup.research(id).unwrap();
+            let research = state.research.as_ref().unwrap();
+            assert_eq!(tree.mPlayerIndex, i32::from(id.raw()));
+            assert_eq!(tree.mCurrentEpoch, research.current);
+            assert_eq!(tree.mSaved.as_deref(), Some(&research.saved));
+            for (&class, saved) in &input.upgrades {
+                let upgrade = setup.upgrade(id, class).unwrap();
+                assert_eq!(upgrade.class_id(), Some(class));
+                assert_eq!(upgrade.name().bytes(), saved.name);
+                assert_eq!(upgrade.levels(), &saved.levels);
+                assert_eq!(upgrade.total_cost, saved.saved_cost);
+            }
+        }
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
@@ -308,6 +338,11 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         let mut data = SimulationData::default();
         data.install_world_entries(&compile(b"dbworld")).unwrap();
         data.install_class_inputs(&compile(b"dbunitbehavior"), &compile(b"dbupgrade"), &compile(b"dbanimals")).unwrap();
+        data.install_computer_inputs(
+            &compile(b"dbcpbehavior"),
+            &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
+        )
+        .unwrap();
         let data = Arc::new(data);
         let families = compile(b"dbfamily");
         let sets = compile(b"dbunitset");

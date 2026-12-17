@@ -227,6 +227,15 @@ fn lobby_difficulty(world: &crate::World) -> u32 {
 /// Install the controller in the same edit as its reset and technology-tree binding.
 pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut crate::ai::personality::Warnings) {
     let difficulty = lobby_difficulty(world);
+    construct_at_difficulty(world, player, warnings, difficulty);
+}
+
+pub(crate) fn construct_at_difficulty(
+    world: &mut crate::World,
+    player: u64,
+    warnings: &mut crate::ai::personality::Warnings,
+    difficulty: u32,
+) {
     let pl = world.player_by_handle_mut(player).expect("registered player");
     let player_id = pl.raw_id();
     let session = pl.ai_session();
