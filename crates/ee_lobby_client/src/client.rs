@@ -569,13 +569,31 @@ impl LobbyClient {
 
     /// `GET /v1/files/{sha256}`: downloads a file and checks its hash.
     pub async fn download_file(&self, sha256: &Sha256) -> Result<Vec<u8>, ClientError> {
+        self.download_file_with_progress(sha256, |_, _| {}).await
+    }
+
+    /// [`Self::download_file`], telling `progress` the bytes received so far and the file's size (when the server
+    /// sends its length) as they arrive: once at the start, then after every chunk.
+    pub async fn download_file_with_progress(
+        &self,
+        sha256: &Sha256,
+        progress: impl Fn(u64, Option<u64>),
+    ) -> Result<Vec<u8>, ClientError> {
         let mut call = Call::new(Method::GET, self.url(&["files", sha256.as_str()]));
         call.timeout = Some(FILE_TIMEOUT);
-        let data = self.execute(&call).await?.bytes().await?;
+        let mut response = self.execute(&call).await?;
+        let total = response.content_length();
+        // the length is the server's word: never reserve more than a file may be
+        let mut data = Vec::with_capacity(total.unwrap_or(0).min(64 << 20) as usize);
+        progress(0, total);
+        while let Some(chunk) = response.chunk().await? {
+            data.extend_from_slice(&chunk);
+            progress(data.len() as u64, total);
+        }
         if sha256_of(&data) != *sha256 {
             return Err(ClientError::Body(format!("the file does not hash to {sha256}")));
         }
-        Ok(data.to_vec())
+        Ok(data)
     }
 
     // ---- the event stream ----

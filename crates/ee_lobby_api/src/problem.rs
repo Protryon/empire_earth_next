@@ -32,11 +32,13 @@ pub enum ProblemCode {
     BadToken,
     // The server sends no mail (no SMTP): no verification or reset by email; an admin resets passwords.
     MailUnavailable,
+    // The game plays a saved game that keeps no seat for the joiner's name.
+    NotInSavedGame,
 }
 
 impl ProblemCode {
     /// Every code, in the spec's order.
-    pub const ALL: [ProblemCode; 21] = [
+    pub const ALL: [ProblemCode; 22] = [
         Self::BadCredentials,
         Self::NameTaken,
         Self::EmailTaken,
@@ -58,6 +60,7 @@ impl ProblemCode {
         Self::Invalid,
         Self::BadToken,
         Self::MailUnavailable,
+        Self::NotInSavedGame,
     ];
 
     /// The HTTP status the server answers this code with.
@@ -71,7 +74,8 @@ impl ProblemCode {
             | Self::GameFull
             | Self::GameStarted
             | Self::NotReady
-            | Self::FilesMissing => 409,
+            | Self::FilesMissing
+            | Self::NotInSavedGame => 409,
             Self::TooLarge => 413,
             Self::WeakPassword | Self::TermsNotAccepted | Self::Invalid | Self::BadToken => 422,
             Self::ClientTooOld => 426,
@@ -104,6 +108,7 @@ impl ProblemCode {
             Self::Invalid => "invalid",
             Self::BadToken => "bad_token",
             Self::MailUnavailable => "mail_unavailable",
+            Self::NotInSavedGame => "not_in_saved_game",
         }
     }
 
@@ -131,6 +136,7 @@ impl ProblemCode {
             Self::Invalid => "Invalid request",
             Self::BadToken => "The code is unknown, used or expired",
             Self::MailUnavailable => "This server sends no mail",
+            Self::NotInSavedGame => "Not a player of the saved game",
         }
     }
 }
