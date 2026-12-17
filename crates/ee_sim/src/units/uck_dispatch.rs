@@ -707,6 +707,7 @@ pub mod game {
 
     enum Spawn<'a> {
         Unit(UnitSpawn),
+        Death { class: u64, unit: u64 },
         Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, index: i32 },
     }
 
@@ -714,6 +715,18 @@ pub mod game {
         fn resolve(self, world: &crate::World) -> Option<(UnitSpawn, Option<DropSite>)> {
             match self {
                 Self::Unit(spawn) => Some((spawn, None)),
+                Self::Death { class, unit } => {
+                    let source = crate::units::unit_queries::UnitQueries { class, unit }.resolve(world);
+                    let (death, owner, tile) = source.dispatch()?.immediate()?;
+                    let spawn = UnitSpawn {
+                        class: death.into(),
+                        creator: 0,
+                        placement: Placement::Exact(Site::Tile(tile)),
+                        player: CreationPlayer::Explicit(i64::from(owner)),
+                        found: 0,
+                    };
+                    Some((spawn, None))
+                }
                 Self::Drop { links, index } => {
                     let drop = links.drop_site(world, index)?;
                     let tile = [drop.at.x, drop.at.y].map(ee_base::math::um::floor);
@@ -728,6 +741,12 @@ pub mod game {
                 }
             }
         }
+    }
+
+    pub(in crate::units) fn create_death_class(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        // Read the dying unit's tile and Gaia slot with the linked class's
+        // placement rules. Creation scripts still run after the borrow.
+        let _ = spawn(owner, Spawn::Death { class, unit });
     }
 
     pub(crate) fn create_drop(

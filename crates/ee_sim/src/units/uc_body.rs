@@ -739,14 +739,9 @@ pub trait UcHost {
                 .inspect_target_for(owner, |target| target.stats().is_some_and(|stats| stats.mCanFireOverWalls))
         })
     }
-    /// The animation state, pause flag and frame must come from one model tick.
+    #[cfg(test)]
     fn animation_progress(&mut self, unit: u64) -> (u32, bool, u32) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            target
-                .unit()
-                .map(|u| (u.complex.mAnimation, u.complex.mIsAnimationPaused, u.physical_model.frame))
-                .unwrap_or_default()
-        })
+        panic!("unexpected animation state lookup for {unit}")
     }
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
@@ -822,62 +817,13 @@ pub trait UcHost {
     fn projectile_class(&mut self, class: u64) -> u64 {
         self.class_profile(class).projectile
     }
+    #[cfg(test)]
     fn turn_mounts(&mut self, unit: u64, input: super::turret::EeUnitsTurretsIn) {
-        #[cfg(not(test))]
-        {
-            let mut input = input;
-            let model =
-                super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-                    let u = target.unit()?;
-                    input.alive = u.unit.mHitPoints > 0;
-                    if !input.aim && !input.alive {
-                        return None;
-                    }
-                    if let Some(stats) = target.stats() {
-                        input.scale = stats.mScale;
-                        input.turn_rate = stats.mTurretMaxAngularVelocity;
-                    }
-                    input.tick_seconds = target.world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds);
-                    input.location = u.physical_model.location.m;
-                    Some(super::host_fwd::UnitModel::linked(target.world, Some(u)))
-                });
-            let Some(model) = model else { return };
-            // Geometry locks are outside World. Re-read the angles only after
-            // resolving the parts and apply the resulting turns together.
-            let graphics = &model.assets.graphics;
-            let mut parts: Vec<_> = (0..graphics.turret_count(model.handle))
-                .map(|index| {
-                    let mut part = super::turret::EeUnitsTurretPart::default();
-                    if let Some(geometry) = graphics.turret(model.handle, index) {
-                        part.position = geometry.position;
-                        part.transform = geometry.transform;
-                    }
-                    part
-                })
-                .collect();
-            if !parts.is_empty() {
-                super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-                    step.turn_mounts(&input, &mut parts)
-                });
-            }
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected turret motion for {unit}: {input:?}");
-        }
+        panic!("unexpected turret motion for {unit}: {input:?}");
     }
-    fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
-        let (state, paused, frame) = self.animation_progress(unit);
-        (state == index && advanced && !paused).then_some(frame)
-    }
+    #[cfg(test)]
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
-        let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
-        crate::units::uc_anim::attack_model(
-            self.session_owner().expect("animation requires the tick session"),
-            unit,
-            &mut frames,
-        );
-        frames
+        panic!("unexpected attack model lookup for {unit}")
     }
 
     /// The wall check follows the physics edit, before the animation callback.
@@ -1714,6 +1660,7 @@ pub enum PlacementSite<'a> {
 
 pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64;
+    #[cfg(test)]
     fn place_death_class(&mut self, class: u64, unit: u64);
     #[cfg(not(test))]
     fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
@@ -1902,15 +1849,16 @@ pub(crate) mod game {
     pub(crate) use SessionGame as Game;
 
     impl<'a> SessionGame<'a> {
-        /// Resolve the model and aim together before taking the graphics lock.
+        /// Only goals with dynamic locations need a callback. Re-resolve
+        /// the model and current angles on return, keeping the goal's point.
         pub(crate) fn update_turrets(&mut self, unit: u64) {
-            let (model, aim) = self.map_records(|world| {
-                let entry = world.units().get_by_handle(unit);
-                let model = crate::units::host_fwd::UnitModel::linked(world, entry);
-                (model, crate::units::uc_anim::TurretAim::read(world, entry))
-            });
-            if model.assets.graphics.turret_count(model.handle) != 0 {
-                aim.turn(self, unit);
+            let mut point = None;
+            while let Some(goal) =
+                crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| step.aim_turrets(point))
+            {
+                let mut target = [0.; 3];
+                self.read_goal_location(goal, &mut target);
+                point = Some([target[0], target[1]]);
             }
         }
 
@@ -1941,13 +1889,6 @@ pub(crate) mod game {
                 i64::from(player),
                 0,
             ) as u64
-        }
-        fn place_death_class(&mut self, class: u64, unit: u64) {
-            if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
-                .inspect_target_for(self.records.owner, |target| target.dispatch()?.immediate())
-            {
-                crate::units::uck_dispatch::game::create_unit(self.records.owner, death, 0, tile, owner, false);
-            }
         }
         fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.records.owner
