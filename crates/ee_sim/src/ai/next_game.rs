@@ -2620,6 +2620,30 @@ impl StrategyLoad {
     }
 }
 
+/// Native staging runs before any script input or Lua binding is available.
+pub(crate) fn install_unstarted(world: &mut crate::World, player: CpHandle, state: NextState) {
+    assert!(state.lua.is_none());
+    let (_, slot) = LiveNext::for_player(world, player);
+    slot.apply(|fresh| *fresh = state);
+}
+
+/// A private candidate may fail after only some seats were linked. There
+/// is no interpreter to finalize, and the World owns the separate unit
+/// memory. Retire only the allocated strategy records.
+pub(crate) fn discard_unstarted(world: &mut crate::World) {
+    use super::units_state::{DetachedVm, Retirement};
+    let seats: Vec<_> = world
+        .players()
+        .filter_map(|(_, seat)| {
+            LiveNext::existing(&seat.computer()?.objects)?;
+            Some(CpHandle::from(seat.as_handle()))
+        })
+        .collect();
+    for seat in seats {
+        DetachedVm(Retirement::Reset.detach(seat, world)).close();
+    }
+}
+
 /// A standalone checkpoint requires a new controller. No displaced interpreter
 /// can run a finalizer under the roster edit.
 pub(crate) fn install_strategy(

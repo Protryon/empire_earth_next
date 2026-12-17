@@ -205,6 +205,23 @@ pub(super) enum ScriptPlan {
 }
 
 impl NextState {
+    /// Native saves can contain a controller choice without a strategy
+    /// block or a legacy strategy with no explicit engine. A missing pair
+    /// leaves the seat lazy, as it was before the first script turn.
+    pub(crate) fn from_native(engine: Option<&[u8]>, strategy: Option<NextSave>) -> Option<Self> {
+        if engine.is_none() && strategy.is_none() {
+            return None;
+        }
+        let mut state = Self::default();
+        if let Some(id) = engine {
+            state.assign_ai(id);
+        }
+        if let Some(decoded) = strategy {
+            state.from_save(decoded);
+        }
+        Some(state)
+    }
+
     pub(super) fn assign_ai(&mut self, ai: &[u8]) {
         if self.ai != ai {
             self.capabilities = None;
@@ -652,6 +669,27 @@ pub fn fnv32(bytes: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_strategy_defers_lua_and_preserves_legacy_engine_selection() {
+        assert!(NextState::from_native(None, None).is_none());
+        let disabled = NextState::from_native(Some(b"none"), None).unwrap();
+        assert_eq!(disabled.ai, b"none");
+        assert!(!disabled.restore && disabled.lua.is_none());
+        let saved = NextSave {
+            script: b"campaign".to_vec(),
+            started: true,
+            memory: vec![0, 1, 0, 255],
+            epoch: 7,
+            ..Default::default()
+        };
+        for id in [None, Some(b"boom".as_slice())] {
+            let state = NextState::from_native(id, Some(saved.clone())).unwrap();
+            assert_eq!(state.ai, id.unwrap_or_default());
+            assert!(state.restore && state.lua.is_none());
+            assert_eq!(state.to_save(&state.restore_bytes), saved);
+        }
+    }
 
     #[test]
     fn script_start_respects_saved_names_and_seat_overrides() {
