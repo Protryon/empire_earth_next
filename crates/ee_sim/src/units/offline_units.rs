@@ -390,7 +390,7 @@ impl UnitArchive {
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
-        queued.check_counts(world, ids, extra)?;
+        queued.check_counts(world, ids, &selections, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
         let archive = Self { pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
@@ -527,7 +527,7 @@ impl UnitArchive {
         {
             return Err("unit roster mismatch");
         }
-        self.queued.check_content(world, self, Some(&current.queued))?;
+        self.queued.check_content(world, self, Some(&current))?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
         self.flight_controls(world, false)?;

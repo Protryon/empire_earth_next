@@ -107,7 +107,7 @@ impl QueuedGoals {
         &self,
         world: &World,
         archive: &UnitArchive,
-        prior: Option<&Self>,
+        prior: Option<&UnitArchive>,
     ) -> std::result::Result<(), &'static str> {
         for (&(owner, _), entries) in &self.queues {
             for entry in entries {
@@ -116,9 +116,12 @@ impl QueuedGoals {
                 }
             }
         }
-        let accounted =
-            prior.into_iter().flat_map(Self::attacks).filter_map(|(id, _)| id.player()).collect::<BTreeSet<_>>();
-        for (owner, attack) in self.attacks() {
+        let accounted = prior
+            .into_iter()
+            .flat_map(|a| a.queued.attacks().chain(a.selections.attacks()))
+            .filter_map(|(id, _)| id.player())
+            .collect::<BTreeSet<_>>();
+        for (owner, attack) in self.attacks().chain(archive.selections.attacks()) {
             attack.check_content(world, archive, owner)?;
             let seat = owner.player().ok_or("invalid attack owner")?;
             if !accounted.contains(&seat) && world.player(seat).is_none_or(|p| p.fields.mNumAttacks != 0) {
@@ -132,6 +135,7 @@ impl QueuedGoals {
         &self,
         world: &World,
         ids: &UnitsById,
+        groups: &super::Selections,
         mut extra: BTreeMap<SavedUnitId, (u32, u32)>,
     ) -> std::result::Result<(), &'static str> {
         for target in self.queues.values().flatten().flat_map(|entry| entry.body.targets()).flatten() {
@@ -139,7 +143,7 @@ impl QueuedGoals {
             *holds = holds.checked_sub(1).ok_or("missing target reference")?;
         }
         let mut counts = BTreeMap::new();
-        for (owner, attack) in self.attacks() {
+        for (owner, attack) in self.attacks().chain(groups.attacks()) {
             let (_, attackers) = extra.get_mut(&attack.target).expect("counted target");
             let key = ids.resolve(attack.target).map_err(|_| "missing attack target")?;
             if attack.nonhuman && world.units().get(key).unwrap().rts.mTileNode.is_some() {
@@ -495,17 +499,7 @@ impl QueuedGoals {
                         f.write_u32(elapsed)?;
                         0
                     }
-                    Body::Attack(a) => {
-                        f.write_u32(a.target.raw())?;
-                        for v in a.location {
-                            f.write_u32(v)?;
-                        }
-                        for v in a.tile {
-                            f.write_i32(v)?;
-                        }
-                        f.write_u32(a.sidestep)?;
-                        u8::from(a.convert) << 3 | u8::from(a.player_counted) << 4 | u8::from(a.nonhuman) << 5
-                    }
+                    Body::Attack(a) => a.write(f)?,
                 };
                 f.write_u8(
                     u8::from(b.is_active)
@@ -595,23 +589,8 @@ impl QueuedGoals {
                         (Body::Heal { target, location, elapsed }, f.read_u8()?)
                     }
                     GOAL_ATTACK_UNIT => {
-                        let target = SavedUnitId::new(f.read_u32()?);
-                        let location = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
-                        let tile = [f.read_i32()?, f.read_i32()?];
-                        let sidestep = f.read_u32()?;
-                        let flags = f.read_u8()?;
-                        (
-                            Body::Attack(Attack {
-                                target,
-                                location,
-                                tile,
-                                sidestep,
-                                convert: flags & 8 != 0,
-                                player_counted: flags & 16 != 0,
-                                nonhuman: flags & 32 != 0,
-                            }),
-                            flags,
-                        )
+                        let (a, flags) = Attack::read(f)?;
+                        (Body::Attack(a), flags)
                     }
                     _ => return Err(Error::Failed),
                 };
