@@ -68,6 +68,8 @@ struct MockUnit {
 
 #[derive(Default)]
 struct Mock {
+    reads: usize,
+    reload_on_callback: Option<i32>,
     units: BTreeMap<u64, MockUnit>,
     classes: BTreeMap<u64, Box<EeUnitsUnitClassFields>>,
     /// (op, a, b, c) -> answer; (op, a, b, c) -> f (the float out)
@@ -127,56 +129,13 @@ impl Mock {
     }
 }
 
-impl Threats for Mock {
-    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
-        self.trigger_state(unit, focus)
-    }
-    fn combatant(&mut self, unit: u64) -> Combatant {
-        let u = &self.units[&unit];
-        Combatant {
-            class: u.class_obj,
-            family: u.class.mFamily as u32,
-            ammo: u.class.mAmmoType as i32,
-            building: u.land_building,
-            armed: u.stats_attack != 0.,
-            alive: u.unit.mHitPoints as i32 > 0,
-        }
-    }
-    fn goal_target(&mut self, unit: u64, goal: u64) -> u64 {
-        let key = (Trace::GoalTarget, unit, goal, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() as u64
-    }
-    fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
-        let (class, family) = (target.class, target.family);
-        let key = (Trace::CanBeAttacked, 0, class, 0);
-        self.log.push((key.0, key.3));
-        if self.answers.get(&key).copied().unwrap_or_default() == 0 {
-            return false;
-        }
-        let key = (Trace::DamageFactor, u64::from(family), ammo as u64, 0);
-        self.log.push((key.0, key.3));
-        self.floats.get(&key).copied().unwrap_or_default() != 0.0
-    }
-    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
-        self.log.push((Trace::Behavior, 0));
-        rule.allows(self.behavior, || self.trigger_state(unit, Focus::Orders).location_queued)
-    }
-}
-impl CondHost for Mock {
-    type Threats<'w> = Mock;
-    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::Threats<'_>) -> R) -> R {
-        decision(self)
+impl TriggerRecords for Mock {
+    fn altitude(&mut self, unit: u64) -> f32 {
+        self.units[&unit].location[2]
     }
     fn unit_snap(&mut self, obj: u64) -> CondUnit {
         let u = self.units.get(&obj).unwrap();
         CondUnit::read(&u.cx, &u.unit, Some(&u.class))
-    }
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        **self.classes.get(&class).unwrap()
-    }
-    fn location(&mut self, unit: u64) -> [f32; 3] {
-        self.units[&unit].location
     }
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
         let obj = self.answer(Trace::Goal, unit, 0, i64::from(state)) as u64;
@@ -186,21 +145,7 @@ impl CondHost for Mock {
         self.log.push((Trace::GoalInfo, 0));
         Some(self.goals.get(&obj).copied().unwrap_or_else(|| Goal::from_record(obj, None)))
     }
-    /// Citizens ask only for a match. The base path needs goal flags as well.
-    fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> GoalAnswer {
-        let (active, info) = if flags {
-            let info = self.goal_info(unit, false);
-            (info.map_or(0, |g| g.obj), info)
-        } else {
-            (self.answer(Trace::Goal, unit, 0, 0) as u64, None)
-        };
-        if active != 0 && self.answer(Trace::GoalCondition, unit, active, i64::from(event)) != 0 {
-            GoalAnswer::Matched(active)
-        } else {
-            GoalAnswer::Fallback(info)
-        }
-    }
-    fn trigger_state(&mut self, unit: u64, focus: Focus) -> TriggerState {
+    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
         let int = |step, c| self.answers.get(&(step, unit, 0, c)).copied().unwrap_or_default();
         let float = |step, target| self.floats.get(&(step, unit, target, 0)).copied().unwrap_or_default();
         let point = |step| self.points.get(&(step, unit)).copied().unwrap_or_default();
@@ -288,6 +233,77 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
+    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
+        if require_done && !self.units[&unit].cx.mIsPathDone {
+            return false;
+        }
+        let key = (Trace::Waypoints, unit, 0, 0);
+        self.log.push((key.0, key.3));
+        self.answers.get(&key).copied().unwrap_or_default() != 0
+    }
+
+    /// Citizens ask only for a match. The base path needs goal flags as well.
+    fn active(&mut self, unit: u64, flags: bool) -> TriggerState {
+        let goal = if flags {
+            self.goal_info(unit, false)
+        } else {
+            let active = self.answer(Trace::Goal, unit, 0, 0) as u64;
+            (active != 0).then(|| Goal::from_record(active, None))
+        };
+        TriggerState {
+            goal,
+            last_attacker: self.answers.get(&(Trace::LastAttacker, unit, 0, 0)).copied().unwrap_or_default() as u64,
+            cargo: self.answers.get(&(Trace::Cargo, unit, 0, 0)).copied().unwrap_or_default() as usize,
+            ..Default::default()
+        }
+    }
+    fn combatant(&mut self, unit: u64) -> Combatant {
+        let u = &self.units[&unit];
+        Combatant {
+            class: u.class_obj,
+            family: u.class.mFamily as u32,
+            ammo: u.class.mAmmoType as i32,
+            building: u.land_building,
+            armed: u.stats_attack != 0.,
+            alive: u.unit.mHitPoints as i32 > 0,
+        }
+    }
+    fn goal_target(&mut self, unit: u64, goal: u64) -> u64 {
+        let key = (Trace::GoalTarget, unit, goal, 0);
+        self.log.push((key.0, key.3));
+        self.answers.get(&key).copied().unwrap_or_default() as u64
+    }
+    fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
+        let (class, family) = (target.class, target.family);
+        let key = (Trace::CanBeAttacked, 0, class, 0);
+        self.log.push((key.0, key.3));
+        if self.answers.get(&key).copied().unwrap_or_default() == 0 {
+            return false;
+        }
+        let key = (Trace::DamageFactor, u64::from(family), ammo as u64, 0);
+        self.log.push((key.0, key.3));
+        self.floats.get(&key).copied().unwrap_or_default() != 0.0
+    }
+    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
+        self.log.push((Trace::Behavior, 0));
+        rule.allows(self.behavior, || self.state(unit, Focus::Orders).location_queued)
+    }
+}
+impl CondHost for Mock {
+    type TriggerRecords<'w> = Mock;
+    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R) -> R {
+        self.reads += 1;
+        decision(self)
+    }
+    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
+        **self.classes.get(&class).unwrap()
+    }
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState) -> bool {
+        if let Some(timer) = self.reload_on_callback.take() {
+            self.units.get_mut(&unit).unwrap().cx.mReloadTimer = timer;
+        }
+        self.answer(Trace::GoalCondition, unit, active.goal.unwrap().obj, i64::from(event)) != 0
+    }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
         let key = (Trace::AutoWaypoint, unit, 0, 0);
         self.log.push((key.0, key.3));
@@ -295,14 +311,6 @@ impl CondHost for Mock {
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         let key = (Trace::WaypointStep, unit, 0, check as i64);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() != 0
-    }
-    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
-        if require_done && !self.units[&unit].cx.mIsPathDone {
-            return false;
-        }
-        let key = (Trace::Waypoints, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
@@ -416,11 +424,32 @@ fn answer(m: &mut Mock, event: u32) -> i32 {
 }
 
 #[test]
+fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
+    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    let class = *m.classes[&CLASS];
+    m.units.get_mut(&UNIT).unwrap().cx.mReloadTimer = 4;
+    assert_eq!(base(&mut m, CLASS, &class, UNIT, TRIGGER_RELOADED), 0);
+    assert_eq!(m.reads, 1);
+
+    m.reads = 0;
+    m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
+    m.reload_on_callback = Some(0);
+    assert_eq!(base(&mut m, CLASS, &class, UNIT, TRIGGER_RELOADED), 1);
+    assert_eq!(m.reads, 2);
+
+    m.reads = 0;
+    assert_eq!(base(&mut m, CLASS, &class, UNIT, TRIGGER_UNIT_HAS_GOAL), 1);
+    assert_eq!(m.reads, 1);
+}
+
+#[test]
 fn active_goal_replay_checks_the_current_goal_only_after_a_match() {
     let mut m = Mock::default();
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
-    assert!(matches!(m.evaluate_active(UNIT, 4009, true), GoalAnswer::Fallback(Some(g)) if g.obj == ACTIVE_OBJ));
+    assert!(
+        matches!(m.evaluate_active(UNIT,4009,Some(&Default::default())), GoalAnswer::Fallback(Some(g)) if g.obj == ACTIVE_OBJ)
+    );
     assert_eq!(m.log, [(Trace::Goal, 0), (Trace::GoalInfo, 0), (Trace::GoalCondition, 4009)]);
     m.log.clear();
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
