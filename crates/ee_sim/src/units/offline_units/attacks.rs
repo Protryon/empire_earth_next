@@ -7,6 +7,7 @@ use crate::{
     world::{unit::UnitsById, UnitClass},
     World,
 };
+use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Attack {
@@ -28,14 +29,27 @@ impl Attack {
         owner: SavedUnitId,
         goal: EeCombatAttackGoal,
     ) -> Result<Self, &'static str> {
+        if ids.saved(world, goal.attacker) != Ok(owner) {
+            return Err("unsupported attack owner");
+        }
+        Self::for_actor(world, ids, goal.attacker, goal)
+    }
+
+    // The group retained its own target and booked an attack at construction.
+    // After cloning member orders it clears only the attacker handle. The
+    // first remaining member represents the same player for count validation.
+    pub fn for_actor(
+        world: &World,
+        ids: &UnitsById,
+        actor: u64,
+        goal: EeCombatAttackGoal,
+    ) -> Result<Self, &'static str> {
+        let owner = ids.saved(world, actor).map_err(|_| "missing attack actor")?;
         let unit = |handle| world.units().get_by_handle(handle).ok_or("missing attack unit");
         let class = |handle| {
             world.class(unit(handle)?.unit.mUnitClass.ok_or("classless attack unit")?).ok_or("missing attack class")
         };
-        if ids.saved(world, goal.attacker) != Ok(owner)
-            || goal.convert > 1
-            || class(goal.attacker)?.fields.mIsProjectile
-        {
+        if goal.convert > 1 || class(actor)?.fields.mIsProjectile {
             return Err("unsupported attack owner");
         }
         let player = world.player(owner.player().ok_or("invalid attack owner")?).ok_or("missing attack player")?;
@@ -48,6 +62,38 @@ impl Attack {
             player_counted: RESTORE.counts(class(goal.target)?.fields.mFamily),
             nonhuman: !player.is_human(),
         })
+    }
+
+    pub fn write(self, f: &mut MemoryBuffer) -> ee_base::fs::Result<u8> {
+        f.write_u32(self.target.raw())?;
+        for v in self.location {
+            f.write_u32(v)?;
+        }
+        for v in self.tile {
+            f.write_i32(v)?;
+        }
+        f.write_u32(self.sidestep)?;
+        Ok(u8::from(self.convert) << 3 | u8::from(self.player_counted) << 4 | u8::from(self.nonhuman) << 5)
+    }
+
+    pub fn read(f: &mut MemoryBuffer) -> ee_base::fs::Result<(Self, u8)> {
+        let target = SavedUnitId::new(f.read_u32()?);
+        let location = [f.read_u32()?, f.read_u32()?, f.read_u32()?];
+        let tile = [f.read_i32()?, f.read_i32()?];
+        let sidestep = f.read_u32()?;
+        let flags = f.read_u8()?;
+        Ok((
+            Self {
+                target,
+                location,
+                tile,
+                sidestep,
+                convert: flags & 8 != 0,
+                player_counted: flags & 16 != 0,
+                nonhuman: flags & 32 != 0,
+            },
+            flags,
+        ))
     }
 
     // Validate dependencies before allocating units. A change of player kind
@@ -67,6 +113,13 @@ impl Attack {
         Ok(())
     }
 
+    pub fn restore_target_count(self, world: &mut World, key: crate::ids::UnitId) {
+        let u = world.units_mut().get_mut(key).unwrap();
+        if self.nonhuman && u.rts.mTileNode.is_some() {
+            u.complex.mNumAttackers += 1;
+        }
+    }
+
     pub fn bind(self, world: &mut World, ids: &UnitsById, attacker: u64, fresh: bool) -> EeCombatAttackGoal {
         let key = ids.resolve(self.target).expect("validated attack target");
         let target = world.units().handle_of(key).expect("installed attack target");
@@ -75,10 +128,7 @@ impl Attack {
             RESTORE.apply(world, attacker, target);
         }
         // Row::apply resets the complex fields, even on in-place restore.
-        let u = world.units_mut().get_mut(key).unwrap();
-        if self.nonhuman && u.rts.mTileNode.is_some() {
-            u.complex.mNumAttackers += 1;
-        }
+        self.restore_target_count(world, key);
         EeCombatAttackGoal {
             attacker,
             target,
