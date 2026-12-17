@@ -60,6 +60,10 @@ set of tests. The staging rules are already in memory and free of the database (
 7. **Reserved seats in the protocol** (owner decision 2026-12-17, after the file picker): `ee_lobby_api` keeps the
    additions the saved game's seats needed: `SlotKind::Reserved`, `reservedName` on `Slot` and `SlotPatch`, and the
    problem `not_in_saved_game`. The Internet server and the pocket lobby serve them alike (`ee_lobby_rooms`).
+8. **Share refusals keep the original's titles where it had them** (owner decision 2026-12-17): an unreadable file
+   (`ErrorReadingFile`) and a seated player missing from the saved game (`PlayerNotInGame`) stay under the original's
+   "Load Game Error" (`LoadGameError`), as `EELobbySetupSavedGame` showed them. The new titles ("Too Many Players",
+   "File Not Shared") are only for refusals the original never had.
 
 ## Status
 
