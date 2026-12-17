@@ -363,15 +363,14 @@ impl Aim {
 
     pub(super) fn read(w: &crate::World, source: (u64, u64), u: &crate::world::Unit, at: AimAt) -> Self {
         use crate::combat::capture_units::game::{ReadCapture, ReadSample};
-        let (class, unit) = source;
+        let (class, _) = source;
         let unit_type = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields.mUnitType;
         let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
         let (xy, func, target, extra) = match at {
             AimAt::Target(target) => (aim_target(w, target), EE_COMBAT_HR_FACES_TARGET, target, [0, 0, 0]),
             AimAt::Point([x, y]) => ([x, y], EE_COMBAT_HR_FACES_POINT, 0, [x.to_bits(), y.to_bits(), 0]),
         };
-        let sample =
-            ReadSample::read(w, u.rts.mUnitID, || ReadCapture { which: 0, func, unit, target, result: 0, extra });
+        let sample = ReadSample::read(w, u.rts.mUnitID, || ReadCapture { which: 0, func, target, result: 0, extra });
         Self {
             source,
             xy,
@@ -581,7 +580,7 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
             use super::capture_units::game::{ReadCapture, ReadSample};
             let id = w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
             if let Some(sample) =
-                ReadSample::read(w, id, || ReadCapture { which, func, unit, target, result: i32::from(result), extra })
+                ReadSample::read(w, id, || ReadCapture { which, func, target, result: i32::from(result), extra })
             {
                 sample.commit();
             }
@@ -633,7 +632,6 @@ impl ReachRequest<'_> {
                     if let Some(sample) = ReadSample::read(world, step.id, || ReadCapture {
                         which: 1,
                         func,
-                        unit,
                         target,
                         result: i32::from(result),
                         extra,

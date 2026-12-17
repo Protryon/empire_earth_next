@@ -407,7 +407,6 @@ pub(super) fn on_tile_bordering(world: &crate::World, unit: u64, target: u64) ->
     if let Some(sample) = ReadSample::read(world, source.id, || ReadCapture {
         which: 1,
         func: super::cg_query::EE_COMBAT_XR_BORDERING,
-        unit,
         target,
         result: i32::from(result),
         extra: [0; 3],

@@ -324,7 +324,6 @@ pub(crate) mod game {
     pub(crate) struct ReadCapture {
         pub which: u32,
         pub func: u32,
-        pub unit: u64,
         pub target: u64,
         pub result: i32,
         pub extra: [u32; 3],
