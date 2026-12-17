@@ -138,13 +138,27 @@ mod imp {
         None
     }
 
+    /// `EE_DEBUG_STDERR` set: debug lines and message boxes also go to stderr, which a console or a redirect can
+    /// keep (Unix builds always write them there).
+    fn mirror_to_stderr() -> bool {
+        static MIRROR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *MIRROR.get_or_init(|| std::env::var_os("EE_DEBUG_STDERR").is_some())
+    }
+
+    fn write_stderr(bytes: &[u8]) {
+        let mut stderr = std::io::stderr().lock();
+        let _ = stderr.write_all(bytes);
+        let _ = stderr.flush();
+    }
+
     pub fn show(title: &CStr, text: &CStr, flags: u32) {
-        if SIM_MODE.get() != 0 {
-            // the headless simulation: no modal box (it would wait for ever); stderr, the game's bytes unconverted
-            let line = message_line(title.to_bytes(), text.to_bytes(), flags);
-            let mut stderr = std::io::stderr();
-            let _ = stderr.write_all(&line);
-            let _ = stderr.flush();
+        let simulated = SIM_MODE.get() != 0;
+        if simulated || mirror_to_stderr() {
+            // the game's bytes unconverted
+            write_stderr(&message_line(title.to_bytes(), text.to_bytes(), flags));
+        }
+        if simulated {
+            // the headless simulation: no modal box (it would wait for ever)
             return;
         }
         // SAFETY: two NUL-terminated strings, borrowed for the call
@@ -156,6 +170,9 @@ mod imp {
     pub fn set_handler(_handler: MessageHandler) {}
 
     pub fn debug_output(text: &CStr) {
+        if mirror_to_stderr() {
+            write_stderr(text.to_bytes());
+        }
         // SAFETY: a NUL-terminated string, borrowed for the call
         unsafe { OutputDebugStringA(text.as_ptr().cast()) };
     }
