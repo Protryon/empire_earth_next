@@ -31,6 +31,7 @@ pub(super) struct Idle {
     deletable: bool,
     paid: bool,
     research_cleared: bool,
+    pub(super) roll_bits: u32,
 }
 
 impl Idle {
@@ -57,6 +58,7 @@ impl Idle {
             deletable: cx.mIsDeletable,
             paid: cx.mIsPaidFor,
             research_cleared: cx.mCurrentResearch == TECH_NONE,
+            roll_bits: cx.mRoll.to_bits(),
         };
         // Reconstruct before accepting. New fields, outstanding paths, goals,
         // cargo and links all have to be in their pristine state.
@@ -66,7 +68,7 @@ impl Idle {
         restored.mNumAttackers = cx.mNumAttackers;
         restored.mGoalState = cx.mGoalState;
         restored.mActiveGoal = cx.mActiveGoal;
-        if !idle.heal_search.is_finite() || &restored != cx {
+        if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
         Ok(idle)
@@ -75,6 +77,7 @@ impl Idle {
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
         let mut fields = EeUnitsComplexUnitFields {
             mCommand: command,
+            mRoll: f32::from_bits(self.roll_bits),
             mRottingAwayTime: self.ambient.as_ref().map_or(0, |cmd| cmd.remaining),
             mIsPathDone: self.orders.path_done,
             mHasArrived: self.orders.arrived,
@@ -134,10 +137,13 @@ impl Idle {
         if let Some(worker) = &self.worker {
             worker.write(file)?;
         }
+        if self.roll_bits != 0 {
+            file.write_u32(self.roll_bits)?;
+        }
         Ok(())
     }
 
-    pub(super) fn read(file: &mut MemoryBuffer) -> Result<Self> {
+    pub(super) fn read(file: &mut MemoryBuffer, has_roll: bool) -> Result<Self> {
         let last_hp = file.read_i32()?;
         let power = file.read_i32()?;
         let regeneration = file.read_i32()?;
@@ -173,6 +179,15 @@ impl Idle {
             deletable: flags & 4 != 0,
             paid: flags & 8 != 0,
             research_cleared: flags & 128 != 0,
+            roll_bits: if has_roll {
+                let bits = file.read_u32()?;
+                if bits == 0 || !f32::from_bits(bits).is_finite() {
+                    return Err(Error::Failed);
+                }
+                bits
+            } else {
+                0
+            },
         })
     }
 }

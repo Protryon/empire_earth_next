@@ -68,6 +68,9 @@ const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
 const TAGGED_GOALS: u32 = u32::from_le_bytes(*b"EEU7");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
+// Optional tail of a complex record. Space units accumulate recoil after
+// each eligible shot. Preserve all existing zero-roll encodings.
+const WITH_ROLL: u8 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
@@ -576,7 +579,8 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
-                file.write_u8(u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1)
+                let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
+                file.write_u8(u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1 | roll)
                     .map_err(|_| "cannot write unit kind")?;
                 if let Some(idle) = &row.idle {
                     idle.write(&mut file).map_err(|_| "cannot write idle unit")?;
@@ -622,12 +626,13 @@ impl UnitArchive {
             let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
-                if flags > 3 {
+                let has_roll = flags & WITH_ROLL != 0;
+                if flags > 7 || (has_roll && flags & 1 == 0) {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle = Some(Idle::read(&mut file).map_err(|_| "invalid idle unit")?);
+                    row.idle = Some(Idle::read(&mut file, has_roll).map_err(|_| "invalid idle unit")?);
                 }
             }
             if rows.last_key_value().is_some_and(|(&previous, _)| previous >= id) {
