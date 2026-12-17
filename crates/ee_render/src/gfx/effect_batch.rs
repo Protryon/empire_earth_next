@@ -17,11 +17,11 @@ use crate::geval::vertarr::{pack_argb, unit_to_byte};
 use crate::gfx::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKind};
 use crate::gfx::effects::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
+use crate::gfx::raster::System;
 use crate::gfx::raster::{
     BuiltSlot, EeGfxModel, EeGfxRaster, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA,
     ZBUFFER_TEST_ONLY,
 };
-use crate::gfx::raster_direct::scene;
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 use crate::renderer::scene_state::SceneState;
@@ -107,6 +107,11 @@ pub fn with_vertices<R>(kind: EffectBatchKind, count: u32, f: impl FnOnce(&[Effe
     result
 }
 
+/// Whether a batch holds quads still to draw (what [`BatchRecorder::flush_all`] would draw).
+pub fn pending() -> bool {
+    get(EE_GFX_BATCH_GROUND).count != 0 || get(EE_GFX_BATCH_CAMERA).count != 0
+}
+
 /// The batches' vertices freed (the original deleted its arrays with the graphics).
 pub fn release_vertices() {
     batches().vertices = [Vec::new(), Vec::new()];
@@ -129,7 +134,7 @@ pub fn begin(texture: EeGfxTexture) {
 enum Target<'a> {
     /// The renderer's: a quad stored in its batch's vertices ([`store_quad`]), a flushed batch handed to the raster
     /// table's `batch_draw`, the lighting set-ups and the camera the table's.
-    Live(&'a EeGfxRaster),
+    Live { table: &'a EeGfxRaster, system: &'a mut System },
     /// The tests' log: a line for each state change, lighting set-up, quad and draw; the log's camera (yaw 0.25,
     /// pitch 0, the identity inverse) and its own scene state.
     #[cfg(test)]
@@ -137,15 +142,16 @@ enum Target<'a> {
 }
 
 /// The effect batches' recorder: a draw list's sprites, ground quads and strips turned into batch quads, a full or
-/// ended batch drawn with its states, over the 3D scene's draw state (`raster_direct::scene`) as replay left it.
+/// ended batch drawn with its states, over the 3D scene's draw state (the renderer's, in the system the replay holds)
+/// as replay left it.
 pub struct BatchRecorder<'a> {
     target: Target<'a>,
 }
 
 impl<'a> BatchRecorder<'a> {
-    /// The renderer's recorder over the raster table.
-    pub fn new(table: &'a EeGfxRaster) -> BatchRecorder<'a> {
-        BatchRecorder { target: Target::Live(table) }
+    /// The renderer's recorder over the raster table, in the graphics system the caller holds.
+    pub fn new(table: &'a EeGfxRaster, system: &'a mut System) -> BatchRecorder<'a> {
+        BatchRecorder { target: Target::Live { table, system } }
     }
 
     /// The tests' recorder: its lines into `lines`, over the scene state `scene`.
@@ -157,7 +163,7 @@ impl<'a> BatchRecorder<'a> {
     /// `f` on the 3D scene's draw state: the renderer's, or the test log's own.
     fn scene<R>(&mut self, f: impl FnOnce(&mut SceneState) -> R) -> R {
         match &mut self.target {
-            Target::Live(_) => scene(f),
+            Target::Live { system, .. } => f(system.renderer().scene_state_mut()),
             #[cfg(test)]
             Target::Log(_, state) => f(state),
         }
@@ -199,7 +205,7 @@ impl<'a> BatchRecorder<'a> {
     }
     fn lighting(&mut self, kind: EeGfxLighting) {
         match &mut self.target {
-            Target::Live(table) => (table.lighting)(kind),
+            Target::Live { table, system } => (table.lighting)(system, kind),
             #[cfg(test)]
             Target::Log(lines, _) => lines.push(format!("lighting {kind:?}")),
         }
@@ -207,14 +213,14 @@ impl<'a> BatchRecorder<'a> {
     /// The camera's yaw and pitch (the camera-facing sprites').
     fn yaw_pitch(&self) -> (f32, f32) {
         match &self.target {
-            Target::Live(table) => ((table.camera_yaw)(), (table.camera_pitch)()),
+            Target::Live { table, .. } => ((table.camera_yaw)(), (table.camera_pitch)()),
             #[cfg(test)]
             Target::Log(..) => (0.25, 0.0),
         }
     }
     fn camera_inverse(&self) -> GeTransformation {
         match &self.target {
-            Target::Live(table) => (table.camera_inverse)(),
+            Target::Live { table, .. } => (table.camera_inverse)(),
             #[cfg(test)]
             Target::Log(..) => GeTransformation::IDENTITY,
         }
@@ -222,7 +228,7 @@ impl<'a> BatchRecorder<'a> {
     /// `quad`'s four vertices into batch `which` from `index` on.
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32) {
         match &mut self.target {
-            Target::Live(_) => store_quad(batch_kind(which), quad, index),
+            Target::Live { .. } => store_quad(batch_kind(which), quad, index),
             #[cfg(test)]
             Target::Log(lines, _) => lines.push(format!("batch quad {which} {index}")),
         }
@@ -230,9 +236,9 @@ impl<'a> BatchRecorder<'a> {
     /// Batch `which`'s first `count` vertices drawn in `texture`.
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) {
         match &mut self.target {
-            Target::Live(table) => {
+            Target::Live { table, system } => {
                 let kind = batch_kind(which);
-                with_vertices(kind, count, |vertices| (table.batch_draw)(kind, vertices, texture));
+                with_vertices(kind, count, |vertices| (table.batch_draw)(system, kind, vertices, texture));
             }
             #[cfg(test)]
             Target::Log(lines, _) => lines.push(format!("batch draw {which} {count} {}", texture.log_value())),
