@@ -572,8 +572,11 @@ impl Driver {
     }
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
+        self.checkpoint_state(frame, Archive::clock(frame))
+    }
+
+    pub(super) fn checkpoint_state(&self, frame: &Frame, mut archive: Archive) -> Archive {
         assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
-        let mut archive = Archive::clock(frame);
         archive.write_ulong(frame.processed);
         archive.write_ulong(frame.collision.unit());
         archive.write_ulong(frame.collision.flags());
@@ -599,13 +602,18 @@ impl Driver {
     }
 
     pub(super) fn restore(mut archive: Archive) -> Self {
-        let mut driver = Self::new(1);
+        let driver = Self::new(1);
         let mut clock = EeUnitsPhysicsSaved::default();
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
+        driver.restore_state(archive)
+    }
+
+    pub(super) fn restore_state(self, mut archive: Archive) -> Self {
+        let mut driver = self;
         archive.read_ulong(&mut driver.processed);
         let (mut budget, mut flags, mut period) = (0, 0, 0);
         archive.read_ulong(&mut budget);

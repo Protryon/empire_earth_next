@@ -62,12 +62,13 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
     // This driver also supports a connected physics fixture. Remove
     // publication here so the match can only use installed inputs.
     driver.store.shared().clock.retire();
-    let (saved, ai, weather) = if let Some(bytes) = saved {
+    let (saved, ai, projectiles, weather) = if let Some(bytes) = saved {
         let (scenario, rest) = section(bytes)?;
-        let (ai, weather) = section(rest)?;
-        (Some(scenario), Some(ai), Some(weather))
+        let (ai, rest) = section(rest)?;
+        let (projectiles, weather) = section(rest)?;
+        (Some(scenario), Some(ai), Some(projectiles), Some(weather))
     } else {
-        (None, None, None)
+        (None, None, None, None)
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
         let mut second = Box::new(Player::new_computer());
@@ -135,6 +136,9 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
     // The opponent validates restored danger layers against this terrain.
     let climate = Climate::install(&driver.store, weather)?;
     let opponent = Opponent::install(&driver.store, ai)?;
+    if let Some(bytes) = projectiles {
+        driver.store.update(|world| world.restore_projectiles(bytes)).map_err(|_| io::ErrorKind::InvalidData)?;
+    }
     Ok(Match { round, opponent, climate, cursor })
 }
 
@@ -153,6 +157,10 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
     let ai = state.opponent.save()?;
     payload.extend((ai.len() as u32).to_le_bytes());
     payload.extend(ai);
+    let projectiles =
+        driver.store.inspect(|world| world.checkpoint_projectiles()).map_err(|_| io::ErrorKind::InvalidData)?;
+    payload.extend((projectiles.len() as u32).to_le_bytes());
+    payload.extend(projectiles);
     payload.extend(state.climate.save(&driver.store)?);
     Ok(payload)
 }

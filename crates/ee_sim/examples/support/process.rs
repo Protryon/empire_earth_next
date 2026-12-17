@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x03";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x04";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -52,17 +52,29 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         return Err(invalid());
     }
     let words = (0..length).map(|_| read_word(&mut source)).collect::<io::Result<_>>()?;
-    let mut driver = Driver::restore(Archive { words, seed: 0 });
-    if driver.store.shared().clock.saved().mNumTicksDone != start {
-        return Err(invalid());
-    }
     let size = read_word(&mut source)? as usize;
     if size > 1 << 20 {
         return Err(invalid());
     }
     let mut snapshot = vec![0; size];
     source.read_exact(&mut snapshot)?;
-    let mut round = if size == 0 { None } else { Some(match_replay::setup(&driver, Some(&snapshot))?) };
+    let archive = Archive { words, seed: 0 };
+    let (mut driver, mut round) = if snapshot.is_empty() {
+        (Driver::restore(archive), None)
+    } else {
+        let (length, rest) = snapshot.split_first_chunk::<4>().ok_or_else(invalid)?;
+        let (clock, state) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
+        let driver = Driver::new(1);
+        let shared = driver.store.shared();
+        shared.clock.retire();
+        shared.restore_clock(clock).map_err(io::Error::other)?;
+        let driver = driver.restore_state(archive);
+        let round = match_replay::setup(&driver, Some(state))?;
+        (driver, Some(round))
+    };
+    if driver.store.shared().clock.saved().mNumTicksDone != start {
+        return Err(invalid());
+    }
     let mut bytes = Vec::new();
     let mut commands = Vec::new();
     for _ in start + 1..=end {
@@ -135,8 +147,17 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
         if let Some(index) = checkpoints.iter().position(|&point| point == tick) {
             assert!(remaining.is_empty(), "trailing frame data at tick {tick}");
             let end = checkpoints.get(index + 1).copied().unwrap_or(ticks);
-            let snapshot = round.as_ref().map(|r| match_replay::save(&reference, r)).transpose()?.unwrap_or_default();
-            let request = encode(reference.checkpoint(&frame), tick, end, &snapshot);
+            let mut snapshot = Vec::new();
+            let archive = if let Some(state) = &round {
+                let clock = reference.store.shared().checkpoint_clock().map_err(io::Error::other)?;
+                snapshot.extend((clock.len() as u32).to_le_bytes());
+                snapshot.extend(clock);
+                snapshot.extend(match_replay::save(&reference, state)?);
+                reference.checkpoint_state(&frame, Archive { words: Default::default(), seed: 0 })
+            } else {
+                reference.checkpoint(&frame)
+            };
+            let request = encode(archive, tick, end, &snapshot);
             let mut child = Command::new(std::env::current_exe()?)
                 .arg("--resume-fixture")
                 .stdin(Stdio::piped())
