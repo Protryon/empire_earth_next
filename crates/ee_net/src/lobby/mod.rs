@@ -8,8 +8,10 @@
 //!   removal from a game, the end of the session).
 //! - [`RememberStore`]: "remember me" keeps only the refresh token, in the player's profile folder; the service
 //!   resumes with it at start-up.
+//! - [`discovery`]: LAN games over UDP for the pocket lobby (docs/progress/lan-on-lobby-protocol-plan.md L3).
 
 mod action;
+pub mod discovery;
 mod remember;
 mod service;
 pub mod settings;
