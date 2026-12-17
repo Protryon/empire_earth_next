@@ -12,6 +12,7 @@ use ee_sim::app::storm::{self as st, StormSchedule, StormState};
 use ee_sim::app::storm::{PendingStorm, StormKind};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
+use ee_sim::world::game_hooks::GameWorld;
 
 use super::persistent::Pf;
 use super::P;
@@ -40,9 +41,9 @@ fn with_link<T>(handle: P, read: impl FnOnce(&mut StormVisual) -> T) -> T {
 }
 
 impl StormVisual {
-    fn register(self, env: &Environment, manager: P, state: StormState) {
+    fn register(self, world: &dyn GameWorld, manager: P, state: StormState) {
         let handle = Box::into_raw(Box::new(self)).expose_provenance();
-        env.add_state(manager, handle, state);
+        world.update(|w| w.storms.add_state(manager, handle, state));
     }
 
     fn attach(&mut self, effect: Option<EffectId>, sustained: Option<bool>) {
@@ -75,23 +76,24 @@ fn with_visual(id: EffectId, edit: impl FnOnce(&mut EeGfxEffectRecord)) {
 /// The two save chunks can arrive in either order. Decode the footprint
 /// from the last loaded pair before detail filtering can retire the visual.
 /// A dangling archive link is still invalid, as in older saves.
-pub(super) fn restore_geometry(manager: P, effects: P) {
-    let Some(env) = owner(manager) else { return };
+pub(super) fn restore_geometry(world: &dyn GameWorld, manager: P, effects: P) {
+    if manager == 0 {
+        return;
+    }
     let source = super::fx_world::manager_in(effects);
-    for s in env.storm_handles(manager) {
+    for s in world.inspect(|w| w.storms.storm_handles(manager)) {
         let archive_handle = with_link(s, |link| link.archive_handle);
         let archived = source.and_then(|m| m.find(archive_handle));
-        let restored = archived.and_then(|archived| {
+        let footprint = archived.and_then(|archived| {
             ee_render::gfx::effect_obj::with_record(archived, |record| {
-                if !ee_render::gfx::effect_weather::is_weather(record.kind) {
-                    return false;
-                }
-                let center = [record.storm.center_x, record.storm.center_y];
-                env.restore_storm(manager, s, center, record.storm_tiles());
-                true
+                ee_render::gfx::effect_weather::is_weather(record.kind)
+                    .then(|| ([record.storm.center_x, record.storm.center_y], record.storm_tiles().to_vec()))
             })
+            .flatten()
         });
-        if restored != Some(true) {
+        if let Some((center, tiles)) = footprint {
+            world.update(|w| w.storms.restore_storm(manager, s, center, &tiles));
+        } else {
             with_link(s, |link| link.archive_handle = 0);
         }
     }
@@ -118,9 +120,9 @@ impl StormVisual {
 
 /// Only synthesize archive data if the effects chunk will not write it.
 /// This also covers retained effects that are no longer indexed.
-pub(super) fn missing_storms(manager: &EeGfxEffectManager) -> Vec<ArchivedStorm> {
-    let env = manager.environment();
-    env.active_storm_states()
+pub(super) fn missing_storms(world: &dyn GameWorld, manager: &EeGfxEffectManager) -> Vec<ArchivedStorm> {
+    world
+        .inspect(|w| w.storms.active_storm_states())
         .into_iter()
         .filter_map(|(handle, state)| {
             let archive_handle = with_link(handle, |link| link.archive_handle);
@@ -166,7 +168,7 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
         link.attach(super::fx_world::create_storm(visited, graphic), Some(true));
         let state = pending.begin();
         state.capture(recording, None);
-        link.register(&env, m, state);
+        link.register(world, m, state);
     }
 }
 
@@ -209,17 +211,18 @@ pub(crate) fn owner(m: P) -> Option<Arc<Environment>> {
 }
 
 /// A staged manager contributes no snow until installed.
-pub(super) fn install_manager(manager: P) {
-    if let Some(env) = owner(manager) {
-        env.install_manager_with_weather(manager, ef(manager).mIsEnabled);
+pub(super) fn install_manager(world: &dyn GameWorld, manager: P) {
+    if manager != 0 {
+        let enabled = ef(manager).mIsEnabled;
+        world.update(|w| w.storms.install_manager_with_weather(manager, enabled));
     }
 }
 
-pub(crate) fn delete_manager(m: P) {
+pub(crate) fn delete_manager(world: &dyn GameWorld, m: P) {
     if m != 0 {
-        ee_gamecpp_env_delete_storms(core::ptr::with_exposed_provenance_mut(m));
-        let manager = super::take_boxed::<EeEnvironmentFields>(m);
-        manager.environment.uninstall_manager(m);
+        clear_storms(world, m);
+        world.update(|w| w.storms.uninstall_manager(m));
+        drop(super::take_boxed::<EeEnvironmentFields>(m));
     }
 }
 
@@ -252,16 +255,15 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate) {
 }
 
 /// Load into a staged manager. Geometry may arrive from the effects chunk later.
-pub(super) fn load(m: P, f: Pf) -> i32 {
+pub(super) fn load(world: &dyn GameWorld, m: P, f: Pf) -> i32 {
     let mut file = f.f();
     let storms = match load_storms(&mut file) {
         Ok(storms) => storms,
         Err(error) => return error.code(),
     };
-    let env = owner(m).expect("live weather manager");
-    clear_storms(&env, m);
+    clear_storms(world, m);
     for StormRecord { state, effect } in storms {
-        StormVisual { archive_handle: effect, effect: None }.register(&env, m, state);
+        StormVisual { archive_handle: effect, effect: None }.register(world, m, state);
     }
     ef(m).load_weather_fields(&mut file).code()
 }
@@ -270,28 +272,25 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
 /// archive invalidates the storm, never the local graphics setting.
 pub fn ee_gamecpp_env_repair(world: &dyn ee_sim::world::game_hooks::GameWorld, manager: *mut c_void) -> i32 {
     let m = manager as P;
-    let env = owner(m).expect("live weather manager");
-    for (i, s) in env.storm_handles(m).into_iter().enumerate().rev() {
+    let storms = world.inspect(|w| w.storms.storm_states(m));
+    for (i, (s, state)) in storms.into_iter().enumerate().rev() {
         let archive_handle = with_link(s, |link| link.archive_handle);
         if archive_handle == 0 {
-            env.remove_storm(m, i).cancel(world);
+            world.update(|w| w.storms.remove_storm(m, i)).cancel(world);
             StormVisual::release(s);
         } else {
             let id = super::fx_world::current().and_then(|m| m.visual(archive_handle));
-            let state = env.storm_state(m, s).expect("restored storm");
             with_link(s, |link| link.attach(id, state.path.is_empty().then_some(false)));
         }
     }
     0
 }
 
-pub(super) fn save(m: P, f: Pf) -> i32 {
-    let env = owner(m).expect("live weather manager");
+pub(super) fn save(world: &dyn GameWorld, m: P, f: Pf) -> i32 {
     let mut file = f.f();
-    let records = env.storm_handles(m).into_iter().map(|s| StormRecord {
-        state: env.storm_state(m, s).expect("saved storm"),
-        effect: with_link(s, |link| link.archive_handle),
-    });
+    let storms = world.inspect(|w| w.storms.storm_states(m));
+    let records =
+        storms.into_iter().map(|(s, state)| StormRecord { state, effect: with_link(s, |link| link.archive_handle) });
     save_storms(&mut file, records).and_then(|()| ef(m).save_weather_fields(&mut file)).code()
 }
 
@@ -313,16 +312,11 @@ pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProject
 
 /// `DeleteStorms`: every storm released and deleted, the list emptied (and freed: the manager's destructor calls
 /// this; a later storm makes a new one).
-pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
-    let m = manager as P;
-    let env = owner(m).expect("live weather manager");
-    clear_storms(&env, m);
-}
-
-fn clear_storms(env: &Environment, manager: P) {
-    for (handle, mut state) in env.clear_storms(manager).into_iter().rev() {
+fn clear_storms(world: &dyn GameWorld, manager: P) {
+    let removed = world.update(|w| w.storms.clear_storms(manager));
+    for (handle, mut state) in removed.into_iter().rev() {
         if state.request != 0 {
-            state.cancel(crate::sim_world::cell());
+            state.cancel(world);
         }
         StormVisual::release(handle);
     }
@@ -351,11 +345,12 @@ mod tests {
         let saved = load_storms(&mut io.f()).unwrap().next().unwrap();
         let link = StormVisual { archive_handle: saved.effect, effect: None };
         let loaded = saved.state;
-        let env = Environment::default();
-        link.register(&env, 1, loaded);
-        let handle = env.storm_handles(1)[0];
-        env.restore_storm(1, handle, archive.center, &archive.tiles);
-        let loaded = env.storm_state(1, handle).unwrap();
+        let cell = crate::sim_world::WorldCell::isolated();
+        let world: &dyn GameWorld = &cell;
+        link.register(world, 1, loaded);
+        let handle = world.inspect(|w| w.storms.storm_handles(1)[0]);
+        world.update(|w| w.storms.restore_storm(1, handle, archive.center, &archive.tiles));
+        let loaded = world.inspect(|w| w.storms.storm_state(1, handle).unwrap());
         assert!(with_link(handle, |link| link.effect.is_none()));
         assert_eq!(with_link(handle, |link| link.archive_handle), 27);
         assert_eq!(loaded.path, [[1, 4], [2, 3]]);
@@ -365,41 +360,44 @@ mod tests {
         assert_eq!(saved.tiles, archive.tiles);
         assert_eq!(saved.center, archive.center);
         assert_eq!(saved.intensity, 0.7);
-        clear_storms(&env, 1);
+        clear_storms(world, 1);
     }
 
     #[test]
     fn repairing_a_missing_effect_discards_only_the_staged_storm() {
-        let world = crate::sim_world::WorldCell::isolated();
-        let env = Arc::new(Environment::default());
+        let cell = crate::sim_world::WorldCell::isolated();
+        let world: &dyn GameWorld = &cell;
+        let env = cell.shared().environment.clone();
         let live = new_manager(env.clone());
         let staged = new_manager(env.clone());
-        install_manager(live);
+        install_manager(world, live);
         let mut snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         snow.area.set(StormRect::at([6, 9]));
         snow.route.start = [6, 9];
         snow.route.goal = [2, 1];
-        StormVisual { archive_handle: 17, effect: None }.register(&env, live, snow);
+        StormVisual { archive_handle: 17, effect: None }.register(world, live, snow);
         let file = super::super::persistent::MemFile::new(512, 1);
         let io = Pf(file.handle());
-        assert_eq!(save(live, io), 0);
+        assert_eq!(save(world, live, io), 0);
         super::super::cpp_file_rewind(file.handle());
-        assert_eq!(load(staged, io), 0);
-        let key = env.storm_handles(staged)[0];
-        assert_eq!(env.storm_state(staged, key).unwrap().route.goal, [2, 1]);
+        assert_eq!(load(world, staged, io), 0);
+        let key = world.inspect(|w| w.storms.storm_handles(staged))[0];
+        assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
         assert_eq!(with_link(key, |link| link.archive_handle), 17);
-        restore_geometry(staged, 0);
-        assert_eq!(ee_gamecpp_env_repair(&world, staged as *mut c_void), 0);
-        assert!(env.storm_handles(staged).is_empty());
-        assert!(env.in_snow([6, 9]));
-        delete_manager(staged);
-        delete_manager(live);
-        assert!(!env.in_snow([6, 9]));
+        restore_geometry(world, staged, 0);
+        assert_eq!(ee_gamecpp_env_repair(world, staged as *mut c_void), 0);
+        assert!(world.inspect(|w| w.storms.storm_handles(staged)).is_empty());
+        assert!(world.inspect(|w| w.storms.in_snow([6, 9])));
+        delete_manager(world, staged);
+        delete_manager(world, live);
+        assert!(!world.inspect(|w| w.storms.in_snow([6, 9])));
     }
 
     #[test]
     fn truncated_weather_releases_staged_storms_without_dereferencing_saved_ids() {
-        let env = Arc::new(Environment::default());
+        let cell = crate::sim_world::WorldCell::isolated();
+        let world: &dyn GameWorld = &cell;
+        let env = cell.shared().environment.clone();
         let manager = new_manager(env.clone());
         let file = super::super::persistent::MemFile::new(128, 1);
         let data = Pf(file.handle());
@@ -410,23 +408,28 @@ mod tests {
         }
         assert_eq!(data.write_ulong(0x1234), 0);
         super::super::cpp_file_rewind(file.handle());
-        assert_ne!(load(manager, data), 0);
-        let staged = env.storm_handles(manager);
+        assert_ne!(load(world, manager, data), 0);
+        let staged = world.inspect(|w| w.storms.storm_handles(manager));
         assert_eq!(staged.len(), 1);
         assert_eq!(with_link(staged[0], |link| link.archive_handle), 0x1234);
         assert!(with_link(staged[0], |link| link.effect.is_none()));
-        delete_manager(manager);
-        assert!(env.storm_handles(manager).is_empty());
+        delete_manager(world, manager);
+        assert!(world.inspect(|w| w.storms.storm_handles(manager)).is_empty());
     }
 
     #[test]
     fn weather_stays_with_its_owner_during_replacement() {
         assert_eq!(core::mem::offset_of!(EeEnvironmentFields, mState), 0);
         assert!(owner(0).is_none());
-        delete_manager(0);
-        install_manager(0);
-        let a = Arc::new(Environment::default());
-        let b = Arc::new(Environment::default());
+        let first_cell = crate::sim_world::WorldCell::isolated();
+        let second_cell = crate::sim_world::WorldCell::isolated();
+        let world: &dyn GameWorld = &first_cell;
+        let other: &dyn GameWorld = &second_cell;
+        delete_manager(world, 0);
+        install_manager(world, 0);
+        let a = first_cell.shared().environment.clone();
+        let b = second_cell.shared().environment.clone();
+        let counts = (Arc::strong_count(&a), Arc::strong_count(&b));
         let first = new_manager(a.clone());
         let replacement = new_manager(a.clone());
         let independent = new_manager(b.clone());
@@ -434,17 +437,17 @@ mod tests {
         assert!(Arc::ptr_eq(&owner(independent).unwrap(), &b));
         assert_eq!(ef(first).mInterval, 5000);
         assert!(!ef(first).mIsEnabled);
-        install_manager(first);
-        install_manager(replacement);
-        delete_manager(first);
+        install_manager(world, first);
+        install_manager(other, independent);
+        install_manager(world, replacement);
+        delete_manager(world, first);
         let snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
-        StormVisual::default().register(&a, replacement, snow);
-        assert!(a.in_snow([0, 0]));
-        assert!(!b.in_snow([0, 0]));
-        delete_manager(replacement);
-        delete_manager(independent);
-        assert_eq!(Arc::strong_count(&a), 1);
-        assert_eq!(Arc::strong_count(&b), 1);
+        StormVisual::default().register(world, replacement, snow);
+        assert!(world.inspect(|w| w.storms.in_snow([0, 0])));
+        assert!(!other.inspect(|w| w.storms.in_snow([0, 0])));
+        delete_manager(world, replacement);
+        delete_manager(other, independent);
+        assert_eq!((Arc::strong_count(&a), Arc::strong_count(&b)), counts);
     }
 
     #[test]
