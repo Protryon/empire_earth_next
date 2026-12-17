@@ -2,7 +2,9 @@
 //! presentation need the application, including for the capture sweep.
 use super::CheatAction;
 use crate::ids::{PlayerId, StatsHandle};
-use crate::units::{player_units, player_upgrades};
+use crate::units::player::ImprovementOrder;
+use crate::units::player_units;
+use crate::units::player_upgrades::{next_research_class, ResearchClass};
 use crate::world::game_hooks::{GameWorld, SharedWorld};
 use crate::world::WorldView;
 use crate::World;
@@ -14,25 +16,69 @@ pub enum CheatOutput {
     EndGame { victory: bool },
 }
 
+enum Resume {
+    Start(PlayerId),
+    AfterUnit { unit: u64, local: Option<u64>, simple: bool },
+    AfterUpgrade { player: u64, slot: ResearchClass, index: i32 },
+}
+
 enum Pending {
-    Units { player: u64, local: Option<u64> },
+    Unit { unit: u64, local: Option<u64>, pause: Pause },
     Explore(u64),
-    Research(u64),
+    Upgrade { player: u64, slot: ResearchClass, index: i32, count: i32 },
     Epoch(crate::tech::nodes::BoundTree, i32),
     Output(CheatOutput),
 }
 
 impl CheatAction {
     pub fn apply(self, owner: &dyn GameWorld, player: u32) -> Option<CheatOutput> {
-        let slot = PlayerId::from_index(player as usize)?;
-        match owner.update(|world| self.begin(world, slot))? {
-            Pending::Units { player, local } => walk_units(owner, self, player, local),
-            Pending::Explore(player) => crate::units::tile_sight_host::explore_unseen_in(owner, player),
-            Pending::Research(player) => research_all(owner, player),
-            Pending::Epoch(tree, epoch) => tree.walk_in(owner).set_epoch(epoch),
-            Pending::Output(output) => return Some(output),
+        let mut cursor = Resume::Start(PlayerId::from_index(player as usize)?);
+        loop {
+            let pending = owner.update(|world| match cursor {
+                Resume::Start(slot) => self.begin(world, slot),
+                Resume::AfterUnit { unit, local, simple } => {
+                    if simple {
+                        let u = world.units().get_by_handle(unit)?;
+                        if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCategory == 1) {
+                            player_units::queue_kill_in(world, player_units::Roster::OwnerOf(unit), unit, false);
+                        }
+                    }
+                    let following = next(world, unit)?;
+                    walk_units(world, self, following, local)
+                }
+                Resume::AfterUpgrade { player, slot, index } => research_all(world, player, slot, index + 1),
+            })?;
+            cursor = match pending {
+                Pending::Unit { unit, local, pause } => {
+                    let simple = matches!(pause, Pause::KillSimple);
+                    match pause {
+                        Pause::Heal(ui) => crate::units::host_fwd::post_424(&ui),
+                        Pause::KillSimple => crate::units::unit_calls::game::kill_for(owner, unit, false, false, false),
+                        Pause::KillComplex(target) => {
+                            crate::units::unit_calls::game::kill_for(owner, target, false, false, false)
+                        }
+                    }
+                    Resume::AfterUnit { unit, local, simple }
+                }
+                Pending::Upgrade { player, slot, index, mut count } => {
+                    let refs = crate::units::player::refs_of(owner, player)?;
+                    while count != 0 {
+                        refs.economy(|e| e.apply(owner, slot.index as i32, index, false));
+                        count = count.wrapping_sub(1);
+                    }
+                    Resume::AfterUpgrade { player, slot, index }
+                }
+                Pending::Explore(player) => {
+                    crate::units::tile_sight_host::explore_unseen_in(owner, player);
+                    return None;
+                }
+                Pending::Epoch(tree, epoch) => {
+                    tree.walk_in(owner).set_epoch(epoch);
+                    return None;
+                }
+                Pending::Output(output) => return Some(output),
+            }
         }
-        None
     }
 
     fn begin(self, world: &mut World, slot: PlayerId) -> Option<Pending> {
@@ -43,14 +89,18 @@ impl CheatAction {
         };
         match self {
             Self::Kill { .. } | Self::Heal | Self::RestorePower | Self::Refuel => {
-                Some(Pending::Units { player: pl, local })
+                let first = world.player_by_handle(pl)?.objects.mFirstUnit.raw() as u64;
+                walk_units(world, self, first, local)
             }
             Self::Explore => Some(Pending::Explore(pl)),
             Self::MakeVisible => {
                 let slot = world.player_by_handle(pl)?.rts.mSlot;
                 (local == Some(pl)).then_some(Pending::Output(CheatOutput::MakeVisible { slot }))
             }
-            Self::ResearchAll => Some(Pending::Research(pl)),
+            Self::ResearchAll => {
+                let first = next_research_class(world, pl, 0)?;
+                research_all(world, pl, first, 0)
+            }
             Self::AdvanceEpoch(epoch) => {
                 let tech = world.tech();
                 if epoch >= tech.epoch_count() || epoch <= 0 {
@@ -91,37 +141,12 @@ enum Pause {
 
 /// Read mNext after the body, including after a kill changes the list.
 /// Repairing an unselected unit and restoring power or fuel never reenter.
-fn walk_units(owner: &dyn GameWorld, action: CheatAction, player: u64, local: Option<u64>) {
-    let mut resume: Option<(u64, bool)> = None;
+fn walk_units(world: &mut World, action: CheatAction, mut unit: u64, local: Option<u64>) -> Option<Pending> {
     loop {
-        let pending = owner.update(|world| {
-            let mut handle = match resume {
-                None => world.player_by_handle(player)?.objects.mFirstUnit.raw() as u64,
-                Some((last, simple)) => {
-                    // A simple resource is queued only after the kill returns.
-                    if simple {
-                        let u = world.units().get_by_handle(last)?;
-                        if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCategory == 1) {
-                            player_units::queue_kill_in(world, player_units::Roster::OwnerOf(last), last, false);
-                        }
-                    }
-                    next(world, last)?
-                }
-            };
-            loop {
-                if let Some(pause) = edit_unit(world, action, handle, local) {
-                    return Some((handle, pause));
-                }
-                handle = next(world, handle)?;
-            }
-        });
-        let Some((unit, pause)) = pending else { return };
-        resume = Some((unit, matches!(pause, Pause::KillSimple)));
-        match pause {
-            Pause::Heal(ui) => crate::units::host_fwd::post_424(&ui),
-            Pause::KillSimple => crate::units::unit_calls::game::kill_for(owner, unit, false, false, false),
-            Pause::KillComplex(target) => crate::units::unit_calls::game::kill_for(owner, target, false, false, false),
+        if let Some(pause) = edit_unit(world, action, unit, local) {
+            return Some(Pending::Unit { unit, local, pause });
         }
+        unit = next(world, unit)?;
     }
 }
 
@@ -177,35 +202,28 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: u64, local: Option<u6
     }
 }
 
-fn research_all(owner: &dyn GameWorld, player: u64) {
-    let mut next = 0;
-    while let Some(slot) = owner.inspect(|world| player_upgrades::next_research_class(world, player, next)) {
-        next = slot.index + 1;
-        let ty = slot.index as u32;
+/// Finish the current class before removing its queue. Applying an
+/// improvement can reenter, so read the next offer only after it returns.
+fn research_all(world: &mut World, player: u64, mut slot: ResearchClass, mut start: i32) -> Option<Pending> {
+    loop {
+        let unit_type = slot.index as u32;
         if slot.upgrade != 0 {
-            for j in 0..16 {
-                let Some(refs) = crate::units::player::refs_of(owner, player) else { continue };
-                if !refs.economy(|e| e.can_improve(ty, j, None)) {
+            for index in start..16 {
+                let order = ImprovementOrder { unit_type, index };
+                if !crate::units::player_econ::game::can_improve_in(world, player, order) {
                     continue;
                 }
-                let Some(mut count) = owner.inspect(|w| {
-                    let class = w.unit_classes().by_handle(slot.class)?;
-                    let max = w.data().upgrade_by_addr(class.links.mImprovements.raw())?.mMaxLevel;
-                    let level = w.upgrade(slot.upgrade)?.levels()[j as usize];
-                    Some(max.wrapping_sub(level).wrapping_add(1))
-                }) else {
-                    continue;
-                };
-                while count != 0 {
-                    refs.economy(|e| e.apply(owner, ty as i32, j, false));
-                    count = count.wrapping_sub(1);
+                let Some(class) = world.unit_classes().by_handle(slot.class) else { continue };
+                let Some(table) = world.data().upgrade_by_addr(class.links.mImprovements.raw()) else { continue };
+                let Some(upgrade) = world.upgrade(slot.upgrade) else { continue };
+                let count = table.mMaxLevel.wrapping_sub(upgrade.levels()[index as usize]).wrapping_add(1);
+                if count != 0 {
+                    return Some(Pending::Upgrade { player, slot, index, count });
                 }
             }
         }
-        owner.update(|world| {
-            if let Some(p) = world.player_by_handle_mut(player) {
-                p.fields.mQueued.erase(ty);
-            }
-        });
+        world.player_by_handle_mut(player)?.fields.mQueued.erase(unit_type);
+        slot = next_research_class(world, player, slot.index + 1)?;
+        start = 0;
     }
 }
