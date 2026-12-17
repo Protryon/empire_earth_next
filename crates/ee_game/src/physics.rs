@@ -220,10 +220,10 @@ mod answers {
                 object(p).members.mLastOutOfSynchChecksum = a[0] as u32;
                 0
             }
-            // mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0
+            // The first payload identifies a HUD dialog. Other posts default to zero.
             O::ThreadPost => {
                 if let Some(thread) = &object(p).rts.mThread {
-                    thread.post(a[0] as u32, 0, 0, true);
+                    thread.post(a[0] as u32, a[1] as usize, 0, true);
                 }
                 0
             }
@@ -315,12 +315,16 @@ fn random_seed(p: P) -> u32 {
     object(p).shared.random.seed()
 }
 
-pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'_>) {
+pub(crate) fn show_dialog(
+    owner: &crate::sim_world::WorldCell,
+    view: WorldView<'_>,
+    id: ee_sim::scenario::round::DialogId,
+) {
     #[cfg(test)]
-    let _ = (view, owner);
+    let _ = (view, owner, id);
     #[cfg(not(test))]
     {
-        crate::gamecpp::scenario_host::show_dialog(owner, view, scenario_id(view));
+        crate::gamecpp::scenario_host::show_dialog(owner, view, scenario_id(view), id);
     }
     #[cfg(test)]
     panic!("no world in the tests");
@@ -943,7 +947,10 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
             if let Some(view) = scope.view().filter(|view| {
                 !view.fields().get().mScenarioManager.is_null() && !gc::globals::get!(gScenarioSimDialogs)
             }) {
-                show_dialog(scope.owner.expect("live scenario owner"), view);
+                let owner = scope.owner.expect("live scenario owner");
+                if let Some(id) = owner.dialog_for(parameter1) {
+                    show_dialog(owner, view, id);
+                }
             }
         }),
         0x509 => init(p),
@@ -1145,7 +1152,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
         || view.in_cinematic()
         || frame.owner.inspect(std::panic::Location::caller(), |world| {
-            world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mIsShowingDialog
+            world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mShowingDialog.is_some()
         })
     {
         return;
@@ -1572,7 +1579,13 @@ pub fn ee_physics_queue_message(p: *mut c_void, message: P) {
     queue_message(this(p), message)
 }
 
-/// `PostAutoSave` (0x50a), `PostShowDialogMessage` (0x508), `PostInit` (0x509): the message posted to the physics
+/// UI completion of the displayed message, including explicit dismissal.
+#[cfg(not(test))]
+pub(crate) fn post_dialog_completion(p: *mut c_void, key: usize) -> u32 {
+    h(O::ThreadPost, this(p), &[0x508, key as i64]) as u32
+}
+
+/// `PostAutoSave` (0x50a), `PostInit` (0x509): the message posted to the physics
 /// thread -> the post's result (0 with no thread).
 pub fn ee_physics_post(p: *mut c_void, message: u32) -> i32 {
     h(O::ThreadPost, this(p), &[message as i64]) as i32

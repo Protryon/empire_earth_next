@@ -29,7 +29,7 @@ impl<'a, 'view> Transition<'a, 'view> {
             // belongs to the manager selected by the calling round.
             let idle = super::entry::current_manager_in(self.world)
                 .and_then(|id| self.world.scenario().manager(id))
-                .is_some_and(|m| !m.fields.mIsShowingDialog && m.messages.items.is_empty());
+                .is_some_and(|m| m.fields.mShowingDialog.is_none() && m.messages.items.is_empty());
             if !idle {
                 super::manager_compose::set_timed_has_run(self.manager(), effect, false);
                 return None;
