@@ -671,3 +671,26 @@ fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
     assert!(Driver::new(123).restore_match(3, &server).is_err());
     assert!(Driver::new(123).restore_match(2, &server).is_ok());
 }
+
+#[test]
+fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
+    use ee_sim::units::player_tick::PlayerTick;
+    use std::sync::atomic::Ordering;
+    let driver = Driver::new(123);
+    let store = driver.store.as_ref();
+    let unit = AMBIENT[0];
+    store.update(|world| active_set_list_in(world, StepList::Update, &[unit]));
+    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None);
+    let shared = store.shared();
+    let mut entered = false;
+    while let Some(phase) = updates.run(store) {
+        let before = shared.stepping_unit.load(Ordering::Relaxed);
+        store.update(|world| phase.prepare(world));
+        if before == 0 && shared.stepping_unit.load(Ordering::Relaxed) == unit {
+            entered = true;
+        }
+    }
+    updates.finish().unwrap();
+    assert!(entered);
+    assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
+}
