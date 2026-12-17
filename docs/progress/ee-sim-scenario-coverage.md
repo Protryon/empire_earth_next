@@ -25,10 +25,24 @@ or flares (category 2 in the ambient family). The installed class flags,
 terrain, player state and placement still determine whether a unit can
 be created.
 
+## Ownership transfer
+
+Of the 187 linked owner changes, 168 use a stored selection with a fixed
+destination player. Their unit types and transfer eligibility depend on
+runtime state. The standalone executor accepts single-part land units
+(category 5) that keep their class, are on the map, have no passengers,
+and have the required player groups, roster and upgrade data.
+
+Transfer creates a replacement and scales health against the two player
+upgrades. The original saved ID remains in the scenario until the physics
+flush. A standalone tick supplies the round's manager to that flush so only
+its objects receive the replacement ID. Callers executing isolated effects
+must finish the same phase with `app::active::flush_scenario`.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
-before the creation changes. They count all creation effects as missing.
+before creation and transfer support. They count both actions as missing.
 
 The sample contains six scenarios each from AOCPacific, AOCRoman and AOCAsian
 and eight from EELearningCampaign. These are the original scenarios extracted
