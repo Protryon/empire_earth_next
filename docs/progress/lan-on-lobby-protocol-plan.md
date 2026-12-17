@@ -67,6 +67,9 @@ set of tests. The staging rules are already in memory and free of the database (
   presence changes, and `SharedGames` (publishes under the lock). The server keeps its handlers (parsing, auth),
   the event hub, presence, the relay tickets (a closure given to `launch`) and the PostgreSQL files. Its tests are
   unchanged; the rules have their own tests (`ee_lobby_rooms/tests/rules.rs`).
+- **L2** (2026-12-17, done): `crates/ee_lobby_pocket`, the pocket lobby; the LAN join and the direct launch in
+  `ee_lobby_api` and `ee_lobby_client` (details under L2 below). L4 starts it and signs the host in with
+  `host_session`; L5 launches from `Launch::direct`.
 
 ## Phases
 
@@ -76,6 +79,17 @@ set of tests. The staging rules are already in memory and free of the database (
 - **L2. The pocket lobby** (a crate or `ee_net::lobby::pocket`): an axum app on the LAN host serving `POST
   /v1/lan/join` (name, password -> a session token), the game, staging and chat routes, `GET /v1/events` (SSE with
   resume) and `/v1/files`, on L1. Tests drive it with `ee_lobby_client`, as the server's e2e tests do.
+  - Status (2026-12-17): done in `crates/ee_lobby_pocket`. `PocketLobby::start(PocketConfig, &Handle)` (bind,
+    default `0.0.0.0:8888`, the caller adds the harness offset; game name, host name, password, players, identity,
+    settings, the game ports a launch names, `PocketLimits`) -> `url`, `port`, `game_id`, `host_session` (the host's
+    own `LanSession`: `LobbyClient::use_lan_session`), `summary`/`staging` (for L3's announcement), `changes` (a
+    watch) and `shutdown` (joiners get `removed_from_game` `dissolved`, then `session_ended` `server_shutdown`).
+    API additions (`ee_lobby_api`, openapi.yaml): `POST /v1/lan/join` (`LanJoin` -> `LanSession`), `ServerInfo.lan`,
+    and `Launch.route`: `Relay {ticket, relay}` (the server, wire unchanged) or `Direct {direct: {host, gamePort,
+    transferPort}}` (the host's address as that player reached the pocket lobby). Client: `LobbyClient::for_lan`
+    (plain HTTP to any address), `lan_join`, `lan_member`; `RelayConnection::open` refuses a direct launch. Names
+    are unique case-insensitively, a kicked name cannot rejoin, leaving or a kick ends the session, a joiner with
+    no event stream for 30 s in staging leaves; files are in memory (64 MiB, 4 files). Unserved routes: 404.
 - **L3. Discovery**: a UDP announce, query and removal on 8585 carrying `ee_lobby_api::GameSummary` and the pocket
   lobby's port (versioned, postcard or JSON). A browser that keeps games for 30 s; pings measured to the pocket
   lobby (`/healthz`). It can run in parallel with L1 and L2.
