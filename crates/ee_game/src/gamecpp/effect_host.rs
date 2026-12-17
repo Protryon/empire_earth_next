@@ -23,7 +23,7 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord};
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
+use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit, GoalKind, GoalSlot};
 use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
@@ -682,18 +682,16 @@ pub fn ee_gamecpp_fx_goal_count(
 pub fn ee_gamecpp_fx_goal_step(
     owner: &dyn GameWorld,
     group: Option<ee_sim::ids::GroupId>,
-    unit: u32,
-    queue: u32,
-    goal: u32,
+    at: GoalSlot,
 ) -> EeGfxGoalStep {
-    let (g, kind, auto_waypoint) = goal_unit(owner, group, unit, |world, u| {
-        let g = u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0);
+    let (g, kind, auto_waypoint) = goal_unit(owner, group, at.unit, |world, u| {
+        let g = u.owned_goal_queue(at.queue as usize)?.goal(at.goal as usize).unwrap_or(0);
         let kind = world.goals().get_raw(g).map_or(0, |r| i64::from(r.kind));
         let auto = kind == FX_GOAL_LOCATION && ee_sim::units::goal_calls::location_goal_of_in(world, g).auto_waypoint;
         Some((g as P, kind, auto))
     })
     .expect("live unit goal queue");
-    let mut step = EeGfxGoalStep { kind: kind as u32, auto_waypoint, ..Default::default() };
+    let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), auto_waypoint, ..Default::default() };
     if auto_waypoint {
         return step;
     }
@@ -728,12 +726,10 @@ pub fn ee_gamecpp_fx_goal_step(
 pub fn ee_gamecpp_fx_goal_location(
     owner: &dyn GameWorld,
     group: Option<ee_sim::ids::GroupId>,
-    unit: u32,
-    queue: u32,
-    goal: u32,
+    at: GoalSlot,
 ) -> Option<Ge3DPoint> {
-    let previous = goal_unit(owner, group, unit, |_, u| {
-        Some(u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0) as P)
+    let previous = goal_unit(owner, group, at.unit, |_, u| {
+        Some(u.owned_goal_queue(at.queue as usize)?.goal(at.goal as usize).unwrap_or(0) as P)
     })
     .expect("live unit goal queue");
     (previous != 0).then(|| super::goal_location(owner, previous))
