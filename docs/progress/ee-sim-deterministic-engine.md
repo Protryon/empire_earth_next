@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 155
+## Current implementation through round 157
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -45,12 +45,16 @@ piece is the ability to complete the same work from saved state and inputs.
   runs an enabled manager without a renderer. The synthetic physics replay
   checks deadlines alone. The [game adapter](../../crates/ee_game/src/gamecpp/weather.rs)
   still reconstructs saved footprints from the legacy effects chunk.
-  Cover that restore path in a standalone match.
+  Cover that restore path in a standalone match. Existing storms can
+  advance on an installed map with an explicit standalone clock rate.
+  New routes still need roster and continent data.
 * **AI and civilizations.** The [offline turn](../../crates/ee_sim/src/units/tick_ai.rs)
   uses a supplied script catalog, resolved civilization choices and replies
   for this tick. The Lua binding holds a weak reference to the owning store.
   Capture the same catalog and file outcomes at the match boundary. Test a
-  complete scripted turn with a saved VM and pending reply after restore.
+  longer sequence beyond the [scripted restore test](../../crates/ee_sim/tests/standalone_ai.rs).
+  Replay validates the turn, catalog, roster and Lua session before it
+  consumes a reply.
 * **Scenarios and results.** The [simulation runner](../../crates/ee_sim/src/scenario/entry.rs)
   applies pending effects and advances the round. Supply difficulty,
   speed, step duration and logical dialog completions. The offline path
@@ -68,6 +72,8 @@ piece is the ability to complete the same work from saved state and inputs.
   portable save interface. Compare an entire restored match with
   uninterrupted play at each tick. Include commands, selection IDs,
   weather, AI state, scenario triggers and active spell references.
+  The [spell checkpoint](ee-sim-calamity-boundary.md) resolves class slots,
+  unit links and contagion membership without loading any media.
 
 ## Why the boundary matters
 
