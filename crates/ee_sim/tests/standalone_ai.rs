@@ -1014,6 +1014,9 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         let upgrade = world.register_upgrade(stats);
         let mut citizen_stats = UnitClassUpgrade::new(Some(ClassId::new(17)));
         citizen_stats.fields.mMaxVelocity = 1.;
+        citizen_stats.fields.mAcceleration = 2.;
+        citizen_stats.fields.mMaxAngularVelocity = 8.;
+        citizen_stats.fields.mAngularAcceleration = 8.;
         citizen_stats.fields.mTerrainMask = 1;
         citizen_stats.fields.mMaxHitPoints = 50;
         citizen_stats.fields.mScale = 1.;
@@ -1699,4 +1702,62 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
             assert_eq!(world.groups().get_raw(active).unwrap().saved_group, saved);
         });
     }
+}
+
+#[test]
+fn installed_citizen_walks_after_a_scripted_move() {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    use ee_sim::units::{pm, script};
+    use ee_sim::world::unit_class_fields::PhysicsModelHandle;
+    let (store, player, worker) = citizen_session(12, false);
+    store.update(|world| {
+        StormTerrain {
+            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 5, y: 1 }] }],
+            sectors: &[StormSector { center: [5, 2], location: [5, 2], kind: 0, neighbors: &[] }],
+            grid: &[1; 144],
+        }
+        .install(world)
+        .unwrap();
+        // Start with no orders or waypoints. Only the Lua order can enter
+        // PrepareToMove, and only a delivered path can enable Advance.
+        let mut script = Box::new(script::Script::default());
+        let prepare = script::action_id(b"PrepareToMove");
+        let mut action = script::Action::new(prepare as u32);
+        action.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(b"MovePreparationComplete"))],
+            true_id: script::action_id(b"Advance"),
+            ..Default::default()
+        });
+        script.actions.insert(prepare, Box::new(action));
+        script::link(&mut script);
+        let movement = script.install(world, b"worker");
+        let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
+        row.links.mAIScript = movement;
+        row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
+        unit.complex.mCurrentPhysicsAction = 3;
+        unit.waypoints = Some(Box::default());
+        unit.rts.mTileX = 5;
+        unit.rts.mTileY = 1;
+        unit.rts.mTile = Some(ee_sim::ids::TilePos::new(5, 1));
+        unit.physical_model.location.m[0][3] = 5.5;
+        unit.physical_model.location.m[1][3] = 1.5;
+    });
+    let mut replies = ReplyReplay::default();
+    for tick in 1..=8 {
+        play(&store, tick, &mut replies);
+    }
+    store.inspect(|world| {
+        let unit = world.units().get_by_handle(worker).unwrap();
+        assert!(
+            unit.physical_model.location.m[1][3] > 1.5,
+            "worker did not advance: action {}, command {:?}, path {:?}",
+            unit.complex.mCurrentPhysicsAction,
+            script::registered_command(world, unit.complex.mCommand),
+            unit.waypoints
+        );
+        assert!(unit.rts.mTileY > 1);
+    });
+    retire(&store, player);
 }
