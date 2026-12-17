@@ -1401,16 +1401,29 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         units::{
             cu_body::game::Game,
             cu_cargo::{load_cargo, release_cargo},
-            cu_world::move_to_location,
+            u12a_small::set_location_xy,
         },
         world::game_hooks::WorldStore,
     };
+    fn configure(w: &mut World) {
+        use ee_sim::{
+            unit_ids::EEUnitCategory,
+            units::{group::EE_MOVEMENT_LAND, pm},
+            world::unit_class_fields::PhysicsModelHandle,
+        };
+        let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
+        transport.fields.mWeight = 2;
+        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        transport.fields.mDomains = EE_MOVEMENT_LAND;
+        transport.links.mPhysicsModel =
+            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    }
     let (mut world, [inner, _, _]) = loaded_fortress();
     let outer_id = SavedUnitId::from_parts(owner(), 9);
     let inner_id = SavedUnitId::new(world.units().get(inner).unwrap().rts.mUnitID);
     let outer = append_boarding_unit(&mut world, inner, outer_id, ClassId::new(19));
     world.units_mut().get_mut(outer).unwrap().complex.mCargoRoom = 8;
-    world.unit_classes_mut().get_mut(ClassId::new(19)).unwrap().fields.mWeight = 2;
+    configure(&mut world);
     let [carrier, rider] = [outer, inner].map(|id| world.units().handle_of(id).unwrap());
     let source = WorldStore::new(world);
     assert_eq!(load_cargo(&mut Game::for_owner(&source), carrier, rider, false, false), 0);
@@ -1418,7 +1431,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = prepared();
     boarding_content(&mut dest, false);
-    dest.unit_classes_mut().get_mut(ClassId::new(19)).unwrap().fields.mWeight = 2;
+    configure(&mut dest);
     archive.install(&mut dest).unwrap();
     archive.restore(&mut dest).unwrap();
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
@@ -1429,7 +1442,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     assert_eq!(dest.units().holders(inner), Some(5));
     let store = WorldStore::new(dest);
     let mut game = Game::for_owner(&store);
-    move_to_location(&mut game, a, 16., 25., true);
+    set_location_xy(&mut game, a, 16., 25., true);
     store.inspect(|w| {
         let moved = w.units().get(outer).unwrap();
         assert_eq!((moved.rts.mTileX, moved.rts.mTileY), (16, 25));
@@ -1438,7 +1451,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         assert_eq!(w.units().get(first).unwrap().complex.mContainer, Some(inner));
     });
     release_cargo(&mut game, a, b);
-    move_to_location(&mut game, b, 17., 25., true);
+    set_location_xy(&mut game, b, 17., 25., true);
     store.inspect(|w| {
         assert_eq!(w.units().holders(outer), Some(1));
         assert_eq!(w.units().get(outer).unwrap().complex.mCargoRoom, 8);
