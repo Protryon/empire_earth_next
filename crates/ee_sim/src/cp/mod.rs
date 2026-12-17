@@ -5,6 +5,7 @@
 //! - `objects`: its pointer members and engine, the record after it ([`objects::EeCpObjects`]);
 //! - `influence`: `EEInfluenceTable` whole (the regions' influence by player, the enemies' sums);
 //! - `init`: `Init`'s tuning values from the behaviour table;
+//! - `difficulty`: port: a computer player's own difficulty (the LAN lobby's per seat);
 //! - `save`: the class's `Load` and `Save` (one field order for both);
 //! - `player`: the per-difficulty scales, their setters, `ScaleCost`, `SetNextAttackTime`, `RestoreManagers`' fields;
 //! - `timers`: the experiments' timers (Rust's) and the resource state's save blocks;
@@ -26,6 +27,7 @@
 //!   C++ parts, the favourite screener, the hero count); `player_ops`: their rules;
 //! - `ffi`: the C ABI the C++ calls (`rust/sim/cp.h`).
 
+pub mod difficulty;
 pub mod events;
 #[cfg(test)]
 mod events_tests;

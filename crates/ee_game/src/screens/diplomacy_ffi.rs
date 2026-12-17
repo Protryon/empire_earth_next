@@ -70,4 +70,10 @@ impl DiplomacyHost for Form {
     fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]) {
         crate::screens::hud_sends::send(&crate::screens::hud_sends::tribute(to, &amounts));
     }
+    fn computer_ais(&mut self) -> Vec<crate::computer_menu::ComputerAi> {
+        crate::computer_menu::ais()
+    }
+    fn difficulty_locked(&mut self) -> bool {
+        crate::computer_menu::difficulty_locked()
+    }
 }

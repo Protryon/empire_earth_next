@@ -28,6 +28,8 @@ pub enum GameMessage {
     MigrationSlotInfo,
     SendFlare,
     StartLoading,
+    /// port: a computer player's AI and own difficulty changed (crate::cp::difficulty, crate::ai::next_game)
+    ComputerAi,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UnitCommand {
@@ -272,6 +274,8 @@ mod t {
     pub const GO_FANATIC: u8 = 0xac;
     pub const JIT_MANUFACTURING: u8 = 0xad;
     pub const EXCHANGE_RESOURCES: u8 = 0xae;
+    /// port: `EEMComputerAI`
+    pub const COMPUTER_AI: u8 = 0xaf;
 }
 
 /// A unit order: the units lane's body (ee_units' `ee_units_*`) with the message's members.
@@ -1454,7 +1458,8 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 b.h.world_command(b.message, WorldCommand::LastChat);
             }
         }
-        // the lobby: EEMGameOptions (0x4bec38) one option, EEMFullGameOptions (0x4be7b7) all but the B53 flag;
+        // the lobby: EEMGameOptions (0x4bec38) one option, EEMFullGameOptions (0x4be7b7) all but the B53 flag (and the
+        // port's Lock Difficulty after them);
         // EEMPlayerInformation (0x4c3589) and EEMUpdatePingStat (0x4c8972) a slot's field
         t::GAME_OPTIONS => {
             b.h.world_command(b.message, WorldCommand::OptionsLock { lock: true });
@@ -1497,6 +1502,8 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 };
                 b.h.option(b.message, k, v);
             }
+            // port: Lock Difficulty (option 18, member 20: after the original's)
+            b.h.option(b.message, 18, b.m.bool(20) as i64);
             b.h.world_command(b.message, WorldCommand::OptionsLock { lock: false });
         }
         t::PLAYER_INFORMATION => {
@@ -1576,6 +1583,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
         }
         // the world's one-call bodies
+        t::COMPUTER_AI => b.body(GameMessage::ComputerAi),
         t::GAME_RESTARTING => b.h.world_command(b.message, WorldCommand::MigratingOff),
         t::LAG_STATUS => {
             b.h.world_command(b.message, WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 })
@@ -2986,14 +2994,16 @@ mod tests {
     #[test]
     fn the_full_options_in_the_original_order() {
         let mut h = Script::default();
-        let members: [(u32, &[u8]); 3] = [(7, &3i32.to_le_bytes()), (17, &[1]), (4, &(-1i32).to_le_bytes())];
+        let members: [(u32, &[u8]); 4] =
+            [(7, &3i32.to_le_bytes()), (17, &[1]), (4, &(-1i32).to_le_bytes()), (20, &[1])];
         let mut r = record(t::FULL_GAME_OPTIONS, &members);
         run(&mut h, t::FULL_GAME_OPTIONS, &mut r, &[]);
         let o = &h.options;
-        assert_eq!(o.len(), 18);
+        assert_eq!(o.len(), 19);
         assert_eq!(o[0], (0, 3));
         assert_eq!(o[9], (9, -1));
         assert_eq!(o[17], (17, 1));
+        assert_eq!(o[18], (18, 1)); // port: Lock Difficulty
         assert_eq!(h.world, [WorldCommand::OptionsLock { lock: true }, WorldCommand::OptionsLock { lock: false }]);
     }
 

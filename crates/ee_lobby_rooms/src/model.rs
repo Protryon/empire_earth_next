@@ -41,6 +41,8 @@ pub enum Occupant {
 pub struct SlotState {
     pub occupant: Occupant,
     pub computer_difficulty: Option<u8>,
+    /// port: a computer's AI (the game's engine choice; [`ee_lobby_api::game::Slot::computer_engine`])
+    pub computer_engine: Option<u8>,
     pub team: u8,
     pub color: Option<u8>,
     pub civilization: Option<String>,
@@ -58,6 +60,7 @@ impl SlotState {
         Self {
             occupant,
             computer_difficulty: None,
+            computer_engine: None,
             team: 0,
             color: None,
             civilization: None,
@@ -269,6 +272,7 @@ impl Game {
             kind: slot.kind(),
             user: slot.member().map(|member| self.user(member)),
             computer_difficulty: slot.computer_difficulty.filter(|_| computer),
+            computer_engine: slot.computer_engine.filter(|_| computer),
             team: slot.team,
             color: slot.color,
             civilization: slot.civilization.clone(),

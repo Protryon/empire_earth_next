@@ -65,6 +65,12 @@ const IDS_TRIBUTES_YOU: i64 = 31600;
 const IDS_CARBON: i64 = 30121;
 const IDS_PLAYER_HAS_RESIGNED_FROM_GAME: i64 = 31808;
 const IDS_MSG_GAME: i64 = 31813;
+/// port: "%s (computer): difficulty changed to %s" (%s the computer's civilization)
+const IDS_COMPUTER_DIFFICULTY: i64 = 33177;
+/// port: "%s (computer): AI changed to %s (%s)"
+const IDS_COMPUTER_AI: i64 = 33178;
+/// "Computer": the classic's name in the computer menu (the lobby's)
+const IDS_COMPUTER: i64 = 30241;
 /// `kNames`: the tribute's resource names (food, wood, stone, gold, iron by resource 2..6)
 const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
@@ -509,6 +515,65 @@ fn apply_start_seed(
     }
 }
 
+/// port: computer player `mPlayerID`'s AI (`mEngine`, the lobby's engine choice) and own difficulty (an index into
+/// gameoptions.yaml `difficulties`) set: the difficulty at once (ee_sim cp/difficulty.rs), another AI started afresh
+/// over the running game (its scripts reset, as a scenario's seat: [`crate::ai_host::engine_set_fresh`]). The sender's
+/// line: "<civilization> (computer): AI changed to <AI> (<difficulty>)", or "<civilization> (computer): difficulty
+/// changed to <difficulty>" when the AI stays (the player's civilization, as Diplomacy shows it: every computer is
+/// named "Computer"; the player's name without one). Nothing for another player, an AI the manifest does not list (or
+/// Random) or a difficulty the rules do not list; nothing under Lock Difficulty, nor in a multiplayer game from any but
+/// the host (the server's slot: the server stamps its clients' messages with their own), so every machine decides
+/// alike from the message and the world's options.
+fn computer_ai(owner: &crate::sim_world::WorldCell, m: P) {
+    let from_host = crate::lle::nemsg::originating_slot(m) == MSG_SLOT_SERVER;
+    let multiplayer = super::records::world_options_mut(world()).mIsMultiplayer;
+    if crate::computer_menu::difficulty_locked() || (multiplayer && !from_host) {
+        crate::cp_engine::log(b"computer change ignored: Lock Difficulty, or not the host's");
+        return;
+    }
+    let Ok(id) = usize::try_from(get_i32(m, 1)) else { return };
+    let Some((choice, ai)) =
+        u64::try_from(get_i32(m, 2)).ok().and_then(|c| Some((c, crate::cp_engine::entry_by_choice(c)?)))
+    else {
+        return;
+    };
+    let Ok(difficulty) = u8::try_from(get_i32(m, 3)) else { return };
+    let Some((player, difficulty_id, old)) = owner.update(std::panic::Location::caller(), |world| {
+        let name_id = world.data().rules.game_options.difficulties.get(usize::from(difficulty))?.name_id;
+        let player = ee_sim::world::WorldView::from_world(world)?.player(id)?.handle();
+        let old = ee_sim::ai::next_game::engine_ai_of(world.player_by_handle(player).filter(|p| p.is_computer())?);
+        ee_sim::cp::difficulty::set_in(world, player, Some(difficulty));
+        Some((player, name_id, old))
+    }) else {
+        return;
+    };
+    let switched = !old.is_empty() && old != ai.id;
+    if switched {
+        crate::ai_host::engine_set_fresh(owner, player as *mut c_void, choice);
+        crate::ai_host::engine_log(&format!(
+            "p{id}: plays the AI '{}' from now on (was '{}')",
+            String::from_utf8_lossy(&ai.id),
+            String::from_utf8_lossy(&old)
+        ));
+    }
+    let string = |id: i64| {
+        let s = new_str();
+        res(&s, id);
+        wstr::bytes(s.0)
+    };
+    let civilization = crate::civilization::profile::Text::Civilization.read(crate::sim_world::cell(), player as u64);
+    let player_name = if civilization.is_empty() { crate::gamecpp::player_name(player as P) } else { civilization };
+    let difficulty_name = string(i64::from(difficulty_id));
+    let text = WStr::with_characters(0x400);
+    if switched {
+        let ai_name = if choice == crate::cp_engine::CHOICE_CLASSIC { string(IDS_COMPUTER) } else { ai.name.clone() };
+        format_into(text.0, &string(IDS_COMPUTER_AI), &[&player_name, &ai_name, &difficulty_name]);
+    } else {
+        format_into(text.0, &string(IDS_COMPUTER_DIFFICULTY), &[&player_name, &difficulty_name]);
+    }
+    wstr::add_chat_player_line(sender(m), &wstr::bytes(text.0));
+}
+
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
 /// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
 /// record (tools/harness/game_session.py SEED_SYMBOL).
@@ -559,6 +624,7 @@ pub fn msg_body(
             // Start loading (the legacy harness's seed pin breaks at its entry)
             msg_start_loading(m, shared);
         }
+        GameMessage::ComputerAi => computer_ai(owner, m),
     }
 }
 

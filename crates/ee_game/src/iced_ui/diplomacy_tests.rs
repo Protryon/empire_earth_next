@@ -10,9 +10,11 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
+#[derive(Default)]
 struct FakeDiplomacyHost {
     current: u32,
     teams_locked: bool,
+    difficulty_locked: bool,
     players: Vec<Option<EeScreensDiplomacyPlayer>>,
     names: Vec<String>,
     civs: Vec<String>,
@@ -62,6 +64,10 @@ impl DiplomacyHost for FakeDiplomacyHost {
     }
 
     fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
+
+    fn difficulty_locked(&mut self) -> bool {
+        self.difficulty_locked
+    }
 }
 
 fn sample_snapshot(teams_locked: bool) -> Snapshot {
@@ -93,6 +99,8 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
                 allied: true,
                 custom_chat: true,
                 tributes: [100, 0, 0, 200, 0],
+                computer: None,
+                chosen: None,
             },
             OpponentRow {
                 row_index: 1,
@@ -105,8 +113,13 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
                 allied: false,
                 custom_chat: false,
                 tributes: [0, 0, 0, 0, 0],
+                computer: None,
+                chosen: None,
             },
         ],
+        difficulties: Vec::new(),
+        computer_ais: Vec::new(),
+        computer_changes: false,
     }
 }
 
@@ -140,6 +153,7 @@ fn snapshot_read_skips_local_and_defeated_players() {
         checkboxes: BTreeMap::from([(20, true), (24, true)]),
         tribute_buttons: BTreeMap::from([(25, 100), (28, 300)]),
         label_numbers: BTreeMap::from([(14, 400), (15, 400), (16, 300), (17, 200), (18, 100)]),
+        ..Default::default()
     };
 
     let snap = Snapshot::read(&mut host);
@@ -155,6 +169,15 @@ fn snapshot_read_skips_local_and_defeated_players() {
     assert!(r.allied);
     assert!(r.custom_chat);
     assert_eq!(r.tributes, [100, 0, 0, 300, 0]);
+}
+
+#[test]
+fn lock_difficulty_offers_no_computer_change() {
+    // a single player (no multiplayer session) may change the computers, unless the game's Lock Difficulty holds
+    let mut host = FakeDiplomacyHost::default();
+    assert!(Snapshot::read(&mut host).computer_changes);
+    host.difficulty_locked = true;
+    assert!(!Snapshot::read(&mut host).computer_changes);
 }
 
 #[test]
@@ -177,8 +200,77 @@ fn update_actions_dispatch_valid_diplomacy_events() {
 
     assert_eq!(d.update(Message::ClearTributes), Some(Action::Event(EE_SCREENS_DS_CLEAR)));
     assert_eq!(d.snapshot().rows[0].tributes, [0; 5]);
-    assert_eq!(d.update(Message::Ok), Some(Action::Event(EE_SCREENS_DS_OK)));
+    assert_eq!(d.update(Message::Ok), Some(Action::Ok { computers: Vec::new() }));
     assert_eq!(d.update(Message::Cancel), Some(Action::Event(EE_SCREENS_DS_CANCEL)));
+}
+
+/// port: the sample with Napoleon the classic computer at Medium, the menu's AIs (the classic at each difficulty, Age
+/// of AI at Hard, Boom at Easy), the changes allowed or not.
+fn computer_snapshot(computer_changes: bool) -> Snapshot {
+    let mut snap = sample_snapshot(false);
+    snap.difficulties = ["Easy", "Medium", "Hard"].map(String::from).to_vec();
+    snap.computer_ais = vec![
+        ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
+        ComputerAi { engine: 3, name: Some("Age of AI".into()), difficulties: vec![2] },
+        ComputerAi { engine: 2, name: Some("Boom".into()), difficulties: vec![0] },
+    ];
+    snap.computer_changes = computer_changes;
+    snap.rows[1].computer = Some(ComputerChoice { engine: 0, difficulty: Some(1) });
+    snap.rows[1].chosen = snap.rows[1].computer;
+    snap
+}
+
+#[test]
+fn a_computer_s_menu_offers_the_lobby_s_computers_and_ok_sends_the_changed_one() {
+    theme::load_test_fonts();
+    let mut d = DiplomacyDialog::new(Assets::synthetic(), computer_snapshot(true));
+    assert_eq!(d.update(Message::ToggleComputerMenu(1)), None);
+    assert_eq!(d.open_menu, Some(1));
+    assert_eq!(d.update(Message::ChooseComputer(1, 3)), None);
+    assert_eq!(d.open_menu, None, "a choice closes the menu");
+    let age_of_ai = ComputerChoice { engine: 3, difficulty: Some(2) };
+    assert_eq!(d.snapshot().rows[1].chosen, Some(age_of_ai));
+    assert_eq!(d.update(Message::ToggleComputerMenu(0)), None);
+    assert_eq!(d.open_menu, None, "a human has none");
+    d.update(Message::ToggleComputerMenu(1));
+    d.update(Message::ToggleComputerMenu(1));
+    assert_eq!(d.open_menu, None, "the box closes its open menu");
+    assert_eq!(d.update(Message::Ok), Some(Action::Ok { computers: vec![(3, age_of_ai)] }));
+    // the classic at Medium again: nothing to send
+    d.update(Message::ChooseComputer(1, 1));
+    assert_eq!(d.update(Message::Ok), Some(Action::Ok { computers: Vec::new() }));
+}
+
+#[test]
+fn a_computer_s_name_cell_opens_its_menu_for_a_player_who_may_change_it() {
+    theme::load_test_fonts();
+    let mut d = DiplomacyDialog::new(Assets::synthetic(), computer_snapshot(true));
+    {
+        let mut ui = simulator(&d);
+        ui.click("Napoleon (Medium)").expect("the computer's name cell");
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ToggleComputerMenu(1)]);
+    }
+    d.update(Message::ToggleComputerMenu(1));
+    {
+        let mut ui = simulator(&d);
+        for line in ["Napoleon (Easy)", "Napoleon (Hard)", "Boom (Easy)"] {
+            ui.find(line).expect(line);
+        }
+        ui.click("Age of AI (Hard)").expect("the menu's line");
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ChooseComputer(1, 3)]);
+    }
+    d.update(Message::ChooseComputer(1, 3));
+    simulator(&d).find("Age of AI (Hard)").expect("the name cell shows the choice");
+
+    let mut d = DiplomacyDialog::new(Assets::synthetic(), computer_snapshot(false));
+    {
+        let mut ui = simulator(&d);
+        ui.find("Napoleon (Medium)").expect("the computer's AI and difficulty, read only");
+        let _ = ui.click("Napoleon (Medium)");
+        assert_eq!(ui.into_messages().count(), 0);
+    }
+    assert_eq!(d.update(Message::ToggleComputerMenu(1)), None);
+    assert_eq!(d.open_menu, None);
 }
 
 #[test]

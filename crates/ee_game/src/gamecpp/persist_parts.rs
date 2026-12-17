@@ -40,6 +40,8 @@ const PP_ENGINE_CLASSIC: u8 = crate::cp_engine::EECPEngineKind::kEECPEngineClass
 const PP_ENGINE_NEXT: u8 = crate::cp_engine::EECPEngineKind::kEECPEngineNext as u8;
 /// The bytes a saved script state may hold (64 MB).
 const PP_STATE_LIMIT: u32 = 64 << 20;
+/// port: a computer's own difficulty in a save when it has none (the game's)
+const PP_NO_DIFFICULTY: u8 = 0xff;
 /// The error of a helper not loaded (GetLocalPlayerIndex, GetPlayers).
 const PP_NOT_LOADED: i64 = 13;
 
@@ -315,6 +317,20 @@ fn load_player(
     } else {
         None
     };
+    // port: from 0.286 the computer's own difficulty (0xff: none, the game's; EESaveHasComputerDifficulty)
+    if kind == 1 && cp != 0 && ee_sim::save_versions::EESaveHasComputerDifficulty(major, minor) {
+        let mut difficulty = PP_NO_DIFFICULTY;
+        let status = file.read_u8(&mut difficulty);
+        if status != PF_OK {
+            return Err(status);
+        }
+        let own = (difficulty != PP_NO_DIFFICULTY).then_some(difficulty);
+        owner.update(std::panic::Location::caller(), |world| {
+            if let Some(cp) = world.player_by_handle_mut(cp as u64).and_then(|p| p.computer_mut()) {
+                cp.objects.mOwnDifficulty = own;
+            }
+        });
+    }
     Ok(StagedPlayer { player: pl, script })
 }
 
@@ -396,6 +412,13 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
             let mut bytes = Vec::new();
             ee_sim::ai::units_bind::units_save(owner, ee_sim::ai::CpHandle::from(cp as u64), &mut bytes);
             r = write_block(file, &bytes);
+        }
+        if r == PF_OK && kind == 1 {
+            // port: the computer's own difficulty (Load: from 0.286)
+            let own = owner.inspect(std::panic::Location::caller(), |world| {
+                world.player_by_handle(cp as u64).and_then(|p| p.computer()).and_then(|cp| cp.objects.mOwnDifficulty)
+            });
+            r = file.write_u8(own.unwrap_or(PP_NO_DIFFICULTY));
         }
         i += 1;
     }

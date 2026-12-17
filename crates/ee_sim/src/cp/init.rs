@@ -17,6 +17,12 @@ use super::fields::EeCpFields;
 
 pub use ee_data::tables::{EeDataCpBehavior as EeCpBehavior, EE_DATA_CP_BEHAVIORS as EE_CP_BEHAVIORS};
 
+/// `EEDifficultyAILevel`: the computer players' level (0 easy .. 2 hard) of a difficulty, an index into
+/// gameoptions.yaml `difficulties` (the game's, or port: a computer seat's own); past the list, the difficulty itself.
+pub fn ai_level(rules: &ee_data::rules::Rules, difficulty: u32) -> i32 {
+    rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32)
+}
+
 /// `Init`'s values into `p`: `difficulty` is the lobby's AI level, `cheat_cost` whether the cost cheat is on;
 /// `table` is the behaviour table's [`EE_CP_BEHAVIORS`] records.
 pub fn init(p: &mut EeCpFields, table: &[EeCpBehavior], difficulty: i32, player_id: u32, cheat_cost: bool) {

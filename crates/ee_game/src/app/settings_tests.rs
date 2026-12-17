@@ -115,7 +115,7 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     read(&mut f, &mut t, &mut s, &d, false);
     read(&mut f, &mut t, &mut s, &d, true);
     assert_eq!(s.settings, EeAppSettingsFields::default());
-    assert_eq!(f.writes.len(), 61 + 17);
+    assert_eq!(f.writes.len(), 61 + 18); // the game options' rows: the original's 17, the port's Lock Difficulty
     assert_eq!(&f.writes[..3], &["player.name", "player.computer_difficulty", "display.screen"]);
     assert_eq!(f.writes[61], "game_options.map.size");
     assert_eq!(f.get("display", "window_width").unwrap(), "0");

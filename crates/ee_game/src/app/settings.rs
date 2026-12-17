@@ -365,6 +365,7 @@ fn option_rows() -> Vec<Row> {
         flag("game_options", "allow_custom_civs", o_bool!(mAllowCustomCivs)),
         flag("game_options", "lock_teams", o_bool!(mLockTeams)),
         flag("game_options", "lock_speed", o_bool!(mLockSpeed)),
+        flag("game_options", "lock_difficulty", o_bool!(mLockDifficulty)),
         flag("game_options", "cheat_codes", o_bool!(mCheatCodes)),
         flag("game_options", "victory_allowed", o_bool!(mVictory)),
     ]
@@ -686,6 +687,7 @@ pub fn last_options_default(o: &mut EeAppOptionsFields, epochs: i32) {
     o.mAllowCustomCivs = true;
     o.mLockTeams = false;
     o.mLockSpeed = false;
+    o.mLockDifficulty = false;
     o.mCheatCodes = true;
     o.mVictory = true;
 }

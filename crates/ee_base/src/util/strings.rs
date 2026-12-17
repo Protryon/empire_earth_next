@@ -33,7 +33,9 @@ mod tests {
 
     /// FNV-1a 64 over every row (the id little-endian, the bytes, the NUL), as the generated C++ table gave it
     /// (`LanguageStrings.cpp` at 307aea23, decoded from its C literals: 3,773 strings), plus the strings added since
-    /// in Language.rc: 33176 "Filter..." (the trigger editor's effect palette).
+    /// in Language.rc: 33176 "Filter..." (the trigger editor's effect palette), 33177 "%s (computer): difficulty
+    /// changed to %s" and 33178 "%s (computer): AI changed to %s (%s)" (port: a computer's difficulty or AI changed in
+    /// the game, %s its civilization), 33179 "Lock Difficulty" (port: the LAN lobby's option).
     #[test]
     fn table_equals_the_cpp_table() {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -42,8 +44,8 @@ mod tests {
                 h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
             }
         }
-        assert_eq!(STRINGS.len(), 3774);
-        assert_eq!(h, 0xcf1e_1120_98ee_15a4);
+        assert_eq!(STRINGS.len(), 3777);
+        assert_eq!(h, 0x202a_bc2e_bc5d_6b97);
     }
 
     #[test]

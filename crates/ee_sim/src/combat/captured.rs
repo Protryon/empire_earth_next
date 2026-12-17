@@ -527,11 +527,20 @@ pub(super) fn attack_factor_in(
                     && w.player_by_handle(handle)
                         .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
             };
-            let difficulty = match view {
+            let game = match view {
                 Some(view) => Some(view.game_options().get().mDifficulty),
                 None => w.standalone_options.as_ref().map(|options| options.mDifficulty),
             };
-            if let Some(rule) = difficulty.and_then(|d| w.data.rules.game_options.difficulties.get(d as usize)) {
+            // port: a hit between a human and a computer scales by the computer's own difficulty
+            let own = |handle| w.player_by_handle(handle).and_then(crate::cp::difficulty::own);
+            let difficulty = game.map(|game| {
+                crate::cp::difficulty::of_hit(
+                    game as usize,
+                    (human(p, players[0]), own(p)),
+                    (human(q, players[1]), own(q)),
+                )
+            });
+            if let Some(rule) = difficulty.and_then(|d| w.data.rules.game_options.difficulties.get(d)) {
                 input.has_rule = 1;
                 input.scale_human_target = w.data.rule_float(&rule.scale_human_target);
                 input.scale_human_attacker = w.data.rule_float(&rule.scale_human_attacker);

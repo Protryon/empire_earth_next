@@ -527,6 +527,7 @@ pub fn send_full_player_information(server: P, options: P) {
         mSlot: from.mSlot,
         mB36: from.mB36,
         mEngine: from.mEngine,
+        mComputerDifficulty: from.mComputerDifficulty,
         ..crate::app::game_options::player_default()
     };
     let name = wstr::bytes(sd::player_name_of(options));

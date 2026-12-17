@@ -212,8 +212,10 @@ pub const EE_NETMSG_UNSELECT_ALL_UNITS: u32 = 101;
 pub const EE_NETMSG_UPDATE_PING_STAT: u32 = 102;
 /// `EEMZoomInfo`
 pub const EE_NETMSG_ZOOM_INFO: u32 = 103;
+/// port: `EEMComputerAI` (the port's classes follow the original's, so their ids stay)
+pub const EE_NETMSG_COMPUTER_AI: u32 = 104;
 
-pub const CLASS_COUNT: usize = 104;
+pub const CLASS_COUNT: usize = 105;
 
 pub static CLASSES: [MsgClass; CLASS_COUNT] = [
     MsgClass {
@@ -423,8 +425,9 @@ pub static CLASSES: [MsgClass; CLASS_COUNT] = [
             Field::new("mVictory", Bool),
             Field::new("mWondersForVictory", I32),
             Field::new("mMapType", WStr),
+            Field::new("mLockDifficulty", Bool), // port: Lock Difficulty, after the original's members
         ],
-        import_fields: 20,
+        import_fields: 21,
     },
     MsgClass {
         name: "EEMFullPlayerInformation",
@@ -442,8 +445,9 @@ pub static CLASSES: [MsgClass; CLASS_COUNT] = [
             Field::new("mIsLocal", Bool),
             Field::new("mB42", Bool),
             Field::new("mEngine", I32),
+            Field::new("mComputerDifficulty", I32),
         ],
-        import_fields: 13,
+        import_fields: 14,
     },
     MsgClass {
         name: "EEMGameOptions",
@@ -869,10 +873,22 @@ pub static CLASSES: [MsgClass; CLASS_COUNT] = [
         fields: &[Field::new("mFastSelectionID", U8), Field::new("mZoom", F32)],
         import_fields: 2,
     },
+    // port: a computer player's AI and own difficulty changed in the game (the lobby's engine choice,
+    // `EEGameOptionsPlayer::mEngine`; a gameoptions.yaml `difficulties` index)
+    MsgClass {
+        name: "EEMComputerAI",
+        fields: &[
+            Field::new("mFastSelectionID", U8),
+            Field::new("mPlayerID", I32),
+            Field::new("mEngine", I32),
+            Field::new("mDifficulty", I32),
+        ],
+        import_fields: 4,
+    },
 ];
 
 /// (message type, class) for every type the game's factory builds (`EEMessage::BuildEEMessage`)
-pub static TYPES: [(u8, u32); 107] = [
+pub static TYPES: [(u8, u32); 108] = [
     (0x41, EE_NETMSG_EDICT_PROPOSAL),
     (0x42, EE_NETMSG_EDICT_VOTE),
     (0x43, EE_NETMSG_NEW_EDICT_ENACTED),
@@ -980,4 +996,5 @@ pub static TYPES: [(u8, u32); 107] = [
     (0xac, EE_NETMSG_GO_FANATIC),
     (0xad, EE_NETMSG_J_I_T_MANUFACTURING),
     (0xae, EE_NETMSG_EXCHANGE_RESOURCES),
+    (0xaf, EE_NETMSG_COMPUTER_AI), // port
 ];

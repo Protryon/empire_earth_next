@@ -151,6 +151,12 @@ pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHan
     display_engine(engine_ai_in(owner, me))
 }
 
+/// port: a computer player's AI id (empty: none yet), as the Diplomacy screen shows it.
+pub fn engine_ai_of(player: &crate::world::Player) -> Vec<u8> {
+    let Some(cp) = player.computer() else { return Vec::new() };
+    LiveNext::existing(&cp.objects).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
+}
+
 pub(crate) fn engine_name_of(player: &crate::world::Player) -> Vec<u8> {
     let ai = LiveNext::existing(&player.computer().expect("computer player").objects)
         .map(|state| state.apply(|s| s.ai.clone()))

@@ -12,8 +12,10 @@
 //! (`Options::file_name`). The host picks the file in the staging room (`game_files`: the list, and a saved game's
 //! seats as the original's `EELobbySetupSavedGame` set them, so room slot `i` is the saved game's player `i`).
 //!
+//! port: a computer slot's AI and own difficulty go to its game player (`mEngine`, `mComputerDifficulty`), and the
+//! room's Lock Difficulty to the game's options (`mLockDifficulty`).
+//!
 //! Not carried, as the game has nowhere to put them:
-//! - a computer slot's own difficulty: the game's options have the one `Difficulty` (the room's), no per-player one;
 //! - civilizations: a game player record (`EEGameOptionsPlayer`) has no civilization; the game's own civilization
 //!   choice at the start (custom civilizations allowed or not) stands, as on the LAN.
 
@@ -48,6 +50,8 @@ pub struct Options {
     pub lock_teams: bool,
     pub lock_speed: bool,
     pub victory: bool,
+    /// port: Lock Difficulty (the host alone changes a computer in the game, and not under the lock)
+    pub lock_difficulty: bool,
     /// A scenario's or saved game's file name (the game's map type then, as the LAN's `OptionMapTypeName`); `None`:
     /// a random map, from `map_type`'s generator.
     pub file_name: Option<String>,
@@ -64,11 +68,22 @@ pub struct Player {
     /// The team and starting citizens of a human or computer (`None` citizens: the game's default).
     pub team: Option<u32>,
     pub is_local: bool,
+    /// port: a computer's AI (the lobby's engine choice) and own difficulty (None: the game's).
+    pub engine: u32,
+    pub computer_difficulty: Option<u8>,
 }
 
 impl Player {
     fn none() -> Self {
-        Self { kind: 4, name: String::new(), color: None, team: None, is_local: false }
+        Self {
+            kind: 4,
+            name: String::new(),
+            color: None,
+            team: None,
+            is_local: false,
+            engine: 0,
+            computer_difficulty: None,
+        }
     }
 
     /// Whether the player is a person who connects (a human or an observer).
@@ -122,6 +137,7 @@ pub fn options(settings: &ee_lobby_api::GameSettings) -> Options {
         lock_teams: flag("lock_teams", d.lock_teams),
         lock_speed: flag("lock_speed", d.lock_speed),
         victory: flag("victory_allowed", d.victory_allowed),
+        lock_difficulty: flag("lock_difficulty", false),
         file_name,
     }
 }
@@ -160,15 +176,20 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
     let mut players: Vec<Player> = seats
         .iter()
         .map(|slot| match (slot.kind, &slot.user) {
-            (SlotKind::Computer, _) => {
-                Player { kind: 0, name: String::new(), color: None, team: Some(u32::from(slot.team)), is_local: false }
-            }
+            (SlotKind::Computer, _) => Player {
+                kind: 0,
+                team: Some(u32::from(slot.team)),
+                engine: slot.computer_engine.map_or(0, u32::from),
+                computer_difficulty: slot.computer_difficulty,
+                ..Player::none()
+            },
             (SlotKind::Human, Some(user)) => Player {
                 kind: 1,
                 name: user.name.clone(),
                 color: Some(u32::from(slot.color.unwrap_or(slot.index))),
                 team: Some(u32::from(slot.team)),
                 is_local: &user.id == me,
+                ..Player::none()
             },
             _ => Player::none(),
         })
@@ -178,9 +199,8 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
     players.extend(observers.iter().filter_map(|slot| slot.user.as_ref()).map(|user| Player {
         kind: 2,
         name: user.name.clone(),
-        color: None,
-        team: None,
         is_local: &user.id == me,
+        ..Player::none()
     }));
     players.resize(GAME_PLAYERS, Player::none());
     let name = players.iter().find(|player| player.is_local).map(|player| player.name.clone())?;
@@ -316,6 +336,7 @@ pub(crate) mod session {
         options.mLockTeams = o.lock_teams;
         options.mLockSpeed = o.lock_speed;
         options.mVictory = o.victory;
+        options.mLockDifficulty = o.lock_difficulty;
     }
 
     /// Each player written to its slot of the options. With a game file each player's loaded type is its type.
@@ -336,6 +357,11 @@ pub(crate) mod session {
                     fields.mTeam = team;
                     fields.mStartingCitizens = citizens;
                 }
+            }
+            if player.kind == 0 {
+                // port: the computer's AI and own difficulty
+                fields.mEngine = player.engine;
+                fields.mComputerDifficulty = player.computer_difficulty;
             }
             fields.mSlot = index as u32;
             fields.mIsLocal = player.is_local;

@@ -1153,6 +1153,13 @@ components:
         kind: { $ref: "#/components/schemas/SlotKind" }
         user: { $ref: "#/components/schemas/UserSummary" }
         computerDifficulty: { type: integer, format: int32, minimum: 0 }
+        computerEngine:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            port: a computer's AI, the game's engine choice (0 the classic, 1 random, 2 + k the AI manifest's entry k;
+            none: the classic).
         team: { type: integer, format: int32, minimum: 0, description: 0 = no team. }
         color: { type: integer, format: int32, minimum: 0, description: An index into the game's player colours. }
         civilization: { type: [string, "null"], description: "The civilization's name; null: the default." }
@@ -1168,6 +1175,13 @@ components:
       properties:
         kind: { $ref: "#/components/schemas/SlotKind" }
         computerDifficulty: { type: integer, format: int32, minimum: 0 }
+        computerEngine:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            port: a computer's AI, the game's engine choice (0 the classic, 1 random, 2 + k the AI manifest's entry k;
+            none: the classic).
         team: { type: integer, format: int32, minimum: 0 }
         color: { type: integer, format: int32, minimum: 0 }
         civilization: { type: [string, "null"], description: "Null: back to the default civilization." }

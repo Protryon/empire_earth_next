@@ -365,6 +365,7 @@ pub(crate) fn new_full_options() -> P {
         i(o.mVictory as i64),
         i(o.mWondersForVictory as i32 as i64),
         EeGamecppMrValue::string(&map_name),
+        i(o.mLockDifficulty as i64), // port
     ];
     new_record(EEMessageID::kMessageFullGameOptions as u8, &values)
 }
@@ -386,6 +387,7 @@ pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> P {
         i(p.mIsLocal as i64),
         i(p.mB36 as i64),
         i(p.mEngine as i32 as i64),
+        i(p.mComputerDifficulty.map_or(-1, i64::from)),
     ];
     new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values)
 }

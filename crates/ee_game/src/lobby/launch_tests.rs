@@ -133,18 +133,24 @@ fn observers_follow_the_seats_and_connect() {
 }
 
 #[test]
-fn per_slot_difficulty_and_civilization_are_not_carried() {
+fn a_computer_s_ai_and_own_difficulty_and_the_lock_are_carried_a_civilization_is_not() {
     let s = staging(
         json!([
             {"index": 0, "kind": "human", "user": user("user_host", "Host"), "team": 1, "civilization": "Rome",
              "ready": true, "hasFiles": true},
-            {"index": 1, "kind": "computer", "computerDifficulty": 3, "team": 2, "civilization": "Greece",
-             "ready": true, "hasFiles": true}
+            {"index": 1, "kind": "computer", "computerDifficulty": 3, "computerEngine": 2, "team": 2,
+             "civilization": "Greece", "ready": true, "hasFiles": true},
+            {"index": 2, "kind": "computer", "ready": true, "hasFiles": true}
         ]),
-        json!({"difficulty": 1}),
+        json!({"difficulty": 1, "flags": {"lock_difficulty": true}}),
     );
     let plan = plan(&s, &id("user_host")).unwrap();
-    assert_eq!(plan.options.difficulty, 1, "the game's one difficulty is the room's");
+    assert_eq!(plan.options.difficulty, 1, "the game's difficulty is the room's");
+    assert!(plan.options.lock_difficulty);
     let computer = &plan.players[1];
     assert_eq!((computer.kind, computer.team, computer.color), (0, Some(2), None));
+    assert_eq!((computer.engine, computer.computer_difficulty), (2, Some(3)));
+    let plain = &plan.players[2];
+    assert_eq!((plain.engine, plain.computer_difficulty), (0, None), "the classic at the game's difficulty");
+    assert!(!options(&ee_lobby_api::GameSettings::default()).lock_difficulty, "no lock unless the room sets it");
 }

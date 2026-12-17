@@ -545,6 +545,12 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
                 choice as u64,
             );
             engines[i as usize] = choice as u32 as i32;
+            if let Some(difficulty) = slot_fields(l.slot.0).mComputerDifficulty {
+                // port: the seat's own difficulty in place of the game's (the record is made; the AI starts later)
+                owner.update(std::panic::Location::caller(), |world| {
+                    ee_sim::cp::difficulty::set_in(world, computer as u64, Some(difficulty));
+                });
+            }
             pl = computer;
         } else {
             if kind == 2 {

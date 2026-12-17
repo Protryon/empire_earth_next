@@ -40,6 +40,7 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
         15 => o.mLockSpeed = v != 0,
         16 => o.mCheatCodes = v != 0,
         17 => o.mVictory = v != 0,
+        18 => o.mLockDifficulty = v != 0, // port: EEMFullGameOptions' last member
         _ => return false,
     }
     true
@@ -251,6 +252,9 @@ mod tests {
         assert!(option(&mut o, 0, 2));
         assert_eq!(o.mLoadType, 2);
         assert!(!option(&mut o, 2, 1));
-        assert!(!option(&mut o, 18, 1));
+        // port: 18 is EEMFullGameOptions' Lock Difficulty; nothing past it
+        assert!(option(&mut o, 18, 1));
+        assert!(o.mLockDifficulty);
+        assert!(!option(&mut o, 19, 1));
     }
 }
