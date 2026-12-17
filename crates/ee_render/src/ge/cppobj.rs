@@ -42,20 +42,15 @@ impl CppCounted {
         Self { kind, rust: Cell::new(std::ptr::null_mut()), logical_shift: Cell::new(0) }
     }
 
-    /// A new object's handle (one reference): the `Arc`'s data pointer. Its Rust object is set with [`Self::adopt`].
+    /// A new object of `kind` (one reference), its Rust object made by `rust` from the object's handle (the `Arc`'s
+    /// data pointer).
     // the `Arc` is a strong count, not a share between threads: its handle crosses no thread with a live borrow
     #[allow(clippy::arc_with_non_send_sync)]
-    fn into_handle(self) -> usize {
-        Arc::into_raw(Arc::new(self)).expose_provenance()
-    }
-
-    /// Sets the Rust object of the object just made at `handle`.
-    ///
-    /// # Safety
-    /// `handle` is from [`Self::into_handle`], still referenced.
-    #[cfg(not(test))]
-    unsafe fn adopt(handle: usize, rust: *mut c_void) {
-        (*std::ptr::with_exposed_provenance::<CppCounted>(handle)).rust.set(rust);
+    fn make(kind: CountedKind, rust: impl FnOnce(usize) -> *mut c_void) -> Shared {
+        let object = Arc::new(Self::new(kind));
+        let handle = Arc::as_ptr(&object).expose_provenance();
+        object.rust.set(rust(handle));
+        Shared(NonNull::new(Arc::into_raw(object).cast_mut()).expect("an Arc"))
     }
 }
 
@@ -93,6 +88,12 @@ impl Shared {
     /// The object's address.
     pub fn handle(self) -> usize {
         self.0.as_ptr().expose_provenance()
+    }
+
+    /// The object's pointer (`GETexture*`, `GESurface*`), its provenance kept.
+    #[cfg(not(test))]
+    fn pointer(self) -> *mut c_void {
+        self.0.as_ptr().cast()
     }
 
     fn header<'a>(self) -> &'a CppCounted {
@@ -346,22 +347,24 @@ pub mod made {
     /// last reference destroys the object ([`CppCounted`]'s drop).
     #[cfg(not(test))]
     pub fn texture_make(manager: *mut c_void) -> *mut c_void {
+        texture_shell_make(manager).0.pointer()
+    }
+
+    /// [`texture_make`]'s shell.
+    #[cfg(not(test))]
+    fn texture_shell_make(manager: *mut c_void) -> TextureShell {
         use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
-        let b = CppCounted::new(CountedKind::Texture).into_handle();
-        let texture = EeGeTexture::new(&GameTextureHost, b, manager as usize);
-        // SAFETY: the object was just made
-        unsafe { CppCounted::adopt(b, Box::into_raw(texture).cast()) };
-        std::ptr::with_exposed_provenance_mut(b)
+        TextureShell(CppCounted::make(CountedKind::Texture, |owner| {
+            Box::into_raw(EeGeTexture::new(&GameTextureHost, owner, manager as usize)).cast()
+        }))
     }
 
     /// `new GETexture(surface, manager)`.
     #[cfg(not(test))]
     pub fn texture_make_on_surface(surface: SurfaceShell, manager: *mut c_void) -> *mut c_void {
-        let b = texture_make(manager);
-        // SAFETY: the texture just made, one reference held
-        let texture = unsafe { TextureShell::from_handle(b as usize) }.expect("a texture");
+        let texture = texture_shell_make(manager);
         texture.get().construct_on_surface(surface.handle());
-        b
+        texture.0.pointer()
     }
 
     /// `new GESurface(gx_surface, desc, parent)`.
@@ -371,12 +374,11 @@ pub mod made {
         desc: &crate::dx7::api::SurfaceDescription,
         parent: *mut c_void,
     ) -> *mut c_void {
-        let b = CppCounted::new(CountedKind::Surface).into_handle();
-        let owner = std::ptr::with_exposed_provenance_mut(b);
-        let surface = crate::dx7::surfobj::ee_dx7sf_new(owner, gx_surface, desc, parent);
-        // SAFETY: `b` was just made by `into_handle` and its Rust object is not yet set
-        unsafe { CppCounted::adopt(b, surface.cast()) };
-        owner
+        let surface = CppCounted::make(CountedKind::Surface, |owner| {
+            crate::dx7::surfobj::ee_dx7sf_new(std::ptr::with_exposed_provenance_mut(owner), gx_surface, desc, parent)
+                .cast()
+        });
+        surface.pointer()
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
@@ -421,18 +423,8 @@ pub mod testing {
     use super::*;
 
     /// A counted object around a Rust object the test keeps (one reference).
-    pub fn new_counted(rust: *mut c_void) -> usize {
-        let object = CppCounted::new(CountedKind::Borrowed);
-        object.rust.set(rust);
-        object.into_handle()
-    }
-
-    /// Gives back the test's reference to an object from [`new_counted`] (not its Rust object).
-    ///
-    /// # Safety
-    /// `cpp` is from [`new_counted`] and not used again.
-    pub unsafe fn delete_counted(cpp: usize) {
-        Shared::from_handle(cpp).expect("a counted object").release();
+    pub fn new_counted(rust: *mut c_void) -> Shared {
+        CppCounted::make(CountedKind::Borrowed, |_| rust)
     }
 }
 
@@ -444,16 +436,17 @@ mod tests {
     #[test]
     fn counted_objects_hold_their_rust_object_after_the_count() {
         let mut target = 7u32;
-        let cpp = new_counted(std::ptr::from_mut(&mut target).cast());
+        let shared = new_counted(std::ptr::from_mut(&mut target).cast());
         unsafe {
-            let shared = Shared::from_handle(cpp).unwrap();
+            assert_eq!(Shared::from_handle(shared.handle()), Some(shared));
             assert_eq!(*shared.object().cast::<u32>(), 7);
-            assert_eq!(shared.count(), 1);
-            shared.reference();
-            assert_eq!(shared.count(), 2);
             assert!(Shared::from_handle(0).is_none());
-            delete_counted(cpp);
         }
+        assert_eq!(shared.count(), 1);
+        shared.reference();
+        assert_eq!(shared.count(), 2);
+        shared.release();
+        shared.release();
         let mut slot = std::ptr::from_mut(&mut target);
         let handle = std::ptr::from_mut(&mut slot).expose_provenance();
         unsafe {
