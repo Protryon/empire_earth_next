@@ -13,8 +13,7 @@ use ee_base::math::{types::Ge3DPoint, um::floor};
 #[cfg(not(test))]
 use crate::{
     units::{
-        cu_body, group_host::GameGroups, selection, step::UnitStep, u12a_small, uck_dispatch, uck_kinds, unit_calls,
-        uu_reads::VolcanoSite, waypoints,
+        cu_body, group_host::GameGroups, selection, u12a_small, uck_kinds, unit_calls, uu_reads::VolcanoSite, waypoints,
     },
     world::game_hooks::GameWorld,
 };
@@ -98,37 +97,11 @@ fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
 
 #[cfg(not(test))]
 fn build(step: &mut DisasterStep<'_>) {
-    let owner = step.owner;
-    let Some((class, half)) = owner.inspect(|world| {
-        let row = world.unit_classes().at(step.class.unit_class as usize)?;
-        Some((row.as_handle(), row.fields.mTileSize as f32 * 0.5))
-    }) else {
-        return;
-    };
-    let at = step.links.mTargetLocation;
-    let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
-    matrix[0][3] = at.x - half;
-    matrix[1][3] = at.y - half;
-    matrix[2][3] = step.fields.mHeight - 0.9;
-    let player = i64::from(step.fields.mPlayerNumber as i32);
-    let unit = uck_dispatch::game::create_unit_at(owner, class, 0, Some(matrix), player, 0) as u64;
-    if unit == 0 {
-        return;
-    }
-    let complex = owner.inspect(|world| rec::complex_handle_in(world, unit));
-    cu_body::game::set_built(owner, complex, true, false, true);
-    clear_area(owner, class, at);
-    let old = step.links.mTargetUnit as u64;
-    if old != 0 {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, old);
-    }
-    step.fields.mTargetUnitID = UnitStep::for_owner(owner, unit, |mut actor| {
-        actor.retain().expect("created volcano");
-        actor.id
-    });
-    step.links.mTargetUnit = unit as usize;
-    step.fields.mHasTargetUnit = true;
-    step.commit();
+    use super::calamity_storm::{bind_target, set_built, spawn};
+    let Some((class, unit)) = spawn(step, step.fields.mHeight - 0.9) else { return };
+    set_built(step.owner, unit);
+    clear_area(step.owner, class, step.links.mTargetLocation);
+    bind_target(step, unit);
 }
 
 #[cfg(not(test))]
