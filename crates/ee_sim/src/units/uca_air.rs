@@ -573,30 +573,28 @@ pub(crate) fn carrier_aircraft(h: &mut impl Carrier, unit: u64, plan: CarrierLoa
 }
 
 /// The script, plane and tile lookup belong to the world before transfer.
-/// The callback can change ownership and replace the original plane.
+/// Conversion can replace the original plane.
 struct DeparturePlan {
     tile: [i32; 2],
-    instruction: crate::units::script::AircraftDeparture,
 }
 
 impl DeparturePlan {
-    fn project(
-        position: [f32; 2],
-        instruction: crate::units::script::AircraftDeparture,
-        on_map: impl FnOnce([i32; 2]) -> bool,
-    ) -> Self {
+    fn project(position: [f32; 2], on_map: impl FnOnce([i32; 2]) -> bool) -> Self {
         let mut direction = GeVector { x: position[0], y: position[1], z: 0. };
         direction.normalize();
-        let xy = [floor(direction.x * instruction.distance) as i32, floor(direction.y * instruction.distance) as i32];
-        Self { tile: if on_map(xy) { [NO_TILE; 2] } else { xy }, instruction }
+        let xy = [floor(direction.x * 1000.0) as i32, floor(direction.y * 1000.0) as i32];
+        Self { tile: if on_map(xy) { [NO_TILE; 2] } else { xy } }
     }
 
     #[cfg(not(test))]
     fn read(world: &crate::World, plane: &crate::world::Unit) -> Option<Self> {
-        let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
+        if crate::units::script::registered_command(world, plane.complex.mCommand)
+            != Some(crate::units::script::DEPARTURE)
+        {
+            return None;
+        }
         let location = &plane.physical_model.location.m;
-        let instruction = crate::units::script::departure(&world.scripts, action)?;
-        Some(Self::project([location[0][3], location[1][3]], instruction, |[x, y]| {
+        Some(Self::project([location[0][3], location[1][3]], |[x, y]| {
             let published = crate::world::WorldView::from_world(world).and_then(|v| v.map());
             // Departure accepts the active terrain when the map has
             // not yet been published, but rejects a different published map.
@@ -610,15 +608,8 @@ impl DeparturePlan {
 
 /// `FlyOffMap(unit)`: the leaving plane handed to player 0, fuelled for 1000 s and flown out 1000 tiles along its
 /// direction from the map origin.
-fn fly_off_map<H: UcaRust + ?Sized>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    DeparturePlan { tile: [x, y], instruction }: DeparturePlan,
-) {
-    let plane = (instruction.transfer_to_neutral)(owner, unit);
-    h.edit_unit(plane, UnitEdit::FlightTime(instruction.flight_time_ms as i32));
+fn fly_off_map<H: UcaRust + ?Sized>(h: &mut H, class: u64, plane: u64, DeparturePlan { tile: [x, y] }: DeparturePlan) {
+    h.edit_unit(plane, UnitEdit::FlightTime(1_000_000));
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
     let goal = UcaRust::new_location(h, [fx, fy, 0.], true);
     h.drop_path(plane);
@@ -776,7 +767,8 @@ pub(crate) mod game {
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(queries: crate::units::unit_queries::ActionQueries<'_>) {
         if let Some(plan) = queries.inspect_link(|world, plane| DeparturePlan::read(world, plane?)) {
-            fly_off_map(queries.owner, &mut Game::for_owner(queries.owner), queries.class, queries.unit, plan);
+            let plane = crate::units::uu_body::game::convert(queries.owner, queries.unit, 0, false);
+            fly_off_map(&mut Game::for_owner(queries.owner), queries.class, plane, plan);
         }
     }
 }

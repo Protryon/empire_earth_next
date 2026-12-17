@@ -472,21 +472,13 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
 #[test]
 fn a_plane_leaving_flies_off_the_map() {
     let mut h = Flight::default();
-    let instruction = crate::units::script::AircraftDeparture {
-        distance: 1000.0,
-        flight_time_ms: 1_000_000,
-        transfer_to_neutral: |_, unit| {
-            assert_eq!(unit, 2);
-            70
-        },
-    };
-    let on_map = DeparturePlan::project([3., 4.], instruction, |xy| xy == [600, 800]);
+    let on_map = DeparturePlan::project([3., 4.], |xy| xy == [600, 800]);
     assert_eq!(on_map.tile, [NO_TILE, NO_TILE]);
-    let plan = DeparturePlan::project([3., 4.], instruction, |xy| {
+    let plan = DeparturePlan::project([3., 4.], |xy| {
         h.events.push(Map(xy));
         false
     });
-    fly_off_map(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), &mut h, 1, 2, plan);
+    fly_off_map(&mut h, 1, 70, plan);
     assert_eq!(
         h.events,
         [
