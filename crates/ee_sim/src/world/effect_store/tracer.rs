@@ -2,8 +2,74 @@
 //! endpoints before each step and applies impact before hit, even on expiry.
 
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
+
+/// The shot or shell holds its victim as its attachment. A beam holds the
+/// shooter there and has a second reference to its victim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectileHit {
+    Shot,
+    Beam,
+}
+
+impl ProjectileHit {
+    /// Settle immediately after creating any linked impact and before the
+    /// manager releases the projectile. Linked creation still shares the
+    /// effect handle sequence, so moving settlement to launch is unsafe.
+    pub fn settle(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        attachment: Option<crate::ids::UnitId>,
+        beam_target: Option<crate::ids::UnitId>,
+    ) {
+        let victim = match self {
+            Self::Shot => attachment,
+            Self::Beam => beam_target,
+        };
+        if let Some(victim) = victim {
+            crate::units::cls_status::notify_damage(owner, victim);
+        }
+    }
+}
+
+/// Position and speed are both saved. For new shots the owner must supply
+/// the actual weapon tag and sampled model endpoint in the launch path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotFlight {
+    pub position: f32,
+    pub speed: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShotStep {
+    Travel(Ge3DPoint),
+    Hit(ProjectileHit),
+    Expand,
+    Finished,
+}
+
+impl ShotFlight {
+    pub fn launch(path: &Ge3DLine, duration: u32) -> Self {
+        let speed = (duration as f32 * 0.00001) / path.direction.magnitude();
+        Self { position: 0.0, speed }
+    }
+
+    /// Crossing the endpoint hits at the previous position. An exact
+    /// landing still travels for this tick. Pulse cannon balls never hit.
+    pub fn step(&mut self, path: &Ge3DLine, tick_time: f32, pulse_ball: bool) -> ShotStep {
+        self.position += tick_time * self.speed;
+        if self.position <= 1.0 {
+            ShotStep::Travel(path.point_at(self.position))
+        } else if !pulse_ball {
+            ShotStep::Hit(ProjectileHit::Shot)
+        } else if self.position < 1.5 {
+            ShotStep::Expand
+        } else {
+            ShotStep::Finished
+        }
+    }
+}
 
 /// `Aim`'s result: the beam's transformation (`SetTransformation`) and length (`mLength`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -85,7 +151,7 @@ pub struct TracerTick {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TracerEvents {
     pub impact: bool,
-    pub hit: bool,
+    pub hit: Option<ProjectileHit>,
     pub finished: bool,
 }
 
@@ -130,7 +196,7 @@ impl Tracer {
                 self.impact_created = true;
             }
             if t.has_target && previous <= t.hit_age && t.hit_age <= self.age {
-                events.hit = true;
+                events.hit = Some(ProjectileHit::Beam);
             }
             if self.age > 1.0 {
                 events.finished = true;
@@ -198,8 +264,8 @@ mod tests {
         let seen: Vec<_> = (0..12).map(|_| beam.step(&t)).collect();
         assert!(seen[2].impact);
         assert_eq!(seen.iter().filter(|e| e.impact).count(), 1);
-        assert!(seen[5].hit);
-        assert_eq!(seen.iter().filter(|e| e.hit).count(), 1);
+        assert_eq!(seen[5].hit, Some(ProjectileHit::Beam));
+        assert_eq!(seen.iter().filter(|e| e.hit.is_some()).count(), 1);
         assert!(seen[10].finished);
         assert!(seen[..9].iter().all(|e| !e.finished));
     }
@@ -209,9 +275,9 @@ mod tests {
         let mut beam = Tracer { timed: true, ..Default::default() };
         let t = TracerTick { hit_age: 0.5, tick_time: 250.0, ..tick() };
         assert_eq!(beam.step(&t), TracerEvents::default());
-        assert_eq!(beam.step(&t), TracerEvents { impact: true, hit: true, finished: false });
+        assert_eq!(beam.step(&t), TracerEvents { impact: true, hit: Some(ProjectileHit::Beam), finished: false });
         assert_eq!(beam.age, 0.5);
-        assert!(beam.step(&t).hit);
+        assert_eq!(beam.step(&t).hit, Some(ProjectileHit::Beam));
         assert!(!beam.step(&t).finished);
         assert!(beam.step(&t).finished);
     }
@@ -222,7 +288,7 @@ mod tests {
         let t = TracerTick { has_target: false, has_impact: false, ..tick() };
         for _ in 0..12 {
             let events = beam.step(&t);
-            assert!(!events.hit && !events.impact);
+            assert!(events.hit.is_none() && !events.impact);
         }
     }
 }
