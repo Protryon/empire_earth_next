@@ -56,6 +56,16 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
     without one they show no server). WON's Internet stack is no longer reached from the menu. Left: lane J's
     service behind the seam,
     the launch over the relay (`take_launches`), password reset by email, a harness run with a server.
+- **Gaps closed (2026-12-17, branch `lobby-p`):**
+  - `lobby.ca_file` reaches the relay: `RelayOptions::for_settings` trusts the file's certificates besides the webpki
+    roots (as the REST client does), and `relay_host::install` uses the game's settings when given no TLS config.
+  - `/clear` at the chat log's 500-line cap: the screens' chat lines carry their number in the service's log
+    (`LobbyState::chat_dropped`), so a clear stays a clear of the lines before it while the log drops its oldest.
+  - The OpenAPI document lists every status each handler answers (checked handler by handler); the statuses any
+    request can get (429 at the per-address ceiling, 413 over the body limit, 401 without a token) are in its
+    description.
+  - `lan_game.py --internet-smoke` (WON's simulated Internet lobby) is removed; `internet_game.py` is the Internet
+    lobby's harness.
 
 ## Goal
 
