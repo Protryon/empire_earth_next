@@ -290,14 +290,8 @@ impl PmHost for Game<'_> {
             true,
         );
     }
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
-        crate::units::u12a_small::set_location_xy(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
-            x,
-            y,
-            true,
-        );
+    fn push_to(&mut self, obj: u64, push: super::pm::PushMove) -> super::pm::PushResult {
+        super::u12a_small::push_to(&mut super::cu_body::game::Game::for_owner(self.owner), obj, push)
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::uu_body::game::update_tile(self.owner, obj, &t.m);
@@ -358,12 +352,6 @@ impl PmHost for Game<'_> {
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(self.owner, obj, |u| u.command_type())
-    }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
-        super::step::UnitStep::for_owner(self.owner, obj, |mut step| {
-            let at = step.finish_push(started_shuffle, elapsed, on_ground)?;
-            (!is_swimming_in(step.world, obj)).then_some(at)
-        })
     }
     fn fall_tile(&mut self, fall: super::pm::AircraftFall, at: &mut Ge3DPoint) -> u64 {
         rec::MapSource::Active(0)

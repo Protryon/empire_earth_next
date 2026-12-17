@@ -202,10 +202,26 @@ impl PmHost for World {
         u.location.m[1][3] = p.y;
         u.location.m[2][3] = p.z;
     }
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
+    fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult {
         let u = self.u(obj);
-        u.location.m[0][3] = x;
-        u.location.m[1][3] = y;
+        u.location.m[0][3] = push.xy[0];
+        u.location.m[1][3] = push.xy[1];
+        let action = push.apply(&mut u.cx, u.command == ACTION_IDLE, u.class.inner_collision_sphere);
+        let point = match push.kind {
+            PushKind::Base { on_ground, .. } => {
+                let frame = if action == PushAnimation::StartShuffle {
+                    u.cx.mAnimation = 0xd;
+                    Some(400)
+                } else {
+                    None
+                };
+                finish_push(&mut u.cx, frame, push.elapsed);
+                on_ground.then(|| position(&u.location))
+            }
+            PushKind::Helicopter => None,
+            PushKind::Submerged => Some(position(&u.location)),
+        };
+        PushResult { point, stopped: action == PushAnimation::Stopped }
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         self.u(obj).location = *t;
@@ -250,11 +266,6 @@ impl PmHost for World {
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
-        finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
-        on_ground.then(|| position(&self.u(obj).location))
-    }
-
     fn motion_goal(&mut self, obj: u64) -> MotionGoal {
         let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
@@ -1241,6 +1252,32 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
     assert_eq!(StepTile::read(&world, map, handle, [0, 0]), StepTile::Current);
+}
+
+#[test]
+fn pushes_sample_the_post_move_radius_and_pause_for_shuffle_only_on_idle() {
+    let mut cx = EeUnitsComplexUnitFields {
+        mCurrentPhysicsAction: 5,
+        mAngularVelocity: GeOrientation { yaw: 3., ..Default::default() },
+        mCollisionRadius: 0.5,
+        ..Default::default()
+    };
+    let mut movement = PushMove { xy: [4., 5.], elapsed: 0.5, kind: PushKind::Submerged };
+    movement.apply(&mut cx, false, 2.);
+    assert_eq!((cx.mAngularVelocity.yaw, cx.mCollisionResolutionCount), (3., 0.5));
+    movement.kind = PushKind::Helicopter;
+    movement.apply(&mut cx, false, 2.);
+    assert_eq!((cx.mAngularVelocity.yaw, cx.mCollisionResolutionCount), (0., 1.));
+    movement.kind = PushKind::Base { time: 2., past_move: true, on_ground: true };
+    cx.mCurrentPhysicsAction = 1;
+    cx.mAnimation = 7;
+    assert_eq!(movement.apply(&mut cx, false, 0.), PushAnimation::Continue);
+    assert_eq!(movement.apply(&mut cx, true, 0.), PushAnimation::StartShuffle);
+    assert_eq!(cx.mCollisionResolutionCount, 2.);
+    cx.mAnimation = 0xd;
+    cx.mIsAnimationPaused = true;
+    assert_eq!(movement.apply(&mut cx, true, 0.), PushAnimation::Continue);
+    assert!(!cx.mIsAnimationPaused);
 }
 
 #[test]
