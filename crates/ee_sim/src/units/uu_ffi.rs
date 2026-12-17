@@ -8,6 +8,7 @@ use ee_base::math::types::GeTransformation;
 
 use crate::units::uu::{self, PlacementReader};
 use crate::units::uu_host::Session as Scoped;
+pub use crate::units::uu_note::{tile_direction, tile_in_direction};
 use crate::units::uu_note::{Note, Session};
 use crate::units::uu_place;
 use crate::units::uu_reads;
@@ -56,21 +57,6 @@ pub(crate) fn tiles_near_point_recorded(
     n.t(tiles);
 }
 
-/// `EEGetNextTile` (30).
-pub fn tile_in_direction(
-    recording: &crate::app::capture::Recording,
-    x: i32,
-    y: i32,
-    direction: i32,
-    distance: i32,
-) -> [i32; 2] {
-    let n = Note::for_session(30, Some(Session::borrowed(recording)));
-    n.i(x.into()).i(y.into()).i(direction.into()).i(distance.into());
-    let t = uu_tiles::tile_in_direction(x, y, direction, distance);
-    n.i(t[0].into()).i(t[1].into());
-    t
-}
-
 /// `EEMoveInDirection` (31).
 pub fn move_in_direction(
     recording: &crate::app::capture::Recording,
@@ -84,15 +70,6 @@ pub fn move_in_direction(
     let p = uu_tiles::move_in_direction(x, y, direction, distance);
     n.f(p[0]).f(p[1]);
     p
-}
-
-/// `EEGetTileDirection` (14).
-pub fn tile_direction(recording: &crate::app::capture::Recording, (x1, y1): (i32, i32), (x2, y2): (i32, i32)) -> i32 {
-    let n = Note::for_session(14, Some(Session::borrowed(recording)));
-    n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let r = uu_tiles::tile_direction(x1, y1, x2, y2);
-    n.i(r.into());
-    r
 }
 
 /// `EEGetSlotTile` (45).

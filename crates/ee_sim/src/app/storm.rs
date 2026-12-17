@@ -5,7 +5,6 @@
 #[path = "storm_creation.rs"]
 mod creation;
 pub use creation::{Precipitation, StormRoute};
-use ee_base::math::um::lrintf;
 use ee_base::random::RandomStream;
 use std::ffi::CStr;
 
@@ -39,31 +38,9 @@ pub struct EeAppStormFields {
     pub mIsSevere: bool,
 }
 
-/// The C++ parts a step reaches.
-pub trait StormHost {
-    /// Take and reverse a finished route. Only a pending request blocks movement.
-    fn take_ready_path(&mut self) -> bool;
-    /// `RequestRoute`: the old request cancelled, a new one with the kind's planner
-    fn request_route(&mut self);
-    /// the path's length
-    fn path_len(&mut self) -> usize;
-    /// the effect's centre's squared distance to the path's last point (`goal` false) or to the goal
-    fn distance_squared(&mut self, goal: bool) -> i32;
-    /// `mPath.pop_back()`
-    fn pop_path(&mut self);
-    /// the effect moved to the path's last point (`goal` false) or to the goal, within the storm's area
-    fn move_to(&mut self, goal: bool);
-    /// the effect's tile count
-    fn tile_count(&mut self) -> u32;
-    /// the effect ended (its elapsed time its duration)
-    fn end_effect(&mut self);
-    /// the effect's intensity
-    fn set_effect_intensity(&mut self, intensity: f32);
-    /// `gWorld.GetGameSpeed()`
-    fn game_speed(&mut self) -> f32;
-    /// the environment manager's colour back to the storm colour (a rain storm's end)
-    fn reset_color(&mut self);
-}
+#[path = "storm_state.rs"]
+mod state;
+pub use state::{StormOutput, StormState};
 
 /// `GetTypeName`.
 pub fn type_name(kind: i32) -> &'static CStr {
@@ -95,12 +72,6 @@ pub fn new_fields(kind: i32) -> EeAppStormFields {
     }
 }
 
-/// `SetIntensity`: the storm's and its effect's.
-pub fn set_intensity(s: &mut EeAppStormFields, h: &mut impl StormHost, intensity: f32) {
-    s.mIntensity = intensity;
-    h.set_effect_intensity(intensity);
-}
-
 /// `SetTargetIntensity`: clamped to [0, 2] (a NaN kept, as the C++'s tests).
 pub fn set_target_intensity(s: &mut EeAppStormFields, intensity: f32) {
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -117,16 +88,16 @@ pub fn set_target_intensity(s: &mut EeAppStormFields, intensity: f32) {
 }
 
 /// `Grow`: one step up toward the target (from nothing straight to 0.15).
-pub fn grow(s: &mut EeAppStormFields, h: &mut impl StormHost) {
+pub fn grow(s: &mut EeAppStormFields) {
     let mut v = (if s.mIntensity != 0.0 { s.mStep * s.mIntensity } else { 0.15 }) + s.mIntensity;
     if v > s.mTargetIntensity {
         v = s.mTargetIntensity;
     }
-    set_intensity(s, h, v);
+    s.mIntensity = v;
 }
 
 /// `Shrink`: one step down toward the target, nothing at 0.005 or below.
-pub fn shrink(s: &mut EeAppStormFields, h: &mut impl StormHost) {
+pub fn shrink(s: &mut EeAppStormFields) {
     let mut v = s.mIntensity - s.mStep * s.mIntensity;
     if v < s.mTargetIntensity {
         v = s.mTargetIntensity;
@@ -134,93 +105,7 @@ pub fn shrink(s: &mut EeAppStormFields, h: &mut impl StormHost) {
     if v <= 0.005 {
         v = 0.0;
     }
-    set_intensity(s, h, v);
-}
-
-/// `lrintf(speed * f) + time`, the C++'s unsigned sum.
-fn later(h: &mut impl StormHost, f: f32, time: u32) -> u32 {
-    let speed = h.game_speed();
-    (lrintf(speed * f) as i32 as u32).wrapping_add(time)
-}
-
-/// `Step(time)`: follows the route to the goal, lingers, then dies away (also at the end time); the intensity fades
-/// toward the target (always 0.4 while alive: the hour is fixed at 10).
-pub fn step(s: &mut EeAppStormFields, h: &mut impl StormHost, time: u32, random: &RandomStream) {
-    let hour = 10.0f32;
-    let mut intensity = 0.4f32;
-    let severe = s.mType == STORM_BLIZZARD || s.mType == STORM_HURRICANE;
-    if hour > 12.0 {
-        intensity = if hour < 24.0 {
-            (if severe { 2.0 } else { 1.0 }) * (hour / 24.0)
-        } else if severe {
-            2.0
-        } else {
-            1.0
-        };
-    }
-    match s.mState {
-        2 if h.take_ready_path() => s.mState = 3,
-        3 => {
-            if s.mNextMoveTime <= time {
-                if h.path_len() != 0 {
-                    if h.distance_squared(false) <= 9 {
-                        h.pop_path();
-                    }
-                    let goal = h.path_len() == 0;
-                    h.move_to(goal);
-                }
-                if h.distance_squared(true) <= 9 {
-                    s.mState = 7;
-                    let stay = random.generate() * (MAXIMUM_STAY - 15000.0) + 15000.0;
-                    s.mNextMoveTime = later(h, stay, time);
-                } else {
-                    if random.generate() <= 0.25 {
-                        s.mState = 4;
-                    }
-                    s.mNextMoveTime = later(h, 15000.0, time);
-                }
-            }
-            if h.tile_count() < 45 {
-                s.mState = 5;
-            }
-        }
-        4 => {
-            if random.generate() <= 0.4 {
-                s.mState = 3;
-            }
-            s.mNextMoveTime = later(h, 15000.0, time);
-        }
-        5 => {
-            intensity = 0.0;
-            s.mState = 6;
-        }
-        6 => {
-            intensity = 0.0;
-            h.end_effect();
-        }
-        7 => {
-            if s.mNextMoveTime <= time {
-                s.mState = 5;
-            }
-        }
-        8 => {
-            h.request_route();
-            s.mState = 2;
-        }
-        _ => {}
-    }
-    if s.mEndTime <= time {
-        if s.mType == STORM_RAIN || s.mType == STORM_HURRICANE {
-            h.reset_color();
-        }
-        s.mState = 5;
-    }
-    set_target_intensity(s, intensity);
-    if s.mIntensity < s.mTargetIntensity {
-        grow(s, h);
-    } else if s.mIntensity > s.mTargetIntensity {
-        shrink(s, h);
-    }
+    s.mIntensity = v;
 }
 
 /// The AI's tile kinds (ee/EEAIKindIDs.h) the planners price.

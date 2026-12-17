@@ -37,8 +37,8 @@ use super::effect_host::{
     ee_gamecpp_fx_ground_point, ee_gamecpp_fx_icons_selected, ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound,
     ee_gamecpp_fx_rain_sounds, ee_gamecpp_fx_set_area_effects, ee_gamecpp_fx_sound_object_load,
     ee_gamecpp_fx_sound_object_unload, ee_gamecpp_fx_sound_release, ee_gamecpp_fx_storm_is_water,
-    ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
-    ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
+    ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build, ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece,
+    ee_gamecpp_fx_weapon_point,
 };
 use super::persistent::Pf;
 use super::P;
@@ -151,9 +151,6 @@ fn unit_graphic(owner: &dyn GameWorld, u: u64) -> u64 {
 }
 
 // the weather storms' map
-fn storm_on_map(_: *mut c_void, x: i32, y: i32) -> bool {
-    crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize != 0
-}
 fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
     crate::rts::map::terrain(super::map::world_map()).z(x as u32, y as u32)
 }
@@ -225,10 +222,8 @@ fn world() -> EeGfxEffectWorld {
         unit_graphic,
         storm: EeGfxStormHost {
             context: std::ptr::null_mut(),
-            on_map: storm_on_map,
             is_water: ee_gamecpp_fx_storm_is_water,
             ground_z: storm_ground_z,
-            step_toward: ee_gamecpp_fx_storm_step_toward,
         },
         answers3d: EeGfxEffectAnswers3D {
             animation_sound: ee_gamecpp_fx_animation_sound,
