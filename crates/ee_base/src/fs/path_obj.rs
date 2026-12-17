@@ -72,10 +72,6 @@ pub struct FsPath {
     directories: Vec<TempSpec>,
 }
 
-// SAFETY: a path owns its directory specs and archives outright (no handle or string is shared with another
-// object), so it may move to another thread; shared use goes through [`SharedPath`]'s mutex.
-unsafe impl Send for FsPath {}
-
 /// A search path shared by the game and its resource managers (the C++ `FSPath` and its reference count): adding an
 /// archive through one owner is seen by every other.
 pub type SharedPath = Arc<Mutex<FsPath>>;

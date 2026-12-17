@@ -1023,6 +1023,13 @@ pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
 #[repr(transparent)]
 pub struct TempSpec(pub EeFsSpec);
 
+impl EeFsSpec {
+    /// A closed spec with no names allocated: what a spec's place holds while its file is moved elsewhere.
+    pub(crate) fn inert() -> EeFsSpec {
+        TempSpec::closed(EeFsString::unallocated)
+    }
+}
+
 impl TempSpec {
     fn closed(name: impl Fn() -> EeFsString) -> EeFsSpec {
         EeFsSpec {
@@ -1067,7 +1074,7 @@ impl TempSpec {
     /// The record, its strings no longer freed here (it becomes part of another record).
     pub fn into_inner(mut self) -> EeFsSpec {
         // Leave an inert, allocation-free spec for Drop.
-        std::mem::replace(&mut self.0, Self::closed(EeFsString::unallocated))
+        std::mem::replace(&mut self.0, EeFsSpec::inert())
     }
 }
 

@@ -2,9 +2,11 @@
 //! operations' arguments, the simulation's save contexts).
 //!
 //! A handle is only a name. The files it names are kept in one process-wide table: a file the table owns
-//! ([`FileHandle::own`], freed by [`FileHandle::free`]) or a file lent to it for a scope ([`FileHandle::lend`]).
-//! Every use looks the handle up ([`FileHandle::with`]), so a stale or made-up number finds no file (and panics) where
-//! it used to be an address. A handle's number is the file's address, as the game's records have always held it.
+//! ([`FileHandle::own`], freed by [`FileHandle::free`]) or a file lent to it for a scope ([`FileHandle::lend`]; the
+//! file moves into the table for the scope and back out when it ends). Every use looks the handle up
+//! ([`FileHandle::with`]), so a stale or made-up number finds no file (and panics) where it used to be an address. A
+//! handle's number is an address, as the game's records have always held it: an owned file's, or the lender's place
+//! of a lent file.
 //!
 //! A file is used through one handle use at a time: a use nested in another use of the same file on the same thread
 //! panics (the inner one would alias the outer `&mut`); a use from another thread waits for the first to end, and so
@@ -12,7 +14,6 @@
 //! look the handle up for one call, so code that only passes the handle on never nests.
 
 use std::collections::BTreeMap;
-use std::ptr::NonNull;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread::{self, ThreadId};
 
@@ -24,26 +25,45 @@ use crate::fs::spec::{EeFsSpec, MemoryFile, TempSpec};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FileHandle(usize);
 
+/// A file in the table.
+enum Held {
+    /// The table's own file, freed with its slot.
+    Owned(Box<TempSpec>),
+    /// A lent file, given back to its lender when the loan ends.
+    Lent(Box<EeFsSpec>),
+}
+
+impl Held {
+    fn file(&mut self) -> &mut GameFile {
+        match self {
+            Held::Owned(spec) => GameFile::of_temp(spec),
+            Held::Lent(spec) => GameFile::of_spec(spec),
+        }
+    }
+
+    /// Where the file is (it stays there while the table holds it).
+    fn address(&self) -> usize {
+        match self {
+            Held::Owned(spec) => std::ptr::from_ref::<TempSpec>(spec).addr(),
+            Held::Lent(spec) => std::ptr::from_ref::<EeFsSpec>(spec).addr(),
+        }
+    }
+}
+
 /// One file in the table.
 struct Slot {
-    file: NonNull<GameFile>,
-    /// The table owns the file (a leaked `Box<TempSpec>`); otherwise it is lent for a scope.
+    /// The file; None while a use has it.
+    held: Option<Held>,
+    /// The file's address ([`Held::address`]), to find the slot of a file lent again inside its own use.
+    at: usize,
     owned: bool,
     /// The thread whose use is in progress.
     user: Option<ThreadId>,
 }
 
-// SAFETY: a slot is a pointer to a file that only one thread uses at a time (`user`); the file owns its names, its
-// memory contents and its OS handles outright (as `FsPath`'s specs, which are `Send` for the same reason)
-unsafe impl Send for Slot {}
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        if self.owned {
-            // SAFETY: an owned slot's file is a `Box<TempSpec>` leaked by `FileHandle::own` (`TempSpec` and
-            // `GameFile` are both `repr(transparent)` over `EeFsSpec`), dropped only here, with its slot
-            drop(unsafe { Box::from_raw(self.file.as_ptr().cast::<TempSpec>()) });
-        }
+impl Slot {
+    fn new(held: Held) -> Slot {
+        Slot { at: held.address(), owned: matches!(held, Held::Owned(_)), held: Some(held), user: None }
     }
 }
 
@@ -71,30 +91,41 @@ fn idle_table(raw: usize, what: &str) -> MutexGuard<'static, Table> {
     }
 }
 
-/// Marks a slot idle again however its use ends.
-struct Use(usize);
+/// A use of a file: it holds the file taken out of its slot and puts it back however the use ends.
+struct Use {
+    raw: usize,
+    held: Option<Held>,
+}
 
 impl Drop for Use {
     fn drop(&mut self) {
-        if let Some(slot) = table().get_mut(&self.0).and_then(|stack| stack.last_mut()) {
+        if let Some(slot) = table().get_mut(&self.raw).and_then(|stack| stack.last_mut()) {
+            slot.held = self.held.take();
             slot.user = None;
         }
         IDLE.notify_all();
     }
 }
 
-/// Takes a lent file out of the table when its scope ends (after any other thread's use of it).
-struct Loan(usize);
+/// Takes a lent file out of the table when its scope ends (after any other thread's use of it) and gives it back to
+/// its lender.
+struct Loan<'a> {
+    raw: usize,
+    file: &'a mut GameFile,
+}
 
-impl Drop for Loan {
+impl Drop for Loan<'_> {
     fn drop(&mut self) {
-        let mut files = idle_table(self.0, "unlent");
-        if let Some(stack) = files.get_mut(&self.0) {
-            let slot = stack.pop();
-            debug_assert!(slot.as_ref().is_some_and(|s| !s.owned), "a lent file's slot");
-            if stack.is_empty() {
-                files.remove(&self.0);
-            }
+        let mut files = idle_table(self.raw, "unlent");
+        let Some(stack) = files.get_mut(&self.raw) else { return };
+        let slot = stack.pop();
+        if stack.is_empty() {
+            files.remove(&self.raw);
+        }
+        drop(files);
+        match slot.and_then(|slot| slot.held) {
+            Some(Held::Lent(spec)) => *self.file.spec_mut() = *spec,
+            _ => debug_assert!(false, "a lent file's slot"),
         }
     }
 }
@@ -120,9 +151,9 @@ impl FileHandle {
 
     /// The table takes the file and names it.
     pub fn own(file: TempSpec) -> FileHandle {
-        let file = NonNull::from(Box::leak(Box::new(file))).cast::<GameFile>();
-        let raw = file.as_ptr().addr();
-        table().entry(raw).or_default().push(Slot { file, owned: true, user: None });
+        let slot = Slot::new(Held::Owned(Box::new(file)));
+        let raw = slot.at;
+        table().entry(raw).or_default().push(slot);
         FileHandle(raw)
     }
 
@@ -131,12 +162,23 @@ impl FileHandle {
         Self::own(file.into_spec())
     }
 
-    /// Gives `body` a handle on `file`, valid until `body` returns.
+    /// Gives `body` a handle on `file`, valid until `body` returns. The file is the table's meanwhile (`file` itself
+    /// is a closed spec with no names until `body` returns). A file lent again inside a use of its handle is named
+    /// by the same number.
     pub fn lend<R>(file: &mut GameFile, body: impl FnOnce(FileHandle) -> R) -> R {
-        let file = NonNull::from(file);
-        let raw = file.as_ptr().addr();
-        table().entry(raw).or_default().push(Slot { file, owned: false, user: None });
-        let _loan = Loan(raw);
+        let at = std::ptr::from_ref::<GameFile>(file).addr();
+        let spec = std::mem::replace(file.spec_mut(), EeFsSpec::inert());
+        let me = Some(thread::current().id());
+        let raw = {
+            let mut files = table();
+            let raw = files
+                .iter()
+                .find(|(_, stack)| stack.last().is_some_and(|slot| slot.at == at && slot.user == me))
+                .map_or(at, |(&raw, _)| raw);
+            files.entry(raw).or_default().push(Slot::new(Held::Lent(Box::new(spec))));
+            raw
+        };
+        let _loan = Loan { raw, file };
         body(FileHandle(raw))
     }
 
@@ -165,16 +207,15 @@ impl FileHandle {
     /// # Panics
     /// When this thread is already using the file (a use nested in another use of the same file).
     pub fn try_with<R>(self, body: impl FnOnce(&mut GameFile) -> R) -> Option<R> {
-        let file = {
+        let held = {
             let mut files = idle_table(self.0, "used");
             let slot = files.get_mut(&self.0)?.last_mut()?;
             slot.user = Some(thread::current().id());
-            slot.file
+            slot.held.take()
         };
-        let _use = Use(self.0);
-        // SAFETY: the slot's file is live (an owned file until it is freed, a lent file until its loan ends, both of
-        // which wait for this use to end) and reached only through this use while the slot names its user
-        Some(body(unsafe { &mut *file.as_ptr() }))
+        let mut used = Use { raw: self.0, held };
+        let file = used.held.as_mut().expect("an idle file is in its slot").file();
+        Some(body(file))
     }
 
     /// Runs `body` on the file.
@@ -195,13 +236,14 @@ impl FileHandle {
         if !stack.last()?.owned {
             return None;
         }
-        let mut slot = stack.pop()?;
+        let slot = stack.pop()?;
         if stack.is_empty() {
             files.remove(&self.0);
         }
-        slot.owned = false;
-        // SAFETY: an owned slot's file is a leaked `Box<TempSpec>` (`FileHandle::own`), taken back once
-        Some(*unsafe { Box::from_raw(slot.file.as_ptr().cast::<TempSpec>()) })
+        match slot.held? {
+            Held::Owned(spec) => Some(*spec),
+            Held::Lent(_) => None,
+        }
     }
 
     /// Frees an owned file (`delete file`; a handle that names no owned file: nothing).
@@ -350,6 +392,34 @@ mod tests {
         assert_eq!(h.length(&mut length), 0);
         assert_eq!(length, 1);
         h.free();
+    }
+
+    #[test]
+    fn a_lent_file_lent_again_inside_its_own_use_keeps_its_number_and_comes_back() {
+        let mut file = memory();
+        FileHandle::lend_memory(&mut file, |h| {
+            h.with(|f| {
+                FileHandle::lend(f, |mut inner| {
+                    assert_eq!(inner, h);
+                    assert_eq!(inner.write_u8(3), 0);
+                })
+            });
+            assert_eq!(FsWrite::write_u8(&mut { h }, 4), 0);
+        });
+        assert_eq!(file.state().contents(), [3, 4]);
+    }
+
+    #[test]
+    fn a_lent_file_comes_back_when_its_scope_panics() {
+        let mut file = memory();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            FileHandle::lend_memory(&mut file, |mut h| {
+                assert_eq!(h.write_u8(9), 0);
+                h.with(|_| panic!("inside a use"));
+            })
+        }));
+        assert!(result.is_err());
+        assert_eq!(file.state().contents(), [9]);
     }
 
     #[test]
