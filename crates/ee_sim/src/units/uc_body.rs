@@ -1535,7 +1535,7 @@ impl UnitActionHost for game::SessionGame<'_> {
     fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
         use super::eu_more::UnitRecords;
         use super::uc_anim::BreathWeather;
-        let Some((assets, weather)) = self.records.records(|world| {
+        let Some((assets, cold)) = self.records.records(|world| {
             if !world.unit_classes().by_handle(class)?.fields.mIsHorse {
                 return None;
             }
@@ -1551,14 +1551,14 @@ impl UnitActionHost for game::SessionGame<'_> {
                 .tag_count?;
             let time = crate::world::WorldView::from_world(world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
             let weather = super::step::UnitStep::for_tick(world, unit).breath_weather(time);
-            Some((model.assets, weather))
+            let cold = match weather {
+                BreathWeather::Cold => true,
+                BreathWeather::CheckStorm(tile) => world.storms.in_snow(tile),
+                BreathWeather::MissingUnit => false,
+            };
+            Some((model.assets, cold))
         }) else {
             return;
-        };
-        let cold = match weather {
-            BreathWeather::Cold => true,
-            BreathWeather::CheckStorm(tile) => assets.environment.in_snow(tile),
-            BreathWeather::MissingUnit => false,
         };
         if cold && self.seen_by_current(unit) {
             let graphic_effect =

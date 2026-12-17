@@ -92,7 +92,7 @@ impl CaptureWorld for Table {
     fn player(&mut self, _: usize) -> u64 {
         0
     }
-    fn clock(&mut self) -> CaptureClock {
+    fn clock(&mut self, _weather: bool) -> CaptureClock {
         self.clock
     }
 }

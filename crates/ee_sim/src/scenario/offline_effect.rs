@@ -687,7 +687,7 @@ impl TimedEffect {
                 } else if e.mType == 5 && matches!(e.mGameAction, 2 | 3) {
                     check_placement(world, trigger, &e, inputs)?;
                 } else if e.mType == 5 {
-                    if !world.shared.environment.has_manager() {
+                    if !world.storms.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
                     }
                 } else if e.mType == 2 && e.mPlayerAction == 1 {

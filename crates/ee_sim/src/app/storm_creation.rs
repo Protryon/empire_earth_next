@@ -215,7 +215,8 @@ impl super::StormState {
         let shared = store.shared();
         let pending = PendingStorm::create(store, kind, &shared.random, Some(RouteInputs { last_slot, terrain }));
         let handle = pending.footprint().handle;
-        shared.environment.add_state(manager, handle as usize, pending.begin());
+        let state = pending.begin();
+        store.update(|world| world.storms.add_state(manager, handle as usize, state));
         handle
     }
 }

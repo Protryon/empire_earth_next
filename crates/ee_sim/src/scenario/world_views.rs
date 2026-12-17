@@ -888,7 +888,7 @@ impl<'a> ScenarioRecords<'a> {
         effect: &super::fields::EeScenarioEffectFields,
         players: &[u64],
         physics: Option<super::entry::ScenarioPhysics>,
-    ) {
+    ) -> bool {
         // SMEW excludes the rolling map window. Read the lockstep inputs
         // directly without publishing a temporary network checksum.
         let sum = physics.map_or(0, |input| {
@@ -896,7 +896,8 @@ impl<'a> ScenarioRecords<'a> {
                 .finish_in(self.world, 0)
         });
         record.u32(sum);
-        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players)
+        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players);
+        self.world.storms.enabled_manager().is_some()
     }
 
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
@@ -1730,7 +1731,7 @@ pub(crate) fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(scene: ScenarioContext<'_>, weather: bool) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
     if let (Some(input), Some(shared)) = (scene.offline, scene.shared) {
         return CaptureClock {
@@ -1738,20 +1739,18 @@ pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_c
             speed: scene.offline_speed.or_else(|| shared.clock.standalone_speed()).unwrap_or_default(),
             running: shared.clock.saved().mTimeOfDayRuns,
             cinematic: input.cinematic,
-            weather: shared.environment.enabled_manager().is_some(),
+            weather,
         };
     }
     let Some(w) = scene.view else { return CaptureClock::default() };
     let fields = w.fields().get();
-    let mut state = CaptureClock {
+    CaptureClock {
         time: fields.mTimeOfDay,
         speed: w.game_speed(),
         running: w.physics().is_some_and(|r| r.mTimeOfDayRuns),
         cinematic: w.in_cinematic(),
-        ..Default::default()
-    };
-    state.weather = scene.shared.is_some_and(|shared| shared.environment.enabled_manager().is_some());
-    state
+        weather,
+    }
 }
 
 #[derive(Default)]

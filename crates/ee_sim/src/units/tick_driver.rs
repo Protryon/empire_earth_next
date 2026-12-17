@@ -175,7 +175,7 @@ impl<'a> WeatherStep<'a> {
     pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
         let manager = manager.filter(|input| match input {
             WeatherManager::Installed { manager, .. } => {
-                self.tick.session.environment.enabled_manager() == Some(*manager)
+                self.tick.owner.inspect(|world| world.storms.enabled_manager() == Some(*manager))
             }
             WeatherManager::ClockOnly { .. } => true,
         });
