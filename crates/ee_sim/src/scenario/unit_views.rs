@@ -19,6 +19,12 @@ impl<'a> SavedUnit<'a> {
         Self { world, handle }
     }
 
+    /// A retained header must never fall back to an installed roster when
+    /// its current publication has gone away during a callback.
+    pub(super) fn published(world: &'a crate::World, id: u32) -> Self {
+        Self { world, handle: crate::units::uu_cases::world_unit_in(world, id) }
+    }
+
     pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
         let view = crate::world::WorldView::from_world(self.world);
         views::effect_unit_in(self.world, view.as_ref(), self.handle)

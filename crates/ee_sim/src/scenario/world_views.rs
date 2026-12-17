@@ -557,9 +557,14 @@ impl super::host::Host for Catalog<'_> {
 pub(super) fn matching_player_units(
     world: &crate::World,
     view: Option<WorldView<'_>>,
+    offline_manager: Option<crate::ids::ScenarioManagerId>,
     players: &[i32],
     filter: &super::object::EeScenarioObjectFilter,
 ) -> Vec<u32> {
+    // A missing publication alone does not select the installed roster.
+    if view.is_none() && offline_manager.is_none() {
+        return Vec::new();
+    }
     let mut catalog = Catalog(world);
     let mut matches = Vec::new();
     for &player in players {
@@ -590,7 +595,11 @@ pub(super) fn matching_parent_units(
         .iter()
         .copied()
         .filter(|&id| {
-            let saved = super::unit_views::SavedUnit::resolve(world, id);
+            let saved = if view.is_some() {
+                super::unit_views::SavedUnit::published(world, id)
+            } else {
+                super::unit_views::SavedUnit::resolve(world, id)
+            };
             if UnitView::from_world_handle(world, saved.handle).is_none() {
                 return false;
             }
@@ -788,7 +797,11 @@ impl<'a> ScenarioRecords<'a> {
     /// Saved ids follow the currently published player's bucket, which can
     /// differ from the retained view while players are being reloaded.
     pub(super) fn saved(&self, id: u32) -> super::unit_views::SavedUnit<'a> {
-        super::unit_views::SavedUnit::resolve(self.world, id)
+        if self.offline.is_some() {
+            super::unit_views::SavedUnit::resolve(self.world, id)
+        } else {
+            super::unit_views::SavedUnit::published(self.world, id)
+        }
     }
 
     pub(super) fn geography(&self) -> super::area::Geography<'_, '_> {
