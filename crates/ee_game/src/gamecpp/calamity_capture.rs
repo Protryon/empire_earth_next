@@ -795,6 +795,8 @@ pub(crate) fn observe_order(
             let class = super::records::cal_links(handle).mClass;
             capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed)));
         }
+        Morale => super::calamity::capture_morale(),
+        DestroyEffect(effect) => super::calamity::capture_destroy(effect),
         SpecialAttack(id) => super::calamity::capture_order(Observation::SpecialAttack(id)),
         SpecialLocation => super::calamity::capture_order(Observation::SpecialLocation),
         Updated { handle, result } => {

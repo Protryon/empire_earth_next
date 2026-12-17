@@ -55,6 +55,7 @@ pub enum Output {
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
+    OrderMedia(crate::tech::calamity_record::OrderMedia),
     ObserveOrder(crate::tech::calamity_record::OrderObservation),
     ObserveCalamity(crate::tech::calamity_record::CastObservation),
     /// A transport proposal only. Applying it locally would bypass server
