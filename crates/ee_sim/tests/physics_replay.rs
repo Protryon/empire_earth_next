@@ -1,5 +1,7 @@
 //! Check the standalone physics fixture against connected delivery and
 //! independent expectations for the clock, RNG, units, and event order.
+#[path = "../examples/support/climate.rs"]
+pub mod climate;
 #[path = "../examples/support/physics.rs"]
 mod physics;
 use ee_base::random::RandomStream;

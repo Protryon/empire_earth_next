@@ -1,24 +1,28 @@
 //! A fixed two-seat match. Static roster and rules are fixture data.
 //! Persist the changing ledger alongside the production manager bytes.
-use super::{opponent::Opponent, Driver};
+use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::units::tick_driver::offline::Inputs;
 pub(super) const END: u32 = 4096;
 
 pub(super) struct Match {
     round: OfflineRound,
     opponent: Opponent,
+    climate: Climate,
 }
 
 impl Match {
-    pub(super) fn inputs(&mut self) -> Inputs<'_> {
-        Inputs {
-            authority: true,
-            local: self.round.victory.local,
-            scenario_game: true,
-            round: Some(&mut self.round),
-            scripts: Some(self.opponent.scripts()),
-            ..Default::default()
-        }
+    pub(super) fn inputs(&mut self) -> (Inputs<'_>, &mut Climate) {
+        (
+            Inputs {
+                authority: true,
+                local: self.round.victory.local,
+                scenario_game: true,
+                round: Some(&mut self.round),
+                scripts: Some(self.opponent.scripts()),
+                ..Default::default()
+            },
+            &mut self.climate,
+        )
     }
 }
 use ee_sim::{
@@ -40,13 +44,16 @@ fn opponent() -> PlayerId {
 }
 
 pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> {
-    let (saved, ai) = if let Some(bytes) = saved {
+    fn section(bytes: &[u8]) -> io::Result<(&[u8], &[u8])> {
         let (len, rest) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
-        let (scenario, ai) =
-            rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData)?;
-        (Some(scenario), Some(ai))
+        rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData.into())
+    }
+    let (saved, ai, weather) = if let Some(bytes) = saved {
+        let (scenario, rest) = section(bytes)?;
+        let (ai, weather) = section(rest)?;
+        (Some(scenario), Some(ai), Some(weather))
     } else {
-        (None, None)
+        (None, None, None)
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
         let mut second = Box::new(Player::new_computer());
@@ -111,7 +118,9 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
         };
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
     })?;
-    Ok(Match { round, opponent: Opponent::install(&driver.store, ai)? })
+    let opponent = Opponent::install(&driver.store, ai)?;
+    let climate = Climate::install(&driver.store, weather)?;
+    Ok(Match { round, opponent, climate })
 }
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
@@ -123,13 +132,17 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
     });
     let mut payload = (scenario.len() as u32).to_le_bytes().to_vec();
     payload.extend(scenario);
-    payload.extend(state.opponent.save()?);
+    let ai = state.opponent.save()?;
+    payload.extend((ai.len() as u32).to_le_bytes());
+    payload.extend(ai);
+    payload.extend(state.climate.save(&driver.store)?);
     Ok(payload)
 }
 
 pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32)) {
     let round = &state.round;
     state.opponent.observe(&mut emit);
+    state.climate.observe(&driver.store, &mut emit);
     driver.store.inspect(|world| {
         assert!(WorldView::from_world(world).is_none());
         let manager = world.scenario().manager(round.victory.manager).unwrap();
