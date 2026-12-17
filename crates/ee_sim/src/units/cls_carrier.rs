@@ -77,7 +77,7 @@ pub trait CarrierHost: MoveHost {
     /// uses its live tile after any home change or kill callback.
     fn start_holding(&mut self, class: u64, unit: u64) -> Option<Arc<RandomStream>>;
     /// Disable commands and take the height of the route left by path callbacks.
-    fn finish_holding(&mut self, class: u64, unit: u64);
+    fn finish_holding(&mut self, class: u64, unit: u64, side: CircleSide);
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`; `gContinentManager.CanGetTo(unit, x, y)`
     fn circling_map(&mut self, unit: u64) -> CircleInput;
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool;
@@ -277,18 +277,31 @@ fn with_cx_mut<H: CarrierHost + ?Sized>(
     h.edit_cx(unit, f);
 }
 
-/// Sets the physics order (`SetCurrentPhysicsOrder`: stored when it differs).
-fn set_order<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, order: u64) {
-    with_cx_mut(h, unit, |cx| {
-        if cx.mCurrentPhysicsOrder as u64 != order {
-            cx.mCurrentPhysicsOrder = order as _;
-        }
-    });
+/// The side determines the aircraft physics order.
+#[derive(Clone, Copy)]
+pub enum CircleSide {
+    Left = 0,
+    Right = 1,
 }
 
-fn random_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, random: &RandomStream) {
-    let order = if random.generate() < 0.5 { 0 } else { 1 };
-    set_order(h, unit, order);
+impl CircleSide {
+    fn draw(random: &RandomStream) -> Self {
+        if random.generate() < 0.5 {
+            Self::Left
+        } else {
+            Self::Right
+        }
+    }
+
+    pub(super) fn apply(self, cx: &mut crate::units::unit_fields::EeUnitsComplexUnitFields) {
+        if cx.mCurrentPhysicsOrder != self as u32 {
+            cx.mCurrentPhysicsOrder = self as u32;
+        }
+    }
+}
+
+fn set_order<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, side: CircleSide) {
+    with_cx_mut(h, unit, |cx| side.apply(cx));
 }
 
 /// `EEAirplaneCircleSide`: the circling side (physics order 0 left, 1 right); on space maps toward the side the
@@ -296,7 +309,7 @@ fn random_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, random: &RandomStr
 pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
     let CircleInput { turn_rates, random } = h.circling_map(unit);
     let Some((velocity, angular)) = turn_rates else {
-        random_side(h, unit, &random);
+        set_order(h, unit, CircleSide::draw(&random));
         return;
     };
     let distance = um_ceil(velocity / angular) as f32;
@@ -312,18 +325,18 @@ pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
     let left_near = near(h, left, distance);
     let right_near = near(h, right, distance);
     if left_near && !right_near {
-        set_order(h, unit, 0);
+        set_order(h, unit, CircleSide::Left);
     } else if !left_near && right_near {
-        set_order(h, unit, 1);
+        set_order(h, unit, CircleSide::Right);
     } else {
         let left_near = near(h, left, distance * 2.0);
         let right_near = near(h, right, distance * 2.0);
         if left_near && !right_near {
-            set_order(h, unit, 0);
+            set_order(h, unit, CircleSide::Left);
         } else if !left_near && right_near {
-            set_order(h, unit, 1);
+            set_order(h, unit, CircleSide::Right);
         } else {
-            random_side(h, unit, &random);
+            set_order(h, unit, CircleSide::draw(&random));
         }
     }
 }
@@ -332,8 +345,7 @@ pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
 /// when there is none), not commandable.
 pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) {
     let Some(random) = h.start_holding(cls, unit) else { return };
-    random_side(h, unit, &random);
-    h.finish_holding(cls, unit);
+    h.finish_holding(cls, unit, CircleSide::draw(&random));
 }
 
 impl crate::units::step::UnitStep<'_> {

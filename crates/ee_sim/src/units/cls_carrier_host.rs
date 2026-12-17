@@ -127,16 +127,8 @@ impl CarrierHost for ClsGame<'_> {
             Some(random)
         })
     }
-    fn finish_holding(&mut self, class: u64, unit: u64) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else { return };
-            plane.complex.mIsCommandable = false;
-            let Some(point) = plane.waypoints.as_deref().and_then(|path| path.front()).map(|wp| wp.location) else {
-                return;
-            };
-            let value = super::ucn_noted::height_at_in(step.world, class, unit, point);
-            super::uc_body::UnitEdit::Height(value).apply_in(step.world, unit);
-        });
+    fn finish_holding(&mut self, class: u64, unit: u64, side: cr::CircleSide) {
+        RouteHeight::Holding(side).apply(self.owner, class, unit);
     }
     fn circling_map(&mut self, unit: u64) -> cr::CircleInput {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
@@ -149,6 +141,36 @@ impl CarrierHost for ClsGame<'_> {
     }
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool {
         crate::astar::cm_unit::can_get_to_unit(self.owner, unit, x, y)
+    }
+}
+
+/// Both flight transitions sample the first surviving waypoint. A holding
+/// pattern also takes control of the plane after the random draw, even
+/// when the route has since been cleared.
+pub(super) enum RouteHeight {
+    Flight,
+    Holding(cr::CircleSide),
+}
+
+impl RouteHeight {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        use super::uc_body::UnitEdit;
+        super::step::UnitStep::for_owner(owner, unit, |step| {
+            let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else { return };
+            if let Self::Holding(side) = self {
+                side.apply(&mut plane.complex);
+                plane.complex.mIsCommandable = false;
+            }
+            let Some(point) = plane.waypoints.as_deref().and_then(|path| path.front()).map(|wp| wp.location) else {
+                return;
+            };
+            let value = super::ucn_noted::height_at_in(step.world, class, unit, point);
+            let edit = match self {
+                Self::Flight => UnitEdit::FlightHeight(value),
+                Self::Holding(_) => UnitEdit::Height(value),
+            };
+            edit.apply_in(step.world, unit);
+        });
     }
 }
 

@@ -71,9 +71,10 @@ impl CarrierHost for Mock {
         path_toward(self, unit, at(t.x(), t.y(), t.z()), target, true);
         Some(self.circle_random.clone())
     }
-    fn finish_holding(&mut self, _class: u64, unit: u64) {
+    fn finish_holding(&mut self, _class: u64, unit: u64, side: CircleSide) {
         let waypoint = self.u(unit).waypoints.first().copied();
         with_cx_mut(self, unit, |cx| {
+            side.apply(cx);
             cx.mIsCommandable = false;
             if let Some(p) = waypoint {
                 if cx.mHeight != p.z + 1. {
@@ -209,6 +210,25 @@ fn holding_pattern_over_the_home_airport() {
     assert_eq!(um_ceil(2.0), 2);
     assert_eq!(um_ceil(2.1), 3);
     assert_eq!(um_ceil(-0.5), 0);
+}
+
+#[test]
+fn holding_takes_one_draw_and_takes_control_even_after_a_route_clear() {
+    let (mut m, class, plane, _) = carrier_world();
+    m.circle_random.set_seed(8000);
+    m.circle_random.generate();
+    let after_one = m.circle_random.seed();
+    m.circle_random.set_seed(8000);
+    holding_pattern(&mut m, class, plane);
+    assert_eq!(m.circle_random.seed(), after_one);
+    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 1);
+    m.u(plane).waypoints.clear();
+    m.u(plane).cx.mIsCommandable = true;
+    m.u(plane).cx.mHeight = 5.;
+    m.finish_holding(class, plane, CircleSide::Left);
+    assert_eq!(m.u(plane).cx.mCurrentPhysicsOrder, 0);
+    assert!(!m.u(plane).cx.mIsCommandable);
+    assert_eq!(m.u(plane).cx.mHeight, 5.);
 }
 
 #[test]
