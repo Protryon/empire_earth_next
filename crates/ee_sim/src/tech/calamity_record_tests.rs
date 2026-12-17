@@ -1399,14 +1399,25 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
     let first = activate_fixture(&mut casts, kind::HURRICANE, 11);
     let second = activate_fixture(&mut casts, kind::VOLCANO, 12);
     let count = casts.active_count();
-    AfterRelease::Keep.finish(&mut casts, 0);
+    let db = Calamities::default();
+    let mut single = ReleaseScope::Keep(0);
+    assert_eq!(single.slots(), Some(0..1));
+    single.finish(&db, &mut casts);
     let nested = activate_fixture(&mut casts, kind::LOGIC_BOMB, 13);
     assert_eq!(casts.active_handles(), [first, second, nested]);
-    AfterRelease::DrainThroughSlot.finish(&mut casts, count - 1);
-    assert_eq!(casts.active_handles(), [nested]);
+    let class = ClassSnapshot { handle: 14, kind: kind::TIME_WARP, ..Default::default() };
+    db.replace_classes(vec![Some(class)]);
+    let mut head = Box::new(CalamityHead::empty());
+    head.links.mClass = 14;
+    let mut restored = RepairedCasts(vec![None, Some(head)]);
+    let next = restored.handles()[1] as usize;
+    let mut replace = ReleaseScope::Replace { count, restored: Some(&mut restored) };
+    assert_eq!(replace.slots(), Some(0..2));
+    replace.finish(&db, &mut casts);
+    assert_eq!(casts.active_handles(), [nested, next]);
+    assert_eq!(restored.handles(), [0, 0]);
 
-    let next = activate_fixture(&mut casts, kind::TIME_WARP, 14);
-    AfterRelease::Retire(nested).finish(&mut casts, 0);
+    ReleaseScope::Retire { slot: 0, handle: nested }.finish(&db, &mut casts);
     assert_eq!(casts.active_handles(), [next]);
 }
 
