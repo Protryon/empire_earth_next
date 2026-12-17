@@ -319,3 +319,58 @@ fn idle_repair_checks_class_again_before_restoring_saved_links() {
     assert!(matches!(RestoreLinks.apply(&mut world, handle), RepairPhase::Classless));
     assert_eq!(world.units().get(id).unwrap().complex.mCurrentResearch, TECH_NONE);
 }
+
+#[test]
+fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
+    use crate::tech::area_effect::{EeAreaEffectData, EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
+    use crate::units::{goals::EeUnitsGoalQueue, location::EeUnitsLocationGoal};
+    use crate::world::GoalKind;
+    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+
+    let mut world = crate::World::new();
+    let mut data = SimulationData::default();
+    data.variants.push(EeDataGameVariantFields { mMoraleBonus: 3, ..Default::default() });
+    world.install_data(data.into());
+    world.area_templates.push(None);
+    for kind in [EE_AREA_EFFECT_HEALING, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS] {
+        let template = world
+            .shared
+            .areas
+            .make_template(&EeAreaEffectData { mID: kind, mKind: kind, mMaxLevel: 5, ..Default::default() }, None);
+        world.area_templates.push(template);
+    }
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [2, 0, -1, 1];
+    let stats = world.register_upgrade(stats);
+    let goals: Vec<_> = [true, false, true, true]
+        .into_iter()
+        .map(|auto_waypoint| {
+            let goal = world.goals_mut().alloc(Goal::kGoalLocation as u8, false, 0).to_raw();
+            world
+                .goals_mut()
+                .set_kind_state(goal, GoalKind::Location(EeUnitsLocationGoal { auto_waypoint, ..Default::default() }));
+            goal
+        })
+        .collect();
+    let mut record = Box::new(Unit::new(true));
+    record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
+    record.unit.mHitPoints = 1;
+    record.complex.mNumAreaEffects = 17;
+    record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));
+    let (id, unit) = world.units_mut().insert(record, true);
+    let before = world.units().holders(id).unwrap();
+    stage_effects(&mut world, unit, (NEW.major, NEW.minor), true).unwrap();
+    let record = world.units().get(id).unwrap();
+    assert_eq!(record.complex.mNumAreaEffects, 17);
+    assert_eq!(world.units().holders(id), Some(before + 2));
+    let generated = record.complex.mAreaEffects.items();
+    assert_eq!(generated.len(), 2);
+    let morale = world.area_effects.fields(generated[0].raw());
+    assert_eq!((morale.mKind, morale.mMax), (EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 8));
+    assert_eq!(world.area_effects.fields(generated[1].raw()).mKind, EE_AREA_EFFECT_HEALING);
+    assert_eq!(record.owned_goal_queue(0).unwrap().goals, goals[..2]);
+    assert_eq!(record.complex.mActiveGoal, crate::ids::GoalId::from_raw(goals[1]));
+    for (slot, goal) in goals.into_iter().enumerate() {
+        assert_eq!(world.goals().get_raw(goal).is_some(), slot < 2);
+    }
+}

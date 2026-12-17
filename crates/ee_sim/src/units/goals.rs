@@ -413,6 +413,15 @@ pub fn clear_queue_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64
     QueuePass::new(index, Phase::Clear).run(owner, unit);
 }
 
+/// RepairTail has verified the trailing goal is an automatic location.
+/// Use normal goal retirement before removing its slot.
+pub(super) fn pop_restored_waypoint(world: &mut crate::World, unit: u64) -> Result<(), &'static str> {
+    if QueuePass::new(0, Phase::Pop(End::Back)).advance(world, unit).is_some() {
+        return Err("unexpected native waypoint destructor");
+    }
+    Ok(())
+}
+
 /// Pops the front or back goal of goal queue `index` on `unit`.
 pub(crate) fn pop_delete_queue(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize, front: bool) {
     QueuePass::new(index, Phase::Pop(if front { End::Front } else { End::Back })).run(owner, unit);
