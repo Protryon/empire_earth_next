@@ -45,7 +45,7 @@ pub fn variant_factor(world: &crate::World, unit_type: u32) -> f32 {
 
 /// A civilization's upgrade list: its elements and count.
 #[allow(non_snake_case)]
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeCivUpgradeList {
     items: Vec<u32>,
     pub mCount: usize,
@@ -78,7 +78,7 @@ impl EeCivUpgradeList {
 
 /// `EECivilization`'s members (their C++ names).
 #[allow(non_snake_case)]
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeGameCivFields {
     /// the bought upgrades (saved)
     pub mPurchasedUpgrades: EeCivUpgradeList,

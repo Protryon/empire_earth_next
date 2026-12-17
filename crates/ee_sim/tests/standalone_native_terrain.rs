@@ -69,12 +69,30 @@ struct Catalog {
     families: Vec<u8>,
     sets: Vec<u8>,
     scripts: UnitScripts,
+    powers: Vec<u8>,
+    categories: Vec<u8>,
 }
 
 impl Catalog {
     fn world(&self) -> World {
-        let world =
+        use ee_sim::tech::civ::CivDatabase;
+        let mut world =
             self.objects.build_world(&self.tech, self.data.clone(), &self.families, &self.sets, &self.scripts).unwrap();
+        let price = &self.data.rules.civ_builder.powers_cost;
+        let cost = if price.world_row < 0 {
+            price.long
+        } else {
+            let entry = self.data.world_entry(price.world_row as u32).unwrap();
+            match price.world_value {
+                0 => entry.mFloatValue as i32,
+                1 => entry.mFloatValue2 as i32,
+                2 => entry.mLongValue,
+                _ => entry.mLongValue2 as i32,
+            }
+        };
+        assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), 0);
+        let categories = CivDatabase::categories(cost, &self.data.rules);
+        assert_eq!(categories.install(world.tech_mut(), &self.categories), 0);
         assert_eq!(world.tech().epoch_count(), self.tech.epochs());
         assert_eq!(world.unit_classes().iter().count(), self.objects.class_count());
         assert_eq!(world.unit_classes().sorted_types().len(), self.objects.class_count());
@@ -286,6 +304,12 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             assert_eq!(player.names.mName.bytes(), input.name);
             assert_eq!(player.stats_store.as_ref(), &state.statistics);
             assert_eq!(player.saved.mScenarioVariables, input.variables);
+            assert_eq!(player.civilization, state.civilization);
+            assert_eq!(player.names.mCivilizationFile.bytes_vec(), state.civilization_file);
+            assert_eq!(player.saved.mCivilizationChosen, state.saved.mCivilizationChosen);
+            assert_eq!(player.saved.mCivilizationLocked, state.saved.mCivilizationLocked);
+            assert_eq!(player.saved.mCivUpgradesPurchased, state.saved.mCivUpgradesPurchased);
+            assert_eq!(player.fields.mQueued, state.queued);
             assert_ne!(player.objects.mSelectedGroup.raw(), 0);
             assert_ne!(player.objects.mActiveGroup.raw(), 0);
             let tree = setup.research(id).unwrap();
@@ -381,9 +405,12 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
         )
         .unwrap();
-        let data = Arc::new(data);
         let families = compile(b"dbfamily");
         let sets = compile(b"dbunitset");
+        let powers = compile(b"dbcivpowers");
+        let categories = compile(b"dbcivilization");
+        data.rules.load(&mut content).unwrap();
+        let data = Arc::new(data);
         let mut scripts = UnitScripts::default();
         assert_eq!(
             objects.build_world(&tech, data.clone(), &families, &sets, &scripts).err(),
@@ -408,7 +435,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             objects.build_world(&tech, data.clone(), &families, &bad, &scripts).err(),
             Some("cyclic native unit set")
         );
-        Catalog { objects, tech, engines: manifest.entries, data, families, sets, scripts }
+        Catalog { objects, tech, engines: manifest.entries, data, families, sets, scripts, powers, categories }
     });
     for path in std::env::split_paths(&paths) {
         eprintln!("Checking native mesh and route from {}", path.display());
