@@ -8,7 +8,38 @@ per `World`. Only a mutable borrow of that world can change them. The game
 supplies ordered inputs and observes committed values. A renderer, capture
 sink or retained world view must have no way to mutate physics.
 
-## Where the clock lives
+## Cutover status at round 216
+
+The saved record still lives in `SessionClock`. There are nine direct
+clock-state mutex acquisitions after adding the paired standalone sample,
+eight in `physics_save.rs` and one in `clock_checkpoint.rs`. The owner
+migration is incomplete.
+
+* Plain saved fields implement tick arithmetic, daylight changes and
+  game reset. Reset preserves autosave and takes two timer samples. A
+  replay header installs debt and multiplier together. The live queue
+  keeps its timer callback between debt and input-count reads.
+* The effect queue freezes viewer and timing for a pass. Creation samples
+  the owning session. Retained views can only observe that publication.
+  The game no longer has a general global saved-clock accessor.
+* Recording holds a read-only unit step. Publication, retirement, restore
+  and clock edits update that stamp. A pending capture can outlive its
+  session without keeping a clock alive. RNG tracing still observes the
+  weak millisecond publication.
+* The RTS worker takes the rate after timer callbacks and samples speed
+  from its owner's records-only header. It applies that pair synchronously
+  before the next message, even with no tick owed. Tests cover a held UI
+  writer during rate application and timer reset with and without debt.
+  **Do not replace this call with a World acquisition.** The current
+  implementation still relies on a separately writable session clock.
+  For the final cutover the UI must release the writer before waiting or
+  the ordered rate must be applied by the writer before a dependent read.
+* PhysicsTick keeps only HUD time. Its driver remains bound to the
+  admitting session. Forest regrowth samples the borrowed World again
+  after the last creation. The saved-state writers in the driver, game,
+  scenario, commands and checkpoint paths remain to migrate together.
+
+## Original ownership audit
 
 `app/capture.rs:121` gives `Recording` an `Arc<SessionClock>`.
 `world/game_hooks.rs:78–85` clones the environment's calamity recording
