@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 
 pub use sync::{Event, ReadWriteLock, ReentrantArcGuard, ReentrantGuard, ReentrantMutex, INFINITE};
-pub use thread::{priority, MessageThread, Posted, MESSAGE_QUIT, MESSAGE_USER};
+pub use thread::{MessageThread, Posted, ThreadPriority, MESSAGE_QUIT, MESSAGE_USER};
 
 /// Why a thread operation failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

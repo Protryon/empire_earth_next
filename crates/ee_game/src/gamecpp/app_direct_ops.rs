@@ -470,7 +470,10 @@ mod imp {
         owner: &'static crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        g::set!(gDataPreLoading, crate::preload::ee_preload_construct(owner, shared, 0));
+        g::set!(
+            gDataPreLoading,
+            crate::preload::ee_preload_construct(owner, shared, ee_base::ts::ThreadPriority::Normal)
+        );
     }
     pub(crate) fn preload_delete(preload: &ee_sim::world::preload::PreloadQueue) {
         exec(AppCmd::PreloadDelete(preload));
@@ -561,7 +564,7 @@ mod imp {
             g::get!(gRasterizer) as usize,
             sid,
             g::get!(gMouse) as usize,
-            0,
+            ee_base::ts::ThreadPriority::Normal,
         );
         g::set!(gGraphics, obj.cast());
     }

@@ -11,10 +11,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::ThreadId;
 use std::time::Duration;
 
-use ee_base::plat_sys::constants::{
-    PLAT_PRIORITY_ABOVE_NORMAL, PLAT_PRIORITY_BELOW_NORMAL, PLAT_PRIORITY_HIGHEST, PLAT_PRIORITY_LOWEST,
-    PLAT_PRIORITY_NORMAL, PLAT_WAIT_INFINITE,
-};
+use ee_base::plat_sys::constants::PLAT_WAIT_INFINITE;
+use ee_base::ts::ThreadPriority;
 use tokio::sync::Notify;
 
 use crate::asyncop::{OpHandle, OpQueue, PumpPlan, QueueResult, TimerQueue};
@@ -28,13 +26,13 @@ use std::cell::RefCell;
 pub const EE_WON_THREAD_PRIORITY_NORMAL: i32 = 2;
 
 /// The platform priority of a `ThreadPriority` (`SetPriorityHook`'s switch; another value is normal).
-pub fn platform_priority(priority: i32) -> i32 {
+pub fn platform_priority(priority: i32) -> ThreadPriority {
     match priority {
-        0 => PLAT_PRIORITY_HIGHEST,
-        1 => PLAT_PRIORITY_ABOVE_NORMAL,
-        3 => PLAT_PRIORITY_BELOW_NORMAL,
-        4 => PLAT_PRIORITY_LOWEST,
-        _ => PLAT_PRIORITY_NORMAL,
+        0 => ThreadPriority::Highest,
+        1 => ThreadPriority::AboveNormal,
+        3 => ThreadPriority::BelowNormal,
+        4 => ThreadPriority::Lowest,
+        _ => ThreadPriority::Normal,
     }
 }
 

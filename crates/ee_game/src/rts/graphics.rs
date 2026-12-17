@@ -216,7 +216,7 @@ ee_base::seam! {
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
 pub trait GraphicsPlat {
     fn thread_new(&mut self, slot: &mut *mut ee_base::ts::MessageThread, parameter: usize) -> i32;
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
+    fn thread_set_priority(&mut self, thread: *mut c_void, priority: ee_base::ts::ThreadPriority) -> i32;
     fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
     fn fp_precision24(&mut self);
@@ -320,7 +320,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     rasterizer: usize,
     screen: u32,
     mouse: usize,
-    priority: i32,
+    priority: ee_base::ts::ThreadPriority,
 ) {
     let render_now = Some(Event::new(false));
     let created = Some(Event::new(true));
@@ -655,7 +655,7 @@ impl GraphicsPlat for Plat {
             1
         }
     }
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32 {
+    fn thread_set_priority(&mut self, thread: *mut c_void, priority: ee_base::ts::ThreadPriority) -> i32 {
         Self::thread(thread).set_priority(priority);
         OK
     }
@@ -734,7 +734,7 @@ pub fn construct_direct(
     rasterizer: usize,
     screen: u32,
     mouse: usize,
-    priority: i32,
+    priority: ee_base::ts::ThreadPriority,
 ) {
     construct(&mut Ffi, &mut Plat, (owner, shared), graphics, rasterizer, screen, mouse, priority);
 }

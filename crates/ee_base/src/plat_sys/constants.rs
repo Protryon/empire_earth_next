@@ -10,15 +10,6 @@ pub const PLAT_WAIT_MAX: u32 = 64;
 
 pub const PLAT_THREAD_STILL_ACTIVE: u32 = 259;
 
-pub const PLAT_PRIORITY_IDLE: i32 = -15;
-pub const PLAT_PRIORITY_LOWEST: i32 = -2;
-pub const PLAT_PRIORITY_BELOW_NORMAL: i32 = -1;
-pub const PLAT_PRIORITY_NORMAL: i32 = 0;
-pub const PLAT_PRIORITY_ABOVE_NORMAL: i32 = 1;
-pub const PLAT_PRIORITY_HIGHEST: i32 = 2;
-pub const PLAT_PRIORITY_TIME_CRITICAL: i32 = 15;
-pub const PLAT_PRIORITY_ERROR: i32 = 0x7FFF_FFFF;
-
 pub const PLAT_AF_INET: u16 = 2;
 
 /// `SockAddrIn`, laid out as Windows' `sockaddr_in`.

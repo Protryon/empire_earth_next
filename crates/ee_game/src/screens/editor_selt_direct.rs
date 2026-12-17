@@ -2,7 +2,7 @@
 //! native thread, the worker owns its inbox, and the UI holds only a queue id.
 
 use super::editor_selt::queue::{self, Command, Inbox};
-use ee_base::ts::{priority, MessageThread, SCHEDULER};
+use ee_base::ts::{MessageThread, ThreadPriority, SCHEDULER};
 use std::sync::Arc;
 
 /// The worker's registration, dropped (unregistered) when the worker ends.
@@ -25,7 +25,7 @@ pub(crate) fn new(
     let (start, ready) = std::sync::mpsc::sync_channel::<Worker>(0);
     let run = move || {
         let Ok(worker) = ready.recv() else { return };
-        worker.0.set_priority(priority::ABOVE_NORMAL);
+        worker.0.set_priority(ThreadPriority::AboveNormal);
         super::editor_selt_ffi::run_worker(inbox, owner, &session);
     };
     let Ok(thread) = SCHEDULER.spawn(0, run) else {
@@ -33,7 +33,7 @@ pub(crate) fn new(
         ee_base::error::verify_bytes(SOURCE, 85, b"CreateThread(EESELoadThread::Main) == keseOK");
         return 0;
     };
-    thread.set_priority(priority::NORMAL);
+    thread.set_priority(ThreadPriority::Normal);
     thread.set_name("ScenEdit");
     if start.send(Worker(thread)).is_err() {
         return 0;
