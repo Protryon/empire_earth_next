@@ -425,7 +425,7 @@ use improvement::{Offer, Order};
 
 /// A live player and the world it belongs to, borrowed until the next callback.
 pub struct PlayerEdit<'w> {
-    pub(super) world: &'w mut crate::World,
+    pub(crate) world: &'w mut crate::World,
     pub(super) player: u64,
 }
 impl PlayerEdit<'_> {
@@ -436,12 +436,29 @@ impl PlayerEdit<'_> {
         super::group_obj::SelectionCopy::for_player(self.world, self.world, self.player)
     }
 
+    /// Computer players may initialize their population cap during a check.
+    /// Keep the candidate, the cap and the nested economic traces together.
+    /// Return the accepted node's kind so a computer player can apply its
+    /// final restriction without a second lookup after recording the base result.
+    #[cfg(not(test))]
+    pub(super) fn approved_production(
+        &mut self,
+        (tech, unit_class, count): (i32, i32, i32),
+        check_cost: bool,
+        wonder_mode: i32,
+        reason: &mut Option<Rejection>,
+    ) -> Option<i32> {
+        let price = check_cost.then_some((unit_class, count));
+        let candidate = Production(tech).read(self.world, self.player)?;
+        candidate.check(self, price, wonder_mode, reason)
+    }
+
     #[cfg(not(test))]
     pub(super) fn refund_technology(&mut self, node: u64, unit_class: i32, fraction: f32) {
         self.settle(Price { node, unit_class }, Payment::Refund { fraction, improvement: None });
     }
 
-    pub(super) fn run<R>(
+    pub(crate) fn run<R>(
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: u64,
         edit: impl FnOnce(&mut PlayerEdit<'_>) -> R,
@@ -535,10 +552,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.check_price(Price { node, unit_class }, count, Afford::Either)
     }
 
-    /// Computer players may initialize their population cap during a check.
-    /// Keep the candidate, the cap and the nested economic traces together.
-    /// Return the accepted node's kind so a computer player can apply its
-    /// final restriction without a second lookup after recording the base result.
+    #[cfg(test)]
     pub fn approved_production(
         &mut self,
         (tech, unit_class, count): (i32, i32, i32),
@@ -547,31 +561,19 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         reason: &mut Option<Rejection>,
     ) -> Option<i32> {
         let price = check_cost.then_some((unit_class, count));
-        #[cfg(not(test))]
-        {
-            let refs = self.h.live();
-            PlayerEdit::run(refs.owner, refs.player as u64, |edit| {
-                let player = edit.player;
-                let candidate = Production(tech).read(edit.world, player)?;
-                candidate.check(edit, price, wonder_mode, reason)
-            })
-        }
-        #[cfg(test)]
-        {
-            let candidate = match &self.backing {
-                PlayerBacking::World(_) => self.h.live().read(Production(tech))?,
-                PlayerBacking::Test { saved, fields, .. } => {
-                    let node = self.h.node(tech);
-                    if node == 0 || !self.h.available(node) {
-                        return None;
-                    }
-                    let info = self.h.node_info(node);
-                    let class = info.makes_unit.then(|| self.h.class(info.unit_class)).flatten();
-                    Candidate::new(node, info, class, &saved.borrow(), &fields.borrow())
+        let candidate = match &self.backing {
+            PlayerBacking::World(_) => self.h.live().read(Production(tech))?,
+            PlayerBacking::Test { saved, fields, .. } => {
+                let node = self.h.node(tech);
+                if node == 0 || !self.h.available(node) {
+                    return None;
                 }
-            };
-            candidate.check(self.h, price, wonder_mode, reason)
-        }
+                let info = self.h.node_info(node);
+                let class = info.makes_unit.then(|| self.h.class(info.unit_class)).flatten();
+                Candidate::new(node, info, class, &saved.borrow(), &fields.borrow())
+            }
+        };
+        candidate.check(self.h, price, wonder_mode, reason)
     }
 
     fn settle(&mut self, price: Price, payment: Payment, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {

@@ -524,37 +524,38 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
     player.ai_session().switches().cheat_on(player.raw_id() as u64, difficulty, ops::CHEAT_EPOCHS as i32)
 }
 
-/// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `reason` is null or a live `UWideString`.
-pub fn can_produce_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+/// The computer accepts epoch technologies unconditionally, then applies
+/// the kind restriction after the ordinary production decision is recorded.
+pub(crate) fn can_produce_in(
+    world: &mut crate::World,
     player: u64,
     (tech, class, count): (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
-    let cp = Cp::in_world(owner, player);
-    can_produce(cp, (tech, class, count), check_cost, wonder_mode, reason)
-}
-
-pub(crate) fn can_produce(
-    cp: Cp<'_>,
-    (tech, class, count): (i32, i32, i32),
-    check_cost: bool,
-    wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::UWideString>,
-) -> bool {
-    let (owner, player) = (cp.owner, cp.me());
-    let s = cp.scope(cpev::CAN_PRODUCE);
-    s.i(tech as i64).i(class as i64).i(count as i64).i(check_cost as i64).i(wonder_mode as i64);
-    let r = (0..15).contains(&tech)
-        || pk::approved_production(owner, player, (tech, class, count), check_cost, wonder_mode, reason)
-            .is_some_and(|kind| kind != 5);
-    s.i(r as i64);
-    r
+    let buyer = world.player_by_handle(player).expect("computer player");
+    let mut scope = pc::event_in(world, &buyer.ai_session().shared.recording, player, cpev::CAN_PRODUCE);
+    if let Some(s) = &mut scope {
+        for argument in [tech, class, count, i32::from(check_cost), wonder_mode] {
+            s.word(argument as u32);
+        }
+    }
+    let allowed = (0..15).contains(&tech)
+        || crate::units::player_econ::game::approved_production(
+            world,
+            player,
+            (tech, class, count),
+            check_cost,
+            wonder_mode,
+            reason,
+        )
+        .is_some_and(|kind| kind != 5);
+    if let Some(mut scope) = scope {
+        scope.word(u32::from(allowed));
+        scope.finish_event(world);
+    }
+    allowed
 }
 
 // ---------------------------------------------------------------------------------------------------------------

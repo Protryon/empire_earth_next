@@ -110,14 +110,9 @@ pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     super::cu_view::LocalOwnership.live_in(owner, unit).owner
 }
 
-/// Resolve the owner and producing type together. Player callbacks must
-/// run after the unit and class borrows end.
-fn owner_and_type(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, i32) {
-    rec::with_unit_and_class_in(owner, unit, |w, u, cls| {
-        let player = rec::player_handle_in(w, u.rts.mPlayer);
-        (player, cls.map_or(0, |c| c.fields.mUnitType as i32))
-    })
-    .unwrap_or_default()
+fn owner_and_type(world: &crate::World, unit: u64) -> (u64, i32) {
+    let Some((u, class)) = rec::unit_and_class_in(world, unit) else { return (0, 0) };
+    (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
 }
 
 pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
@@ -126,10 +121,10 @@ pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
-        let (player, kind) = owner_and_type(self.world_owner(), unit);
-        if let Some(refs) = crate::units::player::refs_of(self.world_owner(), player) {
-            refs.economy(|e| e.refund(self.world_owner(), node, kind as i32, fraction));
-        }
+        super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
+            let (player, kind) = owner_and_type(step.world, unit);
+            super::player_econ::game::refund_in(step.world, player, super::tech_cases::nd(node), kind, fraction);
+        });
     }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
         crate::units::selection::update_selection(
@@ -228,8 +223,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         super::player_units::update_free_unit_power(self.world_owner(), player);
     }
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool {
-        let (player, kind) = owner_and_type(self.world_owner(), unit);
-        crate::units::player_kind::can_produce(self.world_owner(), player, (technology as i32, kind, 1), false, 2, None)
+        super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
+            let (player, kind) = owner_and_type(step.world, unit);
+            super::player_kind::can_produce_in(step.world, player, (technology as i32, kind, 1), false, 2, None)
+        })
     }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(

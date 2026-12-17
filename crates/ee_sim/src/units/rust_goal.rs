@@ -1911,17 +1911,14 @@ impl BuildHost for OpHost<'_> {
     fn can_produce(&mut self, target: u64, outer: u64) -> bool {
         #[cfg(not(test))]
         {
-            let (player, technology) = super::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(
-                self.owner,
-                |world, builder| {
-                    let player = super::rec::player_handle_in(world, builder.and_then(|u| u.rts.mPlayer));
-                    let technology = super::rec::unit_and_class_in(world, outer)
-                        .and_then(|(_, c)| c)
-                        .map_or(0, |c| c.fields.mTechnology);
-                    (player, technology)
-                },
-            );
-            super::player_kind::can_produce(self.owner, player, (technology, 0x20, 1), true, 3, None)
+            super::step::UnitStep::for_owner(self.owner, target, |step| {
+                let slot = super::rec::unit_in(step.world, target).and_then(|u| u.rts.mPlayer);
+                let player = super::rec::player_handle_in(step.world, slot);
+                let technology = super::rec::unit_and_class_in(step.world, outer)
+                    .and_then(|(_, c)| c)
+                    .map_or(0, |c| c.fields.mTechnology);
+                super::player_kind::can_produce_in(step.world, player, (technology, 0x20, 1), true, 3, None)
+            })
         }
         #[cfg(test)]
         {
