@@ -698,7 +698,10 @@ impl WorldCell {
                 Output::ScenarioFade { .. }
                 | Output::ScenarioCamera(_)
                 | Output::ScenarioEffectTrace(_)
-                | Output::Cinematic(_) => {}
+                | Output::Cinematic(_)
+                | Output::ScenarioNotice(_) => {}
+                #[cfg(not(test))]
+                Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice),
                 #[cfg(not(test))]
                 Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
                 #[cfg(not(test))]

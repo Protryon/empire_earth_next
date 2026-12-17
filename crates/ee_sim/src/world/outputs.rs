@@ -50,6 +50,17 @@ pub enum Acquired {
     Unknown,
 }
 
+/// Changes to the scenario's local presentation and the game's saved
+/// seat options. A departure is announced only after the result commits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScenarioNotice {
+    SeatOut(u32),
+    LocalPlayerOut,
+    PrepareBriefing,
+    BlinkBriefing,
+    BlinkCivilization,
+}
+
 /// Cinematic presentation is delivered synchronously between scenario
 /// edits. Only the game knows about audio devices, forms and the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +150,7 @@ pub enum Output {
     ScenarioSoundFile(Vec<u8>),
     /// Display immediately, including the empty line sent to non-speakers.
     ScenarioDisplay(Vec<u8>),
+    ScenarioNotice(ScenarioNotice),
     Cinematic(CinematicCue),
     ScenarioCamera(ScenarioCamera),
     /// SMEW payload up to the live camera key count and path cursor.
@@ -204,6 +216,15 @@ impl MediaRequest {
     #[cfg(not(test))]
     pub(crate) fn scenario_camera(command: ScenarioCamera) -> Self {
         Self(Output::ScenarioCamera(command))
+    }
+
+    pub(crate) fn scenario_notice(notice: ScenarioNotice) -> Self {
+        Self(Output::ScenarioNotice(notice))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn refresh_group() -> Self {
+        Self(Output::RefreshGroup)
     }
 
     pub(crate) fn scenario_fade(visible: bool, duration_ms: u32) -> Self {

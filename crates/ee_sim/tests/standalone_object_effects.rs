@@ -196,6 +196,7 @@ fn member_upgrades_deduplicate_classes_and_save_a_replayable_explicit_target() {
     s.owner
         .update(|w| w.scenario_mut().element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Lancer"));
     assert_eq!(s.round.run(&s.owner), Ok(0));
+    assert_eq!(s.owner.update(World::take_outputs), Some(vec![ee_sim::world::outputs::Output::RefreshGroup]));
     let replay = s.owner.inspect(|w| {
         let u = w.upgrade(stats).unwrap();
         assert_eq!(u.fields.mMaxHitPoints, 145);

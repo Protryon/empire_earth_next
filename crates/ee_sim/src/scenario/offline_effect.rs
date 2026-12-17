@@ -6,7 +6,7 @@ use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::lists::ScenarioElementKind::{Effects, Triggers};
 use crate::scenario::player::{Plan, SetAttribute};
-use crate::scenario::player_effects::{add_points, change_trigger_in};
+use crate::scenario::player_effects::change_trigger_in;
 use crate::scenario::{round::PopulationRules, trigger_members::OfflineTrigger, world_views::ScenarioEdit};
 use crate::units::game_over::OfflineVictory;
 use crate::world::game_hooks::GameWorld;
@@ -25,7 +25,6 @@ pub enum EffectError {
 enum PlayerAction {
     Result(bool),
     Attribute(SetAttribute, i32),
-    Points(u32),
     Visibility(bool),
 }
 
@@ -41,7 +40,6 @@ impl PlayerAction {
                 };
                 Self::Attribute(requested_attribute(e), limit)
             }
-            6 => Self::Points(e.mCivPoints),
             9 | 10 => Self::Visibility(e.mPlayerAction == 9),
             action => return Err(EffectError::Unsupported { kind: e.mType, action }),
         })
@@ -465,8 +463,7 @@ impl TimedEffect {
             kind if matches!(kind, 1 | 6)
                 || (kind == 4 && e.mMediaAction <= 3)
                 || (kind == 2
-                    && (matches!(e.mPlayerAction, 1 | 5 | 7 | 8 | 11)
-                        || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
+                    && (matches!(e.mPlayerAction, 1 | 5..=8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
                 || (kind == 5 && e.mGameAction == 6) =>
             {
                 if e.mType == 1 {
@@ -659,17 +656,19 @@ impl TimedEffect {
                     if slot.raw() == 0 {
                         continue;
                     }
-                    if victory.player_result(world, slot, won) && victory.cinematic {
-                        crate::scenario::cinematic::end_offline(world, manager);
+                    if victory.player_result(world, slot, won) {
+                        use crate::world::outputs::{MediaRequest, ScenarioNotice};
+                        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(u32::from(slot.raw()))).queue(world);
+                        if victory.cinematic {
+                            crate::scenario::cinematic::end_offline(world, manager);
+                        }
+                        if victory.local == Some(slot) {
+                            MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).queue(world);
+                        }
                     }
                     if let Some(p) = world.player(slot).filter(|p| p.computer().is_some()) {
                         let handle = p.as_handle();
                         crate::cp::player_ops::set_active_in(world, handle, false);
-                    }
-                }
-                PlayerAction::Points(points) => {
-                    if let Some(p) = world.player_mut(slot) {
-                        add_points(p, points);
                     }
                 }
                 PlayerAction::Visibility(enabled) => {

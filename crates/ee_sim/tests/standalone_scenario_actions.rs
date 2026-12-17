@@ -213,3 +213,46 @@ fn screen_fades_are_local_and_fading_to_black_requires_a_cinematic() {
         ]
     );
 }
+
+#[test]
+fn points_and_departure_notices_follow_commits_and_respect_the_defeat_guard() {
+    use ee_sim::world::outputs::{
+        CinematicCue::{AudioLatency, HideMessages, Letterbox},
+        Output::{Cinematic, ScenarioNotice as Notice},
+        ScenarioNotice::{BlinkCivilization, LocalPlayerOut, SeatOut},
+    };
+    let mut s = Session::new();
+    let action = |player, action| EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: action,
+        mPlayer: player,
+        mCivPoints: 42,
+        ..Default::default()
+    };
+    s.execute(action(8, 6)).unwrap();
+    s.owner.inspect(|world| {
+        let civ = &world.player(PlayerId::new(2).unwrap()).unwrap().civilization;
+        assert_eq!(civ.mAvailablePoints, 42);
+        assert!(!civ.mNoPointsAdded);
+    });
+    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(BlinkCivilization)]));
+    s.owner.shared().defeat_guard.configure(true);
+    s.execute(action(7, 2)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    s.execute(action(8, 0)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(SeatOut(2))]));
+    s.victory.cinematic = true;
+    s.execute(action(7, 0)).unwrap();
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [
+            Notice(SeatOut(1)),
+            Cinematic(AudioLatency(100)),
+            Cinematic(HideMessages),
+            Cinematic(Letterbox { enabled: false, duration_ms: 3000 }),
+            Notice(LocalPlayerOut),
+        ]
+    );
+    s.execute(action(7, 0)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+}

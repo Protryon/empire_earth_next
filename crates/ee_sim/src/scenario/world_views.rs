@@ -204,7 +204,12 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             time: view.game_time() as u32,
         };
         let handle = player.handle();
-        Break(departure.record(self.world, handle, slot as u32).then_some(handle))
+        if !departure.record(self.world, handle, slot as u32) {
+            return Break(None);
+        }
+        use crate::world::outputs::{MediaRequest, ScenarioNotice};
+        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(slot as u32)).queue(self.world);
+        Break(Some(handle))
     }
 
     #[cfg(not(test))]
@@ -353,6 +358,17 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         resume: super::objeval::Resume,
     ) -> super::objeval::Boundary {
         scan.advance(&mut ObjectMembers { edit: self, id }, resume)
+    }
+
+    pub(super) fn award_points(mut self, slot: i32, amount: u32) {
+        use crate::world::outputs::{MediaRequest, ScenarioNotice};
+        if let Some(player) = self.player(slot.into()) {
+            let civ = &mut player.civilization;
+            civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount);
+            civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount);
+            civ.mNoPointsAdded = false;
+        }
+        MediaRequest::scenario_notice(ScenarioNotice::BlinkCivilization).queue(self.world);
     }
 
     /// Resolve a staged player through the published slot before validating

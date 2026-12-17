@@ -42,23 +42,10 @@ fn apply_trigger(fields: &mut EeScenarioTriggerFields, change: TriggerChange) {
     }
 }
 
-fn finish_player(player: i32, won: bool, commit: impl FnOnce(i32) -> Option<u64>, notify: impl FnOnce(u64, u32)) {
+fn finish_player(won: bool, commit: impl FnOnce(i32) -> Option<u64>, notify: impl FnOnce(u64)) {
     if let Some(handle) = commit(if won { 1 } else { 2 }) {
-        notify(handle, player as u32);
+        notify(handle);
     }
-}
-
-pub(super) fn add_points(player: &mut crate::world::Player, points: u32) {
-    let civ = &mut player.civilization;
-    civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(points);
-    civ.mMaxPoints = civ.mMaxPoints.wrapping_add(points);
-    civ.mNoPointsAdded = false;
-}
-
-fn award_points(player: i32, points: u32, add: impl FnOnce(u32, i32), blink: impl FnOnce(), trumpets: impl FnOnce()) {
-    add(player as u32, points as i32);
-    blink();
-    trumpets();
 }
 
 fn is_current(view: WorldView<'_>, player: i32) -> bool {
@@ -137,7 +124,6 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
 
     fn player_result(&mut self, player: i32, won: bool) {
         finish_player(
-            player,
             won,
             |state| {
                 let mut posted = None;
@@ -150,11 +136,11 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
                     }
                 }
             },
-            |handle, slot| {
-                G::mark_options_out(slot);
+            |handle| {
                 super::cinematic::end_cinematic(&mut self.scene.round::<G>());
                 if self.scene.view.and_then(|view| view.current_player()).is_some_and(|p| p.handle() == handle) {
-                    G::local_player_out();
+                    use crate::world::outputs::{MediaRequest, ScenarioNotice};
+                    MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).submit(self.scene.owner());
                 }
             },
         );
@@ -202,19 +188,9 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn award_civ_points(&mut self, player: i32, points: u32) {
-        award_points(
-            player,
-            points,
-            |slot, amount| {
-                self.scene.edit(|mut edit| {
-                    if let Some(player) = edit.player(slot.into()) {
-                        add_points(player, amount as u32);
-                    }
-                })
-            },
-            G::blink_civilization,
-            || super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds),
-        );
+        self.scene.edit(|edit| edit.award_points(player, points));
+        // Delivery of the blink can change the installed sound catalog.
+        super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
     }
 
     fn change_trigger(&mut self, trigger: u32, change: TriggerChange) {
@@ -308,7 +284,7 @@ impl<T: super::host::Host> PlayerEffects for T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
 
     #[test]
     fn result_is_announced_before_removal() {
@@ -316,21 +292,20 @@ mod tests {
             let result = Cell::new(None);
             let removed = Cell::new(false);
             finish_player(
-                7,
                 won,
                 |value| {
                     result.set(Some(value));
                     Some(23)
                 },
-                |handle, player| {
+                |handle| {
                     assert_eq!(result.get(), Some(expected));
-                    assert_eq!((handle, player), (23, 7));
+                    assert_eq!(handle, 23);
                     removed.set(true);
                 },
             );
             assert!(removed.get());
         }
-        finish_player(7, false, |_| None, |_, _| panic!("guarded loss notified the game"));
+        finish_player(false, |_| None, |_| panic!("guarded loss notified the game"));
     }
 
     #[test]
@@ -354,27 +329,31 @@ mod tests {
             let owner = TestOwner::default();
             let sounds = owner.0.lock().unwrap().shared.sounds.clone();
             let row = Arc::new(SoundRecord::new(Default::default()));
-            let calls = RefCell::new(Vec::new());
-            award_points(
-                7,
-                u32::MAX,
-                |player, points| {
-                    assert_eq!((player, points), (7, -1));
-                    calls.borrow_mut().push("add");
-                },
-                || {
-                    calls.borrow_mut().push("blink");
-                    // Install only at blink. The playback must use this catalog.
-                    if available {
-                        sounds.replace(
-                            (0..=crate::game_ids::EESoundID::kSoundTrumpets as usize)
-                                .map(|i| (i + 1, Arc::downgrade(&row), b"horn.wav".as_slice())),
-                        );
-                    }
-                },
-                || super::super::media_effects::trumpets(&owner, &sounds),
+            let mut world = owner.0.lock().unwrap();
+            let slot = crate::ids::PlayerId::new(7).unwrap();
+            world.set_player(slot, Box::new(crate::world::Player::new()));
+            let manager = world.scenario_mut().new_manager();
+            let mut edit = crate::scenario::world_views::ScenarioEdit::new(&mut world, None);
+            edit.offline = Some(crate::scenario::trigger_members::OfflineTrigger {
+                manager,
+                difficulty: 1,
+                time_of_day: 0.,
+                cinematic: false,
+            });
+            edit.award_points(7, u32::MAX);
+            assert_eq!(world.player(slot).unwrap().civilization.mAvailablePoints, u32::MAX);
+            assert_eq!(
+                world.take_outputs(),
+                Some(vec![Output::ScenarioNotice(crate::world::outputs::ScenarioNotice::BlinkCivilization)])
             );
-            assert_eq!(calls.into_inner(), ["add", "blink"]);
+            drop(world);
+            if available {
+                sounds.replace(
+                    (0..=crate::game_ids::EESoundID::kSoundTrumpets as usize)
+                        .map(|i| (i + 1, Arc::downgrade(&row), b"horn.wav".as_slice())),
+                );
+            }
+            super::super::media_effects::trumpets(&owner, &sounds);
             let outputs = owner.0.lock().unwrap().take_outputs();
             let handle = crate::game_ids::EESoundID::kSoundTrumpets as usize + 1;
             assert_eq!(
