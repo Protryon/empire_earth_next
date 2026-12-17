@@ -88,7 +88,7 @@ pub trait Game: Send + Sync {
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        recording: &ee_sim::app::capture::Recording,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
     );
     fn capture_cheats(
         &self,
@@ -248,9 +248,9 @@ impl Game for CppGame {
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        recording: &ee_sim::app::capture::Recording,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
     ) {
-        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, recording)
+        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, shared)
     }
     fn end_sweep(
         &self,

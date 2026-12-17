@@ -323,7 +323,8 @@ impl CastAdmission {
         let Some(start) = self.pending else { return self.accepted };
         owner.flush_before_transaction();
         use super::calamity_update::kind;
-        let Some((db, mut prepared)) = CastBinding::New(&start).acquire(owner) else { return false };
+        let Some((shared, mut prepared)) = CastBinding::New(&start).acquire(owner) else { return false };
+        let db = &shared.environment.calamities;
         let class = prepared.class;
         let handle = prepared.handle();
         let capture = db.recording.active();
@@ -336,13 +337,13 @@ impl CastAdmission {
         let links = &prepared.head.links;
         let started = match (class.kind, prepared.launch.take()) {
             (_, Some(CastLaunch::Quake(from))) => {
-                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, db.random.clone());
+                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, shared.random.clone());
                 let started = super::calamity_quake::start(&mut step, from);
                 step.write(&mut prepared.head);
                 started
             }
             (kind, None) if DISASTERS.contains(&kind) => {
-                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, db.random.clone());
+                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, shared.random.clone());
                 let started = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::start(&mut step, None),
                     kind::HURRICANE => super::calamity_hurricane::start(&mut step),
@@ -432,17 +433,17 @@ impl CastAdmission {
             // is no active slot and no Stop, but the cast still owns links.
             let mut destruction = Destruction::default();
             while let Some(action) = destruction.advance(&prepared.head.fields, &mut prepared.head.links) {
-                action.perform(owner, &db, handle, true);
+                action.perform(owner, db, handle, true);
             }
             drop(prepared);
-            start.finish(&db);
+            start.finish(db);
             return true;
         }
         let (handle, slot) = owner.update(|world| world.active_casts.activate_order(prepared.head, prepared.class));
         if capture {
             OrderObservation::Saved { handle, slot }.emit(owner);
         }
-        start.finish(&db);
+        start.finish(db);
         true
     }
 }
@@ -840,7 +841,7 @@ impl<'a> CastBinding<'a> {
         }
     }
 
-    fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<Calamities>, PreparedCast<'a>)> {
+    fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<crate::world::game_hooks::SharedWorld>, PreparedCast<'a>)> {
         use std::ops::ControlFlow::{Break, Continue};
 
         use super::{calamity_infection as infection, calamity_update::kind, contagion_store::ActiveHelper};
@@ -953,7 +954,7 @@ impl<'a> CastBinding<'a> {
                         }
                     }
                     let Some(at) = ready.launch.as_ref().and_then(CastLaunch::observation) else {
-                        return Some((shared.environment.calamities.clone(), ready));
+                        return Some((shared, ready));
                     };
                     OrderObservation::StartPoint(at).emit(owner);
                     Bind::AfterPoint(ready)
@@ -1119,7 +1120,6 @@ impl Calamities {
 pub struct Calamities {
     /// Capture for this session, including casts during a staged load.
     pub recording: Arc<crate::app::capture::Recording>,
-    pub(crate) random: Arc<ee_base::random::RandomStream>,
     pub(super) cast_depth: std::sync::atomic::AtomicUsize,
     classes: RwLock<Option<Arc<Classes>>>,
 }
@@ -1345,10 +1345,11 @@ impl Calamities {
         class: &'a ClassSnapshot,
         slot: usize,
         snapshot: OrderSnapshot,
+        random: Arc<ee_base::random::RandomStream>,
     ) -> DisasterStep<'a> {
         let (handle, _, fields, links) = snapshot;
         DisasterStep {
-            random: self.random.clone(),
+            random,
             owner,
             class,
             handle,
@@ -1388,17 +1389,19 @@ impl Calamities {
     #[cfg(not(test))]
     fn stop_at(&self, owner: &dyn GameWorld, slot: usize) -> Option<usize> {
         use super::calamity_update::kind;
-        let (count, snapshot) = owner.inspect(|world| {
+        let (count, snapshot, disaster_rng) = owner.inspect(|world| {
             let casts = &world.active_casts;
-            Some((casts.active_count(), casts.order(slot)?))
+            let snapshot = casts.order(slot)?;
+            let random = DISASTERS.contains(&snapshot.1).then(|| world.shared.random.clone());
+            Some((casts.active_count(), snapshot, random))
         })?;
         let (handle, kind, fields, links) = snapshot;
         if self.recording.active() {
             OrderObservation::Stopping { handle }.emit(owner);
         }
-        if DISASTERS.contains(&kind) {
+        if let Some(random) = disaster_rng {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live disaster class");
-            let mut step = self.disaster_step(owner, &class, slot, snapshot);
+            let mut step = self.disaster_step(owner, &class, slot, snapshot, random);
             match kind {
                 kind::EARTHQUAKE => super::calamity_quake::stop(&mut step),
                 kind::HURRICANE | kind::VOLCANO => super::calamity_hurricane::stop(&mut step),
@@ -1686,7 +1689,11 @@ impl CalamityTick {
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_update::kind;
-        while let Some(snapshot) = owner.inspect(|world| world.active_casts.order(self.slot)) {
+        while let Some((snapshot, disaster_rng)) = owner.inspect(|world| {
+            let snapshot = world.active_casts.order(self.slot)?;
+            let random = DISASTERS.contains(&snapshot.1).then(|| world.shared.random.clone());
+            Some((snapshot, random))
+        }) {
             let (handle, kind, mut fields, links) = snapshot;
             if unit_tick::UnitOrder::select(kind, self.elapsed).is_some() {
                 if let Some(completed) = self.update_units_from(owner, snapshot) {
@@ -1705,12 +1712,12 @@ impl CalamityTick {
                 kind,
                 kind::LINE_OF_SIGHT | kind::MORALE | kind::CLOAKING | kind::DROP_OBJECT | kind::TELEPORT
             );
-            let disaster = DISASTERS.contains(&kind);
-            let class = (capture || timed || disaster)
+            let class = (capture || timed || disaster_rng.is_some())
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
-            let result = if disaster {
-                let mut step = self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot);
+            let result = if let Some(random) = disaster_rng {
+                let mut step =
+                    self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot, random);
                 let result = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed),
                     kind::HURRICANE => super::calamity_hurricane::update(&mut step, elapsed),

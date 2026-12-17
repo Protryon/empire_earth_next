@@ -132,11 +132,11 @@ mod tests {
             mIsEnabled: true,
             ..Default::default()
         };
-        fields.environment.random.set_seed(17);
+        world.shared.random.set_seed(17);
         let mut schedule = StormSchedule::from(&fields);
         assert!(schedule.finish_in(&world, 11, Some(1)));
         schedule.publish(&mut fields);
-        assert_eq!(fields.environment.random.seed(), 17);
+        assert_eq!(world.shared.random.seed(), 17);
         assert_eq!((fields.mState, fields.mWind, fields.mNextStep), (1, 1.75, 121));
         assert!(fields.mIsEnabled);
         assert_eq!(StormSchedule::from(&fields), schedule);

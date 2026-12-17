@@ -248,15 +248,14 @@ fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
     let shaper =
         owner.inspect(|w| TilePlan::storm(AStarRect::default(), AStarRect::default(), 3, true, false).register(w));
     owner.inspect(|w| {
-        assert!(Arc::ptr_eq(&w.shared.environment.random, &w.shared.random));
-        let weather = &w.shared.environment;
+        let random = &w.shared.random;
         let query = TileModifier::resolve(w, ptr_of(&shaper)).unwrap();
-        let mut expected = ee_base::random::LcgRandom { seed: weather.random.seed(), ..Default::default() };
-        assert_eq!(weather.random.generate().to_bits(), expected.generate().to_bits());
+        let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
+        assert_eq!(random.generate().to_bits(), expected.generate().to_bits());
         let other = crate::World::new();
         let accepted = query.with_view(|view| modifiers::ModView::random_at_most(view, 0.5));
         assert_eq!(accepted, expected.generate() <= 0.5);
-        assert_eq!(weather.random.seed(), expected.seed);
+        assert_eq!(random.seed(), expected.seed);
         assert_eq!(other.shared.random.seed(), 1);
     });
 }
