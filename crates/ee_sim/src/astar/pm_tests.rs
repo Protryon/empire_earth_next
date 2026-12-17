@@ -646,13 +646,17 @@ fn quiet_group_request_finishes_in_the_admitting_edit() {
 }
 
 fn movement_map(world: &mut crate::World) -> u64 {
+    movement_grid(world, 8)
+}
+
+fn movement_grid(world: &mut crate::World, size: usize) -> u64 {
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 8;
+    map.rts.mSize = size as _;
     map.rts.mU19561C = 8;
-    map.reserve_tiles(64);
-    map.reset_grid(64);
-    for x in 0..8 {
-        for y in 0..8 {
+    map.reserve_tiles(size * size);
+    map.reset_grid(size * size);
+    for x in 0..size {
+        for y in 0..size {
             let (id, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, y, Some(id));
         }
@@ -717,6 +721,51 @@ fn short_search_keeps_pmsp_before_asrn_and_abandons_a_replacement() {
             quiet = Some((result, info));
         }
     }
+}
+
+#[test]
+fn captured_short_search_in_a_reset_pool_continues_with_a_full_route() {
+    use crate::astar::search_note::TAG_TILE_RUN;
+    #[derive(Clone, Default)]
+    struct Runs(Arc<Mutex<Vec<i32>>>);
+    impl std::io::Write for Runs {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if u32::from_le_bytes(bytes[..4].try_into().unwrap()) == TAG_TILE_RUN {
+                self.0.lock().unwrap().push(i32::from_le_bytes(bytes[8..12].try_into().unwrap()));
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (unit, recording) = owner.update(|world| {
+        movement_grid(world, 32);
+        let class = crate::ids::ClassId::new(1);
+        let mut land = crate::world::UnitClass::new();
+        land.fields.mTerrainTypes[0] = true;
+        world.unit_classes_mut().insert(class, land);
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.mUnitID = 17;
+        row.unit.mUnitClass = Some(class);
+        let (_, unit) = world.units_mut().insert(row, false);
+        world.unit_ids.register(17, unit as usize);
+        (unit, world.shared.recording.clone())
+    });
+    let runs = Runs::default();
+    recording.attach(runs.clone(), &[]).unwrap();
+    with_manager(owner, |m, host| {
+        m.reset(host);
+        assert_ne!(m.pool, 0);
+        // The short budget cannot span the route. Publishing its capture
+        // must not make this already-reset pool appear newly retired.
+        m.request_unit_path(host, unit, (3, 6), (26, 29), false, -1, false, None, false);
+    })
+    .unwrap();
+    assert_eq!(*runs.0.lock().unwrap(), [4, 1]);
 }
 
 #[test]
