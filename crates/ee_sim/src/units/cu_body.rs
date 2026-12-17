@@ -1739,7 +1739,13 @@ pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld
 }
 
 #[cfg(not(test))]
+pub(crate) fn special_order_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, attack: bool) {
+    CommandChange::Special { unit, attack }.run(owner);
+}
+
+#[cfg(not(test))]
 pub(super) enum CommandChange {
+    Special { unit: u64, attack: bool },
     PrepareMove { unit: u64 },
     Start { unit: u64, action: i32 },
     Saved { id: u32, action: i32 },
@@ -1757,9 +1763,10 @@ impl CommandChange {
         let mut source = match self {
             Self::Order { id, .. } => StepUnit::Live(id),
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
-            Self::PrepareMove { unit } | Self::Start { unit, .. } | Self::Camouflage { unit, .. } => {
-                StepUnit::Handle(unit)
-            }
+            Self::Special { unit, .. }
+            | Self::PrepareMove { unit }
+            | Self::Start { unit, .. }
+            | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
         let mut request = Some(self);
         let mut recipient = None;
@@ -1784,6 +1791,22 @@ impl CommandChange {
                         if linked {
                             actor = super::rec::complex_handle_in(step.world, actor);
                         }
+                        install = Some(action);
+                        Some(CamouflageCommand::Requested(action as u32))
+                    }
+                    Some(Self::Special { unit, attack }) => {
+                        use crate::unit_ids::EEUnitActionID;
+                        // Setting the goal can re-enter the sim. Only mark the attack
+                        // once the new queue has been installed, before starting it.
+                        recipient = Some(ActionRecipient::Actor(unit));
+                        let action = if attack {
+                            if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
+                                u.complex.mIsSpecialAttack = true;
+                            }
+                            EEUnitActionID::kActionAttackEnemyUnit
+                        } else {
+                            EEUnitActionID::kActionSpecialLocation
+                        } as i32;
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
