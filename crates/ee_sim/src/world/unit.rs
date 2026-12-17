@@ -623,6 +623,11 @@ impl Units {
         Self::default()
     }
 
+    /// Snapshot validation must neither insert zero entries nor count them as claims.
+    pub(crate) fn active_resource_users(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.resource_users.iter().filter_map(|(&id, &count)| (count != 0).then_some((id, count)))
+    }
+
     /// Looking up an untracked resource creates its zero count.
     pub(crate) fn resource_users(&mut self, handle: u64) -> u32 {
         let Some(id) = self.get_by_handle(handle).map(|u| u.rts.mUnitID) else { return 0 };

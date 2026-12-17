@@ -66,6 +66,9 @@ impl Idle {
         let mut restored = idle.fields(cx.mCommand);
         // Each counted attacker must match a retained target in the complete goal archive.
         restored.mNumAttackers = cx.mNumAttackers;
+        // Resource links and their capacity claims use saved IDs on the unit row.
+        restored.mGatheredResource = cx.mGatheredResource;
+        restored.mLastResource = cx.mLastResource;
         restored.mGoalState = cx.mGoalState;
         restored.mActiveGoal = cx.mActiveGoal;
         if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {

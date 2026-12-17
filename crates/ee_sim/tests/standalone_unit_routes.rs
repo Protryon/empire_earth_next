@@ -774,3 +774,65 @@ fn gather_order_rebinds_resource_and_storage_as_independent_references() {
         assert!(UnitArchive::decode(&malformed).is_err());
     }
 }
+
+#[test]
+fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            cu_body::game::Game, cu_misc::set_gathered_resource, cu_world::set_last_resource, script,
+            sweep_game::UnitSweepHost, unit_sweep::Order,
+        },
+        world::game_hooks::WorldStore,
+    };
+    let source = gather_order(true);
+    let (worker, target) = source.update(|w| {
+        let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"GatherResource"));
+        let key = w.units().id_by_saved(saved()).unwrap();
+        let worker = w.units_mut().get_mut(key).unwrap();
+        worker.complex.mCommand = Some(ActionHandle::from_u64(action).unwrap());
+        worker.complex.mWorkTimer = 167;
+        let handle = worker.as_handle();
+        (handle, w.units().get_by_saved(victim_id()).unwrap().as_handle())
+    });
+    let mut game = Game::for_owner(&source);
+    set_last_resource(&mut game, worker, target);
+    set_gathered_resource(&mut game, worker, target);
+    let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    let resource = dest.units().id_by_saved(victim_id()).unwrap();
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert_eq!((cx.mGatheredResource, cx.mLastResource), (Some(resource), Some(resource)));
+        assert_eq!(cx.mWorkTimer, 167);
+        // Roster, goal resource, goal storage, active claim and last resource.
+        assert_eq!(dest.units().holders(resource), Some(5));
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let worker = dest.units().get_by_saved(saved()).unwrap().as_handle();
+    let restored = WorldStore::new(dest);
+    // Stop the command first, so no waiting worker search is necessary.
+    restored.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = None);
+    let mut game = Game::for_owner(&restored);
+    set_gathered_resource(&mut game, worker, 0);
+    set_last_resource(&mut game, worker, 0);
+    UnitSweepHost(&restored).order(worker, Order::Move([2., 3., 0.]));
+    restored.inspect(|w| {
+        assert_eq!(w.units().holders(resource), Some(1));
+        UnitArchive::capture(w).unwrap();
+    });
+    source.update(|w| {
+        let u = w.units_mut().get_by_handle_mut(worker);
+        assert!(u.is_none(), "the restored handle must not resolve in the source");
+        let key = w.units().id_by_saved(saved()).unwrap();
+        w.units_mut().get_mut(key).unwrap().complex.mGatheredResource = None;
+        let resource = w.units().id_by_saved(victim_id()).unwrap();
+        w.units_mut().release_holder(resource).unwrap();
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "unaccounted gathering capacity");
+    });
+}
