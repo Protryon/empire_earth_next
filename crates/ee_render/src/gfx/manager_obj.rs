@@ -217,7 +217,9 @@ impl ManagerHost for Objects<'_> {
     fn above_detail(&mut self, e: effect_store::EffectKey) -> bool {
         let g = self.token.graphic(arena::with(ep(e), |fx| fx.head.graphic_effect));
         // (unsigned long)mDetailLevel > gEffectDetail
-        g.fields().mDetailLevel as u32 > self.token.session.graphic_effects.detail()
+        let fields = g.fields();
+        !ee_sim::world::graphic_effects::GraphicKind(fields.mKind).is_area_icon()
+            && fields.mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
     fn new_loaded(&mut self, kind: u32) -> effect_store::EffectKey {
         EffectId::new_loaded(self.m.units, kind).map_or(0, EffectId::key)
@@ -431,8 +433,9 @@ impl EeGfxEffectManager {
         reserved: Option<u32>,
     ) -> (i32, Option<u32>) {
         let g = token.graphic(args.graphic_effect).fields();
-        let detail_ok = g.mDetailLevel as u32 <= token.session.graphic_effects.detail();
         let kind = ee_sim::world::graphic_effects::GraphicKind(g.mKind as i32);
+        let detail_ok = (args.entry == EffectEntry::Unit && kind.is_area_icon())
+            || g.mDetailLevel as u32 <= token.session.graphic_effects.detail();
         use crate::gfx::effect_ctor::{self, Geometry};
         use ee_sim::world::UnitView;
         let (plan, geometry) = if !detail_ok
@@ -456,16 +459,54 @@ impl EeGfxEffectManager {
         if !plan.create {
             return (plan.result, None);
         }
-        let (e, projectile) = effect_ctor::construct(self.units, token, args, &g, geometry);
+        self.register(token, args, &g, geometry, plan.saved, reserved)
+    }
+
+    /// The issuing world already checked the source and requested an icon.
+    /// Never resolve a recycled address as the original unit.
+    pub(crate) fn create_icon(&self, token: EffectScope<'_>, icon: ee_sim::world::effects::AreaIcon) {
+        let unit = EffectUnit { token, handle: icon.unit, id: Some(icon.source) };
+        if !unit.with_views(|views| views.source().and_then(|u| u.unit_id()) == Some(icon.source)) {
+            return;
+        }
+        let args = EeGfxEffectArgs {
+            unit: icon.unit,
+            graphic_effect: GraphicEffectId::from_handle(icon.graphic_effect),
+            ..Default::default()
+        };
+        let fields = token.graphic(args.graphic_effect).fields();
+        if fields.mKind != icon.kind.0 || !icon.kind.is_area_icon() {
+            return;
+        }
+        self.register(
+            token,
+            &args,
+            &fields,
+            crate::gfx::effect_ctor::Geometry::Direct,
+            true,
+            icon.reserved.map(|h| h.0),
+        );
+    }
+
+    fn register(
+        &self,
+        token: EffectScope<'_>,
+        args: &EeGfxEffectArgs,
+        g: &ee_data::tables::EeDataGraphicEffectFields,
+        geometry: crate::gfx::effect_ctor::Geometry,
+        saved: bool,
+        reserved: Option<u32>,
+    ) -> (i32, Option<u32>) {
+        let (e, projectile) = crate::gfx::effect_ctor::construct(self.units, token, args, g, geometry);
         let result = effect_manager::create(
             &mut Store(self),
             &mut Objects::of(token, self),
             e.key(),
-            plan.saved,
+            saved,
             reserved,
             projectile,
         );
-        if kind.is_area_icon() {
+        if ee_sim::world::graphic_effects::GraphicKind(g.mKind).is_area_icon() {
             self.refresh_attachment(e);
         }
         result

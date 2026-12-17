@@ -7,7 +7,7 @@ mod checkpoint;
 use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
 use crate::ids::UnitId;
 use crate::world::{
-    effects::{EffectHandle, EffectPlace, EffectRequest},
+    effects::{AreaIcon, EffectHandle, EffectPlace, EffectRequest},
     game_hooks::GameWorld,
     graphic_effects::{GraphicEffects, GraphicKind},
     outputs::{Output, UnitSwap},
@@ -109,7 +109,7 @@ impl QueuedEndpoints {
     fn read(units: &Units, index: usize, place: EffectPlace<'_>) -> Option<Self> {
         let (source, target) = match place {
             EffectPlace::BetweenUnits { from, to } => (from, Some(units.id_of_handle(to)?)),
-            EffectPlace::Unit { unit, .. } | EffectPlace::UnitToPoint { unit, .. } => (unit, None),
+            EffectPlace::UnitToPoint { unit, .. } => (unit, None),
             _ => return None,
         };
         Some(Self { index, source: units.id_of_handle(source)?, target })
@@ -143,6 +143,7 @@ impl crate::World {
                         self.launch_offline(request, reserved);
                     }
                 }
+                Output::AreaIcon(icon) => self.attach_offline_icon(icon),
                 Output::SwapEffects(pair) if pair.handles(self).is_some() => self.swap_projectiles(pair),
                 Output::DestroyEffect(handle) => self.cancel_offline(handle),
                 _ => {}
@@ -151,10 +152,7 @@ impl crate::World {
     }
 
     pub(crate) fn launch_offline(&mut self, request: EffectRequest<'static>, reserved: Option<EffectHandle>) {
-        if !matches!(
-            request.place,
-            EffectPlace::Unit { .. } | EffectPlace::BetweenUnits { .. } | EffectPlace::UnitToPoint { .. }
-        ) {
+        if !matches!(request.place, EffectPlace::BetweenUnits { .. } | EffectPlace::UnitToPoint { .. }) {
             return;
         }
         if self.offline_projectiles.is_none() {
@@ -168,24 +166,31 @@ impl crate::World {
             }
             return;
         }
-        let (attachment, target, flight) = if let EffectPlace::Unit { unit, .. } = request.place {
-            let kind =
-                self.shared.graphic_effects.read(request.graphic_effect as usize, |row| GraphicKind(row.fields.mKind));
-            if !kind.is_some_and(GraphicKind::is_area_icon) || !request.admission(self).is_some_and(|plan| plan.create)
-            {
-                return;
-            }
-            (unit, None, None)
-        } else {
-            let Some(projectile) = Projectile::from_request(self, request) else { return };
-            let (source, target) = match request.place {
-                EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, Some(to)),
-                EffectPlace::BetweenUnits { to, .. } => (to, None),
-                EffectPlace::UnitToPoint { unit, .. } => (unit, None),
-                _ => unreachable!(),
-            };
-            (source, target, Some(projectile))
+        let Some(projectile) = Projectile::from_request(self, request) else { return };
+        let (attachment, target) = match request.place {
+            EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, Some(to)),
+            EffectPlace::BetweenUnits { to, .. } => (to, None),
+            EffectPlace::UnitToPoint { unit, .. } => (unit, None),
+            _ => unreachable!(),
         };
+        self.hold_effect(request.graphic_effect as usize, attachment, target, reserved, Some(projectile));
+    }
+
+    pub(crate) fn attach_offline_icon(&mut self, icon: AreaIcon) {
+        if self.offline_projectiles.is_none() || self.units().handle_of(icon.source) != Some(icon.unit) {
+            return;
+        }
+        self.hold_effect(icon.graphic_effect, icon.unit, None, icon.reserved, None);
+    }
+
+    fn hold_effect(
+        &mut self,
+        graphic_effect: usize,
+        attachment: u64,
+        target: Option<u64>,
+        reserved: Option<EffectHandle>,
+        flight: Option<Projectile>,
+    ) {
         let table = self.shared.graphic_effects.clone();
         let mut retain = |handle| {
             let id = self.units().id_of_handle(handle).expect("admitted unit");
@@ -193,7 +198,7 @@ impl crate::World {
             id
         };
         let attachment = retain(attachment);
-        let graphic = Graphic { table, handle: request.graphic_effect as usize };
+        let graphic = Graphic { table, handle: graphic_effect };
         graphic.table.retain(graphic.handle);
         let target = target.map(retain);
         let session = self.offline_projectiles.as_mut().unwrap();
