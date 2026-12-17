@@ -97,6 +97,12 @@ pub fn modal_dialog_line(mode: crate::iced_ui::modal_dialog::DialogMode) -> Stri
     format!("modal_dialog mode {name}\n")
 }
 
+/// The message box's text on one ui-state line: `modal_dialog text <message, its line breaks as spaces>`.
+pub fn modal_dialog_text_line(text: &str) -> String {
+    let flat: Vec<&str> = text.split_whitespace().collect();
+    format!("modal_dialog text {}\n", flat.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +131,6 @@ mod tests {
         assert_eq!(modal_dialog_line(DialogMode::YesNoCancel), "modal_dialog mode yes_no_cancel\n");
         assert_eq!(modal_dialog_line(DialogMode::Message { show_ok: true }), "modal_dialog mode message\n");
         assert_eq!(modal_dialog_line(DialogMode::Cancel), "modal_dialog mode cancel\n");
+        assert_eq!(modal_dialog_text_line("The game\r\nwas saved. "), "modal_dialog text The game was saved.\n");
     }
 }
