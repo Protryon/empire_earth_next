@@ -250,8 +250,10 @@ fn points_and_departure_notices_follow_commits_and_respect_the_defeat_guard() {
         assert_eq!(civ.mAvailablePoints, 42);
         assert!(!civ.mNoPointsAdded);
     });
-    assert_eq!(s.owner.update(World::take_outputs), Some(vec![Notice(BlinkCivilization)]));
-    s.owner.shared().defeat_guard.configure(true);
+    s.owner.update(|world| {
+        assert_eq!(world.take_outputs(), Some(vec![Notice(BlinkCivilization)]));
+        world.defeat_guard.configure(true);
+    });
     s.execute(action(7, 2)).unwrap();
     assert_eq!(s.owner.update(World::take_outputs), None);
     s.execute(action(8, 0)).unwrap();

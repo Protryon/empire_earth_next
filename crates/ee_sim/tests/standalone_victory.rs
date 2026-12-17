@@ -69,10 +69,10 @@ fn scripted_and_last_team_wins_finish_sparse_seats_on_the_installed_clock() {
 #[test]
 fn local_defeat_guard_prevents_scripted_departure_and_result() {
     let (mut world, rules) = game();
-    world.shared.defeat_guard.configure(true);
+    world.defeat_guard.configure(true);
     let local = rules.local.unwrap();
     assert!(!rules.player_result(&mut world, local, false));
-    assert_eq!(world.shared.defeat_guard.hits(), 2);
+    assert_eq!(world.defeat_guard.hits(), 2);
     let player = world.player(local).unwrap();
     assert_eq!(player.saved.mGameResult, 0);
     assert!(!player.rts.mObserverMode);

@@ -341,17 +341,27 @@ fn editor_resources_are_set_before_the_player_is_installed() {
 
 #[test]
 fn prevention_and_batch_resets_are_session_local() {
-    let a = crate::world::game_hooks::SharedWorld::default();
-    let b = crate::world::game_hooks::SharedWorld::default();
+    let mut a = crate::World::new();
+    let mut b = crate::World::new();
+    let report = crate::units::player_rest::DefeatReport::default();
+    a.defeat_guard.begin_report(&report);
     a.defeat_guard.configure(true);
     assert!(a.defeat_guard.prevent_local_defeat());
     assert!(!b.defeat_guard.prevent_local_defeat());
     assert_eq!(b.defeat_guard.hits(), 0);
     b.defeat_guard.configure(true);
     assert!(b.defeat_guard.prevent_local_defeat());
-    a.defeat_guard.reset_hits();
+    a.clear();
+    assert_eq!(report.hits(), 1);
+    assert!(a.defeat_guard.prevent_local_defeat());
+    assert_eq!(report.hits(), 2);
+    a.defeat_guard.begin_report(&report);
+    assert_eq!(report.hits(), 0);
+    drop(report);
     assert_eq!(a.defeat_guard.hits(), 0);
     assert_eq!(b.defeat_guard.hits(), 1);
+    assert!(a.defeat_guard.prevent_local_defeat());
+    assert_eq!(a.defeat_guard.hits(), 1);
     a.defeat_guard.configure(false);
     assert!(!a.defeat_guard.prevent_local_defeat());
     assert!(b.defeat_guard.prevent_local_defeat());
@@ -375,9 +385,9 @@ fn a_game_result_is_announced_once_for_another_player() {
     header.rts.mNumPlayers = 2;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(PlayerId::new(1).unwrap(), pl);
-    world.shared.defeat_guard.configure(true);
+    world.defeat_guard.configure(true);
     assert!(GameResult::prepare(&mut world, player, 2).is_none());
-    assert_eq!(world.shared.defeat_guard.hits(), 1);
+    assert_eq!(world.defeat_guard.hits(), 1);
     assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 0);
     assert!(GameResult::prepare(&mut world, player, 1).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.mGameResult, 1);
