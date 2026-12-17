@@ -29,12 +29,14 @@ fn session() -> (WorldStore, UnitId, [AreaEffectHandle; 2]) {
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let mut p = Box::new(Player::new());
     p.rts.mPlayerID = 2;
+    p.lists = Some(Box::default());
     p.rts.mUnitCount = 1;
     p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
     p.objects.mLastUnit = p.objects.mFirstUnit;
     p.buckets[7].first = handle as usize;
     p.buckets[7].count = 1;
     world.set_player(player, p);
+    world.initialize_player_groups(player);
     let store = WorldStore::new(world);
     let areas = &store.shared().areas;
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
