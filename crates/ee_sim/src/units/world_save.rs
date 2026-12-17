@@ -33,6 +33,9 @@ pub use native_header::NativeHeader;
 mod native_complex;
 pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
 
+#[path = "native_queues.rs"]
+mod native_queues;
+
 #[path = "native_player.rs"]
 mod native_player;
 pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
