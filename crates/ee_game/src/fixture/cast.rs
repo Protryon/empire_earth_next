@@ -79,7 +79,10 @@ pub fn run(class_enum: i64, offset: i64) {
                     Some(CastOrder { class: row, caster: unit.rts.mUnitID, player, target })
                 })
             });
-            let cast = pending.is_some_and(|cast| owner.update(std::panic::Location::caller(), |w| cast.issue(w)));
+            let cast = pending.is_some_and(|cast| {
+                let admission = owner.update(std::panic::Location::caller(), |w| cast.issue(w));
+                admission.finish(owner)
+            });
             result = if cast { "cast" } else { "refused" };
             break;
         }

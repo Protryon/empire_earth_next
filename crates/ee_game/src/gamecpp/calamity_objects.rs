@@ -817,9 +817,9 @@ mod tests {
             map.set_grid_slot(0, 0, Some(0));
             world.install_map(map);
             let order = CastOrder { class: 0, caster: u32::MAX, player: 4, target: CastTarget::Location(0, 0) };
-            assert!(order.issue(world));
+            assert!(order.issue(world).accepted());
             assert_eq!(db.active_count(), 1);
-            assert!(!CastOrder { class: 1, ..order }.issue(world));
+            assert!(!CastOrder { class: 1, ..order }.issue(world).accepted());
             assert!(world.take_outputs().is_none());
         });
         let c = db.active_handle(0).unwrap();
