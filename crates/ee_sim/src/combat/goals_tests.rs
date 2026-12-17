@@ -429,7 +429,7 @@ struct World {
 }
 
 impl Actions for World {
-    fn stop_for_turn(&mut self) -> Option<i32> {
+    fn turn_animation(&mut self) -> Option<i32> {
         self.answer(Step::PhysicsAction, 1);
         (self.answer(Step::Faces, 0) == 0).then(|| self.answer(Step::Animation, 0))
     }
@@ -454,7 +454,7 @@ impl Actions for World {
     fn retarget_gate(&mut self) {
         self.answer(Step::RetargetGate, 0);
     }
-    fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32) {
+    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32) {
         self.answer(Step::PhysicsAction, 1);
         let set = match source {
             ShotSource::Unit => self.answer(Step::AttackFrameSet, 0),
@@ -488,7 +488,7 @@ fn plan(
 ) -> (Vec<(Step, i32)>, EeCombatStepIn) {
     let mut r = EeCombatStepIn { kind: kind as i32, command, reload_time: 1500, fire_over_walls, ..Default::default() };
     let mut world = World { answers: answers.to_vec(), issued: Vec::new() };
-    step(kind, &mut r, &mut world);
+    step(StepAction::select(kind, &r), &mut r, &mut world);
     let logged: Vec<_> = r.log[..r.count as usize].iter().map(|o| (o.op, o.arg)).collect();
     assert_eq!(logged, world.issued.iter().map(|&(o, arg)| (o as i32, arg)).collect::<Vec<_>>());
     (world.issued, r)
@@ -615,4 +615,27 @@ fn captured_tags_and_signed_base_results_keep_their_wire_values() {
     let (_, step) = plan(CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT, 0, &[(Step::SoundFrame, 4)]);
     assert_eq!(step.kind, 0);
     assert_eq!(step.log[..9].iter().map(|entry| entry.op).collect::<Vec<_>>(), [1, 7, 8, 4, 9, 11, 12, 5, 13]);
+}
+
+#[test]
+fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
+    let mut world = crate::World::new();
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for (kind, command, stops) in [
+        (CombatGoal::AttackUnit, A_CHANGE_TARGET_FOR_SPECIAL_ENEMY, false),
+        (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT, true),
+        (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE, true),
+        (CombatGoal::AttackGround, A_ATTACK_LOCATION, true),
+        (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT, true),
+        (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT, true),
+        (CombatGoal::Heal, A_ATTACK_LOCATION, false),
+    ] {
+        let row = world.units_mut().get_mut(key).unwrap();
+        row.complex.mAnimation = 6;
+        row.complex.mCurrentPhysicsAction = 3;
+        let action = StepAction::select(kind, &EeCombatStepIn { command, ..Default::default() });
+        let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
+        assert_eq!(anim, if stops { 6 } else { 0 });
+        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, if stops { 1 } else { 3 });
+    }
 }
