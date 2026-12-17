@@ -47,6 +47,17 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
         self.assertEqual(sites, [("lib.rs", 10, 11, "inspect"), ("lib.rs", 10, 25, "inspect"),
                                  ("lib.rs", 12, 10, "update")])
 
+    def test_scoped_private_boundary(self):
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            path = Path(folder) / "lib.rs"
+            source = "impl Tick {\n    fn timer<R>() {}\n}\nimpl Other {\n    fn timer() {}\n}\n"
+            path.write_text(source, encoding="utf-8")
+            labels = scan["instrument"](path.parent, (("lib.rs", "impl Tick {", "tick", ("timer",)),))
+            self.assertEqual(labels, ["tick.timer"])
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertIn("ee-owner-tick.timer!", lines[1])
+            self.assertEqual(lines[4], "    fn timer() {}")
+
     def test_refuse_incomplete_instrumentation(self):
         with tempfile.TemporaryDirectory(dir=".") as folder:
             path = Path(folder) / "lib.rs"
