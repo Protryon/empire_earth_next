@@ -128,35 +128,34 @@ pub(super) trait Machine: Sized {
         })?;
         if let Some((h, machine, capture, origin)) = pending {
             machine.emit(capture);
-            let _ = Self::phase(
-                owner,
-                |world| origin.matches(world).then_some((h, machine)),
-                |_, _, machine| (Some(machine), ()),
-            );
+            machine.publish(owner, origin, Some(h), |_, _| ());
         }
         Some(answer)
     }
 
     /// Complete callback-dependent work against the current world. Only
     /// a newly allocated machine may change the selected bounded handle.
-    fn publish<R>(
+    fn publish(
         self,
         owner: &dyn GameWorld,
+        origin: ArenaOrigin,
         handle: Option<u64>,
-        finish: impl FnOnce(&mut World, &mut Self) -> R,
-    ) -> (u64, R) {
+        finish: impl FnOnce(&mut World, &mut Self),
+    ) -> Option<u64> {
         Self::phase(
             owner,
             |world| {
+                if !origin.matches(world) {
+                    return None;
+                }
                 let mut machine = self;
                 let h = handle.unwrap_or_else(|| machine.reserve_handle(world));
                 Some((h, machine))
             },
             |world, h, mut machine| {
-                let result = finish(world, &mut machine);
-                (Some(machine), (h, result))
+                finish(world, &mut machine);
+                (Some(machine), h)
             },
         )
-        .expect("a supplied machine is always available")
     }
 }
