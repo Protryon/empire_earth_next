@@ -467,7 +467,7 @@ mod sweep {
     };
     use crate::world::game_hooks::{GameWorld, SharedWorld};
     use std::ops::ControlFlow;
-    use std::sync::{atomic::Ordering, Arc};
+    use std::sync::Arc;
 
     impl PlayerTick {
         /// Only the player count is fixed at entry. Unit count freezes when
@@ -477,6 +477,7 @@ mod sweep {
                 players: PlayerSweep::new(self, roster),
                 units: UnitSweep::default(),
                 session: None,
+                trace: None,
                 work: Some(Work::Begin),
             }
         }
@@ -517,6 +518,7 @@ mod sweep {
         players: PlayerSweep<'a>,
         units: UnitSweep,
         session: Option<Arc<SharedWorld>>,
+        trace: Option<ee_base::random::UnitTrace>,
         work: Option<Work>,
     }
 
@@ -531,7 +533,10 @@ mod sweep {
     impl UnitPhase<'_, '_> {
         pub fn prepare(self, world: &mut crate::World) {
             let sweep = self.sweep;
-            sweep.session.get_or_insert_with(|| world.shared.clone());
+            if sweep.session.is_none() {
+                sweep.trace = world.shared.random.trace_units();
+                sweep.session = Some(world.shared.clone());
+            }
             match self.resume {
                 Resume::Player(state) => {
                     if let Some((player, action)) = sweep.players.advance(world, state) {
@@ -557,7 +562,9 @@ mod sweep {
             // begin AI while the world that resolved this slot is still borrowed.
             sweep.work = Some(match turn {
                 UnitTurn::Ai if !world.has_outputs() => {
-                    sweep.shared().stepping_unit.store(id, Ordering::Relaxed);
+                    if let Some(trace) = &sweep.trace {
+                        trace.set_unit(id);
+                    }
                     ActiveAi { id, unit, step: ai::AiStep::new() }.advance(world, None)
                 }
                 _ => Work::Unit(id, unit, turn),
@@ -577,7 +584,9 @@ mod sweep {
                 Work::Begin => Resume::Player(PlayerResume::Start),
                 Work::Player(player, action) => Resume::Player(self.players.tick.run_action(owner, player, action)),
                 Work::Unit(id, unit, turn) => {
-                    self.shared().stepping_unit.store(if unit == 0 { 0 } else { id }, Ordering::Relaxed);
+                    if let Some(trace) = &self.trace {
+                        trace.set_unit(if unit == 0 { 0 } else { id });
+                    }
                     match turn {
                         UnitTurn::Ai => Resume::Ai(ActiveAi { id, unit, step: ai::AiStep::new() }, None),
                         UnitTurn::Class(class) => self.start_class(owner, id, class)?,
@@ -608,9 +617,9 @@ mod sweep {
             (!self.units.finished()).then_some(Resume::NextUnit)
         }
 
-        pub fn finish(self) -> Result<(), crate::app::capture::Divergence> {
+        pub fn finish(mut self) -> Result<(), crate::app::capture::Divergence> {
+            drop(self.trace.take());
             let shared = self.shared();
-            shared.stepping_unit.store(0, Ordering::Relaxed);
             notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
         }
     }

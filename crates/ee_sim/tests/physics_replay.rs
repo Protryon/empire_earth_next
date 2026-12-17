@@ -346,15 +346,16 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
 #[test]
 fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
     use ee_sim::units::player_tick::PlayerTick;
-    use std::sync::atomic::Ordering;
 
     let store = WorldStore::new(World::new());
     let shared = store.shared();
     store.update(|world| world.collision_settings.set_unit(16));
     let tick = PlayerTick { game_time: 0, elapsed: 0.0, tick_ms: 16 };
+    shared.trace_draws(Default::default(), i32::MAX);
+    let trace = shared.random.trace_units().unwrap();
     for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
         store.update(|world| active_set_list_in(world, StepList::Update, ids));
-        shared.stepping_unit.store(42, Ordering::Relaxed);
+        trace.set_unit(42);
         let mut updates = tick.update_units(None);
         let mut phases = 0;
         while let Some(phase) = updates.run(&store) {
@@ -364,7 +365,7 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
         updates.finish().unwrap();
         assert_eq!(phases, ids.len().max(1));
         assert_eq!(store.inspect(World::tick_count), expected_ticks);
-        assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
+        assert_eq!(trace.unit(), 42);
     }
 }
 
@@ -707,22 +708,28 @@ fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
 #[test]
 fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
     use ee_sim::units::player_tick::PlayerTick;
-    use std::sync::atomic::Ordering;
     let driver = Driver::new(123);
     let store = driver.store.as_ref();
     let unit = AMBIENT[0];
     store.update(|world| active_set_list_in(world, StepList::Update, &[unit]));
     let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None);
     let shared = store.shared();
+    shared.trace_draws(Default::default(), i32::MAX);
+    let trace = shared.random.trace_units().unwrap();
     let mut entered = false;
     while let Some(phase) = updates.run(store) {
-        let before = shared.stepping_unit.load(Ordering::Relaxed);
+        let before = trace.unit();
         store.update(|world| phase.prepare(world));
-        if before == 0 && shared.stepping_unit.load(Ordering::Relaxed) == unit {
+        if before == 0 && trace.unit() == unit {
+            let nested = shared.random.trace_units().unwrap();
+            nested.set_unit(99);
+            assert_eq!(trace.unit(), 99);
+            drop(nested);
+            assert_eq!(trace.unit(), unit);
             entered = true;
         }
     }
     updates.finish().unwrap();
     assert!(entered);
-    assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
+    assert_eq!(trace.unit(), 0);
 }
