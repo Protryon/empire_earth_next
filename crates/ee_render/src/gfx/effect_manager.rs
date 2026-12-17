@@ -19,7 +19,7 @@ pub trait StoreAccess {
 pub trait ManagerHost {
     fn kind(&mut self, e: EffectPtr) -> i32;
     fn handle(&mut self, e: EffectPtr) -> u32;
-    fn registration(&mut self, e: EffectPtr) -> (u32, Option<ee_sim::world::effect_store::tracer::ProjectileClock>) {
+    fn registration(&mut self, e: EffectPtr) -> (u32, Option<ee_sim::world::effect_store::tracer::Projectile>) {
         (self.handle(e), None)
     }
     fn set_handle(&mut self, e: EffectPtr, handle: u32);
@@ -45,8 +45,8 @@ pub trait ManagerHost {
 
 /// `AddEffect`: the effect first in the list, indexed under a new handle (`new_handle`) or its own, referenced.
 pub fn add_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, new_handle: bool) {
-    let (own, clock) = h.registration(e);
-    let handle = s.with(|s| s.admit(e, new_handle, own, clock));
+    let (own, projectile) = h.registration(e);
+    let handle = s.with(|s| s.admit(e, new_handle, own, projectile));
     h.set_handle(e, handle);
     h.reference(e);
 }
@@ -233,7 +233,12 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(
 
 /// Drive the simulation's plan without holding store references across
 /// callbacks. The current record is live until both releases complete.
-pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, tick: EffectTick) {
+pub fn update<S: StoreAccess, H: ManagerHost>(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    s: &mut S,
+    h: &mut H,
+    tick: EffectTick,
+) {
     let mut update = EffectUpdate::new(tick);
     while let Some(action) = s.with(|store| update.advance(store)) {
         match action {
@@ -241,7 +246,7 @@ pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, tick: Effect
             EffectAction::Release(effect) => h.release(effect),
             EffectAction::Step(effect, time) => {
                 let finished = (h.step(effect, time) == REMOVE).then(|| h.handle(effect));
-                update.finish_step(finished);
+                update.finish_step(owner, finished);
             }
         }
     }
@@ -520,7 +525,7 @@ mod tests {
         s.0.queue_destroy(40);
         s.0.queue_destroy(0);
         h.log.clear();
-        update(&mut s, &mut h, EffectTick::default());
+        update(&crate::gfx::effect_obj::tests::MockUnits, &mut s, &mut h, EffectTick::default());
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
             create(&mut s, &mut h, e, true, None);

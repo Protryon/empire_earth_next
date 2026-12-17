@@ -685,73 +685,122 @@ mod tests {
         let shot = ShotFlight::launch(&path, 5_000);
         let beam = Tracer { timed: true, ..Default::default() };
         for kind in [0x21, 0x26, 0x40] {
-            let is_beam = kind == 0x40;
-            let (world, complex, victim) = moving_space_unit();
-            let table = &world.shared.graphic_effects;
-            table.replace(vec![
-                None,
-                Some(EffectRow {
-                    fields: EeDataGraphicEffectFields {
-                        mKind: kind,
-                        mDuration: 1000,
-                        mParam5: 0.25,
-                        ..Default::default()
-                    },
-                    object: 0,
-                    linked: [0; 3],
-                }),
-            ]);
-            let clock = ProjectileClock::admit(GraphicKind(kind), shot, &beam, table, table.get(1)).unwrap();
-            let mut store = EffectStore::new();
-            let handle = store.admit(11, true, 0, Some(clock));
-            let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-            for index in 1..=3 {
-                let mut update = EffectUpdate::new(EffectTick { tick_time: 100., ..Default::default() });
-                assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
-                let Some(EffectAction::Step(11, tick)) = update.advance(&mut store) else {
-                    panic!("missing projectile")
-                };
-                let frame = tick.projectile.unwrap();
-                let hit = frame.hit(true);
-                assert_eq!(hit.is_some(), index == 3);
-                if let Some(hit) = hit {
-                    // The complex unit has no class. Only selecting the right
-                    // victim from the two retained keys can trigger a roll.
-                    let (source, target) = if is_beam { (complex, victim) } else { (victim, complex) };
-                    hit.settle(owner, Some(source), Some(target));
+            for connected in [false, true] {
+                let is_beam = kind == 0x40;
+                let (world, complex, victim) = moving_space_unit();
+                let table = &world.shared.graphic_effects;
+                table.replace(vec![
+                    None,
+                    Some(EffectRow {
+                        fields: EeDataGraphicEffectFields {
+                            mKind: kind,
+                            mDuration: 1000,
+                            mParam5: 0.25,
+                            ..Default::default()
+                        },
+                        object: 0,
+                        linked: [0; 3],
+                    }),
+                ]);
+                let clock = ProjectileClock::admit(GraphicKind(kind), shot, &beam, table, table.get(1)).unwrap();
+                let mut store = EffectStore::new();
+                // The complex unit has no class. Only the correct retained
+                // generation from these two can trigger a roll.
+                let (attachment, target) = if is_beam { (complex, victim) } else { (victim, complex) };
+                let handle = store.admit(11, true, 0, Some(clock.bind(Some(attachment), Some(target))));
+                let mut live_beam = beam;
+                let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+                for index in 1..=3 {
+                    let mut update = EffectUpdate::new(EffectTick { tick_time: 100., ..Default::default() });
+                    assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
+                    let Some(EffectAction::Step(11, tick)) = update.advance(&mut store) else {
+                        panic!("missing projectile")
+                    };
+                    let finished = if connected {
+                        use crate::world::effect_store::tracer::{ProjectileFrame, ShotStep, TracerTick};
+                        let done = match tick.projectile.unwrap() {
+                            ProjectileFrame::Beam(frame) => {
+                                let events =
+                                    live_beam.project(&TracerTick { has_target: true, ..Default::default() }, frame);
+                                assert_eq!(events.hit.is_some(), index == 3);
+                                events.finished
+                            }
+                            ProjectileFrame::Shot(frame) => matches!(frame.project(&path), ShotStep::Hit(_)),
+                        };
+                        done.then_some(handle)
+                    } else {
+                        // No visual step and no signal from the renderer.
+                        None
+                    };
+                    owner.inspect(|w| assert_eq!(w.shared.random.seed(), 1));
+                    update.finish_step(owner, finished);
+                    if !is_beam && index == 3 {
+                        assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
+                        assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
+                    }
+                    assert_eq!(update.advance(&mut store), None);
+                    owner.inspect(|w| {
+                        let roll = w.units().get(complex).unwrap().complex.mRoll;
+                        let expected = if index == 3 { (1_210_316_419, 0.2) } else { (1, 0.1) };
+                        assert_eq!((w.shared.random.seed(), roll), expected);
+                    });
                 }
-                update.finish_step(frame.finished().then_some(handle));
-                if !is_beam && index == 3 {
-                    assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
-                    assert_eq!(update.advance(&mut store), Some(EffectAction::Release(11)));
-                }
-                assert_eq!(update.advance(&mut store), None);
-                owner.inspect(|w| {
-                    let roll = w.units().get(complex).unwrap().complex.mRoll;
-                    let expected = if index == 3 { (1_210_316_419, 0.2) } else { (1, 0.1) };
-                    assert_eq!((w.shared.random.seed(), roll), expected);
-                });
             }
         }
     }
 
     #[test]
     fn replacing_the_victim_before_settlement_consumes_no_draws() {
-        use crate::world::effect_store::tracer::ProjectileHit;
+        use crate::world::effect_store::tracer::{BeamClock, ProjectileClock, ShotFlight, Tracer, TracerTick};
+        use crate::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
         use crate::world::game_hooks::{GameWorld, TestOwner};
-        let (mut world, complex, victim) = moving_space_unit();
-        let handle = world.units().handle_of(victim).unwrap();
-        let unit = world.units_mut().remove(victim).unwrap().unit;
-        let (replacement, address) = world.units_mut().insert(unit, false);
-        assert_eq!(address, handle);
-        assert_ne!(replacement, victim);
-        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-        ProjectileHit::Beam.settle(owner, Some(replacement), Some(victim));
-        ProjectileHit::Shot.settle(owner, Some(victim), Some(replacement));
-        owner.inspect(|w| {
-            assert_eq!(w.units().get(complex).unwrap().complex.mRoll, 0.1);
-            assert_eq!(w.shared.random.seed(), 1);
-        });
+
+        let beam = ProjectileClock::Beam(BeamClock::new(
+            &Tracer { timed: true, ..Default::default() },
+            &TracerTick { duration: 4, hit_age: 0.4, ..Default::default() },
+        ));
+        let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.75 });
+        for clock in [shot, beam] {
+            for rebind in [false, true] {
+                let (world, complex, victim) = moving_space_unit();
+                let mut store = EffectStore::new();
+                store.admit(11, false, 99, Some(clock.bind(None, None)));
+                // Pointer repair after loading resolves the initial victim.
+                store.rebind_projectile(11, Some(victim), Some(victim));
+                let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+                for index in 1..=2 {
+                    let mut update = EffectUpdate::new(EffectTick { tick_time: 1., ..Default::default() });
+                    assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
+                    let Some(EffectAction::Step(11, tick)) = update.advance(&mut store) else {
+                        panic!("missing projectile")
+                    };
+                    assert_eq!(tick.projectile.unwrap().hit(true).is_some(), index == 2);
+                    update.finish_step(owner, None);
+                    while let Some(action) = update.advance(&mut store) {
+                        assert_eq!(action, EffectAction::Release(11));
+                    }
+                    if index == 1 {
+                        let replacement = owner.update(|world| {
+                            let handle = world.units().handle_of(victim).unwrap();
+                            let unit = world.units_mut().remove(victim).unwrap().unit;
+                            let (replacement, address) = world.units_mut().insert(unit, false);
+                            assert_eq!(address, handle);
+                            assert_ne!(replacement, victim);
+                            replacement
+                        });
+                        if rebind {
+                            // Only an explicit transfer follows the new generation.
+                            store.rebind_projectile(11, Some(replacement), Some(replacement));
+                        }
+                    }
+                }
+                owner.inspect(|w| {
+                    let roll = w.units().get(complex).unwrap().complex.mRoll;
+                    let expected = if rebind { (1_210_316_419, 0.2) } else { (1, 0.1) };
+                    assert_eq!((w.shared.random.seed(), roll), expected);
+                });
+            }
+        }
     }
 
     #[test]
