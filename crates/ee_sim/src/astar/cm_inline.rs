@@ -129,7 +129,6 @@ use super::hull::EeHullPoint;
 use crate::cp::herd::EeHerdPoint;
 use ee_base::random::RandomStream;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 
 /// Sparse runs must outlive the borrow because the random stream's observer
 /// can delete or change the source area on the first draw.
@@ -252,7 +251,7 @@ pub enum TerrainRegion {
 }
 
 enum AreaRead {
-    Choose(TerrainRegion, Arc<RandomStream>),
+    Choose(TerrainRegion),
     Record(super::cm_capture::Query),
     Start,
     Vertical { x: i32, remaining: u8 },
@@ -261,7 +260,7 @@ enum AreaRead {
 }
 
 enum AreaDraw {
-    Candidates(Vec<u64>, super::cm_capture::Query, Arc<RandomStream>),
+    Candidates(Vec<u64>, super::cm_capture::Query),
     Recorded(super::cm_capture::Query),
     Horizontal(EeHullRect, u8),
     Vertical { bounds: EeHullRect, x: i32, remaining: u8 },
@@ -290,7 +289,7 @@ impl AreaRead {
         use super::objects::AreaKind;
         let mut record = None;
         let draw = match self {
-            Self::Choose(region, random) => {
+            Self::Choose(region) => {
                 let cm = terrain
                     .or_else(|| super::world_view::RegisteredManager::in_world(world).record())
                     .expect("registered continent manager");
@@ -304,7 +303,7 @@ impl AreaRead {
                     query.area_in(world, 0);
                     AreaDraw::Recorded(query)
                 } else {
-                    AreaDraw::Candidates(candidates, query, random)
+                    AreaDraw::Candidates(candidates, query)
                 }
             }
             Self::Record(query) => {
@@ -357,7 +356,6 @@ impl AreaRead {
 /// decision to sample, then supply fresh borrows only after draws or output.
 pub struct AreaSample {
     area: u64,
-    stream: Option<Arc<RandomStream>>,
     next: AreaRead,
 }
 
@@ -365,18 +363,18 @@ pub struct AreaSample {
 #[must_use]
 pub struct PointDraw {
     area: u64,
-    stream: Option<Arc<RandomStream>>,
+    starts_point: bool,
     draw: AreaDraw,
     record: Option<crate::app::capture_record::Record>,
 }
 
 impl AreaSample {
     pub fn at(area: u64) -> Self {
-        Self { area, stream: None, next: AreaRead::Start }
+        Self { area, next: AreaRead::Start }
     }
 
-    pub fn terrain(region: TerrainRegion, random: &Arc<RandomStream>) -> Self {
-        Self { area: 0, stream: None, next: AreaRead::Choose(region, random.clone()) }
+    pub fn terrain(region: TerrainRegion) -> Self {
+        Self { area: 0, next: AreaRead::Choose(region) }
     }
 
     pub fn read(self, world: &crate::World) -> PointDraw {
@@ -384,12 +382,10 @@ impl AreaSample {
     }
 
     pub(crate) fn read_with_terrain(self, world: &crate::World, terrain: Option<&EeAStarCmRecord>) -> PointDraw {
-        let Self { area, mut stream, next } = self;
-        if !matches!(next, AreaRead::Choose(..) | AreaRead::Record(_)) {
-            stream.get_or_insert_with(|| world.shared.random.clone());
-        }
+        let Self { area, next } = self;
+        let starts_point = matches!(next, AreaRead::Start);
         let (draw, record) = next.resolve(world, area, terrain);
-        PointDraw { area, stream, draw, record }
+        PointDraw { area, starts_point, draw, record }
     }
 }
 
@@ -400,6 +396,13 @@ pub(crate) enum AreaResult {
 }
 
 impl PointDraw {
+    /// A region choice uses the requesting session. After its draw and query
+    /// capture, the selected area's first read binds a new point sample.
+    /// Later hull reads and sparse retries must keep that sample's stream.
+    pub(crate) fn starts_point(&self) -> bool {
+        self.starts_point
+    }
+
     pub(crate) fn resolved(&self) -> Option<AreaResult> {
         if self.record.is_some() {
             return None;
@@ -416,17 +419,16 @@ impl PointDraw {
 
     /// Run outside the borrow. After sampling X, reread vertical bounds.
     /// After Y, check the current hull. After sixteen misses use sparse runs.
-    pub fn draw(self) -> ControlFlow<Option<EeHerdPoint>, AreaSample> {
+    pub fn draw(self, random: &RandomStream) -> ControlFlow<Option<EeHerdPoint>, AreaSample> {
         use ControlFlow::{Break, Continue};
-        let Self { mut area, stream, draw, record } = self;
+        let Self { mut area, draw, record, .. } = self;
         if let Some(record) = record {
             record.commit();
         }
-        let random = || stream.as_deref().expect("the area session");
         let point = |p: EeHullPoint| Break(Some(EeHerdPoint::new(p.x, p.y)));
         let next = match draw {
-            AreaDraw::Candidates(candidates, query, choice) => {
-                area = super::cm_query::random_of(&candidates, || choice.generate());
+            AreaDraw::Candidates(candidates, query) => {
+                area = super::cm_query::random_of(&candidates, || random.generate());
                 if query.on() {
                     AreaRead::Record(query)
                 } else if area == 0 {
@@ -444,15 +446,15 @@ impl PointDraw {
                 AreaRead::Start
             }
             AreaDraw::Horizontal(bounds, remaining) => {
-                AreaRead::Vertical { x: coordinate(random(), bounds.left, bounds.right), remaining }
+                AreaRead::Vertical { x: coordinate(random, bounds.left, bounds.right), remaining }
             }
             AreaDraw::Vertical { bounds, x, remaining } => AreaRead::Check {
-                point: EeHullPoint::new(x, coordinate(random(), bounds.top, bounds.bottom)),
+                point: EeHullPoint::new(x, coordinate(random, bounds.top, bounds.bottom)),
                 remaining: remaining - 1,
             },
             AreaDraw::Chosen(p) => return point(p),
             AreaDraw::Sparse { set, rectangle } => {
-                let first = area_random_point(set, || random().generate());
+                let first = area_random_point(set, || random.generate());
                 if !rectangle {
                     return point(first);
                 }
@@ -460,12 +462,12 @@ impl PointDraw {
             }
             AreaDraw::Shuffle { first, tiles } => {
                 return point(
-                    rect_on_map_point(tiles, |min, max| random().generate_int(min, max))
+                    rect_on_map_point(tiles, |min, max| random.generate_int(min, max))
                         .map_or(first, |p| EeHullPoint::new(p.x, p.y)),
                 );
             }
         };
-        Continue(AreaSample { area, stream, next })
+        Continue(AreaSample { area, next })
     }
 }
 
@@ -473,9 +475,18 @@ impl PointDraw {
 pub(super) fn sample_for_test(
     owner: &dyn crate::world::game_hooks::GameWorld,
     mut sample: AreaSample,
+    terrain: Option<&RandomStream>,
 ) -> Option<EeHerdPoint> {
+    let mut random = None;
     loop {
-        match owner.inspect(|w| sample.read(w)).draw() {
+        let draw = owner.inspect(|w| {
+            let draw = sample.read(w);
+            if draw.starts_point() {
+                random = Some(w.shared.random.clone());
+            }
+            draw
+        });
+        match draw.draw(random.as_deref().or(terrain).expect("area draw source")) {
             ControlFlow::Break(result) => return result,
             ControlFlow::Continue(next) => sample = next,
         }
@@ -484,7 +495,7 @@ pub(super) fn sample_for_test(
 
 #[cfg(test)]
 fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
-    sample_for_test(owner, AreaSample::at(area)).unwrap()
+    sample_for_test(owner, AreaSample::at(area), None).unwrap()
 }
 
 pub(super) fn area_random_point(
@@ -629,12 +640,12 @@ mod tests {
         super::super::world_view::install_manager(&mut world, |r| Box::into_raw(Box::new(r)));
         let random = &world.shared.random;
         let seed = random.seed();
-        let unrecorded = AreaSample::terrain(TerrainRegion::Hill, random).read(&world);
+        let unrecorded = AreaSample::terrain(TerrainRegion::Hill).read(&world);
         assert!(matches!(unrecorded.resolved(), Some(AreaResult::Miss)));
         let bytes = recorded_on("empty hills", world.shared.recording.clone(), |_| {
-            let choice = AreaSample::terrain(TerrainRegion::Hill, random).read(&world);
+            let choice = AreaSample::terrain(TerrainRegion::Hill).read(&world);
             assert!(choice.resolved().is_none());
-            assert!(matches!(choice.draw(), ControlFlow::Break(None)));
+            assert!(matches!(choice.draw(random), ControlFlow::Break(None)));
         });
         assert_eq!(random.seed(), seed);
         let payload: Vec<_> = [Kind::RandomArea as i32, 7, 0, -1, -1].into_iter().flat_map(i32::to_le_bytes).collect();
