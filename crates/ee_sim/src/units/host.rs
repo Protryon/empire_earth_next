@@ -200,7 +200,7 @@ pub trait Host {
     /// Draw exactly once for a nonempty group, using the original member order.
     fn acknowledge_group(&mut self, player: HostRef, group: HostRef);
     /// `gWorld.GetMap()->GetHeight(point)` for a point at (x, y)
-    fn map_height(&mut self, x: f32, y: f32) -> f32;
+    fn map_height(&mut self, x: f32, y: f32) -> Option<f32>;
     /// `EEActiveGroup::KeepGroundAttackers` (its test is `group::keeps_ground_attacker` over the store)
     fn group_keep_ground_attackers(&mut self, group: HostRef);
     /// `EESendGroupCommand(group, target (EE_UNIT_ID_NONE: NULL), player->mPlayerID, command, queue)`: the local
@@ -629,8 +629,16 @@ pub mod game {
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
-        fn map_height(&mut self, x: f32, y: f32) -> f32 {
-            uh::map_height(&mut UhGame(self.owner), x, y)
+        fn map_height(&mut self, x: f32, y: f32) -> Option<f32> {
+            // The order grid is rectangular but the playable mesh is a
+            // diamond. Only valid tiles own all four points for interpolation.
+            if !(x.is_finite() && y.is_finite() && x >= 0. && y >= 0.) {
+                return None;
+            }
+            crate::units::rec::MapSource::Order.read(self.owner, |_, map| {
+                let terrain = &map.terrain;
+                terrain.is_valid_tile(x as u32, y as u32).then(|| terrain.mesh_z(x, y))
+            })?
         }
         fn group_keep_ground_attackers(&mut self, group: HostRef) {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 1)
@@ -1520,9 +1528,9 @@ pub(crate) mod tests {
                 self.calls.push(Call::Acknowledge(player, group, index));
             }
         }
-        fn map_height(&mut self, x: f32, y: f32) -> f32 {
+        fn map_height(&mut self, x: f32, y: f32) -> Option<f32> {
             self.calls.push(Call::MapHeight(x.to_bits(), y.to_bits()));
-            self.height
+            Some(self.height)
         }
         fn group_keep_ground_attackers(&mut self, group: HostRef) {
             let ground = self.ground.clone();

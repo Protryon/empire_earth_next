@@ -575,10 +575,10 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         let unit = usize::try_from(index).ok().and_then(|i| units.get(i).copied()).unwrap_or(EE_UNIT_ID_NONE);
         self.log(&[ACKNOWLEDGE, self.game.pid(player), tag(group) as u32, index as u32, unit]);
     }
-    fn map_height(&mut self, x: f32, y: f32) -> f32 {
-        let h = self.game.map_height(x, y);
+    fn map_height(&mut self, x: f32, y: f32) -> Option<f32> {
+        let h = self.game.map_height(x, y)?;
         self.log(&[MAP_HEIGHT, bits(x), bits(y), bits(h)]);
-        h
+        Some(h)
     }
     fn group_keep_ground_attackers(&mut self, group: HostRef) {
         self.keep(group, KEEP_GROUND, crate::units::group::MemberFilter::GroundAttackers);
