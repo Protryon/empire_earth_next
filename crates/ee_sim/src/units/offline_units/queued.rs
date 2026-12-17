@@ -65,6 +65,20 @@ struct Entry {
     active: bool,
 }
 
+// An EEU7 wire tag, never a live goal kind. A formation member owns
+// its own location and path phase even after the issuing group disbands.
+// Keep the ordinary location representation unchanged for phase zero.
+const MEMBER_LOCATION: u8 = u8::MAX;
+
+impl Entry {
+    fn wire_kind(&self) -> u8 {
+        match &self.body {
+            Body::Location(g) if g.group_path_state != 0 => MEMBER_LOCATION,
+            _ => self.base.kind,
+        }
+    }
+}
+
 #[derive(Default, Debug, Clone, PartialEq)]
 pub(super) struct QueuedGoals {
     counter: u32,
@@ -77,7 +91,7 @@ impl QueuedGoals {
     }
 
     pub(super) fn tagged(&self) -> bool {
-        self.queues.values().flatten().any(|e| e.base.kind != GOAL_LOCATION)
+        self.queues.values().flatten().any(|e| e.wire_kind() != GOAL_LOCATION)
     }
 
     fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
@@ -174,7 +188,7 @@ impl QueuedGoals {
                     let goal = world.goals().get(key).ok_or("missing queued goal")?;
                     let body = match (&goal.state, goal.kind) {
                         (GoalKind::Explore(search), GOAL_EXPLORE) => Body::Explore(search.clone()),
-                        (GoalKind::Location(g), GOAL_LOCATION) if !g.group_movement && g.group_path_state == 0 => {
+                        (GoalKind::Location(g), GOAL_LOCATION) if !g.group_movement && g.group_path_state <= 4 => {
                             Body::Location(*g)
                         }
                         (GoalKind::AttackUnit(g), GOAL_ATTACK_UNIT) => {
@@ -433,7 +447,7 @@ impl QueuedGoals {
             for entry in queue {
                 let b = entry.base;
                 if tagged {
-                    f.write_u8(b.kind)?;
+                    f.write_u8(entry.wire_kind())?;
                 }
                 f.write_u32(b.id)?;
                 f.write_u32(b.action)?;
@@ -450,6 +464,9 @@ impl QueuedGoals {
                             f.write_f32(v)?;
                         }
                         f.write_f32(g.yaw)?;
+                        if g.group_path_state != 0 {
+                            f.write_u8(g.group_path_state)?;
+                        }
                         u8::from(g.forced_move) << 3 | u8::from(g.should_face) << 4 | u8::from(g.auto_waypoint) << 5
                     }
                     Body::Gather(order) => order.write(f)?,
@@ -513,7 +530,8 @@ impl QueuedGoals {
             }
             let mut entries = Vec::new();
             for _ in 0..f.read_u32()? {
-                let kind = if tagged { f.read_u8()? } else { GOAL_LOCATION };
+                let wire_kind = if tagged { f.read_u8()? } else { GOAL_LOCATION };
+                let kind = if wire_kind == MEMBER_LOCATION { GOAL_LOCATION } else { wire_kind };
                 let id = f.read_u32()?;
                 let action = f.read_u32()?;
                 let start_time = f.read_u32()?;
@@ -524,6 +542,14 @@ impl QueuedGoals {
                     GOAL_LOCATION => {
                         let location = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
                         let yaw = f.read_f32()?;
+                        let group_path_state = if wire_kind == MEMBER_LOCATION {
+                            match f.read_u8()? {
+                                state @ 1..=4 => state,
+                                _ => return Err(Error::Failed),
+                            }
+                        } else {
+                            0
+                        };
                         let flags = f.read_u8()?;
                         (
                             Body::Location(EeUnitsLocationGoal {
@@ -532,7 +558,8 @@ impl QueuedGoals {
                                 forced_move: flags & 8 != 0,
                                 should_face: flags & 16 != 0,
                                 auto_waypoint: flags & 32 != 0,
-                                ..Default::default()
+                                group_path_state,
+                                group_movement: false,
                             }),
                             flags,
                         )
