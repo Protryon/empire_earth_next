@@ -209,6 +209,12 @@ pub struct Node {
     pub l34: i32,
 }
 
+impl Node {
+    fn reset_search(&mut self) {
+        *self = Self { l04: self.l04, l34: self.l34, request: self.request, unit: self.unit, ..Default::default() };
+    }
+}
+
 /// `EEPathManagerPending`: a unit asking its path again when the map is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pending {
@@ -590,16 +596,20 @@ impl PathManager {
         }
     }
 
-    /// Reuse a node, keeping mL04/mL34. The old unit's destructor can reenter.
-    /// Only then retire the previous request and retain the new one together.
-    fn new_node(&mut self, host: &mut dyn PathHost, request: u64, unit: u64) -> u32 {
-        let n = match self.free.pop() {
+    fn take_node(&mut self) -> u32 {
+        match self.free.pop() {
             Some(n) => n,
             None => {
                 self.nodes.push(Node { unit: EE_PATH_NO_UNIT, ..Node::default() });
                 (self.nodes.len() - 1) as u32
             }
-        };
+        }
+    }
+
+    /// Reuse a node, keeping mL04/mL34. The old unit's destructor can reenter.
+    /// Only then retire the previous request and retain the new one together.
+    fn new_node(&mut self, host: &mut dyn PathHost, request: u64, unit: u64) -> u32 {
+        let n = self.take_node();
         self.release_unit(host, n);
         let node = self.node_mut(n);
         if node.request != 0 || request != 0 || unit != 0 {
@@ -607,14 +617,7 @@ impl PathManager {
             node.unit = host.path_unit_id(unit, Some(binding));
             node.request = request;
         }
-        node.l20 = 0;
-        node.l28 = 0;
-        node.path_machine = 0;
-        node.graph_machine = 0;
-        node.l24 = 0;
-        node.l2c = 0;
-        node.passes = 0;
-        node.tile = (0, 0);
+        node.reset_search();
         n
     }
 
@@ -3059,6 +3062,41 @@ impl PathManager {
         }
     }
 
+    /// Every free node released its walker before entering the pool.
+    /// A group can replace its request and reset the other fields without
+    /// any unit callbacks, preserving the two words retained on reuse.
+    fn admit_group(&mut self, world: &mut crate::World, plan: &CallPlan) -> Option<PathReply> {
+        let &CallPlan::Graph { start, spec, revs } = plan else { return None };
+        if self.free.last().is_some_and(|&n| self.node(n).unit != EE_PATH_NO_UNIT) {
+            return None;
+        }
+        let request = start.target.request;
+        let (machine, to, running) = super::graph_search::GraphSearch::quiet_group(
+            world,
+            &mut self.spare_graphs,
+            spec,
+            start,
+            revs,
+            &self.record,
+        )?;
+        if running {
+            let n = self.take_node();
+            let node = self.node_mut(n);
+            request::NodeRequests { previous: node.request, next: request }.apply(world);
+            node.reset_search();
+            node.request = request;
+            node.graph_machine = machine;
+            node.tile = to;
+            node.passes = 1;
+            self.auto_paths.push_back(n);
+        } else {
+            let pending =
+                self.retire_in(world, MachineEnd::FinishRequest(request), machine, None, Queue::Graph.room(self));
+            debug_assert!(pending.is_none());
+        }
+        Some(PathReply::Request(request))
+    }
+
     /// Execute searches and other callbacks after the opening borrow.
     fn run_plan(&mut self, host: &mut dyn PathHost, plan: CallPlan) -> PathReply {
         use PathCall as C;
@@ -3159,7 +3197,13 @@ fn run_call<'a, T>(
                     }
                     Break((reply, super::pm_host::MissingUnit::record(world, missing)))
                 } else {
-                    Continue(m.prepare_call(world, call))
+                    let plan = m.prepare_call(world, call);
+                    if let Some(reply) = m.admit_group(world, &plan) {
+                        debug_assert!(scope.is_none());
+                        Break((reply, super::pm_host::MissingUnit::default()))
+                    } else {
+                        Continue(plan)
+                    }
                 };
                 (scope, action)
             })?;

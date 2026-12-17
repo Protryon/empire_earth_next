@@ -578,6 +578,46 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
 }
 
 #[test]
+fn quiet_group_request_finishes_in_the_admitting_edit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Single(Arc<TestOwner>, AtomicUsize);
+    impl GameWorld for Single {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.write(caller, &mut |world| {
+                edit(world);
+                let manager = world.path_manager.as_ref().unwrap().manager.as_ref().expect("queue remains installed");
+                assert_eq!(manager.spare_graphs.len(), 1);
+                assert_eq!(manager.next_request_id, 1);
+            });
+        }
+    }
+    let owner = install_for_test();
+    let probe = Single(owner.clone(), AtomicUsize::new(0));
+    let order = PathCall::RequestPath {
+        player: 2,
+        from: (0, 0),
+        to: (3, 4),
+        flags: Default::default(),
+        kind: 1,
+        revs: 24,
+        modifier: None,
+        unlimited: false,
+    };
+    let request = call(&probe, order).request();
+    assert_eq!(probe.1.load(Ordering::Relaxed), 1);
+    assert!(request::is_done(owner.as_ref(), request));
+    assert_eq!(request::references(owner.as_ref(), request), Some(1));
+    let traced = install_for_test();
+    let session: &dyn GameWorld = traced.as_ref();
+    session.inspect(|w| w.shared.recording.clone()).attach(std::io::sink(), &[]).unwrap();
+    let other = call(session, order).request();
+    assert_eq!(request::record(owner.as_ref(), request), request::record(session, other));
+    request::dereference(owner.as_ref(), request);
+    request::dereference(session, other);
+}
+
+#[test]
 fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement() {
     use crate::astar::{
         graph_search::{GraphMachines, GraphSearch},
