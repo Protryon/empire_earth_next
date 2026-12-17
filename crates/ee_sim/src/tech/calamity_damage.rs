@@ -145,6 +145,8 @@ mod live {
     use super::*;
     use crate::tech::{
         calamity_class::ClassSnapshot,
+        calamity_quake::{Pulse, PulseResult},
+        calamity_quake_fx,
         calamity_record::{DisasterStep, OrderObservation},
         calamity_storm,
     };
@@ -200,10 +202,16 @@ mod live {
         Storm(StormHits),
     }
 
+    enum Source {
+        Earthquake(Pulse),
+        Hurricane(i32),
+    }
+
     enum Callback {
+        Cracks,
         Observe(OrderObservation),
         Graphic,
-        Hit(Victim),
+        Hit { victim: Victim, attacker: usize, amount: i32 },
     }
 
     impl Sweep {
@@ -219,15 +227,26 @@ mod live {
 
     /// Keep the original candidates, but sample live state after each hit or
     /// graphic. A capture must run before its graphic, even when unreserved.
-    fn damage(step: &DisasterStep<'_>, mut sweep: Sweep, radius: f32, amount: i32) {
-        let attacker = match &sweep {
-            Sweep::Quake { .. } => step.links.mCasterUnit,
-            Sweep::Storm(_) => step.links.mTargetUnit,
-        };
-        let mut first = true;
+    fn damage(step: &mut DisasterStep<'_>, mut source: Source, radius: f32) {
+        let mut active = None;
         let mut graphic = None;
-        while let Some(callback) = step.owner.update(|world| {
-            if std::mem::take(&mut first) {
+        let owner = step.owner;
+        while let Some(callback) = owner.update(|world| {
+            if active.is_none() {
+                let (mut sweep, attacker, amount) = match &mut source {
+                    Source::Earthquake(pulse) => match pulse.advance(world, step) {
+                        PulseResult::OpenCracks => return Some(Callback::Cracks),
+                        PulseResult::Quiet => return None,
+                        PulseResult::Damage { continent, amount } => {
+                            (Sweep::Quake { continent, hits: QuakeHits::default() }, step.links.mCasterUnit, amount)
+                        }
+                    },
+                    Source::Hurricane(amount) => (
+                        Sweep::Storm(StormHits { units: Vec::new(), after_lightning: None }),
+                        step.links.mTargetUnit,
+                        *amount,
+                    ),
+                };
                 let at = step.links.mTargetLocation;
                 let units = uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius);
                 let count = units.len() as u32;
@@ -235,17 +254,21 @@ mod live {
                     Sweep::Quake { hits, .. } => hits.units = units,
                     Sweep::Storm(hits) => hits.units = units,
                 }
+                active = Some((sweep, attacker, amount));
                 if step.capture {
                     return Some(Callback::Observe(OrderObservation::UnitsNear(count)));
                 }
             }
+            let (sweep, attacker, amount) = active.as_mut()?;
             loop {
                 if let Some(request) = graphic.take() {
                     world.emit_effect(request);
                     return Some(Callback::Graphic);
                 }
                 let observation = match sweep.next(world, step)? {
-                    Strike::Impact(Impact::Damage(victim)) => return Some(Callback::Hit(victim)),
+                    Strike::Impact(Impact::Damage(victim)) => {
+                        return Some(Callback::Hit { victim, attacker: *attacker, amount: *amount })
+                    }
                     Strike::Lightning { id, request } => {
                         graphic = Some(request);
                         OrderObservation::Strike(id)
@@ -265,20 +288,21 @@ mod live {
             }
         }) {
             match callback {
+                Callback::Cracks => calamity_quake_fx::cracks(step),
                 Callback::Observe(event) => event.emit(step.owner),
                 Callback::Graphic => {}
-                Callback::Hit(victim) => hit(step, victim, attacker, amount),
+                Callback::Hit { victim, attacker, amount } => hit(step, victim, attacker, amount),
             }
         }
     }
 
-    pub(in crate::tech) fn earthquake(step: &DisasterStep<'_>, continent: i32, radius: f32, amount: i32) {
-        damage(step, Sweep::Quake { continent, hits: QuakeHits::default() }, radius, amount);
+    pub(in crate::tech) fn earthquake(step: &mut DisasterStep<'_>, pulse: Pulse, radius: f32) {
+        damage(step, Source::Earthquake(pulse), radius);
     }
 
-    pub(in crate::tech) fn hurricane(step: &DisasterStep<'_>, amount: i32) {
-        let storm = StormHits { units: Vec::new(), after_lightning: None };
-        damage(step, Sweep::Storm(storm), step.class.radius, amount);
+    pub(in crate::tech) fn hurricane(step: &mut DisasterStep<'_>, amount: i32) {
+        let radius = step.class.radius;
+        damage(step, Source::Hurricane(amount), radius);
     }
 }
 

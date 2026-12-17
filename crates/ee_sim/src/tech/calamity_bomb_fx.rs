@@ -35,32 +35,36 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
 
 /// Launch and mark never retain a handle. Let the effect manager assign it
 /// after setup so a child created during setup still precedes its parent.
-pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Ge3DPoint {
+pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<Ge3DPoint> {
     let graphic_effect = class.effects[0];
     let unit = links.mCasterUnit as u64;
-    if graphic_effect == 0 || unit == 0 {
-        return Ge3DPoint::default();
-    }
     let target = StepUnit::Handle(links.mTargetUnit as u64);
     let (at, capture) = UnitStep::for_owner(owner, target, |step| {
+        // Protection is a gameplay check even without launch media.
+        if super::calamity_bomb::protected(step.world, step.handle) {
+            return None;
+        }
+        if graphic_effect == 0 || unit == 0 {
+            return Some((Ge3DPoint::default(), None));
+        }
         let point = links.mTargetLocation;
         let height = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| radius(step.world, u));
         let at = height.map_or(point, |height| Ge3DPoint { z: height + point.z, ..point });
         let place = EffectPlace::UnitToPoint { unit, at, goal_index: 0 };
         let request = EffectRequest { graphic_effect, place };
         if step.capture {
-            (at, Some(request))
+            Some((at, Some(request)))
         } else {
             step.world.emit_effect(request);
-            (at, None)
+            Some((at, None))
         }
-    });
+    })?;
     // The capture is synchronous and must be visible before effect creation.
     if let Some(request) = capture {
         OrderObservation::StartPoint(at).emit(owner);
         UnitStep::for_owner(owner, unit, |step| step.world.emit_effect(request));
     }
-    at
+    Some(at)
 }
 
 pub(super) fn mark(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) {
@@ -177,10 +181,18 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         links.mTargetUnit = target as usize;
         links.mTargetLocation = at;
-        assert_eq!(launch(owner, &links, &class), Ge3DPoint::default());
+        assert_eq!(launch(owner, &links, &class), Some(Ge3DPoint::default()));
+        owner.update(|world| {
+            let head = &mut world.units_mut().get_mut(id).unwrap().complex;
+            head.mIsDisabled = true;
+            head.mDisabledReason = 0x1a;
+        });
+        assert_eq!(launch(owner, &links, &ClassSnapshot::default()), None);
+        assert_eq!(launch(owner, &links, &class), None);
+        owner.update(|world| world.units_mut().get_mut(id).unwrap().complex.mIsDisabled = false);
         links.mCasterUnit = caster as usize;
         let raised = Ge3DPoint { z: at.z + height, ..at };
-        assert_eq!(launch(owner, &links, &class), raised);
+        assert_eq!(launch(owner, &links, &class), Some(raised));
         mark(owner, &links, &class);
         owner.update(|world| {
             let m = &mut world.units_mut().get_mut(id).unwrap().physical_model.location.m;

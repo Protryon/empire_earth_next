@@ -453,20 +453,48 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     start.finish(&db);
 }
 
+struct CountEdits(std::sync::Mutex<(crate::World, usize)>);
+impl GameWorld for CountEdits {
+    fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        let mut state = self.0.lock().unwrap();
+        state.1 += 1;
+        edit(&mut state.0);
+    }
+}
+
+#[test]
+fn location_binding_needs_no_live_target_after_loading_media() {
+    use crate::tech::calamity_update::kind;
+    use crate::units::audio::SoundRecord;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (slot, _) = map.take_next_tile(3.25).unwrap();
+    map.set_grid_slot(0, 0, Some(slot));
+    world.install_map(map);
+    let sound = Arc::new(SoundRecord::new(Default::default()));
+    world.shared.sounds.replace([(7, Arc::downgrade(&sound), b"quake.wav".as_slice())].into_iter());
+    world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot {
+        kind: kind::EARTHQUAKE,
+        handle: 1,
+        sounds: [7, 0],
+        ..Default::default()
+    })]);
+    let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
+    let start = order.issue(&mut world).pending.unwrap();
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+    assert_eq!(cast.head.links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
+    // One acquisition and the sound delivery, without a third target edit.
+    assert_eq!(owner.0.lock().unwrap().1, 2);
+}
+
 #[test]
 fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
     use crate::tech::calamity_update::kind;
     use crate::world::{Player, Unit};
-    use std::sync::Mutex;
-
-    struct Session(Mutex<(crate::World, usize)>);
-    impl GameWorld for Session {
-        fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
-            let mut state = self.0.lock().unwrap();
-            state.1 += 1;
-            edit(&mut state.0);
-        }
-    }
     let mut world = crate::World::new();
     let seat = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
@@ -498,7 +526,7 @@ fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
         head.fields.mTimeAlive = 91.;
         vec![Some(head)]
     };
-    let owner = Session(Mutex::new((world, 0)));
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut rejected = RepairedCasts::repair(&owner, &other, saved());
     assert_eq!(rejected.handles(), [0]);
     owner.0.lock().unwrap().1 = 0;
