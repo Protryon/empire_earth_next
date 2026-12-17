@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 130, 2026-12-17. Code checkpoint `d00cf3fa1b`. Fetch `origin/rust`
+Round 133, 2026-12-17. Simulation checkpoint `e73557f740`, integrated at `19c0ca8dad`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -134,6 +134,7 @@ removed from the count before measuring round 65.
 | 128 (`a8f2fc15e8`) | 0 | 0 | 0 | 0 | 0 |
 | 129 (`a40e860fc2`) | 0 | 0 | 0 | 0 | 0 |
 | 130 (`d00cf3fa1b`) | 0 | 0 | 0 | 0 | 0 |
+| 131–133 (`e73557f740`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -566,6 +567,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 128 | 21 | 20 | 41 | 1,008 |
 | 129 | 21 | 20 | 41 | 1,008 |
 | 130 | 23 | 20 | 43 | 1,010 |
+| 131–133 | 24 | 21 | 45 | 1,018 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -925,6 +927,31 @@ The driver now admits AI after the calamity sweep, records tick-bound AI replies
 
 A dialog completion now targets its simulation-issued ID and manager. The HUD holds the mapping to its local key. Replant proposals and accepted commands are distinct. Two direct reads resolve the accepted command and resume selection iteration. The cinematic transition occurs immediately after capture on the issuing update. The trigger shift and visual letterbox last 3,000 ms as before. This preserves headless timing. A graphical session can now leave cinematic mode before its visual transition finishes. See the [output audit](ee-sim-output-audit.md) and [calamity plan](ee-sim-calamity-boundary.md). Eighteen of twenty class kinds still require game startup. Start with conscription.
 
+## Rounds 131–133
+
+Round 131 moved conscription and both special orders through retirement into
+simulation. Round 132 added line of sight. Finish each admission immediately
+after releasing the issuing borrow. One additional edit binds live links,
+and one additional read prepares the order before gameplay reentry. Capture
+delivery uses the store's existing guard between edits. The compiler found
+45 direct sites, up from 43. This count covers source locations, independent
+of how often the spells run.
+
+Round 133 connected the [standalone replay](../../crates/ee_sim/examples/support/physics.rs)
+to this sweep. It now drains simulation orders and reports a game-owned
+entry explicitly. The loader reserves holes for unsupported pre-0.30
+contagions before attempting unit or media repair. Deferred notifications
+keep their original position ahead of a spell. The game also snapshots
+animation sound fields together, and the renderer resolves target and
+weapon points before editing a borrowed effect.
+
+[Sixteen classes](ee-sim-calamity-boundary.md) still require game delivery.
+Next move morale start, delay, update, stop and restore together. Preserve
+the original order of effect reservations, audio requests and the single
+count increment. On expiry decrement only if this cast incremented the
+counter. Check overlapping buffs, a dead or missing target, exact expiry
+and a save before and after the delay with no output consumer.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -985,6 +1012,35 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 131–133 evidence.** At `e73557f740`, 4,533 focused tests passed
+with one ignored. The Rust gate and Windows x64 MSVC cross-target Clippy
+passed. Standalone replay matched over 4,096 ticks and three restores with
+1,782 ordered events, lockstep 4b82355e and trace fe077d57f6044f93. All
+28 scenarios passed. The editor matched 9,358 lines. All 16 reloads and
+the separate 686-tick continuation matched. Units, scenario, effects,
+oracle, groups, placement, app, calamity and late matched 454 seed-2
+golden digests in total. Another 325 lines with no C++ golden matched
+prior Rust logs, including five late records from the earlier run this
+round. No goldens changed.
+
+Restoring the Republic and Tooth and Nail exposed double borrowing of
+the frame sound record. Look to the Stars exposed a tracer target lookup
+inside an effect edit. The corresponding effects, calamity and units
+captures reproduced the failures. All three profiles, all scenarios and
+the editor passed again after integrating DX7 revision `f134e28225`.
+An early two-AI game aborted with `corrupted size vs. prev_size`. It
+passed on retry with the same executable and on subsequent builds. The
+cause is unresolved. The gameplay tour, two-AI game and LAN gate passed
+together on the simulation checkpoint. Keep the LAN harness paired with
+its executable. The lobby protocol harness times out against the older
+LAN build.
+
+After integrating the lobby changes at `19c0ca8dad` the matching LAN
+harness passed, as did the visual tour and the two-AI game. The full
+Linux Rust gate passed with 9,383 tests passing and eight ignored. The
+Windows x64 MSVC workspace cross-check, source checks and standalone
+replay passed. Native Windows execution was outside this Linux run.
 
 **Round 130 evidence.** The corrected simulation passed 4,521 focused tests with one ignored, the Rust gate, Windows x64 MSVC cross-target Clippy and the source checks. Replay matched through 4,096 ticks and three restores with immediate, delayed and disabled presentation, 1,782 ordered events and checksum 4b82355e. The editor matched 9,358 lines. Units, scenario, effects, oracle, groups, placement, calamity and app matched seed 2. The first six matched 223 golden digests and 213 additional records. SMUP returned to 3,330 records and digest 1237004413d2b0c8. All 28 scenarios, 16 reloads and the 686-tick continuation matched. After integrating lobby revision 35b7038081 the full Linux Rust gate, Windows x64 Clippy, live tour, two-AI and LAN passed again. Captures and reloads used the simulation revision before that lobby merge. No native Windows run or full main-merge sweep.
 
