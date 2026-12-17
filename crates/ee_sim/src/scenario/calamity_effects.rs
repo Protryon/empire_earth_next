@@ -431,11 +431,9 @@ mod tests {
     }
 
     #[test]
-    fn the_checked_tile_and_queued_location_share_one_world_and_capture_session() {
+    fn the_checked_tile_and_active_cast_share_one_world_and_capture_session() {
         use crate::app::capture::{record_bytes, tests::recorded_on};
         use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode};
-        use crate::tech::calamity_record::Destination;
-        use crate::world::outputs::Output;
         let owner = crate::scenario::world_views::TestOwner::new();
         let recording = owner.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
@@ -501,13 +499,19 @@ mod tests {
                 &words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>(),
             )
         };
-        assert_eq!(bytes, [expected(0, 1, 1), expected(1, 0, 0)].concat());
-        let mut outputs = owner.update(|w| w.take_outputs().unwrap()).into_iter();
-        let Some(Output::StartCalamity(start)) = outputs.next() else { panic!("expected one permitted cast") };
-        assert!(outputs.next().is_none());
+        let record = |tag: [u8; 4], words: &[u32]| {
+            let payload = words.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+            record_bytes(u32::from_le_bytes(tag), &payload)
+        };
+        let started = record(*b"CALS", &[kind::EARTHQUAKE as u32, 0, 0, 1]);
+        let created = record(*b"CALC", &[1, 1, u32::MAX, 0, 1, 0, 0, 1]);
+        assert_eq!(bytes, [expected(0, 1, 1), expected(1, 0, 0), started, created].concat());
         owner.inspect(|w| {
-            let (_, _, resolved) = start.request(&w.shared.environment.calamities).unwrap();
-            let Destination::Location(p) = resolved.target else { panic!("expected location") };
+            let db = &w.shared.environment.calamities;
+            assert_eq!(db.active_count(), 1);
+            let (_, kind, _, links) = db.order(0).expect("simulation-owned earthquake");
+            assert_eq!((kind, links.mClass), (kind::EARTHQUAKE, 9));
+            let p = links.mTargetLocation;
             assert_eq!((p.x, p.y, p.z), (1.5, 0.5, 3.25));
         });
 
@@ -515,6 +519,7 @@ mod tests {
         // a unit. The issued order still completes before the next scan.
         let mut rejected = CastScan::At { tile: [1, 0], destination: CastTarget::Unit(3) };
         assert_eq!(rejected.issue_next(owner.scene(), &state, CalamityIndex(1)), Some(false));
+        assert_eq!(owner.inspect(|w| w.shared.environment.calamities.active_count()), 1);
     }
 
     #[test]

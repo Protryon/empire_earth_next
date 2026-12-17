@@ -335,20 +335,37 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     assert!(!order.issue(&mut world).accepted());
     assert!(world.take_outputs().is_none());
     for index in [&*db, &other] {
-        let row = |handle| Some(ClassSnapshot { handle, kind: kind::VOLCANO, ..Default::default() });
+        let row = |handle| Some(ClassSnapshot { handle, kind: kind::AREA_EFFECT, ..Default::default() });
         index.replace_classes(vec![row(31), None, row(11)]);
     }
 
+    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    struct Session(WorldStore);
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if let Output::ObserveOrder(OrderObservation::Begin { .. }) = output {
+                    self.0.shared().recording.commit(u32::from_le_bytes(*b"CALT"), b"start");
+                }
+            }
+        }
+    }
     let started = u32::from_le_bytes(*b"CALT");
     let status = u32::from_le_bytes(*b"CALS");
-    let bytes = recorded_on("cast", db.recording.clone(), |recording| {
+    let bytes = recorded_on("cast", db.recording.clone(), |_| {
         assert!(!CastOrder { class: 1, ..order }.issue(&mut world).accepted());
-        assert!(order.issue(&mut world).accepted());
+        let admission = order.issue(&mut world);
+        assert!(admission.accepted());
         let mut events = world.take_outputs().unwrap().into_iter();
         let Some(Output::ObserveCalamity(denied)) = events.next() else { panic!("missing rejected order") };
         assert!(denied.active(&db).is_none());
         denied.finish(&db);
-        let Some(Output::StartCalamity(start)) = events.next() else { panic!("missing start") };
+        let start = admission.pending.as_ref().expect("pending area cast");
         assert!(events.next().is_none());
         assert!(start.request(&other).is_none());
         assert_eq!(other.unload(), 3);
@@ -357,27 +374,29 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(matches!(cast.target, Destination::Location(_)));
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
-        let mut cast = start.begin(&mut world).unwrap().bind_target(&mut world);
-        cast.assign_player();
-        let fields = cast.head.fields;
-        let published = PublishedCast { start: cast.start, class: cast.class, handle: 51 };
-        recording.commit(started, b"start");
-        assert_eq!(published.register(&db, &fields, false), None);
+        let session = Session(WorldStore::new(world));
+        assert!(admission.finish(&session));
         assert_eq!(db.active_count(), 0);
-        start.finish(&db);
     });
     let calc = |class, created| {
         let fields = [1, class, u32::MAX, 0, 0, 0, 5, created];
         let payload = fields.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
         record_bytes(u32::from_le_bytes(*b"CALC"), &payload)
     };
-    let failed = [kind::VOLCANO, 5, 0, 0].into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
+    let failed = [kind::AREA_EFFECT, 5, 0, 0].into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
     assert_eq!(
         bytes,
         [calc(1, 0), record_bytes(started, b"start"), record_bytes(status, &failed), calc(2, 1)].concat()
     );
     assert_eq!(db.unload(), 3);
     assert_eq!(db.unload(), 0);
+}
+
+fn activate_fixture(db: &Calamities, kind: i32, class_handle: u64) -> usize {
+    let class = ClassSnapshot { kind, handle: class_handle, ..Default::default() };
+    let mut head = Box::new(CalamityHead::empty());
+    head.links.mClass = class_handle as usize;
+    db.activate_order(head, &class).0
 }
 
 #[test]
@@ -426,7 +445,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
     cast.assign_player();
-    db.add_active(71, 8);
+    activate_fixture(&db, kind::LEPROSY, 71);
     let (handle, slot) = db.activate_order(cast.head, cast.class);
     assert_eq!(slot, 1);
     assert_eq!(db.last_active(kind::TIME_WARP), Some(handle));
@@ -483,7 +502,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
             head.links.mSound = 77;
             head.links.mSecondarySound = 78;
         });
-        db.add_active(300, crate::tech::calamity_update::kind::VOLCANO);
+        let extra = activate_fixture(&db, crate::tech::calamity_update::kind::VOLCANO, 300);
         step.fields.mDiscreteUpdateTime = 20.;
         step.fields.mTimeElapsedSinceLastUpdate = 2.;
         step.links.mEffectHandle.mValue = 11;
@@ -497,7 +516,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         step.fields.mTimeAlive = 25.;
         step.commit();
         assert_eq!(db.order(0).unwrap().2.mTimeAlive, 25.);
-        assert_eq!(db.active_handles(), [handle, 300]);
+        assert_eq!(db.active_handles(), [handle, extra]);
     }
 }
 
@@ -529,26 +548,27 @@ fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
 fn expiry_stays_visible_through_stop_and_visits_new_casts_without_skipping_a_slot() {
     use crate::tech::calamity_update::kind;
     let db = Arc::new(Calamities::default());
-    db.add_active(1, kind::VOLCANO);
-    db.add_active(2, kind::TIME_WARP);
+    let volcano = activate_fixture(&db, kind::VOLCANO, 1);
+    let warp = activate_fixture(&db, kind::TIME_WARP, 2);
+    let mut hurricane = None;
     let mut tick = CalamityTick::begin(&db, 50.);
     let mut visits = vec![];
     while let Some(cast) = tick.current() {
         let handle = cast.handle;
         visits.push((cast.slot(), handle));
-        let status = if handle == 2 { 0 } else { 7 };
+        let status = if handle == warp { 0 } else { 7 };
         let fields = EeCalamityFields { mTimeAlive: 50., ..Default::default() };
         if let Some(retiring) = cast.updated(0., &fields, 50., status) {
             assert_eq!(retiring.handle(), handle);
-            if handle == 1 {
+            if handle == volcano {
                 assert!(db.is_active(kind::VOLCANO));
-                db.add_active(3, kind::HURRICANE);
+                hurricane = Some(activate_fixture(&db, kind::HURRICANE, 3));
             }
             retiring.finish();
         }
     }
-    assert_eq!(visits, [(0, 1), (0, 2), (1, 3)]);
-    assert_eq!(db.active_handles(), [2]);
+    assert_eq!(visits, [(0, volcano), (0, warp), (1, hurricane.unwrap())]);
+    assert_eq!(db.active_handles(), [warp]);
 }
 
 #[test]
@@ -568,12 +588,14 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
             record.links.mClass = handle;
             let Some(saved) = db.stage_restore(record, version) else { return 0 };
             let restored = saved.links.mClass;
-            db.add_active(restored, rows[restored - 1]);
+            let class = db.class(ClassKey::Handle(restored as u64)).unwrap();
+            db.activate_order(Box::new(saved), &class);
             restored
         });
         assert_eq!(slots, if version == (0, 29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] });
         let expected = if version == (0, 29) { vec![2] } else { vec![1, 2, 3, 4] };
-        assert_eq!(db.active_handles(), expected);
+        let actual = (0..db.active_count()).map(|i| db.order(i).unwrap().3.mClass).collect::<Vec<_>>();
+        assert_eq!(actual, expected);
     }
 }
 
@@ -581,7 +603,7 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
 fn update_capture_uses_the_live_slot_and_post_update_time() {
     use crate::app::capture::{record_bytes, tests::recorded_on};
     let db = Arc::new(Calamities::default());
-    db.add_active(17, 9);
+    activate_fixture(&db, crate::tech::calamity_update::kind::VOLCANO, 17);
     let bytes = recorded_on("calamity_tick", db.recording.clone(), |_| {
         let mut tick = CalamityTick::begin(&db, 250.);
         let cast = tick.current().unwrap();
@@ -633,20 +655,20 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
         head.fields.mPlayerNumber = 4;
         head
     };
-    db.add_active(17, kind::HURRICANE);
+    let first = activate_fixture(&db, kind::HURRICANE, 17);
     let (address, slot) = db.activate_order(make(), &class);
     assert_eq!(slot, 1);
     for _ in 0..64 {
         db.activate_order(make(), &class);
     }
     assert_eq!(db.active_handle(1), Some(address));
-    assert!(db.order(0).is_none());
+    assert_eq!(db.order(0).unwrap().0, first);
     db.remove_active(0);
     let (handle, kind, fields, links) = db.order(0).unwrap();
     assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
     assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
     let active = db.active.read().unwrap();
-    assert_eq!(std::ptr::from_ref(active[0].owned.as_deref().unwrap()).addr(), address);
+    assert_eq!(std::ptr::from_ref(active[0].owned.as_ref()).addr(), address);
     drop(active);
     db.clear_active();
     assert_eq!(db.active_count(), 0);
@@ -656,7 +678,7 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
 fn teleport_holds_then_jumps_and_ends_with_its_caster() {
     use crate::tech::calamity_update::kind;
     let class = ClassSnapshot { kind: kind::TELEPORT, lifetime: 5000., teleport_hold_time: 2000, ..Default::default() };
-    assert!(class.is_simulation_order());
+    assert!(class.owns_media());
     let mut fields = EeCalamityFields { mTimeAlive: 2990., ..Default::default() };
     let age = crate::tech::calamity::update_time_alive(fields.mTimeAlive, 20., class.lifetime);
     assert!(!age.done);
@@ -728,7 +750,7 @@ fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
 }
 
 #[test]
-fn restored_cloak_keeps_its_age_and_media_in_the_mixed_active_list() {
+fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
     use crate::tech::calamity_update::kind;
     let db = Calamities::default();
     let class = ClassSnapshot {
@@ -746,7 +768,7 @@ fn restored_cloak_keeps_its_age_and_media_in_the_mixed_active_list() {
     saved.fields.mTimeAlive = 700.;
     let mut repaired = db.stage_restore(saved, (0, 30)).unwrap();
     repaired.links.mCasterUnit = 44;
-    db.add_active(17, kind::VOLCANO);
+    activate_fixture(&db, kind::VOLCANO, 17);
     let (address, slot) = db.activate_order(Box::new(repaired), &class);
     assert_eq!(slot, 1);
     db.remove_active(0);
