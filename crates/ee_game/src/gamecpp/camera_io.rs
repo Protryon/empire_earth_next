@@ -230,8 +230,11 @@ pub fn set_offset_turn(t: &GeTransformation, immediate: bool) {
 /// The offset turn that looks at this unit, or the no-unit target.
 #[cfg(not(test))]
 pub(super) fn unit_turn(unit: usize) -> GeTransformation {
-    let id =
-        if unit == 0 { EE_APP_CAMERA_NO_UNIT } else { crate::rts::units::unit_handle_id(super::records::rts(unit)) };
+    let id = if unit == 0 {
+        EE_APP_CAMERA_NO_UNIT
+    } else {
+        crate::rts::units::unit_handle_id(&super::records::with_unit(unit, |rec| rec.rts))
+    };
     with_camera(|c, h| camera::unit_turn(c, h, id))
 }
 
@@ -415,7 +418,7 @@ impl CameraIoHost<'_> {
         let id = if unit == 0 {
             EE_APP_CAMERA_NO_UNIT
         } else {
-            crate::rts::units::unit_handle_id(super::records::rts(unit))
+            crate::rts::units::unit_handle_id(&super::records::with_unit(unit, |rec| rec.rts))
         };
         let off = Ge3DPoint::new(-10000., 0., 0.);
         let target = EeAppCameraMove {
@@ -545,7 +548,8 @@ impl CameraHost for CameraIoHost<'_> {
     fn follow_rate(&mut self, id: u32) -> Option<f32> {
         let velocity =
             self.read_active(id, |world, unit| Some(world.units().get(unit.unit.mComplexUnit?)?.complex.mVelocity))?;
-        (!super::records::g_fields().mInCinematic).then(|| velocity * super::records::g_rts().mGameSpeed)
+        (!crate::gamecpp::records::world_fields().mInCinematic)
+            .then(|| velocity * crate::gamecpp::records::world_rts().mGameSpeed)
     }
     fn hidden(&mut self, id: u32) -> bool {
         let Some((unit, owner)) = self.read_active(id, |world, unit| {
@@ -569,16 +573,16 @@ impl CameraHost for CameraIoHost<'_> {
         switches(
             self.targets.free(),
             super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
-            super::records::g_fields().mInCinematic,
+            crate::gamecpp::records::world_fields().mInCinematic,
             super::orthographic(),
-            !super::records::g_rts().mMap.is_null(),
+            !crate::gamecpp::records::world_rts().mMap.is_null(),
         )
     }
     fn world_transformation(&mut self) -> GeTransformation {
-        super::records::g_rts().mTransformation
+        crate::gamecpp::records::world_rts().mTransformation
     }
     fn world_camera_yaw(&mut self) -> f32 {
-        super::records::g_rts().mCameraYaw
+        crate::gamecpp::records::world_rts().mCameraYaw
     }
     fn valid_tile(&mut self, x: f32, y: f32) -> bool {
         mesh_valid(x, y, true)
@@ -603,7 +607,7 @@ impl CameraHost for CameraIoHost<'_> {
     fn location_on_line(&mut self, line: &Ge3DLine) -> Option<Ge3DPoint> {
         let mut point = Ge3DPoint::default();
         let hit = !super::map_more::ee_gamecpp_map_location_on_line(
-            super::records::g_rts().mMap.cast(),
+            crate::gamecpp::records::world_rts().mMap.cast(),
             line,
             &mut point,
             true,

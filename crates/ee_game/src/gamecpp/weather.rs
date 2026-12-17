@@ -150,7 +150,7 @@ fn publish_move(id: EffectId, state: &StormState) {
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
 pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::GameWorld, recording: &Recording) {
-    let m = super::records::g_fields().mEnvironmentManager as P;
+    let m = crate::gamecpp::records::world_fields().mEnvironmentManager as P;
     if !recording.active() || m == 0 {
         return;
     }
@@ -171,12 +171,6 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
 }
 
 // ---- the environment manager (p: an EEEnvironmentManager*)
-
-/// The manager's numbers (`EeEnvironmentFields`, ee_sim records.rs: its cast).
-pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
-    // SAFETY: the live manager's record, used before the next C++ call
-    crate::gamecpp::records::env_mut(m)
-}
 
 pub(super) fn new_manager(environment: Arc<Environment>) -> P {
     let schedule = StormSchedule::default();
@@ -211,7 +205,7 @@ pub(crate) fn owner(m: P) -> Option<Arc<Environment>> {
 /// A staged manager contributes no snow until installed.
 pub(super) fn install_manager(manager: P) {
     if let Some(env) = owner(manager) {
-        env.install_manager_with_weather(manager, ef(manager).mIsEnabled);
+        env.install_manager_with_weather(manager, crate::gamecpp::records::with_environment(manager, |e| e.mIsEnabled));
     }
 }
 
@@ -227,7 +221,7 @@ pub(crate) fn delete_manager(m: P) {
 /// whole manager. Render calls hold no storm state or environment lock.
 pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate) {
     let ee_sim::units::tick_driver::StormUpdate { manager: m, schedule, changes } = update;
-    schedule.publish(ef(m));
+    crate::gamecpp::records::edit_environment(m, |e| schedule.publish(e));
     for change in changes {
         let output = change.output;
         let effect = with_link(change.handle, |link| link.effect);
@@ -240,7 +234,9 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate) {
             }
         }
         if output.reset_color {
-            ef(m).mC18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+            crate::gamecpp::records::edit_environment(m, |e| {
+                e.mC18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. }
+            });
         }
         if let (Some(id), Some(intensity)) = (effect, output.intensity) {
             with_visual(id, |record| record.storm.intensity = intensity);
@@ -263,7 +259,7 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
     for StormRecord { state, effect } in storms {
         StormVisual { archive_handle: effect, effect: None }.register(&env, m, state);
     }
-    ef(m).load_weather_fields(&mut file).code()
+    crate::gamecpp::records::edit_environment(m, |e| e.load_weather_fields(&mut file)).code()
 }
 
 /// Reconnect visuals when available. Only a broken link in the original
@@ -292,7 +288,9 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         state: env.storm_state(m, s).expect("saved storm"),
         effect: with_link(s, |link| link.archive_handle),
     });
-    save_storms(&mut file, records).and_then(|()| ef(m).save_weather_fields(&mut file)).code()
+    save_storms(&mut file, records)
+        .and_then(|()| crate::gamecpp::records::with_environment(m, |e| e.save_weather_fields(&mut file)))
+        .code()
 }
 
 pub(super) fn set_weather(world: &dyn ee_sim::world::game_hooks::GameWorld, manager: P, enabled: bool) {
@@ -304,7 +302,7 @@ pub(super) fn set_weather(world: &dyn ee_sim::world::game_hooks::GameWorld, mana
 }
 
 pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
-    ef(change.manager).mIsEnabled = change.enabled;
+    crate::gamecpp::records::edit_environment(change.manager, |e| e.mIsEnabled = change.enabled);
     for handle in change.removed {
         StormVisual::release(handle);
     }
@@ -432,8 +430,8 @@ mod tests {
         let independent = new_manager(b.clone());
         assert!(Arc::ptr_eq(&owner(first).unwrap(), &a));
         assert!(Arc::ptr_eq(&owner(independent).unwrap(), &b));
-        assert_eq!(ef(first).mInterval, 5000);
-        assert!(!ef(first).mIsEnabled);
+        assert_eq!(crate::gamecpp::records::with_environment(first, |e| e.mInterval), 5000);
+        assert!(!crate::gamecpp::records::with_environment(first, |e| e.mIsEnabled));
         install_manager(first);
         install_manager(replacement);
         delete_manager(first);

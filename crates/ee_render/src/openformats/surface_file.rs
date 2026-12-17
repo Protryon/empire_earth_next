@@ -38,7 +38,7 @@ pub enum ScreenshotFormat {
 
 /// The surface an image is loaded into or saved from.
 pub(crate) trait SurfTarget {
-    fn format(&self) -> u32;
+    fn format(&self) -> crate::gestate::PixelFormatId;
     fn pixel_depth(&self) -> u32;
     fn pixel_width(&self) -> u32;
     fn pixel_height(&self) -> u32;
@@ -63,32 +63,39 @@ pub(crate) trait SurfFile {
     fn length(&self) -> FileResult<u32>;
 }
 
+/// A DX7 surface with the GX its lock calls.
 #[cfg(not(test))]
-impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
-    fn format(&self) -> u32 {
-        self.desc.mPixelFormat as u32
+struct GxSurfaceTarget<'a, G: crate::dx7::api::Gx> {
+    surface: &'a mut crate::dx7::surfobj::EeDx7Surface,
+    gx: &'a mut G,
+}
+
+#[cfg(not(test))]
+impl<G: crate::dx7::api::Gx> SurfTarget for GxSurfaceTarget<'_, G> {
+    fn format(&self) -> crate::gestate::PixelFormatId {
+        self.surface.desc.mPixelFormat
     }
     fn pixel_depth(&self) -> u32 {
-        self.desc.mPixelDepth
+        self.surface.desc.mPixelDepth
     }
     fn pixel_width(&self) -> u32 {
-        self.desc.mWidth
+        self.surface.desc.mWidth
     }
     fn pixel_height(&self) -> u32 {
-        self.desc.mHeight
+        self.surface.desc.mHeight
     }
     fn no_alpha(&self) -> bool {
-        self.desc.mNoAlpha
+        self.surface.desc.mNoAlpha
     }
     fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8], u32)) -> FileResult {
-        use crate::dx7::gx::{RawGx, RawHost};
-        status(self.lock(&mut RawGx, &mut RawHost))?;
-        let pitch = self.bytes_per_row;
-        let bytes = self.locked_bytes();
+        use crate::dx7::gx::RawHost;
+        status(self.surface.lock(self.gx, &mut RawHost))?;
+        let pitch = self.surface.bytes_per_row;
+        let bytes = self.surface.locked_bytes();
         if !bytes.is_empty() {
             access(bytes, pitch);
         }
-        status(self.unlock(&mut RawGx, &mut RawHost))
+        status(self.surface.unlock(self.gx, &mut RawHost))
     }
 }
 
@@ -289,23 +296,25 @@ pub(crate) fn png_size(file: &mut dyn SurfFile) -> FileResult<[u32; 2]> {
     decode_png(file).map(|p| [p.width, p.height])
 }
 
-/// Loads a PNG into the surface (`GESurface::Load(file, kImageFilePNG)`).
+/// Loads a PNG into the surface (`GESurface::Load(file, kImageFilePNG)`), locking it on `gx`.
 #[cfg(not(test))]
-pub fn load_surface_png(
+pub fn load_surface_png<G: crate::dx7::api::Gx>(
+    gx: &mut G,
     surface: &mut crate::dx7::surfobj::EeDx7Surface,
     file: &mut ee_base::fs::GameFile,
 ) -> FileResult {
-    load_png(surface, file)
+    load_png(&mut GxSurfaceTarget { surface, gx }, file)
 }
 
-/// Saves the captured frame as a screenshot.
+/// Saves the captured frame as a screenshot, locking the surface on `gx`.
 #[cfg(not(test))]
-pub fn save_screenshot(
+pub fn save_screenshot<G: crate::dx7::api::Gx>(
+    gx: &mut G,
     surface: &mut crate::dx7::surfobj::EeDx7Surface,
     file: &mut ee_base::fs::GameFile,
     format: ScreenshotFormat,
 ) -> FileResult {
-    save_surface(surface, file, format)
+    save_surface(&mut GxSurfaceTarget { surface, gx }, file, format)
 }
 
 /// A PNG cursor's width and height.

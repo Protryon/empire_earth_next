@@ -11,7 +11,7 @@ use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{g_physics_saved, g_player, g_rts, rts};
+use crate::gamecpp::records::{g_physics_saved, g_player, rts};
 use crate::gamecpp::{wstr, P};
 
 pub(crate) fn camera_move_to(
@@ -238,7 +238,7 @@ fn move_camera_to_start(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     manager: ee_sim::ids::ScenarioManagerId,
 ) {
-    let start = g_rts().mLine.start;
+    let start = crate::gamecpp::records::world_rts().mLine.start;
     let zoom = camera_io::scenario_controls(ScenarioSession { owner, shared }).map_or(0., |camera| camera.zoom());
     let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
     let moved = owner.update(std::panic::Location::caller(), |world| {
@@ -246,7 +246,7 @@ fn move_camera_to_start(
         ee_sim::scenario::manager_compose::move_camera_to_start(&mut m.fields, [start.x, start.y], zoom, speed)
     });
     if let Some([x, y]) = moved {
-        let mut location = g_rts().mLine.start;
+        let mut location = crate::gamecpp::records::world_rts().mLine.start;
         location.x = x;
         location.y = y;
         camera_io::CameraIoHost::new(owner, &shared.camera).set_location(location, false, true);

@@ -10,6 +10,7 @@
 //! order.
 
 use crate::ge::pixel;
+use crate::gestate::PixelFormatId::A8R8G8B8;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::math::um;
 
@@ -125,11 +126,11 @@ pub fn image(
                 continue;
             }
             colors[index] = EeGfxColor {
-                red: pixel::unpack_red(0, value) as i32 as f32 * PIXEL_SCALE,
-                green: pixel::unpack_green(0, value) as i32 as f32 * PIXEL_SCALE,
-                blue: pixel::unpack_blue(0, value) as i32 as f32 * PIXEL_SCALE,
+                red: pixel::unpack_red(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
+                green: pixel::unpack_green(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
+                blue: pixel::unpack_blue(A8R8G8B8, value) as i32 as f32 * PIXEL_SCALE,
             };
-            heights[index] = pixel::unpack_alpha(0, value) as i32 as f32 * height_scale * PIXEL_SCALE;
+            heights[index] = pixel::unpack_alpha(A8R8G8B8, value) as i32 as f32 * height_scale * PIXEL_SCALE;
         }
     }
     dropped

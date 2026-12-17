@@ -50,7 +50,7 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn loading_saved_game() -> bool {
-    super::records::g_fields().mLoadingSavedGame
+    crate::gamecpp::records::world_fields().mLoadingSavedGame
 }
 fn regions() -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     let map = super::map::world_map();
@@ -71,14 +71,14 @@ fn tick() -> EeGfxEffectTick {
 
 pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = crate::gamecpp::records::g_fields();
+        let fields = crate::gamecpp::records::world_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
-        world_speed: super::records::g_rts().mGameSpeed,
+        world_speed: crate::gamecpp::records::world_rts().mGameSpeed,
         wind,
         ..timing
     }
@@ -102,27 +102,27 @@ fn storm_ground_z(x: i32, y: i32) -> f32 {
     crate::rts::map::terrain(super::map::world_map()).z(x as u32, y as u32)
 }
 
-/// The unit handle of an answer's effect.
-fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
-    ask.head().unit
+/// The retained unit of an answer's effect.
+fn ask_effect_unit(ask: &EeGfxEffectAsk) -> Option<ee_sim::ids::UnitId> {
+    ask.head().unit.id()
 }
 
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     let unit = ask_effect_unit(ask);
-    super::records::edit_unit_in(
-        ask.owner,
-        unit as P,
-        |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
-        |target, value| target.complex.mCloaked = value,
-    )
-    .expect("live complex unit");
+    ask.owner
+        .update(|world| {
+            let complex = world.units().get(unit?)?.unit.mComplexUnit?;
+            world.units_mut().get_mut(complex)?.complex.mCloaked = variant as u32;
+            Some(())
+        })
+        .expect("live complex unit");
 }
 fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
     use super::records::{read_unit_in, UnitKey};
-    let handle = ask_effect_unit(ask);
-    read_unit_in(ask.owner, UnitKey::Handle(handle as P), |world, unit| {
+    let Some(id) = ask_effect_unit(ask) else { return false };
+    read_unit_in(ask.owner, UnitKey::Id(id), |world, unit| {
         let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
-        Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), handle))
+        Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), unit.as_handle()))
     })
     .unwrap_or(false)
 }
@@ -137,8 +137,8 @@ fn tile_blocked(x: i32, y: i32) -> bool {
     super::map::tile_height(tile) < 0.0
 }
 fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
-    let unit = ask_effect_unit(ask);
-    super::records::read_unit_in(ask.owner, super::records::UnitKey::Handle(unit as P), |world, u| {
+    let unit = ask_effect_unit(ask).expect("a live effect unit");
+    super::records::read_unit_in(ask.owner, super::records::UnitKey::Id(unit), |world, u| {
         Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
     })
     .expect("live complex unit")
@@ -232,7 +232,7 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
 
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
 pub(crate) fn current() -> Option<&'static EeGfxEffectManager> {
-    manager_in(super::records::g_fields().mEffectManager as P)
+    manager_in(super::records::world_fields().mEffectManager as P)
 }
 fn goal_current_player(owner: &dyn GameWorld) -> u32 {
     owner.inspect(|world| {

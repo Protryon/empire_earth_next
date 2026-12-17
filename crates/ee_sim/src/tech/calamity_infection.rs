@@ -50,8 +50,8 @@ impl ContagionRuntime for Infection<'_, '_> {
     }
 
     #[cfg(not(test))]
-    fn timers(&mut self, _: u64, _: u64) -> (&mut ContagionFunctor, &mut super::calamity_record::EeCalamityFields) {
-        (&mut self.functor, &mut self.updating.as_deref_mut().expect("helper update").fields)
+    fn update_timers(&mut self, _: u64, _: u64, elapsed: f32) {
+        self.functor.update(elapsed, &mut self.updating.as_deref_mut().expect("helper update").fields);
     }
 
     fn timers_updated(&mut self, _elapsed: f32) {

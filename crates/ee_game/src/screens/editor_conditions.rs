@@ -36,7 +36,7 @@ pub struct ConditionCaptions {
 pub struct ConditionCaption {
     pub rect: [i32; 4],
     pub visible: bool,
-    pub alignment: Option<i32>,
+    pub alignment: Option<TextAlignment>,
     text: CaptionText,
 }
 
@@ -64,8 +64,8 @@ impl ConditionCaptions {
             caption.visible = false;
         }
         if matches!(ty, PLAYER_DIPLOMACY | GAME_ATTRIBUTE) {
-            self.items[1].alignment = Some(AL_LEFT);
-            self.items[2].alignment = Some(AL_LEFT);
+            self.items[1].alignment = Some(TextAlignment::Left);
+            self.items[2].alignment = Some(TextAlignment::Left);
         }
     }
 
@@ -77,7 +77,7 @@ impl ConditionCaptions {
             caption.visible = true;
             caption.text = text;
             if center {
-                caption.alignment = Some(AL_CENTER);
+                caption.alignment = Some(TextAlignment::Center);
             }
         };
         let title = match ty {
@@ -433,8 +433,8 @@ mod tests {
         captions.hide(GAME_ATTRIBUTE);
         captions.show(CHAT_MESSAGE);
         assert_eq!(captions.items.map(|c| c.visible), [true, false, false, false]);
-        assert_eq!(captions.items[1].alignment, Some(AL_LEFT));
-        assert_eq!(captions.items[3].alignment, Some(AL_CENTER));
+        assert_eq!(captions.items[1].alignment, Some(TextAlignment::Left));
+        assert_eq!(captions.items[3].alignment, Some(TextAlignment::Center));
         assert_eq!(captions.items[0].text(0, |id| id.to_string()), IDS_GAME_CHAT.to_string());
     }
 

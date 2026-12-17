@@ -191,19 +191,22 @@ pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> Result<Texture
     }
 }
 
-/// `inSurface->Load(*inFile, kImageFilePNG)`.
-pub fn surf_load_png(surface: usize, file: &TextureFile) -> i32 {
+/// `inSurface->Load(*inFile, kImageFilePNG)`, locking through the caller's GX.
+pub fn surf_load_png(mut gx: &mut dyn Gx, surface: usize, file: &TextureFile) -> i32 {
     if surface == 0 {
         return 9;
     }
     file.with_file(|f| {
-        ee_render::openformats::surface_file::load_surface_png(surface_shell(surface).surface(), f).err().unwrap_or(0)
+        ee_render::openformats::surface_file::load_surface_png(&mut gx, surface_shell(surface).surface(), f)
+            .err()
+            .unwrap_or(0)
     })
 }
 
 /// The capture retains its surface until completion. Failed render requests
 /// still complete, but there is no surface to write.
 pub(crate) fn save_capture(
+    mut gx: &mut dyn Gx,
     capture: &mut crate::gamecpp::render_to::ScreenCapture,
     file: &mut ee_base::fs::GameFile,
     jpeg: bool,
@@ -212,7 +215,7 @@ pub(crate) fn save_capture(
         use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
         let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
-        let _ = save_screenshot(surface_shell(capture.surface()).surface(), file, format);
+        let _ = save_screenshot(&mut gx, surface_shell(capture.surface()).surface(), file, format);
     }
 }
 

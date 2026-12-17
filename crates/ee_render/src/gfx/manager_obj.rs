@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use ee_sim::ids::UnitId;
 use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -35,17 +36,20 @@ pub(crate) const fn tag(t: &[u8; 4]) -> u32 {
 pub(crate) const EFMU: u32 = tag(b"EFMU");
 pub(crate) const EFST: u32 = tag(b"EFST");
 
+/// The damage controller's tick facts hook.
+pub type DamagedTick = fn(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    token: EffectScope<'_>,
+    graphic_effect: Option<GraphicEffectId>,
+    unit: Option<UnitId>,
+    finished: bool,
+) -> EeGfxDamagedTick;
+
 /// What the manager asks the C++ besides the effects' world (`EEEffectHost.cpp`).
 pub struct EeGfxManagerWorld {
     /// the damage controller's tick facts (the unit's damage points, health, cloak) from its graphic effect, its
-    /// unit and whether it finished
-    pub damaged_tick: fn(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        token: EffectScope<'_>,
-        graphic_effect: Option<GraphicEffectId>,
-        unit: u64,
-        finished: bool,
-    ) -> EeGfxDamagedTick,
+    /// unit's retained generation and whether it finished
+    pub damaged_tick: DamagedTick,
     /// the game's manager (`gEffectManager`'s Rust object; none between games)
     pub current: fn() -> Option<&'static EeGfxEffectManager>,
     /// the goal markers' questions (their effect calls are answered here)
@@ -176,7 +180,7 @@ impl ManagerHost for Objects<'_> {
             );
             let projectile = clock.map(|clock| {
                 let t = r.transformation;
-                clock.bind(fx.head.unit_id, fx.head.target_id).with_impact(
+                clock.bind(fx.head.unit.id(), fx.head.target.id()).with_impact(
                     graphic_handle(self.token.graphic(fx.head.graphic_effect).linked(0)) as u64,
                     r.shot.path,
                     Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
@@ -301,8 +305,8 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick) -> 
         }
         return result;
     }
-    let tick = (mworld().damaged_tick)(units, token, graphic_effect, unit, finished);
-    let mut host = DamageChildren { token, unit, graphic_effect };
+    let tick = (mworld().damaged_tick)(units, token, graphic_effect, unit.id(), finished);
+    let mut host = DamageChildren { token, unit: unit.handle(), graphic_effect };
     // the children are other effects: the controller stays borrowed for its step
     arena::with(e, |fx| crate::gfx::effect_common::damaged_step(&mut fx.record, &tick, &mut host))
 }
@@ -574,7 +578,7 @@ impl EeGfxEffectManager {
     }
 
     fn refresh_projectile(&self, effect: EffectId) {
-        let (attachment, target) = arena::with(effect, |fx| (fx.head.unit_id, fx.head.target_id));
+        let (attachment, target) = arena::with(effect, |fx| (fx.head.unit.id(), fx.head.target.id()));
         self.store.borrow_mut().rebind_projectile(effect.key(), attachment, target);
     }
 

@@ -49,11 +49,11 @@ fn solve_for_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
 }
 
 fn world_transformation() -> GeTransformation {
-    super::records::g_rts().mTransformation
+    crate::gamecpp::records::world_rts().mTransformation
 }
 
 fn world_line() -> Ge3DLine {
-    super::records::g_rts().mLine
+    crate::gamecpp::records::world_rts().mLine
 }
 
 /// A viewport belongs to the rasterizer. A tiled capture instead receives one

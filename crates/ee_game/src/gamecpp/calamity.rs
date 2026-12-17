@@ -84,10 +84,10 @@ pub(super) fn quake_camera(
     falloff: f32,
     shake: Option<[f32; 2]>,
 ) {
-    let target = super::records::cal_links(handle).mTargetLocation;
+    let target = crate::gamecpp::records::calamity_links(handle).mTargetLocation;
     let view = super::rast::game_viewport().camera_inverse.apply_point(target);
     let factor = epicenter_factor(view, volume, minimum, falloff);
-    super::records::cal_mut(handle).mEpicenterFactor = factor;
+    crate::gamecpp::records::edit_calamity(handle, |r| r.fields.mEpicenterFactor = factor);
     let Some([angle, base]) = shake.filter(|_| factor >= 0.11) else { return };
     let first = owner.update(std::panic::Location::caller(), |world| {
         let index = ee_sim::world::WorldView::from_world(world)?.current_player_index();
@@ -103,7 +103,7 @@ pub(super) fn quake_camera(
     at.x += um_cos(angle) * amplitude;
     at.y += um_cos(std::f32::consts::FRAC_PI_2 - angle) * amplitude;
     super::camera_io::set_location(&at, true, true);
-    super::records::cal_links(handle).mShakeLocation = at;
+    crate::gamecpp::records::edit_calamity(handle, |r| r.links.mShakeLocation = at);
 }
 
 fn epicenter_factor(mut view: Ge3DPoint, volume: f32, minimum: f32, falloff: f32) -> f32 {

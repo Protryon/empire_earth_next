@@ -252,10 +252,9 @@ pub fn ee_screens_lobby_show_transfer_progress(slot: u8, progress: u8) {
 /// victory flag) set to `value` (the C++ `long`'s: truncated to `c_long`; a flag is set when non-zero).
 pub fn ee_screens_lobby_set_option(option: u32, value: i64) {
     use crate::screens::lobby_options::*;
-    let o = crate::gamecpp::records::lobby_options();
     let v = value as i32;
     let on = v != 0;
-    match option as i32 {
+    crate::gamecpp::records::edit_lobby_options(|o| match option as i32 {
         0 => o.mLoadType = v as u32,
         EE_SCREENS_OPTION_MAP_SIZE => o.mMapSize = v as u32,
         EE_SCREENS_OPTION_RESOURCES => o.mResources = v as u32,
@@ -274,5 +273,5 @@ pub fn ee_screens_lobby_set_option(option: u32, value: i64) {
         EE_SCREENS_OPTION_CHEAT_CODES => o.mCheatCodes = on,
         17 => o.mVictory = on,
         _ => {}
-    }
+    });
 }

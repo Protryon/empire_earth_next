@@ -45,7 +45,7 @@ pub fn ee_gamecpp_capture_statistics_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
-    if !shared.recording.active() || super::records::g_rts().mMap.is_null() {
+    if !shared.recording.active() || crate::gamecpp::records::world_rts().mMap.is_null() {
         return;
     }
     super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world());
@@ -79,7 +79,7 @@ pub fn ee_gamecpp_capture_statistics_sweep(
         r.u32(u32::from(m.is_local) | u32::from(m.is_human) << 1);
         statistics(&mut r, &e.statistics, e.statistics_end_time);
     }
-    let players = super::records::g_rts().mNumPlayers;
+    let players = crate::gamecpp::records::world_rts().mNumPlayers;
     r.u32(players as u32);
     let roster: Vec<_> = (0..players).map(|i| super::records::g_player(i as usize) as u64).collect();
     owner.inspect(|world| {

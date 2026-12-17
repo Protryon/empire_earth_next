@@ -108,6 +108,11 @@ impl Rast {
         borrow_for_call(self.dx7, |d| f(d, &mut RawGx))
     }
 
+    /// The DX7 rasterizer and its GE base (two objects), borrowed for one call, with the GX it calls.
+    fn with_dx7_base<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut EeGeRasterizer, &mut RawGx) -> R) -> R {
+        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| f(d, base, &mut RawGx)))
+    }
+
     /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be
     /// kept across a deactivation).
     fn with_base<R>(self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {
@@ -151,12 +156,12 @@ impl Rast {
     }
     /// `ShowScene`.
     pub(crate) fn show_scene(self) -> i32 {
-        self.with_dx7(|d, gx| d.show_scene(gx, self.screen))
+        self.with_dx7_base(|d, base, gx| d.show_scene(gx, base, self.screen))
     }
     /// `BeginScene(secondary)`: the scene on the screen's secondary surface.
     #[cfg(not(test))]
     pub(crate) fn begin_scene(self) -> i32 {
-        self.with_dx7(|d, gx| d.begin_scene(gx, self.screen))
+        self.with_dx7_base(|d, base, gx| d.begin_scene(gx, base, self.screen))
     }
     /// `Activate`.
     pub(crate) fn activate(self, gx: &mut dyn ee_render::dx7::api::Gx) -> i64 {
@@ -169,7 +174,7 @@ impl Rast {
     }
     /// `Deactivate`.
     pub(crate) fn deactivate(self, mut gx: &mut dyn ee_render::dx7::api::Gx) {
-        borrow_for_call(self.dx7, |d| d.deactivate(&mut gx));
+        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| d.deactivate(&mut gx, base)));
     }
     /// `GetIsActivated`.
     pub(crate) fn is_activated(self) -> bool {
@@ -227,7 +232,7 @@ impl Rast {
     }
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: &GeViewport) {
-        self.with_dx7(|d, gx| d.set_viewport(gx, viewport, self.screen));
+        self.with_dx7_base(|d, base, gx| d.set_viewport(gx, base, viewport, self.screen));
     }
     /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]

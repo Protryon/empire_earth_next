@@ -74,7 +74,7 @@ pub fn file_seats(mode: GameMode, name: &str) -> Option<FileSeats> {
     let loaded = persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut std::ffi::c_void, file) == 0;
     let seats = loaded.then(|| {
         let options = persist_parts::hdr_options(header.0);
-        let player = |index: usize| records::opt_player_mut(gobj::opt_slot(options, index as u32));
+        let player = |index: usize| records::options_player(gobj::opt_slot(options, index as u32));
         match mode {
             GameMode::Scenario => {
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count

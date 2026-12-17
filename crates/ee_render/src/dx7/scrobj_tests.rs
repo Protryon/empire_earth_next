@@ -2,7 +2,6 @@
 //! numbered test records with a reference count, windows as numbers).
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 use std::collections::BTreeMap;
 
 use crate::dx7::api::test_recorder::*;
@@ -78,6 +77,7 @@ impl DxObjects for TestObjects {
     type Surface = usize;
     type Screen = usize;
     type Window = usize;
+    type Probe = usize;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: usize) -> usize {
         let id = NEXT.with(|n| {
             *n.borrow_mut() += 1;
@@ -116,17 +116,20 @@ impl DxObjects for TestObjects {
     fn push_attached(&self, parent: usize, child: usize) {
         with(parent, |o| o.attached.push(child));
     }
-    fn probe_window(&self) -> (i32, Option<usize>) {
+    fn probe_window(&self) -> Option<usize> {
         if PROBE_FAILS.with(|f| *f.borrow()) {
-            return (K_NATIVE, None);
+            return None;
         }
         event("probe window".into());
-        (K_OK, Some(77))
+        Some(77)
     }
     fn window_os(&self, window: usize) -> Option<GameWindow> {
         GameWindow::from_raw(window + 1000)
     }
-    fn window_delete(&self, window: usize) {
+    fn probe_os(&self, &probe: &usize) -> Option<GameWindow> {
+        self.window_os(probe)
+    }
+    fn probe_delete(&self, window: usize) {
         event(format!("delete window {}", window));
     }
     fn dispatch_events(&self) {
@@ -469,23 +472,20 @@ impl scrobj::WindowCalls for WindowLog {
     fn shown(&mut self) {
         self.log.push("shown".into());
     }
-    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> *mut c_void {
+    type Window = u32;
+    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> u32 {
         self.log.push(format!("new {} {width}x{height} {style}", window.to_raw()));
-        9 as *mut c_void
+        9
     }
 }
 
 #[test]
 fn a_window_is_created_then_shown_and_wrapped() {
     let mut calls = WindowLog::default();
-    let mut window = core::ptr::null_mut();
-    assert_eq!(scrobj::create_window(&mut calls, false, 10.0, 20.0, 640, 480, 0, &mut window), 0);
-    assert_eq!(window as usize, 9);
+    assert_eq!(scrobj::create_window(&mut calls, false, 10.0, 20.0, 640, 480, 0), Some(9));
     assert_eq!(calls.log, ["display", "create at=true 640x480 WindowOptions { resizable: false, fullscreen: false, hidden: false, borderless: true, topmost: true }", "shown", "new 7 640x480 0"]);
     // the probe window (style 2) and a refused one
     let mut calls = WindowLog { refuse: true, ..Default::default() };
-    let mut window = core::ptr::null_mut();
-    assert_eq!(scrobj::create_window(&mut calls, false, 0.0, 0.0, 16, 16, 2, &mut window), 1);
-    assert!(window.is_null());
+    assert_eq!(scrobj::create_window(&mut calls, false, 0.0, 0.0, 16, 16, 2), None);
     assert_eq!(calls.log, ["display", "create at=false 16x16 WindowOptions { resizable: false, fullscreen: false, hidden: true, borderless: true, topmost: false }", "failed"]);
 }
