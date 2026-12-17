@@ -208,6 +208,8 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
     use ee_sim::app::teams_ffi;
     let live = install(&[2, 3]);
     start(&live);
+    // Admit the catalog before saving. The team order is installed between turns.
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
     live.update(|world| {
         for team in 0..32 {
             teams_ffi::set_team_in(world, team, &[1, 2]);
@@ -221,7 +223,9 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
     let saved = AiCheckpoint::save(&live).unwrap();
     let roster = live.inspect(Roster::capture).unwrap().encode().unwrap();
     let restored = install_roster(Roster::decode(&roster).unwrap());
-    AiCheckpoint::decode(&saved).unwrap().restore(&restored, None).unwrap();
+    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.shared().random.set_seed(live.shared().random.seed());
+    AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     for store in [&live, &restored] {
         let _ = tick(store, ReplyReplay::default());
         store.inspect(|world| {
