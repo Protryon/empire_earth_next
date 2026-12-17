@@ -1,6 +1,9 @@
 //! Owned orders. Each goal belongs to exactly one queue. The current and active
 //! aliases can differ when an automatic waypoint leads the main queue.
-use super::{attacks::Attack, construction::Construction, gather::GatherOrder, manifest::Manifest, Row, UnitArchive};
+use super::{
+    attacks::Attack, construction::Construction, gather::GatherOrder, manifest::Manifest, patrol_goal::PatrolGoal, Row,
+    UnitArchive,
+};
 use crate::combat::{
     goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
     goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
@@ -14,7 +17,7 @@ use crate::{
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::{Held, GOAL_EXPLORE, GOAL_UNLOAD_TRANSPORT},
+        rust_goal::{Held, GOAL_EXPLORE, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT},
         unload::Unload,
     },
     world::{unit::UnitsById, Goal, GoalKind},
@@ -27,6 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 enum Body {
     Explore(crate::units::explore::Explore),
     Location(EeUnitsLocationGoal),
+    Patrol(PatrolGoal),
     Attack(Attack),
     Gather(GatherOrder),
     Build(Construction),
@@ -47,7 +51,9 @@ impl Body {
                 [Some(order.container), None]
             }
             Self::Unload { carrier, .. } => [Some(*carrier), None],
-            Self::Explore(_) | Self::Location(_) | Self::Ground(_) => [None, None],
+            // Patrol points and their target holds are validated together
+            // with the shared routes, outside the ordinary order counts.
+            Self::Patrol(_) | Self::Explore(_) | Self::Location(_) | Self::Ground(_) => [None, None],
             Self::Heal { target, .. } => [Some(*target), None],
             Self::Attack(attack) => [Some(attack.target), None],
             Self::Gather(order) => order.links,
@@ -92,6 +98,15 @@ impl QueuedGoals {
 
     pub(super) fn tagged(&self) -> bool {
         self.queues.values().flatten().any(|e| e.wire_kind() != GOAL_LOCATION)
+    }
+
+    pub(super) fn patrol_goals(&self) -> impl Iterator<Item = (SavedUnitId, PatrolGoal)> + '_ {
+        self.queues.iter().flat_map(|(&(id, _), entries)| {
+            entries.iter().filter_map(move |entry| match entry.body {
+                Body::Patrol(patrol) => Some((id, patrol)),
+                _ => None,
+            })
+        })
     }
 
     fn attacks(&self) -> impl Iterator<Item = (SavedUnitId, Attack)> + '_ {
@@ -191,6 +206,9 @@ impl QueuedGoals {
                     let key = GoalId::from_raw(raw).ok_or("invalid queued goal")?;
                     let goal = world.goals().get(key).ok_or("missing queued goal")?;
                     let body = match (&goal.state, goal.kind) {
+                        (GoalKind::Patrol(patrol), GOAL_PATROL) => {
+                            Body::Patrol(PatrolGoal::capture(world, ids, *patrol)?)
+                        }
                         (GoalKind::Explore(search), GOAL_EXPLORE) => Body::Explore(search.clone()),
                         (GoalKind::Location(g), GOAL_LOCATION) if !g.group_movement && g.group_path_state <= 4 => {
                             Body::Location(*g)
@@ -294,7 +312,7 @@ impl QueuedGoals {
                     }
                 }
                 let automatic = match entry.body {
-                    Body::Explore(_) => false,
+                    Body::Explore(_) | Body::Patrol(_) => false,
                     Body::Location(goal) => {
                         if !goal.location.into_iter().all(f32::is_finite) || !goal.yaw.is_finite() {
                             return Err("invalid location goal");
@@ -357,7 +375,12 @@ impl QueuedGoals {
                     && entries.iter().zip(saved).all(|(current, next)| {
                         current.base.id == next.base.id
                             && current.base.kind == next.base.kind
-                            && current.body.targets().eq(next.body.targets())
+                            && match (&current.body, &next.body) {
+                                // In-place restore may reverse direction, but it reuses
+                                // both existing holds instead of retaining them again.
+                                (Body::Patrol(a), Body::Patrol(b)) => a.route == b.route && a.target == b.target,
+                                _ => current.body.targets().eq(next.body.targets()),
+                            }
                     })
             })
         })
@@ -386,6 +409,7 @@ impl QueuedGoals {
                 let state = match entry.body {
                     Body::Explore(ref search) => GoalKind::Explore(search.clone()),
                     Body::Location(g) => GoalKind::Location(g),
+                    Body::Patrol(patrol) => GoalKind::Patrol(patrol.bind(world, ids, prior.is_none())),
                     Body::Ground(g) => GoalKind::AttackGround(g),
                     Body::Unload { tiles: [unload, first, destination], range, .. } => {
                         // Validation requires the goal owner to be its carrier.
@@ -473,6 +497,10 @@ impl QueuedGoals {
                         }
                         u8::from(g.forced_move) << 3 | u8::from(g.should_face) << 4 | u8::from(g.auto_waypoint) << 5
                     }
+                    Body::Patrol(patrol) => {
+                        patrol.write(f)?;
+                        0
+                    }
                     Body::Gather(order) => order.write(f)?,
                     Body::Build(order) => order.write(f)?,
                     Body::Boarding(ref order) => order.write(f)?,
@@ -532,6 +560,7 @@ impl QueuedGoals {
                 let creation_time = f.read_u32()?;
                 let path_attempts = f.read_i32()?;
                 let (body, flags) = match kind {
+                    GOAL_PATROL => (Body::Patrol(PatrolGoal::read(f)?), f.read_u8()?),
                     GOAL_EXPLORE => (Body::Explore(crate::units::explore::Explore::read_checkpoint(f)?), f.read_u8()?),
                     GOAL_LOCATION => {
                         let location = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
@@ -594,8 +623,10 @@ impl QueuedGoals {
                     }
                     _ => return Err(Error::Failed),
                 };
-                if matches!(kind, GOAL_EXPLORE | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT | GOAL_UNLOAD_TRANSPORT)
-                    && flags & 0x38 != 0
+                if matches!(
+                    kind,
+                    GOAL_EXPLORE | GOAL_PATROL | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT | GOAL_UNLOAD_TRANSPORT
+                ) && flags & 0x38 != 0
                 {
                     return Err(Error::Failed);
                 }
@@ -619,5 +650,43 @@ impl QueuedGoals {
             return Err(Error::Failed);
         }
         Ok(saved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queued_patrol_preserves_aliases_and_checks_both_holds_on_restore() {
+        let owner = SavedUnitId::new(1);
+        let patrol = PatrolGoal { route: 7, target: Some(SavedUnitId::new(2)), forward: false };
+        let queue = |order| QueuedGoals {
+            counter: 4,
+            queues: BTreeMap::from([(
+                (owner, 0),
+                vec![Entry {
+                    base: GoalBaseSnapshot { id: 4, kind: GOAL_PATROL, is_active: true, ..Default::default() },
+                    body: Body::Patrol(order),
+                    current: true,
+                    active: true,
+                }],
+            )]),
+        };
+        let saved = queue(patrol);
+        let mut f = MemoryBuffer::new(128, true, 1);
+        saved.write(&mut f).unwrap();
+        let mut bytes = f.contents().to_vec();
+        let decode = |bytes: &[u8]| QueuedGoals::read(&mut MemoryBuffer::over(bytes.into(), 128, true), true);
+        let restored = decode(&bytes).unwrap();
+        assert_eq!(restored, saved);
+        assert_eq!(restored.patrol_goals().collect::<Vec<_>>(), [(owner, patrol)]);
+        assert!(queue(PatrolGoal { forward: true, ..patrol }).accepts(&restored));
+        assert!(!queue(PatrolGoal { route: 8, ..patrol }).accepts(&restored));
+        assert!(!queue(PatrolGoal { target: None, ..patrol }).accepts(&restored));
+
+        // Patrol fields belong to the shared record. Queue flag bits 3..5 are reserved.
+        *bytes.last_mut().unwrap() |= 8;
+        assert!(decode(&bytes).is_err());
     }
 }
