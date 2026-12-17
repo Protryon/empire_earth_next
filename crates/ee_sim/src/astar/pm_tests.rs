@@ -607,6 +607,22 @@ fn quiet_and_captured_graph_passes_rotate_the_same_nodes_before_pmrq() {
             Ok(())
         }
     }
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Quiet<'a> {
+        owner: &'a TestOwner,
+        edits: AtomicUsize,
+    }
+    impl GameWorld for Quiet<'_> {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.edits.fetch_add(1, Ordering::Relaxed);
+            self.owner.write(caller, &mut |world| {
+                edit(world);
+                let installed = world.path_manager.as_ref().unwrap();
+                assert!(installed.manager.is_some(), "a quiet pass must not detach its queues");
+                assert!(installed.queues().is_none(), "the tick still owns its reservation");
+            });
+        }
+    }
     let advance = |capture: bool| {
         let cell = install_for_test();
         let owner: &dyn GameWorld = cell.as_ref();
@@ -623,10 +639,14 @@ fn quiet_and_captured_graph_passes_rotate_the_same_nodes_before_pmrq() {
         if capture {
             let recording = owner.inspect(|w| w.shared.recording.clone());
             recording.attach(Writer { owner: Arc::downgrade(&cell), tags: tags.clone() }, &[]).unwrap();
-        }
-        assert!(PathUpdate::begin(owner).unwrap().run().is_none());
-        if capture {
+            assert!(PathUpdate::begin(owner).unwrap().run().is_none());
             assert_eq!(*tags.lock().unwrap(), [TAG_GRAPH_RUN, TAG_GRAPH_RUN, TAG_GRAPH_RUN, PMRQ]);
+        } else {
+            let quiet = Quiet { owner: cell.as_ref(), edits: AtomicUsize::new(0) };
+            let mut tick = PathUpdate::begin(&quiet).unwrap();
+            assert_eq!(quiet.edits.swap(0, Ordering::Relaxed), 1);
+            assert!(tick.run().is_none());
+            assert_eq!(quiet.edits.load(Ordering::Relaxed), 1);
         }
         let queue = with_manager(owner, |m, _| m.queued()).unwrap();
         assert_eq!(
