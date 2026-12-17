@@ -234,7 +234,7 @@ mod tests {
             None,
         );
         let template = template.unwrap();
-        let effect = records.effects.insert(AreaEffectHead {
+        let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields::default(),
@@ -251,8 +251,7 @@ mod tests {
         class.cast.blocked_by_immunity = true;
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), None);
         world
-            .shared
-            .areas
+            .area_effects
             .replace_graphic(AreaEffectHandle::from_raw(effect).unwrap(), AreaGraphicHandle::from_raw(91));
         assert_eq!(next(&world, &class, caster, &mut vec![unit]), Some(Action::ShowImmunity { unit, graphic: 91 }));
         class.cast.blocked_by_immunity = false;

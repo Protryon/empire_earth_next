@@ -638,14 +638,19 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
 
 #[test]
 fn recompute_area_effects_skips_the_pending_list() {
-    use crate::units::player::PlayerQuery;
+    use crate::tech::area_effect::{EeAreaEffectFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_objects::UnitPtrHandle;
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let pending = world.units_mut().get_mut(id).unwrap();
     pending.unit.mComplexUnit = Some(id);
-    // An unresolved template cannot be visited until the unit joins the active list.
-    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(11).unwrap())
+    let effect = world.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
+        count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
+        template: None,
+        fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
+    });
+    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(effect).unwrap())
         .apply_in(&mut world, handle)
         .unwrap();
     let mut owner = Box::new(crate::world::Player::new());
@@ -653,7 +658,17 @@ fn recompute_area_effects_skips_the_pending_list() {
     lists[PlayerList::Pending].push(handle);
     owner.lists = Some(lists);
     let player = world.register_unplaced_player(owner);
-    GeneratedEffects.read(&world, player);
+    mark_generated(&mut world, player);
+
+    assert!(!world.area_effects.fields(effect).mDirty);
+
+    // The same effect becomes eligible on the owner's active chain.
+    let owner = world.player_by_handle_mut(player).unwrap();
+    owner.lists.as_mut().unwrap()[PlayerList::Pending].clear();
+    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    owner.objects.mLastUnit = owner.objects.mFirstUnit;
+    mark_generated(&mut world, player);
+    assert!(world.area_effects.fields(effect).mDirty);
 }
 
 fn health_world() -> (crate::World, u64) {

@@ -1276,8 +1276,8 @@ fn holding_again_adds_a_growth_reference_without_releasing_the_parent() {
 fn effect_cleanup_keeps_each_list_visible_until_its_release_returns() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let generated = world.shared.areas.fixture_healing(1);
-    let affecting = world.shared.areas.fixture_healing(2);
+    let generated = world.area_effects.fixture_healing(1);
+    let affecting = world.area_effects.fixture_healing(2);
     world.units_mut().get_mut(id).unwrap().complex.mAreaEffects.items.push(generated);
     let mut copy = UnitEffects::copy_source(unit);
     let Some(EffectWork::Release(links)) = copy.advance(&mut world) else { panic!("generated first") };

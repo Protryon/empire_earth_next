@@ -985,9 +985,9 @@ fn effect_checksum_wraps_across_both_lists() {
         tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields},
         world::heads::AreaEffectHead,
     };
-    let world = crate::World::new();
-    let effect = |player| {
-        AreaEffectHandle::from_raw(world.shared.areas.effects.insert(AreaEffectHead {
+    let mut world = crate::World::new();
+    let mut effect = |player| {
+        AreaEffectHandle::from_raw(world.area_effects.effects.insert(AreaEffectHead {
             template: None,
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mPlayer: player, ..Default::default() },
@@ -1086,8 +1086,8 @@ fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw(
     let mut world = crate::World::new();
     let class = ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    let generated = world.shared.areas.fixture_healing(1);
-    let incoming = world.shared.areas.fixture_healing(2);
+    let generated = world.area_effects.fixture_healing(1);
+    let incoming = world.area_effects.fixture_healing(2);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(class);
     unit.complex.mAreaEffects.items.push(generated);
