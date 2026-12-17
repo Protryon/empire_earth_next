@@ -619,6 +619,7 @@ impl Calamities {
     /// They never own this record, including when restoring a saved order.
     pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
         assert!(class.is_simulation_order());
+        debug_assert!(class.kind == super::calamity_update::kind::MORALE || class.assets().next().is_none());
         assert_eq!(head.links.mClass as u64, class.handle);
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         let mut active = self.active.write().unwrap();

@@ -211,6 +211,10 @@ fn capture(op: i64, a: i64, b: i64, c: f32, d: f32) {
     crate::gamecpp::calamity_capture::ee_gamecpp_capture_calamity_event(op as i32, a as i32, b as i32, c, d);
 }
 
+pub(crate) fn capture_destroy(handle: u32) {
+    capture(cap::CAL_W_DESTROY_EFFECT, handle as i32 as i64, 0, 0.0, 0.0);
+}
+
 pub(crate) fn capture_morale() {
     capture(cap::CAL_W_MORALE, 0, 0, 0., 0.);
 }
@@ -1277,7 +1281,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::DestroyEffect => {
             let handle = call.value as u32;
-            capture(cap::CAL_W_DESTROY_EFFECT, handle as i32 as i64, 0, 0.0, 0.0);
+            capture_destroy(handle);
             crate::gamecpp::gameops_direct::eff_destroy(0, &[handle as i64], &[]);
         }
         C::MeshZ => out.x = mesh_z(call.x, call.y),
