@@ -1,5 +1,5 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
-//! supplies class definitions, external fire targets and the AI script.
+//! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
@@ -263,7 +263,7 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         time_of_day: driver.time_of_day,
         yaw: driver.yaw,
     };
-    let sections = MatchSections { terrain: true, units: MatchUnits::Roster, round: Some(&state.round), ai: true };
+    let sections = MatchSections { terrain: true, units: MatchUnits::All, round: Some(&state.round), ai: true };
     MatchArchive::save(&driver.store, &server, sections).map_err(io::Error::other)
 }
 
@@ -281,7 +281,7 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
     driver.store.inspect(|world| {
         let roster = Roster::capture(world).expect("installed seats");
         block("roster", &roster.encode().expect("player ledger"));
-        let units = UnitArchive::capture_roster(world).expect("both player unit lists");
+        let units = UnitArchive::capture(world).expect("both player unit lists");
         block("units", &units.encode().expect("roster unit state"));
     });
     state.opponent.observe(|word| sample("AI", word));
@@ -348,14 +348,14 @@ struct MatchRun {
 
 impl MatchRun {
     fn new() -> io::Result<Self> {
-        let driver = Driver::with_ticks(123, 0);
+        let driver = Driver::match_driver(123, 0, None).map_err(io::Error::other)?;
         let state = setup(&driver)?;
         Ok(Self { driver, state })
     }
 
     fn load(bytes: &[u8]) -> io::Result<Self> {
         let mut saved = MatchArchive::decode(bytes).map_err(io::Error::other)?;
-        let driver = Driver::build(0, 0, Some(&mut saved)).map_err(io::Error::other)?;
+        let driver = Driver::match_driver(0, 0, Some(&mut saved)).map_err(io::Error::other)?;
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
         let (driver, state) = resume(driver, saved, 0, weather)?;
         Ok(Self { driver, state })

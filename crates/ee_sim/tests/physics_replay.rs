@@ -121,7 +121,7 @@ fn deferred_presentation_consumes_reserved_handles_without_changing_the_next_tic
         let headless = disabled.step(false);
         assert_eq!(queued, expected, "delayed tick {n}");
         assert_eq!(headless, expected, "headless tick {n}");
-        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        let live = expected.passengers.iter().flatten().filter(|(_, _, handle)| *handle != 0).count();
         assert_eq!(immediate.present(n * 1000, expected.events), live);
         inbox.extend(queued.events);
         if n == 25 {
