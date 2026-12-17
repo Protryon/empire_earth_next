@@ -166,19 +166,6 @@ impl crate::tech::calamity_record::OrderObservation {
     }
 }
 
-impl dyn GameWorld + '_ {
-    /// Observations between edits refer to live compatibility records. Send
-    /// under the usual guard after any earlier deferred messages. A standalone
-    /// session must never retain the address beyond this delivery point.
-    fn deliver_order(&self, output: Output) {
-        if let Access::Connected { store, sink } = self.access(Location::caller()) {
-            let guard = store.arena.lock();
-            let records = guard.ready_outputs(vec![output]).expect("synchronous cast delivery");
-            sink.deliver(OutputBatch { _guard: guard, records });
-        }
-    }
-}
-
 impl OutputBatch<'_> {
     pub fn records(&self) -> &[super::outputs::Output] {
         &self.records
@@ -206,6 +193,17 @@ impl GameWorld for TestOwner {
 // Keep the caller's location and unwind checks when a session owner is
 // passed explicitly. Neither operation consults the registered game.
 impl dyn GameWorld + '_ {
+    /// Observations between edits refer to live compatibility records. Send
+    /// under the usual guard after any earlier deferred messages. A standalone
+    /// session must never retain the address beyond this delivery point.
+    fn deliver_order(&self, output: Output) {
+        if let Access::Connected { store, sink } = self.access(Location::caller()) {
+            let guard = store.arena.lock();
+            let records = guard.ready_outputs(vec![output]).expect("synchronous cast delivery");
+            sink.deliver(OutputBatch { _guard: guard, records });
+        }
+    }
+
     /// A cast used to be a synchronous output. Preserve delivery of its
     /// preceding notifications even when the cast itself stays in simulation.
     pub(crate) fn flush_before_cast(&self) {
