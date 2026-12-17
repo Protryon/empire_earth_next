@@ -112,7 +112,7 @@ mod objects {
     /// `manager` is a live texture manager.
     pub(super) unsafe fn join_texture_manager(screen: ScreenShell, manager: H) {
         screen.get().texture_manager = manager;
-        (*cppobj::plain::<crate::ge::texobj::EeGeTextureManager>(manager as usize)).set_screen(screen.handle());
+        (*cppobj::plain::<crate::ge::texobj::TextureManager>(manager as usize)).set_screen(screen.handle());
     }
 
     /// `surface->GetAttachedSurface(0)`.

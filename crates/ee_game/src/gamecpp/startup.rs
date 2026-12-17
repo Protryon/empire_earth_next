@@ -11,6 +11,7 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use crate::screens::civ_manager_obj::CivFile;
+use ee_base::fs::FileHandle;
 use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -169,16 +170,16 @@ const STARTUP_FOLDERS: [&CStr; 6] =
 
 /// `spec->SetDirectory(gStartupDirectory + STARTUP_FOLDERS[k])`.
 /// The spec's folder made when it is missing.
-fn ensure_directory(spec: P) {
-    ee_base::fs::FileHandle::from_raw(spec).with(|f| {
+fn ensure_directory(spec: FileHandle) {
+    spec.with(|f| {
         let spec = f.spec_mut();
         if !spec.is_directory() {
-            spec.create_directory();
+            let _ = spec.create_directory();
         }
     });
 }
 
-fn set_startup_folder(spec: P, k: usize) {
+fn set_startup_folder(spec: FileHandle, k: usize) {
     super::spec_set_startup_dir(spec, STARTUP_FOLDERS[k].to_bytes());
 }
 
@@ -1020,20 +1021,20 @@ fn ee_gamecpp_startup_delete_sound_manager(voices: &crate::preload_media::Voices
 /// A db table found (its text form: EEDbFindFile, the name `k` of db_text.rs's `DB_TABLE_FILES`) and loaded
 /// by its case; a failure stops the game (ESVerify at the original's lines: `line` the find, + 1 the file, + 3 the
 /// load).
-fn load_table(k: usize, load: impl FnOnce(*mut c_void) -> i32, line: i64) {
-    let mut file: P = 0;
+fn load_table(k: usize, load: impl FnOnce(FileHandle) -> i32, line: i64) {
+    let mut file = FileHandle::NULL;
     let r = super::db_text::find_in_data_path(super::db_text::DB_TABLE_FILES[k], &mut file);
     verify(r == KESE_OK, line);
-    verify(file != 0, line + 1);
-    let r = i64::from(load(file as *mut c_void));
+    verify(!file.is_null(), line + 1);
+    let r = i64::from(load(file));
     verify(r == KESE_OK, line + 3);
     super::file_spec_delete(file);
 }
 
 /// `EEDbLoadList(inFile, inList)`: loads a fixed-record database list into `ee_data`.
-fn db_load_list(file: *mut c_void, list: ee_data::tables::EeDataList) -> i32 {
+fn db_load_list(file: FileHandle, list: ee_data::tables::EeDataList) -> i32 {
     super::db_media::read_records(
-        file as P,
+        file,
         ee_data::tables::ee_data_list_record_size(list),
         &mut |count| {
             ee_data::tables::ee_data_list_begin(list, count as usize);
@@ -1045,28 +1046,28 @@ fn db_load_list(file: *mut c_void, list: ee_data::tables::EeDataList) -> i32 {
     ) as i32
 }
 
-fn load_starting_resources(f: *mut c_void) -> i32 {
+fn load_starting_resources(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::StartingResources)
 }
-fn load_unit_behavior(f: *mut c_void) -> i32 {
+fn load_unit_behavior(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::UnitBehaviors)
 }
-fn load_color_table(f: *mut c_void) -> i32 {
+fn load_color_table(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::Colors)
 }
-fn load_terrain_type(f: *mut c_void) -> i32 {
+fn load_terrain_type(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::TerrainTypes)
 }
-fn load_upgrade(f: *mut c_void) -> i32 {
+fn load_upgrade(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::Upgrades)
 }
-fn load_game_variant(f: *mut c_void) -> i32 {
+fn load_game_variant(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::GameVariants)
 }
-fn load_world(f: *mut c_void) -> i32 {
+fn load_world(f: FileHandle) -> i32 {
     ee_data::tables::ee_data_world_clear();
     let res = super::db_media::read_records(
-        f as P,
+        f,
         ee_data::tables::ee_data_world_record_size(),
         &mut |count| {
             ee_data::tables::ee_data_world_begin(count as usize);
@@ -1082,7 +1083,7 @@ fn load_world(f: *mut c_void) -> i32 {
     super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
     res as i32
 }
-fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture::Recording, f: *mut c_void) -> i32 {
+fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture::Recording, f: FileHandle) -> i32 {
     let percents = core::cell::RefCell::new(Vec::<i32>::new());
     let mut total_count: u32 = 0;
     let mut counted = false;
@@ -1091,7 +1092,7 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
     }));
     let res = super::db_media::read_records(
-        f as P,
+        f,
         ee_data::tables::ee_data_damage_table_record_size(),
         &mut |count| {
             total_count = count as u32;
@@ -1124,9 +1125,9 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
     }
     res as i32
 }
-fn load_ai_targeting(f: *mut c_void) -> i32 {
+fn load_ai_targeting(f: FileHandle) -> i32 {
     super::db_media::read_records(
-        f as P,
+        f,
         ee_data::tables::ee_data_ai_targeting_record_size(),
         &mut |count| ee_data::tables::ee_data_ai_targeting_begin(count as usize),
         &mut |_| {},
@@ -1134,9 +1135,9 @@ fn load_ai_targeting(f: *mut c_void) -> i32 {
         false,
     ) as i32
 }
-fn load_weapon_to_hit(f: *mut c_void) -> i32 {
+fn load_weapon_to_hit(f: FileHandle) -> i32 {
     super::db_media::read_records(
-        f as P,
+        f,
         ee_data::tables::ee_data_to_hit_record_size(),
         &mut |count| count == 6,
         &mut |_| {},
@@ -1144,11 +1145,11 @@ fn load_weapon_to_hit(f: *mut c_void) -> i32 {
         false,
     ) as i32
 }
-fn load_unit_set(cell: &crate::sim_world::WorldCell, f: *mut c_void) -> i32 {
+fn load_unit_set(cell: &crate::sim_world::WorldCell, f: FileHandle) -> i32 {
     use ee_sim::app::unit_sets;
     let mut records = Vec::new();
     let res = super::db_media::read_records(
-        f as P,
+        f,
         unit_sets::ee_unit_sets_record_size(),
         &mut |_| true,
         &mut |_| {},
@@ -1158,7 +1159,7 @@ fn load_unit_set(cell: &crate::sim_world::WorldCell, f: *mut c_void) -> i32 {
     drop(cell.update(std::panic::Location::caller(), |world| unit_sets::ReplaceSets(&records).apply_in(world)));
     res as i32
 }
-fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, f: *mut c_void) -> i32 {
+fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, f: FileHandle) -> i32 {
     #[cfg(not(test))]
     return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(areas, f);
     #[cfg(test)]
@@ -1167,9 +1168,9 @@ fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, f: *mut c_v
         0
     }
 }
-fn load_cp_behavior(f: *mut c_void) -> i32 {
+fn load_cp_behavior(f: FileHandle) -> i32 {
     super::db_media::read_records(
-        f as P,
+        f,
         ee_data::tables::ee_data_cp_behavior_record_size(),
         &mut |_| true,
         &mut |_| {},
@@ -1178,11 +1179,11 @@ fn load_cp_behavior(f: *mut c_void) -> i32 {
     ) as i32
 }
 
-fn load_civ_table(cell: &crate::sim_world::WorldCell, file: *mut c_void, table: CivFile) -> i32 {
+fn load_civ_table(cell: &crate::sim_world::WorldCell, file: FileHandle, table: CivFile) -> i32 {
     #[cfg(not(test))]
     {
         let Some((source, bytes)) =
-            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file as usize, table)
+            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file.raw(), table)
         else {
             return 1;
         };
@@ -1195,7 +1196,7 @@ fn load_civ_table(cell: &crate::sim_world::WorldCell, file: *mut c_void, table: 
     }
 }
 
-type TableLoad = (fn(*mut c_void) -> i32, i64);
+type TableLoad = (fn(FileHandle) -> i32, i64);
 
 /// The db tables in start-up order with the original's lines: the first group, then (after the events) the second,
 /// (after the terrain colours) the third.
@@ -1239,9 +1240,9 @@ fn ee_gamecpp_startup_database(
         load_table(k, load, line);
         k += 1;
     }
-    load_table(k, |file| crate::preload_media::load_sounds(shared, file as P), 925);
-    load_table(k + 1, |file| crate::preload_media::load_graphic_objects(shared, file as P), 933);
-    load_table(k + 2, |file| crate::preload_media::load_effects(shared, file as P), 941);
+    load_table(k, |file| crate::preload_media::load_sounds(shared, file), 925);
+    load_table(k + 1, |file| crate::preload_media::load_graphic_objects(shared, file), 933);
+    load_table(k + 2, |file| crate::preload_media::load_effects(shared, file), 941);
     k += 3;
     for (load, line) in TABLES_1_POST {
         load_table(k, load, line);
@@ -1252,19 +1253,17 @@ fn ee_gamecpp_startup_database(
     // Tree links resolve buttons during loading. Civilizations also need
     // the loaded rules before the remaining tables have been decoded.
     publish_data();
-    load_table(k + 2, |file| crate::tech_tree::host::load_database(cell, file as P), 986);
+    load_table(k + 2, |file| crate::tech_tree::host::load_database(cell, file), 986);
     k += 3;
-    let (mut events, mut effects): (P, P) = (0, 0);
+    let (mut events, mut effects) = (FileHandle::NULL, FileHandle::NULL);
     let r = super::db_text::find_in_data_path(super::db_text::DB_EVENTS_FILE, &mut events);
     verify(r == KESE_OK, 0x3e2);
-    verify(events != 0, 0x3e3);
+    verify(!events.is_null(), 0x3e3);
     let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects);
     verify(r == KESE_OK, 0x3e5);
-    verify(effects != 0, 0x3e6);
-    let (table, status) = ee_base::fs::FileHandle::from_raw(events).with(|events| {
-        ee_base::fs::FileHandle::from_raw(effects)
-            .with(|effects| ee_sim::scenario::event::EvTable::read_files(events, effects))
-    });
+    verify(!effects.is_null(), 0x3e6);
+    let (table, status) =
+        events.with(|events| effects.with(|effects| ee_sim::scenario::event::EvTable::read_files(events, effects)));
     cell.update(std::panic::Location::caller(), |world| table.install_in(world.tech_mut()));
     verify(i64::from(status) == KESE_OK, 0x3e8);
     super::file_spec_delete(events);
@@ -1283,7 +1282,7 @@ fn ee_gamecpp_startup_database(
     load_table(k + 1, |f| load_civ_table(cell, f, CivFile::Categories), 1066);
     load_table(k + 2, load_weapon_to_hit, 1082);
     k += 3;
-    load_table(k, |f| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f as P), 1090);
+    load_table(k, |f| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f), 1090);
     load_table(k + 1, |file| load_unit_set(cell, file), 1098);
     load_table(k + 2, |f| load_area_effect(&shared.areas, f), 1106);
     k += 3;
@@ -1294,14 +1293,15 @@ fn ee_gamecpp_startup_database(
     // Complete all gameplay inputs before premade civilizations and units.
     publish_data();
     load_table(k, |f| load_civ_table(cell, f, CivFile::Premade), 1138);
-    let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
+    let directory = super::OwnedSpec::new();
+    let directory = directory.handle();
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
     for (k, volume) in [(1usize, true), (2, true), (3, false), (4, false), (5, false)] {
         if volume {
-            super::set_volume_startup(directory.0);
+            super::set_volume_startup(directory);
         }
-        set_startup_folder(directory.0, k);
-        ensure_directory(directory.0);
+        set_startup_folder(directory, k);
+        ensure_directory(directory);
     }
     let user = super::OwnedPtr::new(super::str_new(), super::str_free);
     let r = super::wstr::resource(user.0, IDS_CIVILIZATIONS as i32 as i64);
@@ -1310,14 +1310,14 @@ fn ee_gamecpp_startup_database(
         let mut tail = b"Users\\default\\".to_vec();
         tail.extend_from_slice(&super::wstr::bytes(user.0));
         tail.push(b'\\');
-        super::set_directory_startup(directory.0, &tail);
+        super::set_directory_startup(directory, &tail);
     }
-    ensure_directory(directory.0);
-    let mut file: P = 0;
+    ensure_directory(directory);
+    let mut file = FileHandle::NULL;
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file);
     verify(r == KESE_OK, 0x4b3);
-    verify(file != 0, 0x4b4);
-    super::ambient_io::game_load(file as P);
+    verify(!file.is_null(), 0x4b4);
+    super::ambient_io::game_load(file);
     super::file_spec_delete(file);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_HOT_KEY_ALARM], &[]) as usize;
     if alarm != 0 {

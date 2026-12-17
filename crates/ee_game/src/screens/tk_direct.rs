@@ -63,7 +63,7 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
 fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
     use crate::gamecpp::OwnedPtr;
     use ee_base::{
-        fs::{path_obj::FsPath, spec::TempSpec, status},
+        fs::{path_obj::FsPath, spec::TempSpec},
         ustring::UString,
     };
 
@@ -74,7 +74,7 @@ fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
         &mut resource,
     );
     let resource = OwnedPtr::new(resource, crate::screens::fs_direct::spec_delete);
-    if result == status::OK {
+    if result == 0 {
         return Some(resource);
     }
 
@@ -126,7 +126,7 @@ pub(crate) fn ui_minimize() {
     }
 }
 pub(crate) fn ui_mute(muted: bool) {
-    ee_audio::mixer::ffi::SPIMSetMuted(muted);
+    ee_audio::mixer::real::SPIMSetMuted(muted);
 }
 /// `gMouse->SetPosition(the game window's centre)`.
 pub(crate) fn ui_center_mouse() {

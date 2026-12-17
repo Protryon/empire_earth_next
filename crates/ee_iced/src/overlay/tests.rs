@@ -217,7 +217,8 @@ fn name_input(_: Size) -> Element<'static, Typed, Cpu> {
 
 #[test]
 fn a_text_input_takes_the_focus_the_platforms_text_and_enter_and_escape_lets_go() {
-    use crate::events::{self, KeyInput, TextInput, PLAT_EVENT_KEY_DOWN, PLAT_EVENT_TEXT};
+    use crate::events;
+    use ee_base::plat_ui::event::{Event as Platform, Modifiers};
     let mut buffer = BackBuffer::new();
     let mut session = Session::default();
     let stack: [(u32, View<Typed>); 1] = [(18, name_input)];
@@ -230,15 +231,8 @@ fn a_text_input_takes_the_focus_the_platforms_text_and_enter_and_escape_lets_go(
     assert!(session.text_focused(), "a click on the input focuses it");
 
     // what the game's pump hands over: the platform text event, then the Enter key
-    let mut text = [0u8; 64];
-    text[..2].copy_from_slice(b"Ab");
-    session.push(
-        events::text_event(TextInput { event_type: PLAT_EVENT_TEXT, bytes: &text, cursor: 0, length: 0 }).unwrap(),
-    );
-    let key = |vk| {
-        events::key_event(KeyInput { event_type: PLAT_EVENT_KEY_DOWN, virtual_key: vk, modifiers: 0, repeat: false })
-            .unwrap()
-    };
+    session.push(events::to_iced(&Platform::Text("Ab".into())).unwrap());
+    let key = |vk| events::to_iced(&events::key_down(vk, Modifiers::empty())).unwrap();
     session.push(key(0x0D));
     assert_eq!(
         frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack),

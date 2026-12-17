@@ -586,6 +586,10 @@ mod windows {
     #[derive(Debug)]
     pub(super) struct FindHandle(HANDLE);
 
+    // SAFETY: the search handle is owned (closed once, on drop) and a kernel handle any thread may use, as std's
+    // `OwnedHandle` is; `next` takes `&mut self`, so one thread uses it at a time
+    unsafe impl Send for FindHandle {}
+
     fn entry(data: &WIN32_FIND_DATAA) -> FindEntry {
         let name: Vec<u8> = data.cFileName.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
         FindEntry { name, attributes: data.dwFileAttributes }
@@ -775,6 +779,10 @@ pub struct MappedFile {
     #[cfg(windows)]
     mapping: windows_sys::Win32::Foundation::HANDLE,
 }
+
+// SAFETY: the mapping is owned (unmapped once, on drop), read-only and private, so moving it to another thread and
+// reading it there is a read of immutable memory; the Windows mapping handle is a kernel handle any thread may close
+unsafe impl Send for MappedFile {}
 
 impl MappedFile {
     /// Maps an open file; an empty file cannot be mapped (`ERROR_FILE_INVALID`).

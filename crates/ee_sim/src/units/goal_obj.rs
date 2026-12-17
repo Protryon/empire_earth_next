@@ -12,6 +12,7 @@ use crate::units::location::GOAL_LOCATION;
 use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalEffect, GoalUpdate};
 use crate::world::goal::Goals;
 use crate::world::state::World;
+use ee_base::fs::ResultCode as _;
 
 /// Runs `f` with a mutable borrow of the simulation's [`Goals`] arena.
 #[cfg(test)]
@@ -409,28 +410,28 @@ impl GoalFile for ee_base::fs::FileHandle {
         ee_base::fs::FsFile::is_open(self)
     }
     fn write_u32(&mut self, v: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(self, v)
+        ee_base::fs::FsWrite::write_u32(self, v).code()
     }
     fn write_i32(&mut self, v: i32) -> i32 {
-        ee_base::fs::FsWrite::write_i32(self, v)
+        ee_base::fs::FsWrite::write_i32(self, v).code()
     }
     fn write_f32(&mut self, v: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(self, v)
+        ee_base::fs::FsWrite::write_f32(self, v).code()
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(self, v)
+        ee_base::fs::FsWrite::write_bool(self, v).code()
     }
     fn read_u32(&mut self, v: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self, v)
+        ee_base::fs::FsFile::read_u32(self).store_in(v)
     }
     fn read_i32(&mut self, v: &mut i32) -> i32 {
-        ee_base::fs::FsFile::read_i32(self, v)
+        ee_base::fs::FsFile::read_i32(self).store_in(v)
     }
     fn read_f32(&mut self, v: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(self, v)
+        ee_base::fs::FsFile::read_f32(self).store_in(v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(self, v)
+        ee_base::fs::FsFile::read_bool(self).store_in(v)
     }
 }
 

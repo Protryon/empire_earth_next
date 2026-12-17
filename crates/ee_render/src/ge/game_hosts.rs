@@ -8,9 +8,12 @@ use std::ffi::c_void;
 
 /// `GETextureManager(path)` over the game's host.
 #[cfg(not(test))]
-pub fn new_texture_manager(owner: *mut c_void, path: *mut c_void) -> *mut crate::ge::texobj::EeGeTextureManager {
-    use crate::ge::texobj::{EeGeTextureManager, GameManagerHost};
-    Box::into_raw(EeGeTextureManager::new(&GameManagerHost, owner as usize, path as usize))
+pub fn new_texture_manager(
+    owner: *mut c_void,
+    path: Option<&ee_base::fs::path_obj::SharedPath>,
+) -> *mut crate::ge::texobj::TextureManager {
+    use crate::ge::texobj::{GameManagerHost, TextureManager};
+    Box::into_raw(TextureManager::new(&GameManagerHost, owner as usize, path))
 }
 
 #[cfg(not(test))]

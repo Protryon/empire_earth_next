@@ -498,7 +498,7 @@ fn repair_loaded_player(
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
     let memory = super::persistent::MemFile::new(1000, 1);
-    let file = memory.0;
+    let file = memory.handle().raw();
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);
@@ -512,7 +512,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
             source: ee_sim::save_versions::LoadSource::SavedGame,
         },
     );
-    super::mem_file_rewind(file);
+    super::mem_file_rewind(memory.handle());
     super::player_archive::load_base(
         owner,
         new as u64,
@@ -615,10 +615,10 @@ pub fn ee_gamecpp_world_gaia_stances(owner: &crate::sim_world::WorldCell, w: P) 
 pub fn ee_gamecpp_world_dump_media(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     w: *mut c_void,
-    file: *mut c_void,
+    file: ee_base::fs::FileHandle,
     leaks: bool,
 ) {
-    let (w, file) = (w as P, file as P);
+    let w = w as P;
     let report = owner.inspect(|world| {
         let players = (0..num_players(w)).map(|i| player(w, i) as u64);
         ee_sim::units::player_rest::MediaReport::capture(world, players, leaks)
@@ -632,11 +632,11 @@ pub fn ee_gamecpp_world_dump_media(
     crate::preload_media::dump_effect_ids(file);
     crate::preload_media::dump_graphic_objects(file);
     crate::preload_media::dump_sounds(file);
-    super::db_media::ee_gamecpp_db_button_dump(file as *mut c_void);
-    super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
+    super::db_media::ee_gamecpp_db_button_dump(file);
+    super::db_media::ee_gamecpp_db_terrain_dump(file);
     super::app_direct::dump_textures_and_models(file);
     if leaks {
-        super::unit_complex_host::dump_unit_leaks(ee_base::fs::FileHandle::from_raw(file as usize), report.leaks);
+        super::unit_complex_host::dump_unit_leaks(file, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
@@ -1454,7 +1454,7 @@ pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, 
 }
 
 /// `fwrite` to the dump file (`file`: a live `FSFileSpec*`).
-fn dump_file_bytes(file: P, bytes: &[u8]) {
+fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8]) {
     super::fwrite_bytes(file, bytes);
 }
 

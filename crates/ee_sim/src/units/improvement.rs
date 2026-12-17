@@ -4,6 +4,8 @@
 //! spent (`mTotalCost`), and the upgrade's `Load` and `Save` (its name, then the levels).
 
 use crate::world::{UnitClass, UnitClassUpgrade};
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
 
 /// A live improvement record. Only records carrying a save stream can perform I/O.
 pub struct Record<'a, File> {
@@ -48,10 +50,10 @@ impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
         crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
     fn name_load(&mut self) -> i32 {
-        self.upgrade.name_mut().load(&mut self.file.file())
+        self.upgrade.name_mut().load(&mut self.file.file()).code()
     }
     fn name_save(&mut self) -> i32 {
-        self.upgrade.name().save(&mut self.file.file())
+        self.upgrade.name().save(&mut self.file.file()).code()
     }
 }
 

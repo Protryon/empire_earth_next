@@ -1,57 +1,11 @@
-//! Safe Rust mixer API (replaces the old `SPIM*` C-ABI plug-in shim). Compiled out of `cargo test`.
+//! The real mixer: the safe function table over [`Mixer`] and the output device (it replaced the old `SPIM*` C-ABI
+//! plug-in shim). Compiled out of `cargo test`.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::mixer::mixer::{Mixer, SampleData, SampleHandle, SampleHost, SourceFn, CHANNEL_NONE};
 use crate::mixer::plugin;
 use crate::sound::objects::mixer_host;
-
-type SampleDataSlot = Option<(Arc<SampleData>, usize)>;
-
-/// Ref-counted `SampleData` handle table (1-based `usize` handles; 0 = none).
-static SAMPLE_DATA: Mutex<Vec<SampleDataSlot>> = Mutex::new(Vec::new());
-
-fn sample_data_alloc(data: Arc<SampleData>) -> usize {
-    let mut t = SAMPLE_DATA.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(i) = t.iter().position(Option::is_none) {
-        t[i] = Some((data, 1));
-        i + 1
-    } else {
-        t.push(Some((data, 1)));
-        t.len()
-    }
-}
-
-fn sample_data_get(handle: usize) -> Option<Arc<SampleData>> {
-    let idx = handle.checked_sub(1)?;
-    SAMPLE_DATA.lock().unwrap_or_else(|e| e.into_inner()).get(idx).and_then(|s| s.as_ref().map(|(d, _)| d.clone()))
-}
-
-fn sample_data_ref(handle: usize) {
-    if let Some(idx) = handle.checked_sub(1) {
-        if let Some(Some((_, rc))) = SAMPLE_DATA.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx) {
-            *rc += 1;
-        }
-    }
-}
-
-fn sample_data_release(handle: usize) {
-    if let Some(idx) = handle.checked_sub(1) {
-        let mut t = SAMPLE_DATA.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(slot) = t.get_mut(idx) {
-            let drop_it = match slot {
-                Some((_, rc)) => {
-                    *rc = rc.saturating_sub(1);
-                    *rc == 0
-                }
-                None => false,
-            };
-            if drop_it {
-                *slot = None;
-            }
-        }
-    }
-}
 
 struct PlatHost;
 
@@ -63,7 +17,7 @@ impl SampleHost for PlatHost {
         mixer_host::set_mixer_channel(s, channel)
     }
     fn data(&self, s: SampleHandle) -> Option<Arc<SampleData>> {
-        sample_data_get(mixer_host::data(s))
+        mixer_host::data(s)
     }
     fn is_looping(&self, s: SampleHandle) -> bool {
         mixer_host::is_looping(s)
@@ -213,10 +167,8 @@ pub fn delete_wave_data(sample: usize) {
     if channel != CHANNEL_NONE {
         mixer().stop_channel(channel);
     }
-    let data = mixer_host::data(sample);
-    if data != 0 {
-        sample_data_release(data);
-        mixer_host::set_data(sample, 0);
+    if mixer_host::data(sample).is_some() {
+        mixer_host::set_data(sample, None);
     }
 }
 pub fn get_volume() -> f32 {
@@ -251,16 +203,13 @@ pub fn set_latency(_milliseconds: u32) -> i32 {
 pub fn duplicate_sample(sample: usize, out: &mut usize) -> i32 {
     let data = mixer_host::data(sample);
     let copy = mixer_host::duplicate(sample);
-    if data != 0 {
-        sample_data_ref(data);
-    }
     mixer_host::set_data(copy, data);
     *out = copy;
     plugin::SPIM_OK
 }
 
 pub fn load_wave_data(file: &ee_base::fs::path_obj::FoundFile, sample: usize) -> i32 {
-    let Some((name, bytes)) = ee_base::fs::spec::read_spec_bytes(file.file().as_spec()) else {
+    let Some((name, bytes)) = ee_base::fs::spec::read_spec_bytes(file.as_file().as_spec()) else {
         return plugin::SPIM_NATIVE_ERROR;
     };
     let Some(d) = crate::mixer::device::decode(&bytes) else {
@@ -270,8 +219,7 @@ pub fn load_wave_data(file: &ee_base::fs::path_obj::FoundFile, sample: usize) ->
         return plugin::SPIM_FAILED;
     };
     let (frames, rate, frame_bytes) = (data.frames, data.rate, data.frame_bytes);
-    let handle = sample_data_alloc(data);
-    mixer_host::set_wave_meta(sample, &name, handle, bytes.len() as u32, frame_bytes, frames, rate);
+    mixer_host::set_wave_meta(sample, &name, data, bytes.len() as u32, frame_bytes, frames, rate);
     plugin::SPIM_OK
 }
 

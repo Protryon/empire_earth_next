@@ -303,13 +303,13 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
 
     // Preedit and its UTF-8 commit go to the focused input, including when
     // the world underneath the editor also has keyboard shortcuts.
-    use ee_iced::events::{text_event, TextInput, PLAT_EVENT_TEXT, PLAT_EVENT_TEXT_EDITING};
+    use ee_base::plat_ui::event::Event as Platform;
     use iced_core::input_method::Event as Ime;
-    for (kind, value, expected) in [
-        (PLAT_EVENT_TEXT_EDITING, "a", Ime::Preedit("a".into(), Some(0..1))),
-        (PLAT_EVENT_TEXT, "あ", Ime::Commit("あ".into())),
+    for (platform, expected) in [
+        (Platform::TextEditing { text: "a".into(), selection: Some(0..1) }, Ime::Preedit("a".into(), Some(0..1))),
+        (Platform::Text("あ".into()), Ime::Commit("あ".into())),
     ] {
-        let event = text_event(TextInput { event_type: kind, bytes: value.as_bytes(), cursor: 0, length: 1 }).unwrap();
+        let event = ee_iced::events::to_iced(&platform).unwrap();
         assert_eq!(event, Event::InputMethod(expected));
         assert_eq!(key_route(true, true, false, &event), both);
         assert_eq!(key_route(true, false, true, &event), both);

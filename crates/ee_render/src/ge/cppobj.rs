@@ -13,7 +13,8 @@
 //! No reference made here is held across a call into C++.
 
 use std::cell::Cell;
-use std::ffi::{c_char, c_void};
+#[cfg(not(test))]
+use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -398,14 +399,6 @@ pub unsafe fn str_set_bytes(target: usize, bytes: &[u8]) {
     update_string(target, |dst| dst.assign_bytes(bytes));
 }
 
-/// `(const char*)*s`.
-///
-/// # Safety
-/// `s` is a live `UString`.
-pub unsafe fn str_text(s: usize) -> *const c_char {
-    read_string(s, CppUString::as_ptr)
-}
-
 /// `*a == *b` (`UString::operator==`: `strcmp` of the texts is 0).
 ///
 /// # Safety
@@ -427,14 +420,6 @@ pub unsafe fn wstr_assign(target: usize, source: usize) {
     if target != source {
         read_wide(source, |src| (*(target as *mut CppUWideString)).assign(src));
     }
-}
-
-/// `(const char*)*s` of a `UWideString`.
-///
-/// # Safety
-/// `s` is a live `UWideString`.
-pub unsafe fn wstr_text(s: usize) -> *const c_char {
-    read_wide(s, CppUWideString::as_ptr)
 }
 
 /// `s->GetLength()` of a `UWideString` (characters).
@@ -538,7 +523,7 @@ pub mod owned {
         fn the_owned_strings_are_handles() {
             unsafe {
                 let s = str_new();
-                assert!(!str_text(s).is_null());
+                assert!(read_string(s, CppUString::is_allocated));
                 str_set_bytes(s, b"copy");
                 let c = str_new_copy(s);
                 str_set_bytes(s, b"overwritten");
@@ -772,7 +757,7 @@ mod tests {
             str_set_bytes(a, b"gamma ray");
             assert_eq!(text(a), "gamma ray");
             assert_eq!(read_string(a, CppUString::length), 9);
-            assert_eq!(*str_text(a) as u8, b'g');
+            assert_eq!(read_string(a, |s| s.bytes()[0]), b'g');
             // Ten bytes including the terminator, plus the three original 32-bit fields.
             assert_eq!(read_string(a, |s| s.size_of_record()), 10 + 3 * 4);
             delete_ustring(a);
@@ -795,7 +780,7 @@ mod tests {
             wstr_assign(v, w);
             wstr_assign(v, v);
             assert_eq!(wtext(v), "h\u{e9}llo");
-            assert_eq!(*wstr_text(v) as u8, b'h');
+            assert_eq!(read_wide(v, |s| s.bytes()[0]), b'h');
             delete_uwstring(w);
             delete_uwstring(v);
         }

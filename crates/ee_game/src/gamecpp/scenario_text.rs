@@ -6,7 +6,7 @@ pub(crate) fn transfer_text(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     view: Option<ee_sim::world::WorldView<'_>>,
     manager: Option<ee_sim::ids::ScenarioManagerId>,
-    file: &mut ee_base::fs::spec::EeFsSpec,
+    file: &mut ee_base::fs::spec::FileSpec,
     action: Action,
 ) -> i32 {
     let mut transfer = Transfer::new(view, manager, file, action);

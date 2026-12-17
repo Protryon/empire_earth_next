@@ -666,34 +666,32 @@ static JOIN_REQUEST: std::sync::Mutex<Option<JoinRequest>> = std::sync::Mutex::n
 /// Drop the file before its header, matching the lobby's previous release order.
 #[cfg(not(test))]
 struct SavedGame {
-    spec: crate::gamecpp::OwnedPtr,
+    spec: crate::gamecpp::OwnedSpec,
     header: crate::gamecpp::OwnedPtr,
     file: ee_won_net::wonfile::EeWonFile,
 }
 
 #[cfg(not(test))]
 fn saved_game(path: &[u8]) -> Box<dyn ee_won_lobby::eeglue::LobbySave> {
-    use crate::gamecpp::{file_spec_delete, file_spec_new, persist_parts, OwnedPtr};
+    use crate::gamecpp::{persist_parts, OwnedPtr, OwnedSpec};
     let header = OwnedPtr::new(persist_parts::hdr_new_usize(), persist_parts::hdr_delete_usize);
-    let spec = OwnedPtr::new(file_spec_new(), file_spec_delete);
-    crate::gamecpp::server_direct::file_set_file(spec.0, path);
+    let spec = OwnedSpec::new();
+    crate::gamecpp::server_direct::file_set_file(spec.handle(), path);
     Box::new(SavedGame { spec, header, file: ee_won_net::wonfile::EeWonFile::new(path) })
 }
 
 #[cfg(not(test))]
 impl ee_won_lobby::eeglue::LobbySave for SavedGame {
     fn open(&mut self) -> bool {
-        crate::gamecpp::server_direct::file_open(self.spec.0, 1)
+        crate::gamecpp::server_direct::file_open(self.spec.handle(), 1)
     }
 
     fn length(&mut self) -> u32 {
-        let mut length = 0;
-        ee_base::fs::FileHandle::from_raw(self.spec.0).length(&mut length);
-        length
+        self.spec.handle().length().unwrap_or(0)
     }
 
     fn close(&mut self) {
-        crate::gamecpp::server_direct::file_close(self.spec.0);
+        crate::gamecpp::server_direct::file_close(self.spec.handle());
     }
 
     fn load_header(&mut self) -> bool {
@@ -701,7 +699,7 @@ impl ee_won_lobby::eeglue::LobbySave for SavedGame {
         let header = persist_parts::hdr_mut(self.header.0);
         header.mMajorVersion = gobj::kSaveGameMajorVersion;
         header.mMinorVersion = gobj::kSaveGameMinorVersion;
-        persist_parts::ee_gamecpp_hdr_load_from_file(self.header.0 as _, self.spec.0 as _) == 0
+        persist_parts::ee_gamecpp_hdr_load_from_file(self.header.0 as _, self.spec.handle()) == 0
     }
 
     fn checksum(&self) -> u32 {
@@ -728,19 +726,21 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
     use crate::screens::game_cpp::{Cpp, EeScreensShimText as Text, Ffi};
     use ee_won_lobby::gluesplit::game as lobby_game;
     let message = |id| MESSAGES.with_borrow(|messages| messages.get(id)).expect("live lobby message");
+    // the ops carry the game's file specs by number
+    let spec = |a: isize| ee_base::fs::FileHandle::from_raw(a as usize);
     Some(match op {
         // EELobbyRunSierraUpdate's file and message
         Op::SierraFileNew => crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]) as isize,
         Op::SierraFileFree => {
-            files::file_free(a as usize);
+            files::file_free(spec(a));
             0
         }
         Op::SierraSetVolume => {
-            files::file_set_volume_startup(a as usize);
+            files::file_set_volume_startup(spec(a));
             0
         }
         Op::SierraSetDirectory => {
-            ee_base::fs::FileHandle::from_raw(a as usize).with(|file| {
+            spec(a).with(|file| {
                 let dir = &mut file.spec_mut().directory;
                 dir.assign(&ee_base::ustring::startup_path(true));
                 dir.append_str("Sierra Update\\");
@@ -748,19 +748,19 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SierraSetFile => {
-            files::file_set_file(a as usize, b"SierraUp.exe");
+            files::file_set_file(spec(a), b"SierraUp.exe");
             0
         }
         #[cfg(windows)]
-        Op::SierraOpen => files::file_open(a as usize, 1) as isize,
+        Op::SierraOpen => files::file_open(spec(a), 1) as isize,
         #[cfg(windows)]
         Op::SierraClose => {
-            files::file_close(a as usize);
+            files::file_close(spec(a));
             0
         }
         #[cfg(windows)]
         Op::SierraLaunch => {
-            let file = ee_base::fs::FileHandle::from_raw(a as usize);
+            let file = spec(a);
             let (path, directory) = file.with(|file| {
                 let s = file.spec();
                 let directory = [s.volume.bytes(), s.directory.bytes()].concat();

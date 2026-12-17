@@ -11,9 +11,11 @@
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
 use crate::gamecpp::pobj;
+use ee_base::fs::ResultCode as _;
 use std::ffi::{c_void, CStr};
 
 use ee_base::error::checksum::ErrorChecksum;
+use ee_base::fs::FileHandle;
 use ee_base::ustring::{UString, UWideString};
 use ee_sim::tech::calamity_record::EeCalamityFields;
 
@@ -160,9 +162,9 @@ pub(super) fn ee_gamecpp_pph_load(
     helper: *mut c_void,
     major: u32,
     minor: u32,
-    file: *mut c_void,
+    file: FileHandle,
 ) -> i32 {
-    let (helper, file) = (helper as P, Pf(file as P));
+    let (helper, file) = (helper as P, Pf(file));
     let mut count = 0;
     let mut r = PF_OK;
     if fields(helper).mIsForLoading {
@@ -243,7 +245,7 @@ fn load_player(
     minor: u32,
 ) -> Result<StagedPlayer, i64> {
     let owner = destination.owner;
-    let archive = ee_sim::units::player_save::SaveFile { file: file.0, major, minor, source: destination.source };
+    let archive = ee_sim::units::player_save::SaveFile { file: file.0.raw(), major, minor, source: destination.source };
     let mut kind: i32 = 0;
     let mut r = file.read_long(&mut kind);
     if r != PF_OK {
@@ -333,8 +335,8 @@ fn write_block(file: Pf, bytes: &[u8]) -> i64 {
 /// `EEPPlayerHelper::Save`: the player count, slot count, local player index and each player with its type (and a
 /// computer player's engine, AI id, next engine's state and per-unit Lua state); fails for a loading chunk or no
 /// players.
-pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
-    let (helper, file) = (helper as P, Pf(file as P));
+pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, file: FileHandle) -> i32 {
+    let (helper, file) = (helper as P, Pf(file));
     let count = players(helper).len() as u32;
     let f = *fields(helper);
     if f.mIsForLoading || count == 0 {
@@ -363,7 +365,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
                 owner,
                 pl as u64,
                 ee_sim::units::player_save::SaveFile {
-                    file: file.0,
+                    file: file.0.raw(),
                     major,
                     minor,
                     source: ee_sim::save_versions::LoadSource::SavedGame,
@@ -572,7 +574,7 @@ fn load_header_text(s: &mut UString, file: Pf) -> i64 {
     if !s.is_allocated() {
         return PF_FAILED;
     }
-    s.load(&mut ee_base::fs::FileHandle::from_raw(file.0 as usize)) as i64
+    s.load(&mut { file.0 }).code() as i64
 }
 
 fn save_header_text(s: &UString, file: Pf) -> i64 {
@@ -583,14 +585,14 @@ fn save_header_text(s: &UString, file: Pf) -> i64 {
 }
 
 fn save_text(rec: &UString, file: Pf) -> i64 {
-    rec.save(&mut ee_base::fs::FileHandle::from_raw(file.0 as usize)) as i64
+    rec.save(&mut { file.0 }).code() as i64
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
 pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFile) -> i64 {
     use ee_base::fs::TextDecoding;
-    let file = Pf(memory.0);
+    let file = Pf(memory.handle());
     // The name and description precede the version and have always been auto-detected.
     memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
     let result = load_header(header, file);
@@ -645,11 +647,7 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
                     if !src.is_allocated() { WideText::null() } else { WideText::from_bytes(src.bytes()) };
             }
         });
-        let r = ee_sim::scenario::entry::ee_scenario_en_media_io(
-            &mut media,
-            ee_base::fs::FileHandle::from_raw(file.0 as usize),
-            save,
-        );
+        let r = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file.0, save);
         if !save {
             hdr_media(header, |strings| {
                 for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {
@@ -685,7 +683,7 @@ fn load_body(header: P, file: Pf) -> i64 {
             hdr_options(header) as *mut c_void,
             maj,
             min,
-            file.0 as *mut c_void,
+            file.0,
         ) as i64;
     }
     if r == PF_OK {
@@ -717,8 +715,8 @@ fn load_body(header: P, file: Pf) -> i64 {
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
-pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> i32 {
-    let (header, file) = (header as P, file as P);
+pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: FileHandle) -> i32 {
+    let header = header as P;
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let mut r = Pf(file).open(1);
     if r != PF_OK {
@@ -728,14 +726,14 @@ pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> 
     if r == PF_OK {
         Pf(file).close();
         r = load_save_header(header, &mut memory);
-        Pf(memory.0).close();
+        Pf(memory.handle()).close();
     }
     r as i32
 }
 
 /// `EEPSaveGameHeader::Save`: the name and version part, then the body; the first write error.
-pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> i32 {
-    let (header, file) = (header as P, Pf(file as P));
+pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
+    let (header, file) = (header as P, Pf(file));
     // the header part
     let mut r = save_header_text(&hdr_mut(header).mName, file);
     if r != PF_OK {
@@ -765,7 +763,7 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> i32 {
     if r != PF_OK {
         return r as i32;
     }
-    r = super::options::ee_gamecpp_options_save(hdr_options(header) as *mut c_void, file.0 as *mut c_void) as i64;
+    r = super::options::ee_gamecpp_options_save(hdr_options(header) as *mut c_void, file.0) as i64;
     if r != PF_OK {
         return r as i32;
     }
@@ -881,7 +879,7 @@ pub fn pch_load(
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
     pch(helper).contagion_manager().load(
         &mut crate::gamecpp::calamity_io::contagion(owner),
-        file.0 as u64,
+        file.0.raw() as u64,
         major,
         minor,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
@@ -982,7 +980,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     // Resolve the held IDs before any file operation can reenter the world.
     source.inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units())).save(
         &mut crate::gamecpp::calamity_io::GameContagion,
-        file.0 as u64,
+        file.0.raw() as u64,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
         &list,
     )
@@ -1176,12 +1174,12 @@ mod tests {
             let mut memory = super::super::persistent::MemFile::new(64, 1);
             let text = [3, 0, 0, 0, 0xc3, 0xa9, 0];
             memory.with_state(|file| {
-                assert_eq!(file.write(&text), (0, 7));
-                assert_eq!(file.write(&text), (0, 7));
-                assert_eq!(file.write(&0_u32.to_le_bytes()), (0, 4));
-                assert_eq!(file.write(&minor.to_le_bytes()), (0, 4));
-                assert_eq!(file.write(&text), (0, 7));
-                assert_eq!(file.set_position(0, 0), 0);
+                assert_eq!(file.write(&text), Ok(7));
+                assert_eq!(file.write(&text), Ok(7));
+                assert_eq!(file.write(&0_u32.to_le_bytes()), Ok(4));
+                assert_eq!(file.write(&minor.to_le_bytes()), Ok(4));
+                assert_eq!(file.write(&text), Ok(7));
+                assert_eq!(file.set_position(0, 0), Ok(()));
                 file.set_text_decoding(TextDecoding::Windows1252);
             });
             // Stop before the date to exercise the failed header cleanup.

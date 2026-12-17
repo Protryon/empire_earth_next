@@ -1,6 +1,8 @@
 use super::super::dm_body::{Image, Source, Viewer};
 use super::*;
-use ee_base::fs::field_io::{BufferIo, END_OF_FILE, FAILED};
+use ee_base::fs::field_io::BufferIo;
+const END_OF_FILE: i32 = ee_base::fs::Error::EndOfFile.code();
+const FAILED: i32 = ee_base::fs::Error::Failed.code();
 
 #[derive(Debug, PartialEq, Eq)]
 enum Event {

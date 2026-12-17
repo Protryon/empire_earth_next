@@ -37,6 +37,7 @@ use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::with_objects;
 use crate::screens::scratch::{Object, WideSlot as S};
 use crate::screens::str_direct;
+use ee_base::fs::ResultCode as _;
 
 /// cbindgen:ignore
 mod sys {
@@ -116,9 +117,9 @@ pub(crate) fn cem_find_campaign() -> i64 {
     let status = slots::with_campaign_path(0, |path| match path.find_file(&name, &mut directory.0) {
         Ok(found) => {
             slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle().raw());
-            ee_base::fs::status::OK
+            0
         }
-        Err(status) => status,
+        Err(error) => error.code(),
     });
     i64::from(status)
 }
@@ -133,11 +134,11 @@ pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
     str_direct::scenario_extension(EeScreensShimOut::of(&mut joined));
     let name = UString::from_bytes(&joined);
     super::file_archive::with(archive, |a| {
-        let (status, found) = archive_find_file(a, &name);
-        if let Some(found) = found {
-            slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
-        }
-        i64::from(status)
+        let Some((found, status)) = archive_find_file(a, &name) else {
+            return i64::from(ee_base::fs::Error::NotFound.code());
+        };
+        slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
+        i64::from(status.code())
     })
 }
 
@@ -1225,12 +1226,12 @@ pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
     crate::rts::ge_direct::rs(get!(gRasterizer) as usize, scr).frames_per_second()
 }
 
-pub(crate) fn mff_read_bool(file: usize, field: &mut bool) -> i64 {
-    FileHandle::from_raw(file).read_bool(field) as i64
+pub(crate) fn mff_read_bool(mut file: FileHandle, field: &mut bool) -> i64 {
+    file.read_bool().store_in(field) as i64
 }
 
-pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
-    FileHandle::from_raw(file).write_bool(value) as i64
+pub(crate) fn mff_write_bool(mut file: FileHandle, value: bool) -> i64 {
+    file.write_bool(value).code() as i64
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
@@ -1626,22 +1627,19 @@ pub(crate) fn um_load_database(manager: usize) {
     use crate::screens::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(
         db_text::find_in_data_path,
-        |table, handle| {
-            let file = FileHandle::from_raw(handle);
-            match table {
-                database::Table::Hud => match file.with(|f| database::hud_layout(f, EE_SCREENS_UMC_FORM_MAIN_GAME)) {
-                    Ok(Some(layout)) => {
-                        let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
-                        super::ui_make::new_hud(layout, owner.owner, owner.session.clone());
-                        0
-                    }
-                    Ok(None) => 0,
-                    Err(status) => status,
-                },
-                database::Table::Hotkeys => {
-                    file.with(crate::screens::game_event::shortcuts::load);
+        |table, file| match table {
+            database::Table::Hud => match file.with(|f| database::hud_layout(f, EE_SCREENS_UMC_FORM_MAIN_GAME)) {
+                Ok(Some(layout)) => {
+                    let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
+                    super::ui_make::new_hud(layout, owner.owner, owner.session.clone());
                     0
                 }
+                Ok(None) => 0,
+                Err(status) => status,
+            },
+            database::Table::Hotkeys => {
+                file.with(crate::screens::game_event::shortcuts::load);
+                0
             }
         },
         db_text::file_delete,

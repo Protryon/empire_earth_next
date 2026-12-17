@@ -5,7 +5,7 @@
 use ee_base::fs::FileHandle;
 
 fn write_fs_str(file: FileHandle, s: &[u8]) {
-    ee_base::fs::FsWrite::write_bytes(&mut { file }, s);
+    let _ = ee_base::fs::FsWrite::write_bytes(&mut { file }, s);
 }
 
 pub(crate) fn dump_unit_leaks(file: FileHandle, leaks: Vec<ee_sim::units::player_rest::LeakedUnit>) {

@@ -100,7 +100,7 @@ pub trait ServerHost: QHost {
     fn wait_any_real(&self, events: &[&Self::Event], timeout: u32) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(PLAT_PRIORITY_TIME_CRITICAL)`
+    /// `SetPriority(TimeCritical)`
     fn thread_priority(&self, t: &Self::Thread);
     /// `PlatSleep(ms)`
     fn sleep(&self, ms: u32);
