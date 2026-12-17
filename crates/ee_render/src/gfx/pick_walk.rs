@@ -263,7 +263,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         };
         let saved = entries[i].scale;
         let kind = priority(h, unit, &facts.facts, false);
-        entries[i].scale = pick::pick_scale(kind, saved);
+        entries[i].scale = pick::pick_scale(kind == pick::PRIORITY_TREE, saved);
         let hit = if facts.tile_x != -10000 { a.intersects(&entries[i], &line, 1) } else { None };
         if let Some(distance) = hit {
             let priority = priority(h, unit, &facts.facts, prefer_resources);
@@ -282,17 +282,18 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     for i in (0..hits.len()).rev() {
         let e = hits[i].index as usize;
         let saved = entries[e].scale;
-        if hits[i].kind == 2 {
-            entries[e].scale = pick::pick_scale(2, saved);
+        let tree = hits[i].kind == pick::PRIORITY_TREE;
+        if tree {
+            entries[e].scale = pick::pick_scale(true, saved);
         }
         if let Some(distance) = a.intersects(&entries[e], &line, 2) {
             hits[i].distance = distance;
             hits[i].exact = true;
         } else {
             let pixels = h.pixel_size(&entries[e]);
-            hits[i].large = pick::is_large(pixels, tolerances.pixel, hits[i].kind);
+            hits[i].large = pick::is_large(pixels, tolerances.pixel, tree);
         }
-        if hits[i].kind == 2 {
+        if tree {
             entries[e].scale = saved;
         }
     }
@@ -317,7 +318,7 @@ fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
         || (torpedoes && u.category == CATEGORY_TORPEDO)
 }
 
-/// `PickUnitsOfType`: a player's (any player's for None) living pickable complex units of a type (any for 0) inside
+/// `PickUnitsOfType`: a player's (any player's for None) living pickable complex units of a type (any for None) inside
 /// the frustum, their outermost carriers' ids; with no type the units, or failing those one land building; with a
 /// type the units, then the land buildings.
 #[allow(clippy::too_many_arguments)]
@@ -327,7 +328,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<u64>,
-    kind: u32,
+    unit_type: Option<u32>,
 ) {
     let mut units = Vec::new();
     let mut others = Vec::new();
@@ -341,7 +342,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
                 || !u.alive
                 || is_shot(&u, true)
                 || player.is_some_and(|p| u.player != Some(p))
-                || (kind != 0 && u.unit_type != kind)
+                || unit_type.is_some_and(|t| u.unit_type != t)
                 || !a.entry_in_view(&entries[i], planes)
             {
                 continue;
@@ -353,7 +354,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
             }
         }
     }
-    if kind == 0 {
+    if unit_type.is_none() {
         if !units.is_empty() {
             for id in units {
                 h.push(id);
@@ -376,24 +377,24 @@ pub fn pick_units<H: PickHost, M: PickModels>(
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<u64>,
-    kind: u32,
+    unit_type: Option<u32>,
 ) {
-    if kind == TYPE_CITIZEN || kind == TYPE_FEMALE_CITIZEN {
-        pick_units_of_type(h, a, entries, planes, player, TYPE_CITIZEN);
-        pick_units_of_type(h, a, entries, planes, player, TYPE_FEMALE_CITIZEN);
+    if unit_type == Some(TYPE_CITIZEN) || unit_type == Some(TYPE_FEMALE_CITIZEN) {
+        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_CITIZEN));
+        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_FEMALE_CITIZEN));
     } else {
-        pick_units_of_type(h, a, entries, planes, player, kind);
+        pick_units_of_type(h, a, entries, planes, player, unit_type);
     }
 }
 
 /// `PickUnitsInRectangle` (the editor's lasso): every pickable unit (no shot) of a type (either citizen type for a
-/// citizen type; any for 0) inside the frustum, its outermost carrier's id.
+/// citizen type; any for None) inside the frustum, its outermost carrier's id.
 pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
     h: &mut H,
     a: &M,
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
-    kind: u32,
+    unit_type: Option<u32>,
 ) {
     let Some(planes) = planes else { return };
     for i in (0..entries.len()).rev() {
@@ -404,10 +405,11 @@ pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
             continue;
         }
         if is_shot(&u, false)
-            || (kind != 0
-                && u.unit_type != kind
-                && (kind != TYPE_CITIZEN || u.unit_type != TYPE_FEMALE_CITIZEN)
-                && (kind != TYPE_FEMALE_CITIZEN || u.unit_type != TYPE_CITIZEN))
+            || unit_type.is_some_and(|t| {
+                u.unit_type != t
+                    && (t != TYPE_CITIZEN || u.unit_type != TYPE_FEMALE_CITIZEN)
+                    && (t != TYPE_FEMALE_CITIZEN || u.unit_type != TYPE_CITIZEN)
+            })
             || !a.entry_in_view(&entries[i], planes)
         {
             continue;
@@ -583,23 +585,23 @@ mod tests {
             units: vec![soldier(1, true), soldier(2, false), soldier(3, false), soldier(4, true)],
             ..Default::default()
         };
-        pick_units(&mut h, &a, &entries, Some(&p), None, 0);
+        pick_units(&mut h, &a, &entries, Some(&p), None, None);
         // walked from the last; entry 2 is out of view
         assert_eq!(h.pushed, [2]);
         h.pushed.clear();
         h.units[1].as_mut().unwrap().alive = false;
-        pick_units(&mut h, &a, &entries, Some(&p), None, 0);
+        pick_units(&mut h, &a, &entries, Some(&p), None, None);
         assert_eq!(h.pushed, [4]);
         h.pushed.clear();
         // a citizen type: both passes (male, then female: none here), units then buildings
-        pick_units(&mut h, &a, &entries, Some(&p), None, 0x20);
+        pick_units(&mut h, &a, &entries, Some(&p), None, Some(0x20));
         assert_eq!(h.pushed, [4, 1]);
         h.pushed.clear();
         // the lasso: no life test, either citizen type
-        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), 0x1e0);
+        pick_units_in_rectangle(&mut h, &a, &entries, Some(&p), Some(0x1e0));
         assert_eq!(h.pushed, [4, 2, 1]);
         h.pushed.clear();
-        pick_units_in_rectangle(&mut h, &a, &entries, None, 0);
+        pick_units_in_rectangle(&mut h, &a, &entries, None, None);
         assert!(h.pushed.is_empty());
     }
 
@@ -685,7 +687,7 @@ mod tests {
             ..Default::default()
         };
         let _ = find_unit(&mut h, store.as_ref(), &mut entries, &view(), Ge2DPoint::default(), false);
-        pick_units(&mut h, store.as_ref(), &entries, Some(&planes()), None, 0);
+        pick_units(&mut h, store.as_ref(), &entries, Some(&planes()), None, None);
         assert_eq!(h.pushed, [42]);
         assert_eq!(h.inserted_models.len(), 2);
     }
