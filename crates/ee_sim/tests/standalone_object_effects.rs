@@ -794,6 +794,15 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
 
 #[test]
 fn conversion_retargets_the_installed_scenario_at_physics_flush() {
+    assert_transfer(false);
+}
+
+#[test]
+fn conversion_rebuilds_a_dynamic_selection_before_moving_the_unit() {
+    assert_transfer(true);
+}
+
+fn assert_transfer(rebuild: bool) {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::EEUnitCategory,
@@ -835,6 +844,22 @@ fn conversion_retargets_the_installed_scenario_at_physics_flush() {
         let handle = player_unit_in(world, from.as_handle(), saved).unwrap().as_handle();
         world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 35;
         other
+    });
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+    });
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(run(&mut s), Err(EffectError::UnsupportedObject(0)));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 0;
+        object.mFields.mIsDynamic = rebuild;
+        if rebuild {
+            object.mUnits.items.clear();
+        }
     });
     run(&mut s).unwrap();
     s.owner.inspect(|world| {

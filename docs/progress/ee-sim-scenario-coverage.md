@@ -28,8 +28,9 @@ be created.
 ## Ownership transfer
 
 Of the 187 linked owner changes, 168 use a stored selection with a fixed
-destination player. Their unit types and transfer eligibility depend on
-runtime state. The standalone executor accepts single-part land units
+destination player. The executor also checks every possible member of
+a rebuilt selection before shuffling. Unit types and transfer eligibility
+depend on runtime state. The standalone executor accepts single-part land units
 (category 5) that keep their class, are on the map, have no passengers,
 and have the required player groups, roster and upgrade data.
 
