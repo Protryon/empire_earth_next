@@ -204,7 +204,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
     for n in 1..=2 {
         let time = 9_000 + n * 1000;
         let (tick, capture) =
-            TickDriver::begin(&restored, &shared, time).unwrap().after_weather().after_area().update_units(None);
+            TickDriver::begin(&restored, time).unwrap().after_weather().after_area().update_units(None);
         capture.unwrap();
         let ai = tick.after_log(time, true, &7).expect("unscheduled computer");
         assert!(ai.trace_line().is_none());
@@ -212,7 +212,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         // Interleave another session before the restored computer consumes
         // its reply. The other roster must not gain a computer or micro work.
         let (unrelated, capture) =
-            TickDriver::begin(&other, &other_shared, time).unwrap().after_weather().after_area().update_units(None);
+            TickDriver::begin(&other, time).unwrap().after_weather().after_area().update_units(None);
         capture.unwrap();
         assert!(unrelated.after_log(time, false, &8).is_none());
         unrelated.finish(time + 2);
