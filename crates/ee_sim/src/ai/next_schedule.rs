@@ -81,6 +81,13 @@ fn install(world: &mut crate::World, saved: Option<SavedSchedule>) -> Result<(),
     }
     let mut cursor = SavedSchedule::default();
     cursor.restore(saved.unwrap_or_default(), players.len())?;
+    if saved.is_none() {
+        // Do not construct name records until the full roster validates.
+        for &handle in &players {
+            let player = world.player_by_handle_mut(handle).expect("validated computer seat");
+            player.names.mCivilizationFile.ensure_allocated();
+        }
+    }
     let schedule = &mut world.ai_schedule;
     schedule.interval = 1000 / players.len() as u32;
     schedule.pending_start = if saved.is_none() { players.clone() } else { Vec::new() };

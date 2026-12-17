@@ -607,8 +607,10 @@ fn fresh_seats_apply_installed_difficulty_and_civilization_once() {
             p.objects.mTechnologies = Some(tree);
             p.saved.mResourceCaps[5] = 12;
             p.saved.mResourceCaps[6] = 34;
-            p.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
-            p.names.mCivilizationFile.assign_bytes(b"original");
+            if scenario {
+                p.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
+                p.names.mCivilizationFile.assign_bytes(b"original");
+            }
             let cp = p.computer_mut().unwrap();
             cp.fields.mIsStarted = false;
             cp.fields.mExtraResources = 7;
