@@ -332,13 +332,13 @@ impl CastAdmission {
         let links = &prepared.head.links;
         let started = match (class.kind, prepared.launch.take()) {
             (_, Some(CastLaunch::Quake(from))) => {
-                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, shared.random.clone());
+                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, &shared.random);
                 let started = super::calamity_quake::start(&mut step, from);
                 step.write(&mut prepared.head);
                 started
             }
             (kind, None) if DISASTERS.contains(&kind) => {
-                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, shared.random.clone());
+                let mut step = DisasterStep::read(owner, class, handle, &prepared.head, capture, &shared.random);
                 let started = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::start(&mut step, None),
                     kind::HURRICANE => super::calamity_hurricane::start(&mut step),
@@ -1150,7 +1150,7 @@ pub struct ActiveCasts {
 }
 
 pub(super) struct DisasterStep<'a> {
-    pub(super) random: Arc<ee_base::random::RandomStream>,
+    pub(super) random: &'a ee_base::random::RandomStream,
     pub(super) owner: &'a dyn GameWorld,
     pub(super) class: &'a ClassSnapshot,
     pub(super) handle: usize,
@@ -1167,16 +1167,21 @@ impl<'a> DisasterStep<'a> {
         handle: usize,
         head: &CalamityHead,
         capture: bool,
-        random: Arc<ee_base::random::RandomStream>,
+        random: &'a ee_base::random::RandomStream,
     ) -> Self {
         Self { random, owner, class, handle, capture, fields: head.fields, links: head.links, active: None }
     }
 
     #[cfg(test)]
-    pub(super) fn fixture(owner: &'a dyn GameWorld, class: &'a ClassSnapshot, links: EeCalamityLinks) -> Self {
+    pub(super) fn fixture(
+        owner: &'a dyn GameWorld,
+        class: &'a ClassSnapshot,
+        links: EeCalamityLinks,
+        random: &'a ee_base::random::RandomStream,
+    ) -> Self {
         let mut head = CalamityHead::empty();
         head.links = links;
-        Self::read(owner, class, 1, &head, false, Default::default())
+        Self::read(owner, class, 1, &head, false, random)
     }
 
     fn write(&self, head: &mut CalamityHead) {
@@ -1360,7 +1365,7 @@ impl Calamities {
         class: &'a ClassSnapshot,
         slot: usize,
         snapshot: OrderSnapshot,
-        random: Arc<ee_base::random::RandomStream>,
+        random: &'a ee_base::random::RandomStream,
     ) -> DisasterStep<'a> {
         let (handle, _, fields, links) = snapshot;
         DisasterStep {
@@ -1432,7 +1437,7 @@ impl Calamities {
         let (handle, kind, fields, links) = snapshot;
         if let Some(random) = disaster_rng {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live disaster class");
-            let mut step = self.disaster_step(owner, &class, slot, snapshot, random);
+            let mut step = self.disaster_step(owner, &class, slot, snapshot, &random);
             match kind {
                 kind::EARTHQUAKE => super::calamity_quake::stop(&mut step),
                 kind::HURRICANE | kind::VOLCANO => super::calamity_hurricane::stop(&mut step),
@@ -1708,7 +1713,7 @@ impl CalamityTick {
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
             let result = if let Some(random) = disaster_rng {
                 let mut step =
-                    self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot, random);
+                    self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot, &random);
                 let result = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed),
                     kind::HURRICANE => super::calamity_hurricane::update(&mut step, elapsed),
