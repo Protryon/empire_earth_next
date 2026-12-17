@@ -33,6 +33,9 @@ mod native_paths;
 mod native_placement;
 #[path = "native_scenario.rs"]
 mod native_scenario;
+#[path = "native_session.rs"]
+mod native_session;
+pub use native_session::NativeSession;
 #[path = "native_technologies.rs"]
 mod native_technologies;
 #[path = "native_terrain.rs"]
@@ -73,7 +76,9 @@ pub struct NativeSetup {
 
 impl Drop for NativeSetup {
     fn drop(&mut self) {
-        crate::ai::next_game::discard_unstarted(&mut self.world);
+        for vm in crate::ai::next_game::detach_native_strategies(&mut self.world) {
+            vm.close();
+        }
     }
 }
 
