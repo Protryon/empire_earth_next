@@ -108,7 +108,7 @@ impl Micro {
 }
 
 /// One game-log tick. Unit checksums must precede the physics counter sample.
-pub struct Tick {
+pub(crate) struct Tick {
     time: u32,
     session: Arc<Session>,
     trace: Option<String>,
@@ -150,10 +150,8 @@ impl Tick {
     }
 }
 
-/// The driver supplies the World only for Advance. All other requests
-/// may re-enter the simulation and must run outside the borrow.
+/// Only clock sampling and civilization file I/O leave the tick driver.
 pub enum Request {
-    Advance,
     StartProfile,
     Civilization { player: u64, path: &'static [u8] },
     EndProfile,
@@ -172,7 +170,7 @@ enum Phase<'a> {
 /// One simulation turn. The game can pause it for external inputs without
 /// keeping either a World borrow or a clock callback in the simulation.
 #[must_use]
-pub struct Run<'a> {
+pub(crate) struct Run<'a> {
     tick: Tick,
     pending: Option<Work>,
     player: CpHandle,
@@ -223,7 +221,8 @@ impl<'a> Run<'a> {
 
     /// Deliver the last edit's work before requesting another World borrow.
     /// Lua, profiling and civilization selection can all re-enter the game.
-    pub fn request(&mut self, scripts: ScriptInputs<'a>) -> Option<Request> {
+    pub fn dispatch(&mut self, scripts: ScriptInputs<'a>) -> std::ops::ControlFlow<Option<Request>> {
+        use std::ops::ControlFlow::{Break, Continue};
         let time = self.tick.time;
         let session = &self.tick.session;
         if let Some(work) = self.pending.take() {
@@ -248,13 +247,13 @@ impl<'a> Run<'a> {
                     self.profiling = trace_on(session);
                     self.phase = Phase::Prepare(Some(seat));
                     if self.profiling {
-                        return Some(Request::StartProfile);
+                        return Break(Some(Request::StartProfile));
                     }
                 }
                 Work::Player(action) => {
                     let Phase::Active { turn, scripts, .. } = &mut self.phase else { unreachable!() };
                     if let Some(path) = turn.dispatch(action, time, *scripts) {
-                        return Some(Request::Civilization { player: self.player.0, path });
+                        return Break(Some(Request::Civilization { player: self.player.0, path }));
                     }
                 }
                 Work::Profile(id, micros) => {
@@ -267,10 +266,10 @@ impl<'a> Run<'a> {
                     };
                     turn.finish();
                     if !self.profiling {
-                        return None;
+                        return Break(None);
                     }
                     self.phase = Phase::Report;
-                    return Some(Request::EndProfile);
+                    return Break(Some(Request::EndProfile));
                 }
             }
         }
@@ -280,11 +279,11 @@ impl<'a> Run<'a> {
         }
         match &mut self.phase {
             Phase::Active { turn, bonus, .. } => *bonus = turn.start_bonus(),
-            Phase::Report => return Some(Request::EndProfile),
-            Phase::Done => return None,
+            Phase::Report => return Break(Some(Request::EndProfile)),
+            Phase::Done => return Break(None),
             _ => {}
         }
-        Some(Request::Advance)
+        Continue(())
     }
 
     /// Resolve the current player ID in the first edit after the clock

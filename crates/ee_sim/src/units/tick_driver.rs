@@ -8,6 +8,10 @@ use crate::astar::pm::{PathPhase, PathUpdate};
 use crate::world::game_hooks::{GameWorld, SharedWorld};
 use crate::world::WorldView;
 
+#[cfg(not(test))]
+#[path = "tick_ai.rs"]
+pub mod ai;
+
 /// An admitted tick with the active lists ready for civilization, resource
 /// and weather work. Idle and terminal clocks do not admit the active lists.
 #[must_use]

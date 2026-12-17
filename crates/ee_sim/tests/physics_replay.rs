@@ -130,25 +130,45 @@ fn restored_units_step_backwards_through_the_saved_order() {
 
 #[test]
 fn restored_computer_can_scan_before_collection_without_a_game_driver() {
-    use ee_sim::ai::next_game::schedule::Tick;
+    fn session(computer: bool) -> WorldStore {
+        let mut world = World::new();
+        let mut seat = Box::new(if computer { Player::new_computer() } else { Player::new() });
+        seat.rts.mPlayerID = 1;
+        world.set_player(PlayerId::new(1).unwrap(), seat);
+        let store = WorldStore::new(world);
+        let shared = store.shared();
+        shared.clock.set_rate(2, 1.);
+        shared.clock.update(|clock| clock.mTicksToProcess = 2);
+        store
+    }
 
-    let mut world = World::new();
-    let slot = PlayerId::new(1).unwrap();
-    world.set_player(slot, Box::new(Player::new()));
-    assert!(Tick::begin_in(&world, 10_000, false, &7).is_none());
+    let restored = session(true);
+    let other = session(false);
+    let shared = restored.shared();
+    let other_shared = other.shared();
+    for n in 1..=2 {
+        let time = 9_000 + n * 1000;
+        let (tick, capture) =
+            TickDriver::begin(&restored, &shared, time).unwrap().after_weather().after_area().update_units(None);
+        capture.unwrap();
+        let ai = tick.after_log(time, true, &7).expect("unscheduled computer");
+        assert!(ai.trace_line().is_none());
 
-    // A restored computer can already have micro work before the published
-    // roster gets rebuilt. With no VM, its scan finishes in a single edit.
-    let mut restored = World::new();
-    let mut seat = Box::new(Player::new_computer());
-    seat.rts.mPlayerID = 1;
-    restored.set_player(slot, seat);
-    let tick = Tick::begin_in(&restored, 10_000, true, &7).expect("unscheduled computer");
-    assert!(tick.trace_line().is_none());
-    let mut run = tick.start(None);
-    assert!(Tick::begin_in(&world, 11_000, false, &8).is_none());
-    assert!(!run.advance_in(&mut restored));
-    assert!(Tick::begin_in(&restored, 11_000, false, &8).is_some());
+        // Interleave another session before the restored computer consumes
+        // its reply. The other roster must not gain a computer or micro work.
+        let (unrelated, capture) =
+            TickDriver::begin(&other, &other_shared, time).unwrap().after_weather().after_area().update_units(None);
+        capture.unwrap();
+        assert!(unrelated.after_log(time, false, &8).is_none());
+        unrelated.finish(time + 2);
+
+        // A restored computer can have micro work before collection. With no
+        // VM the entire AI phase ends before a script or file is requested.
+        assert!(ai.start(None).is_none());
+        tick.finish(time + 3);
+        assert_eq!(shared.clock.saved().mNumTicksDone, n);
+        assert_eq!(other_shared.clock.saved().mNumTicksDone, n);
+    }
 }
 
 #[test]
