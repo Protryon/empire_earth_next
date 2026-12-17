@@ -149,13 +149,19 @@ impl tr::TransportMap for TransportView<'_> {
         self.manager.map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()
     }
     fn shore_in_region(&mut self, continent: u64, id: u16, kind: i32) -> Vec<Tile> {
-        crate::astar::area_shore::continent_shore_in_regions_in(self.world, continent, &[id], kind)
-            .into_iter()
-            .map(|(x, y)| [x, y])
-            .collect()
+        crate::astar::area_shore::continent_shore_in_regions_in(
+            self.world,
+            self.manager.expect("transport terrain"),
+            continent,
+            &[id],
+            kind,
+        )
+        .into_iter()
+        .map(|(x, y)| [x, y])
+        .collect()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        crate::astar::area_shore::continent_shore_next_to(self.world, continent, id)
+        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, continent, id)
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
