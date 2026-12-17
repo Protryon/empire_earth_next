@@ -1467,3 +1467,48 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
         [Load(3), Between(3, [s.saved, other]), GraphicEvent::Unit(3, s.saved), Unload(3)]
     );
 }
+
+#[test]
+fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
+    use ee_sim::units::{group_host::GameGroups, group_obj, selection};
+    let mut s = Session::new();
+    install_upgrades(&s);
+    let slot = PlayerId::new(1).unwrap();
+    let (player, active, saved, member) = s.owner.update(|world| {
+        world.initialize_player_groups(slot);
+        let p = world.player(slot).unwrap();
+        (p.as_handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().handle_of(s.key).unwrap())
+    });
+    let mut groups = GameGroups::for_owner(&s.owner);
+    group_obj::add(&mut groups, active.cast(), member);
+    group_obj::add(&mut groups, saved.cast(), member);
+    selection::update_selection(&mut groups, player, member, false);
+    group_obj::copy_player_selection(&mut groups, player);
+    let verify = |empty| {
+        s.owner.inspect(|world| {
+            let objects = &world.player(slot).unwrap().objects;
+            assert_eq!(objects.mViewedUnit.raw() == 0, empty);
+            for selection in [objects.mActiveGroup, objects.mSelectedGroup] {
+                let units = &world.groups().get_raw(selection.raw() as u64).unwrap().units;
+                if empty {
+                    assert!(units.is_empty())
+                } else {
+                    assert_eq!(units, &[member])
+                }
+            }
+            assert_eq!(world.groups().get_raw(saved.raw() as u64).unwrap().units, [member]);
+        })
+    };
+    verify(false);
+    let effect =
+        s.schedule(EeScenarioEffectFields { mType: 5, mGameAction: 4, mDaylightHour: 4, ..Default::default() });
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 5, action: 4 })
+    );
+    verify(false);
+    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+    assert!(s.round.victory.cinematic);
+    verify(true);
+}
