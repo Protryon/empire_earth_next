@@ -9,7 +9,7 @@ use crate::gfx::raster::{EeGfxTexture, LogRaster};
 struct Host {
     calls: Vec<String>,
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
-    session: ee_sim::world::game_hooks::SharedWorld,
+    session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     unit: EeGfxFarmUnit,
     drop_site: Option<(i32, i32)>,
     doppelganger: i32,
@@ -21,7 +21,7 @@ impl Default for Host {
         Host {
             calls: Vec::new(),
             farm: None,
-            session: Default::default(),
+            session: ee_sim::world::game_hooks::SharedWorld::default().effect_resources().clone(),
             unit: EeGfxFarmUnit { tile_x: 10, tile_y: 20, tile_size: 2, built: false, cloaked: 0 },
             drop_site: None,
             doppelganger: -1,
@@ -95,7 +95,7 @@ impl Effect3DHost for Host {
     }
     fn with_farm<R>(
         &mut self,
-        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::EffectResources) -> R,
     ) -> R {
         f(&mut self.farm, &self.session)
     }

@@ -248,7 +248,8 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let table = session.graphic_effects.clone();
     let graphics = std::sync::Arc::downgrade(&session.graphics);
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: &session };
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let mut rows = GraphicTable::default();
     let mut owner = GraphicAllocation {
         record: Default::default(),
@@ -365,10 +366,9 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 #[test]
 fn health_is_resolved_only_for_phases_that_consume_it() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(owner),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
@@ -404,7 +404,8 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: &session };
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
     e.begin(0x24);
@@ -475,10 +476,9 @@ impl MockEffectOwner for crate::gfx::effect_reads::tests::TestArena {
 fn repair_replacement_and_teardown_use_the_effects_original_units() {
     let (_lock, _graphic, _object) = setup();
     let arena: &'static _ = Box::leak(Box::new(crate::gfx::effect_reads::tests::TestArena::new()));
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(arena),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(arena), session: session.effect_resources() };
     let effect = EffectId::new(arena);
     effect.begin(kind::TRACER_BEAM);
     fx(effect, |o| o.head.unit = 3);
@@ -511,10 +511,9 @@ fn marching_line_repair_preserves_empty_ends_and_uses_the_saved_id_width() {
 #[test]
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(owner),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
     e.begin(kind::TRACER_BEAM);
@@ -628,10 +627,9 @@ fn file() -> EeGfxEffectFile {
 #[test]
 fn a_2d_effect_saves_and_loads_its_parts() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(owner),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let (_l, g, o) = setup();
     let e = EffectId::new(&MockUnits);
     e.attach(token, 0, g.id(), kind::EXPLOSION, false);
@@ -690,10 +688,9 @@ fn a_2d_effect_saves_and_loads_its_parts() {
 #[test]
 fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_their_references() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(owner),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
     let f = EffectId::new(&MockUnits);
@@ -722,10 +719,9 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
 #[test]
 fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(owner),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let (_l, g, o) = setup();
     let e = EffectId::new(&MockUnits);
     e.attach(token, 0, g.id(), kind::EXPLOSION, false);
@@ -760,10 +756,9 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
 #[test]
 fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(owner),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let (_l, _g, _o) = setup();
     for (queued, delayed) in [(false, false), (true, false), (true, true)] {
         let e = EffectId::new(&MockUnits);

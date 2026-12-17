@@ -265,7 +265,7 @@ impl GraphicEffects {
     }
 }
 
-impl super::game_hooks::SharedWorld {
+impl super::game_hooks::EffectResources {
     /// Choose media at the point a part, load or queue needs it. Explicit
     /// objects and absent effects consume nothing. A live fallback consumes
     /// exactly one physics draw, even when the kind has no media. Never
@@ -311,13 +311,13 @@ fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
     let mut expected = ee_base::random::LcgRandom::default();
     let direct = table.fixture(Default::default(), 31);
     let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    assert_eq!(session.effect_media(0), 0);
-    assert_eq!(session.effect_media(direct), 31);
+    assert_eq!(session.effect_resources().effect_media(0), 0);
+    assert_eq!(session.effect_resources().effect_media(direct), 31);
     assert_eq!(session.random.seed(), expected.seed);
-    assert_eq!(session.effect_media(fallback), 0);
+    assert_eq!(session.effect_resources().effect_media(fallback), 0);
     assert_eq!(session.random.seed(), expected.next_in_series());
     table.file_media(&[(32, Some(5)), (33, Some(4))]);
-    assert_eq!(session.effect_media(fallback), 33);
+    assert_eq!(session.effect_resources().effect_media(fallback), 33);
     assert_eq!(session.random.seed(), expected.next_in_series());
     assert_eq!(session.effect_random.random_seed(), 1);
 }
@@ -330,7 +330,7 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
     let catalog = session.graphic_effects.clone();
     let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, 0);
     catalog.file_media(&[(41, Some(5)), (42, Some(5))]);
-    assert_eq!(other.effect_media(fallback), 0);
+    assert_eq!(other.effect_resources().effect_media(fallback), 0);
     assert_eq!(other.random.seed(), expected.seed);
     session.random.set_trace(Some(std::sync::Arc::new(move |stream, _| {
         stream.set_trace(None);
@@ -338,7 +338,7 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
         catalog.file_media(&[(43, Some(5))]);
     })));
     let pick = expected.generate_int(0, 1);
-    assert_eq!(session.effect_media(fallback), [41, 42][pick as usize]);
-    assert_eq!(session.effect_media(fallback), 0);
+    assert_eq!(session.effect_resources().effect_media(fallback), [41, 42][pick as usize]);
+    assert_eq!(session.effect_resources().effect_media(fallback), 0);
     assert_eq!(session.random.seed(), expected.seed);
 }

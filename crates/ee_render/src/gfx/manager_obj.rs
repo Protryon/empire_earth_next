@@ -12,7 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
-use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
+use ee_sim::world::{game_hooks::EffectResources, WorldRead};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -118,7 +118,7 @@ impl Default for EeGfxEffectArgs<'_> {
 /// effects, the markers' lines), so the containers are cells, each borrowed only between effect calls.
 pub struct EeGfxEffectManager {
     units: &'static obj::EffectOwner,
-    session: Arc<SharedWorld>,
+    session: Arc<EffectResources>,
     store: RefCell<EffectStore>,
     goals: RefCell<EeGfxGoalMarkers>,
 }
@@ -375,7 +375,7 @@ pub(super) fn goal_move_icon(handle: u32, to: &Ge3DPoint) {
 
 impl EeGfxEffectManager {
     /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
-    pub fn new(units: &'static obj::EffectOwner, session: Arc<SharedWorld>) -> EeGfxEffectManager {
+    pub fn new(units: &'static obj::EffectOwner, session: Arc<EffectResources>) -> EeGfxEffectManager {
         EeGfxEffectManager {
             units,
             session,
@@ -396,8 +396,8 @@ impl EeGfxEffectManager {
         self.find(handle)
     }
 
-    /// The effects manager survives editor resets and owns the session
-    /// from which the replacement weather manager is created.
+    /// The effects manager retains the environment across editor resets
+    /// so the replacement weather manager uses the same catalog.
     pub fn environment(&self) -> Arc<ee_sim::world::environment::Environment> {
         Arc::clone(&self.session.environment)
     }
@@ -408,7 +408,7 @@ impl EeGfxEffectManager {
     }
 
     /// The session the manager's effects read.
-    pub(super) fn session(&self) -> Arc<SharedWorld> {
+    pub(super) fn session(&self) -> Arc<EffectResources> {
         Arc::clone(&self.session)
     }
 
