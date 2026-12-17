@@ -340,11 +340,13 @@ pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super::goals::QueueActor) {
+pub(crate) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super::goals::QueueActor) {
     let mut index = 0;
     while let Some(unit) = super::goals::QueuePass::clear_existing(h.world_owner(), actor, index) {
         super::cu_misc::finish_queue_clear(h, unit, index as u32);
-        actor = super::goals::QueueActor::Handle(unit);
+        if matches!(actor, super::goals::QueueActor::Live(_)) {
+            actor = super::goals::QueueActor::Handle(unit);
+        }
         index += 1;
     }
 }
