@@ -430,6 +430,13 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     let empty = || {
         let (mut world, player, _, _) = content(false);
         world.set_player(seat(), player);
+        let tree = world.tech_mut().new_tree();
+        world.player_mut(seat()).unwrap().objects.mTechnologies = Some(tree);
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let citizen = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, citizen);
         world
     };
     let mut source = empty();
