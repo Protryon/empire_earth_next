@@ -261,7 +261,7 @@ impl PathManager {
         if unit == 0 {
             EE_PATH_NO_UNIT
         } else {
-            host.path_unit_id(unit, false)
+            host.path_unit_id(unit, None)
         }
     }
 
@@ -282,19 +282,6 @@ impl PathManager {
         self.node_mut(n).unit = EE_PATH_NO_UNIT;
     }
 
-    fn set_unit(&mut self, host: &mut dyn PathHost, n: u32, unit: u64) {
-        self.release_unit(host, n);
-        self.node_mut(n).unit = if unit == 0 { EE_PATH_NO_UNIT } else { host.path_unit_id(unit, true) };
-    }
-
-    fn set_request(&mut self, host: &dyn PathHost, n: u32, request: u64) {
-        let previous = self.node(n).request;
-        if previous != 0 || request != 0 {
-            request::replace_reference(host.session(), previous, request);
-            self.node_mut(n).request = request;
-        }
-    }
-
     /// The node's unit (resolved), 0 for none.
     pub fn unit_of(&self, host: &mut dyn PathHost, n: u32) -> u64 {
         let id = self.node(n).unit;
@@ -307,7 +294,7 @@ impl PathManager {
 
     /// Reuse a node, keeping mL04/mL34. The old unit's destructor can reenter.
     /// Only then retire the previous request and retain the new one together.
-    fn new_node(&mut self, host: &mut dyn PathHost, request: u64) -> u32 {
+    fn new_node(&mut self, host: &mut dyn PathHost, request: u64, unit: u64) -> u32 {
         let n = match self.free.pop() {
             Some(n) => n,
             None => {
@@ -316,8 +303,12 @@ impl PathManager {
             }
         };
         self.release_unit(host, n);
-        self.set_request(host, n, request);
         let node = self.node_mut(n);
+        if node.request != 0 || request != 0 || unit != 0 {
+            let binding = request::NodeRequests { previous: node.request, next: request };
+            node.unit = host.path_unit_id(unit, Some(binding));
+            node.request = request;
+        }
         node.l20 = 0;
         node.l28 = 0;
         node.path_machine = 0;
@@ -337,9 +328,19 @@ impl PathManager {
 
     /// The pool freed (`mNodePool.Release()`): every node's unit and request released.
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
-        for n in (0..self.nodes.len() as u32).rev() {
-            self.release_unit(host, n);
-            self.set_request(host, n, 0);
+        // Drain each run of requests in reverse order before the next unit
+        // destructor can observe or change the remaining nodes.
+        let mut end = self.nodes.len();
+        for start in (0..=end).rev() {
+            if start != 0 && self.nodes[start - 1].unit == EE_PATH_NO_UNIT {
+                continue;
+            }
+            let requests = self.nodes[start..end].iter_mut().rev().map(|node| std::mem::take(&mut node.request));
+            request::release_many(host.session(), requests);
+            if start != 0 {
+                self.release_unit(host, (start - 1) as u32);
+            }
+            end = start;
         }
         self.nodes.clear();
         self.free.clear();
@@ -586,8 +587,7 @@ impl PathManager {
         let limit = budget.limit(to, &self.record);
         let started = self.during_callback(|| host.run_graph(machine, GraphRun::Start(limit))).0;
         if started {
-            let n = self.new_node(host, request);
-            self.set_unit(host, n, unit);
+            let n = self.new_node(host, request, unit);
             let node = self.node_mut(n);
             node.graph_machine = machine;
             node.tile = to;
@@ -675,11 +675,15 @@ impl PathManager {
             }
         }
         if graph != GraphAttempt::Started {
-            let n = self.new_node(host, 0);
+            let n = self.new_node(host, 0, 0);
             let machine = self.new_path_machine(host, kind, map);
             let limit = if unlimited { -1 } else { STEP_LIMIT };
             let max_revs = (revs > 0).then_some(revs as i32);
-            self.set_unit(host, n, unit);
+            // Machine allocation can reenter, so only now retain the walker.
+            self.release_unit(host, n);
+            if unit != 0 {
+                self.node_mut(n).unit = host.path_unit_id(unit, Some(request::NodeRequests::default()));
+            }
             let node = self.node_mut(n);
             node.path_machine = machine;
             node.tile = to;
@@ -1484,8 +1488,7 @@ impl PathManager {
                 self.release_path_machine(host, machine);
                 continue;
             }
-            let n = self.new_node(host, 0);
-            self.set_unit(host, n, unit);
+            let n = self.new_node(host, 0, unit);
             let node = self.node_mut(n);
             node.path_machine = machine;
             node.tile = (s.tile[0], s.tile[1]);
@@ -1561,8 +1564,7 @@ impl PathManager {
                 ok = self.during_callback(|| host.load_graph(machine, modifier, goal_unit, &s.g, &s.storage));
             }
             if ok {
-                let n = self.new_node(host, request);
-                self.set_unit(host, n, unit);
+                let n = self.new_node(host, request, unit);
                 let node = self.node_mut(n);
                 node.graph_machine = machine;
                 let v = s.node;

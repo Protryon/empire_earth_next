@@ -142,9 +142,24 @@ pub(super) fn release_then<R>(
     })
 }
 
-/// Keep release before retain, including for a stale or null handle.
+/// Request references change alongside a node's walker, after the old
+/// walker's final release has returned. Even equal handles release first.
+#[derive(Clone, Copy, Default)]
+pub struct NodeRequests {
+    pub previous: u64,
+    pub next: u64,
+}
+
+impl NodeRequests {
+    pub(super) fn apply(self, world: &mut crate::World) {
+        release_in(world, self.previous);
+        reference_in(world, self.next);
+    }
+}
+
+#[cfg(test)]
 pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64) {
-    release_then(owner, [previous], |world| reference_in(world, next));
+    owner.update(|world| NodeRequests { previous, next }.apply(world));
 }
 
 pub(super) fn release_many(owner: &dyn GameWorld, handles: impl IntoIterator<Item = u64>) {
