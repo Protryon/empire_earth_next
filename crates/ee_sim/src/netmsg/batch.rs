@@ -18,9 +18,9 @@ pub struct TickHeader {
 impl TickHeader {
     pub const MESSAGE_TYPE: u8 = 0x28;
 
-    pub fn begin(self, current_tick: u32) -> Batch {
-        let tick = TickAdvance::new(current_tick, self.ticks);
-        tick.batch(self.speed_divisor, self.inputs)
+    /// Standalone packets have no timer callback between admission and framing.
+    pub fn admit(self, saved: &mut EeUnitsPhysicsSaved) -> Batch {
+        TickAdvance::admit(saved, self.ticks).batch(self.speed_divisor, self.inputs)
     }
 }
 
@@ -30,17 +30,22 @@ impl TickHeader {
 pub struct TickAdvance {
     current_tick: u32,
     ticks_to_process: u32,
+    pub average_update_ms: u32,
+    pub average_gap_ms: u32,
 }
 
 impl TickAdvance {
-    pub fn new(current_tick: u32, ticks: u8) -> Self {
-        let ticks_to_process = u32::from(ticks);
-        Self { current_tick: current_tick.wrapping_add(ticks_to_process), ticks_to_process }
-    }
-
-    pub fn install(self, saved: &mut EeUnitsPhysicsSaved) {
-        saved.mCurrentTick = self.current_tick;
-        saved.mTicksToProcess = self.ticks_to_process;
+    /// Replace debt and sample the preceding timing averages from one
+    /// record. No retained read can overwrite a newer tick on admission.
+    pub fn admit(saved: &mut EeUnitsPhysicsSaved, ticks: u8) -> Self {
+        saved.mTicksToProcess = u32::from(ticks);
+        saved.mCurrentTick = saved.mCurrentTick.wrapping_add(saved.mTicksToProcess);
+        Self {
+            current_tick: saved.mCurrentTick,
+            ticks_to_process: saved.mTicksToProcess,
+            average_update_ms: saved.mAveragePhysicsUpdateTime as u32,
+            average_gap_ms: saved.mAverageTimeBetweenPhysicsTicks as u32,
+        }
     }
 
     pub fn speed(divisor: u8) -> f32 {
@@ -64,12 +69,6 @@ pub struct Batch {
     pub ticks_to_process: u32,
     pub speed: f32,
     inputs: std::ops::Range<u32>,
-}
-
-impl Batch {
-    pub fn install(&self, saved: &mut EeUnitsPhysicsSaved) {
-        TickAdvance { current_tick: self.current_tick, ticks_to_process: self.ticks_to_process }.install(saved);
-    }
 }
 
 impl Iterator for Batch {
@@ -165,17 +164,39 @@ mod tests {
     fn tick_wraps_and_replaces_debt_even_with_no_player_input() {
         let mut saved = EeUnitsPhysicsSaved { mCurrentTick: u32::MAX, mTicksToProcess: 12, ..Default::default() };
         let header = TickHeader { inputs: 0, ticks: 3, speed_divisor: 20 };
-        let batch = header.begin(saved.mCurrentTick);
-        batch.install(&mut saved);
+        let batch = header.admit(&mut saved);
         assert_eq!((saved.mCurrentTick, saved.mTicksToProcess, batch.len()), (2, 3, 0));
         assert_eq!(batch.speed, 0.05);
-        let zero = TickHeader { inputs: 2, ticks: 0, speed_divisor: 0 }.begin(4);
+        saved.mCurrentTick = 4;
+        let zero = TickHeader { inputs: 2, ticks: 0, speed_divisor: 0 }.admit(&mut saved);
+        assert_eq!(saved.mTicksToProcess, 0);
         assert_eq!((zero.speed, zero.current_tick, zero.len()), (f32::INFINITY, 4, 2));
     }
 
     #[test]
+    fn live_admission_reports_previous_timings_and_never_reinstalls_after_the_timer() {
+        let mut saved = EeUnitsPhysicsSaved {
+            mCurrentTick: u32::MAX,
+            mTicksToProcess: 3,
+            mAveragePhysicsUpdateTime: -1,
+            mAverageTimeBetweenPhysicsTicks: 250,
+            ..Default::default()
+        };
+        let advance = TickAdvance::admit(&mut saved, 2);
+        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (1, 2));
+        assert_eq!((advance.average_update_ms, advance.average_gap_ms), (u32::MAX, 250));
+        // A timer callback can admit new work before the input count is read.
+        let nested = TickHeader { inputs: 0, ticks: 4, speed_divisor: 10 }.admit(&mut saved);
+        let outer = advance.batch(5, 7);
+        assert_eq!((outer.current_tick, outer.ticks_to_process, outer.len()), (1, 2, 7));
+        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (nested.current_tick, nested.ticks_to_process));
+        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (5, 4));
+    }
+
+    #[test]
     fn broadcast_count_wraps_and_directed_messages_keep_their_place() {
-        let mut batch = TickHeader { inputs: 2, ticks: 1, speed_divisor: 10 }.begin(0);
+        let mut batch =
+            TickHeader { inputs: 2, ticks: 1, speed_divisor: 10 }.admit(&mut EeUnitsPhysicsSaved::default());
         let mut count = i32::MAX;
         let first = batch.next().unwrap();
         assert_eq!(first.index, 0);

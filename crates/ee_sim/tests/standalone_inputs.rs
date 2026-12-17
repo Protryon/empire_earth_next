@@ -145,10 +145,9 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     let mut batches =
         [(&mut first, 2, 1), (&mut second, 4, 2), (&mut replay, 2, 1)].map(|(session, ticks, speed_divisor)| {
             let clock = &session.store.shared().clock;
-            let batch =
-                TickHeader { inputs: inputs.len() as u32, ticks, speed_divisor }.begin(clock.saved().mCurrentTick);
+            let header = TickHeader { inputs: inputs.len() as u32, ticks, speed_divisor };
+            let batch = clock.update(|state| header.admit(state));
             clock.set_rate(2, batch.speed);
-            clock.update(|state| batch.install(state));
             (session, batch)
         });
     for (index, _) in inputs.iter().enumerate() {
