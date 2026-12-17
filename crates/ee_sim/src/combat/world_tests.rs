@@ -224,13 +224,13 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     let source = place(1);
     let destination = place(2);
     let outside = place(-1);
-    let reach = |a, b| linked_reach_in(&w, w.units().get_by_handle(a).unwrap(), b);
-    assert!(!reach(source, destination), "no published manager in a staged session");
-    w.shared.clock.set_standalone_rate(2, 1.);
-    assert!(reach(source, destination));
-    assert!(!reach(destination, source));
-    assert!(!reach(source, outside));
-    assert!(reach(source, source));
+    let reach = |w: &crate::World, a, b| linked_reach_in(w, w.units().get_by_handle(a).unwrap(), b);
+    assert!(!reach(&w, source, destination), "no published manager in a staged session");
+    w.set_standalone_rate(2, 1.);
+    assert!(reach(&w, source, destination));
+    assert!(!reach(&w, destination, source));
+    assert!(!reach(&w, source, outside));
+    assert!(reach(&w, source, source));
 }
 
 #[test]

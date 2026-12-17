@@ -407,7 +407,7 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
     use std::sync::atomic::Ordering;
     for populated in [true, false] {
         let mut world = crate::World::new();
-        world.shared.clock.set_standalone_rate(3, 1.);
+        world.set_standalone_rate(3, 1.);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = 12;
         world.install_map(map);
