@@ -114,7 +114,7 @@ The transport receives the normal unload goal if the tile is suitable and
 the normal forced movement fallback otherwise. Loaded ships, aircraft,
 space transports and fortresses still require separate validation.
 
-## Linked conditions and current action gaps
+## Linked conditions and action gaps at `a385564bf0`
 
 The 26 scenarios reference **1,427 distinct nonzero condition indices**
 when counted separately in each file. All use selectors shared with the
@@ -140,6 +140,30 @@ object tasks, seven immediate calamities, six instant turns and one
 invalid attribute. The other 5,236 have a dispatch path before validation.
 Many creation, conversion and transport cases still depend on specific
 class data or placement modes. This count cannot predict campaign success.
+
+## Timed cinematic starts
+
+All 38 linked Game 4 effects in the snapshot above now have a standalone
+dispatch path. The first start records the scenario time and previous
+speed. It clears the viewed unit, active selection and replicated selection
+for each non-Gaia player, leaving saved groups intact. Empty uninitialized
+seats require no group mutation. A partial pair of selection groups is
+rejected before entry. Camera save, latency, sound, message, control and
+letterbox cues are outputs. A renderer is optional.
+
+Each start sets speed by multiplying the script's hour field by 0.1 and
+then adding 0.1 in single precision. Repeated starts preserve the first
+start time and original speed. Linked requests range from 0.1 to 2.7.
+An immediate call outside a round requires an initialized standalone clock.
+The scheduler keeps the current tick's original duration while filtering
+later effects in the same scan using the new cinematic state.
+
+The existing end path delays non-cinematic timers by elapsed scene time
+plus three seconds. The round restores speed when it consumes the exit,
+after processing the last cinematic tick. Standalone checkpoints with
+a saved speed use EERN version 3 to retain that speed, the start time
+and any pending exit alongside the dialog sequence. Other rounds retain
+the prior version 1 or 2 encoding. The game manager save format is unchanged.
 
 ## Dispatch snapshot at `21fd7d6a66`
 
@@ -334,6 +358,7 @@ def candidates(sm, linked):
             yield "create"
             yield "category " + category
 
+cinematic_hours = Counter()
 condition_kinds = Counter()
 dependencies = Counter()
 remaining = Counter()
@@ -351,6 +376,7 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         definitions = sm["effects"]
         refs = {i for t in sm["triggers"] for _, _, i in t["effs"] if i}
         linked = [definitions[i - 1] for i in refs]
+        cinematic_hours.update(e["mDaylightHour"] for e in linked if gap(e) == "cinematic")
         remaining.update(gap(e) for e in linked if gap(e) in {
             "cinematic", "object task", "calamity", "instant turn", "invalid attribute"
         })
@@ -378,5 +404,5 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
             counts.update((label, e["mType"], gap(e)) for e in records)
 print(sorted(counts.items()), files)
 print(eligible, scenarios, len(graphic_rows))
-print(condition_kinds, dependencies, remaining)
+print(condition_kinds, dependencies, remaining, cinematic_hours)
 ```
