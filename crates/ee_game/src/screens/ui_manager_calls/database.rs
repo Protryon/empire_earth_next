@@ -6,6 +6,7 @@ use std::mem::offset_of;
 
 use crate::screens::world_form::FormSpec;
 use ee_base::fs::FileHandle;
+use ee_base::fs::ResultCode as _;
 use ee_base::{plat_core::utf8, plat_ui::layout::Layout};
 use ee_data::generated::specs_gen::records::UIDbDataForms as Row;
 
@@ -96,15 +97,11 @@ pub(crate) fn hud_layout(file: &mut ee_base::fs::GameFile, id: u32) -> Result<Op
     const READ: u32 = 1;
     file.open(READ);
     let mut count = 0;
-    let status = file.read_u32(&mut count);
+    let status = file.read_u32().store_in(&mut count);
     let result = if status == ERROR_OK {
-        read_hud(count, id, |record| {
-            let (status, n) = file.read_bytes(record);
-            if status == ERROR_OK && n as usize != RECORD_SIZE {
-                ERROR_FAILED
-            } else {
-                status
-            }
+        read_hud(count, id, |record| match file.read_bytes(record) {
+            Ok(n) if n != RECORD_SIZE => ERROR_FAILED,
+            read => read.code(),
         })
     } else {
         Err(status)

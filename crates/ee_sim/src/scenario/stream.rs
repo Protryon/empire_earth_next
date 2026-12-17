@@ -14,6 +14,7 @@ use crate::save_versions::LoadSource;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 
 use super::trigger_members::TriggerList;
+use ee_base::fs::ResultCode as _;
 
 /// One trigger entry: the NOT flag (0/1) or the delay, the operator, the condition or effect index.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,9 +106,9 @@ impl EeScenarioStream<'_> {
         };
         let Some(text) = text else { return 0 };
         if save {
-            text.save(self.file)
+            text.save(self.file).code()
         } else {
-            text.load(self.file)
+            text.load(self.file).code()
         }
     }
 
@@ -247,8 +248,8 @@ pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: &mut
     for slot in 0..7 {
         let text = media.string(slot);
         let status = if save { text.save(file) } else { text.load(file) };
-        if status != 0 {
-            return status;
+        if status != Ok(()) {
+            return status.code();
         }
     }
     0
@@ -256,28 +257,28 @@ pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: &mut
 
 impl Stream for EeScenarioStream<'_> {
     fn read_ulong(&mut self, value: &mut u32) -> i32 {
-        self.file.read_u32(value)
+        self.file.read_u32().store_in(value)
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        self.file.read_i32(value)
+        self.file.read_i32().store_in(value)
     }
     fn read_float(&mut self, value: &mut f32) -> i32 {
-        self.file.read_f32(value)
+        self.file.read_f32().store_in(value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
-        self.file.read_bool(value)
+        self.file.read_bool().store_in(value)
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
-        self.file.write_i32(value as i32)
+        self.file.write_i32(value as i32).code()
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        self.file.write_i32(value)
+        self.file.write_i32(value).code()
     }
     fn write_float(&mut self, value: f32) -> i32 {
-        self.file.write_f32(value)
+        self.file.write_f32(value).code()
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.file.write_bool(value)
+        self.file.write_bool(value).code()
     }
     fn load_string(&mut self, slot: u32) -> i32 {
         self.string(slot, false)
@@ -668,11 +669,11 @@ mod tests {
             assert_eq!(stream.write_float(1.25), 0);
             assert_eq!(stream.write_bool(true), 0);
             assert_eq!(stream.write_bool(false), 0);
-            assert_eq!(stream.file.set_position(0, 0, false), 0);
+            assert_eq!(stream.file.set_position(0, 0, false), Ok(()));
             let mut bytes = [0u8; 14];
-            assert_eq!(stream.file.read_bytes(&mut bytes).0, 0);
+            assert_eq!(stream.file.read_bytes(&mut bytes).code(), 0);
             assert_eq!(&bytes, &[0x67, 0x45, 0x23, 0x81, 0xfe, 0xff, 0xff, 0xff, 0, 0, 0xa0, 0x3f, 1, 0]);
-            assert_eq!(stream.file.set_position(0, 0, false), 0);
+            assert_eq!(stream.file.set_position(0, 0, false), Ok(()));
             let (mut u, mut i, mut f, mut flag) = (0, 0, 0., false);
             assert_eq!(stream.read_ulong(&mut u), 0);
             assert_eq!(stream.read_long(&mut i), 0);
@@ -724,20 +725,20 @@ mod tests {
             let mut expected = vec![2, 0, 0, 0, b'A', 0, 2, 0, 0, 0, b'H', 0];
             expected.extend([1, 0, 0, 0, 0].repeat(4));
             expected.extend([2, 0, 0, 0, b'X', 0]);
-            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             let mut read = vec![0; expected.len()];
-            assert_eq!(s.file.read_bytes(&mut read).0, 0);
+            assert_eq!(s.file.read_bytes(&mut read).code(), 0);
             assert_eq!(read, expected);
             // Standalone campaign media uses the same bytes as a manager record.
             let mut media = super::super::elements::EESMMediaStrings::new();
-            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             assert_eq!(media_io(&mut media, s.file, false), 0);
             assert_eq!(media.mAftermath.bytes(), b"A");
             assert_eq!(media.mHints.bytes(), b"H");
             assert_eq!(media.mMapFile.bytes(), b"X");
             media.destroy();
             s.store.manager_mut(mid).unwrap().media_strings.mHints.assign_str("changed");
-            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             assert_eq!(s.media(false), 0);
             assert_eq!(s.store.manager(mid).unwrap().media_strings.mHints.bytes(), b"H");
         });
@@ -774,7 +775,7 @@ mod tests {
                 };
                 assert_eq!(record_io_in(s.store, kind, id, s.file, s.version, true), 0);
                 s.store.remove_element(id);
-                assert_eq!(s.file.set_position(0, 0, false), 0);
+                assert_eq!(s.file.set_position(0, 0, false), Ok(()));
                 assert_eq!(s.element_load(kind), 0);
                 assert_eq!(s.element_count(kind), u32::from(keep));
                 if kind == Triggers {
@@ -812,10 +813,10 @@ mod tests {
                 msg.mFields.mIsCinematic = true;
             }
             assert_eq!(s.messages(true), 0);
-            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             // A three-message count followed by only the first complete record.
             assert_eq!(s.write_ulong(3), 0);
-            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             s.store.manager_mut(mid).unwrap().messages.resize(0);
             assert_ne!(s.messages(false), 0);
             let msgs = &s.store.manager(mid).unwrap().messages.items;
@@ -845,7 +846,7 @@ mod tests {
             manager.data.mLastChatText.assign_str("done");
             manager.media_strings.mInstructions.assign_str("sail");
             assert_eq!(manager_save_in(s.store, mid, s.file, s.version), 0);
-            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             let copy = s.store.new_manager();
             super::super::lists::reset(s.store, copy, Some(copy));
             assert_eq!(manager_load_in(s.store, copy, s.file, s.version, LoadSource::SavedGame), 0);
@@ -876,7 +877,7 @@ mod tests {
             let copy = s.store.new_manager();
             for source in [LoadSource::SavedGame, LoadSource::Scenario, LoadSource::SavedGame] {
                 super::super::lists::reset(s.store, copy, Some(copy));
-                assert_eq!(s.file.set_position(0, 0, false), 0);
+                assert_eq!(s.file.set_position(0, 0, false), Ok(()));
                 assert_eq!(manager_load_in(s.store, copy, s.file, s.version, source), 0);
                 let loaded = s.store.manager(copy).unwrap().lists.list(Pending);
                 assert_eq!(loaded.len(), usize::from(source == LoadSource::SavedGame));
@@ -894,7 +895,7 @@ mod tests {
             }
             assert_eq!(s.write_bool(true), 0);
             assert_eq!(s.write_ulong(10), 0);
-            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             assert_ne!(manager_load_in(s.store, mid, s.file, s.version, LoadSource::SavedGame), 0);
             let entries = &s.store.manager(mid).unwrap().timed.entries;
             assert_eq!(entries.len(), 1);

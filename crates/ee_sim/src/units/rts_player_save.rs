@@ -15,6 +15,8 @@ use super::player_save::SavedUnit;
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 use crate::world::{game_hooks::GameWorld, Player};
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
 
 pub use crate::world::player_fields::EeUnitsRtsPlayerFields;
 
@@ -342,29 +344,29 @@ impl PlayerRecord {
 #[cfg(not(test))]
 impl PlayerRecordIo for PlayerRecord {
     fn read_bool(&mut self, out: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(&mut self.stream(), out)
+        ee_base::fs::FsFile::read_bool(&mut self.stream()).store_in(out)
     }
     fn read_ulong(&mut self, out: &mut u32) -> i32 {
         use ee_base::fs::FsFile;
-        self.stream().read_u32(out)
+        self.stream().read_u32().store_in(out)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(&mut self.stream(), value)
+        ee_base::fs::FsWrite::write_bool(&mut self.stream(), value).code()
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
         use ee_base::fs::FsWrite;
-        self.stream().write_u32(value)
+        self.stream().write_u32(value).code()
     }
     fn load_color(&mut self, player: &mut Player) -> i32 {
         let c = &mut player.objects.mColor;
         let mut rgb = [c.red, c.green, c.blue];
         let result = ee_data::value_codecs::color_load(&mut rgb, &mut self.stream());
         [c.red, c.green, c.blue] = rgb;
-        result
+        result.code()
     }
     fn save_color(&mut self, player: &Player) -> i32 {
         let c = player.objects.mColor;
-        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.stream())
+        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.stream()).code()
     }
     fn shade(&mut self, player: &mut Player) {
         let c = player.objects.mColor;
@@ -373,10 +375,10 @@ impl PlayerRecordIo for PlayerRecord {
         player.objects.mShadeColor.blue = c.blue * 0.6;
     }
     fn load_name(&mut self, player: &mut Player) -> i32 {
-        player.names.mName.load(&mut self.stream())
+        player.names.mName.load(&mut self.stream()).code()
     }
     fn save_name(&mut self, player: &Player) -> i32 {
-        player.names.mName.save(&mut self.stream())
+        player.names.mName.save(&mut self.stream()).code()
     }
     fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32> {
         let file = self.0;

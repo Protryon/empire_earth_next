@@ -347,22 +347,22 @@ pub(crate) fn file_set_file(file: FileHandle, name: &[u8]) {
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
 pub(crate) fn file_open(file: FileHandle, access: u32) -> bool {
-    file.with(|f| f.as_file_mut().as_spec_mut().open(access)) == 0
+    file.with(|f| f.as_file_mut().as_spec_mut().open(access)) == Ok(())
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: FileHandle) {
-    file.with(|f| f.as_file_mut().as_spec_mut().close());
+    let _ = file.with(|f| f.as_file_mut().as_spec_mut().close());
 }
 
 /// `file->Delete()`.
 pub(crate) fn file_delete_on_disk(file: FileHandle) {
-    file.with(|f| f.as_file_mut().as_spec_mut().basic_delete());
+    let _ = file.with(|f| f.as_file_mut().as_spec_mut().basic_delete());
 }
 
 /// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
 pub(crate) fn file_create_write(file: FileHandle) -> bool {
-    file.with(|f| f.as_file_mut().as_spec_mut().create()) == 0 && file_open(file, 2)
+    file.with(|f| f.as_file_mut().as_spec_mut().create()) == Ok(()) && file_open(file, 2)
 }
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).

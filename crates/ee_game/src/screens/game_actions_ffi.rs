@@ -702,9 +702,9 @@ fn direct_case(
             (sys::ee_gamecpp_ps_load_saved_game_file(ee_base::fs::FileHandle::from_raw(p as usize), true, true, true)
                 != 0) as i64
         }
-        EE_SCREENS_GAH_E_OPEN => (ee_base::fs::FileHandle::from_raw(p as usize).open(2) == 0) as i64,
+        EE_SCREENS_GAH_E_OPEN => (ee_base::fs::FileHandle::from_raw(p as usize).open(2) == Ok(())) as i64,
         EE_SCREENS_GAH_E_CLOSE => {
-            ee_base::fs::FileHandle::from_raw(p as usize).close();
+            let _ = ee_base::fs::FileHandle::from_raw(p as usize).close();
             0
         }
         _ => match (op, field) {

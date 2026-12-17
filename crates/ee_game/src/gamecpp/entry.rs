@@ -12,7 +12,6 @@
 use std::ffi::{CStr, CString};
 
 use ee_base::fs::spec::{FsFileMut, TempSpec};
-use ee_base::fs::status;
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
@@ -73,7 +72,7 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
 /// excluded name is case-insensitive. A missing directory contributes zero.
 pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
     let mut found = TempSpec::startup();
-    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)) != status::OK {
+    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)).is_err() {
         return 0;
     }
     let excluded = entry_excluded_name();
@@ -83,7 +82,7 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
         if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
             files.push(TempSpec::clone_from(&found.0));
         }
-        if directory.next_file(&mut found.0) != status::OK {
+        if directory.next_file(&mut found.0).is_err() {
             break;
         }
     }
@@ -92,21 +91,20 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     let mut checksum = 0;
     let mut buffer = [0u8; ENTRY_CHUNK];
     for mut file in files {
-        if file.0.open(1) != status::OK {
+        if file.0.open(1).is_err() {
             continue;
         }
-        let mut length = 0;
-        file.0.get_length(&mut length);
+        let mut length = file.0.length().unwrap_or(0);
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as u32);
-            let (_, read) = file.0.read_bytes(&mut buffer[..amount as usize]);
+            let read = file.0.read_bytes(&mut buffer[..amount as usize]).map_or(0, |n| n as u32);
             if read == 0 || read > amount {
                 break;
             }
             checksum = entry_byte_sum(checksum, &buffer[..read as usize]);
             length -= read;
         }
-        file.0.close();
+        let _ = file.0.close();
     }
     checksum
 }
@@ -373,8 +371,8 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
         let mut dir = TempSpec::startup();
         match super::startup::with_data_path(|path| path.find_file(&fs_name, &mut dir.0)) {
             Some(Ok(mut found)) => (ENTRY_OK, found.spec_mut().file.bytes().to_vec()),
-            Some(Err(status)) => (status as i64, Vec::new()),
-            None => (ee_base::fs::status::NOT_FOUND as i64, Vec::new()),
+            Some(Err(error)) => (error.code() as i64, Vec::new()),
+            None => (ee_base::fs::Error::NotFound.code() as i64, Vec::new()),
         }
     };
     if opened == ENTRY_OK {

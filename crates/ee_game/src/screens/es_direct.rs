@@ -17,6 +17,7 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals::{get, set};
 use crate::gamecpp::records;
 use crate::screens::scratch::{values as slots, WideSlot as S};
+use ee_base::fs::ResultCode as _;
 
 // ---- the helpers
 
@@ -1322,32 +1323,32 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 /// `file.Read(*value)` (an `unsigned long`).
 pub fn cl_read_ulong(mut file: FileHandle, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    file.read_u32(value.0)
+    file.read_u32().store_in(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(mut file: FileHandle) -> i32 {
-    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString)).load(&mut file)
+    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString)).load(&mut file).code()
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
 pub fn cl_read_colour(mut file: FileHandle) -> i32 {
-    ee_data::value_codecs::color_load(&mut colour(), &mut file)
+    ee_data::value_codecs::color_load(&mut colour(), &mut file).code()
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
 pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
-    file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes()))
+    file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes())).code()
 }
 
 /// `EEShimText(text).Save(file)`.
 pub fn cl_write_string(mut file: FileHandle, text: EeScreensShimText) -> i32 {
-    UWideString::from_bytes(text.bytes()).save(&mut file)
+    UWideString::from_bytes(text.bytes()).save(&mut file).code()
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
 pub fn cl_write_colour(mut file: FileHandle) -> i32 {
-    ee_data::value_codecs::color_save(&colour(), &mut file)
+    ee_data::value_codecs::color_save(&colour(), &mut file).code()
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp

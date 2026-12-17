@@ -3,6 +3,7 @@
 //! texts) and the chat log's lines (`gUserInterface->AddChatLogEntry`, ee/EEUserInterface.h: a 0x418 post of a Rust
 //! chat entry). Game core round 24.
 
+use ee_base::fs::ResultCode as _;
 use std::cell::Cell;
 use std::ffi::CString;
 
@@ -30,15 +31,15 @@ pub(crate) fn bytes(s: P) -> Vec<u8> {
 /// string cannot supply a writable record for a saved game.
 pub(super) fn load(s: P, file: &mut dyn ee_base::fs::FsFile) -> i32 {
     with_handle(s, |value| match value.is_allocated() {
-        true => value.load(file),
-        false => ee_base::fs::status::FAILED,
+        true => value.load(file).code(),
+        false => ee_base::fs::Error::Failed.code(),
     })
 }
 
 pub(super) fn save(s: P, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
     with_handle(s, |value| match value.is_allocated() {
-        true => value.save(file),
-        false => ee_base::fs::status::FAILED,
+        true => value.save(file).code(),
+        false => ee_base::fs::Error::Failed.code(),
     })
 }
 
@@ -238,8 +239,8 @@ mod tests {
         let address = std::ptr::from_mut(&mut empty) as P;
         let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::EeFsMemFile::new(16, true, 1)).into_spec();
         let file = ee_base::fs::GameFile::of_temp(&mut spec);
-        assert_eq!(load(address, file), ee_base::fs::status::FAILED);
-        assert_eq!(save(address, file), ee_base::fs::status::FAILED);
+        assert_eq!(load(address, file), ee_base::fs::Error::Failed.code());
+        assert_eq!(save(address, file), ee_base::fs::Error::Failed.code());
     }
 
     #[test]

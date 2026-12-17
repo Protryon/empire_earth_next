@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread::{self, ThreadId};
 
+use crate::fs::error::Result;
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::game_file::GameFile;
 use crate::fs::spec::{EeFsSpec, MemoryFile, TempSpec};
@@ -257,47 +258,47 @@ impl FileHandle {
     }
 
     /// `Open(access)`.
-    pub fn open(self, access: u32) -> i32 {
-        self.with(|f| f.open(access))
+    pub fn open(self, access: u32) -> Result<()> {
+        self.with(|f| f.as_file_mut().open(access))
     }
 
     /// `Close()`.
-    pub fn close(self) -> i32 {
-        self.with(|f| f.close())
+    pub fn close(self) -> Result<()> {
+        self.with(|f| f.as_file_mut().close())
     }
 
     /// `Create()`.
-    pub fn create(self) -> i32 {
+    pub fn create(self) -> Result<()> {
         self.with(|f| f.create())
     }
 
     /// `Delete()`.
-    pub fn delete(self) -> i32 {
+    pub fn delete(self) -> Result<()> {
         self.with(|f| f.delete())
     }
 
-    /// `GetLength(out)`.
-    pub fn length(self, out: &mut u32) -> i32 {
-        self.with(|f| f.length(out))
+    /// `GetLength()`.
+    pub fn length(self) -> Result<u32> {
+        self.with(|f| f.as_file().length())
     }
 
-    /// `GetPosition(out)`.
-    pub fn position(self, out: &mut i32) -> i32 {
-        self.with(|f| f.position(out))
+    /// `GetPosition()`.
+    pub fn position(self) -> Result<i32> {
+        self.with(|f| f.position())
     }
 
     /// `SetPosition(offset, origin, extend)`.
-    pub fn set_position(self, offset: i32, origin: u32, extend: bool) -> i32 {
-        self.with(|f| f.set_position(offset, origin, extend))
+    pub fn set_position(self, offset: i32, origin: u32, extend: bool) -> Result<()> {
+        self.with(|f| f.as_file_mut().set_position(offset, origin, extend))
     }
 
-    /// `Read(char*, length, read)`: the status and the count.
-    pub fn read_text(self, out: &mut [u8]) -> (i32, u32) {
+    /// `Read(char*, length, read)`: how many bytes were read.
+    pub fn read_text(self, out: &mut [u8]) -> Result<usize> {
         self.with(|f| f.read_text(out))
     }
 
-    /// `Write(const char*, length, written)`: the status and the count.
-    pub fn write_text(self, data: &[u8]) -> (i32, u32) {
+    /// `Write(const char*, length, written)`: how many bytes were written.
+    pub fn write_text(self, data: &[u8]) -> Result<usize> {
         self.with(|f| f.write_text(data))
     }
 
@@ -311,34 +312,28 @@ impl FsFile for FileHandle {
     fn text_decoding(&self) -> TextDecoding {
         self.with(|f| f.text_decoding())
     }
-    fn read_u32(&mut self, value: &mut u32) -> i32 {
-        self.with(|f| f.read_u32(value))
-    }
-    fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+    fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
         self.with(|f| FsFile::read_bytes(f, out))
     }
-    fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
+    fn read_text(&mut self, out: &mut [u8]) -> Result<usize> {
         self.with(|f| f.read_text(out))
     }
     fn is_open(&self) -> bool {
         self.with(|f| f.is_open())
     }
-    fn read_value(&mut self, out: &mut [u8]) -> i32 {
+    fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
         self.with(|f| f.read_value(out))
     }
 }
 
 impl FsWrite for FileHandle {
-    fn write_u32(&mut self, value: u32) -> i32 {
-        self.with(|f| f.write_u32(value))
-    }
-    fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+    fn write_bytes(&mut self, data: &[u8]) -> Result<usize> {
         self.with(|f| FsWrite::write_bytes(f, data))
     }
-    fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
+    fn write_text(&mut self, data: &[u8]) -> Result<usize> {
         self.with(|f| f.write_text(data))
     }
-    fn write_value(&mut self, data: &[u8]) -> i32 {
+    fn write_value(&mut self, data: &[u8]) -> Result<()> {
         self.with(|f| f.write_value(data))
     }
 }
@@ -356,11 +351,9 @@ mod tests {
     fn an_owned_file_is_used_by_its_handle_until_freed() {
         let mut h = FileHandle::own_memory(memory());
         assert!(h.is_live() && h.is_memory());
-        assert_eq!(h.write_i32(7), 0);
-        assert_eq!(h.set_position(0, 0, false), 0);
-        let mut v = 0;
-        assert_eq!(h.read_i32(&mut v), 0);
-        assert_eq!(v, 7);
+        assert_eq!(h.write_i32(7), Ok(()));
+        assert_eq!(h.set_position(0, 0, false), Ok(()));
+        assert_eq!(h.read_i32(), Ok(7));
         h.free();
         assert!(!h.is_live());
         assert!(h.try_with(|_| ()).is_none());
@@ -371,7 +364,7 @@ mod tests {
     fn a_lent_file_is_named_only_inside_its_scope() {
         let mut file = memory();
         let h = FileHandle::lend_memory(&mut file, |mut h| {
-            assert_eq!(h.write_u32(5), 0);
+            assert_eq!(h.write_u32(5), Ok(()));
             assert!(h.release().is_none(), "a lent file is not the table's to free");
             h
         });
@@ -385,12 +378,10 @@ mod tests {
         h.with(|f| {
             FileHandle::lend(f, |mut inner| {
                 assert_eq!(inner, h);
-                assert_eq!(inner.write_u8(1), 0);
+                assert_eq!(inner.write_u8(1), Ok(()));
             })
         });
-        let mut length = 0;
-        assert_eq!(h.length(&mut length), 0);
-        assert_eq!(length, 1);
+        assert_eq!(h.length(), Ok(1));
         h.free();
     }
 
@@ -401,10 +392,10 @@ mod tests {
             h.with(|f| {
                 FileHandle::lend(f, |mut inner| {
                     assert_eq!(inner, h);
-                    assert_eq!(inner.write_u8(3), 0);
+                    assert_eq!(inner.write_u8(3), Ok(()));
                 })
             });
-            assert_eq!(FsWrite::write_u8(&mut { h }, 4), 0);
+            assert_eq!(FsWrite::write_u8(&mut { h }, 4), Ok(()));
         });
         assert_eq!(file.state().contents(), [3, 4]);
     }
@@ -414,7 +405,7 @@ mod tests {
         let mut file = memory();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             FileHandle::lend_memory(&mut file, |mut h| {
-                assert_eq!(h.write_u8(9), 0);
+                assert_eq!(h.write_u8(9), Ok(()));
                 h.with(|_| panic!("inside a use"));
             })
         }));
@@ -429,18 +420,16 @@ mod tests {
             let worker = h.with(|f| {
                 let worker = std::thread::spawn(move || FsWrite::write_u8(&mut { h }, 2));
                 std::thread::sleep(std::time::Duration::from_millis(20));
-                assert_eq!(FsWrite::write_u8(f, 1), 0);
+                assert_eq!(FsWrite::write_u8(f, 1), Ok(()));
                 worker
             });
-            assert_eq!(worker.join().unwrap(), 0);
+            assert_eq!(worker.join().unwrap(), Ok(()));
             h.with(|f| f.as_memory().unwrap().state().contents().to_vec())
         });
         assert_eq!(contents, [1, 2]);
         let owned = FileHandle::own_memory(memory());
-        std::thread::spawn(move || assert_eq!(FsWrite::write_u8(&mut { owned }, 7), 0)).join().unwrap();
-        let mut length = 0;
-        assert_eq!(owned.length(&mut length), 0);
-        assert_eq!(length, 1);
+        std::thread::spawn(move || assert_eq!(FsWrite::write_u8(&mut { owned }, 7), Ok(()))).join().unwrap();
+        assert_eq!(owned.length(), Ok(1));
         owned.free();
     }
 

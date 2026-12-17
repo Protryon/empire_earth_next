@@ -317,11 +317,11 @@ impl OptionsFile {
 }
 impl SaveHost for OptionsFile {
     fn load_text(&mut self, text: Text) -> i32 {
-        let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
+        let Some(name) = self.text(text) else { return ee_base::fs::Error::Failed.code() };
         wstr::load(name, &mut { self.file })
     }
     fn save_text(&mut self, text: Text) -> i32 {
-        let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
+        let Some(name) = self.text(text) else { return ee_base::fs::Error::Failed.code() };
         wstr::save(name, &mut { self.file })
     }
     fn variant_known(&mut self, index: u32) -> bool {
@@ -387,8 +387,8 @@ mod tests {
     fn invalid_string_indices_fail_before_reading_options_or_file() {
         let mut host = OptionsFile { o: 0, file: ee_base::fs::FileHandle::NULL };
         for text in [Text::Slot(EE_APP_OPTIONS_SLOTS), Text::Option(STRINGS.len() as u32)] {
-            assert_eq!(host.load_text(text), ee_base::fs::status::FAILED);
-            assert_eq!(host.save_text(text), ee_base::fs::status::FAILED);
+            assert_eq!(host.load_text(text), ee_base::fs::Error::Failed.code());
+            assert_eq!(host.save_text(text), ee_base::fs::Error::Failed.code());
         }
     }
 

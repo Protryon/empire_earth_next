@@ -212,6 +212,7 @@ pub mod rast;
 //
 
 use ee_base::fs::FileHandle;
+use ee_base::fs::ResultCode as _;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
@@ -374,14 +375,14 @@ pub(crate) fn sound_object_load(id: i32, load: bool) {
 
 /// `FSFile::Create` on a live file spec handle.
 pub(crate) fn cpp_file_create(p: FileHandle) -> i64 {
-    p.create() as i64
+    p.create().code() as i64
 }
 
 /// `FSMemFile::Length` on a live memory file handle.
 #[cfg(test)]
 pub(crate) fn mem_file_length(p: FileHandle) -> u32 {
     let mut len = 0u32;
-    p.length(&mut len);
+    p.length().store_in(&mut len);
     len
 }
 
@@ -392,17 +393,17 @@ pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) ->
 
 /// Rewinds an `FSFile` handle to byte offset 0 (`kFileOriginBegin`).
 pub(crate) fn cpp_file_rewind(p: FileHandle) {
-    p.set_position(0, 0, false);
+    let _ = p.set_position(0, 0, false);
 }
 
 /// Reads bytes from an `FSFile` handle.
 pub(crate) fn cpp_file_read_bytes(p: FileHandle, buf: &mut [u8]) -> i32 {
-    p.with(|f| f.as_file_mut().read_bytes(buf).0) as i32
+    p.with(|f| f.as_file_mut().read(buf).code()) as i32
 }
 
 /// Writes bytes to an `FSFile` handle.
 pub(crate) fn cpp_file_write_bytes(mut p: FileHandle, buf: &[u8]) -> i32 {
-    ee_base::fs::FsWrite::write_bytes(&mut p, buf).0 as i32
+    ee_base::fs::FsWrite::write_bytes(&mut p, buf).code()
 }
 
 /// Whether the scenario editor brush highlight is shown.
@@ -1080,7 +1081,7 @@ pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
 
 /// Rewinds a live `MemoryFile` to byte offset 0.
 pub(crate) fn mem_file_rewind(file: FileHandle) {
-    file.with(|f| f.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0));
+    let _ = file.with(|f| f.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0));
 }
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
@@ -1210,7 +1211,7 @@ pub(crate) fn spec_set_startup_dir(spec: FileHandle, subdir: &[u8]) {
 
 /// `((FSFileSpec*)spec)->Create()`.
 pub(crate) fn spec_create(spec: FileHandle) {
-    spec.create();
+    let _ = spec.create();
 }
 
 /// A transformation's position.

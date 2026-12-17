@@ -689,9 +689,7 @@ impl ee_won_lobby::eeglue::LobbySave for SavedGame {
     }
 
     fn length(&mut self) -> u32 {
-        let mut length = 0;
-        self.spec.handle().length(&mut length);
-        length
+        self.spec.handle().length().unwrap_or(0)
     }
 
     fn close(&mut self) {

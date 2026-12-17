@@ -27,21 +27,14 @@ impl MemFile {
 }
 
 impl FsFile for MemFile {
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        self.note("read_u32");
-        self.take::<4>().map_or(0x12, |b| {
-            *v = u32::from_le_bytes(b);
-            0
-        })
-    }
-    fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+    fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
         self.note(format!("read_bytes {}", out.len()));
         let k = (self.data.len() - self.pos).min(out.len());
         out[..k].copy_from_slice(&self.data[self.pos..self.pos + k]);
         self.pos += k;
-        (0, k as u32)
+        Ok(k)
     }
-    fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
+    fn read_text(&mut self, out: &mut [u8]) -> Result<usize> {
         let r = self.read_bytes(out);
         self.log.borrow_mut().last_mut().unwrap().replace_range(..10, "read_text");
         r
@@ -50,83 +43,72 @@ impl FsFile for MemFile {
         self.note("is_open");
         true
     }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
+    fn read_u32(&mut self) -> Result<u32> {
+        self.note("read_u32");
+        self.take::<4>().map(u32::from_le_bytes).ok_or(Error::EndOfFile)
+    }
+    fn read_i32(&mut self) -> Result<i32> {
         self.note("read_i32");
-        self.take::<4>().map_or(0x12, |b| {
-            *v = i32::from_le_bytes(b);
-            0
-        })
+        self.take::<4>().map(i32::from_le_bytes).ok_or(Error::EndOfFile)
     }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
+    fn read_f32(&mut self) -> Result<f32> {
         self.note("read_f32");
-        self.take::<4>().map_or(0x12, |b| {
-            *v = f32::from_le_bytes(b);
-            0
-        })
+        self.take::<4>().map(f32::from_le_bytes).ok_or(Error::EndOfFile)
     }
-    fn read_u8(&mut self, v: &mut u8) -> i32 {
+    fn read_u8(&mut self) -> Result<u8> {
         self.note("read_u8");
-        self.take::<1>().map_or(0x12, |b| {
-            *v = b[0];
-            0
-        })
+        self.take::<1>().map(|b| b[0]).ok_or(Error::EndOfFile)
     }
-    fn read_u16(&mut self, v: &mut u16) -> i32 {
+    fn read_u16(&mut self) -> Result<u16> {
         self.note("read_u16");
-        self.take::<2>().map_or(0x12, |b| {
-            *v = u16::from_le_bytes(b);
-            0
-        })
+        self.take::<2>().map(u16::from_le_bytes).ok_or(Error::EndOfFile)
     }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
+    fn read_bool(&mut self) -> Result<bool> {
         self.note("read_bool");
-        self.take::<1>().map_or(0x12, |b| {
-            *v = b[0] != 0;
-            0
-        })
+        self.take::<1>().map(|b| b[0] != 0).ok_or(Error::EndOfFile)
     }
 }
 
 impl FsWrite for MemFile {
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.note(format!("write_u32 {v}"));
-        self.data.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+    fn write_bytes(&mut self, data: &[u8]) -> Result<usize> {
         self.note(format!("write_bytes {}", data.len()));
         self.data.extend_from_slice(data);
-        (0, data.len() as u32)
+        Ok(data.len())
     }
-    fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
+    fn write_text(&mut self, data: &[u8]) -> Result<usize> {
         self.note(format!("write_text {}", data.len()));
         self.data.extend_from_slice(data);
-        (0, data.len() as u32)
+        Ok(data.len())
     }
-    fn write_i32(&mut self, v: i32) -> i32 {
+    fn write_u32(&mut self, v: u32) -> Result<()> {
+        self.note(format!("write_u32 {v}"));
+        self.data.extend_from_slice(&v.to_le_bytes());
+        Ok(())
+    }
+    fn write_i32(&mut self, v: i32) -> Result<()> {
         self.note(format!("write_i32 {v}"));
         self.data.extend_from_slice(&v.to_le_bytes());
-        0
+        Ok(())
     }
-    fn write_f32(&mut self, v: f32) -> i32 {
+    fn write_f32(&mut self, v: f32) -> Result<()> {
         self.note(format!("write_f32 {v}"));
         self.data.extend_from_slice(&v.to_le_bytes());
-        0
+        Ok(())
     }
-    fn write_u8(&mut self, v: u8) -> i32 {
+    fn write_u8(&mut self, v: u8) -> Result<()> {
         self.note(format!("write_u8 {v}"));
         self.data.push(v);
-        0
+        Ok(())
     }
-    fn write_u16(&mut self, v: u16) -> i32 {
+    fn write_u16(&mut self, v: u16) -> Result<()> {
         self.note(format!("write_u16 {v}"));
         self.data.extend_from_slice(&v.to_le_bytes());
-        0
+        Ok(())
     }
-    fn write_bool(&mut self, v: bool) -> i32 {
+    fn write_bool(&mut self, v: bool) -> Result<()> {
         self.note(format!("write_bool {v}"));
         self.data.push(u8::from(v));
-        0
+        Ok(())
     }
 }
 
@@ -140,39 +122,32 @@ pub(crate) fn with_file<R>(data: &[u8], f: impl FnOnce(&mut MemFile) -> R) -> (R
 #[test]
 fn the_logging_double_reads_and_writes_its_bytes() {
     let ((), m) = with_file(&[7, 0, 0, 0, b'a', b'b', b'c'], |f| {
-        let mut v = 0;
-        assert_eq!(f.read_u32(&mut v), 0);
-        assert_eq!(v, 7);
+        assert_eq!(f.read_u32(), Ok(7));
         let mut two = [0u8; 2];
-        assert_eq!(FsFile::read_bytes(f, &mut two), (0, 2));
+        assert_eq!(FsFile::read_bytes(f, &mut two), Ok(2));
         assert_eq!(&two, b"ab");
         let mut rest = [0u8; 4];
-        assert_eq!(FsFile::read_text(f, &mut rest), (0, 1));
-        assert_eq!(f.write_u32(9), 0);
-        assert_eq!(FsWrite::write_bytes(f, b"xy"), (0, 2));
-        assert_eq!(FsWrite::write_text(f, b"z"), (0, 1));
+        assert_eq!(FsFile::read_text(f, &mut rest), Ok(1));
+        assert_eq!(f.write_u32(9), Ok(()));
+        assert_eq!(FsWrite::write_bytes(f, b"xy"), Ok(2));
+        assert_eq!(FsWrite::write_text(f, b"z"), Ok(1));
     });
     assert_eq!(m.log, ["read_u32", "read_bytes 2", "read_text 4", "write_u32 9", "write_bytes 2", "write_text 1"]);
     assert_eq!(&m.data[7..], &[9, 0, 0, 0, b'x', b'y', b'z']);
 }
 
 #[test]
-fn a_memory_file_keeps_the_value_of_a_short_scalar_read() {
+fn a_memory_file_reads_a_short_scalar_as_the_end_of_file() {
     use crate::fs::memfile::EeFsMemFile;
     use crate::fs::spec::MemoryFile;
     let mut o = MemoryFile::new(EeFsMemFile::new(16, true, 1));
     let f = GameFile::of_memory(&mut o);
-    assert_eq!(f.write_u8(1), 0);
-    assert_eq!(f.set_position(0, 0, false), 0);
-    // a memory file reads all or nothing: the value is kept
-    let mut v: i32 = 5;
-    assert_eq!(f.read_i32(&mut v), 0x12);
-    assert_eq!(v, 5);
-    let mut b = true;
-    assert_eq!(f.read_bool(&mut b), 0);
-    assert!(b);
-    assert_eq!(f.read_bool(&mut b), 0x12);
-    assert!(b);
+    assert_eq!(f.write_u8(1), Ok(()));
+    assert_eq!(f.as_file_mut().set_position(0, 0, false), Ok(()));
+    // a memory file reads all or nothing
+    assert_eq!(f.read_i32(), Err(Error::EndOfFile));
+    assert_eq!(f.read_bool(), Ok(true));
+    assert_eq!(f.read_bool(), Err(Error::EndOfFile));
 }
 
 #[test]
@@ -182,18 +157,18 @@ fn a_memory_file_is_read_and_written_by_its_kind() {
     let mut o = MemoryFile::new(EeFsMemFile::new(16, true, 1)).into_spec();
     let f = GameFile::of_temp(&mut o);
     assert!(f.is_open());
-    assert_eq!(f.write_u32(0x0403_0201), 0);
-    assert_eq!(f.write_bool(true), 0);
-    assert_eq!(f.write_u16(0x0605), 0);
-    assert_eq!(GameFile::write_text(f, b"ab"), (0, 2));
-    assert_eq!(f.set_position(0, 0, false), 0);
-    let (mut v, mut b, mut s, mut t) = (0u32, false, 0u16, [0u8; 2]);
-    assert_eq!(f.read_u32(&mut v), 0);
-    assert_eq!(f.read_bool(&mut b), 0);
-    assert_eq!(f.read_u16(&mut s), 0);
-    assert_eq!(GameFile::read_text(f, &mut t), (0, 2));
-    assert_eq!((v, b, s, &t), (0x0403_0201, true, 0x0605, b"ab"));
-    assert_ne!(f.read_u8(&mut 0), 0);
+    assert_eq!(f.write_u32(0x0403_0201), Ok(()));
+    assert_eq!(f.write_bool(true), Ok(()));
+    assert_eq!(f.write_u16(0x0605), Ok(()));
+    assert_eq!(GameFile::write_text(f, b"ab"), Ok(2));
+    assert_eq!(f.set_position(0, 0, false), 0, "the status form");
+    let mut t = [0u8; 2];
+    assert_eq!(f.read_u32(), Ok(0x0403_0201));
+    assert_eq!(f.read_bool(), Ok(true));
+    assert_eq!(f.read_u16(), Ok(0x0605));
+    assert_eq!(GameFile::read_text(f, &mut t), Ok(2));
+    assert_eq!(&t, b"ab");
+    assert!(f.read_u8().is_err());
     assert_eq!(f.text_decoding(), TextDecoding::Auto);
 }
 
@@ -202,8 +177,8 @@ fn dropping_an_open_memory_file_removes_its_temporary_copy() {
     use crate::fs::spec::{FsFileMut, MemoryFile};
     use crate::plat_sys::game_file::exists as file_exists;
     let mut owner = MemoryFile::new(crate::fs::EeFsMemFile::new(16, true, 1));
-    assert_eq!(owner.state_mut().write(b"payload"), (0, 7));
-    assert_eq!(FsFileMut::Mem(&mut owner).fopen(c"rb"), 0);
+    assert_eq!(owner.state_mut().write(b"payload"), Ok(7));
+    assert_eq!(FsFileMut::Mem(&mut owner).fopen(c"rb"), Ok(()));
     let path = owner.temporary_file_name().to_vec();
     assert!(file_exists(&path));
     drop(owner);

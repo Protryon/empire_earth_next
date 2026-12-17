@@ -3,6 +3,8 @@
 //! its unit list operations. Simulation code (the oracle and the saves).
 
 use ee_base::fs::FileHandle;
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
 
 /// Tile operations for [`checksum`], [`load`], [`save`], and [`dump`].
 pub trait TileCpp {
@@ -39,14 +41,14 @@ impl TileCpp for ee_base::seam::Live {
         tile_mut(tile).height = value;
     }
     fn read_float(&mut self, file: FileHandle, out: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(&mut { file }, out) as i32
+        ee_base::fs::FsFile::read_f32(&mut { file }).store_in(out)
     }
     fn write_float(&mut self, file: FileHandle, value: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(&mut { file }, value) as i32
+        ee_base::fs::FsWrite::write_f32(&mut { file }, value).code()
     }
     fn read_visibility(&mut self, tile: usize, file: FileHandle, bytes: &u32) -> i32 {
         let mut buf = vec![0u8; *bytes as usize];
-        let (status, _) = file.read_text(&mut buf);
+        let status = file.read_text(&mut buf).code();
         let words = tile_mut(tile).visibility_words_mut();
         let (chunks, _) = buf.as_chunks::<4>();
         for (dst, chunk) in words.iter_mut().zip(chunks) {
@@ -61,7 +63,7 @@ impl TileCpp for ee_base::seam::Live {
             buf.extend_from_slice(&w.to_le_bytes());
         }
         buf.truncate(*bytes as usize);
-        let (status, _) = file.write_text(&buf);
+        let status = file.write_text(&buf).code();
         status as i32
     }
     fn write_line(&mut self, file: FileHandle, line: &str) {

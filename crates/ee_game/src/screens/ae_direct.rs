@@ -23,6 +23,7 @@ use ee_sim::world::heads::AreaEffectTemplateHead;
 
 use crate::screens::area_effect_obj;
 use crate::screens::game_cpp::{AreaFfi, EeScreensShimULongOut};
+use ee_base::fs::ResultCode as _;
 use ee_sim::tech::area_records::AreaRecords;
 
 // ---- the objects
@@ -324,7 +325,7 @@ pub(crate) fn aes_file_close(file: FileHandle) {
 
 pub(crate) fn aes_file_read_count(mut file: FileHandle, count: EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    file.read_u32(count.0)
+    file.read_u32().store_in(count.0)
 }
 
 /// The record zeroed.
