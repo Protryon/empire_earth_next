@@ -210,7 +210,7 @@ impl ManagerHost for Objects<'_> {
     fn repair(&mut self, e: effect_store::EffectKey) -> i32 {
         let result = ep(e).repair(self.token);
         if result == 0 {
-            self.m.refresh_projectile(ep(e));
+            self.m.refresh_attachment(ep(e));
         }
         result
     }
@@ -457,14 +457,18 @@ impl EeGfxEffectManager {
             return (plan.result, None);
         }
         let (e, projectile) = effect_ctor::construct(self.units, token, args, &g, geometry);
-        effect_manager::create(
+        let result = effect_manager::create(
             &mut Store(self),
             &mut Objects::of(token, self),
             e.key(),
             plan.saved,
             reserved,
             projectile,
-        )
+        );
+        if kind.is_area_icon() {
+            self.refresh_attachment(e);
+        }
+        result
     }
 
     /// An entry point (`CreateUnitEffect` .. `CreateWeatherEffect`): its result and the new effect's handle
@@ -568,9 +572,15 @@ impl EeGfxEffectManager {
         self.capture_states(token);
     }
 
-    fn refresh_projectile(&self, effect: EffectId) {
-        let (attachment, target) = arena::with(effect, |fx| (fx.head.unit_id, fx.head.target_id));
-        self.store.borrow_mut().rebind_projectile(effect.key(), attachment, target);
+    fn refresh_attachment(&self, effect: EffectId) {
+        let (kind, handle, attachment, target) =
+            arena::with(effect, |fx| (fx.record.kind, fx.record.handle, fx.head.unit_id, fx.head.target_id));
+        let mut store = self.store.borrow_mut();
+        if ee_sim::world::graphic_effects::GraphicKind(kind).is_area_icon() {
+            store.bind_icon(effect.key(), handle, attachment);
+        } else {
+            store.rebind_projectile(effect.key(), attachment, target);
+        }
     }
 
     /// `ReplaceUnit`: every effect on `old` moves to `new`.
@@ -578,7 +588,7 @@ impl EeGfxEffectManager {
         let mut e = self.first();
         while let Some(effect) = e {
             effect.replace_unit(old, new);
-            self.refresh_projectile(effect);
+            self.refresh_attachment(effect);
             e = self.next(effect);
         }
     }

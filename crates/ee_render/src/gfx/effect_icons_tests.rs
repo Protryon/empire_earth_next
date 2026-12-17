@@ -92,19 +92,6 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
         assert_eq!(l.shown, l.offsets);
         assert!((l.angle - std::f32::consts::PI).abs() < 1e-5);
         assert_eq!(r.marching.location, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
-        // a pending area effect ends it, counted down
-        h.pending = 2;
-        let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &dead, &mut h, l)),
-            7
-        );
-        assert_eq!(h.pending, 2);
-        assert_eq!(
-            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            7
-        );
-        assert_eq!(h.pending, 1);
     }
     assert!(h.calls.contains(&"queue 4".to_string()));
     // no type: every icon shows, with no area question
@@ -121,7 +108,7 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
 }
 
 #[test]
-fn a_land_building_is_tested_from_its_centre_and_a_dead_unit_ends() {
+fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     let mut h = owner();
     h.unit.land_building = true;
@@ -133,12 +120,13 @@ fn a_land_building_is_tested_from_its_centre_and_a_dead_unit_ends() {
         x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
         x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(h.calls.iter().find(|c| c.starts_with("area")).unwrap(), "area 7 13.5 21.5 3");
-        let g = EeGfxGraphicFacts { unit_hit_points: 0, ..g };
+        let g = EeGfxGraphicFacts { retire_icon: true, ..g };
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             7
         );
     }
+    assert!(!r.marching.visible);
     // without a player nothing shows
     let mut h = owner();
     h.unit.has_player = false;

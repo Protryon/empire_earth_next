@@ -197,6 +197,11 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pendin
         let projectiles = world.offline_projectiles.as_mut()?;
         match update.advance(&mut projectiles.store)? {
             EffectAction::UpdateGoals => {}
+            EffectAction::AreaIcon(_) => {
+                if let Some(pending) = update.resolve_icon(world) {
+                    pending.consume(world);
+                }
+            }
             EffectAction::Step(_, tick) => {
                 if let Some(child) = tick.linked_impact {
                     if let Some(at) = child.position_in(world) {
