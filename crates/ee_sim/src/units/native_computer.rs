@@ -1,6 +1,7 @@
 //! Stage the computer extension of a native player without creating a VM,
 //! binding saved unit IDs, rebasing timers or running any script. The
 //! destination must still resolve the named engine against its manifest.
+use super::{NativeCatalog, NativeHeader, NativePlayerState, NativeRoster, NativeSeats, NativeTechnologies};
 use crate::{
     ai::{manifest, next_save, next_value, units_state::UnitsState},
     cp::{
@@ -12,6 +13,47 @@ use crate::{
     },
     units::save_prim::NativeFields,
 };
+
+/// The complete players chunk, in seat order. Unit links are still saved
+/// IDs. No partial roster is returned if any seat fails to decode.
+pub struct NativePlayers {
+    pub seats: NativeSeats,
+    pub players: Vec<(NativePlayerState, Option<NativeComputer>)>,
+}
+
+impl NativePlayers {
+    pub fn read(
+        chunk: &[u8],
+        header: &NativeHeader,
+        objects: &NativeCatalog,
+        tech: &NativeTechnologies,
+        roster: &NativeRoster,
+        engines: &[manifest::Entry],
+    ) -> Result<Self, &'static str> {
+        let mut tail = chunk;
+        let seats = NativeSeats::read(&mut tail)?;
+        if seats.maximum != header.maximum || seats.count != roster.players.len() {
+            return Err("native roster dimensions mismatch");
+        }
+        let mut players = Vec::with_capacity(seats.count);
+        for index in 0..seats.count {
+            let owner = crate::ids::PlayerId::from_index(index).ok_or("invalid player index")?;
+            let state = NativePlayerState::read(&mut tail, header.version, objects, tech, owner, roster)?;
+            let computer = if state.staged.player.computer {
+                let ai = NativeComputer::read(&mut tail, header.version)?;
+                let _ = ai.resolve_engine(engines)?;
+                Some(ai)
+            } else {
+                None
+            };
+            players.push((state, computer));
+        }
+        if !tail.is_empty() {
+            return Err("trailing native player data");
+        }
+        Ok(Self { seats, players })
+    }
+}
 
 pub struct NativeComputer {
     /// Only fields serialized by EEComputerPlayer should be applied during
@@ -74,6 +116,19 @@ fn block<'a>(file: &mut NativeFields<'a>, limit: usize) -> Result<&'a [u8], &'st
 }
 
 impl NativeComputer {
+    /// Preserve the live distinction between an explicitly disabled engine,
+    /// the old classic selection, and a named AI missing from the manifest.
+    pub fn resolve_engine<'a>(
+        &self,
+        engines: &'a [manifest::Entry],
+    ) -> Result<Option<&'a manifest::Entry>, &'static str> {
+        match self.engine.as_deref() {
+            None => Ok(engines.iter().find(|entry| entry.classic)),
+            Some(b"none") => Ok(None),
+            Some(id) => manifest::find_id(engines, id).map(|index| Some(&engines[index])).ok_or("unlisted saved AI"),
+        }
+    }
+
     /// Start immediately after NativePlayerState for a computer. On success
     /// the cursor is at the next player's controller or the end of the chunk.
     pub fn read(bytes: &mut &[u8], version: (u32, u32)) -> Result<Self, &'static str> {
@@ -161,13 +216,23 @@ mod tests {
         data.extend([0; 8]);
         data.push(99);
         let mut input = data.as_slice();
-        let ai = NativeComputer::read(&mut input, (0, 283)).unwrap();
+        let mut ai = NativeComputer::read(&mut input, (0, 283)).unwrap();
         assert_eq!(input, &[99]);
         assert_eq!(ai.fields.lists().history, [(42, 7)]);
         assert_eq!(ai.town, [32, -5]);
         assert_eq!(ai.engine.as_deref(), Some(b"boom".as_slice()));
         assert_eq!((ai.fields.mNextAttackTime, ai.fields.mNextExpansionTime), (100, 350));
         assert!(ai.strategy.is_none() && ai.units.is_none());
+        let engines = [
+            manifest::Entry { id: b"boom".to_vec(), ..Default::default() },
+            manifest::Entry { id: b"old".to_vec(), classic: true, ..Default::default() },
+        ];
+        assert_eq!(ai.resolve_engine(&[]), Err("unlisted saved AI"));
+        assert_eq!(ai.resolve_engine(&engines), Ok(Some(&engines[0])));
+        ai.engine = None;
+        assert_eq!(ai.resolve_engine(&engines), Ok(Some(&engines[1])));
+        ai.engine = Some(b"none".to_vec());
+        assert_eq!(ai.resolve_engine(&engines), Ok(None));
         for len in [3, u32::MAX] {
             data[end..end + 4].copy_from_slice(&len.to_le_bytes());
             let mut input = data.as_slice();

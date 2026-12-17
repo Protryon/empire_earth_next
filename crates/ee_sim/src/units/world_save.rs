@@ -47,7 +47,7 @@ pub use native_player_state::{NativeGroup, NativePlayerState};
 
 #[path = "native_computer.rs"]
 mod native_computer;
-pub use native_computer::NativeComputer;
+pub use native_computer::{NativeComputer, NativePlayers};
 
 #[path = "native_roster.rs"]
 mod native_roster;
