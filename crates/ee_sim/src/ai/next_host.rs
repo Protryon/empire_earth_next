@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::units::goals::CombatOrder;
 use crate::units::rust_goal::GoalAction;
 
 use crate::ai::CpHandle;
@@ -101,12 +102,12 @@ pub(super) fn goal_unit(owner: &dyn crate::world::game_hooks::GameWorld, goal: u
     crate::units::goal_obj::invoke_io_in(owner, goal, what, (0, 0), &mut io) as u64
 }
 
-fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reference: bool, set_goal: impl FnOnce()) {
+fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reference: bool, order: CombatOrder) {
     if reference {
         crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
     }
     pw::clear_goals(owner, unit);
-    set_goal();
+    order.assign(owner, unit);
     pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE);
     if reference {
         crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
@@ -114,25 +115,11 @@ fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, refe
 }
 
 pub(super) fn order_attack(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64, reference: bool) {
-    order_common(owner, unit, reference, || {
-        let goal = crate::units::goal_calls::attack_in(owner, false, unit, target, false);
-        crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { goal, index: 0 }, false);
-    });
+    order_common(owner, unit, reference, CombatOrder::Attack { target, flag: false });
 }
 
 pub(super) fn order_move(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tile: [i32; 2]) {
-    order_common(owner, unit, true, || {
-        let goal = crate::units::goal_calls::goal_new_location_in(
-            owner,
-            true,
-            crate::units::location::EeUnitsLocationGoal {
-                location: [tile[0] as f32, tile[1] as f32, 0.],
-                forced_move: true,
-                ..Default::default()
-            },
-        );
-        crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { goal, index: 0 }, false);
-    });
+    order_common(owner, unit, true, CombatOrder::ForcedMove([tile[0] as f32, tile[1] as f32, 0.]));
 }
 
 /// EE-SIM's AREAS line: the continent manager's areas (serial/kind), its serial counter and its lists' sizes.
