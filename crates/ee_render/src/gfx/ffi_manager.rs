@@ -458,6 +458,31 @@ pub unsafe fn ee_gfx_manager_create(
     create(token, m, unsafe { &*args }, out_handle, None)
 }
 
+/// Attach presentation to a slot already reserved by the storm simulation.
+/// A low-detail session leaves the slot without a visual effect.
+pub fn create_storm(
+    world: &WorldRead,
+    m: *mut EeGfxEffectManager,
+    graphic: usize,
+    shape: &ee_sim::app::storm::StormFootprint,
+) -> EffectPtr {
+    if m.is_null() || graphic == 0 {
+        return std::ptr::null_mut();
+    }
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+    let args = EeGfxEffectArgs {
+        entry: EffectEntry::Weather,
+        graphic_effect: graphic as u64,
+        tiles: if shape.tiles.is_empty() { std::ptr::null() } else { shape.tiles.as_flattened().as_ptr() },
+        tile_count: shape.tiles.len() as u32,
+        ..Default::default()
+    };
+    let mut created = 0;
+    create(token, m, &args, &mut created, Some(shape.handle));
+    find(m, created)
+}
+
 fn inspect<R>(m: *const EeGfxEffectManager, f: impl FnOnce(&EeGfxEffectManager) -> R) -> R {
     // SAFETY: the caller holds a live manager. Copy the result before any
     // callback can mutate the store or drop the last manager reference.
@@ -571,13 +596,14 @@ pub unsafe fn ee_gfx_manager_save(
     file: *const EeGfxEffectFile,
     major: u32,
     minor: u32,
+    missing_storms: Vec<super::effect_storm::ArchivedStorm>,
 ) -> i32 {
     let session = session(m);
     let token = EffectScope { world, session: &session };
 
     // SAFETY: the function's contract
     let mut f = File(unsafe { &*file });
-    effect_manager::save(&mut Store(m), &mut Objects { token, m, file, major, minor }, &mut f)
+    effect_manager::save(&mut Store(m), &mut Objects { token, m, file, major, minor }, &mut f, missing_storms)
 }
 
 /// `Update`: the goal markers, the queued destructions, every effect's step (removing those that finish), then the

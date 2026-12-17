@@ -171,7 +171,12 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
 
 /// `Save`: the handle counter, the saved effects' count, each saved effect in handle order (its kind, then its own
 /// save: a write error can be overwritten by the next effect's result), the destruction queue.
-pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H, file: &mut F) -> i32 {
+pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(
+    s: &mut S,
+    h: &mut H,
+    file: &mut F,
+    mut absent: Vec<super::effect_storm::ArchivedStorm>,
+) -> i32 {
     let last = s.with(|s| s.last_handle());
     let mut result = file.write_u32(last);
     if result != 0 {
@@ -181,10 +186,10 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
     let mut cursor: u64 = 0;
     while let Some((handle, e)) = s.with(|s| s.at_or_after(cursor)) {
         cursor = handle as u64 + 1;
-        effects.push(e);
+        effects.push((handle, e));
     }
-    let mut count: i32 = 0;
-    for &e in &effects {
+    let mut count = absent.len() as i32;
+    for &(_, e) in &effects {
         if h.saved(e) {
             count = count.wrapping_add(1);
         }
@@ -193,7 +198,11 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
     if result != 0 {
         return result;
     }
-    for &e in &effects {
+    absent.sort_by_key(|storm| std::cmp::Reverse(storm.handle));
+    for (handle, e) in effects {
+        while absent.last().is_some_and(|storm| storm.handle < handle) {
+            result = absent.pop().unwrap().save(file);
+        }
         if !h.saved(e) {
             continue;
         }
@@ -202,6 +211,9 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
         if result == 0 {
             result = h.save(e, file);
         }
+    }
+    for storm in absent.into_iter().rev() {
+        result = storm.save(file);
     }
     if result == 0 {
         let queued = s.with(|s| s.destroyed_len()) as u32;
@@ -575,6 +587,52 @@ mod tests {
     }
 
     #[test]
+    fn invisible_storm_preserves_archive_order_and_round_trips_in_the_existing_codec() {
+        use crate::gfx::{effect_state as state, effect_storm as storm};
+        let mut store = Plain(EffectStore::new());
+        let mut host = Host::default();
+        made(&mut store, &mut host, 4);
+        store.0.set_last_handle(2);
+        made(&mut store, &mut host, 6);
+        store.0.queue_destroy(1);
+        let tiles = vec![[1, 2], [3, 4], [1, 2]];
+        for (rain, graphic_id, kind) in
+            [(true, 0x54, storm::EE_GFX_EFFECT_KIND_RAIN), (false, 0xac, storm::EE_GFX_EFFECT_KIND_SNOW)]
+        {
+            let archive = storm::ArchivedStorm {
+                handle: 2,
+                graphic_id,
+                rain,
+                tiles: tiles.clone(),
+                center: [1, 2],
+                radius: 3.,
+                intensity: 0.5,
+            };
+            let mut file = Mem::default();
+            assert_eq!(save(&mut store, &mut host, &mut file, vec![archive]), 0);
+            // The original serializer writes the graphic ID as signed
+            // and the reader consumes exactly those four bytes unsigned.
+            assert_eq!(
+                &file.items[..7],
+                &[('u', 3), ('i', 3), ('u', 4), ('u', 1), ('u', 0), ('u', kind as u32), ('i', graphic_id as u32)]
+            );
+            file.items[6].0 = 'u';
+            file.at = 6;
+            let mut record = state::EeGfxEffectRecord::new(kind);
+            let mut base = state::EeGfxEffectLoaded::default();
+            assert_eq!(state::load_base(&mut record, &mut file, &mut base), 0);
+            assert_eq!((record.handle, base.graphic_effect_id, base.unit_id), (2, graphic_id as u32, u32::MAX));
+            assert_eq!(state::load_3d(&mut record, &mut file), 0);
+            let mut lists = storm::EeGfxStormLists::default();
+            assert_eq!(storm::load_storm(&mut record, &mut lists, &mut file), 0);
+            assert_eq!(lists.tiles, tiles);
+            assert_eq!((record.storm.center_x, record.storm.center_y, record.storm.intensity), (1, 2, 0.5));
+            assert_eq!(&file.items[file.at..], &[('u', 6), ('u', 3), ('u', 0), ('u', 1), ('u', 1)]);
+            assert_eq!(store.0.find(2), 0);
+        }
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
@@ -587,7 +645,7 @@ mod tests {
         s.0.queue_destroy(9);
         s.0.queue_destroy(2);
         let mut f = Mem::default();
-        assert_eq!(save(&mut s, &mut h, &mut f), 0);
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new()), 0);
         assert_eq!(
             f.items,
             vec![
@@ -679,11 +737,11 @@ mod tests {
         made(&mut s, &mut h, 5);
         // the first effect's kind write fails; the second's succeed: the save goes on to the queue
         let mut f = Mem { fail_at: Some(2), ..Mem::default() };
-        assert_eq!(save(&mut s, &mut h, &mut f), 0);
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new()), 0);
         assert_eq!(f.items, vec![('u', 2), ('i', 2), ('u', 5), ('u', 2), ('u', 0), ('u', 0)]);
         // the last effect's error stops it before the queue
         let mut f = Mem { fail_at: Some(5), ..Mem::default() };
-        assert_eq!(save(&mut s, &mut h, &mut f), 5);
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new()), 5);
         assert_eq!(f.items.len(), 5);
     }
 }
