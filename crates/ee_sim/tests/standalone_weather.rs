@@ -818,6 +818,57 @@ fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
 }
 
 #[test]
+fn native_weather_binds_effect_footprints_by_id_before_starting_paths() {
+    use ee_sim::app::storm::archive::NativeFootprint;
+    let session = Session::new();
+    install_terrain(&session.store);
+    let mut native = MemoryBuffer::new(256, true, 1);
+    let storms = [13, 52].map(|effect| {
+        let mut state = StormState {
+            fields: new_fields(STORM_SNOW),
+            route: StormRoute { start: [2, 6], goal: [10, 6] },
+            ..Default::default()
+        };
+        state.fields.mState = 2;
+        state.area.set(StormRect::at([6, 6]));
+        StormRecord { state, effect }
+    });
+    save_storms(&mut native, storms.into_iter()).unwrap();
+    let fields = EeEnvironmentFields {
+        environment: session.store.shared().environment.clone(),
+        mNextStep: 7001,
+        mInterval: 550,
+        mWind: 0.25,
+        mWindTarget: 0.125,
+        mWindRate: 0.01,
+        ..Default::default()
+    };
+    fields.save_weather_fields(&mut native).unwrap();
+    let data = native.contents();
+    let footprints = [
+        NativeFootprint { effect: 52, center: [6, 6], tiles: &[[6, 6], [6, 7]] },
+        NativeFootprint { effect: 13, center: [4, 6], tiles: &[[4, 6]] },
+    ];
+    let load = |bytes: &[u8], geometry: &[NativeFootprint<'_>]| {
+        StormSchedule::restore_native(&session.store, 7, true, 4, bytes, geometry)
+    };
+    assert!(load(data, &footprints[..1]).is_err());
+    assert!(load(&data[..data.len() - 1], &footprints).is_err());
+    assert!(session.store.inspect(|w| w.storms.enabled_manager()).is_none());
+    let mut restored = load(data, &footprints).unwrap();
+    assert_eq!((restored.max_storms, restored.next_step, restored.interval), (4, 7001, 550));
+    for shape in &footprints {
+        let state = session.store.inspect(|w| w.storms.storm_state(7, shape.effect as usize)).unwrap();
+        assert_eq!(state.center, shape.center);
+        assert_eq!(state.tiles, shape.tiles);
+        assert_eq!((state.fields.mState, state.request), (8, 0));
+    }
+    let updates = session.advance(7, 7001, &mut restored);
+    assert_eq!(updates.len(), 2);
+    assert!(updates.iter().all(|u| u.state.fields.mState == 2 && u.state.request != 0));
+}
+
+#[test]
 fn invalid_checkpoint_never_installs_partial_storms() {
     let origin = Session::new();
     let target = Session::new();
