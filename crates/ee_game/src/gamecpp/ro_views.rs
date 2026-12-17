@@ -25,6 +25,7 @@ use super::rast::{
     CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
+use super::ro_lists::{Layer, RenderMap};
 use super::ro_raster::raster_table as raster;
 use super::ro_units::RU_UNIT_PANEL_ACTIVE;
 use super::P;
@@ -169,7 +170,7 @@ fn gs_effects() {
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
-    for pair in frame.maps[5].iter() {
+    for pair in frame.maps[RenderMap::Objects(Layer::Shadow).index()].iter() {
         let Some(s) = frame.shadow_at(pair.value) else { continue };
         shadows.push(EeGfxShadow {
             // the shadow's graphic object's texture (the map's key)
@@ -181,7 +182,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
             opacity: s.opacity,
         });
     }
-    for pair in frame.maps[2].iter() {
+    for pair in frame.maps[RenderMap::Units(Layer::Shadow).index()].iter() {
         let Some(list_u) = frame.unit_at(pair.value) else { continue };
         let u = &list_u.head;
         if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {

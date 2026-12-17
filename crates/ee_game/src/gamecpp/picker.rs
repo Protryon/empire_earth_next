@@ -339,9 +339,18 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
         .unwrap()
 }
 
-/// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units inside a screen
-/// rectangle's frustum (`all`: every pickable unit, else `player`'s, a player handle or None for any, of a type).
-pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: Option<u64>, kind: i32) -> Vec<u32> {
+/// Whose units a box pick takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickScope {
+    /// Every pickable unit (`PickUnitsInRectangle`).
+    Pickable,
+    /// The units of a player, a player handle (none: any player's) (`PickUnits`).
+    Owned(Option<u64>),
+}
+
+/// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units of `scope` and of
+/// a type inside a screen rectangle's frustum.
+pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
     let _guard = PickGuard::acquire();
     let mut picker = unit_picker();
@@ -350,12 +359,14 @@ pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: Option<u64>, kind: i
     if !entries.is_empty() {
         let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
-        if all {
-            let unit_type = Some(kind as u32).filter(|&t| t != 0);
-            pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), unit_type);
-        } else {
-            let unit_type = Some(kind as u32).filter(|&t| t != 0);
-            pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, unit_type);
+        let unit_type = Some(unit_type as u32).filter(|&t| t != 0);
+        match scope {
+            PickScope::Pickable => {
+                pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), unit_type);
+            }
+            PickScope::Owned(player) => {
+                pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, unit_type);
+            }
         }
     }
     host.ids
