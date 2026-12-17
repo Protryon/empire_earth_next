@@ -4,7 +4,6 @@
 //! "New Music.txt" override and shared per-epoch songs.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
