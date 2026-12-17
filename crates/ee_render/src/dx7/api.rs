@@ -277,20 +277,9 @@ pub trait Gx {
     fn create_surface(&mut self, dd: GxDisplay, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError>;
 
     // ---- the display's state
-    /// `DX7Screen`'s capture statics, kept by the display (the game: under the graphics system's lock).
-    #[cfg(not(test))]
+    /// `DX7Screen`'s capture statics, kept by the display (the game: the graphics system's display; a fake: its own).
     fn capture_state(&mut self) -> CaptureState;
-    #[cfg(not(test))]
     fn set_capture_state(&mut self, state: CaptureState);
-    /// The fakes' display: the tests' capture count (`scrobj::capture_state`).
-    #[cfg(test)]
-    fn capture_state(&mut self) -> CaptureState {
-        crate::dx7::scrobj::capture_state()
-    }
-    #[cfg(test)]
-    fn set_capture_state(&mut self, state: CaptureState) {
-        crate::dx7::scrobj::set_test_capture_state(state);
-    }
 }
 
 /// The C++ services the plug-in's algorithms call, apart from GX: `PlatSleep`, `ESRecordNativeError`.
@@ -345,6 +334,8 @@ pub(crate) mod test_recorder {
         pub total_mem: u32,
         pub free_mem: u32,
         pub dd_caps_3d: bool,
+        /// The display's capture count.
+        pub capture: CaptureState,
     }
 
     pub struct RecHost {
@@ -513,6 +504,12 @@ pub(crate) mod test_recorder {
         }
         fn release_device(&mut self, d: GxDevice) {
             self.line(format!("device_release {}", d.get()));
+        }
+        fn capture_state(&mut self) -> CaptureState {
+            self.capture
+        }
+        fn set_capture_state(&mut self, state: CaptureState) {
+            self.capture = state;
         }
         fn remove_all_lights(&mut self, d: GxDevice) {
             self.line(format!("device_remove_all_lights {}", d.get()));
