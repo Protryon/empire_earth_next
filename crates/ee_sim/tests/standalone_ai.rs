@@ -1874,6 +1874,57 @@ fn installed_garrison_grant_respects_manifest_permission_and_capacity() {
     }
 }
 
+#[test]
+fn installed_cast_links_the_caster_and_only_a_known_target() {
+    use ee_sim::{
+        tech::calamity_class::{ClassSnapshot, EeCalamityClassFields},
+        world::GoalKind,
+    };
+    for (installed, targeted) in [(false, false), (true, true), (true, false)] {
+        let destination = if targeted { "0x01000002" } else { "6,7" };
+        let script = format!(
+            r#"
+            local ids = {{0x01000001}}
+            memory.invalid = ai.cast(ids,1700,0x02000001) == "refused" and ai.cast(ids,1700,12,7) == "refused"
+            memory.order = ai.cast(ids,1700,{destination}) == "ok"
+        "#
+        );
+        let (store, player, worker) = citizen_with_micro(12, false, Some(&script));
+        let target = add_producer(&store, player, true);
+        let before = store.update(|world| {
+            let tree = world.player_by_handle(player).unwrap().objects.mTechnologies.unwrap();
+            let epoch = world.tech().tree_fields(tree).epochs()[0];
+            let node = world.tech_mut().prepare_node(epoch);
+            let data = world.tech_mut().node_data_mut(node).unwrap();
+            data.fields.mID = 1700;
+            data.fields.mCalamity = 0;
+            data.classes.classes.push(17);
+            world.tech_mut().index_database_node(epoch, 0, node);
+            if installed {
+                // A global sight spell permits both forms of the order.
+                let fields = EeCalamityClassFields { mClassEnum: 25, mCost: 5, ..Default::default() };
+                world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
+            }
+            world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
+            world.units().holders(world.units().id_of_handle(target).unwrap()).unwrap()
+        });
+        run_order_probe(&store, player, installed);
+        store.inspect(|world| {
+            let actor = world.units().get_by_handle(worker).unwrap();
+            let queue = actor.owned_goal_queue(0).unwrap();
+            if installed {
+                assert_eq!(queue.goals.len(), 1);
+                assert!(matches!(world.goals().kind_state(queue.goals[0]), Some(GoalKind::Calamity(_))));
+            } else {
+                assert!(queue.goals.is_empty());
+            }
+            let after = world.units().holders(world.units().id_of_handle(target).unwrap()).unwrap();
+            assert_eq!(after, before + u32::from(targeted));
+        });
+        retire(&store, player);
+    }
+}
+
 fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
     use ee_sim::{
         ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
