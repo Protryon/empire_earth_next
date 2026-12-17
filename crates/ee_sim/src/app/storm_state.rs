@@ -42,7 +42,7 @@ pub(super) fn later_in(world: &crate::World, time: u32, delay: f32) -> u32 {
     // A draw observer can change game speed before the deadline is set.
     let speed = match WorldView::from_world(world) {
         Some(view) => view.game_speed(),
-        None => world.shared.clock.standalone_speed().expect("published or standalone storm clock"),
+        None => world.standalone_speed().expect("published or standalone storm clock"),
     };
     time.wrapping_add(ee_base::math::um::lrintf(speed * delay) as u32)
 }

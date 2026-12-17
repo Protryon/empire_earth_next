@@ -35,7 +35,7 @@ impl StormSchedule {
             return Err(Error::Failed);
         }
         let map = world.map().ok_or(Error::Failed)?;
-        if world.shared.clock.standalone_speed().is_none() || search_terrain(world).is_none() {
+        if world.standalone_speed().is_none() || search_terrain(world).is_none() {
             return Err(Error::Failed);
         }
         let mut ids = BTreeSet::new();

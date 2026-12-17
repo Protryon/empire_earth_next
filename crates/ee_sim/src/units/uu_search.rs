@@ -556,7 +556,7 @@ enum SearchGrid {
 impl SearchGrid {
     fn read(world: &crate::World, area: [i32; 4]) -> Self {
         let publication = crate::world::view::WorldPublication::from_world(world).read();
-        let standalone = publication.view().is_none().then(|| world.shared.clock.standalone_snapshot()).flatten();
+        let standalone = publication.view().is_none().then(|| world.standalone_physics()).flatten();
         if let Some(physics) = standalone {
             let regions =
                 world.map().and_then(|m| m.unit_regions_ref()).filter(|r| r.size() > 0).map(|r| r.search_window(area));

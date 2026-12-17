@@ -97,7 +97,7 @@ impl AreaCheckpoint {
                 units.insert(ids.saved(world, unit.as_handle())?, c);
             }
         }
-        let mut checkpoint = Self { elapsed_ms: world.shared.clock.saved().mAreaEffectsClock, ..Self::default() };
+        let mut checkpoint = Self { elapsed_ms: world.saved_physics().mAreaEffectsClock, ..Self::default() };
         let mut slots = BTreeMap::new();
         let mut collect = |items: &[AreaEffectHandle]| -> Result<Vec<u32>, Error> {
             items

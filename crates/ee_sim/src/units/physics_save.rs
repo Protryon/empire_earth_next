@@ -258,12 +258,31 @@ impl SessionClock {
 }
 
 impl crate::World {
-    /// Read the authoritative record without locking the observer snapshot.
-    /// Include ordered live inputs still pending at this boundary.
-    pub fn saved_physics(&self) -> EeUnitsPhysicsSaved {
+    fn sampled_timing(&self) -> ClockState {
         let mut state = self.timing;
         state.apply_pending_daylight(self.shared.clock.daylight.load(Ordering::Acquire));
-        state.saved
+        state
+    }
+
+    /// Include live inputs at this boundary without consuming them.
+    pub fn saved_physics(&self) -> EeUnitsPhysicsSaved {
+        self.sampled_timing().saved
+    }
+
+    pub(crate) fn standalone_speed(&self) -> Option<f32> {
+        self.timing.standalone_speed
+    }
+
+    pub(crate) fn standalone_time_and_speed(&self) -> Option<(u32, f32)> {
+        Some((self.timing.saved.mGameTime as u32, self.timing.standalone_speed?))
+    }
+
+    pub(crate) fn standalone_physics(&self) -> Option<EeUnitsPhysicsSaved> {
+        self.standalone_speed().map(|_| self.saved_physics())
+    }
+
+    pub(crate) fn simulation_clock(&self) -> Option<EeUnitsPhysicsSaved> {
+        self.sampled_timing().simulation_snapshot(self.shared.clock.published_time.game_ms().is_some())
     }
 
     pub(crate) fn update_physics<R>(&mut self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved) -> R) -> R {

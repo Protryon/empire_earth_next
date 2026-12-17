@@ -35,7 +35,7 @@ impl World {
     pub fn checkpoint_clock(&self) -> Result<Vec<u8>, &'static str> {
         self.check_pending_load()?;
         let clock = &self.shared.clock;
-        let timing = clock.read_state(|state| state.checkpoint_timing(clock.published_time.game_ms().is_some()))?;
+        let timing = self.sampled_timing().checkpoint_timing(clock.published_time.game_ms().is_some())?;
         let image = ClockImage {
             timing,
             seed: self.shared.random.seed(),

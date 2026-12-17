@@ -59,7 +59,7 @@ impl ChecksumParts {
             units,
             diagnostics,
             groups,
-            tick: world.shared.clock.saved().mCurrentTick,
+            tick: world.saved_physics().mCurrentTick,
             seed: world.shared.random.seed(),
             processed,
             ai,
@@ -116,7 +116,7 @@ mod tests {
         let other = World::new();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mCurrentTick: 7,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.shared.random.set_seed(u32::MAX);
         other.shared.random.set_seed(19);

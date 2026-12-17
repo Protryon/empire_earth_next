@@ -683,7 +683,7 @@ impl World {
     pub(crate) fn game_time_ms(&self) -> u32 {
         match crate::world::WorldView::from_world(self) {
             Some(view) => view.game_time() as u32,
-            None => self.shared.clock.standalone_time_and_speed().map_or(0, |(time, _)| time),
+            None => self.standalone_time_and_speed().map_or(0, |(time, _)| time),
         }
     }
 

@@ -371,7 +371,7 @@ impl super::step::UnitStep<'_> {
             input.scale = stats.fields.mScale;
             input.turn_rate = stats.fields.mTurretMaxAngularVelocity;
         }
-        input.tick_seconds = self.world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds);
+        input.tick_seconds = self.world.simulation_clock().map_or(0., |p| p.mTickSeconds);
         input.location = unit.physical_model.location.m;
         let mut parts: Vec<_> = mounts
             .iter()
@@ -499,7 +499,7 @@ impl RippleStep {
                 return None;
             }
             let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
-            let tick = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mTickTimeMs);
+            let tick = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
             let effect =
                 target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
             let model = super::host_fwd::UnitModel::linked(world, Some(unit));

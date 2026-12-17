@@ -70,7 +70,7 @@ impl<'w> Roster<'w> {
         if world.ai_schedule.installed {
             return Some(Self::Installed(world));
         }
-        world.shared.clock.standalone_speed().map(|_| Self::Installed(world))
+        world.standalone_speed().map(|_| Self::Installed(world))
     }
 
     pub(super) fn num_players(self) -> u64 {
@@ -100,7 +100,7 @@ impl<'w> Roster<'w> {
     pub(super) fn time(self) -> i32 {
         match self {
             Self::Published(view) => view.game_time() as i32,
-            Self::Installed(world) => world.shared.clock.saved().mGameTime,
+            Self::Installed(world) => world.saved_physics().mGameTime,
         }
     }
 }

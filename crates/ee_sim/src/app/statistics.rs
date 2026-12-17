@@ -63,7 +63,7 @@ impl<'session> ScoreSheet<'session> {
         random: &'session RandomStream,
     ) -> Self {
         assert!(std::ptr::eq(random, world.shared.random.as_ref()), "score session changed");
-        let time = world.shared.clock.saved().mGameTime as u32;
+        let time = world.saved_physics().mGameTime as u32;
         let (players, slots) = roster
             .iter()
             .map(|&handle| {
@@ -119,7 +119,7 @@ impl FinalScores<'_> {
             *pl.stats_store = data.stats;
             pl.saved.mResourceCaps = data.caps;
         }
-        let time = world.shared.clock.saved().mGameTime as u32;
+        let time = world.saved_physics().mGameTime as u32;
         let records = self
             .scores
             .records
