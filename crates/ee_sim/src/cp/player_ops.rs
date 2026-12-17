@@ -294,13 +294,26 @@ pub(crate) struct CivilizationMap {
 }
 
 impl CivilizationMap {
-    pub fn read(world: &crate::World, player: u64) -> Self {
+    pub fn for_new_game(world: &crate::World, player: u64) -> Option<Self> {
+        let map = match crate::world::WorldView::from_world(world) {
+            Some(header) => {
+                if header.lobby_options().get().mLoadType != 0 {
+                    return None;
+                }
+                header.map()
+            }
+            None => {
+                if world.standalone_options.as_ref().is_some_and(|options| options.mLoadType != 0) {
+                    return None;
+                }
+                crate::world::MapView::from_world(world)
+            }
+        };
         let player = world.player_by_handle(player).expect("registered player");
         let epoch = player
             .objects
             .mTechnologies
             .map_or(super::events::CP_TECH_NONE, |id| world.tech().tree_fields(id).mCurrentEpoch);
-        let map = crate::world::WorldView::from_world(world).and_then(|header| header.map());
         let (waterless, space) = map
             .map(|view| {
                 let map = view.as_map();
@@ -308,7 +321,7 @@ impl CivilizationMap {
                 (flags & MAP_WATERLESS == MAP_WATERLESS, map.terrain.is_space_map())
             })
             .unwrap_or_default();
-        Self { epoch, waterless, space }
+        Some(Self { epoch, waterless, space })
     }
 }
 
