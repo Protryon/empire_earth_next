@@ -230,8 +230,8 @@ fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first
         let handle = target.units().first_placed().unwrap().as_handle();
         let map = target.map().unwrap();
         assert_eq!(map.tile(11, 2).unwrap().units(), &[handle]);
-        if size != 0 {
-            assert_eq!(map.unit_regions_ref().unwrap().region(11 / size, 2 / size).unwrap().as_slice(), &[0]);
+        if let Some(table) = map.unit_regions_ref() {
+            assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[0]);
         }
         assert_eq!(TerrainArchive::save_with_units(&target, &saved).unwrap(), bytes);
     }

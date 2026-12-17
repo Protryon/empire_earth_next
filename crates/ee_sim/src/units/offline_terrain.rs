@@ -90,7 +90,7 @@ impl<'a> TerrainArchive<'a> {
     /// Save a dense row-major map installed with StormTerrain. Terrain alone
     /// cannot restore placement, so reject any occupied lists.
     pub fn save(world: &World) -> Result<Vec<u8>> {
-        Self::save_grid(world, false)
+        Self::save_grid(world, None)
     }
 
     /// UnitArchive is the sole owner of placement order. Revalidate it on
@@ -100,10 +100,12 @@ impl<'a> TerrainArchive<'a> {
         if occupied && (units.player().is_some() || UnitArchive::capture(world)? != *units) {
             return Err("occupied terrain requires a matching full unit archive");
         }
-        Self::save_grid(world, occupied)
+        Self::save_grid(world, Some(units))
     }
 
-    fn save_grid(world: &World, occupied: bool) -> Result<Vec<u8>> {
+    fn save_grid(world: &World, units: Option<&UnitArchive>) -> Result<Vec<u8>> {
+        let occupied = units.and_then(UnitArchive::placement_dimensions).is_some();
+        let seat = units.and_then(UnitArchive::player);
         if WorldView::from_world(world).is_some() || world.path_manager.is_none() {
             return Err("expected standalone terrain");
         }
@@ -121,10 +123,14 @@ impl<'a> TerrainArchive<'a> {
         }
         routes(world, terrain)?;
         if !occupied
-            && (world.units().chain_first.is_some()
+            // Other seats can own an external x chain with no tile occupancy.
+            // The caller rebuilds those identities before installing the map.
+            // Actual tile and region membership always requires the full archive.
+            && ((seat.is_none() && world.units().chain_first.is_some())
                 || world.units().entries().any(|(_, entry)| {
                     let unit = &entry.unit;
-                    unit.rts.mTile.is_some() || unit.tile_node.is_some() || unit.rts.mTileNode.is_some()
+                    let external = seat.zip(unit.rts.mPlayer).is_some_and(|(saved, owner)| owner != saved);
+                    unit.rts.mTile.is_some() || (!external && (unit.tile_node.is_some() || unit.rts.mTileNode.is_some()))
                 }))
         {
             return Err("unit placement requires a full archive");
