@@ -860,6 +860,33 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
 }
 
 #[test]
+fn cloak_checkpoint_resumes_the_original_countdown_and_releases_the_restored_generator() {
+    use ee_sim::tech::{area_records::AreaCheckpoint, calamity_record::CalamityCheckpoint};
+    let live = Session::with_cloaking();
+    live.cast_global();
+    live.advance_casts(7.);
+    live.check_cloaking(true);
+    let bytes = live.store.inspect(AreaCheckpoint::capture).unwrap().encode().unwrap();
+    let spells = live.store.inspect(CalamityCheckpoint::capture).unwrap();
+    let replay = Session::with_cloaking();
+    replay.store.update(|world| {
+        // The unit archive owns gameplay flags, not effect references.
+        world.units_mut().get_mut(replay.ids[0]).unwrap().complex.mCloaked = 1;
+        spells.restore(world).unwrap();
+    });
+    AreaCheckpoint::decode(&bytes).unwrap().restore(&replay.store).unwrap();
+    assert_eq!(replay.store.inspect(AreaCheckpoint::capture).unwrap().encode().unwrap(), bytes);
+    assert!(replay.store.update(World::take_outputs).is_none());
+    for session in [&live, &replay] {
+        session.check_cloaking(true);
+        session.advance_casts(2.);
+        session.check_cloaking(true);
+        session.advance_casts(1.);
+        session.check_cloaking(false);
+    }
+}
+
+#[test]
 fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     use ee_sim::tech::area_records::AreaVariant;
 

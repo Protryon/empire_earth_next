@@ -2,6 +2,10 @@
 //! address in lists and save records. Only the two tables below allocate these addresses.
 //! The links inside a record are typed handles, never followed by the store.
 
+#[path = "area_checkpoint.rs"]
+mod checkpoint;
+pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
+
 use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use std::collections::BTreeMap;
 use std::sync::Mutex;

@@ -3,12 +3,15 @@
 //! changes such as sight bonuses. No Start, payment or media is replayed.
 
 use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
-use crate::ids::{SavedUnitId, UnitId};
+use crate::ids::SavedUnitId;
+#[cfg(test)]
+use crate::ids::UnitId;
 use crate::tech::{
     calamity_disease::ticking_helper,
     contagion_save::EeContagionHelperFields,
     contagion_store::{self, EeContagionManager},
 };
+use crate::world::unit::{SavedUnitError, UnitsById};
 use crate::World;
 use ee_base::math::types::{Ge3DPoint, GeRectangle};
 use std::collections::BTreeMap;
@@ -57,34 +60,13 @@ pub enum CalamityCheckpointError {
 
 use CalamityCheckpointError as Error;
 
-// Player buckets exclude dying units. Scan the arena once so a retained
-// dying unit is still available and duplicate IDs cannot bind by chance.
-struct UnitsById(BTreeMap<SavedUnitId, Option<UnitId>>);
-
-impl UnitsById {
-    fn read(world: &World) -> Self {
-        let mut ids = BTreeMap::new();
-        for (key, unit) in world.units().iter() {
-            let id = SavedUnitId::new(unit.rts.mUnitID);
-            if id.raw() != u32::MAX {
-                ids.entry(id).and_modify(|slot| *slot = None).or_insert(Some(key));
-            }
+impl From<SavedUnitError> for Error {
+    fn from(value: SavedUnitError) -> Self {
+        match value {
+            SavedUnitError::Unregistered => Self::UnregisteredUnit,
+            SavedUnitError::Missing(id) => Self::MissingUnit(id),
+            SavedUnitError::Ambiguous(id) => Self::AmbiguousUnit(id),
         }
-        Self(ids)
-    }
-
-    fn resolve(&self, id: SavedUnitId) -> Result<UnitId, Error> {
-        self.0.get(&id).ok_or(Error::MissingUnit(id))?.ok_or(Error::AmbiguousUnit(id))
-    }
-
-    fn saved(&self, world: &World, handle: u64) -> Result<SavedUnitId, Error> {
-        let unit = world.units().get_by_handle(handle).ok_or(Error::UnregisteredUnit)?;
-        if unit.rts.mUnitID == u32::MAX {
-            return Err(Error::UnregisteredUnit);
-        }
-        let id = SavedUnitId::new(unit.rts.mUnitID);
-        self.resolve(id)?;
-        Ok(id)
     }
 }
 
