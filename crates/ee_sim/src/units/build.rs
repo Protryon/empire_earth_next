@@ -1840,6 +1840,14 @@ pub(crate) mod tests {
         assert_eq!(release.unit, target);
         assert!(matches!(world.goals().get_raw(second).unwrap().state, GoalKind::Empty));
         assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 0);
+        // LastDereference keeps the final holder visible through model cleanup.
+        assert_eq!(world.units().holders(key), Some(1));
+        let crate::units::cu_records::Release::Complex(model) = release.release else {
+            panic!("a complex building must release its model first");
+        };
+        let mut step = crate::units::step::UnitStep::for_tick(&mut world, target);
+        let cleared = crate::units::cu_small::ModelPlacement::cleared();
+        assert_eq!(model.finish_free_node(&mut step, cleared, true), Ok(true));
         assert_eq!(world.units().holders(key), Some(0));
     }
 
