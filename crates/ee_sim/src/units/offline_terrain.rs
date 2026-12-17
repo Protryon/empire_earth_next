@@ -9,7 +9,9 @@ use super::{
 use crate::{
     astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable},
-        cm_io, pm,
+        cm_io,
+        continent_grid::TilePoint,
+        objects, pm, sectors,
         world_view::search_terrain,
     },
     ids::PlayerId,
@@ -45,6 +47,110 @@ fn layout(map: &Map) -> Result<(usize, usize)> {
     Ok((size, count))
 }
 
+/// Sector IDs describe a rectangular grid. Sub-sector IDs instead come
+/// from an independent allocator and can cross that grid's numbering.
+fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result<Vec<u64>> {
+    let sectors = terrain.table(EeAStarCmTable::PathSectors);
+    let subs = terrain.table(EeAStarCmTable::PathSubSectors);
+    let areas = world.areas();
+    let size = terrain.sector_size;
+    if size < 0 || sectors.len() > usize::from(u16::MAX) + 1 || subs.len() > usize::from(u16::MAX) + 1 {
+        return Err("invalid sector dimensions");
+    }
+    if size > 0 {
+        let count = sectors::sectors_per_side(side, size);
+        if size.checked_mul(size) != Some(terrain.sector_area)
+            || (terrain.sectors_x, terrain.sectors_y) != (count, count)
+            || sectors.len() != 1 + (count as usize).pow(2)
+            || usize::from(terrain.last_sub_sector_id) + 1 != subs.len()
+            || usize::from(terrain.next_path_area_id) != terrain.table(EeAStarCmTable::PathAreas).len()
+        {
+            return Err("invalid path sector grid");
+        }
+    }
+    let mut parents = vec![0; subs.len()];
+    for (id, &handle) in sectors.iter().enumerate().skip(1) {
+        let sector = areas.sector(handle).ok_or("missing storm sector")?;
+        let lists = &sector.lists;
+        if usize::from(sector.id) != id
+            || !(0..side).contains(&sector.center.x)
+            || !(0..side).contains(&sector.center.y)
+            || lists.sub_sectors.is_empty()
+            || lists.sub_sectors.windows(2).any(|w| w[0].id >= w[1].id)
+            || lists
+                .neighbors
+                .iter()
+                .any(|&h| areas.continent(h).is_none_or(|c| terrain.continent_of_id(c.rec.id) != h))
+            || lists.path_area_ids.windows(2).any(|w| w[0] >= w[1])
+            || lists.path_area_ids.iter().any(|&path| {
+                let h = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(path));
+                areas.path_area(h).is_none_or(|p| p.rec.id != path || !p.rec.sector_ids().contains(&sector.id))
+            })
+        {
+            return Err("invalid sector membership");
+        }
+        if size > 0 {
+            let index = id as i32 - 1;
+            let rect = sectors::sector_rect(index / terrain.sectors_x, index % terrain.sectors_x, size, side);
+            let bounds = &sector.bounds;
+            if (bounds.left, bounds.top, bounds.right, bounds.bottom) != (rect.left, rect.top, rect.right, rect.bottom)
+            {
+                return Err("invalid sector bounds");
+            }
+        }
+        for child in &lists.sub_sectors {
+            let index = usize::from(child.id);
+            if child.sub == 0 || subs.get(index) != Some(&child.sub) || parents[index] != 0 {
+                return Err("invalid sub-sector membership");
+            }
+            parents[index] = handle;
+        }
+    }
+    Ok(parents)
+}
+
+/// Storm-only maps omit the native sector geometry and sparse tile sets.
+/// For complete path maps the sets and column-major grid must agree exactly.
+fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<()> {
+    let areas = world.areas();
+    let subs = terrain.table(EeAStarCmTable::PathSubSectors);
+    let continents =
+        terrain.continent_ids.as_deref().filter(|c| c.len() == grid.len()).ok_or("missing continent grid")?;
+    let side = terrain.width as usize;
+    let mut counts = vec![0; subs.len()];
+    for (i, &id) in grid.iter().enumerate() {
+        let point = TilePoint { x: (i / side) as i32, y: (i % side) as i32 };
+        let handle = subs[usize::from(id)];
+        if objects::inspect_sub_in(world, handle, |sub, tiles| {
+            sub.sector == terrain.sector_at(point.x, point.y)
+                && sub.continent_id == continents[i]
+                && tiles.set.contains(point)
+        }) != Some(true)
+        {
+            return Err("invalid sub-sector tile");
+        }
+        counts[usize::from(id)] += 1;
+    }
+    for (id, &handle) in subs.iter().enumerate().skip(1) {
+        if objects::inspect_sub_in(world, handle, |sub, tiles| {
+            let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
+            counts[id] > 0
+                && sub.num_tiles == counts[id]
+                && tiles.set.size() == counts[id]
+                && tiles.set.contains(TilePoint { x: sub.location.x, y: sub.location.y })
+                && terrain.continent_of_id(sub.continent_id) != 0
+                && areas
+                    .path_area(path)
+                    .is_some_and(|p| p.rec.id == sub.path_area_id && p.rec.continent_id == sub.continent_id)
+                && areas.sector(sub.sector).is_some_and(|s| s.lists.path_area_ids.contains(&sub.path_area_id))
+        }) != Some(true)
+        {
+            return Err("invalid sub-sector path area");
+        }
+    }
+    Ok(())
+}
+
 fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let map = world.map().ok_or("missing terrain map")?;
     let side = map.rts.mSize as u32;
@@ -54,25 +160,35 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     if (terrain.width, terrain.height) != (side, side)
         || grid.len() != map.grid_len()
         || grid.iter().any(|&id| id == 0 || usize::from(id) >= subs.len())
-        || sectors.len() != subs.len()
         || subs.first() != Some(&0)
         || sectors.first() != Some(&0)
     {
         return Err("invalid storm routing grid");
     }
     let areas = world.areas();
+    let parents = sector_parents(world, terrain, map.rts.mSize)?;
+    let known = |h| areas.sub(h).is_some_and(|n| subs.get(usize::from(n.id)) == Some(&h));
     for (id, &handle) in subs.iter().enumerate().skip(1) {
         let sub = areas.sub(handle).ok_or("missing storm sub-sector")?;
-        let sector = areas.sector(sub.sector).ok_or("missing storm sector")?;
         if usize::from(sub.id) != id
-            || sub.id != sector.id
-            || sectors[id] != sub.sector
+            || sub.sector == 0
+            || parents[id] != sub.sector
             || !(0..17).contains(&sub.kind)
-            || [sector.center, sub.location].iter().any(|p| map.tile(i64::from(p.x), i64::from(p.y)).is_none())
-            || sub.lists.neighbors.iter().any(|&h| areas.sub(h).is_none_or(|n| subs.get(usize::from(n.id)) != Some(&h)))
+            || map.tile(i64::from(sub.location.x), i64::from(sub.location.y)).is_none()
+            || sub.lists.neighbors.iter().any(|&h| !known(h))
+            || sub.lists.links.windows(2).any(|w| w[0].id > w[1].id)
+            || sub.lists.links.iter().any(|link| {
+                let other = terrain.sub_sector_of_id(link.id);
+                other == 0
+                    || !sub.lists.neighbors.contains(&other)
+                    || [link.first, link.second].iter().any(|&h| h != 0 && !known(h))
+            })
         {
             return Err("invalid storm sector link");
         }
+    }
+    if terrain.sector_size > 0 {
+        path_tiles(world, terrain, grid)?;
     }
     let continents = terrain.table(EeAStarCmTable::Continents);
     if continents.len() < 2
@@ -318,7 +434,14 @@ impl<'a> TerrainArchive<'a> {
         let result =
             terrain.restore_loaded_in(world, self.regions).ok_or("invalid continent regions").and_then(|loaded| {
                 terrain.finish_region_restore(loaded);
-                routes(world, &terrain)
+                routes(world, &terrain)?;
+                // The game loader tolerates unknown optional corners by
+                // replacing them with null, and ignores duplicate map keys.
+                // A portable archive must retain every encoded link.
+                if cm_io::write_regions_in(world, &terrain) != self.regions {
+                    return Err("noncanonical terrain regions");
+                }
+                Ok(())
             });
         if let Err(error) = result {
             // The native loader stages areas as it reads. Only our own map
