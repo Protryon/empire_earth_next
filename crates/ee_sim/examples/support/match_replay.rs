@@ -2,7 +2,7 @@
 //! Persist the changing ledger alongside the production manager bytes.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
-use ee_sim::units::tick_driver::offline::Inputs;
+use ee_sim::units::tick_driver::offline::{Inputs, Server};
 pub(super) const END: u32 = 4096;
 
 pub(super) struct Match {
@@ -46,29 +46,21 @@ fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> {
+pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Result<Match> {
     fn section(bytes: &[u8]) -> io::Result<(&[u8], &[u8])> {
         let (len, rest) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
         rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData.into())
     }
-    let mut cursor = Cursor::default();
-    let saved = if let Some(bytes) = saved {
-        let (input, rest) = section(bytes)?;
-        cursor = Cursor::restore(input).map_err(|_| io::ErrorKind::InvalidData)?;
-        Some(rest)
+    let (saved, ai, restored) = if let Some((bytes, server)) = saved {
+        let (scenario, ai) = section(bytes)?;
+        if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        (Some(scenario), Some(ai), Some(server))
     } else {
-        None
-    };
-    // This driver also supports a connected physics fixture. Remove
-    // publication here so the match can only use installed inputs.
-    driver.store.shared().clock.retire();
-    let (saved, ai, projectiles, weather) = if let Some(bytes) = saved {
-        let (scenario, rest) = section(bytes)?;
-        let (ai, rest) = section(rest)?;
-        let (projectiles, weather) = section(rest)?;
-        (Some(scenario), Some(ai), Some(projectiles), Some(weather))
-    } else {
-        (None, None, None, None)
+        driver.store.shared().clock.retire();
+        (None, None, None)
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
         let mut second = Box::new(Player::new_computer());
@@ -134,11 +126,12 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
     })?;
     // The opponent validates restored danger layers against this terrain.
-    let climate = Climate::install(&driver.store, weather)?;
+    let (climate, cursor) = if let Some(server) = restored {
+        (Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? }, server.cursor)
+    } else {
+        (Climate::install(&driver.store, None)?, Cursor::default())
+    };
     let opponent = Opponent::install(&driver.store, ai)?;
-    if let Some(bytes) = projectiles {
-        driver.store.update(|world| world.restore_projectiles(bytes)).map_err(|_| io::ErrorKind::InvalidData)?;
-    }
     Ok(Match { round, opponent, climate, cursor })
 }
 
@@ -149,19 +142,18 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         bytes.extend(manager_save_bytes(world.scenario_mut(), round.victory.manager).unwrap());
         bytes
     });
-    let input = state.cursor.checkpoint().map_err(io::Error::other)?;
-    let mut payload = (input.len() as u32).to_le_bytes().to_vec();
-    payload.extend(input);
+    let server = Server {
+        cursor: state.cursor.clone(),
+        weather: Some(state.climate.manager()),
+        time_of_day: driver.time_of_day,
+        yaw: driver.yaw,
+    };
+    let turn = server.checkpoint_turn(&driver.store).map_err(io::Error::other)?;
+    let mut payload = (turn.len() as u32).to_le_bytes().to_vec();
+    payload.extend(turn);
     payload.extend((scenario.len() as u32).to_le_bytes());
     payload.extend(scenario);
-    let ai = state.opponent.save()?;
-    payload.extend((ai.len() as u32).to_le_bytes());
-    payload.extend(ai);
-    let projectiles =
-        driver.store.inspect(|world| world.checkpoint_projectiles()).map_err(|_| io::ErrorKind::InvalidData)?;
-    payload.extend((projectiles.len() as u32).to_le_bytes());
-    payload.extend(projectiles);
-    payload.extend(state.climate.save(&driver.store)?);
+    payload.extend(state.opponent.save()?);
     Ok(payload)
 }
 

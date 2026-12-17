@@ -7,7 +7,7 @@ use ee_sim::world::{game_hooks::WorldStore, Map};
 use ee_sim::World;
 use std::io;
 
-const MANAGER: usize = 1;
+pub(super) const MANAGER: usize = 1;
 
 pub(super) fn install_map(world: &mut World) {
     let mut map = Box::new(Map::new(1.));
@@ -43,7 +43,7 @@ pub(super) fn install_terrain(owner: &WorldStore) -> std::sync::Arc<ee_sim::asta
 }
 
 pub struct Climate {
-    manager: WeatherManager,
+    pub(super) manager: WeatherManager,
 }
 
 fn invalid(_: ee_base::fs::Error) -> io::Error {

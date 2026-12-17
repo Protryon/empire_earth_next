@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x04";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x05";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -63,13 +63,18 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         (Driver::restore(archive), None)
     } else {
         let (length, rest) = snapshot.split_first_chunk::<4>().ok_or_else(invalid)?;
-        let (clock, state) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
+        let (turn, state) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
         let driver = Driver::new(1);
-        let shared = driver.store.shared();
-        shared.clock.retire();
-        shared.restore_clock(clock).map_err(io::Error::other)?;
+        driver.store.shared().clock.retire();
+        // The fixture has no shots or casts attached to the opponent.
+        // All other units and terrain must be installed before turn restore.
+        driver.store.update(super::climate::install_map);
+        super::climate::install_terrain(&driver.store);
+        let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
+        let server = ee_sim::units::tick_driver::offline::Server::restore_turn(&driver.store, turn, Some(weather))
+            .map_err(io::Error::other)?;
         let driver = driver.restore_state(archive);
-        let round = match_replay::setup(&driver, Some(state))?;
+        let round = match_replay::setup(&driver, Some((state, server)))?;
         (driver, Some(round))
     };
     if driver.store.shared().clock.saved().mNumTicksDone != start {
@@ -149,10 +154,7 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
             let end = checkpoints.get(index + 1).copied().unwrap_or(ticks);
             let mut snapshot = Vec::new();
             let archive = if let Some(state) = &round {
-                let clock = reference.store.shared().checkpoint_clock().map_err(io::Error::other)?;
-                snapshot.extend((clock.len() as u32).to_le_bytes());
-                snapshot.extend(clock);
-                snapshot.extend(match_replay::save(&reference, state)?);
+                snapshot = match_replay::save(&reference, state)?;
                 reference.checkpoint_state(&frame, Archive { words: Default::default(), seed: 0 })
             } else {
                 reference.checkpoint(&frame)

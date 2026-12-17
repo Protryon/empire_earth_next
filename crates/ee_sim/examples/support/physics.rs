@@ -104,8 +104,8 @@ pub(super) struct Driver {
     ambient: [u64; 2],
     technology: TechNodeId,
     effects: EffectStore,
-    time_of_day: f32,
-    yaw: f32,
+    pub(super) time_of_day: f32,
+    pub(super) yaw: f32,
     next_environment: u32,
 }
 
