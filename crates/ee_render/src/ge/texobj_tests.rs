@@ -278,14 +278,14 @@ impl Replay {
         }
     }
 
-    fn load(&mut self, obj: usize, l: TextureLoad<'_>, screen: usize) -> i32 {
+    fn load(&mut self, obj: usize, l: TextureLoad<'_, usize>, screen: usize) -> i32 {
         let o = tok(obj);
         let d = l.description;
         let want = cat(&[
             b"TexLoad ",
             &o,
             b" ",
-            &tok(l.file),
+            &tok(*l.file),
             b" ",
             &tok(screen),
             format!(" mips {} drop {} ff {} desc ", l.create_mipmaps as u8, l.num_mip_levels_to_drop, l.frame_format)
@@ -520,6 +520,7 @@ fn stage_index(setting: StageSetting) -> (usize, u32) {
 
 impl ManagerHost for Mock {
     type Lock = usize;
+    type File = usize;
 
     fn lock_create(&self) -> usize {
         id(&replay().expect_answer(b"LockCreate")[0])
@@ -572,7 +573,7 @@ impl ManagerHost for Mock {
         r.expect(&cat(&[b"TexDereference ", &tok(texture)]));
         r.nested();
     }
-    fn texture_load(&self, texture: usize, load: TextureLoad<'_>, screen: usize) -> i32 {
+    fn texture_load(&self, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
         replay().load(texture, load, screen)
     }
     fn texture_facts(&self, texture: usize) -> TextureFacts {

@@ -58,10 +58,10 @@ pub(crate) fn list_screen(owner: usize, listed: bool) {
 #[cfg(test)]
 static TEST_CAPTURE: Mutex<CaptureState> = Mutex::new(CaptureState { captured: 0, first_attached: false });
 
-/// `sScreens[index]` (NULL past the list).
+/// `sScreens[index]`'s owner number (0 past the list).
 #[cfg(test)]
-pub fn screen_at(index: usize) -> H {
-    SCREENS.lock().unwrap().get(index).map_or(NULL, |s| core::ptr::without_provenance_mut(*s))
+pub fn screen_at(index: usize) -> usize {
+    SCREENS.lock().unwrap().get(index).copied().unwrap_or(0)
 }
 
 /// `sScreens.size()`.
@@ -333,22 +333,22 @@ pub fn create_window<C: WindowCalls>(
 }
 
 #[cfg(not(test))]
-pub use ffi::*;
+pub use platform::*;
 
 #[cfg(not(test))]
-mod ffi {
+mod platform {
     use super::*;
     /// The game's side of `CreateAWindow`: the window's constructor (a `GEWindow` over the platform window) and the
     /// failure's debug line (the platform's error).
-    pub type EeDx7NewWindowFn = fn(window: H, width: u32, height: u32, style: u32) -> H;
-    pub type EeDx7WindowErrorFn = fn(error: &str);
+    pub type NewWindowFn = fn(window: H, width: u32, height: u32, style: u32) -> H;
+    pub type WindowErrorFn = fn(error: &str);
 
     use ee_base::plat_winit::{self as plat, GameWindow};
 
     struct PlatWindowCalls<'a> {
         title: &'a str,
-        new_window: EeDx7NewWindowFn,
-        error: EeDx7WindowErrorFn,
+        new_window: NewWindowFn,
+        error: WindowErrorFn,
         last_error: String,
     }
 
@@ -387,7 +387,7 @@ mod ffi {
     /// `DX7Screen::CreateAWindow(inOrigin, inWidth, inHeight, inClassName, inTitle, outWindow, inStyle, inParent)` (the
     /// class name and the parent are unused, as they were).
     #[allow(clippy::too_many_arguments)]
-    pub fn ee_dx7sc_create_window(
+    pub fn create_platform_window(
         sim: bool,
         x: f32,
         y: f32,
@@ -396,8 +396,8 @@ mod ffi {
         title: &str,
         style: u32,
         out_window: &mut H,
-        new_window: EeDx7NewWindowFn,
-        error: EeDx7WindowErrorFn,
+        new_window: NewWindowFn,
+        error: WindowErrorFn,
     ) -> i32 {
         let mut calls = PlatWindowCalls { title, new_window, error, last_error: String::new() };
         create_window(&mut calls, sim, x, y, width, height, style, out_window)
