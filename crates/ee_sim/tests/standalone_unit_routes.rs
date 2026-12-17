@@ -337,6 +337,25 @@ fn member_path_phases_survive_without_the_original_formation() {
 }
 
 #[test]
+fn a_tagged_member_location_requires_a_nonzero_known_phase() {
+    let (mut world, key) = issued_route();
+    let last = world.units().get(key).unwrap().owned_goal_queue(1).unwrap().goals[0];
+    let ee_sim::world::GoalKind::Location(goal) = &mut world.goals_mut().get_raw_mut(last).unwrap().state else {
+        unreachable!()
+    };
+    goal.group_path_state = 2;
+    let mut bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
+    // This route ends in the second queue's phase byte and common flags.
+    let phase = bytes.len() - 2;
+    assert_eq!(bytes[phase], 2);
+    UnitArchive::decode(&bytes).unwrap();
+    for invalid in [0, 5, u8::MAX] {
+        bytes[phase] = invalid;
+        assert_eq!(UnitArchive::decode(&bytes).unwrap_err(), "invalid queued goals");
+    }
+}
+
+#[test]
 fn refuse_partial_shared_or_grouped_orders_and_changed_goal_identity() {
     let (mut world, key) = issued_route();
     let archive = UnitArchive::capture(&world).unwrap();
