@@ -126,15 +126,7 @@ impl NativePlayerState {
             let (upgrade, table, data) = world.upgrade_with_data_mut(link).ok_or("missing native upgrade")?;
             let classes = upgrade.linked_classes(table);
             let base = classes.0.ok_or("unbound native upgrade")?;
-            // CanImprove admits the purchase at level == mMaxLevel. A
-            // saved record already includes that last purchase (levels
-            // start at one), e.g. Tower with max 1 and range level 2.
-            let cap = data
-                .upgrade_by_addr(base.links.mImprovements.raw())
-                .map_or(1, |row| row.mMaxLevel.saturating_add(1).max(1));
-            if input.levels.iter().any(|&level| !(1..=cap).contains(&level)) {
-                return Err("invalid native upgrade level");
-            }
+            input.check_levels(data.upgrade_by_addr(base.links.mImprovements.raw()).map_or(0, |row| row.mMaxLevel))?;
             upgrade.name_mut().assign_bytes(&input.name);
             upgrade.levels = input.levels;
             // As in Load, discard the saved price and recalculate it using the matched class data.
