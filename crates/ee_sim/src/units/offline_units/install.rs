@@ -42,6 +42,9 @@ impl UnitArchive {
         if self.player.is_none() && !world.goals().is_empty() {
             return Err("destination has live goals");
         }
+        if self.player.is_none() && world.units().active_resource_users().next().is_some() {
+            return Err("destination has resource claims");
+        }
         self.queued.check_content(world, self, None)?;
         if !super::Activity::capture(world, self.player)?.is_empty() {
             return Err("destination has pending unit activity");
@@ -132,6 +135,7 @@ impl UnitArchive {
                 order.attach(world, &ids);
             }
             if self.player.is_none() {
+                self.restore_resources(world, &ids, None);
                 self.queued.apply(world, &ids);
             }
         }
