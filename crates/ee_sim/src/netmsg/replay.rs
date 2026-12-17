@@ -36,6 +36,14 @@ pub enum Supplement<'a> {
     Chat(&'a [u8]),
     /// Captured editor mode. Modes other than 9 and 10 do not edit a sphere.
     CollisionMode(i32),
+    /// For a grant, capture the wire name or, when resource is nonzero,
+    /// its resolved localized replacement. Replay has no string catalog.
+    Civilization {
+        name: &'a [u8],
+        resource: i32,
+        can_buy: bool,
+        allow_custom: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -214,6 +222,27 @@ impl Message<'_> {
             Some(AcceptedEdit::Resign(order)) => {
                 let Some(victory) = rules.victory else { return false };
                 store.update(|world| order.apply_offline(world, victory.input(world)));
+            }
+            // A remote request is answered by the server. Only the recorded
+            // approval commits upgrades. Never generate a second response.
+            None if self.kind == t::CIV_UPGRADES_REQUESTED => {}
+            None if self.kind == t::CIV_UPGRADES_PURCHASED => {
+                use crate::tech::{civ_file::Civilization, civ_session::GrantRules};
+                let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return true };
+                let Supplement::Civilization { name, resource, can_buy, allow_custom } = extra else {
+                    return false;
+                };
+                if resource != record.i32(2) {
+                    return false;
+                }
+                let choice = Civilization {
+                    name: name.split(|&byte| byte == 0).next().unwrap_or_default().to_vec(),
+                    upgrades: self.list.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect(),
+                };
+                let grant = GrantRules { can_buy, allow_custom, local };
+                if let Some(application) = choice.accept(store, seat, grant) {
+                    application.finish();
+                }
             }
             None if matches!(self.kind, t::CIV_TIMER_EXPIRED | t::CHAT | t::IN_GAME_CHAT | t::END_CINEMATIC) => {
                 return store.update(|world| apply_local(world, slot, &record, local, rules.victory, extra));
