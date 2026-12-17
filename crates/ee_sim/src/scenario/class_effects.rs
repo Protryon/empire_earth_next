@@ -66,6 +66,23 @@ const CAMERA_FOCUS_PLUS: u32 = 41;
 const EFFECT_OBJECT: u32 = 1;
 const OBJECT_ACTION_UNIT_ATTRIBUTE: u32 = 8;
 
+/// Resolve the same upgrade slot as ClassTarget before committing to a
+/// selection. A stand-in from a partial restore cannot supply base values.
+#[cfg(not(test))]
+pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Player, ty: u32, attribute: u32) -> bool {
+    let Some(&handle) = player.objects.upgrades.get(ty as usize) else { return false };
+    let Some(upgrade) = world.upgrade(handle) else { return false };
+    let (Some(base), projectile) = upgrade.linked_classes(world.unit_classes()) else { return false };
+    match attribute {
+        RANGE_PLUS => base.links.mProjectileClass.is_none() || projectile.is_some(),
+        LINE_OF_SIGHT_PLUS => world.map().is_some(),
+        ANIMAL_AI_ACTIVE_PLUS => {
+            player.lists.is_some() && world.data.find_animal_id(base.fields.mUnitType as i32).is_some()
+        }
+        _ => true,
+    }
+}
+
 fn set_herd_activity(world: &mut crate::World, herds: &[usize], active: bool) {
     let areas = world.areas_mut();
     for &herd in herds.iter().rev() {
