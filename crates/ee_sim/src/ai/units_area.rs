@@ -464,7 +464,7 @@ mod tests {
         let mut terrain = EeAStarCmRecord::new();
         terrain.width = 2;
         terrain.height = 2;
-        terrain.sub_sector_ids = Some(Box::new([1, 2, 0, 0]));
+        terrain.sub_sector_ids = Some(Box::new([1, 0, 2, 0]));
         let tables = &mut terrain.tables_mut().tables;
         tables[Table::PathSubSectors as usize].push(0);
         tables[Table::PathAreas as usize].push(0);
