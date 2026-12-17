@@ -1451,7 +1451,7 @@ impl LanLobbyScreen {
             .size((12.0 * sy).max(9.0))
             .font(normal())
             .padding([2.0 * sy, 4.0 * sx])
-            .style(subtle_input_style);
+            .style(name_input_style);
         layers.push(place_design(
             [472.0, 299.0, 638.0, 315.0],
             size,
@@ -1608,6 +1608,13 @@ fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_in
         value: Color::WHITE,
         selection: ROW_SELECTED_BG,
     }
+}
+
+/// The create form's name field: [`subtle_input_style`] with its text always shown. A text input's status comes from
+/// the window's redraw requests, which the game's overlay sends only while an input method composes, so the field
+/// is drawn unfocused (its status `Disabled`) as it is typed into and the subtle style's text would not be seen.
+fn name_input_style(theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
+    text_input::Style { value: Color::WHITE, ..subtle_input_style(theme, status) }
 }
 
 fn subtle_input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
