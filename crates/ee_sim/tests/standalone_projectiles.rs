@@ -26,7 +26,7 @@ fn queue_two_ticks(world: &mut World) {
 
 fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     let mut world = World::new();
-    world.shared.clock.set_standalone_rate(1, 1.);
+    world.set_standalone_rate(1, 1.);
     world.shared.clock.publish();
     world.shared.random.set_seed(123);
     if recycle {
