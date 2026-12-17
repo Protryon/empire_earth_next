@@ -1595,96 +1595,6 @@ impl CalamityTick {
         Self { db: db.clone(), slot: 0, elapsed }
     }
 
-    /// The first tick at or beyond the delay still applies morale when
-    /// it is also the last tick. Stop balances exactly that increment.
-    #[cfg(not(test))]
-    fn update_morale(
-        &self,
-        owner: &dyn GameWorld,
-        handle: usize,
-        class: &ClassSnapshot,
-        fields: &mut EeCalamityFields,
-        links: EeCalamityLinks,
-    ) {
-        let due = fields.mTimeAlive >= class.morale_delay as f32;
-        if !due || class.sounds[1] != 0 {
-            OrderMedia::UpdateSound { handle, secondary: due }.emit(owner);
-        }
-        if !due || fields.mBoolPlaceHolder1 {
-            return;
-        }
-        fields.mBoolPlaceHolder1 = true;
-        owner.update(|world| {
-            world.active_casts.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder1 = true)
-        });
-        if self.db.recording.active() {
-            OrderObservation::Morale.emit(owner);
-        }
-        owner.update(|world| {
-            let effect = super::calamity_orders::apply_morale(
-                world,
-                links.mTargetUnit as u64,
-                class.positive,
-                links.mEffectHandle.mValue,
-            );
-            world.active_casts.edit_order(self.slot, handle, |head| head.links.mEffectHandle.mValue = effect)
-        });
-        if class.sounds[1] != 0 {
-            OrderMedia::PlaySecondary { handle }.emit(owner);
-        }
-    }
-
-    #[cfg(not(test))]
-    fn update_teleport(
-        &self,
-        owner: &dyn GameWorld,
-        handle: usize,
-        class: &ClassSnapshot,
-        fields: &mut EeCalamityFields,
-        links: &EeCalamityLinks,
-    ) -> bool {
-        use super::calamity_teleport;
-        if class.sounds[0] != 0 {
-            OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
-        }
-        if class.sounds[1] != 0 {
-            OrderMedia::UpdateSecondary { handle }.emit(owner);
-        }
-        let caster = links.mCasterUnit as u64;
-        let Some(steps) = fields.teleport_steps(class, calamity_teleport::alive(owner, caster)) else {
-            return true;
-        };
-        let capture = self.db.recording.active();
-        for step in steps {
-            match step {
-                TeleportStep::Hold => {
-                    if capture {
-                        OrderObservation::TeleportHold.emit(owner);
-                    }
-                    calamity_teleport::hold(owner, caster);
-                }
-                TeleportStep::Jump => {
-                    if capture {
-                        OrderObservation::TeleportJump.emit(owner);
-                    }
-                    // Taking the caster off the map can run unit actions.
-                    // A dead caster skips placement but consumes this jump.
-                    if calamity_teleport::alive(owner, caster) {
-                        OrderMedia::StartSecondary { handle }.emit(owner);
-                        calamity_teleport::jump(owner, links, class);
-                    }
-                }
-            }
-            // The action itself sees the previous flags. A jump in this
-            // same tick sees the completed hold, including through capture.
-            fields.finish_teleport_step(step);
-            owner.update(|world| {
-                world.active_casts.edit_order(self.slot, handle, |head| head.fields.finish_teleport_step(step))
-            });
-        }
-        false
-    }
-
     /// Consume the entire list, including casts appended during this tick.
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
@@ -1708,11 +1618,7 @@ impl CalamityTick {
             if capture {
                 OrderObservation::Updating { handle, elapsed }.emit(owner);
             }
-            let timed = matches!(
-                kind,
-                kind::LINE_OF_SIGHT | kind::MORALE | kind::CLOAKING | kind::DROP_OBJECT | kind::TELEPORT
-            );
-            let class = (capture || timed || disaster_rng.is_some())
+            let class = (capture || disaster_rng.is_some())
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
             let result = if let Some(random) = disaster_rng {
@@ -1726,30 +1632,6 @@ impl CalamityTick {
                 step.commit();
                 fields = step.fields;
                 result
-            } else if timed {
-                let age = super::calamity::update_time_alive(before, elapsed, lifetime);
-                fields.mTimeAlive = age.time_alive;
-                owner.update(|world| {
-                    world.active_casts.edit_order(slot, handle, |head| head.fields.mTimeAlive = age.time_alive)
-                });
-                let class = class.as_ref().expect("timed order class");
-                let dead = match kind {
-                    kind::CLOAKING | kind::DROP_OBJECT if class.sounds[0] != 0 => {
-                        OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
-                        false
-                    }
-                    kind::MORALE => {
-                        self.update_morale(owner, handle, class, &mut fields, links);
-                        false
-                    }
-                    kind::TELEPORT => self.update_teleport(owner, handle, class, &mut fields, &links),
-                    _ => false,
-                };
-                if age.done || dead {
-                    7
-                } else {
-                    0
-                }
             } else {
                 assert_eq!(kind, kind::CONSCRIPTION);
                 7
