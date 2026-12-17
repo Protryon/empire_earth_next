@@ -19,6 +19,8 @@ use crate::{
 
 #[path = "native_areas.rs"]
 mod native_areas;
+#[path = "native_cp.rs"]
+mod native_cp;
 #[path = "native_images.rs"]
 mod native_images;
 #[path = "native_terrain.rs"]
@@ -104,6 +106,9 @@ impl NativeSetup {
             if let Some(ai) = computer {
                 ai.stage_controller(&mut self.world, state.staged.player.player)?;
             }
+        }
+        if self.terrain.is_some() {
+            self.restore_cp()?;
         }
         self.phase = Phase::Linked;
         Ok(self)
