@@ -202,7 +202,6 @@ pub trait GoalHost {
         #[cfg(test)]
         panic!("unexpected notification for unit {unit} at {point:?}");
     }
-    fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64;
     /// Collect the class and health facts printed on the same debug line.
     fn description(&mut self, unit: u64) -> (String, i32) {
         rec::with_unit_and_class_in(self.session(), unit, |w, u, class| {
@@ -269,9 +268,6 @@ impl GoalHost for TableHost<'_> {
     }
     fn unit_host(&self) -> OpHost<'_> {
         OpHost::with_owner(self.0, self.1)
-    }
-    fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
-        crate::units::goal_obj::goal_new_for(self.1, kind, arg)
     }
 }
 
@@ -439,10 +435,9 @@ impl GoalMutation for GoalBody {
     }
 }
 
-/// Refresh the source after any reference or allocation callbacks and
+/// Refresh the source after reference callbacks and
 /// publish the resulting body before releasing the same world borrow.
 pub(super) enum GoalPatch {
-    Copy { source: u64, destination: u64, ground: bool },
     Attacker { goal: u64, attacker: u64 },
     Healee { goal: u64, target: u64 },
 }
@@ -452,13 +447,6 @@ impl GoalMutation for GoalPatch {
 
     fn prepare_in(self, world: &mut crate::World) {
         let (destination, state) = match self {
-            Self::Copy { source, destination, ground: false } => {
-                let state = GoalRecord::in_world(world, source).attack();
-                return super::goal_attack::clone_in(world, destination, state);
-            }
-            Self::Copy { source, destination, ground: true } => {
-                (destination, GoalKind::AttackGround(GoalRecord::in_world(world, source).ground()))
-            }
             Self::Attacker { goal, attacker } => {
                 let mut state = GoalRecord::in_world(world, goal).attack();
                 state.attacker = attacker;

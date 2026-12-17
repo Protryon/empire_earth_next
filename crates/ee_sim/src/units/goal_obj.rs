@@ -964,9 +964,6 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
         (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
         (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
         (crate::units::rust_goal::GOAL_PATROL, GoalKind::Patrol(p)) => Some(GoalSeed::CopyPatrol(*p)),
-        (crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, GoalKind::AttackGround(g)) => {
-            Some(GoalSeed::Ground(g.target.map(f32::from_bits)))
-        }
         _ => None,
     }
 }
@@ -1001,6 +998,11 @@ impl CloneOrder {
             return None;
         }
         let arg = record.is_some_and(|r| r.b1c);
+        if let Some(copy) =
+            record.and_then(|r| crate::combat::goal_dispatch::CombatCopy::for_kind(r.kind, self.goal, arg))
+        {
+            return Some(PreparedClone::Copied(copy.prepare_in(world)));
+        }
         if let Some(seed) = record.and_then(copy_seed) {
             return seed.insert_in(world, arg).map(PreparedClone::Copied);
         }
