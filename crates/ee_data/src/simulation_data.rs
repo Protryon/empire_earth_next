@@ -43,7 +43,47 @@ impl Default for SimulationData {
     }
 }
 
+// Validate the entire counted table before any row reaches the fixed-layout
+// codecs. Those codecs also support partial records and zero-fill short reads.
+fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'_, u8>> {
+    let (count, payload) = bytes.split_first_chunk::<4>()?;
+    let rows = payload.chunks_exact(width);
+    (rows.remainder().is_empty() && rows.len() == u32::from_le_bytes(*count) as usize).then_some(rows)
+}
+
 impl SimulationData {
+    /// Install complete compiled dbunitbehavior, dbupgrade and dbanimals
+    /// tables before binding any classes. Standalone links use the slot
+    /// plus one within each table, with zero reserved for absent rows.
+    /// Animals keep load order and have no presentation resources.
+    pub fn install_class_inputs(
+        &mut self,
+        unit_behavior: &[u8],
+        upgrades: &[u8],
+        animals: &[u8],
+    ) -> Result<(), &'static str> {
+        let behaviors = compiled_rows(unit_behavior, DbUnitBehavior::SIZE).ok_or("invalid dbunitbehavior table")?;
+        let upgrades = compiled_rows(upgrades, DbUpgrade::SIZE).ok_or("invalid dbupgrade table")?;
+        let animals = compiled_rows(animals, DbAnimal::SIZE).ok_or("invalid dbanimals table")?;
+        self.behaviors = behaviors
+            .enumerate()
+            .map(|(slot, bytes)| unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)).map(|row| (slot + 1, row)))
+            .collect();
+        self.upgrades = upgrades
+            .enumerate()
+            .map(|(slot, bytes)| upgrade_fields(&DbUpgrade::from_bytes(bytes)).map(|row| (slot + 1, row)))
+            .collect();
+        self.animals = animals.map(|bytes| (animal_fields(&DbAnimal::from_bytes(bytes)).0, 0)).collect();
+        Ok(())
+    }
+
+    /// Install compiled dbworld entries in constant ID order.
+    pub fn install_world_entries(&mut self, world: &[u8]) -> Result<(), &'static str> {
+        let rows = compiled_rows(world, EeDataWorldEntry::SIZE).ok_or("invalid dbworld table")?;
+        self.world_entries = rows.map(EeDataWorldEntry::from_bytes).collect();
+        Ok(())
+    }
+
     /// Called by the loading host, between table writes and outside World
     /// borrows. Keep sparse slots and the addresses used by saved links.
     pub fn capture() -> Self {
@@ -163,5 +203,76 @@ impl SimulationData {
     }
     pub fn button(&self, handle: usize) -> Option<Arc<dyn Button>> {
         self.buttons.iter().flatten().find(|r| r.0 == handle)?.1.upgrade()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn class_inputs_keep_sparse_slots_and_animal_order_without_media() {
+        let mut behavior = DbUnitBehavior::zeroed();
+        behavior.mIndex = -1;
+        let mut behaviors = 2u32.to_le_bytes().to_vec();
+        behaviors.extend(behavior.to_bytes());
+        behavior.mIndex = 1;
+        behavior.mCanFlee = 1;
+        behaviors.extend(behavior.to_bytes());
+
+        let mut upgrade = DbUpgrade::zeroed();
+        upgrade.mAttackStep = 1.25;
+        let mut upgrades = 2u32.to_le_bytes().to_vec();
+        upgrades.extend(upgrade.to_bytes());
+        upgrade.mIndex = -1;
+        upgrades.extend(upgrade.to_bytes());
+
+        let mut animal = DbAnimal::zeroed();
+        animal.mUnitType = 77;
+        animal.mMinBirthInterval = 3;
+        animal.mMedia = 1;
+        let mut animals = 2u32.to_le_bytes().to_vec();
+        animals.extend(animal.to_bytes());
+        animal.mAnimalID = 1;
+        animals.extend(animal.to_bytes());
+
+        let mut data = SimulationData::default();
+        data.install_class_inputs(&behaviors, &upgrades, &animals).unwrap();
+        assert_eq!(data.behavior_count(), 2);
+        assert_eq!(data.behavior_handle(0), 0);
+        assert_eq!(data.behavior_index(data.behavior_handle(1)), Some(1));
+        assert!(data.behavior(1).unwrap().mCanFlee);
+        assert_eq!(data.upgrade_by_addr(data.upgrade_handle(0)).unwrap().mFactors[1].mOffset, 1.25);
+        assert_eq!(data.upgrade_handle(1), 0);
+        assert_eq!(data.animal_fields(data.animal_handle(0)).unwrap().mMinBirthInterval, 3000);
+        assert_eq!(data.find_animal_id(77), Some(1));
+        assert_eq!(data.animal_media(data.animal_handle(1)), Some(0));
+
+        // Reject a bad header, a truncated record or a trailing byte before
+        // replacing any of the three tables, even if earlier inputs are valid.
+        let empty = 0u32.to_le_bytes();
+        let original = data.clone();
+        assert!(data.install_class_inputs(&u32::MAX.to_le_bytes(), &empty, &empty).is_err());
+        upgrades.pop();
+        assert!(data.install_class_inputs(&empty, &upgrades, &empty).is_err());
+        animals.push(0);
+        assert!(data.install_class_inputs(&empty, &empty, &animals).is_err());
+        assert_eq!(data.behaviors, original.behaviors);
+        assert_eq!(data.upgrades, original.upgrades);
+        assert_eq!(data.animals, original.animals);
+    }
+
+    #[test]
+    fn compiled_world_entries_belong_to_the_receiving_data() {
+        let csv =
+            b"#eedata dbworld\n#format 3\nrow,id,mFloatValue,mFloatValue2,mLongValue,mLongValue2\n0,solo,1.5,0,-7,2\n";
+        let bytes = crate::content::compile_table(b"dbworld", csv).unwrap();
+        let mut data = SimulationData::default();
+        data.install_world_entries(&bytes).unwrap();
+        assert!(data.install_world_entries(&bytes[..3]).is_err());
+        let row = data.world_entry(0).unwrap();
+        assert_eq!((row.mFloatValue, row.mLongValue, row.mLongValue2), (1.5, -7, 2));
+        assert!(data.world_entry(1).is_none());
+        assert!(SimulationData::default().world_entry(0).is_none());
     }
 }
