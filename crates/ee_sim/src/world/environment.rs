@@ -110,22 +110,24 @@ pub struct WeatherChange {
 }
 
 impl WeatherChange {
-    #[cfg(not(test))]
-    pub(crate) fn needs_cancellation(&self) -> bool {
-        self.retired.iter().any(|entry| entry.state.request != 0)
+    /// Only route cancellation needs to leave the borrowed scenario phase.
+    pub(crate) fn try_project(self) -> Result<WeatherProjection, Self> {
+        if self.retired.iter().any(|entry| entry.state.request != 0) {
+            return Err(self);
+        }
+        Ok(self.project())
     }
 
-    pub fn finish(self, owner: &dyn GameWorld) -> WeatherProjection {
-        let removed = self
-            .retired
-            .into_iter()
-            .rev()
-            .map(|mut storm| {
-                storm.state.cancel(owner);
-                storm.handle
-            })
-            .collect();
+    fn project(self) -> WeatherProjection {
+        let removed = self.retired.into_iter().rev().map(|storm| storm.handle).collect();
         WeatherProjection { manager: self.manager, enabled: self.enabled, removed }
+    }
+
+    pub fn finish(mut self, owner: &dyn GameWorld) -> WeatherProjection {
+        for storm in self.retired.iter_mut().rev() {
+            storm.state.cancel(owner);
+        }
+        self.project()
     }
 }
 
@@ -413,6 +415,29 @@ impl StormRect {
 
     pub fn astar(self) -> AStarRect {
         AStarRect { bottom: self.bottom, left: self.left, right: self.right, top: self.top }
+    }
+}
+
+#[test]
+fn resetting_the_match_discards_staged_weather_and_pending_routes() {
+    let mut world = crate::World::new();
+    world.storms.install_manager(1);
+    for manager in [1, 2] {
+        let request = crate::astar::request::from_record_in(&mut world, Default::default());
+        world.storms.add_state(manager, 11, StormState { request, ..Default::default() });
+    }
+    let change = world.storms.set_weather(false).unwrap();
+    assert!(change.try_project().is_err());
+    world.storms.install_manager(2);
+    world.clear();
+    assert!(world.path_requests.is_empty());
+    assert_eq!(world.storms.enabled_manager(), None);
+    for manager in [1, 2] {
+        world.storms.install_manager(manager);
+        assert!(world.storms.storm_handles(manager).is_empty());
+        world.storms.add_state(manager, 11, StormState::default());
+        let change = world.storms.set_weather(false).unwrap();
+        assert_eq!(change.try_project().ok().unwrap().removed, [11]);
     }
 }
 

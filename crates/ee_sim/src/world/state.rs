@@ -374,6 +374,17 @@ impl World {
         self.groups.clear();
         self.patrol_groups.clear();
         self.pending_towns = None;
+        // Whole-match teardown drops both staged and active storms together
+        // with their route requests. No callbacks into the retired manager.
+        self.storms = Default::default();
+        self.path_manager = None;
+        self.path_waits = Default::default();
+        self.graph_searches = Default::default();
+        self.tile_searches = Default::default();
+        self.path_modifiers = Default::default();
+        self.path_requests.clear();
+        self.reported_missing_path_unit = false;
+        self.cm_loaded_regions.clear();
         self.contagions = Default::default();
         self.active_casts.discard_orders();
         #[cfg(not(test))]

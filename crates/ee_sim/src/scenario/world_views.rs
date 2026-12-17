@@ -102,16 +102,12 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
-    pub(super) fn change_weather(
-        self,
-        enabled: bool,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-    ) -> Option<crate::world::environment::WeatherChange> {
-        let change = self.world.storms.set_weather(enabled)?;
-        if change.needs_cancellation() {
-            return Some(change);
-        }
-        crate::world::outputs::MediaRequest::scenario_weather(change.finish(owner)).queue(self.world);
+    pub(super) fn change_weather(self, enabled: bool) -> Option<crate::world::environment::WeatherChange> {
+        let projection = match self.world.storms.set_weather(enabled)?.try_project() {
+            Ok(projection) => projection,
+            Err(change) => return Some(change),
+        };
+        crate::world::outputs::MediaRequest::scenario_weather(projection).queue(self.world);
         None
     }
 
