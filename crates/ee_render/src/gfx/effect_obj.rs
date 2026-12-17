@@ -602,7 +602,8 @@ fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead) {
 }
 
 fn leave_region(e: EffectId, fx: &mut Effect) {
-    let (x, y) = (fx.record.tile_x, fx.record.tile_y);
+    let (x, y) = fx.record.display_region();
+    fx.record.particle_view = None;
     if x != -1 && y != -1 {
         regions_remove(x as i64, y as i64, e);
     }
@@ -708,6 +709,7 @@ impl EeGfxEffectRecord {
         } else {
             Ge3DPoint { x: self.transformation.x(), y: self.transformation.y(), z: self.transformation.z() }
         };
+        let at = self.display_position(at);
         let (x, y) = (um::floor(at.x) as i64, um::floor(at.y) as i64);
         let seen = (w.tile_seen)(x, y);
         if seen < 0 {
@@ -811,12 +813,16 @@ fn regions_add(x: i64, y: i64, e: EffectId) {
 pub(crate) fn move_to_region(e: EffectId, r: &mut EeGfxEffectRecord, x: f32, y: f32) {
     let Some(size) = with_regions(|t| t.size) else { return };
     let (rx, ry) = EeGfxEffectRecord::region_of(x, y, size);
-    if rx == r.tile_x && ry == r.tile_y {
+    let (old_x, old_y) = r.display_region();
+    if (rx, ry) == (old_x, old_y) {
         return;
     }
-    regions_remove(r.tile_x as i64, r.tile_y as i64, e);
-    r.tile_x = rx;
-    r.tile_y = ry;
+    regions_remove(old_x as i64, old_y as i64, e);
+    if let Some(view) = &mut r.particle_view {
+        view.region = (rx, ry);
+    } else {
+        (r.tile_x, r.tile_y) = (rx, ry);
+    }
     regions_add(rx as i64, ry as i64, e);
 }
 
@@ -1964,7 +1970,12 @@ fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
     let damaged = r.damaged.lists.take();
     let storm = r.storm.lists.take();
     let mesh = r.volcano.mesh.take();
-    let copy = r.clone();
+    let particle = r.particle_view.take();
+    let mut copy = r.clone();
+    if let Some(view) = &particle {
+        copy.particle = view.motion;
+    }
+    r.particle_view = particle;
     r.damaged.lists = damaged;
     r.storm.lists = storm;
     r.volcano.mesh = mesh;

@@ -662,6 +662,60 @@ fn file() -> EeGfxEffectFile {
 }
 
 #[test]
+fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() {
+    let (_lock, _g, _o) = setup();
+    let store = ee_sim::world::game_hooks::WorldStore::default();
+    let session = store.shared();
+    let read = ee_sim::world::WorldRead::unpublished_for(&store);
+    let token = EffectScope { world: &read, session: session.effect_resources() };
+    for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
+        let graphic = session
+            .graphic_effects
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: k, mDuration: 1000, ..Default::default() }, 0);
+        let e = EffectId::new(&MockUnits);
+        e.attach(token, 0, GraphicEffectId::from_handle(graphic), k, false);
+        let origin = Ge3DPoint { x: 2.0, y: 5.0, z: 1.0 };
+        if k == kind::PARTICLE_2D {
+            e.set_position(origin);
+        } else {
+            let mut t = GeTransformation::IDENTITY;
+            t.m[0][3] = origin.x;
+            t.m[1][3] = origin.y;
+            t.m[2][3] = origin.z;
+            e.set_transformation(t);
+        }
+        fx(e, |fx| {
+            fx.record.particle.draw_position = origin;
+            fx.record.particle.velocity.x = 40.0;
+            fx.record.particle.duration = 1000.0;
+        });
+        let save = || {
+            let f = file();
+            assert_eq!(e.save(token, &f, 0, 0x100), 0);
+            with_bytes(f.context, |b| b.data.clone())
+        };
+        let hidden = save();
+        for i in 1..=2 {
+            let tick = EeGfxEffectTick { game_clock: i as f32 * 250.0, ..Default::default() };
+            for _ in 0..2 {
+                assert_eq!(call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, tick).0, 0);
+                let snapshot = Arc::clone(&QUEUES.lock()[4].groups[0].1[0]);
+                assert_eq!(snapshot.record.particle.draw_position.x, 2.0 + 10.0 * i as f32);
+                assert_eq!(save(), hidden);
+                queues_clear(true);
+            }
+            assert_eq!(step_at(token, e, tick).0, 0);
+            assert!(region(i - 1, 0).is_empty());
+            assert_eq!(region(i, 0), [e]);
+            assert_eq!(save(), hidden);
+        }
+        assert_eq!(step_at(token, e, EeGfxEffectTick { game_clock: 1001.0, ..Default::default() }).0, REMOVE);
+        e.release();
+        assert!(region(2, 0).is_empty());
+    }
+}
+
+#[test]
 fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let (_lock, _g, object) = setup();
     let store = ee_sim::world::game_hooks::WorldStore::default();

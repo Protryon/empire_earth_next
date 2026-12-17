@@ -140,7 +140,7 @@ fn particle<H: Effect3DHost>(
         EeGfxEffect3DOp::Queue => {
             let mut res = h.base_queue(r);
             if res == OK {
-                let p = position(r);
+                let p = r.display_position(position(r));
                 let tick = h.particle_tick(&p);
                 let table = ground(h);
                 res = particle_update(r, &tick, &mut Ground(&table));
@@ -155,13 +155,12 @@ fn particle<H: Effect3DHost>(
         EeGfxEffect3DOp::Step => {
             let p = position(r);
             let now = h.particle_tick(&p).now;
-            let mut moved = false;
-            let res = particle_step(r, now, &mut moved);
-            if moved {
-                let q = r.particle.draw_position;
-                place(r, h, q);
+            match particle_step(r, now) {
+                Err(result) => return result,
+                Ok(Some(at)) => h.move_to(r, at),
+                Ok(None) => {}
             }
-            res
+            OK
         }
         _ => OK,
     }
@@ -180,7 +179,7 @@ fn particle_draw<H: Effect3DHost>(
     x: &mut DrawList,
 ) -> i32 {
     // SAFETY: the function's contract
-    let p = r.particle;
+    let p = r.display_particle();
     let model = h.model();
     let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
