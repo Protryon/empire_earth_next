@@ -70,6 +70,7 @@ struct MockUnit {
 struct Mock {
     reads: usize,
     reload_on_callback: Option<i32>,
+    power_on_callback: Option<i32>,
     units: BTreeMap<u64, MockUnit>,
     classes: BTreeMap<u64, Box<EeUnitsUnitClassFields>>,
     /// (op, a, b, c) -> answer; (op, a, b, c) -> f (the float out)
@@ -130,6 +131,9 @@ impl Mock {
 }
 
 impl TriggerRecords for Mock {
+    fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
+        **self.classes.get(&class).unwrap()
+    }
     fn altitude(&mut self, unit: u64) -> f32 {
         self.units[&unit].location[2]
     }
@@ -295,10 +299,10 @@ impl CondHost for Mock {
         self.reads += 1;
         decision(self)
     }
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        **self.classes.get(&class).unwrap()
-    }
     fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState) -> bool {
+        if let Some(power) = self.power_on_callback.take() {
+            self.units.get_mut(&unit).unwrap().cx.mPower = power;
+        }
         if let Some(timer) = self.reload_on_callback.take() {
             self.units.get_mut(&unit).unwrap().cx.mReloadTimer = timer;
         }
@@ -769,6 +773,18 @@ fn the_temple_asks_the_building_then_the_priest() {
 }
 
 #[test]
+fn temple_conversion_sees_mana_changed_by_the_building_goal() {
+    let mut m = with(category(EE_CLASS_KIND_BUILDING_PRIEST, 0));
+    m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
+    m.set(Trace::LastAttacker, UNIT, 0, 0, 0x200);
+    m.set(Trace::ConversionCost, UNIT, 0, 0, 60);
+    m.power_on_callback = Some(60);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION), 1);
+    m.power_on_callback = Some(59);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION), 0);
+}
+
+#[test]
 fn the_gate_and_the_mine() {
     let mut m = with(category(EE_CLASS_KIND_GATE, 0));
     m.units.get_mut(&UNIT).unwrap().cx.mOpenFraction = 1.0;
@@ -777,6 +793,7 @@ fn the_gate_and_the_mine() {
     assert_eq!(answer(&mut m, TRIGGER_IS_CLOSED), 0);
     assert_eq!(answer(&mut m, TRIGGER_LOCKED), 1);
     assert_eq!(answer(&mut m, TRIGGER_NOT_LOCKED), 0);
+    assert_eq!(m.reads, 4, "each gate check reads its class and state together");
     m.set(Trace::Member, UNIT, CLASS, Member::PasserNear as i64, 1);
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_OPENING_RANGE), 1);
     assert_eq!(answer(&mut m, TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE), 1);
