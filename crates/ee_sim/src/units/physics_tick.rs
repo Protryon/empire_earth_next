@@ -10,7 +10,7 @@ use ee_base::random::RandomStream;
 #[cfg(test)]
 use std::sync::Arc;
 
-pub struct TickStart {
+struct TickStart {
     pub clock_ms: f32,
     pub game_over: bool,
 }
@@ -36,7 +36,7 @@ impl SessionClock {
 
     /// Commit game time before the draw. An observer can change the clock
     /// and debt in between, so commit only the remaining fields afterwards.
-    pub fn begin_tick(&self, random: &RandomStream, start_ms: u32) -> Option<TickStart> {
+    fn begin_tick(&self, random: &RandomStream, start_ms: u32) -> Option<TickStart> {
         let start = self.update(EeUnitsPhysicsSaved::start_tick)?;
         let draw = lrintf(random.generate());
         self.update(|saved| saved.consume_tick(start_ms, draw));
