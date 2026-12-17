@@ -829,7 +829,7 @@ mod live {
                 owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32
             })
         {
-            G::play_creation_sound(sound as u64);
+            scene.session().shared.sounds.play(scene.owner(), sound, crate::units::audio::Playback::DefaultVolume);
         }
     }
 }
