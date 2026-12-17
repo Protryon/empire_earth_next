@@ -43,8 +43,10 @@ impl SessionClock {
         Some(start)
     }
 
-    pub fn finish_tick(&self, end_ms: u32) {
-        self.update(|saved| saved.finish_tick(end_ms));
+    /// Return the pending game-start notification once, on the first
+    /// completed tick. An idle or terminal tick never reaches this point.
+    pub fn finish_tick(&self, end_ms: u32) -> bool {
+        self.update(|saved| saved.finish_tick(end_ms))
     }
 }
 
@@ -74,10 +76,6 @@ impl EeUnitsPhysicsSaved {
     pub fn restart_timer(&mut self, now: i32) {
         self.mTickStartTime = now;
         self.mPreviousTickStartTime = now;
-    }
-
-    pub fn take_game_started(&mut self) -> bool {
-        std::mem::take(&mut self.mGameStarted)
     }
 
     /// The host decides whether saving is allowed. A dialog or cinematic
@@ -114,7 +112,7 @@ impl EeUnitsPhysicsSaved {
         self.mTicksToProcess = self.mTicksToProcess.wrapping_sub(1);
     }
 
-    fn finish_tick(&mut self, end_ms: u32) {
+    fn finish_tick(&mut self, end_ms: u32) -> bool {
         let start = self.mTickStartTime as u32;
         let gap = start.wrapping_sub(self.mPreviousTickStartTime as u32);
         accumulate(
@@ -125,6 +123,7 @@ impl EeUnitsPhysicsSaved {
         );
         accumulate(&mut self.mTickGapSum, &mut self.mTickGapCount, &mut self.mAverageTimeBetweenPhysicsTicks, gap);
         self.mNumTicksDone = self.mNumTicksDone.wrapping_add(1);
+        std::mem::take(&mut self.mGameStarted)
     }
 }
 
@@ -349,8 +348,8 @@ mod tests {
         let mut saved = EeUnitsPhysicsSaved { mGameStarted: true, mAutoSaveClock: 900, ..Default::default() };
         saved.restart_timer(-1);
         assert_eq!((saved.mTickStartTime, saved.mPreviousTickStartTime), (-1, -1));
-        assert!(saved.take_game_started());
-        assert!(!saved.take_game_started());
+        assert!(saved.finish_tick(0));
+        assert!(!saved.finish_tick(1));
         assert!(!saved.autosave_due(100, 1000));
         assert!(saved.autosave_due(1, 1000));
         assert!(saved.autosave_due(1, 1000));

@@ -474,10 +474,13 @@ fn interleaved_completions_keep_the_session_that_admitted_each_tick() {
     let second = WorldStore::new(World::new());
     let a = through_log(&first, 2, 11);
     let b = through_log(&second, 4, 20);
-    b.finish(27);
+    first.shared().clock.update(|saved| saved.mGameStarted = true);
+    assert!(!b.finish(27));
+    assert!(first.shared().clock.saved().mGameStarted);
     assert_eq!(second.shared().clock.saved().mTickWorkSum, 7);
     assert_eq!(first.shared().clock.saved().mNumTicksDone, 0);
-    a.finish(23);
+    assert!(a.finish(23));
+    assert!(!first.shared().clock.saved().mGameStarted);
     assert_eq!(first.shared().clock.saved().mTickWorkSum, 12);
     assert_eq!(first.shared().clock.saved().mGameTime, 500);
     assert_eq!(second.shared().clock.saved().mGameTime, 250);
@@ -493,11 +496,13 @@ fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
     shared.clock.set_rate(2, 1.);
     shared.clock.update(|clock| {
         clock.mTicksToProcess = 1;
+        clock.mGameStarted = true;
         clock.mGameOver = true;
     });
     let seed = shared.random.seed();
     assert!(TickDriver::begin(&store, 7).is_none());
     assert_ne!(shared.random.seed(), seed);
+    assert!(shared.clock.saved().mGameStarted);
     assert_eq!(shared.clock.saved().mTicksToProcess, 0);
     assert_eq!(store.inspect(|world| active_list_in(world, StepList::Activate)), AMBIENT);
     assert_eq!(store.inspect(World::tick_count), 0);

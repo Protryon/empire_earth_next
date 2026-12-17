@@ -1110,10 +1110,10 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     });
     present_outcome(frame, check);
     let end_ms = time();
-    completion.finish(end_ms);
+    let game_started = completion.finish(end_ms);
     let shared = object(p).shared.clone();
     let clock = &shared.clock;
-    if clock.update(EeUnitsPhysicsSaved::take_game_started) {
+    if game_started {
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
             if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
                 sys::ee_screens_cb_set_blinking(true);
