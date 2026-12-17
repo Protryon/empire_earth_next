@@ -51,8 +51,6 @@ pub struct EePhysicsMembers {
     pub mLastOutOfSynchChecksum: u32,
     /// the queued save and load requests (Rust's: [`Lists`]; were two `std::vector`s)
     mLists: Box<Lists>,
-    /// Restored before the first tick's fixups, once the whole multiplayer chunk has loaded.
-    loaded_seed: Option<u32>,
 }
 
 /// The RTS fields remain the prefix. The worker shares its saved record with its own session.
@@ -558,13 +556,13 @@ fn set_clock(saved: &mut EeUnitsPhysicsSaved, value: f32, display: &gc::globals:
 }
 
 fn begin_load(
-    physics: &mut EePhysicsObject,
+    physics: &EePhysicsObject,
     destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> Result<(), i32> {
     if !std::sync::Arc::ptr_eq(&physics.shared, destination) {
         return Err(ee_base::fs::Error::Failed.code());
     }
-    physics.members.loaded_seed = None;
+    destination.set_loaded_seed(None);
     Ok(())
 }
 
@@ -603,26 +601,20 @@ pub(crate) fn load_multiplayer(
     }
     let seed = random_seed(p);
     let counters = network_counters(&mut c)?;
-    object(p).members.loaded_seed = Some(seed);
+    destination.set_loaded_seed(Some(seed));
     Ok(counters)
 }
 
-/// `EEPhysics::Save`: as [`physics_load`].
+/// `EEPhysics::Save`: the physics record preceding the network counters.
 pub fn physics_save(p: usize, file: ee_base::fs::FileHandle) -> i32 {
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
     let saved = object(p).shared.clock.saved();
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
-fn restore_loaded_seed(physics: &mut EePhysicsObject) {
-    if let Some(seed) = physics.members.loaded_seed.take() {
-        physics.shared.random.set_seed(seed);
-    }
-}
-
 /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
 fn init(p: P) {
-    object(p).members.loaded_seed = None;
+    object(p).shared.set_loaded_seed(None);
     let r = p;
     set!(r, mCurrentTick, 0);
     set!(r, mNumTicksDone, 0);
@@ -1014,15 +1006,15 @@ fn effect_manager() -> Option<&'static ee_render::gfx::manager_obj::EeGfxEffectM
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
 fn tick(p: P, frame: PhysicsFrame<'_>) {
-    object(p).shared.clock.set_presentation_ms(ee_base::time::current_time());
-    if object(p).shared.recording.active() {
+    let session = frame.owner.shared();
+    session.clock.set_presentation_ms(ee_base::time::current_time());
+    if session.recording.active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
         let ticks = get!(p, mNumTicksDone) as u32;
         sys::check_store(frame.owner, 0, Some(ticks));
     }
-    restore_loaded_seed(object(p));
-    let fixups = object(p).shared.fixups.clone();
-    for record in fixups.records_for(frame.owner) {
+    session.restore_loaded_seed();
+    for record in session.fixups.records_for(frame.owner) {
         crate::gamecpp::persist_world::restore_record(frame.owner, record);
     }
     report_statistics(frame);
@@ -1031,7 +1023,6 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         drain_input(p, frame);
         serve_load_save_requests(p, frame);
     }
-    let session = object(p).shared.clone();
     if get!(r, mTicksToProcess) != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
         || get!(r, mGameOver)
@@ -1639,34 +1630,35 @@ mod tests {
                 0
             }
         }
-        let mut physics = EePhysicsObject::default();
-        physics.members.loaded_seed = Some(77);
-        assert!(begin_load(&mut physics, &Default::default()).is_err());
-        assert_eq!(physics.members.loaded_seed, Some(77));
+        let physics = EePhysicsObject::default();
         let destination = physics.shared.clone();
-        begin_load(&mut physics, &destination).unwrap();
+        destination.set_loaded_seed(Some(77));
+        assert!(begin_load(&physics, &Default::default()).is_err());
+        destination.restore_loaded_seed();
+        assert_eq!(destination.random.seed(), 77);
+        destination.set_loaded_seed(Some(88));
+        begin_load(&physics, &destination).unwrap();
         for len in 0..8 {
             assert_eq!(network_counters(&mut Counters(len)), Err(17));
         }
-        restore_loaded_seed(&mut physics);
-        assert_eq!(destination.random.seed(), 1);
+        destination.restore_loaded_seed();
+        assert_eq!(destination.random.seed(), 77);
         assert_eq!(network_counters(&mut Counters(8)), Ok([8, 7, 6, 5, 4, 3, 2, 1]));
     }
 
     #[test]
     fn a_loaded_seed_is_pending_until_spent() {
-        let mut physics = EePhysicsObject::default();
-        let mut other = EePhysicsObject::default();
-        physics.members.loaded_seed = Some(77);
+        let physics = EePhysicsObject::default();
+        let other = EePhysicsObject::default();
+        physics.shared.set_loaded_seed(Some(77));
         physics.shared.random.generate();
-        restore_loaded_seed(&mut other);
+        other.shared.restore_loaded_seed();
         assert_eq!(other.shared.random.seed(), 1);
-        assert_eq!(physics.members.loaded_seed, Some(77));
-        restore_loaded_seed(&mut physics);
+        physics.shared.restore_loaded_seed();
         assert_eq!(physics.shared.random.seed(), 77);
         physics.shared.random.generate();
         let advanced = physics.shared.random.seed();
-        restore_loaded_seed(&mut physics);
+        physics.shared.restore_loaded_seed();
         assert_eq!(physics.shared.random.seed(), advanced);
         assert_ne!(advanced, 77);
     }

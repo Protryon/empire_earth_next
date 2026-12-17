@@ -64,6 +64,9 @@ pub struct SessionClock {
 #[derive(Debug, Default)]
 struct ClockState {
     saved: EeUnitsPhysicsSaved,
+    // The RTS load sets the stream immediately. Replay that seed once before
+    // first-tick repairs, after the remaining load steps have made their draws.
+    loaded_seed: Option<u32>,
     // The save stores the resulting tick length, which cannot reproduce
     // the original multiplier exactly. Standalone restores supply it again.
     standalone_speed: Option<f32>,
@@ -90,7 +93,8 @@ impl SessionClock {
     }
 
     pub fn retire(&self) {
-        let _saved = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.loaded_seed = None;
         self.published_time.retire();
     }
 
@@ -134,6 +138,30 @@ impl SessionClock {
         if self.published_time.game_ms().is_some() {
             self.published_time.publish(state.saved.mGameTime);
         }
+    }
+}
+
+impl crate::world::game_hooks::SharedWorld {
+    /// Arm only after a complete multiplayer record. Starting a replacement
+    /// record or reinitializing physics cancels the previous seed.
+    pub fn set_loaded_seed(&self, seed: Option<u32>) {
+        self.clock.state.lock().unwrap_or_else(|e| e.into_inner()).loaded_seed = seed;
+    }
+
+    /// Consume the receiving session's seed before the first deferred edit.
+    pub fn restore_loaded_seed(&self) {
+        let seed = self.clock.state.lock().unwrap_or_else(|e| e.into_inner()).loaded_seed.take();
+        if let Some(seed) = seed {
+            self.random.set_seed(seed);
+        }
+    }
+
+    /// A later chunk can fail after a successful physics load. Cancel the
+    /// seed along with both repair phases when that staged game is abandoned.
+    pub fn abandon_load(&self) {
+        self.set_loaded_seed(None);
+        self.restorables.clear();
+        self.fixups.discard();
     }
 }
 
@@ -269,6 +297,25 @@ pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> i32 {
 mod tests {
     use super::*;
     use crate::units::save_prim::Primitive;
+    #[test]
+    fn abandoning_a_later_chunk_drops_only_that_sessions_seed_and_repairs() {
+        use crate::world::game_hooks::SharedWorld;
+        let failed = SharedWorld::default();
+        let valid = SharedWorld::default();
+        for session in [&failed, &valid] {
+            session.fixups.restore_tick(7, 11);
+            session.set_loaded_seed(Some(77));
+            session.random.set_seed(42);
+        }
+        failed.abandon_load();
+        failed.restore_loaded_seed();
+        valid.restore_loaded_seed();
+        assert_eq!(failed.random.seed(), 42);
+        assert!(failed.fixups.tasks().next().is_none());
+        assert_eq!(valid.random.seed(), 77);
+        assert!(valid.fixups.tasks().next().is_some());
+    }
+
     #[derive(Clone, Copy)]
     enum Value {
         U32(u32),
