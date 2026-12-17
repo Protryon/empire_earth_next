@@ -85,8 +85,12 @@ impl Orders {
         if kind == EEMessageID::kMessageReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }
-        let (orders, first) =
-            SelectedOrders::start(&mut View(world), record, selection, super::bodies::PlacementMap::Active)?;
+        let (orders, first) = SelectedOrders::start(
+            &mut View(world),
+            super::bodies::SelectedInput::decode(record)?,
+            selection,
+            super::bodies::PlacementMap::Active,
+        )?;
         self.selection = Some(orders);
         self.advance(world, first)
     }
