@@ -1,9 +1,9 @@
 # Moving calamity execution into ee_sim
 
-Rounds 131–135. The acceptance test is the same cast, tick, save
+Rounds 131–139. The acceptance test is the same cast, tick, save
 and retirement with the game output consumer disconnected.
 
-## Six simulation-owned classes
+## Ten simulation-owned classes
 
 [CastOrder::issue](../../crates/ee_sim/src/tech/calamity_record.rs) returns a
 `CastAdmission`. The caller counts attempts and charges power according to
@@ -36,6 +36,22 @@ scenario, projectile, fixture and capture sweep callers all follow this rule.
   resamples its technology after the action change to restore wonder credit.
   [Effect placement](../../crates/ee_sim/src/tech/calamity_bomb_fx.rs)
   uses the cast location for the mark and the live complex unit at disable.
+* [Cloaking](../../crates/ee_sim/src/tech/calamity_cloak.rs) installs
+  template 46 using the current variant. A capitol follows the player's
+  chains within twice the area radius. Preserve duplicate visits when
+  several neighbors qualify. Remove one generated area before stopping
+  the primary sound and clearing the flag.
+* [Drop Object](../../crates/ee_sim/src/tech/calamity_drop.rs) emits an
+  unreserved launch. On stop a living casting part can drop a projectile
+  next to the target. Resolve the complex part again across goal changes.
+* [Teleport](../../crates/ee_sim/src/tech/calamity_teleport.rs) remembers
+  the departure point at hold. Search the destination first and then
+  the departure point. Failure of both searches kills the caster.
+  The two saved flags prevent repeating either action.
+* [Time Warp](../../crates/ee_sim/src/tech/calamity_warp.rs) keeps the
+  original return tile, height, facing and departure and return flags.
+  Preserve tint changes, sound order and the aircraft action on release.
+  Commit only simulation fields after media delivery.
 
 [CalamityTick::advance](../../crates/ee_sim/src/tech/calamity_record.rs) runs
 these classes until it encounters a game-owned entry or exhausts the live
@@ -60,7 +76,7 @@ payment, holder counts, repaired links, reset, visibility and expiry.
 
 ## Where gameplay still crosses the boundary
 
-The remaining **14 of 20 class kinds** emit `StartCalamity`. Game
+The remaining **10 of 20 class kinds** emit `StartCalamity`. Game
 [start_cast](../../crates/ee_game/src/gamecpp/calamity_objects.rs) loads
 media, binds the target, creates any helper and calls the CALT recorder.
 Even with capture off, that recorder runs the class. Its Boolean controls
@@ -73,8 +89,6 @@ Migrate start, update, stop, restored ownership and teardown together.
 
 | Group | Operations to move together |
 | --- | --- |
-| Cloaking | Preserve the area variant, capitol group membership, cloak flag, attached effect and cleanup. |
-| Teleport, time warp, drop object | Preserve placement searches, hold and release, aircraft orders and the drop on stop. |
 | Fire, plague, leprosy, area effect, extra damage, mind control | Move contagion creation, immunity, helper ticks and teardown. Fire and plague create helpers before player assignment. Area effect can defer creation until impact. |
 | Earthquake, hurricane, volcano, meteor storm | Pin variant and asset timing inputs. Preserve tile and victim order, damage, spawning and RNG draws, including sound delays. |
 

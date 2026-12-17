@@ -320,6 +320,7 @@ impl Session {
     fn sight_map() -> Box<ee_sim::world::Map> {
         let mut map = Box::new(ee_sim::world::Map::new(1.));
         map.rts.mSize = 12;
+        map.init_unit_regions(12, 4);
         map.set_player_count(2);
         map.reserve_tiles(144);
         map.reset_grid(144);
