@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 169. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 170. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,11 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 169
+## Match inputs through round 170
+
+* Install the match terrain and unit groups before advancing a standalone
+  player sweep. Restore units before resolving projectile and class links.
+  Keep camera state local when saving earthquake effects.
 
 * Advance the server once per admitted turn. Pass no new batch while it owes
   ticks. Save the cursor with pending daylight commands and retain time of
