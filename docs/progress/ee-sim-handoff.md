@@ -1743,7 +1743,11 @@ comparisons passed.
 one ignored. Windows x64 cross-target Clippy, the source checks and all
 three 4,096-tick comparisons passed. The physics trace had 1,782 events,
 lockstep 4b82355e and digest a27725ecb25ceb02. Discard the first release
-run because duplicate workers shared its directories.
+run because duplicate workers shared its directories. The isolated rerun passed
+all 28 scenarios, the editor, path continuation, all eight reload comparisons,
+the tour, two-AI game and LAN at tick 2,714. All 12 seed-2 profiles matched 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 219–222 evidence.** At `7f024c3a5a` the Linux Rust gate passed
 9,633 tests with eight ignored. The simulation suite passed 5,261 with
