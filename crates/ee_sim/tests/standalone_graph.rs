@@ -48,7 +48,8 @@ fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
     let mut out = b"CMRG".to_vec();
     words(&mut out, &[1, 2, 2]); // version, width, height
     let last_sub = if recycled { 3 } else { 2 };
-    words(&mut out, &[0, 3, 0, 3, last_sub, 0]); // state, serial, spare, next path, last sub, checksum
+    let next_path = if recycled { 5 } else { 3 };
+    words(&mut out, &[0, 3, 0, next_path, last_sub, 0]); // state, serial, spare, next path, last sub, checksum
     words(&mut out, &[2, 1, 1, 2, 0, 4, 0, 0]); // region counters, tile counts, flag width
     out.push(0); // clearing
     words(&mut out, &[0; 7]);
@@ -70,13 +71,16 @@ fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
     words(&mut out, &[0; 7]); // counts
     words(&mut out, &[1, 1]); // category and ID
 
-    words(&mut out, &[0, 3]); // no hills, three path slots
+    words(&mut out, &[0, next_path]); // no hills, then paths including the sentinel
     out.push(0);
     let paths = [(1, 1), (2, 10)];
     for (id, kind) in paths {
         area(&mut out, Table::PathAreas, id as u32 + 1, &column(id - 1));
         words(&mut out, &[1, 1, 1, id, kind, -1]); // sector list, continent, ID, kind, no wall
         words(&mut out, &[1, 0, 1, 0]); // surface, water, land, space
+    }
+    if recycled {
+        out.extend([0, 0]); // retired paths 3 and 4
     }
     words(&mut out, &[0, 0, 0]); // forests, chokes, rectangles
     words(&mut out, &[2]);
@@ -103,11 +107,11 @@ fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
     }
     words(&mut out, &[0, 0]); // both shores
     if recycled {
-        words(&mut out, &[1, 3]); // free sub-sector IDs
+        words(&mut out, &[1, 3, 2, 3, 4]); // one sub-sector and two paths, most recent last
     } else {
-        words(&mut out, &[0]);
+        words(&mut out, &[0, 0]);
     }
-    words(&mut out, &[0, 0]); // free path IDs, queued sector tiles
+    words(&mut out, &[0]); // queued sector tiles
     words(&mut out, &[3]); // serial table entries
     for (serial, owner, index) in [(1, 1, 1), (2, 3, 1), (3, 3, 2)] {
         words(&mut out, &[serial, owner, index, -1, serial]);
@@ -206,4 +210,9 @@ fn recycled_ids_survive_restore_and_misfiled_tiles_reject_the_whole_installation
     assert_eq!(allocator.table(Table::PathSubSectors)[3], 0);
     assert_eq!(allocator.new_sub_sector_id(), 3);
     assert_eq!(allocator.new_sub_sector_id(), 4);
+    assert_eq!(allocator.next_path_area_id, 5);
+    assert_eq!(allocator.table(Table::PathAreas)[3..], [0, 0]);
+    assert_eq!(allocator.new_path_area_id(), 4);
+    assert_eq!(allocator.new_path_area_id(), 3);
+    assert_eq!(allocator.new_path_area_id(), 5);
 }
