@@ -2650,3 +2650,31 @@ Base: round 2's tip `ce013e50ad` merged with `origin/rust` (`e3ca04faf5`, then `
   manager by `&self`, typed manager slot, goal markers by value, `FarmTerrain` object, typed `Gobj` records and the
   recorder's own test scene state are re-applied on top. The effects area stays with this lane (the other machine
   left render).
+
+### R4 idiomatic gfx lane, round 4: effect methods, hooks by reference, typed regions, typed effect entries (`r4-gfx`, 2026-12-17)
+
+- World hooks by reference:
+  - The effect world's hooks take no `c_void` context.
+  - Points pass as `&Ge3DPoint`, and answers come back as return values: the weapon point is `(Ge3DPoint, bool)`,
+    the wall gate posts are `Option<(Ge3DPoint, Ge3DPoint)>`, the wall piece is `Option<f32>`, the farm drop site
+    is `Option<(i32, i32)>`, and the ground point is a value.
+  - The hosts' `context`, `terrain_z`, `space_tile`, `particle_ground` and `draw_blood` fields are gone.
+- Region tables: the map's `effect_regions` is an `Option<EffectRegionsId>` (a `NonZeroU32`), made and freed by
+  `EffectRegions::create` and `EffectRegions::free`.
+- Effect entries:
+  - `fx_world::create(graphic, EffectSite)` returns `Made { result, handle: Option<u32> }`. `EffectSite` is one of
+    Unit, BetweenUnits, UnitToPoint, Placed or Weather.
+  - `fx_world::destroy`, `find` and `set_local` take typed values.
+  - The gameops `Eff*` slot entries, their test stubs and every `*mut u32` handle out-pointer are gone.
+- Methods:
+  - Every `ee_gfx_effect_*` call on an effect is an `EffectId` method (`new`, `new_loaded`, `begin`, `attach`,
+    `reference`, `release`, `load`, `save`, `repair`, `set_up`, ...).
+  - `base_queue` and the storm, rain and ambient entries are `EeGfxEffectRecord` methods.
+  - The decal entries are `EeGfxDecalHost::impact` and `EeGfxDecalHost::track`.
+  - The layout registers with `EeGfxObjectLayout::install`, and the particle ground is
+    `EeGfxParticleGround::terrain()`.
+  - The queue and sweep functions drop their C prefix.
+  - No `fn ee_gfx_*` is left in `gfx/effect_*`.
+- Remaining:
+  - The region tables are still a static slot table keyed by the id.
+  - Unit and graphic-effect handles are still plain `u64`/`usize`.
