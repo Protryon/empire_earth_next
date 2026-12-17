@@ -172,7 +172,7 @@ fn check_object(
         0..=4 | 9 | 10 => {}
         11 if !e.mUsesPercent => {}
         5 if e.mTaskAction == 2 => {}
-        6 if matches!(e.mTaskAction, 0 | 2) => {}
+        6 if e.mTaskAction <= 2 => {}
         7 => match e.mStance {
             0..=4 => {}
             5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
@@ -244,7 +244,13 @@ fn check_object(
                 return Err(EffectError::UnsupportedObject(e.mTaskObject));
             }
         } else if e.mObjectAction == 6 {
-            let area = &lists.area(e.mTaskArea as usize).ok_or(unsupported)?.mFields;
+            let destination = lists.area(e.mTaskArea as usize).ok_or(unsupported)?;
+            if e.mTaskAction == 1
+                && !world.map().is_some_and(|map| crate::scenario::create::installed_rectangle(map, destination))
+            {
+                return Err(unsupported);
+            }
+            let area = &destination.mFields;
             if area.is_unset() || area.is_off_map() || (area.mSelectMode == 1 && !geography.has_continents()) {
                 return Err(unsupported);
             }
@@ -280,7 +286,14 @@ fn check_object(
             // Stance groups follow the root owner. Movement buckets use
             // the selected part's seat, even if its owner differs.
             let slot = if stance_order { root.rts.mPlayer } else { PlayerId::from_index(unit.player_index as usize) };
-            let owner = slot.and_then(|slot| world.player(slot)).ok_or(unsupported)?;
+            let slot = slot.ok_or(unsupported)?;
+            let owner = world.player(slot).ok_or(unsupported)?;
+            if e.mObjectAction == 6
+                && e.mTaskAction == 1
+                && !crate::scenario::create::installed_patrol(world, slot, root)
+            {
+                return Err(unsupported);
+            }
             if owner.group_lists.is_none() || (stance_order && e.mStance == 4 && owner.lists.is_none()) {
                 return Err(unsupported);
             }
