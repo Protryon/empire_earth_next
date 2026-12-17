@@ -91,11 +91,14 @@ pub fn build_chunks() -> Vec<P> {
     let scenario = super::persistent::borrowed_scenario(super::records::g_fields().mScenarioManager as P, ui.owner);
     list.push(scenario);
     let manager = super::records::g_fields().mEffectManager as P;
-    let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, manager);
+    let effects = super::persistent::new_object_chunk(ui.owner, PS_TAG_EFFECTS, manager);
     super::persistent::chunk_unown(effects);
     list.push(effects);
-    let environment =
-        super::persistent::new_object_chunk(PS_TAG_ENVIRONMENT, super::records::g_fields().mEnvironmentManager as P);
+    let environment = super::persistent::new_object_chunk(
+        ui.owner,
+        PS_TAG_ENVIRONMENT,
+        super::records::g_fields().mEnvironmentManager as P,
+    );
     super::persistent::chunk_unown(environment);
     list.push(environment);
     list.push(super::persist_parts::new_players(Some(ui.owner)));
@@ -900,7 +903,7 @@ fn restore_persistents(
                 if old != 0 {
                     session.restorables.unregister(Restorable::Environment(old));
                 }
-                super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
+                super::state::ee_gamecpp_state_set_environment(owner, st as *mut c_void, manager as *mut c_void);
                 session.restorables.push(Restorable::Environment(manager));
                 super::persistent::chunk_unown(c);
             }
@@ -912,7 +915,7 @@ fn restore_persistents(
     }
     if r == PF_OK {
         let state = tail(st);
-        super::weather::restore_geometry(state.mEnvironmentManager as P, state.mEffectManager as P);
+        super::weather::restore_geometry(owner, state.mEnvironmentManager as P, state.mEffectManager as P);
     }
     r
 }
@@ -1077,9 +1080,13 @@ mod tests {
         let env = &session.environment;
         let live = weather::new_manager(env.clone());
         let before = Arc::strong_count(env);
-        let borrowed = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, live);
+        let borrowed = persistent::new_object_chunk(crate::sim_world::cell(), PS_TAG_ENVIRONMENT, live);
         persistent::chunk_unown(borrowed);
-        let owned = persistent::new_object_chunk(PS_TAG_ENVIRONMENT, weather::new_manager(env.clone()));
+        let owned = persistent::new_object_chunk(
+            crate::sim_world::cell(),
+            PS_TAG_ENVIRONMENT,
+            weather::new_manager(env.clone()),
+        );
         {
             let chunks = SaveChunks(vec![persistent::new_seed(1), borrowed, owned]);
             let file = persistent::MemFile::new(32, 1);
@@ -1088,7 +1095,7 @@ mod tests {
         }
         assert_eq!(Arc::strong_count(env), before);
         assert!(Arc::ptr_eq(&weather::owner(live).unwrap(), env));
-        weather::delete_manager(live);
+        weather::delete_manager(crate::sim_world::cell(), live);
     }
 
     #[test]

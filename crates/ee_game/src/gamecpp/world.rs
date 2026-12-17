@@ -369,7 +369,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
         super::weather::set_weather(owner, env, false);
-        delete_environment(w);
+        delete_environment(owner, w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
     }
     super::app_direct::path_manager_call(4);
@@ -867,9 +867,9 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     super::app_direct_ops::w_delete_scenario(owner, w);
     wf(w).mScenarioManager = sf(st).mScenarioManager as *mut _;
-    delete_environment(w);
+    delete_environment(owner, w);
     wf(w).mEnvironmentManager = sf(st).mEnvironmentManager as *mut _;
-    super::weather::install_manager(wf(w).mEnvironmentManager as P);
+    super::weather::install_manager(owner, wf(w).mEnvironmentManager as P);
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
     wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
     wf(w).mCheatsEnabled = state_options(st).mCheatCodes;
@@ -1240,7 +1240,7 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
     world_remove_all_units(w, world);
     super::app_direct_ops::w_delete_scenario(world, w);
     wf(w).mScenarioManager = core::ptr::null_mut();
-    delete_environment(w);
+    delete_environment(world, w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
     rts::reset(world, w);
 }
@@ -1404,8 +1404,8 @@ fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8]) {
     super::fwrite_bytes(file, bytes);
 }
 
-fn delete_environment(w: P) {
-    super::delete_environment(wf(w).mEnvironmentManager as P);
+fn delete_environment(owner: &crate::sim_world::WorldCell, w: P) {
+    super::delete_environment(owner, wf(w).mEnvironmentManager as P);
 }
 
 fn ui_post_update_background() {

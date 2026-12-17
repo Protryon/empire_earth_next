@@ -235,7 +235,7 @@ fn delete_object_for_tag(tag: i64, object: P, world_owner: Option<&crate::sim_wo
         PS_TAG_EFFECTS => {
             super::app_direct_ops::st_delete_effects(object);
         }
-        PS_TAG_ENVIRONMENT => super::delete_environment(object),
+        PS_TAG_ENVIRONMENT => super::delete_environment(world_owner.expect("weather load destination"), object),
         _ => {}
     }
 }
@@ -249,8 +249,8 @@ pub(super) fn new_effect_manager(
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
-pub fn new_object_chunk(tag: i64, object: P) -> P {
-    object_chunk(tag, object, true, None)
+pub(super) fn new_object_chunk(owner: &'static crate::sim_world::WorldCell, tag: i64, object: P) -> P {
+    object_chunk(tag, object, true, Some(owner))
 }
 
 pub(super) fn borrowed_map(object: P, owner: &'static crate::sim_world::WorldCell) -> P {
@@ -292,10 +292,12 @@ impl LoadItem {
             ),
             Self::Map => owned_map(super::map_more::map_new_empty(destination.owner) as P, destination.owner),
             Self::Effects => new_object_chunk(
+                destination.owner,
                 PS_TAG_EFFECTS,
                 new_effect_manager(destination.owner, destination.session.clone()) as P,
             ),
             Self::Environment => new_object_chunk(
+                destination.owner,
                 PS_TAG_ENVIRONMENT,
                 super::weather::new_manager(destination.session.environment.clone()),
             ),
@@ -462,10 +464,24 @@ fn persistent_io(
                     .update(std::panic::Location::caller(), |world| manager_save_for(world, mid, file, (major, minor)))
             }
         }
-        PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
+        PS_TAG_EFFECTS if save => {
+            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
+            ee_gamecpp_fw_save(
+                chunk.world_owner.expect("effects save source"),
+                effects_rust(chunk.object),
+                file,
+                major,
+                minor,
+            )
+        }
         PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
-        PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file)),
-        PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file)),
+        PS_TAG_ENVIRONMENT if save => {
+            let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
+            super::weather::save(chunk.world_owner.expect("weather save source"), chunk.object as P, Pf(file))
+        }
+        PS_TAG_ENVIRONMENT => {
+            super::weather::load(destination.expect("load destination").owner, chunk_object(p as P), Pf(file))
+        }
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination"), p, major, minor, file),
         PS_TAG_WORLD if save => {

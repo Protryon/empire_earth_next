@@ -349,12 +349,18 @@ fn file(handle: FileHandle) -> EeGfxEffectFile {
     }
 }
 
-fn manager_io(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32, save: bool) -> i32 {
+fn manager_io(
+    m: Option<&EeGfxEffectManager>,
+    file_: FileHandle,
+    major: u32,
+    minor: u32,
+    save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
+) -> i32 {
     let Some(m) = m else { return 0 };
     let f = file(file_);
     crate::sim_world::WorldScope::with_current(|scope| {
-        if save {
-            m.save(scope.token(), &f, major, minor, super::weather::missing_storms(m))
+        if let Some(owner) = save {
+            m.save(scope.token(), &f, major, minor, super::weather::missing_storms(owner, m))
         } else {
             m.load(scope.token(), &f, major, minor)
         }
@@ -363,12 +369,18 @@ fn manager_io(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, min
 
 /// EEEffectManager::Load: the manager's effects from the file.
 pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32) -> i32 {
-    manager_io(m, file_, major, minor, false)
+    manager_io(m, file_, major, minor, None)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
-pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32) -> i32 {
-    manager_io(m, file_, major, minor, true)
+pub fn ee_gamecpp_fw_save(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    m: Option<&EeGfxEffectManager>,
+    file_: FileHandle,
+    major: u32,
+    minor: u32,
+) -> i32 {
+    manager_io(m, file_, major, minor, Some(owner))
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)

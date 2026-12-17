@@ -262,7 +262,7 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
     tail(st).mEffectManager = core::ptr::null_mut();
     super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
     tail(st).mCalamityHelper = core::ptr::null_mut();
-    super::delete_environment(tail(st).mEnvironmentManager as P);
+    super::delete_environment(owner, tail(st).mEnvironmentManager as P);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     // Clear abandons the loaded state. Reset alone hands it to the world
     // and must retain the work scheduled for the first physics tick.
@@ -324,9 +324,9 @@ pub fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
-pub fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
+pub fn ee_gamecpp_state_set_environment(owner: &crate::sim_world::WorldCell, st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
-    super::delete_environment(tail(st).mEnvironmentManager as P);
+    super::delete_environment(owner, tail(st).mEnvironmentManager as P);
     tail(st).mEnvironmentManager = manager as *mut _;
 }
 
