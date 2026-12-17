@@ -1360,7 +1360,7 @@ impl ScheduledPlayer {
 /// open across that load, without retaining any World references.
 pub(crate) struct Update<'t> {
     strategy: Option<crate::ai::next_game::Strategy<'t>>,
-    cp: Cp<'static>,
+    cp: Cp<'t>,
     saved: &'static str,
     start: ops::Start,
     choice: Option<CivilizationChoice>,

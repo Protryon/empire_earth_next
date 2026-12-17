@@ -244,13 +244,14 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         store
     }
 
-    let restored = session(true);
-    let other = session(false);
+    let restored = std::sync::Arc::new(session(true));
+    let other = std::sync::Arc::new(session(false));
+    let mut replies = ee_sim::ai::llm::ReplyReplay::default();
     let shared = restored.shared();
     let other_shared = other.shared();
     for n in 1..=2 {
         let time = 9_000 + n * 1000;
-        let (tick, capture) = TickDriver::begin(&restored, time)
+        let (tick, capture) = TickDriver::begin(restored.as_ref(), time)
             .unwrap()
             .civilization(CivilizationInputs::default())
             .0
@@ -267,7 +268,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
 
         // Interleave another session before the restored computer consumes
         // its reply. The other roster must not gain a computer or micro work.
-        let (unrelated, capture) = TickDriver::begin(&other, time)
+        let (unrelated, capture) = TickDriver::begin(other.as_ref(), time)
             .unwrap()
             .civilization(CivilizationInputs::default())
             .0
@@ -284,11 +285,38 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
 
         // A restored computer can have micro work before collection. With no
         // VM the entire AI phase ends before a script or file is requested.
-        assert!(ai.start(None).is_none());
+        ai.replay(&restored, &[], &Default::default(), &mut replies).unwrap();
         tick.finish(time + 3);
         assert_eq!(shared.clock.saved().mNumTicksDone, n);
         assert_eq!(other_shared.clock.saved().mNumTicksDone, n);
     }
+    for (time, replaced) in [(12_000, false), (13_000, true)] {
+        restored.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        let (tick, capture) = TickDriver::begin(restored.as_ref(), time)
+            .unwrap()
+            .civilization(CivilizationInputs::default())
+            .0
+            .after_civilization()
+            .weather(0., 0., None)
+            .0
+            .after_weather()
+            .after_area()
+            .update_units(None);
+        capture.unwrap();
+        let (completion, ai) = tick.after_effects().after_calamities().after_log(false, &0);
+        let ai = ai.unwrap();
+        if replaced {
+            restored.update(|world| *world = World::new());
+            assert_eq!(ai.replay(&restored, &[], &Default::default(), &mut replies), Err("AI replay session replaced"));
+        } else {
+            assert_eq!(
+                ai.replay(&other, &[], &Default::default(), &mut replies),
+                Err("AI replay belongs to another store")
+            );
+            completion.finish(12003);
+        }
+    }
+    replies.finish().unwrap();
 }
 
 #[test]
