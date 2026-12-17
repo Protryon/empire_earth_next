@@ -235,6 +235,12 @@ pub struct ClassRows {
 }
 
 impl ClassRows {
+    /// Use the exact enabled rows and physics-model test used at publication.
+    /// Native save inspection does not need to install scripts or media.
+    pub(super) fn saved_classes(&self) -> impl Iterator<Item = (i32, bool)> + '_ {
+        self.specs.iter().filter_map(|spec| Some((spec.kind, spec.model()? >= 0)))
+    }
+
     pub fn decode(rows: &[[u8; ee_data::tables::EE_DATA_OBJECT_RECORD]]) -> Self {
         let specs: Vec<_> = rows.iter().filter_map(|row| ClassRow(*row).enabled()).collect();
         Self { slots: Some(slot_count(rows.len(), &specs)), specs }

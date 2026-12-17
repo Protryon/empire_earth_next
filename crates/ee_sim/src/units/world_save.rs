@@ -29,6 +29,10 @@ use std::fmt::Write as _;
 mod native_header;
 pub use native_header::NativeHeader;
 
+#[path = "native_player.rs"]
+mod native_player;
+pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade};
+
 #[path = "native_roster.rs"]
 mod native_roster;
 pub use native_roster::{NativeRoster, NativeSeats};

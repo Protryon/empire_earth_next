@@ -17,37 +17,11 @@ pub struct NativeHeader {
     pub checksum: u32,
 }
 
-struct Header<'a> {
-    fields: NativeFields<'a>,
-}
-
-impl Header<'_> {
-    fn number(&mut self) -> Result<u32, &'static str> {
-        self.fields.take().map(u32::from_le_bytes).ok_or("truncated native header")
-    }
-    fn flag(&mut self) -> Result<bool, &'static str> {
-        match self.fields.take() {
-            Some([0]) => Ok(false),
-            Some([1]) => Ok(true),
-            _ => Err("invalid option flag"),
-        }
-    }
-    fn text(&mut self) -> Result<(), &'static str> {
-        let len = self.number()? as usize;
-        let (value, tail) = self.fields.0.split_at_checked(len).ok_or("truncated header string")?;
-        if value.last() != Some(&0) {
-            return Err("unterminated header string");
-        }
-        self.fields.0 = tail;
-        Ok(())
-    }
-}
-
 impl NativeHeader {
     /// Read after the outer file length. Advances to the first chunk only
     /// after every option, tag and media string has been consumed.
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
-        let mut file = Header { fields: NativeFields(*bytes) };
+        let mut file = NativeFields(*bytes);
         file.text()?; // name
         file.text()?; // description
         let version = (file.number()?, file.number()?);
@@ -120,7 +94,7 @@ impl NativeHeader {
             file.text()?;
         }
         let checksum = file.number()?;
-        *bytes = file.fields.0;
+        *bytes = file.0;
         Ok(Self { version, slots, options, maximum, tags, checksum })
     }
 }

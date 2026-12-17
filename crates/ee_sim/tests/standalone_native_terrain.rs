@@ -2,7 +2,9 @@
 //! separated by the platform path separator (as in PATH).
 //! This isolates the native mesh and graph from a running match. The graph
 //! request uses all saved terrain kinds. Texture rules, building images,
-//! units and towns require a loaded game catalog and are outside this fixture.
+//! unit publication and town installation are outside this fixture.
+//! With EE_SIM_DATA_ROOT pointing at Data, also compile the real dbobjects
+//! table and stage the first player's upgrades and unit bases.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
     app::storm::StormSchedule,
@@ -51,13 +53,13 @@ struct Native {
     weather: Vec<u8>,
 }
 
-fn chunks(save: &[u8]) -> Native {
+fn chunks(save: &[u8], catalog: Option<&world_save::NativeCatalog>) -> Native {
     assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
     let mut chunks = &save[4..];
     let directory = world_save::NativeHeader::read(&mut chunks).unwrap();
     let mut file = buffer(chunks);
     let mut map = None;
-    let mut seats = None;
+    let mut player_chunk = None;
     let mut world = None;
     let mut physics = None;
     let mut weather = None;
@@ -69,18 +71,17 @@ fn chunks(save: &[u8]) -> Native {
         remaining.swap_remove(index);
         match chunk.tag {
             4 => map = chunk.data,
-            5 => {
-                let mut players = chunk.payload().unwrap().contents();
-                seats = Some(world_save::NativeSeats::read(&mut players).unwrap());
-                assert!(!players.is_empty());
-            }
+            5 => player_chunk = chunk.data,
             7 => world = chunk.data,
             8 => physics = Some(chunk.payload().unwrap().contents().to_vec()),
             12 => weather = Some(chunk.payload().unwrap().contents().to_vec()),
             _ => {}
         }
     }
-    let seats = seats.unwrap();
+    let player_chunk = player_chunk.unwrap();
+    let mut players = player_chunk.contents();
+    let seats = world_save::NativeSeats::read(&mut players).unwrap();
+    assert!(!players.is_empty());
     assert_eq!(seats.maximum, directory.maximum);
     let world = world.unwrap();
     let mut tail = world.contents();
@@ -91,6 +92,28 @@ fn chunks(save: &[u8]) -> Native {
     assert!(!chain.is_empty());
     assert!(chain.iter().chain(steps.iter().flatten()).all(|id| ids.contains(id)));
     assert!(!tail.is_empty());
+    if let Some(catalog) = catalog {
+        let player = world_save::NativePlayer::read(&mut players, catalog).unwrap();
+        assert_eq!(player.player.index(), 0);
+        assert_eq!(player.upgrades.len(), catalog.class_count());
+        let mut units = player.units(&roster.players[0], catalog).unwrap();
+        let mut staged = 0;
+        while let Some(base) = units.read_base(&mut players).unwrap() {
+            assert!(player.upgrades.contains_key(&base.class));
+            assert!(base.hit_fraction.is_finite());
+            if base.complex {
+                eprintln!(
+                    "Staged {} upgrades and {staged} simple units before class {}",
+                    player.upgrades.len(),
+                    base.class.index()
+                );
+                assert!(!players.is_empty());
+                break;
+            }
+            staged += 1;
+        }
+        assert!(staged > 0);
+    }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
     let types = terrain_types(world.contents(), side);
@@ -140,14 +163,27 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
 #[test]
 fn native_diamond_path_resumes_from_a_saved_match() {
     let Some(paths) = std::env::var_os("EE_SIM_TERRAIN_SAVE") else { return };
+    let catalog = std::env::var_os("EE_SIM_DATA_ROOT").map(|root| {
+        use ee_data::{
+            content::{text_extension, Content},
+            spec::find_table,
+        };
+        let db = std::path::PathBuf::from(root).join("db");
+        let mut content = Content::new(Box::new(move |name| {
+            let extension = text_extension(name.as_bytes())?;
+            std::fs::read(db.join(format!("{name}{extension}"))).ok()
+        }));
+        let objects = content.compile(find_table(b"dbobjects").unwrap()).unwrap();
+        world_save::NativeCatalog::decode(&objects).unwrap()
+    });
     for path in std::env::split_paths(&paths) {
         eprintln!("Checking native mesh and route from {}", path.display());
-        replay(&std::fs::read(path).unwrap());
+        replay(&std::fs::read(path).unwrap(), catalog.as_ref());
     }
 }
 
-fn replay(bytes: &[u8]) {
-    let Native { mut map, regions, types, header, physics, weather } = chunks(bytes);
+fn replay(bytes: &[u8], catalog: Option<&world_save::NativeCatalog>) {
+    let Native { mut map, regions, types, header, physics, weather } = chunks(bytes, catalog);
     let speed = header.speed;
     let mut source = World::new();
     let handle = source.install_map(terrain(&mut map));

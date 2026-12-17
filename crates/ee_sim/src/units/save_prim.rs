@@ -56,6 +56,28 @@ pub trait SaveIo {
 /// Only commit the resulting values once the enclosing record is complete.
 pub(crate) struct NativeFields<'a>(pub &'a [u8]);
 
+impl<'a> NativeFields<'a> {
+    pub(crate) fn number(&mut self) -> Result<u32, &'static str> {
+        self.take().map(u32::from_le_bytes).ok_or("truncated native field")
+    }
+    pub(crate) fn flag(&mut self) -> Result<bool, &'static str> {
+        match self.take() {
+            Some([0]) => Ok(false),
+            Some([1]) => Ok(true),
+            _ => Err("invalid saved flag"),
+        }
+    }
+    pub(crate) fn text(&mut self) -> Result<&'a [u8], &'static str> {
+        let len = self.number()? as usize;
+        let (value, tail) = self.0.split_at_checked(len).ok_or("truncated native string")?;
+        if value.last() != Some(&0) {
+            return Err("unterminated native string");
+        }
+        self.0 = tail;
+        Ok(&value[..len - 1])
+    }
+}
+
 impl NativeFields<'_> {
     pub(crate) fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
         let (field, rest) = self.0.split_first_chunk()?;
