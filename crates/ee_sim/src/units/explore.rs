@@ -110,9 +110,16 @@ pub struct RingSearch {
 }
 
 /// Re-read the map and the unit after the last search callback.
-pub enum Fallback<T = Option<(i32, i32)>> {
-    OnMap(T),
-    OffMap { limits: [i32; 2], random: Arc<ee_base::random::RandomStream> },
+pub(super) enum Fallback {
+    OnMap(Option<crate::astar::cm_inline::ContinentChoice>),
+    OffMap { limits: [i32; 2] },
+}
+
+/// Draw both axes in order even for the zero limits of a missing map.
+pub(super) fn off_map([across, down]: [i32; 2], mut draw: impl FnMut(i32, i32) -> i32) -> (i32, i32) {
+    let rx = draw(0, across.wrapping_sub(1));
+    let ry = draw(0, down.wrapping_sub(1));
+    (ry.wrapping_add(rx), ry.wrapping_add(down.wrapping_sub(rx)))
 }
 
 fn small_group(world: &crate::World, u: &crate::world::UnitView) -> bool {
@@ -160,11 +167,7 @@ impl Explore {
         })
     }
 
-    pub(super) fn fallback_in(
-        &mut self,
-        world: &crate::World,
-        u: &crate::world::UnitView,
-    ) -> Fallback<Option<crate::astar::cm_inline::ContinentChoice>> {
+    pub(super) fn fallback_in(&mut self, world: &crate::World, u: &crate::world::UnitView) -> Fallback {
         self.no_unexplored |= small_group(world, u);
         let (x, y) = u.tile_xy();
         let map = crate::astar::world_view::search_map_in(world);
@@ -172,7 +175,7 @@ impl Explore {
         if (x as u32) < width && (y as u32) < height {
             Fallback::OnMap(crate::astar::cm_inline::ContinentChoice::read(world, u))
         } else {
-            Fallback::OffMap { limits: map.limits, random: map.random }
+            Fallback::OffMap { limits: map.limits }
         }
     }
 }
@@ -188,7 +191,7 @@ pub trait ExploreHost: GoalHost {
     fn finish_search(&mut self, goal: u64, state: Explore, claim: Option<u64>);
 
     fn rings(&mut self, unit: u64, search: &mut Explore) -> Option<RingSearch>;
-    fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback;
+    fn fallback(&mut self, unit: u64, search: &mut Explore) -> Option<(i32, i32)>;
     /// `EEGetSquareRingTiles(x, y, ring)` shuffled by `EEAIRandomShuffle`
     fn ring_tiles(
         &mut self,
@@ -203,8 +206,6 @@ pub trait ExploreHost: GoalHost {
     fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// A reachable path, or both tiles still in the same path area after release.
     fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
-    /// `gPhysics->GetRandom(low, high)`
-    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32;
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<Explore>;
 }
 
@@ -283,15 +284,8 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
         }
     }
     if !found {
-        match host.fallback(unit, e) {
-            Fallback::OnMap(Some(point)) => (e.x, e.y) = point,
-            Fallback::OnMap(None) => {}
-            Fallback::OffMap { limits: [across, down], random } => {
-                let rx = host.random(0, across.wrapping_sub(1), &random);
-                let ry = host.random(0, down.wrapping_sub(1), &random);
-                e.x = ry.wrapping_add(rx);
-                e.y = ry.wrapping_add(down.wrapping_sub(rx));
-            }
+        if let Some(point) = host.fallback(unit, e) {
+            (e.x, e.y) = point;
         }
     }
     e.radius = 0;
@@ -694,14 +688,17 @@ mod tests {
                 random: Default::default(),
             })
         }
-        fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback {
+        fn fallback(&mut self, unit: u64, search: &mut Explore) -> Option<(i32, i32)> {
             search.no_unexplored |= self.group < GROUP_LARGE;
             let (x, y) = self.unit_tile(unit);
             if (x as u32) < 100 && (y as u32) < 100 {
                 self.log.push("continent".into());
-                Fallback::OnMap(self.continent)
+                self.continent
             } else {
-                Fallback::OffMap { limits: [140, 140], random: Default::default() }
+                Some(off_map([140, 140], |low, high| {
+                    self.log.push(format!("random {low} {high}"));
+                    self.draws.remove(0)
+                }))
             }
         }
         fn ring_tiles(
@@ -723,10 +720,6 @@ mod tests {
         }
         fn reachable(&mut self, _unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
             !self.unreachable.contains(&to) || self.other_area.contains(&to) == self.other_area.contains(&from)
-        }
-        fn random(&mut self, low: i32, high: i32, _: &ee_base::random::RandomStream) -> i32 {
-            self.log.push(format!("random {low} {high}"));
-            self.draws.remove(0)
         }
         fn finish_search(&mut self, goal: u64, state: Explore, claim: Option<u64>) {
             if let Some(unit) = claim {

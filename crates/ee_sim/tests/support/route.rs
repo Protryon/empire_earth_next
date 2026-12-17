@@ -25,12 +25,7 @@ pub fn install(store: &WorldStore, changed: bool) {
 }
 
 pub fn advance(store: &WorldStore) {
-    use ee_sim::astar::pm::{PathPhase, PathUpdate};
+    use ee_sim::astar::pm::PathUpdate;
     let mut paths = PathUpdate::begin(store).unwrap();
-    while let Some(phase) = paths.run() {
-        let PathPhase::Read(schedule) = phase else {
-            panic!("an isolated graph cannot repair sectors or strand units")
-        };
-        store.inspect(|world| schedule.prepare(world));
-    }
+    assert!(paths.run().is_none(), "isolated routes need no sector repair");
 }

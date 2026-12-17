@@ -550,12 +550,12 @@ pub(crate) fn hud_game_clock() -> f32 {
     HUD_CLOCK.load()
 }
 
-fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<(), i32> {
+fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
     if !std::sync::Arc::ptr_eq(&physics.shared, &destination.shared) {
         return Err(ee_base::fs::Error::Failed.code());
     }
     destination.set_loaded_seed(None);
-    Ok(())
+    Ok(destination.shared.clock.saved())
 }
 
 /// Read the trailing network counters before committing the pending seed.
@@ -585,11 +585,10 @@ pub(crate) fn load_multiplayer(
         return Err(ee_base::fs::Error::Failed.code());
     }
     // Neither the arena nor a physics object is borrowed across the RTS read.
-    owner.update(std::panic::Location::caller(), |world| begin_load(object(p), world))?;
+    let mut saved = owner.update(std::panic::Location::caller(), |world| begin_load(object(p), world))?;
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
-    let mut saved = object(p).shared.clock.saved();
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
     object(p).shared.clock.update(|s| *s = saved);
     HUD_CLOCK.store(saved.mGameClock);
@@ -613,11 +612,10 @@ pub fn physics_save(p: usize, file: ee_base::fs::FileHandle) -> i32 {
 fn init(p: P) {
     {
         let _guard = gc::WorldReadGuard::acquire();
-        object(p).owner.update(std::panic::Location::caller(), |world| world.set_loaded_seed(None));
+        let start = time() as i32;
+        let previous = time() as i32;
+        object(p).owner.update(std::panic::Location::caller(), |world| world.reset_physics(start, previous));
     }
-    let start = time() as i32;
-    let previous = time() as i32;
-    object(p).shared.clock.update(|saved| saved.reset_match(start, previous));
     HUD_CLOCK.store(0.0);
     clear_server_messages(p);
     let save = object(p).members.mSaveGameLock.as_ref().expect("live save lock").lock();
@@ -1112,10 +1110,10 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     });
     present_outcome(frame, check);
     let end_ms = time();
-    completion.finish(end_ms);
+    let game_started = completion.finish(end_ms);
     let shared = object(p).shared.clone();
     let clock = &shared.clock;
-    if clock.update(EeUnitsPhysicsSaved::take_game_started) {
+    if game_started {
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
             if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
                 sys::ee_screens_cb_set_blinking(true);
@@ -1213,13 +1211,11 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             }
         }
         gc::net::global().increment_cts();
-        let saved = shared.clock.saved();
-        let net = gc::net::global();
-        net.set(EeNetCommsField::AveragePhysicsUpdateTime, saved.mAveragePhysicsUpdateTime as u32);
-        net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, saved.mAverageTimeBetweenPhysicsTicks as u32);
         let ticks = ne_get(message, 1, 1) as u8;
-        let advance = TickAdvance::new(saved.mCurrentTick, ticks);
-        shared.clock.update(|saved| advance.install(saved));
+        let advance = shared.clock.update(|saved| TickAdvance::admit(saved, ticks));
+        let net = gc::net::global();
+        net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
+        net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
         let divisor = ne_get(message, 4, 1) as u8;
         set_speed(p, TickAdvance::speed(divisor));
         let batch = advance.batch(divisor, ne_get(message, 0, 4) as u32);

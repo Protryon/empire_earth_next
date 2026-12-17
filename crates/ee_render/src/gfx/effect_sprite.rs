@@ -417,7 +417,12 @@ fn impact_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     let t = at(camera, &p);
     if g.int_param1 != 0 {
         let mut spin = GeTransformation::default();
-        spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, h.effect_random().random_float(0.0, 3.141_592_7));
+        spin.set_orientation(
+            RotationOrder::Ypr,
+            0.0,
+            0.0,
+            r.frame_random(g.game_time_bits).generate_range(0.0, 3.141_592_7),
+        );
         let mut spin = at(spin, &translation(&t));
         spin.m[3] = [0.0, 0.0, 0.0, 1.0];
         x.model_transform(model, &spin);

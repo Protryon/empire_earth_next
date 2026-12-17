@@ -488,17 +488,17 @@ pub(super) struct ResourceSearch<'a> {
 }
 
 impl<'a> ResourceSearch<'a> {
-    pub(super) fn around(self, owner: &dyn GameWorld, center: u64, range: i32) -> u64 {
+    pub(super) fn around(self, owner: &dyn GameWorld, center: u64, range: i32) -> (u64, Option<u64>) {
         self.run(owner, Some((center, range)))
     }
 
     pub(super) fn near_worker(self, owner: &dyn GameWorld) -> u64 {
-        self.run(owner, None)
+        self.run(owner, None).0
     }
 
     /// Read the goal, assign its planet when needed and prepare the first
     /// ring before releasing the world for a shuffle.
-    fn run(self, owner: &dyn GameWorld, fixed: Option<(u64, i32)>) -> u64 {
+    fn run(self, owner: &dyn GameWorld, fixed: Option<(u64, i32)>) -> (u64, Option<u64>) {
         use super::{
             citizen::{ResourceRequest, ResourceSearch},
             citizen_host::Arena,
@@ -509,7 +509,7 @@ impl<'a> ResourceSearch<'a> {
         let mut fallback: Option<(ResourceOrigin, u64)> = None;
         let mut ring: Option<(Note, ResourceSearch<'a>)> = None;
         loop {
-            let (n, mut search, more) = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let (n, mut search, more, random) = super::step::UnitStep::for_owner(owner, unit, |step| {
                 let world = step.world;
                 let (mut n, mut search) = if let Some((n, mut search)) = ring.take() {
                     // Each reach query (including any planet assignment) ends
@@ -559,15 +559,32 @@ impl<'a> ResourceSearch<'a> {
                 if !more {
                     n.u(world, search.result);
                 }
-                (n, search, more)
+                let shuffle = if more {
+                    search.tiles_for_shuffle().len() > 1
+                } else {
+                    fixed.is_some() && search.result == 0 && taken.len() > 1
+                };
+                (n, search, more, shuffle.then(|| world.shared.random.clone()))
             });
             if more {
-                search.shuffle();
+                if let Some(random) = random {
+                    super::uu_direct::ai_random_shuffle(search.tiles_for_shuffle(), |lo, hi| {
+                        random.generate_int(lo, hi)
+                    });
+                }
                 ring = Some((n, search));
             } else {
                 n.commit();
+                if search.result == 0 && fixed.is_some() && !taken.is_empty() {
+                    // Only a mine search supplies rejected units around a fixed site.
+                    let mine = match random {
+                        Some(random) => super::gather_world::rejected_mine(taken, |lo, hi| random.generate_int(lo, hi)),
+                        None => taken.first().copied(),
+                    };
+                    return (0, mine);
+                }
                 if search.result != 0 || fallback.is_none() {
-                    return search.result;
+                    return (search.result, None);
                 }
             }
         }

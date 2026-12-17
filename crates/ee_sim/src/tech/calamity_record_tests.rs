@@ -564,7 +564,9 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
             cast: Some(ResolvedCast { caster: None, player: 4, target: Destination::Unit(key) }),
         };
         let owner = Probe { edits: CountEdits(std::sync::Mutex::new((world, 0))) };
-        let (_, mut cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        let (_, BoundCast::Prepared(mut cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+            panic!("expected a pending launch")
+        };
         assert_eq!(cast.head.fields.mPlayerNumber, 4);
         assert_eq!(cast.head.fields.mIntPlaceHolder1, 1);
         assert!(matches!(
@@ -608,7 +610,9 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
     let start = order.issue(&mut world).pending.unwrap();
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
-    let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+    let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+        panic!("expected a pending launch")
+    };
     assert_eq!(cast.head.links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
     assert!(cast.launch.is_none(), "a casterless quake has no origin to sample");
     // One acquisition and the sound delivery, without a third target edit.
@@ -1039,8 +1043,15 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
 #[test]
 fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
     use crate::tech::calamity_update::kind;
-    for kind in [kind::LOGIC_BOMB, kind::MORALE, kind::CONSCRIPTION, kind::TIME_WARP, kind::EARTHQUAKE, kind::CLOAKING]
-    {
+    for kind in [
+        kind::LOGIC_BOMB,
+        kind::MORALE,
+        kind::DROP_OBJECT,
+        kind::CONSCRIPTION,
+        kind::TIME_WARP,
+        kind::EARTHQUAKE,
+        kind::CLOAKING,
+    ] {
         let mut world = crate::World::new();
         let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(key).unwrap();
@@ -1061,12 +1072,22 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
             cast: Some(ResolvedCast { caster, player: 7, target: Destination::Unit(key) }),
         };
         let owner = CountEdits(std::sync::Mutex::new((world, 0)));
-        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        if matches!(kind, kind::MORALE | kind::DROP_OBJECT) {
+            assert!((CastAdmission { accepted: true, pending: Some(start) }).finish(&owner));
+            let state = owner.0.lock().unwrap();
+            assert_eq!(state.1, 1);
+            assert_eq!(state.0.units().holders(key), Some(2));
+            let (_, actual, fields, links) = state.0.active_casts.order(0).unwrap();
+            assert_eq!((actual, fields.mPlayerNumber, links.mEffectHandle.mValue), (kind, 7, 0));
+            continue;
+        }
+        let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+            panic!("expected a pending launch")
+        };
         assert_eq!(cast.head.fields.mPlayerNumber, 7);
         assert!(matches!(
             (kind, cast.launch),
             (kind::LOGIC_BOMB, Some(CastLaunch::Bomb(Some(_))))
-                | (kind::MORALE, Some(CastLaunch::Morale(0)))
                 | (kind::CONSCRIPTION, Some(CastLaunch::Conscript(_)))
                 | (kind::TIME_WARP, Some(CastLaunch::Warp(super::super::calamity_warp::Launch::Disabled(_))))
                 | (kind::EARTHQUAKE, Some(CastLaunch::Quake(Some(_))))
@@ -1117,7 +1138,9 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
     };
     recorded_on("bomb protection", db.recording.clone(), |_| {
         let owner = Session(WorldStore::new(world), key);
-        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+            panic!("expected a pending launch")
+        };
         assert!(matches!(cast.launch, Some(CastLaunch::Bomb(None))));
     });
 }
@@ -1183,7 +1206,9 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     };
     recorded_on("bomb point", db.recording.clone(), |_| {
         let owner = Session(WorldStore::new(world), key, Default::default());
-        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        let (_, BoundCast::Prepared(cast)) = CastBinding::New(&start).acquire(&owner).unwrap() else {
+            panic!("expected a pending launch")
+        };
         assert!(matches!(cast.launch, Some(CastLaunch::Bomb(Some(_)))));
         assert_eq!(*owner.2.lock().unwrap(), ["begin", "point", "effect"]);
     });
@@ -1399,14 +1424,25 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
     let first = activate_fixture(&mut casts, kind::HURRICANE, 11);
     let second = activate_fixture(&mut casts, kind::VOLCANO, 12);
     let count = casts.active_count();
-    AfterRelease::Keep.finish(&mut casts, 0);
+    let db = Calamities::default();
+    let mut single = ReleaseScope::Keep(0);
+    assert_eq!(single.slots(), Some(0..1));
+    single.finish(&db, &mut casts);
     let nested = activate_fixture(&mut casts, kind::LOGIC_BOMB, 13);
     assert_eq!(casts.active_handles(), [first, second, nested]);
-    AfterRelease::DrainThroughSlot.finish(&mut casts, count - 1);
-    assert_eq!(casts.active_handles(), [nested]);
+    let class = ClassSnapshot { handle: 14, kind: kind::TIME_WARP, ..Default::default() };
+    db.replace_classes(vec![Some(class)]);
+    let mut head = Box::new(CalamityHead::empty());
+    head.links.mClass = 14;
+    let mut restored = RepairedCasts(vec![None, Some(head)]);
+    let next = restored.handles()[1] as usize;
+    let mut replace = ReleaseScope::Replace { count, restored: Some(&mut restored) };
+    assert_eq!(replace.slots(), Some(0..2));
+    replace.finish(&db, &mut casts);
+    assert_eq!(casts.active_handles(), [nested, next]);
+    assert_eq!(restored.handles(), [0, 0]);
 
-    let next = activate_fixture(&mut casts, kind::TIME_WARP, 14);
-    AfterRelease::Retire(nested).finish(&mut casts, 0);
+    ReleaseScope::Retire { slot: 0, handle: nested }.finish(&db, &mut casts);
     assert_eq!(casts.active_handles(), [next]);
 }
 
@@ -1527,4 +1563,77 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     let state = owner.0.lock().unwrap();
     assert_eq!(state.1, 1);
     assert_eq!([0, 1, 2].map(|i| state.0.active_casts.order(i).unwrap().2.mTimeAlive), [3., 0., 0.]);
+}
+
+#[test]
+fn morale_without_a_reserved_effect_releases_its_counter_and_link_in_one_edit() {
+    use crate::tech::{calamity_orders::EffectEnd, calamity_update::kind};
+    let mut world = crate::World::new();
+    let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let unit = world.units_mut().get_mut(id).unwrap();
+    unit.unit.mComplexUnit = Some(id);
+    unit.complex.mPositiveMorale = 1;
+    let handle = activate_fixture(&mut world.active_casts, kind::MORALE, 1);
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    EffectEnd::Morale { target, positive: true, applied: true, effect: 0 }
+        .retire(Some((0, handle)))
+        .finish(&owner, false);
+    let (world, edits) = owner.0.into_inner().unwrap();
+    assert_eq!(edits, 1);
+    assert_eq!(world.units().get(id).unwrap().complex.mPositiveMorale, 0);
+    assert_eq!(world.active_casts.order(0).unwrap().3.mEffectHandle.mValue, 0);
+}
+
+#[test]
+fn captured_quiet_cast_registers_only_after_started() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::outputs::Output;
+    struct Probe(WorldStore, std::sync::Mutex<Vec<OrderObservation>>);
+    impl GameWorld for Probe {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if let Output::ObserveOrder(event) = output {
+                    let active = self.0.inspect(|w| w.active_casts.active_handle(0));
+                    if let OrderObservation::Saved { handle, .. } = &event {
+                        assert_eq!(active, Some(*handle));
+                    } else {
+                        assert_eq!(active, None);
+                    }
+                    self.1.lock().unwrap().push(event);
+                }
+            }
+        }
+    }
+    for kind in [kind::MORALE, kind::DROP_OBJECT] {
+        let mut world = crate::World::new();
+        let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let db = world.shared.environment.calamities.clone();
+        db.replace_classes(vec![Some(ClassSnapshot { kind, handle: 1, ..Default::default() })]);
+        let start = CalamityStart {
+            order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+            classes: db.classes.read().unwrap().clone().unwrap(),
+            cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
+        };
+        let owner = Probe(WorldStore::new(world), Default::default());
+        recorded_on("quiet start", db.recording.clone(), |_| {
+            let admission = CastAdmission { accepted: true, pending: Some(start) };
+            assert!(admission.finish(&owner));
+        });
+        let handle = owner.0.inspect(|w| w.active_casts.active_handle(0).unwrap());
+        assert_eq!(
+            *owner.1.lock().unwrap(),
+            [
+                OrderObservation::Begin { handle },
+                OrderObservation::Started { handle, started: true },
+                OrderObservation::Saved { handle, slot: 0 }
+            ]
+        );
+    }
 }

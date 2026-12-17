@@ -5,7 +5,7 @@
 use super::physics_save::EeUnitsPhysicsSaved;
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence, storm::StormSchedule};
-use crate::astar::pm::{PathMutation, PathPhase, PathUpdate};
+use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
 use crate::world::game_hooks::{GameWorld, SharedWorld};
@@ -229,17 +229,12 @@ impl<'a> PathStep<'a> {
         let tick = self.0;
         let owner = tick.owner;
         if let Some(mut paths) = PathUpdate::begin(owner) {
-            while let Some(phase) = paths.run() {
-                match phase {
-                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
-                    PathPhase::Edit(mut edit) => {
-                        // Every capture can use the published queues. Resume
-                        // the same repair only after its writer returns.
-                        while let Some(output) = owner.update(|world| edit.advance(world)) {
-                            let Some(repair) = output.commit() else { break };
-                            edit = PathMutation::Repair(repair);
-                        }
-                    }
+            while let Some(mut edit) = paths.run() {
+                // Every capture can use the published queues. Resume
+                // the same repair only after its writer returns.
+                while let Some(output) = owner.update(|world| edit.advance(world)) {
+                    let Some(repair) = output.commit() else { break };
+                    edit = PathMutation::Repair(repair);
                 }
             }
         }
@@ -304,15 +299,17 @@ impl TickLog<'_> {
 }
 
 impl TickCompletion<'_> {
-    pub fn finish(self, end_ms: u32) {
-        self.finish_round(end_ms, None);
+    /// Flush outstanding work and return whether this session has a
+    /// one-shot game-start notification for the UI.
+    pub fn finish(self, end_ms: u32) -> bool {
+        self.finish_round(end_ms, None)
     }
 
-    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) {
+    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) -> bool {
         match manager {
             Some(manager) => active::flush_scenario(self.0.owner, manager),
             None => active::flush_world(self.0.owner),
         }
-        self.0.session.clock.finish_tick(end_ms);
+        self.0.session.clock.finish_tick(end_ms)
     }
 }

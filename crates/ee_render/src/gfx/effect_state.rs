@@ -213,6 +213,13 @@ pub fn identity() -> GeTransformation {
 }
 
 impl EeGfxEffectRecord {
+    /// Visual variation is local to a queued effect at one game time.
+    /// Repainting, skipping or reordering frames cannot advance either saved stream.
+    pub(super) fn frame_random(&self, game_time: u32) -> ee_base::random::URandom {
+        let seed = game_time.wrapping_mul(0x9e37_79b9) ^ self.handle.wrapping_mul(0x85eb_ca6b);
+        ee_base::random::URandom::new(seed)
+    }
+
     /// A new effect's record: `Init`'s values (no handle, on no tile, everyone's, saved), the identity, no position.
     pub fn new(kind: i32) -> EeGfxEffectRecord {
         EeGfxEffectRecord {

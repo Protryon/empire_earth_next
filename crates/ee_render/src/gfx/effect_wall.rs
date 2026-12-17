@@ -16,9 +16,12 @@ pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: i32 = 0x34;
 const OK: i32 = 0;
 
 /// Saved simulation state alongside the renderer's queued appearance.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectWall {
     pub state: EnergyWall,
+    /// The free camera rescans neighbors for display only. Never replace the
+    /// saved segment heights and mask between simulation scans.
+    free_camera: Option<Box<EnergyWall>>,
     /// `mSeen`: seen only through a doppelganger since the last queue (the texture frame restarts)
     pub seen: bool,
     /// `mAlpha`, `mGateAlpha`: the strips' and the gate's (the queue's)
@@ -35,6 +38,7 @@ impl Default for EeGfxEffectWall {
     fn default() -> EeGfxEffectWall {
         EeGfxEffectWall {
             state: EnergyWall::default(),
+            free_camera: None,
             seen: false,
             alpha: 0.0,
             gate_alpha: 0.0,
@@ -53,8 +57,7 @@ pub trait WallHost {
 
 /// `FindSegments`: the segments towards the friendly wall pieces around each post, their ends raised to the piece
 /// (`height`: the graphic effect's `GetParam6()`).
-pub fn wall_find_segments<H: WallHost>(r: &mut EeGfxEffectRecord, height: f32, host: &mut H) {
-    let wall = &mut r.wall.state;
+fn wall_find_segments<H: WallHost>(wall: &mut EnergyWall, height: f32, host: &mut H) {
     for segment in wall.search() {
         let [x, y] = segment.tile;
         if let Some(z) = host.wall_piece(x, y) {
@@ -191,7 +194,7 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
 /// `FindSegments` (the posts' friendly wall pieces through the host).
 fn find_segments<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     // SAFETY: the virtuals' contract; the host's wall pieces do not read the record
-    wall_find_segments(r, g.param6, &mut Pieces(h))
+    wall_find_segments(&mut r.wall.state, g.param6, &mut Pieces(h))
 }
 
 /// The energy wall's virtuals (kind 0x34, `EEE3DEnergyWall`, deleted):
@@ -228,7 +231,11 @@ pub fn wall<H: Effect3DHost>(
                 return res;
             }
             if g.free_camera {
-                find_segments(r, g, h);
+                let wall = r.wall.free_camera.get_or_insert_with(Box::default);
+                **wall = r.wall.state;
+                wall_find_segments(wall, g.param6, &mut Pieces(h));
+            } else {
+                r.wall.free_camera = None;
             }
             if let Some(open) = h.gate_open() {
                 r.wall.gate_alpha = (1.0 - open) * (g.param3 - g.param2) + g.param2;
@@ -243,7 +250,7 @@ pub fn wall<H: Effect3DHost>(
             let color = h.player_color();
             r.wall.color = color;
             let frame = if g.free_camera {
-                h.effect_random().random_long(0, 0x20)
+                ee_base::math::um::lrintf(r.frame_random(g.game_time_bits).generate() * 32.0)
             } else if r.wall.seen {
                 r.wall.seen = false;
                 0
@@ -257,14 +264,15 @@ pub fn wall<H: Effect3DHost>(
             0
         }
         EeGfxEffect3DOp::DrawPass6 => {
-            let w = r.wall;
+            let w = &r.wall;
+            let state = w.free_camera.as_deref().unwrap_or(&w.state);
             let size = (g.param4, g.param5);
             let offset = (w.offset_u, w.offset_v);
             for i in 1..5 {
-                if w.state.segments & (1 << i) != 0 {
+                if state.segments & (1 << i) != 0 {
                     x.ground_strip(
-                        &w.state.points[0],
-                        &w.state.points[i],
+                        &state.points[0],
+                        &state.points[i],
                         g.param1,
                         w.color,
                         offset,
@@ -275,12 +283,12 @@ pub fn wall<H: Effect3DHost>(
                     );
                 }
             }
-            if !w.state.gate {
+            if !state.gate {
                 return 0;
             }
             x.ground_strip(
-                &w.state.points[0],
-                &w.state.points[9],
+                &state.points[0],
+                &state.points[9],
                 g.param1,
                 w.color,
                 offset,
@@ -290,10 +298,10 @@ pub fn wall<H: Effect3DHost>(
                 g.alpha_ref,
             );
             for i in 5..9 {
-                if w.state.segments & (1 << i) != 0 {
+                if state.segments & (1 << i) != 0 {
                     x.ground_strip(
-                        &w.state.points[9],
-                        &w.state.points[i],
+                        &state.points[9],
+                        &state.points[i],
                         g.param1,
                         w.color,
                         offset,
@@ -391,13 +399,13 @@ mod tests {
     fn segments_reach_the_owners_pieces() {
         let mut r = wall(false);
         let mut m = Map(Vec::new());
-        wall_find_segments(&mut r, 0.5, &mut m);
+        wall_find_segments(&mut r.wall.state, 0.5, &mut m);
         assert_eq!(m.0, vec![(9, 10), (9, 9), (10, 9), (11, 9)]);
         assert_eq!(r.wall.state.segments, 0b110);
         assert_eq!((r.wall.state.points[1].z, r.wall.state.points[2].z), (2.5, 2.5));
         let mut g = wall(true);
         let mut m = Map(Vec::new());
-        wall_find_segments(&mut g, 0.5, &mut m);
+        wall_find_segments(&mut g.wall.state, 0.5, &mut m);
         assert_eq!(m.0.len(), 8);
         assert_eq!(g.wall.state.segments, 0b10_0110);
         assert_eq!(g.wall.state.points[5].z, 5.5);

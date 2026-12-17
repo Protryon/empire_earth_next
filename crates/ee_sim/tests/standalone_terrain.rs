@@ -274,3 +274,40 @@ fn malformed_sub_sector_links_leave_the_destination_reusable() {
     TerrainArchive::decode(&original).unwrap().install(&mut target).unwrap();
     assert_eq!(TerrainArchive::save(&target).unwrap(), original);
 }
+
+#[test]
+fn sight_references_continue_across_mesh_restore_with_or_without_regions() {
+    for spatial in [false, true] {
+        let source = generated();
+        source.update(|world| {
+            let map = world.map_mut().unwrap();
+            if spatial {
+                map.init_unit_regions(3, 5);
+            }
+            map.terrain.reference_tile(6, 6);
+            map.terrain.set_tile_reference_count(5, 6, u16::MAX);
+        });
+        let bytes = source.inspect(TerrainArchive::save).unwrap();
+        assert!(bytes.starts_with(b"EETM\x03"));
+        assert!(TerrainArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert!(TerrainArchive::decode(&extra).is_err());
+        let mut restored = World::new();
+        TerrainArchive::decode(&bytes).unwrap().install(&mut restored).unwrap();
+        assert_eq!(TerrainArchive::save(&restored).unwrap(), bytes);
+        let advance = |world: &mut World| {
+            let field = &mut world.map_mut().unwrap().terrain;
+            field.dereference_tile(6, 6);
+            field.reference_tile(5, 6);
+            assert_eq!(field.tile(6, 6).reference_count, 1);
+            assert_eq!(field.tile(5, 6).reference_count, 0);
+            field.dereference_tile(6, 6);
+        };
+        source.update(advance);
+        advance(&mut restored);
+        let cleared = TerrainArchive::save(&restored).unwrap();
+        assert_eq!(cleared, source.inspect(TerrainArchive::save).unwrap());
+        assert_eq!(cleared[4], if spatial { 2 } else { 1 });
+    }
+}

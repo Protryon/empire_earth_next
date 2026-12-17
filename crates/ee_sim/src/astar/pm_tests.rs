@@ -159,6 +159,9 @@ impl SearchSession for Fake {
     }
 }
 impl PathHost for Fake {
+    fn uses_fixture_units(&self) -> bool {
+        true
+    }
     fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
         for h in spares.tiles.drain(..).rev() {
             self.machines.get_mut(&h).unwrap().deleted = true;
@@ -347,17 +350,34 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
     let probe = Probe { owner: cell.clone(), writes: AtomicUsize::new(0) };
     let request = request::new(cell.as_ref(), 1, 1, [1, 2], [2, 3], &[false; 17]);
     with_manager(&probe, |m, host| {
+        use crate::astar::path_search::{bounded_handle, Bounded};
+        let owner: &dyn GameWorld = cell.as_ref();
+        let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        for reset in [true, false] {
+            host.prepare_bounded(17);
+            host.bind_bounded(unit, 1, None, None);
+            assert_eq!(owner.inspect(|world| world.units().holders(id)), Some(2));
+            probe.writes.store(0, Ordering::Relaxed);
+            if reset {
+                m.reset(host);
+            } else {
+                m.clear(host);
+            }
+            assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+            assert_eq!(owner.inspect(|world| world.units().holders(id)), Some(1));
+            assert_eq!(bounded_handle(owner), 0);
+        }
+
         let tile = host.new_tile(TileSpec { map: 0x77, kind: 1 });
         let graph = host.new_graph(1, 5);
-        m.release_path_machine(host, tile);
-        m.release_graph_machine(host, graph);
+        m.retire_machine(host, Queue::Tile, tile, None);
+        m.retire_machine(host, Queue::Graph, graph, None);
         m.new_node(host, request, 0);
         probe.writes.store(0, Ordering::Relaxed);
         m.free_nodes(host);
         assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
         assert!(m.spare_paths.is_empty() && m.spare_graphs.is_empty());
         assert_eq!(request::references(cell.as_ref(), request), Some(1));
-        let owner: &dyn GameWorld = cell.as_ref();
         owner.inspect(|w| {
             assert!(w.graph_searches.get(graph).is_none());
             assert_eq!(super::super::path_search::tile_info_in(w, tile, false).machine_type, 0);
@@ -531,7 +551,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
     // A queue with no entries left after its search normally resumes here.
     // Both notices and the first repair must fit in this one World borrow.
     tick.work = Some(Work::Tiles(0));
-    let Some(PathPhase::Edit(batch)) = tick.run() else { panic!("pruning due") };
+    let Some(batch) = tick.run() else { panic!("pruning due") };
     let output = owner.update(|world| {
         let output = batch.advance(world).expect("repair started without another phase");
         assert_eq!(world.player(player).unwrap().computer().unwrap().fields.lists().kill, [ids[1], ids[0]]);
@@ -592,7 +612,7 @@ fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
     })
     .unwrap();
     let mut tick = PathUpdate::begin(owner).unwrap();
-    let Some(PathPhase::Edit(repair)) = tick.run() else { panic!("region repair due") };
+    let Some(repair) = tick.run() else { panic!("region repair due") };
     let output = owner.update(|world| repair.advance(world)).expect("repair output");
     with_manager(owner, |m, _| {
         assert!(m.updating_regions);
@@ -618,7 +638,7 @@ fn sector_completion_cannot_finalize_a_replacement_installation() {
     let owner: &dyn GameWorld = fixture.as_ref();
     with_manager(owner, |m, _| m.updating_regions = true).unwrap();
     let mut tick = PathUpdate::begin(owner).unwrap();
-    let Some(PathPhase::Edit(repair)) = tick.run() else { panic!("repair due") };
+    let Some(repair) = tick.run() else { panic!("repair due") };
     let finish = owner.update(|world| repair.advance(world)).unwrap().commit().unwrap();
     owner.update(|world| {
         world.path_manager = None;
@@ -942,6 +962,28 @@ fn panicking_machine_unpins_the_node_before_the_next_pass() {
 }
 
 #[test]
+fn reset_during_the_first_tile_run_does_not_queue_a_reused_node_twice() {
+    for reinstall in [false, true] {
+        let owner = install_for_test();
+        let mut host = Fake { owner: owner.clone(), reset_on: Some((Event::TileRun, reinstall)), ..Fake::new(3, 1) };
+        let result = with_manager(owner.as_ref(), |manager, _| {
+            manager.request_unit_path(&mut host, unit(7), (0, 0), (3, 4), true, -1, false, None, false);
+        });
+        assert_eq!(result.is_none(), reinstall);
+        with_manager(owner.as_ref(), |manager, _| {
+            assert_eq!(manager.paths.len(), 1);
+            let replacement = manager.node(manager.paths[0]);
+            assert_eq!(replacement.tile, (5, 6));
+            assert!(!host.machines[&replacement.path_machine].deleted);
+            assert_eq!(host.machines[&0x101].deleted, !reinstall);
+            assert_eq!(host.refs[&unit(7)], 1);
+            assert!(manager.free.is_empty() && manager.spare_paths.is_empty());
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn reset_during_expansion_does_not_apply_or_release_the_replacement() {
     for trigger in [Event::TileRun, Event::GraphRun, Event::ApplyGraph, Event::TileRelease, Event::GraphRelease] {
         let owner = install_for_test();
@@ -1135,10 +1177,12 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
 
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
-    let unit = owner.update(|world| {
+    let (key, unit) = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mUnitID = 17;
-        world.units_mut().insert(u, false).1
+        let (key, handle) = world.units_mut().insert(u, false);
+        world.unit_ids.register(17, handle as usize);
+        (key, handle)
     });
     let request = request::new(owner, 1, 1, [0, 0], [1, 1], &[false; 17]);
     let probe = Probe { owner: cell.clone(), writes: AtomicUsize::new(0) };
@@ -1148,7 +1192,49 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
         assert_eq!(manager.node(n).unit, 17);
         assert_eq!(request::references(owner, request), Some(2));
         assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(2));
+        probe.writes.store(0, Ordering::Relaxed);
         manager.release_node(host, n);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+        // Graph goal and queue node both hold the walker. Neither
+        // destructor nor publication is necessary while its owner remains.
+        use crate::astar::{graph_search::GraphMachines, path_search::TileMachines};
+        let graph = host.new_graph(1, 5);
+        host.start_graph(
+            graph,
+            GraphStart {
+                target: GraphTarget { unit, request: 0 },
+                modifier: None,
+                tiles: [(1, 2), (4, 5)],
+                player: 1,
+                unlimited: false,
+            },
+            16,
+        );
+        let graph_node = manager.new_node(host, request, unit);
+        manager.node_mut(graph_node).graph_machine = graph;
+        manager.auto_paths.push_back(graph_node);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(3));
+        probe.writes.store(0, Ordering::Relaxed);
+        manager.dequeue(host, Queue::Graph, 0);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+        assert_eq!(manager.spare_graphs.back(), Some(&graph));
+        assert_eq!(manager.free.last(), Some(&graph_node));
+        assert_eq!(owner.inspect(|w| w.graph_searches.get(graph).unwrap().goal().unit), 0);
+
+        let tile = host.new_tile(TileSpec { map: 0x77, kind: 1 });
+        let tile_node = manager.new_node(host, request, unit);
+        manager.node_mut(tile_node).path_machine = tile;
+        manager.paths.push_back(tile_node);
+        probe.writes.store(0, Ordering::Relaxed);
+        manager.dequeue(host, Queue::Tile, 0);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+        assert_eq!(manager.spare_paths.back(), Some(&tile));
+        assert_eq!(manager.free.last(), Some(&tile_node));
+
         for _ in 0..3 {
             manager.new_node(host, request, 0);
         }
@@ -1781,10 +1867,6 @@ impl crate::astar::path_search::TileMachines for Fake {
         if (m.rev_limit as u32) < STEP_BUDGET as u32 {
             m.rev_limit += 1;
         }
-    }
-    fn reset_tile(&mut self, h: u64) {
-        self.calls += 1;
-        self.reset(h);
     }
     fn release_tile(&mut self, h: u64, _: bool) {
         self.calls += 1;

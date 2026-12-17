@@ -188,10 +188,6 @@ pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &
 }
 
 impl Scope<'_> {
-    pub(super) fn active(&self) -> bool {
-        self.active.is_some()
-    }
-
     /// Snapshot the final queue state under the operation's last borrow.
     /// The scope retains the old requests until the writer returns.
     pub(super) fn finish(&mut self, world: &crate::World, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {

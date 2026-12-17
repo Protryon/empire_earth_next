@@ -132,7 +132,7 @@ pub enum Release {
 }
 
 impl Release {
-    fn perform(self, owner: &dyn GameWorld, db: &Calamities, handle: usize, media: bool) {
+    fn perform(self, owner: &dyn GameWorld, db: &Calamities, handle: usize) {
         match self {
             #[cfg(not(test))]
             Self::Unit(unit) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
@@ -143,13 +143,12 @@ impl Release {
                 let key = step.key.expect("retained fixture unit");
                 assert!(step.world.units_mut().release_holder(key).unwrap() > 0);
             }),
-            Self::Media { class, caster } if media => {
+            Self::Media { class, caster } => {
                 let class = db.class(ClassKey::Handle(class as u64)).expect("live calamity class");
                 class.unload_assets(owner, caster);
             }
-            Self::StopSounds if media => OrderMedia::StopSounds { handle }.emit(owner),
-            Self::ReleaseSounds if media => OrderMedia::ReleaseSounds { handle }.emit(owner),
-            Self::Media { .. } | Self::StopSounds | Self::ReleaseSounds => {}
+            Self::StopSounds => OrderMedia::StopSounds { handle }.emit(owner),
+            Self::ReleaseSounds => OrderMedia::ReleaseSounds { handle }.emit(owner),
         }
     }
 }
@@ -288,7 +287,7 @@ impl CastOrder {
             if matches!(class.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
                 debug_assert!(class.assets().next().is_none());
                 let prepared = start.begin(world).expect("resolved special order").bind_target(world);
-                let active = prepared.activate_special(&mut world.active_casts, start.order.player);
+                let active = prepared.activate_quiet(&mut world.active_casts, start.order.player);
                 if db.recording.active() {
                     world.observe_calamity(CastObservation { start, active: Some(active) });
                 }
@@ -323,8 +322,12 @@ impl CastAdmission {
         let Some(start) = self.pending else { return self.accepted };
         owner.flush_before_transaction();
         use super::calamity_update::kind;
-        let Some((shared, mut prepared)) = CastBinding::New(&start).acquire(owner) else { return false };
+        let Some((shared, bound)) = CastBinding::New(&start).acquire(owner) else { return false };
         let db = &shared.environment.calamities;
+        let BoundCast::Prepared(mut prepared) = bound else {
+            start.finish(db);
+            return true;
+        };
         let class = prepared.class;
         let handle = prepared.handle();
         let capture = db.recording.active();
@@ -433,13 +436,15 @@ impl CastAdmission {
             // is no active slot and no Stop, but the cast still owns links.
             let mut destruction = Destruction::default();
             while let Some(action) = destruction.advance(&prepared.head.fields, &mut prepared.head.links) {
-                action.perform(owner, db, handle, true);
+                action.perform(owner, db, handle);
             }
             drop(prepared);
             start.finish(db);
             return true;
         }
-        let (handle, slot) = owner.update(|world| world.active_casts.activate_order(prepared.head, prepared.class));
+        let Some((_, BoundCast::Active(handle, slot))) = CastBinding::Started(prepared).acquire(owner) else {
+            unreachable!("successful start always registers its cast");
+        };
         if capture {
             OrderObservation::Saved { handle, slot }.emit(owner);
         }
@@ -452,7 +457,7 @@ impl EeCalamityLinks {
     /// Destruction can reenter a cast. Observe the old link before
     /// destroying its effect and let callers clear it after delivery.
     pub(super) fn retire_effect(&mut self, owner: &dyn GameWorld, capture: bool) {
-        super::calamity_orders::EffectEnd::Visual(self.mEffectHandle.mValue).finish(owner, capture);
+        super::calamity_orders::EffectEnd::Visual(self.mEffectHandle.mValue).retire(None).finish(owner, capture);
         self.mEffectHandle.mValue = 0;
     }
 
@@ -751,10 +756,16 @@ impl CalamityStart {
     }
 }
 
+enum BoundCast<'a> {
+    Prepared(PreparedCast<'a>),
+    Active(usize, u32),
+}
+
 /// Fresh and restored casts both acquire the caster before the target.
 /// Media requests, initial infection and capture observations can reenter.
 /// Complete as much of the cast as possible before each such boundary.
 enum CastBinding<'a> {
+    Started(PreparedCast<'a>),
     New(&'a CalamityStart),
     Saved { db: &'a Calamities, class: &'a ClassSnapshot, head: Box<CalamityHead> },
 }
@@ -815,33 +826,33 @@ struct PreparedCast<'a> {
 }
 
 impl<'a> CastBinding<'a> {
-    fn begin(self, world: &mut crate::World) -> Option<CastMedia<'a>> {
-        match self {
-            Self::New(start) => start.begin(world),
-            Self::Saved { db, class, mut head } => {
-                if !std::ptr::eq(db, world.shared.environment.calamities.as_ref()) {
-                    return None;
-                }
-                let caster_id = head.fields.mOriginatingUnitID;
-                let caster = RepairedCasts::retain_saved(world, caster_id);
-                head.links.mCasterUnit = caster as usize;
-                let player = if caster != 0 {
-                    Some(media_player(world, caster))
-                } else if caster_id == u32::MAX {
-                    // Published Gaia may precede installation of the saved players.
-                    Some(crate::world::WorldView::from_world(world).map_or_else(
-                        || media_player(world, 0),
-                        |view| view.player(0).map_or(0, |player| player.handle()),
-                    ))
-                } else {
-                    None
-                };
-                Some(CastMedia { target: TargetBinding::Saved, class, player, head })
-            }
+    fn begin_saved(
+        world: &mut crate::World,
+        db: &Calamities,
+        class: &'a ClassSnapshot,
+        mut head: Box<CalamityHead>,
+    ) -> Option<CastMedia<'a>> {
+        if !std::ptr::eq(db, world.shared.environment.calamities.as_ref()) {
+            return None;
         }
+        let caster_id = head.fields.mOriginatingUnitID;
+        let caster = RepairedCasts::retain_saved(world, caster_id);
+        head.links.mCasterUnit = caster as usize;
+        let player = if caster != 0 {
+            Some(media_player(world, caster))
+        } else if caster_id == u32::MAX {
+            // Published Gaia may precede installation of the saved players.
+            Some(
+                crate::world::WorldView::from_world(world)
+                    .map_or_else(|| media_player(world, 0), |view| view.player(0).map_or(0, |player| player.handle())),
+            )
+        } else {
+            None
+        };
+        Some(CastMedia { target: TargetBinding::Saved, class, player, head })
     }
 
-    fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<crate::world::game_hooks::SharedWorld>, PreparedCast<'a>)> {
+    fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<crate::world::game_hooks::SharedWorld>, BoundCast<'a>)> {
         use std::ops::ControlFlow::{Break, Continue};
 
         use super::{calamity_infection as infection, calamity_update::kind, contagion_store::ActiveHelper};
@@ -855,7 +866,7 @@ impl<'a> CastBinding<'a> {
         }
         let player = match &self {
             Self::New(start) => Some(start.order.player),
-            Self::Saved { .. } => None,
+            Self::Saved { .. } | Self::Started(_) => None,
         };
         let mut phase = Bind::Caster(self);
         loop {
@@ -865,7 +876,14 @@ impl<'a> CastBinding<'a> {
                 let mut assets = None;
                 let mut ready = match phase {
                     Bind::Caster(binding) => {
-                        let media = binding.begin(world)?;
+                        let media = match binding {
+                            Self::New(start) => start.begin(world)?,
+                            Self::Saved { db, class, head } => Self::begin_saved(world, db, class, head)?,
+                            Self::Started(cast) => {
+                                let (handle, slot) = world.active_casts.activate_order(cast.head, cast.class);
+                                return Some((shared, None, Break(BoundCast::Active(handle, slot))));
+                            }
+                        };
                         assets = media.player.filter(|_| media.class.assets().next().is_some()).map(|player| {
                             let phase = match media.target {
                                 TargetBinding::New(..) => AssetPhase::Cast,
@@ -889,24 +907,35 @@ impl<'a> CastBinding<'a> {
                     }
                     Bind::Beam(cast, beam, origin) => {
                         beam.emit(world);
-                        return Some((origin, None, Break(cast)));
+                        return Some((origin, None, Break(BoundCast::Prepared(cast))));
                     }
                     Bind::AfterPoint(mut cast) => {
                         cast.launch.as_mut().expect("point launch").after_point(world);
-                        return Some((shared, None, Break(cast)));
+                        return Some((shared, None, Break(BoundCast::Prepared(cast))));
                     }
                     Bind::Launch(mut cast) => {
                         cast.prepare_launch(world, owner, capture);
-                        return Some((shared, None, Break(cast)));
+                        return Some((shared, None, Break(BoundCast::Prepared(cast))));
                     }
                 };
                 // Repair never replays Reset or Start. Live fire and plague
                 // infect the held target before assigning the casting player.
-                let Some(player) = player else { return Some((shared, assets, Break(ready))) };
+                let Some(player) = player else { return Some((shared, assets, Break(BoundCast::Prepared(ready)))) };
+                // With no assets or capture these launches have no work
+                // between target retention and registration. In particular
+                // they never reserve a visual or issue a sound.
+                if matches!(ready.class.kind, kind::MORALE | kind::DROP_OBJECT)
+                    && !capture
+                    && ready.class.assets().next().is_none()
+                    && !world.has_outputs()
+                {
+                    let (handle, slot) = ready.activate_quiet(&mut world.active_casts, player);
+                    return Some((shared, None, Break(BoundCast::Active(handle, slot))));
+                }
                 // A location-only quake has no origin to resolve. Finish it
                 // after media delivery, including Begin, without reopening the arena.
                 if ready.class.kind == kind::EARTHQUAKE && ready.head.links.mCasterUnit == 0 {
-                    return Some((shared, assets, Break(ready)));
+                    return Some((shared, assets, Break(BoundCast::Prepared(ready))));
                 }
                 if INFECTIONS.contains(&ready.class.kind)
                     || matches!(
@@ -936,13 +965,14 @@ impl<'a> CastBinding<'a> {
                     }
                     ready.prepare_launch(world, owner, capture);
                 }
-                Some((shared, assets, Break(ready)))
+                Some((shared, assets, Break(BoundCast::Prepared(ready))))
             })?;
             if let Some((class, player, action)) = assets {
                 class.load_assets(owner, &shared, player, action);
             }
             phase = match next {
-                Break(mut ready) => {
+                Break(active @ BoundCast::Active(..)) => return Some((shared, active)),
+                Break(BoundCast::Prepared(mut ready)) => {
                     // Deliver each beam before the next draw. Keep the admitting
                     // session pinned while callbacks can change the live terrain.
                     if let Some(CastLaunch::Infection(super::calamity_disease_fx::Launch::Scatter(scatter))) =
@@ -954,7 +984,7 @@ impl<'a> CastBinding<'a> {
                         }
                     }
                     let Some(at) = ready.launch.as_ref().and_then(CastLaunch::observation) else {
-                        return Some((shared, ready));
+                        return Some((shared, BoundCast::Prepared(ready)));
                     };
                     OrderObservation::StartPoint(at).emit(owner);
                     Bind::AfterPoint(ready)
@@ -1098,7 +1128,7 @@ impl PreparedCast<'_> {
         });
     }
 
-    fn activate_special(mut self, active: &mut ActiveCasts, player: u32) -> (usize, u32) {
+    fn activate_quiet(mut self, active: &mut ActiveCasts, player: u32) -> (usize, u32) {
         debug_assert!(!self.create_helper);
         self.head.fields.mPlayerNumber = player;
         active.activate_order(self.head, self.class)
@@ -1330,6 +1360,10 @@ impl ActiveCasts {
         Some((record.handle, record.kind, head.fields, head.links))
     }
 
+    pub(super) fn clear_effect(&mut self, slot: usize, handle: usize) {
+        self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
+    }
+
     fn edit_order(&mut self, slot: usize, handle: usize, edit: impl FnOnce(&mut CalamityHead)) {
         let current = &mut self.active[slot];
         assert_eq!(current.handle, handle);
@@ -1439,7 +1473,8 @@ impl Calamities {
         } else if kind == kind::CLOAKING {
             super::calamity_cloak::stop(owner, links.mCasterUnit as u64, handle);
         } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT | kind::MORALE) {
-            let clear = if kind == kind::MORALE {
+            let cast = Some((slot, handle));
+            if kind == kind::MORALE {
                 let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
                 if links.mTargetUnit != 0 {
                     super::calamity_orders::EffectEnd::Morale {
@@ -1448,26 +1483,20 @@ impl Calamities {
                         applied: fields.mBoolPlaceHolder1,
                         effect: links.mEffectHandle.mValue,
                     }
+                    .retire(cast)
                     .finish(owner, self.recording.active());
                 }
-                links.mTargetUnit != 0
             } else {
                 if kind == kind::DROP_OBJECT {
                     let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
                     super::calamity_drop::perform(owner, &links, &class);
                 }
-                let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue);
+                let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue).retire(cast);
                 if kind == kind::LOGIC_BOMB && links.mTargetUnit != 0 {
                     super::calamity_bomb::restore(owner, links.mTargetUnit as u64, end, &self.recording);
                 } else {
                     end.finish(owner, self.recording.active());
                 }
-                links.mEffectHandle.mValue != 0
-            };
-            if clear {
-                owner.update(|world| {
-                    world.active_casts.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0)
-                });
             }
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::LINE_OF_SIGHT {
@@ -1483,65 +1512,100 @@ impl Calamities {
     /// Release links while retaining the caller's slot.
     #[cfg(not(test))]
     pub fn release_order(&self, owner: &dyn GameWorld, slot: usize) -> bool {
-        self.release_at(owner, slot, AfterRelease::Keep)
+        self.release(owner, ReleaseScope::Keep(slot))
     }
 
-    /// Release the world borrow before each final unit or media action.
-    /// The previous link remains observable until the unit action returns.
+    /// Ordinary holder decrements stay with the link lookup. Final unit
+    /// destruction and media run outside the edit while that link is still visible.
     #[cfg(not(test))]
-    fn release_at(&self, owner: &dyn GameWorld, slot: usize, after: AfterRelease) -> bool {
+    fn release(&self, owner: &dyn GameWorld, mut scope: ReleaseScope<'_>) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
+        enum Pause {
+            Final(crate::units::FinalRelease),
+            Media(usize, Release),
+        }
+        let Some(mut slots) = scope.slots() else { return false };
         let mut destruction = Destruction::default();
         loop {
             let next = owner.update(|world| {
-                let casts = &mut world.active_casts;
-                let Some(entry) = casts.active.get_mut(slot) else { return Break(false) };
-                let head = entry.owned.as_mut();
-                while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
-                    if entry.media || matches!(action, Release::Unit(_)) {
-                        return Continue((entry.handle, entry.media, action));
+                while !slots.is_empty() {
+                    let Some(entry) = world.active_casts.active.get_mut(slots.start) else { return Break(false) };
+                    let head = entry.owned.as_mut();
+                    match destruction.advance(&head.fields, &mut head.links) {
+                        Some(Release::Unit(unit)) => {
+                            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                                return Continue(Pause::Final(last));
+                            }
+                        }
+                        Some(action) if entry.media => return Continue(Pause::Media(entry.handle, action)),
+                        Some(_) => {}
+                        None => {
+                            slots.start += 1;
+                            destruction = Destruction::default();
+                        }
                     }
                 }
-                after.finish(casts, slot);
+                scope.finish(self, &mut world.active_casts);
                 Break(true)
             });
             match next {
                 Break(found) => return found,
-                Continue((handle, media, action)) => action.perform(owner, self, handle, media),
+                Continue(Pause::Final(last)) => last.finish(owner),
+                Continue(Pause::Media(handle, action)) => action.perform(owner, self, handle),
             }
+        }
+    }
+
+    /// Stop the original prefix before releasing any of its links. A nested
+    /// cast appended during teardown stays ahead of the repaired file records.
+    #[cfg(not(test))]
+    fn replace_orders(&self, owner: &dyn GameWorld, restored: Option<&mut RepairedCasts>) {
+        let count = self.stop_at(owner, 0).unwrap_or(0);
+        for slot in 1..count {
+            self.stop_order(owner, slot);
+        }
+        if count != 0 || restored.is_some() {
+            self.release(owner, ReleaseScope::Replace { count, restored });
         }
     }
 
     /// Standalone sessions must also release orders that never reached an update.
     #[cfg(not(test))]
     pub fn destroy_orders(&self, owner: &dyn GameWorld) {
-        let Some(count) = self.stop_at(owner, 0) else { return };
-        for slot in 1..count {
-            self.stop_order(owner, slot);
-        }
-        for slot in 0..count {
-            let after = if slot + 1 == count { AfterRelease::DrainThroughSlot } else { AfterRelease::Keep };
-            self.release_at(owner, slot, after);
-        }
+        self.replace_orders(owner, None);
     }
 }
 
-enum AfterRelease {
-    Keep,
-    Retire(usize),
-    DrainThroughSlot,
+enum ReleaseScope<'a> {
+    Keep(usize),
+    Retire { slot: usize, handle: usize },
+    Replace { count: usize, restored: Option<&'a mut RepairedCasts> },
 }
 
-impl AfterRelease {
-    fn finish(&self, casts: &mut ActiveCasts, slot: usize) {
+impl ReleaseScope<'_> {
+    fn slots(&self) -> Option<std::ops::Range<usize>> {
+        Some(match *self {
+            Self::Keep(slot) | Self::Retire { slot, .. } => slot..slot.checked_add(1)?,
+            Self::Replace { count, .. } => 0..count,
+        })
+    }
+
+    fn finish(&mut self, db: &Calamities, casts: &mut ActiveCasts) {
         match self {
-            Self::Keep => {}
-            Self::Retire(handle) => {
-                assert_eq!(casts.active_handle(slot), Some(*handle));
-                casts.remove_active(slot);
+            Self::Keep(_) => {}
+            Self::Retire { slot, handle } => {
+                assert_eq!(casts.active_handle(*slot), Some(*handle));
+                casts.remove_active(*slot);
             }
-            Self::DrainThroughSlot => {
-                casts.active.drain(..=slot);
+            Self::Replace { count, restored } => {
+                casts.active.drain(..*count);
+                if let Some(records) = restored {
+                    for head in records.0.iter_mut().filter_map(Option::take) {
+                        let class =
+                            db.class(ClassKey::Handle(head.links.mClass as u64)).expect("repaired calamity class");
+                        casts.activate_order(head, &class);
+                    }
+                }
             }
         }
     }
@@ -1550,7 +1614,7 @@ impl AfterRelease {
 #[cfg(not(test))]
 impl Retirement<'_> {
     fn release(self, owner: &dyn GameWorld) {
-        assert!(self.tick.db.release_at(owner, self.tick.slot, AfterRelease::Retire(self.handle)));
+        assert!(self.tick.db.release(owner, ReleaseScope::Retire { slot: self.tick.slot, handle: self.handle }));
     }
 }
 
@@ -1746,12 +1810,14 @@ impl RepairedCasts {
         let db = &shared.environment.calamities;
         let class = db.class(ClassKey::Handle(record.links.mClass as u64))?;
         let request = CastBinding::Saved { db, class: &class, head: Box::new(record) };
-        let (_, PreparedCast { mut head, missing_link, .. }) = request.acquire(owner)?;
+        let (_, BoundCast::Prepared(PreparedCast { mut head, missing_link, .. })) = request.acquire(owner)? else {
+            unreachable!("save repair never registers the cast");
+        };
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         if missing_link {
             let mut destruction = Destruction::default();
             while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
-                action.perform(owner, db, handle, true);
+                action.perform(owner, db, handle);
             }
             return None;
         }
@@ -1790,13 +1856,7 @@ impl RepairedCasts {
     /// calamity phase. Moving the boxes preserves every repaired helper link.
     #[cfg(not(test))]
     pub fn install(&mut self, owner: &dyn GameWorld, db: &Calamities) {
-        db.destroy_orders(owner);
-        owner.update(|world| {
-            for head in self.0.iter_mut().filter_map(Option::take) {
-                let class = db.class(ClassKey::Handle(head.links.mClass as u64)).expect("repaired calamity class");
-                world.active_casts.activate_order(head, &class);
-            }
-        });
+        db.replace_orders(owner, Some(self));
     }
 }
 

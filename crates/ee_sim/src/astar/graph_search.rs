@@ -321,12 +321,29 @@ impl GraphSearch {
         &mut self.goal
     }
 
+    /// Only an actual destructor needs the detached reset driver.
+    pub(super) fn retire(world: &mut crate::World, h: u64, keep: bool) -> bool {
+        let Some(search) = world.graph_searches.get(h) else { return true };
+        let walker = search.goal.unit;
+        if !super::pm::release_machine_holder(world, walker) {
+            return false;
+        }
+        if keep {
+            let search = world.graph_searches.get_mut(h).unwrap();
+            search.goal.unit = 0;
+            search.reset();
+            search.m.found = false;
+        } else {
+            world.graph_searches.take(h);
+        }
+        true
+    }
+
     /// Release ordinary holders while the machine is detached. A last
     /// holder belongs to the unit destructor, which must run outside the borrow.
     fn unbind(&mut self, world: &mut crate::World) -> Option<u64> {
         let unit = std::mem::take(&mut self.goal.unit);
-        let id = world.units().id_of_handle(unit)?;
-        (world.units_mut().release_holder(id) == Some(0)).then_some(unit)
+        (!super::pm::release_machine_holder(world, unit)).then_some(unit)
     }
 
     fn bind(&mut self, world: &mut crate::World, unit: u64) {
@@ -1047,6 +1064,14 @@ mod tests {
             search.m.steps = 12;
         })
         .unwrap();
+        host.session().update(|world| {
+            for keep in [false, true] {
+                assert!(!GraphSearch::retire(world, h, keep));
+                let walker = world.graph_searches.get(h).unwrap().goal.unit;
+                let id = world.units().id_of_handle(walker).unwrap();
+                assert_eq!(world.units().holders(id), Some(1));
+            }
+        });
         host.reset_graph(h);
         assert_eq!(graph_search_info(host.session(), h).steps, 12);
         assert_eq!(graph_search_info(host.session(), host.nested).machine_type, 7);

@@ -1022,21 +1022,24 @@ impl ExploreHost for OpHost<'_> {
     fn rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<super::explore::RingSearch> {
         read_unit_for(self.owner, unit, |w, u| search.rings_in(w, u))
     }
-    fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::Fallback {
+    fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        match read_unit_for(self.owner, unit, |w, u| search.fallback_in(w, u)) {
-            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| {
+        let (plan, random) =
+            read_unit_for(self.owner, unit, |w, u| (search.fallback_in(w, u), w.shared.random.clone()));
+        match plan {
+            Fallback::OnMap(choice) => {
                 use crate::cp::Selection;
-                match choice.choose() {
+                match choice?.choose(|| random.generate()) {
                     std::ops::ControlFlow::Break(result) => result,
                     std::ops::ControlFlow::Continue(area) => {
-                        let sample = area.read_for(self.owner, |_, sample| sample)?;
-                        let point = sample.draw();
+                        let (sample, random) =
+                            area.read_for(self.owner, |w, sample| (sample, w.shared.random.clone()))?;
+                        let point = sample.draw(|| random.generate());
                         Some((point.mX, point.mY))
                     }
                 }
-            })),
-            Fallback::OffMap { limits, random } => Fallback::OffMap { limits, random },
+            }
+            Fallback::OffMap { limits } => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
         }
     }
     fn ring_tiles(
@@ -1100,9 +1103,6 @@ impl ExploreHost for OpHost<'_> {
             let _ = unit;
             super::uu_cases::read_records_in(self.owner, |view| super::explore::same_area(view.0, from, to))
         }
-    }
-    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
-        random.generate_int(low, high)
     }
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<super::explore::Explore> {
         let (mut search, player) =
@@ -1261,6 +1261,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         {
             ResourceSearch { unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
                 .around(self.owner, fish, range)
+                .0
         }
         #[cfg(test)]
         {
@@ -1268,16 +1269,35 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             0
         }
     }
-    fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
+    fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
+        use super::world::NavalAction;
+        use std::ops::ControlFlow::{Break, Continue};
+        let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let kind = crate::world::UnitView::from_world_handle(step.world, resource)
+                .expect("a unit handle")
+                .class_in(step.world)
+                .map_or(0, |class| class.unit_type() as i32);
             let computer = unit != 0
-                && target
-                    .view()
+                && crate::world::UnitView::from_world_handle(step.world, unit)
                     .expect("a unit handle")
-                    .player_in(target.world)
+                    .player_in(step.world)
                     .is_some_and(|p| p.has_computer_player());
-            (computer, target.world.shared.random.clone())
-        })
+            if let Some(action) = NavalAction::immediate(kind, computer) {
+                return Break(action);
+            }
+            let random = step.world.shared.random.clone();
+            if let Some(worker) = step.goal_unit() {
+                worker.complex.mCurrentPhysicsAction = 4;
+            }
+            Continue(random)
+        });
+        match action {
+            Break(done) => done,
+            Continue(random) => {
+                self.face_target(unit, resource);
+                NavalAction::Wait(random.generate())
+            }
+        }
     }
     fn can_fire_over_walls(&mut self, unit: u64) -> bool {
         read_unit_for(self.owner, unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -2389,7 +2409,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         notes.publish();
         target
     }
-    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> u64 {
+    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> (u64, Option<u64>) {
         #[cfg(not(test))]
         {
             use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
@@ -2399,14 +2419,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         #[cfg(test)]
         {
             let _ = (search, taken);
-            0
+            (0, taken.first().copied())
         }
     }
     fn assign_mine(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> bool {
         goals::WorkerOrder::Mine { search, resource }.assign(self.owner)
-    }
-    fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream) {
-        crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));
     }
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of_for(self.owner, complex, other)
@@ -2581,10 +2598,12 @@ mod work_site_tests {
         });
         assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
         assert!(host.tile_screen(handle, (3, 4), false));
-        assert!(matches!(
-            host.fallback(handle, &mut Default::default()),
-            super::super::explore::Fallback::OffMap { .. }
-        ));
+        let mut expected =
+            ee_base::random::LcgRandom { seed: host.owner.inspect(|w| w.shared.random.seed()), ..Default::default() };
+        expected.generate_int(0, -1);
+        expected.generate_int(0, -1);
+        assert_eq!(host.fallback(handle, &mut Default::default()), Some((-2, 0)));
+        assert_eq!(host.owner.inspect(|w| w.shared.random.seed()), expected.seed);
     }
 
     #[test]
@@ -2737,6 +2756,30 @@ mod work_site_tests {
             session.0.lock().unwrap().shared.random.seed(),
             ee_base::random::URandom::new(8000).next_in_series()
         );
+    }
+
+    #[test]
+    fn naval_wait_commits_physics_before_the_animation_draw() {
+        use super::super::world::{GatheringHost, NavalAction};
+        let mut world = crate::World::new();
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, worker) = world.units_mut().insert(worker, false);
+        let (_, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let random = world.shared.random.clone();
+        random.set_seed(8000);
+        let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
+        let observed = session.clone();
+        random.set_trace(Some(std::sync::Arc::new(move |_, _| {
+            assert_eq!(observed.0.try_lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 4);
+        })));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, session.as_ref());
+        let NavalAction::Wait(draw) = host.naval_start(worker, resource) else { panic!("worker must wait") };
+        random.set_trace(None);
+        let mut expected = ee_base::random::URandom::new(8000);
+        assert_eq!(draw, expected.generate());
+        assert_eq!(random.seed(), expected.seed);
     }
 
     #[test]
