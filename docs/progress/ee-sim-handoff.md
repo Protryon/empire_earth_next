@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 240, 2026-12-17. Simulation checkpoint `90d165a5ea`. Fetch `origin/rust`
+Round 242, 2026-12-17. Simulation checkpoint `c92c54f836`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -180,6 +180,7 @@ removed from the count before measuring round 65.
 | 235–236 (`2d1b682e58`) | 0 | 0 | 0 | 0 | 0 |
 | 237–238 (`1913c15af5`) | 0 | 0 | 0 | 0 | 0 |
 | 239–240 (`90d165a5ea`) | 0 | 0 | 0 | 0 | 0 |
+| 241–242 (`c92c54f836`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -658,6 +659,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 235–236 | 18 | 43 | 61 | 1,111 |
 | 237–238 | 17 | 43 | 60 | 1,107 |
 | 239–240 | 17 | 43 | 60 | 1,111 |
+| 241–242 | 18 | 44 | 62 | 1,113 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1777,6 +1779,20 @@ Goal reads rose from 26 to 30 while cast and gather decisions stopped
 fetching the target, class and unit independently. The native probe now
 constructs class databases in fresh Worlds from compiled inputs.
 
+## Rounds 241–242
+
+The simulation owns area icon retirement and the standalone checkpoint
+includes queued icons and their holders. Connected play still uses the
+manager to decide admission. Moving the lifetime logic added one direct
+inspection and one edit. The compiler counts 176 UnitStep callers, five
+saved-clock reads and 62 unit record reads. Timer callers remain at five.
+
+The private native loader restores identities and player chains before
+binding resource centers and staging orders. The eight real saves include
+two Guard Towers whose range level is two after one legal purchase.
+Reject impossible levels and duplicate IDs. The loader cannot yet resume
+a complete game. See [native save coverage](ee-sim-native-replay.md).
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1837,6 +1853,15 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 241–242 evidence.** At `c92c54f836` the Linux Rust gate passed
+9,816 tests with 8 ignored. The simulation suite passed 5,428 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched. The standalone native test processed
+all eight seed-2 archives with matching data at 1,000 and 1,900 seconds.
 
 **Rounds 239–240 evidence.** At `90d165a5ea` the Linux Rust gate passed
 9,802 tests with 8 ignored. The simulation suite passed 5,413 with 1 ignored.

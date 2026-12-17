@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 240
+## Current implementation through round 242
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 240
+### Standalone restoration through round 242
 
 The native terrain probe restores the multiplayer clock and current RNG,
 the storm schedule and the path manager's running history. It replays a
@@ -130,8 +130,11 @@ technology catalogs and an explicit AI manifest. Test malformed counts,
 unknown engine IDs, truncation and trailing bytes. The probe builds the class
 database in a fresh World from explicit object, family, unit set, script,
 upgrade, behavior and technology data. Validate expansion limits and cycles
-before publishing the class graph. Player installation, unit binding and
-controller activation are still pending.
+before publishing the class graph. The [native save check](ee-sim-native-replay.md) also stages
+players, upgrades, technology, civilizations, controller records, unit IDs,
+resource centers and ordered goals in a private World. Saved improvement
+levels start at one. One legal purchase with cap one produces level two.
+Unit links, map installation and controller activation are still pending.
 
 See [clock ownership](ee-sim-clock.md) for the timing handoff. The
 observation mutex still synchronizes retained readers with publication,
