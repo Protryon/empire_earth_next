@@ -4,7 +4,7 @@
 use super::{NativeCatalog, NativeResearch, NativeRoster, NativeTechnologies, StagedPlayer};
 use crate::{
     cp::{file::SaveFile, herd::EeHerdFields},
-    ids::{PlayerId, SavedUnitId},
+    ids::{ClassId, PlayerId, SavedUnitId},
     units::{
         atc::EeUnitsAtc,
         atc_save,
@@ -71,7 +71,59 @@ fn group(file: &mut NativeFields<'_>, known: &BTreeSet<SavedUnitId>) -> Result<N
     Ok(NativeGroup { formation, members })
 }
 
+/// Native Load restores the purchased list, not its effects. Replay needs the
+/// complete roster and is responsible for rebuilding deferred upgrades.
+fn install_civilization(
+    world: &mut crate::World,
+    id: PlayerId,
+    civilization: &EeGameCivFields,
+    queued: &EeUnitsQueued,
+) -> Result<(), &'static str> {
+    use crate::tech::civ::{find_attribute, level_powers, LEVEL_BITS, LEVEL_MASK};
+    let bought = &civilization.mPurchasedUpgrades;
+    let deferred = &civilization.mDeferredUpgrades;
+    if bought.mCount != bought.as_slice().len() || deferred.mCount != 0 || !deferred.as_slice().is_empty() {
+        return Err("invalid native civilization lists");
+    }
+    let tables = world.tech().civ_tables();
+    for &upgrade in bought.as_slice() {
+        let level = upgrade & LEVEL_MASK;
+        if level == 0
+            || level > tables.level_count(upgrade >> LEVEL_BITS)
+            || find_attribute(&world.data().rules, level as i32).is_none()
+            || level_powers(&world.data().rules, level).any(|power| tables.power(power).is_none())
+        {
+            return Err("unknown native civilization upgrade");
+        }
+    }
+    let player = world.player(id).ok_or("missing native civilization owner")?;
+    for (&key, (time, orders)) in &queued.map {
+        let class = ClassId::new(key.try_into().map_err(|_| "invalid native improvement class")?);
+        let upgrade = player.objects.upgrades.get(class.index()).and_then(|&link| world.upgrade(link));
+        if upgrade.and_then(|u| u.class_id()) != Some(class) {
+            return Err("missing native improvement class");
+        }
+        // Empty entries remain until the next advance. Repeated orders are
+        // distinct and must stay in purchase order. Stat 13 has no upgrade.
+        if !time.is_finite()
+            || *time < 0.0
+            || orders.iter().any(|&index| index == 13 || index as usize >= crate::units::improvement::LEVELS)
+        {
+            return Err("invalid native improvement queue");
+        }
+    }
+    let player = world.player_mut(id).expect("validated native civilization owner");
+    player.civilization.clone_from(civilization);
+    player.fields.mQueued.clone_from(queued);
+    Ok(())
+}
+
 impl NativePlayerState {
+    #[cfg(not(test))]
+    pub(super) fn stage_civilization(&self, world: &mut crate::World) -> Result<(), &'static str> {
+        install_civilization(world, self.staged.player.player, &self.civilization, &self.queued)
+    }
+
     /// Stage one EEPlayer including its full base roster. No partial
     /// player state or cursor advances escape on a rejected group or ID.
     pub fn read(
@@ -236,6 +288,50 @@ impl NativePlayerState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn civilization_install_keeps_pending_order_and_rejects_missing_inputs_before_writing() {
+        use crate::{
+            tech::civ::make_upgrade,
+            world::{Player, UnitClassUpgrade},
+        };
+        use ee_data::generated::rules_gen::CivAttribute;
+        let mut world = crate::World::new();
+        let id = PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.objects.upgrades.push(world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(0)))));
+        world.set_player(id, player);
+        let mut civ =
+            EeGameCivFields { mAvailablePoints: u32::MAX, mName: WideText::from_bytes(b"Saved"), ..Default::default() };
+        for level in [21, 2] {
+            civ.mPurchasedUpgrades.push(make_upgrade(0, level));
+            std::sync::Arc::make_mut(&mut world.data)
+                .rules
+                .civ_builder
+                .attributes
+                .push(CivAttribute { level: level as i32, ..Default::default() });
+        }
+        let mut queued = EeUnitsQueued::default();
+        queued.map.insert(0, (1.25, vec![9, 1, 9]));
+        assert!(install_civilization(&mut world, id, &civ, &queued).is_err());
+        world.tech_mut().civ_mut().add_category(&Default::default());
+        install_civilization(&mut world, id, &civ, &queued).unwrap();
+        let player = world.player(id).unwrap();
+        assert_eq!(player.civilization, civ);
+        assert_eq!(player.fields.mQueued, queued);
+        let mut changed = civ.clone();
+        changed.mAvailablePoints = 5;
+        for (class, time, index) in [(1, 1., 1), (0, f32::NAN, 9), (0, -1., 9), (0, 1., 13), (0, 1., 16)] {
+            let mut invalid = queued.clone();
+            invalid.map.insert(class, (time, vec![index]));
+            assert!(install_civilization(&mut world, id, &changed, &invalid).is_err());
+        }
+        changed.mDeferredUpgrades.push(make_upgrade(0, 21));
+        assert!(install_civilization(&mut world, id, &changed, &queued).is_err());
+        let player = world.player(id).unwrap();
+        assert_eq!(player.civilization, civ);
+        assert_eq!(player.fields.mQueued, queued);
+    }
 
     #[test]
     fn selections_preserve_order_and_hotkeys_reject_missing_or_duplicate_members() {
