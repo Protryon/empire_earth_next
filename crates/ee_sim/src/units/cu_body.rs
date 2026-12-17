@@ -1744,6 +1744,7 @@ pub(crate) fn special_order_action(owner: &dyn crate::world::game_hooks::GameWor
 
 #[cfg(not(test))]
 pub(super) enum CommandChange {
+    Created { unit: u64, class: u64 },
     Special { unit: u64, attack: bool },
     PrepareMove { unit: u64 },
     Start { unit: u64, action: i32 },
@@ -1762,7 +1763,8 @@ impl CommandChange {
         let mut source = match self {
             Self::Order { id, .. } => StepUnit::Live(id),
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
-            Self::Special { unit, .. }
+            Self::Created { unit, .. }
+            | Self::Special { unit, .. }
             | Self::PrepareMove { unit }
             | Self::Start { unit, .. }
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
@@ -1771,7 +1773,7 @@ impl CommandChange {
         let mut recipient = None;
         let mut install = None;
         loop {
-            let result = UnitStep::for_owner(owner, source, |step| {
+            let result = UnitStep::for_owner(owner, source, |mut step| {
                 let mut actor = step.handle;
                 let command = match request.take() {
                     Some(Self::Order { id, request }) => {
@@ -1821,6 +1823,13 @@ impl CommandChange {
                         recipient = Some(ActionRecipient::Saved(id));
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
+                    }
+                    Some(Self::Created { class, .. }) => {
+                        // Resolve the unit after the health notification. Loadout
+                        // applies even when a dying unit refuses the idle action.
+                        step.initialize_loadout(class);
+                        install = Some(super::uc_create::ACTION_IDLE as i32);
+                        Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
                     }
                     Some(Self::Start { action, .. }) => {
                         install = Some(action);

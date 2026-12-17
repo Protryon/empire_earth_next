@@ -243,7 +243,7 @@ const CATEGORY_GATE: i64 = 0x19;
 const CATEGORY_FORTRESS: i64 = 0x1d;
 pub(super) const CATEGORY_BOMB: i64 = 0xb;
 const MOVEMENT_AIR: i64 = 1;
-const ACTION_IDLE: u32 = 5000;
+pub(super) const ACTION_IDLE: u32 = 5000;
 const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
@@ -1043,13 +1043,22 @@ pub(super) fn centre_pose(tile: [i32; 2], here: [f32; 3], stray: f32) -> (UnitEd
     (UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }), t)
 }
 
+pub enum CentreMove {
+    Step(GeTransformation),
+    Assign(u64),
+}
+
 impl super::step::UnitStep<'_> {
-    pub(super) fn centre_move(self) -> Option<GeTransformation> {
-        let u = self.world.units().get(self.key?)?;
-        if u.complex.mGoalState.is_none() {
-            UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
-            return None;
-        }
+    pub(super) fn centre_move(mut self) -> CentreMove {
+        use super::goal_obj::GoalMutation;
+        let unit = self.key.and_then(|id| self.world.units().get(id));
+        let Some(u) = unit.filter(|u| u.complex.mGoalState.is_some()) else {
+            if unit.is_some() {
+                UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
+            }
+            self.drop_path();
+            return CentreMove::Assign(TileCentre(self.handle).prepare_in(self.world));
+        };
         let stray = self
             .world
             .data
@@ -1057,7 +1066,7 @@ impl super::step::UnitStep<'_> {
             .mFloatValue;
         let (edit, pose) = centre_pose([u.rts.mTileX, u.rts.mTileY], position(&u.physical_model.location), stray);
         edit.apply_in(self.world, self.handle);
-        Some(pose)
+        CentreMove::Step(pose)
     }
 }
 
@@ -1092,20 +1101,22 @@ impl super::goal_obj::GoalMutation for TileCentre {
 
 /// Move goalless units by path, otherwise face and step toward the centre.
 pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(t) = h.centre_move(unit) {
-        h.update_unit_tile(unit, &t.m);
-    } else {
-        h.drop_unit_path(unit);
-        let goal = h.centre_goal(unit);
-        h.assign_unit_goal(unit, goal);
+    match h.centre_move(unit) {
+        CentreMove::Step(t) => h.update_unit_tile(unit, &t.m),
+        CentreMove::Assign(goal) => h.assign_unit_goal(unit, goal),
     }
 }
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.initialize_health(class, unit);
-    h.initialize_loadout(class, unit);
-    h.start_unit_action(unit, ACTION_IDLE);
+    #[cfg(not(test))]
+    super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner());
+    #[cfg(test)]
+    {
+        h.initialize_loadout(class, unit);
+        h.start_unit_action(unit, ACTION_IDLE);
+    }
     h.class_action_changed(class, unit);
 }
 
