@@ -1985,35 +1985,8 @@ impl crate::units::location::LocationHost for OpHost<'_> {
     }
 }
 
-/// The search can revisit several centers. Preserve the caller's list and
-/// the citizen's original class across all attempts.
 #[cfg(not(test))]
-struct ResourceSearch<'a> {
-    unit: u64,
-    class: u64,
-    category: u32,
-    resource: u64,
-    kind: u32,
-    taken: &'a [u64],
-    farms: bool,
-}
-#[cfg(not(test))]
-impl ResourceSearch<'_> {
-    fn around(&self, owner: &dyn crate::world::game_hooks::GameWorld, center: u64, range: i32) -> u64 {
-        super::ucn_noted::ee_units_ucn_resource_of_kind(
-            owner,
-            self.class,
-            self.category,
-            self.unit,
-            center,
-            self.resource,
-            range,
-            self.kind,
-            self.taken,
-            self.farms,
-        )
-    }
-}
+use super::ucn_noted::ResourceSearch;
 
 impl GatherHost for OpHost<'_> {
     fn farm_tile(&mut self, farm: u64, near: u64) -> (i32, i32) {
@@ -2048,8 +2021,7 @@ impl GatherHost for OpHost<'_> {
             // Complete any continent callbacks before searching either center.
             let reachable = check.is_some_and(|check| check.finish(self.owner));
             let search = ResourceSearch {
-                class: origin.class,
-                category: origin.category,
+                original: Some((origin.class, origin.category)),
                 unit,
                 resource,
                 kind: kind as u32,
@@ -2543,40 +2515,28 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         notes.publish();
         target
     }
-    #[allow(clippy::too_many_arguments)]
-    fn resource_of_kind(
-        &mut self,
-        unit: u64,
-        center: u64,
-        resource: u64,
-        range: i32,
-        kind: i32,
-        taken: &[u64],
-        farms: bool,
-    ) -> u64 {
+    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> u64 {
         #[cfg(not(test))]
         {
-            let (class, category) = super::rec::with_unit_and_class_in(self.owner, unit, |_, _, c| {
-                c.map(|c| (c.as_handle(), c.fields.mCategory))
-            })
-            .flatten()
-            .unwrap_or_default();
-            ResourceSearch { class, category, unit, resource, kind: kind as u32, taken, farms }
-                .around(self.owner, center, range)
+            use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
+            ResourceSearch {
+                original: None,
+                unit: search.worker,
+                resource: 0,
+                kind: NEAR_BUILDING_KIND as u32,
+                taken,
+                farms: false,
+            }
+            .around(self.owner, search.storage, NEAR_BUILDING_RANGE)
         }
         #[cfg(test)]
         {
-            let _ = (unit, center, resource, range, kind, taken, farms);
+            let _ = (search, taken);
             0
         }
     }
-    fn mine_full(&mut self, player: u64, resource: u64) -> bool {
-        super::step::UnitStep::for_owner(self.owner, resource, |step| step.mine_full(player))
-    }
-    fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
-        read_unit_for(self.owner, unit, |world, u| {
-            (u.player_in(world).map_or(0, |p| p.handle()), world.shared.random.clone())
-        })
+    fn mine_goal(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> Option<u64> {
+        super::step::UnitStep::for_owner(self.owner, resource, |step| search.try_resource(step))
     }
     fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream) {
         crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));
