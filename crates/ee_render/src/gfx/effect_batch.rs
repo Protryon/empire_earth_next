@@ -24,6 +24,7 @@ use crate::gfx::raster::{
 use crate::gfx::raster_direct::scene;
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
+use crate::renderer::scene_state::SceneState;
 
 /// The batches `batch_quad` and `batch_draw` name: the camera batch, the ground batch.
 pub const EE_GFX_BATCH_CAMERA: u32 = 0;
@@ -131,9 +132,9 @@ enum Target<'a> {
     /// table's `batch_draw`, the lighting set-ups and the camera the table's.
     Live(&'a EeGfxRaster),
     /// The tests' log: a line for each state change, lighting set-up, quad and draw; the log's camera (yaw 0.25,
-    /// pitch 0, the identity inverse).
+    /// pitch 0, the identity inverse) and its own scene state.
     #[cfg(test)]
-    Log(&'a mut Vec<String>),
+    Log(&'a mut Vec<String>, SceneState),
 }
 
 /// The effect batches' recorder: a draw list's sprites, ground quads and strips turned into batch quads, a full or
@@ -148,16 +149,25 @@ impl<'a> BatchRecorder<'a> {
         BatchRecorder { target: Target::Live(table) }
     }
 
-    /// The tests' recorder: its lines into `lines`.
+    /// The tests' recorder: its lines into `lines`, over the scene state `scene`.
     #[cfg(test)]
-    pub(crate) fn log(lines: &'a mut Vec<String>) -> BatchRecorder<'a> {
-        BatchRecorder { target: Target::Log(lines) }
+    pub(crate) fn log(lines: &'a mut Vec<String>, scene: SceneState) -> BatchRecorder<'a> {
+        BatchRecorder { target: Target::Log(lines, scene) }
+    }
+
+    /// `f` on the 3D scene's draw state: the renderer's, or the test log's own.
+    fn scene<R>(&mut self, f: impl FnOnce(&mut SceneState) -> R) -> R {
+        match &mut self.target {
+            Target::Live(_) => scene(f),
+            #[cfg(test)]
+            Target::Log(_, state) => f(state),
+        }
     }
 
     /// A state change's log line (the tests'; nothing in the game).
     fn line(&mut self, line: impl FnOnce() -> String) {
         #[cfg(test)]
-        if let Target::Log(lines) = &mut self.target {
+        if let Target::Log(lines, _) = &mut self.target {
             lines.push(line());
         }
         #[cfg(not(test))]
@@ -165,34 +175,34 @@ impl<'a> BatchRecorder<'a> {
     }
 
     fn set_culling(&mut self, mode: u32) {
-        scene(|s| s.culling = mode);
+        self.scene(|s| s.culling = mode);
         self.line(|| format!("culling {mode}"));
     }
     fn set_fog(&mut self, state: u32) {
-        scene(|s| s.fog_state = state);
+        self.scene(|s| s.fog_state = state);
         self.line(|| format!("fog {state}"));
     }
     fn set_alpha_ref(&mut self, value: f32) {
-        scene(|s| s.alpha_ref = value);
+        self.scene(|s| s.alpha_ref = value);
         self.line(|| format!("alpharef {value}"));
     }
     fn set_zbuffer(&mut self, mode: u32) {
-        scene(|s| s.z_buffer = mode);
+        self.scene(|s| s.z_buffer = mode);
         self.line(|| format!("zbuffer {mode}"));
     }
     fn set_shading_source(&mut self, source: u32) {
-        scene(|s| s.shading_color_source = source);
+        self.scene(|s| s.shading_color_source = source);
         self.line(|| format!("shading {source}"));
     }
     fn set_blending(&mut self, source: u32, destination: u32) {
-        scene(|s| s.blending = (source, destination));
+        self.scene(|s| s.blending = (source, destination));
         self.line(|| format!("blend {source} {destination}"));
     }
     fn lighting(&mut self, kind: EeGfxLighting) {
         match &mut self.target {
             Target::Live(table) => (table.lighting)(kind),
             #[cfg(test)]
-            Target::Log(lines) => lines.push(format!("lighting {kind:?}")),
+            Target::Log(lines, _) => lines.push(format!("lighting {kind:?}")),
         }
     }
     /// The camera's yaw and pitch (the camera-facing sprites').
@@ -200,14 +210,14 @@ impl<'a> BatchRecorder<'a> {
         match &self.target {
             Target::Live(table) => ((table.camera_yaw)(), (table.camera_pitch)()),
             #[cfg(test)]
-            Target::Log(_) => (0.25, 0.0),
+            Target::Log(..) => (0.25, 0.0),
         }
     }
     fn camera_inverse(&self) -> GeTransformation {
         match &self.target {
             Target::Live(table) => (table.camera_inverse)(),
             #[cfg(test)]
-            Target::Log(_) => GeTransformation::IDENTITY,
+            Target::Log(..) => GeTransformation::IDENTITY,
         }
     }
     /// `quad`'s four vertices into batch `which` from `index` on.
@@ -215,7 +225,7 @@ impl<'a> BatchRecorder<'a> {
         match &mut self.target {
             Target::Live(_) => store_quad(batch_kind(which), quad, index),
             #[cfg(test)]
-            Target::Log(lines) => lines.push(format!("batch quad {which} {index}")),
+            Target::Log(lines, _) => lines.push(format!("batch quad {which} {index}")),
         }
     }
     /// Batch `which`'s first `count` vertices drawn in `texture`.
@@ -226,7 +236,7 @@ impl<'a> BatchRecorder<'a> {
                 with_vertices(kind, count, |vertices| (table.batch_draw)(kind, vertices, texture));
             }
             #[cfg(test)]
-            Target::Log(lines) => lines.push(format!("batch draw {which} {count} {}", texture.log_value())),
+            Target::Log(lines, _) => lines.push(format!("batch draw {which} {count} {}", texture.log_value())),
         }
     }
 
@@ -234,11 +244,11 @@ impl<'a> BatchRecorder<'a> {
     /// `FlushEffectGroundBatch` (0x103ea6: alpha-blended, prelit), each then empty.
     pub fn flush(&mut self, which: u32) {
         let b = get(which);
-        let culling = scene(|s| s.culling);
+        let culling = self.scene(|s| s.culling);
         self.set_culling(CULL_NONE);
         let camera = which == EE_GFX_BATCH_CAMERA;
         let fog = if camera {
-            let fog = scene(|s| s.fog_state);
+            let fog = self.scene(|s| s.fog_state);
             self.set_fog(0);
             fog
         } else {
@@ -293,10 +303,10 @@ impl<'a> BatchRecorder<'a> {
     }
 
     /// `GetEffectFogFactor` (0x1030c8) under the scene's fog state `fog`: its attributes read only when linear.
-    fn fog_factor(&self, point: &Ge3DPoint, fog: u32) -> f32 {
+    fn fog_factor(&mut self, point: &Ge3DPoint, fog: u32) -> f32 {
         let mut state = EeGfxEffectFog { state: 0, start: 0.0, end: 0.0, scale: 0.0 };
         if fog == 1 {
-            let a = scene(|s| s.fog);
+            let a = self.scene(|s| s.fog);
             state = EeGfxEffectFog { state: 1, start: a.start, end: a.end, scale: a.scale };
         }
         let inverse: GeTransformation = self.camera_inverse();
@@ -310,7 +320,7 @@ impl<'a> BatchRecorder<'a> {
         let Sprite { color, rotation, size, alpha, brightness, alpha_ref, .. } = *s;
         match s.kind {
             SpriteKind::Glow => {
-                let state = scene(|s| s.fog_state);
+                let state = self.scene(|s| s.fog_state);
                 let fog = self.fog_factor(&p, state);
                 self.add(EE_GFX_BATCH_CAMERA, alpha_ref, |x| {
                     let (yaw, pitch) = x.yaw_pitch();
@@ -401,10 +411,9 @@ mod tests {
 
     const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 
-    /// The test thread's scene state as the log's answers (`x`'s fog, culling and fog attributes).
-    fn scene_as(x: &LogRaster) {
-        let state = x.scene_reads().state;
-        scene(|s| *s = state);
+    /// The scene state as the log's answers (`x`'s fog, culling and fog attributes).
+    fn scene_of(x: &LogRaster) -> SceneState {
+        x.scene_reads().state
     }
 
     fn sprite(kind: SpriteKind, position: Ge3DPoint, alpha_ref: f32) -> Sprite {
@@ -414,9 +423,8 @@ mod tests {
     #[test]
     fn a_full_batch_is_drawn_before_its_next_quad() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        scene_as(&LogRaster::default());
         let mut calls = Vec::new();
-        let mut x = BatchRecorder::log(&mut calls);
+        let mut x = BatchRecorder::log(&mut calls, scene_of(&LogRaster::default()));
         begin(EeGfxTexture::for_test(7));
         let p = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         for i in 0..0x200 {
@@ -439,13 +447,12 @@ mod tests {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut log = LogRaster { fog: 1, culling: 2, ..LogRaster::default() };
         log.fog_attributes.start = 100.0;
-        scene_as(&log);
         let mut calls = Vec::new();
-        let mut x = BatchRecorder::log(&mut calls);
+        let mut x = BatchRecorder::log(&mut calls, scene_of(&log));
         begin(EeGfxTexture::NONE);
         x.sprite(&sprite(SpriteKind::Glow, Ge3DPoint::default(), 0.5));
         let mut calls = Vec::new();
-        BatchRecorder::log(&mut calls).flush_all();
+        BatchRecorder::log(&mut calls, scene_of(&log)).flush_all();
         assert_eq!(
             calls,
             [
@@ -471,9 +478,8 @@ mod tests {
         log.fog_attributes.start = 10.0;
         log.fog_attributes.end = 20.0;
         log.fog_attributes.scale = 0.1;
-        scene_as(&log);
         let mut calls = Vec::new();
-        let x = BatchRecorder::log(&mut calls);
+        let mut x = BatchRecorder::log(&mut calls, scene_of(&log));
         let at = Ge3DPoint { x: 0.0, y: 15.0, z: 0.0 };
         assert_eq!(x.fog_factor(&at, 1), 0.5);
         assert_eq!(x.fog_factor(&at, 0), 1.0);
@@ -498,9 +504,8 @@ mod tests {
     #[test]
     fn a_strip_and_a_quad_go_to_the_ground_batch() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        scene_as(&LogRaster::default());
         let mut calls = Vec::new();
-        let mut x = BatchRecorder::log(&mut calls);
+        let mut x = BatchRecorder::log(&mut calls, scene_of(&LogRaster::default()));
         begin(EeGfxTexture::NONE);
         let p = Ge3DPoint::default();
         x.ground_quad(&GroundQuad {

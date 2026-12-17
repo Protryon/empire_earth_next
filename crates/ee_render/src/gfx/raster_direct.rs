@@ -557,13 +557,10 @@ pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
     crate::gx::ffi::with_renderer(|r| f(r.scene_state_mut()))
 }
 
-// the test builds have no renderer: the scene's draw state is the test thread's (effect_batch.rs's tests set it)
+// the test builds have no renderer: the tests' recorders carry their own scene state (effect_batch.rs)
 #[cfg(test)]
-pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
-    thread_local! {
-        static SCENE: std::cell::RefCell<SceneState> = std::cell::RefCell::default();
-    }
-    SCENE.with(|s| f(&mut s.borrow_mut()))
+pub(crate) fn scene<R>(_: impl FnOnce(&mut SceneState) -> R) -> R {
+    unreachable!("the tests have no renderer")
 }
 
 #[cfg(test)]
