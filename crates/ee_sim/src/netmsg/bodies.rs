@@ -122,15 +122,23 @@ impl DaylightCommand {
 }
 
 impl crate::units::physics_save::SessionClock {
-    /// Live delivery is synchronous before the frame gate. Replay consumes
-    /// the prior step's commands together. Return the hour of the last snap
-    /// even if a subsequent toggle restarted the cycle.
+    /// The live worker handles one ordered command before entering the
+    /// frame gate. A snap must stop the cycle before projecting its hour.
     #[must_use]
-    pub fn apply_daylight(&self, commands: &[DaylightCommand]) -> Option<f32> {
+    pub fn deliver_daylight(&self, command: DaylightCommand) -> Option<f32> {
+        self.update(|saved| command.apply(saved))
+    }
+}
+
+impl crate::World {
+    /// Replay consumes the prior step's commands together. Return the
+    /// last snap even if a subsequent toggle restarted the cycle.
+    #[must_use]
+    pub fn apply_daylight(&mut self, commands: &[DaylightCommand]) -> Option<f32> {
         if commands.is_empty() {
             return None;
         }
-        self.update(|saved| {
+        self.shared.clock.update(|saved| {
             let mut hour = None;
             for &command in commands {
                 if let Some(next) = command.apply(saved) {
@@ -2179,7 +2187,7 @@ mod tests {
             };
             assert_eq!(input, expected);
             assert_eq!(clock.saved(), prior);
-            assert_eq!(clock.apply_daylight(&[input]), hour);
+            assert_eq!(clock.deliver_daylight(input), hour);
             assert_eq!(clock.saved().mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
@@ -2195,13 +2203,13 @@ mod tests {
             saved.mTimeOfDayStep = 0.007;
             saved.mTimeOfDayRuns = true;
         });
-        let hour = clock.apply_daylight(&[Snap]);
+        let hour = clock.deliver_daylight(Snap);
         assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
         // Scenario startup can run while the worker waits to project the hour.
         world.set_time_of_day_running(true);
         assert_eq!(hour, Some(0.35));
         assert!(clock.saved().mTimeOfDayRuns);
-        assert_eq!(clock.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
+        assert_eq!(world.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
         assert!(clock.saved().mTimeOfDayRuns);
         assert_eq!(clock.saved().mTimeOfDayStep, 0.007);
     }
