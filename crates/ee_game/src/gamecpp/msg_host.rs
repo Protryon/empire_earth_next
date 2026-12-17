@@ -237,6 +237,13 @@ impl Network<'_> {
                 }
             }
             Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Stance(input)) => {
+                if let Some(order) = input.resolve(self.owner) {
+                    let sender = order.players[0];
+                    order.apply_with_redraw(self.owner, super::minimap::redraw_if_installed);
+                    announce_stance(sender as P, message as P);
+                }
+            }
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             None => {}
         }
