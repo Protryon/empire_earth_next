@@ -1677,6 +1677,7 @@ mod unit_tick;
 /// Walk the live list in insertion order. A class update can add another
 /// instance and retiring one shifts the next instance into the same slot.
 pub struct CalamityTick {
+    started: bool,
     db: Arc<Calamities>,
     slot: usize,
     elapsed: f32,
@@ -1696,7 +1697,7 @@ struct Retirement<'a> {
 
 impl CalamityTick {
     pub fn begin(db: &Arc<Calamities>, elapsed: f32) -> Self {
-        Self { db: db.clone(), slot: 0, elapsed }
+        Self { db: db.clone(), slot: 0, elapsed, started: false }
     }
 
     /// Consume the entire list, including casts appended during this tick.
