@@ -30,12 +30,14 @@ pub fn world_stats_suffix(suffix: i32) -> String {
 
 /// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
 /// screen.
-fn record_flags(w: P) -> u32 {
+fn record_flags() -> u32 {
     if ee_base::util::system::shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
-    } else if crate::gamecpp::records::world(w).mLoadingSavedGame {
+    } else if crate::gamecpp::records::world_fields().mLoadingSavedGame {
         EE_UNITS_STATS_LOADING
-    } else if crate::screens::ui_objects::in_scenario_editor() && !crate::gamecpp::records::world(w).mGameScreenActive {
+    } else if crate::screens::ui_objects::in_scenario_editor()
+        && !crate::gamecpp::records::world_fields().mGameScreenActive
+    {
         EE_UNITS_STATS_EDITOR
     } else {
         0
@@ -104,9 +106,9 @@ pub fn ee_gamecpp_world_record_statistics(
     let campaign = !super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
-    let world = crate::gamecpp::records::world(w);
+    let world = crate::gamecpp::records::world_fields();
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
-    let tile_count = crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts(w).mMap as P) as i32;
+    let tile_count = crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts().mMap as P) as i32;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     stats_history::with(|s| {
         s.tail.start_time = start_time;
@@ -123,10 +125,10 @@ pub fn ee_gamecpp_world_record_statistics(
     let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
     let default_text = super::wstr::c_string(default_name.0);
-    let count = super::records::world_rts(w).mNumPlayers as usize;
+    let count = crate::gamecpp::records::world_rts().mNumPlayers as usize;
     let mut stats_world = StatsWorld {
         players: Vec::with_capacity(count),
-        current: super::records::world(w).mCurrentPlayer,
+        current: crate::gamecpp::records::world_fields().mCurrentPlayer,
         is_scenario: scenario,
         end_time,
         ..Default::default()
@@ -134,7 +136,7 @@ pub fn ee_gamecpp_world_record_statistics(
     let mut scoring = Scoring {
         slots: Vec::with_capacity(count),
         time: end_time as u32,
-        flags: record_flags(w),
+        flags: record_flags(),
         random: |low: f32, high: f32| random.generate() * (high - low) + low,
     };
     for i in 0..count {
@@ -185,7 +187,7 @@ pub fn ee_gamecpp_world_record_statistics(
     }
     let order = result.records;
     let mut records: Vec<StatsRecord> = order.iter().map(|o| record_of(owner, w, o, end_time)).collect();
-    let (time, flags) = ((crate::gamecpp::records::g_physics_saved().mGameTime as i64) as u32, record_flags(w));
+    let (time, flags) = ((crate::gamecpp::records::g_physics_saved().mGameTime as i64) as u32, record_flags());
     for (record, o) in records.iter_mut().zip(&order) {
         if let Some(time_played) = o.play_time {
             record.statistics.set(0x18, time_played as u32, time, flags);

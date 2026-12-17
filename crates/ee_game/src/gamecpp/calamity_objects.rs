@@ -595,7 +595,7 @@ pub fn calamity_update_all(
     let index = &env.calamities;
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
-    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
+    let n = crate::gamecpp::records::world_rts().mNumPlayers;
     for i in 1..n {
         let pl = crate::gamecpp::records::world_player(world, i as usize);
         super::records::with_player_mut(pl, |p| p.fields.mEarthquakeShaken = false);

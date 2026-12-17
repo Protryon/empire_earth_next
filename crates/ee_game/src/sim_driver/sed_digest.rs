@@ -1572,8 +1572,8 @@ pub fn players_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>
         }
         out.push(line);
     }
-    let w = gc::records::g_fields();
-    let rts = gc::records::g_rts();
+    let w = gc::records::world_fields();
+    let rts = gc::records::world_rts();
     with_game_options(|o| {
         out.push(format!(
             "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \

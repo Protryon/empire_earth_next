@@ -262,7 +262,7 @@ impl SessHost for session_objs::Frame {
         ee_base::time::current_time()
     }
     fn screen_active(&self) -> bool {
-        crate::gamecpp::records::world(super::message::world()).mGameScreenActive
+        crate::gamecpp::records::world_fields().mGameScreenActive
     }
     fn engine_choices(&self) -> u32 {
         crate::cp_engine::ee_cp_engine_choice_count() as u32
@@ -598,7 +598,7 @@ impl SessHost for session_objs::Frame {
         let mut protocol: P = 0;
         // gWorld.mStartTime = the start message's first member
         let start = crate::lle::netrecord::value(m as usize, 0) as u32;
-        crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mStartTime = start as i32;
+        crate::gamecpp::records::with_world_fields_mut(|r| r.mStartTime = start as i32);
         self.start_draw();
         protocol_0(&mut protocol);
         ee_net::net::ffi_protocol::pr_status(protocol);

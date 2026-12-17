@@ -126,26 +126,28 @@ pub(crate) fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, i: &[
 /// population: `SetPopulationLimit` stays the C++'s): the C++'s int32_t casts and `!= 0`.
 #[cfg_attr(test, allow(dead_code))]
 fn world_value(w: i32, v: Option<i32>) -> i32 {
-    use crate::gamecpp::records::{g_fields, g_rts};
-    let f = g_fields();
-    let flag = match w {
-        EE_SCREENS_SEPL_WORLD_POPULATION => return g_rts().mPopulationLimit as i32,
-        EE_SCREENS_SEPL_WORLD_WONDERS => {
+    if w == EE_SCREENS_SEPL_WORLD_POPULATION {
+        return crate::gamecpp::records::world_rts().mPopulationLimit as i32;
+    }
+    crate::gamecpp::records::with_world_fields_mut(|f| {
+        if w == EE_SCREENS_SEPL_WORLD_WONDERS {
             if let Some(v) = v {
                 f.mNumberOfWondersToWin = v as u32;
             }
             return f.mNumberOfWondersToWin as i32;
         }
-        EE_SCREENS_SEPL_WORLD_VICTORY => &mut f.mVictoryEnabled,
-        EE_SCREENS_SEPL_WORLD_TEAMS => &mut f.mTeamsLocked,
-        EE_SCREENS_SEPL_WORLD_CHEATS => &mut f.mCheatsEnabled,
-        EE_SCREENS_SEPL_WORLD_IMPROVEMENTS => &mut f.mUnitImprovementsAllowed,
-        _ => &mut f.mUsingCarbon,
-    };
-    if let Some(v) = v {
-        *flag = v != 0;
-    }
-    *flag as i32
+        let flag = match w {
+            EE_SCREENS_SEPL_WORLD_VICTORY => &mut f.mVictoryEnabled,
+            EE_SCREENS_SEPL_WORLD_TEAMS => &mut f.mTeamsLocked,
+            EE_SCREENS_SEPL_WORLD_CHEATS => &mut f.mCheatsEnabled,
+            EE_SCREENS_SEPL_WORLD_IMPROVEMENTS => &mut f.mUnitImprovementsAllowed,
+            _ => &mut f.mUsingCarbon,
+        };
+        if let Some(v) = v {
+            *flag = v != 0;
+        }
+        *flag as i32
+    })
 }
 
 /// The statements that release a counted object (an action: UReferenceCounter's, Rust's); None for the

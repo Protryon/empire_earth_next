@@ -1,5 +1,5 @@
 //! Game services used by the active scenario run.
-use super::records::{g_fields, g_player, g_world};
+use super::records::{g_player, g_world};
 use crate::app::camera::EeAppCameraKey;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::scenario::store::ScenarioCameraKey;
@@ -10,16 +10,19 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
         super::world::ee_gamecpp_world_remove_player(owner, g_world() as *mut c_void, won, player);
     }
     fn set_time_of_day(hour: f32) {
-        super::world::ee_gamecpp_world_set_time_of_day(g_world() as *mut c_void, hour);
+        super::world::ee_gamecpp_world_set_time_of_day(hour);
     }
     fn set_game_speed(speed: f32) {
-        super::app_direct::set_game_speed(g_world(), speed);
+        super::app_direct::set_game_speed(speed);
     }
     fn redraw_minimap() {
         super::minimap::redraw_if_installed();
     }
     fn enable_environment(enabled: bool) {
-        super::weather::ee_gamecpp_env_set_enabled(g_fields().mEnvironmentManager as *mut c_void, enabled);
+        super::weather::ee_gamecpp_env_set_enabled(
+            crate::gamecpp::records::world_fields().mEnvironmentManager as *mut c_void,
+            enabled,
+        );
     }
     fn start_camera_path() {
         super::camera_io::start_path();

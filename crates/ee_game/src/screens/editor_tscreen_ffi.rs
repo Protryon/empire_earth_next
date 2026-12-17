@@ -45,7 +45,7 @@ impl TriggerHost for Host<'_> {
             }
             EE_SCREENS_SETS_OP_DEBUG_IDS => {
                 return ee_sim::ids::ScenarioManagerId::from_raw(
-                    crate::gamecpp::records::g_fields().mScenarioManager as usize as u64,
+                    crate::gamecpp::records::world_fields().mScenarioManager as usize as u64,
                 )
                 .and_then(|mid| {
                     self.0.owner.inspect(std::panic::Location::caller(), |world| {

@@ -78,7 +78,7 @@ impl RmapWorld<'_> {
     fn generate(&self, world: World<'_>, map: &mut RandomMap) -> bool {
         use crate::screens::ui_objects::ui_set_load_progress as progress;
         let carbon = map.begin_terrain();
-        super::records::g_fields().mUsingCarbon = carbon;
+        crate::gamecpp::records::with_world_fields_mut(|r| r.mUsingCarbon = carbon);
         map.run_step(Step::PlayerPositions);
         progress(0.1);
         map.run_step(Step::NeutralPositions);

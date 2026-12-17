@@ -595,7 +595,7 @@ pub(super) fn send_slot_info(server: P) {
 
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8) -> bool {
-    (player as u32) < crate::gamecpp::records::g_rts().mNumPlayers
+    (player as u32) < crate::gamecpp::records::world_rts().mNumPlayers
         && crate::gamecpp::records::g_player(player as usize) != 0
 }
 

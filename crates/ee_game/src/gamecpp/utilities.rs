@@ -372,7 +372,7 @@ pub fn ee_gamecpp_make_click_effect(
 
 /// `gWorld.mMap`.
 fn world_map() -> *mut c_void {
-    crate::gamecpp::records::g_rts().mMap.cast()
+    crate::gamecpp::records::world_rts().mMap.cast()
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
@@ -436,7 +436,7 @@ pub fn ee_gamecpp_exit_game() {
     if super::net::global().is_client() {
         if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
             if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
-                let me = crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mCurrentPlayer;
+                let me = crate::gamecpp::records::world_fields().mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true);
             } else {
                 let val: u32 = 1;

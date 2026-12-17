@@ -817,7 +817,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         put(file, &pm_dump);
     }
     if flags & 4 != 0 {
-        crate::gamecpp::map::map_dump(object(p).owner, crate::gamecpp::records::g_rts().mMap as P, file);
+        crate::gamecpp::map::map_dump(object(p).owner, crate::gamecpp::records::world_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
@@ -985,7 +985,7 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
         0x503 => {
             set!(r, mTimeOfDayRuns, false);
             gc::world_write_lock(true);
-            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, 0.35);
+            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(0.35);
             gc::world_write_lock(false);
         }
         0x508 => WorldScope::with_current(|scope| {
@@ -1047,7 +1047,7 @@ fn with_scenario<R>(
 
 /// The world's live effect manager (its Rust object is the first member).
 fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
-    *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::g_fields().mEffectManager as usize, 0)
+    *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::world_fields().mEffectManager as usize, 0)
 }
 
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
@@ -1550,19 +1550,21 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
 
 /// Publish the weather before the environment manager advances its storms.
 fn update_weather(p: P, step: &PhysicsTick<'_>) {
-    let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
+    let manager = crate::gamecpp::records::world_fields().mEnvironmentManager as P;
     let deadline = {
         let env = crate::gamecpp::records::env_mut(manager);
         env.mIsEnabled.then_some(env.mNextStep)
     };
-    let time_of_day = crate::gamecpp::records::g_fields().mTimeOfDay;
-    let yaw = crate::gamecpp::records::world(world()).mWindYaw;
+    let time_of_day = crate::gamecpp::records::world_fields().mTimeOfDay;
+    let yaw = crate::gamecpp::records::world_fields().mWindYaw;
     let weather = step.advance_weather(time_of_day, yaw, deadline);
     if let Some(next) = weather.daylight {
-        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
+        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(next);
     }
-    crate::gamecpp::records::world(world()).mWindYaw = weather.yaw;
-    crate::gamecpp::records::g_fields().mWindDirection = weather.wind;
+    crate::gamecpp::records::with_world_fields_mut(|r| {
+        r.mWindYaw = weather.yaw;
+        r.mWindDirection = weather.wind;
+    });
     if let Some(time) = weather.environment_ms {
         let recording = object(p).shared.recording.clone();
         crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);

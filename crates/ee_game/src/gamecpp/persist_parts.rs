@@ -108,7 +108,7 @@ fn pph_from_world(helper: P, w: P) {
         }
     }
     let (current, max) =
-        (crate::gamecpp::records::world(w).mCurrentPlayer, crate::gamecpp::records::world(w).mMaxPlayers);
+        (crate::gamecpp::records::world_fields().mCurrentPlayer, crate::gamecpp::records::world_fields().mMaxPlayers);
     let f = fields(helper);
     f.mIsForLoading = false;
     f.mLocalPlayerIndex = current as u32;
@@ -953,7 +953,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
 /// contagions.
 pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     let source = pch(source).save_source.expect("calamity save source");
-    let world_helper = super::records::g_fields().mCalamityHelper as P;
+    let world_helper = crate::gamecpp::records::world_fields().mCalamityHelper as P;
     let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     let Some(owner) = owner else { return 0 };

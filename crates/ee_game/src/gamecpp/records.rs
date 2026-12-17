@@ -530,7 +530,7 @@ impl UnitKey {
     /// Network messages follow RTSWorld::GetUnit through the player slot
     /// encoded in the high byte, including during a staged reload.
     pub(crate) fn message(id: u32) -> Option<Self> {
-        let roster = g_rts();
+        let roster = world_rts();
         let slot = id >> 24;
         if slot >= roster.mNumPlayers {
             return None;
@@ -807,27 +807,23 @@ pub fn user_interface() -> std::sync::Arc<crate::screens::ui_objects::EeScreensU
     crate::screens::ui_objects::ui().expect("gUserInterface")
 }
 
+// gWorld's two records (`RTSWorld`'s, `EEWorld`'s): global_objects owns them; copies to read, closures to write.
+pub use super::global_objects::{
+    with_world_fields, with_world_fields_mut, with_world_rts, with_world_rts_mut, world_fields, world_rts,
+};
+
 // `gGamePreferences`' settings (`GetSettings()`): global_objects owns them; reads are shared and writes scoped.
 pub use super::global_objects::{settings_snapshot, with_settings, with_settings_mut};
 
-/// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs).
-pub fn world_rts<'a>(w: P) -> &'a mut ee_sim::records::EeRtsWorldFields {
-    at_head_mut(w, std::mem::offset_of!(super::global_objects::WorldM, rts))
-}
-
-/// The world's `EEWorld` record.
-pub fn world<'a>(w: P) -> &'a mut ee_sim::records::EeWorldFields {
-    at_head_mut(w, std::mem::offset_of!(super::global_objects::WorldM, fields))
-}
-
-/// `w->mPlayers[i]` (0 for an empty slot).
+/// `w->mPlayers[i]` (0 for an empty slot; `w` is gWorld).
 pub fn world_player(w: P, i: usize) -> P {
-    world_rts(w).mPlayers[i] as P
+    let _ = w;
+    world_rts().mPlayers[i] as P
 }
 
-/// `w->GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]`.
+/// `w->GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]` (`w` is gWorld).
 pub fn world_current_player(w: P) -> P {
-    world_player(w, world(w).mCurrentPlayer as usize)
+    world_player(w, world_fields().mCurrentPlayer as usize)
 }
 
 /// A calamity's pointer members and effect handle (`EeCalamityLinks`, after its `EeCalamityFields`).
@@ -845,16 +841,6 @@ pub fn g_world() -> P {
 /// `gWorld.mPlayers[i]` (0 for an empty slot).
 pub fn g_player(i: usize) -> P {
     world_player(g_world(), i)
-}
-
-/// `gWorld`'s `RTSWorld` record ([`world_rts`]).
-pub fn g_rts<'a>() -> &'a mut ee_sim::records::EeRtsWorldFields {
-    world_rts(g_world())
-}
-
-/// `gWorld`'s `EEWorld` record ([`world`]).
-pub fn g_fields<'a>() -> &'a mut ee_sim::records::EeWorldFields {
-    world(g_world())
 }
 
 #[cfg(test)]
@@ -899,9 +885,6 @@ mod tests {
     fn g_world_is_the_global_world_storage() {
         assert_eq!(g_world(), super::super::global_objects::gWorld.as_mut_ptr() as P);
         assert_eq!(std::mem::offset_of!(super::super::global_objects::WorldM, rts), 0);
-        let mut rts = ee_sim::records::EeRtsWorldFields::default();
-        world_rts(std::ptr::from_mut(&mut rts) as P).mNumPlayers = 5;
-        assert_eq!(rts.mNumPlayers, 5);
     }
 
     #[test]

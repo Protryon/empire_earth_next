@@ -383,7 +383,7 @@ pub(crate) fn mm_send_flare(x: i64, y: i64) {
 }
 /// `EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed})`.
 pub(crate) fn ev_end_cinematic() {
-    send(M::kMessageEndCinematic, &[V::float(r::g_fields().mSavedGameSpeed)]);
+    send(M::kMessageEndCinematic, &[V::float(crate::gamecpp::records::world_fields().mSavedGameSpeed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
     send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);

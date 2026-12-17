@@ -306,7 +306,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(owner: &crate::sim_world::WorldCell, word: &str) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if gc::records::g_rts().mMap.is_null() {
+    if crate::gamecpp::records::world_rts().mMap.is_null() {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;

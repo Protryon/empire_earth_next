@@ -187,7 +187,7 @@ pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
 /// Ordered HUD rows. The caller sorts equal remaining times stably by team.
 #[cfg(not(test))]
 pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell) -> Vec<(i64, u32)> {
-    let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
+    let needed = crate::gamecpp::records::world_fields().mNumberOfWondersToWin;
     if needed == 0 {
         return Vec::new();
     }
@@ -221,7 +221,7 @@ fn countdown(entries: Vec<(u32, u32)>, needed: u32) -> (usize, u32) {
 
 /// `EETeam::GetVictoryState` (`EEVCWonder`'s): 1 (won) when the team's countdown has run out, outside cinematics.
 pub(crate) fn wonder_standings(owner: &crate::sim_world::WorldCell) -> Vec<(i64, Vec<u64>)> {
-    let fields = crate::gamecpp::records::g_fields();
+    let fields = crate::gamecpp::records::world_fields();
     let needed = if fields.mInCinematic { 0 } else { fields.mNumberOfWondersToWin };
     if needed == 0 {
         return Vec::new();

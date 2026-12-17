@@ -42,10 +42,10 @@ pub(crate) fn uh_player_skipped(player: i32) -> bool {
 }
 /// `gWorld.mUnitImprovementsAllowed == true`.
 pub(crate) fn upx_allowed(_call: usize, _a: i64, _b: i64) -> i64 {
-    records::world(records::g_world()).mUnitImprovementsAllowed as i64
+    crate::gamecpp::records::world_fields().mUnitImprovementsAllowed as i64
 }
 pub(crate) fn mf_lag_status() -> i64 {
-    records::world(records::g_world()).mLagStatus as i64
+    crate::gamecpp::records::world_fields().mLagStatus as i64
 }
 /// `ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions)`.
 pub(crate) fn ug_options_defaults() {

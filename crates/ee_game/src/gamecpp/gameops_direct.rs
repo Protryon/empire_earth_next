@@ -442,7 +442,7 @@ mod imp {
 
     /// `gWorld.mEffectManager->mRust`.
     fn effects() -> *mut EeGfxEffectManager {
-        *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as P, 0)
+        *rec::at_head_mut::<*mut EeGfxEffectManager>(crate::gamecpp::records::world_fields().mEffectManager as P, 0)
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {

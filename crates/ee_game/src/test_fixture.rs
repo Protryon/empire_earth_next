@@ -124,7 +124,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if rec::g_rts().mMap.is_null() {
+            if crate::gamecpp::records::world_rts().mMap.is_null() {
                 0
             } else {
                 rec::world_map_rts().mSize as i64
@@ -333,7 +333,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if p == 0 || a[0] == 0 {
                 return Some(0);
             }
-            let has_map = !rec::g_rts().mMap.is_null();
+            let has_map = !crate::gamecpp::records::world_rts().mMap.is_null();
             let refs = ee_sim::units::player::ee_units_player_refs(crate::sim_world::cell(), cptr(p));
             {
                 ee_sim::units::player_diplomacy::set_stance(
@@ -382,7 +382,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             0
         }
         O::DialogShowing => {
-            let sm = rec::g_fields().mScenarioManager as usize;
+            let sm = crate::gamecpp::records::world_fields().mScenarioManager as usize;
             i64::from(
                 gc::globals::get!(gScenarioSimDialogs)
                     && ee_sim::ids::ScenarioManagerId::from_raw(sm as u64)

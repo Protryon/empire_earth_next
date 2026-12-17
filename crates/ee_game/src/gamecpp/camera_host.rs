@@ -90,19 +90,22 @@ fn set_world_camera(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     view: &ee_base::math::types::GeTransformation,
 ) -> bool {
-    let w = crate::gamecpp::records::g_rts();
-    let manager = crate::gamecpp::records::g_fields().mScenarioManager as P;
+    let manager = crate::gamecpp::records::world_fields().mScenarioManager as P;
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
         if owner.inspect(|world| world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera)).unwrap_or(false) {
             return false;
         }
     }
     let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
-    w.mTransformation = *view;
-    w.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
-    w.mLine.direction = direction;
-    w.mCameraYaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
-    w.mCameraPitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
+    let yaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
+    let pitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
+    crate::gamecpp::records::with_world_rts_mut(|w| {
+        w.mTransformation = *view;
+        w.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
+        w.mLine.direction = direction;
+        w.mCameraYaw = yaw;
+        w.mCameraPitch = pitch;
+    });
     true
 }
 

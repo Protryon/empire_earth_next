@@ -802,7 +802,7 @@ pub fn uh_is_campaign() -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario() -> bool {
-    !records::g_fields().mScenarioManager.is_null()
+    !crate::gamecpp::records::world_fields().mScenarioManager.is_null()
 }
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.

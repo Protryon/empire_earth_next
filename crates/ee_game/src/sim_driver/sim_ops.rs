@@ -83,7 +83,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
     let cpp = p as *mut c_void;
     let r = match op {
         // the world, the network, the scenario
-        O::NumPlayers => rec::g_rts().mNumPlayers as i64,
+        O::NumPlayers => crate::gamecpp::records::world_rts().mNumPlayers as i64,
         O::SendToAllAndWait => {
             if let Some(s) = gc::net::global().server {
                 s.send_to_all_and_wait(cpp as usize, 15000, 12).ok();

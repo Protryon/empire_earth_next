@@ -203,9 +203,9 @@ pub(crate) fn voting_propose(edict: u16) {
 pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::GameWorld, text: &[u8]) {
     #[cfg(not(test))]
     {
-        if let Some(mid) =
-            ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
-        {
+        if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
+            crate::gamecpp::records::world_fields().mScenarioManager as usize as u64,
+        ) {
             owner.update(|world| {
                 if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
                     mgr.data.mLastChatText.assign_bytes(text);
@@ -233,7 +233,7 @@ pub(crate) fn with_statistics(
 ) {
     use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
     let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as u32 };
-    let w = records::g_fields();
+    let w = records::world_fields();
     let flags = if ee_base::util::system::shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
     } else if w.mLoadingSavedGame {

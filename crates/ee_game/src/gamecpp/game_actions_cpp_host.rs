@@ -273,7 +273,7 @@ pub(crate) fn ga(
 ) -> i64 {
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
-    let cur_pl = || rec::g_player(rec::g_fields().mCurrentPlayer as usize);
+    let cur_pl = || rec::g_player(crate::gamecpp::records::world_fields().mCurrentPlayer as usize);
     match op {
         EE_SCREENS_GA_OP_SEND | EE_SCREENS_GAH_N_INPUT => {
             crate::gamecpp::net::global().local_input(p, 0xff).ok();
@@ -419,7 +419,8 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FD_FIRST_ID => GA_FARMERS.with(|v| rec::rts(v.borrow()[0] as usize).mUnitID as i64),
         EE_SCREENS_GAH_M_CLOSEST => {
             let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-            let (x, y) = crate::rts::map::terrain(rec::g_rts().mMap as P).closest_tile_to_point(pt);
+            let (x, y) =
+                crate::rts::map::terrain(crate::gamecpp::records::world_rts().mMap as P).closest_tile_to_point(pt);
             i[1] = i64::from(x);
             i[2] = i64::from(y);
             0
@@ -772,7 +773,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_N_SEND_TO_SERVER => {
             if let Some(s) = super::net::global().server {
                 s.set_send_to_slot_for_player(
-                    rec::g_fields().mCurrentPlayer as u8,
+                    crate::gamecpp::records::world_fields().mCurrentPlayer as u8,
                     ee_net::msgid::NESlot::kSlotServer as u8,
                 )
                 .ok();
@@ -794,7 +795,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_N_NEW_RECONNECT => {
             let c = super::net::global();
             let cts = c.get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed) as i64;
-            let vals = [cts, rec::g_fields().mCurrentPlayer as i64];
+            let vals = [cts, crate::gamecpp::records::world_fields().mCurrentPlayer as i64];
             crate::lle::netrecord::new_filled(
                 ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8,
                 &vals,

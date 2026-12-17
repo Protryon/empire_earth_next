@@ -221,7 +221,7 @@ pub(super) fn player_by_slot(slot: i64) -> P {
 
 pub(super) fn num_players() -> u32 {
     // SAFETY: the world's member
-    crate::gamecpp::records::world_rts(world()).mNumPlayers
+    crate::gamecpp::records::world_rts().mNumPlayers
 }
 
 /// `EEReplaceUnit(unit, player, class)`: the unit replaced by one of `class` for the player.
@@ -461,7 +461,7 @@ fn load_main_screen(
             ee_base::plat_core::time::sleep(1);
             started = crate::rts::graphics::is_paused();
         }
-        if crate::gamecpp::records::world(world()).mGameScreenActive {
+        if crate::gamecpp::records::world_fields().mGameScreenActive {
             md::ui_swap_to_main_game();
             super::records::with_main_form(|f| {
                 f.mInfoBlinking = false;
@@ -478,7 +478,9 @@ fn load_main_screen(
             ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8,
             &[
                 super::mrecord::EeGamecppMrValue::integer(super::records::player_rts(current()).mSlot as i64),
-                super::mrecord::EeGamecppMrValue::integer(super::records::g_fields().mCurrentPlayer as i64),
+                super::mrecord::EeGamecppMrValue::integer(
+                    crate::gamecpp::records::world_fields().mCurrentPlayer as i64,
+                ),
             ],
         );
         super::net::global().local_input(response, MSG_SLOT_SERVER).ok();
@@ -776,7 +778,7 @@ pub fn msg_world_act(
             super::world::direct::end_cinematic();
         }
         WorldCommand::GameSpeed { speed } => {
-            super::app_direct::set_game_speed(world(), speed);
+            super::app_direct::set_game_speed(speed);
         }
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts
@@ -788,7 +790,7 @@ pub fn msg_world_act(
         }
         WorldCommand::Lag { status, detail } => {
             // SAFETY: the world's member
-            crate::gamecpp::records::world(world()).mLagStatus = status as u16;
+            crate::gamecpp::records::with_world_fields_mut(|r| r.mLagStatus = status as u16);
             md::ui_set_lag_status(status as u16, detail as u8);
         }
         WorldCommand::LoadPercent { player, percent } => {
@@ -801,9 +803,9 @@ pub fn msg_world_act(
             super::globals::set!(gCollisionDetectionUnit, unit as u32);
         }
         WorldCommand::CollisionFlags => {
-            // SAFETY: the world's member
-            let flags = &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags;
-            *flags = (flags.wrapping_add(1)) % 16;
+            crate::gamecpp::records::with_world_fields_mut(|f| {
+                f.mCollisionDetectionFlags = f.mCollisionDetectionFlags.wrapping_add(1) % 16;
+            });
         }
         WorldCommand::Zoom { zoom } => {
             super::camera_io::CameraIoHost::new(owner, &shared.camera).set_zoom(zoom);
@@ -945,7 +947,7 @@ pub fn msg_world_act(
             for resource in order {
                 let r = resource as usize;
                 // wood's name is carbon's on the carbon maps
-                let carbon = crate::gamecpp::records::world(world()).mUsingCarbon;
+                let carbon = crate::gamecpp::records::world_fields().mUsingCarbon;
                 res(&name, if r == 3 && carbon { IDS_CARBON } else { RESOURCE_NAMES[r] });
                 // PlatIToA's decimal digits
                 wstr::append(text.0, (amounts[r]).to_string().as_bytes());

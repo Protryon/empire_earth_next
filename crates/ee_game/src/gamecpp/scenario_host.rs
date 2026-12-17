@@ -11,7 +11,7 @@ use crate::gamecpp::app_direct;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{g_fields, g_physics_saved, g_player, g_rts, g_world, rts};
+use crate::gamecpp::records::{g_physics_saved, g_player, g_world, rts};
 use crate::gamecpp::{wstr, P};
 use crate::physics::ee_physics_out_of_synch_checksum;
 
@@ -138,12 +138,12 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         graphics_post(0x506, 0);
     }
     fn save_game_speed() -> f32 {
-        let s = g_rts().mGameSpeed;
-        g_fields().mSavedGameSpeed = s;
+        let s = crate::gamecpp::records::world_rts().mGameSpeed;
+        crate::gamecpp::records::with_world_fields_mut(|r| r.mSavedGameSpeed = s);
         s
     }
     fn restore_game_speed() {
-        app_direct::set_game_speed(g_world(), g_fields().mSavedGameSpeed);
+        app_direct::set_game_speed(crate::gamecpp::records::world_fields().mSavedGameSpeed);
     }
     fn close_main_form() {
         crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
@@ -227,7 +227,7 @@ fn move_camera_to_start(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     manager: ee_sim::ids::ScenarioManagerId,
 ) {
-    let start = g_rts().mLine.start;
+    let start = crate::gamecpp::records::world_rts().mLine.start;
     let zoom = camera_io::scenario_controls(ScenarioSession { owner, shared }).map_or(0., |camera| camera.zoom());
     let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
     let moved = owner.update(std::panic::Location::caller(), |world| {
@@ -235,7 +235,7 @@ fn move_camera_to_start(
         ee_sim::scenario::manager_compose::move_camera_to_start(&mut m.fields, [start.x, start.y], zoom, speed)
     });
     if let Some([x, y]) = moved {
-        let mut location = g_rts().mLine.start;
+        let mut location = crate::gamecpp::records::world_rts().mLine.start;
         location.x = x;
         location.y = y;
         camera_io::CameraIoHost::new(owner, &shared.camera).set_location(location, false, true);

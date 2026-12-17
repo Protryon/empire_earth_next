@@ -85,14 +85,17 @@ pub fn build_chunks() -> Vec<P> {
     list.push(super::persistent::new_camera(
         super::camera_io::CameraIoHost::new(ui.owner, &ui.session.camera).location(),
     ));
-    let scenario = super::persistent::borrowed_scenario(super::records::g_fields().mScenarioManager as P, ui.owner);
+    let scenario =
+        super::persistent::borrowed_scenario(crate::gamecpp::records::world_fields().mScenarioManager as P, ui.owner);
     list.push(scenario);
-    let manager = super::records::g_fields().mEffectManager as P;
+    let manager = crate::gamecpp::records::world_fields().mEffectManager as P;
     let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, manager);
     super::persistent::chunk_unown(effects);
     list.push(effects);
-    let environment =
-        super::persistent::new_object_chunk(PS_TAG_ENVIRONMENT, super::records::g_fields().mEnvironmentManager as P);
+    let environment = super::persistent::new_object_chunk(
+        PS_TAG_ENVIRONMENT,
+        crate::gamecpp::records::world_fields().mEnvironmentManager as P,
+    );
     super::persistent::chunk_unown(environment);
     list.push(environment);
     list.push(super::persist_parts::new_players(Some(ui.owner)));
@@ -115,7 +118,7 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
     let f = super::records::ref_mut(super::persist_parts::hdr(header));
     let players = super::message::num_players();
     #[cfg(not(test))]
-    let scenario = super::records::g_fields().mScenarioManager as P;
+    let scenario = crate::gamecpp::records::world_fields().mScenarioManager as P;
     f.mName.assign_bytes(name);
     f.mDescription.assign_str("No game description provided.");
     f.mMajorVersion = major() as u32;
@@ -151,7 +154,7 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
         super::persist_parts::hdr_options(header) as *mut c_void,
         super::records::world_options_ptr(super::records::g_world()) as *const c_void,
     );
-    f.mNumPlayers = super::records::g_fields().mMaxPlayers as u32;
+    f.mNumPlayers = crate::gamecpp::records::world_fields().mMaxPlayers as u32;
 }
 
 /// `&gGameState`.
@@ -480,7 +483,7 @@ fn unmute(owner: Option<&crate::sim_world::WorldCell>, loading: bool, quiet: boo
 /// LoadIntoGame: a saved game file loaded into a game state, or for a reload into the world, while the saved-game flag
 /// is set; the "save game invalid" message set on failure.
 fn load_into_game(file: P, reload: bool, state: P) -> i64 {
-    super::records::g_fields().mLoadingSavedGame = true;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mLoadingSavedGame = true);
     let r = if !reload { load_game_state(state, file) } else { reload_saved_game(file) };
     if r != PF_OK {
         verify(
@@ -489,7 +492,7 @@ fn load_into_game(file: P, reload: bool, state: P) -> i64 {
             c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
         );
     }
-    super::records::g_fields().mLoadingSavedGame = false;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mLoadingSavedGame = false);
     r
 }
 

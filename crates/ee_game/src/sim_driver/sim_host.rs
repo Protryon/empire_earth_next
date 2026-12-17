@@ -161,7 +161,7 @@ pub fn loaded_physics() -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::wo
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && !gc::records::g_rts().mMap.is_null()
+        && !crate::gamecpp::records::world_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
@@ -679,7 +679,7 @@ fn missile_sweep(
 
 /// TSGT, MAPS, MAPK: the app profile's end sweep of EEMap's sight and out-of-synch checksum (ee/EESightCapture.h).
 pub fn sight_capture_sweep(arena: &dyn ee_sim::world::game_hooks::GameWorld, recording: &cap::Recording) {
-    if !recording.active() || gc::records::g_rts().mMap.is_null() {
+    if !recording.active() || crate::gamecpp::records::world_rts().mMap.is_null() {
         return;
     }
     let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;

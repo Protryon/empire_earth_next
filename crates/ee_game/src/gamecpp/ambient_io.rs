@@ -207,7 +207,7 @@ impl AmbientHost for AmbientIoHost {
         snd(s).mSound = 0;
     }
     fn time_of_day(&mut self) -> f32 {
-        super::records::g_fields().mTimeOfDay
+        crate::gamecpp::records::world_fields().mTimeOfDay
     }
     fn time(&mut self) -> u32 {
         ee_base::time::current_time()

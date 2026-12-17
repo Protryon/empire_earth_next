@@ -78,7 +78,7 @@ use crate::campaign_host::editor_campaign;
 /// Resolve the aircraft target under the viewport centre.
 pub(crate) fn hk_location_at() -> bool {
     let center = viewport_center();
-    let map = r::world_rts(r::g_world()).mMap.cast();
+    let map = crate::gamecpp::records::world_rts().mMap.cast();
     let mut point = geometry::HOT_KEY_TARGET.get();
     let tile = crate::gamecpp::map_more::ee_gamecpp_mx_location_at(map, &center, &mut point, true);
     geometry::HOT_KEY_TARGET.set(point);
@@ -88,7 +88,7 @@ pub(crate) fn hk_location_at() -> bool {
 /// `ee_gamecpp_map_tile_at(gWorld.mMap, (gU4E8F08.GetXCenter(), GetYCenter()), inX, inY)`.
 pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
     let center = viewport_center();
-    let map = r::world_rts(r::g_world()).mMap.cast();
+    let map = crate::gamecpp::records::world_rts().mMap.cast();
     crate::gamecpp::map::ee_gamecpp_map_tile_at(map, &center, x.0, y.0);
 }
 
@@ -282,7 +282,7 @@ pub(crate) fn preview_wall_rust(
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
     let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
     let mut corners = vec![0 as i32; long_tiles.len()];
-    let world = r::g_rts();
+    let world = r::world_rts();
     let world_player = world.mPlayers[player as usize];
     sys::ee_units_uu_pick_wall_pieces(owner, world.mMap as usize as u64, &long_tiles, &mut corners);
     ee_sim::units::ghost_make::build_wall_ghosts(
@@ -728,7 +728,7 @@ pub(crate) fn shim_tile_height() -> f32 {
 }
 
 pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32) -> bool {
-    let map = r::world_rts(r::g_world()).mMap as usize;
+    let map = crate::gamecpp::records::world_rts().mMap as usize;
     let tile = crate::gamecpp::map::map_tile(map, x as i64, y as i64);
     if tile == 0 {
         return false;
@@ -1098,7 +1098,7 @@ pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {
 }
 
 pub(crate) fn cinematic_ending() -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
+    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::world_fields().mScenarioManager as usize as u64)
         .and_then(|mid| {
             ui15_owner().inspect(std::panic::Location::caller(), |world| {
                 world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
@@ -1311,7 +1311,7 @@ pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64) {
 }
 
 pub(crate) fn mf_has_instructions() -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
+    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::world_fields().mScenarioManager as usize as u64)
         .and_then(|mid| {
             ui15_owner().inspect(std::panic::Location::caller(), |world| {
                 world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
@@ -1828,7 +1828,9 @@ pub(crate) fn music_pause() {
 
 /// `sci->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the 7 media strings).
 pub(crate) fn uh_intro_media_copy() {
-    let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64) else {
+    let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
+        crate::gamecpp::records::world_fields().mScenarioManager as usize as u64,
+    ) else {
         return;
     };
     let media = ui15_owner().inspect(std::panic::Location::caller(), |world| {

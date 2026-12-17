@@ -209,20 +209,17 @@ impl GameOptionsM {
     }
 }
 
-/// The registered `gWorld` storage is initialized as a `WorldM` at startup.
-/// Limit each access to a single local operation on the requested member.
-fn with_world_record<R>(apply: impl FnOnce(&mut WorldM) -> R) -> R {
-    apply(super::records::at_head_mut::<WorldM>(super::records::g_world(), 0))
-}
-
 /// Access one options record while its owner is live. The callback must
 /// finish the local edit before calling back into the world.
 pub(crate) fn with_world_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    with_world_record(|world| apply(&mut world.mGameOptions))
+    // SAFETY: gWorld's member, initialized as a `GameOptionsM` by init_globals; only this member is borrowed (not
+    // the whole `WorldM`), for the closure's local edit.
+    apply(unsafe { &mut *world_member(offset_of!(WorldM, mGameOptions)) })
 }
 
 pub(crate) fn with_lobby_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    with_world_record(|world| apply(&mut world.mLobbyOptions))
+    // SAFETY: as in with_world_options, for the lobby's options.
+    apply(unsafe { &mut *world_member(offset_of!(WorldM, mLobbyOptions)) })
 }
 
 /// `EEGameSettings` (ee/EEGamePreferences.h): the plain members' base, the options, the strings.
@@ -358,57 +355,82 @@ pub fn settings_addr() -> usize {
 
 // ---- the settings' plain members: gGamePreferences owns them; shared reads, one scoped writer
 
-/// The borrow state of gGamePreferences.mSettings' plain members (the data stays in the storage, where the
-/// string and option slots around it live). The lock keeps threads apart (tests run in parallel); the
-/// thread's count below catches re-entry, which the lock alone would turn into a deadlock.
-static SETTINGS_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-thread_local! {
-    /// This thread's live access to the settings: 0 none, n > 0 shared reads, -1 the mutable one.
-    static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+/// The borrow state of one plain record inside a process-lifetime object (the data stays in the object's storage,
+/// where the members around it live). The lock keeps threads apart; the thread's count catches re-entry, which the
+/// lock alone would turn into a deadlock: a read nested in a write, or any access nested in a write, panics.
+pub(crate) struct RecordLock {
+    name: &'static str,
+    lock: std::sync::RwLock<()>,
+    /// This thread's live access: 0 none, n > 0 shared reads, -1 the mutable one.
+    held: &'static std::thread::LocalKey<core::cell::Cell<isize>>,
 }
 
-/// One live access (a RefCell borrow that also excludes other threads): made only by [`with_settings`] and
-/// [`with_settings_mut`], released on drop (also when the closure panics).
-enum SettingsAccess {
+/// One live access (a RefCell borrow that also excludes other threads), released on drop (also on a panic).
+pub(crate) struct RecordAccess {
+    owner: &'static RecordLock,
+    hold: Hold,
+}
+
+enum Hold {
     /// A shared read inside another shared read on this thread (that one holds the lock).
     Nested,
     Shared(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>),
     Exclusive(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>),
 }
 
-impl SettingsAccess {
-    fn shared() -> Self {
-        SETTINGS_HELD.with(|held| match held.get() {
-            -1 => panic!("the settings were read while a mutable access (with_settings_mut) is live"),
+impl RecordLock {
+    const fn new(name: &'static str, held: &'static std::thread::LocalKey<core::cell::Cell<isize>>) -> Self {
+        Self { name, lock: std::sync::RwLock::new(()), held }
+    }
+
+    /// A shared access: nests in other shared ones on this thread, panics inside the mutable one.
+    pub(crate) fn shared(&'static self) -> RecordAccess {
+        let hold = self.held.with(|held| match held.get() {
+            -1 => panic!("{} was read while its mutable access is live on this thread", self.name),
             0 => {
-                let guard = SETTINGS_LOCK.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let guard = self.lock.read().unwrap_or_else(std::sync::PoisonError::into_inner);
                 held.set(1);
-                Self::Shared(guard)
+                Hold::Shared(guard)
             }
             n => {
                 held.set(n + 1);
-                Self::Nested
+                Hold::Nested
             }
-        })
+        });
+        RecordAccess { owner: self, hold }
     }
 
-    fn exclusive() -> Self {
-        SETTINGS_HELD.with(|held| {
-            assert_eq!(held.get(), 0, "with_settings_mut re-entered while another settings access is live");
-            let guard = SETTINGS_LOCK.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    /// The only access: waits out other threads, panics if this thread holds any access already.
+    pub(crate) fn exclusive(&'static self) -> RecordAccess {
+        let hold = self.held.with(|held| {
+            assert_eq!(held.get(), 0, "{} written while another access to it is live on this thread", self.name);
+            let guard = self.lock.write().unwrap_or_else(std::sync::PoisonError::into_inner);
             held.set(-1);
-            Self::Exclusive(guard)
-        })
+            Hold::Exclusive(guard)
+        });
+        RecordAccess { owner: self, hold }
     }
 }
 
-impl Drop for SettingsAccess {
+impl Drop for RecordAccess {
     fn drop(&mut self) {
-        let exclusive = matches!(self, Self::Exclusive(_));
-        SETTINGS_HELD.with(|held| held.set(if exclusive { 0 } else { held.get() - 1 }));
+        let exclusive = matches!(self.hold, Hold::Exclusive(_));
+        self.owner.held.with(|held| held.set(if exclusive { 0 } else { held.get() - 1 }));
     }
 }
+
+thread_local! {
+    static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+}
+
+/// gGamePreferences.mSettings' plain members.
+static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
+/// gWorld's `RTSWorld` record.
+static WORLD_RTS: RecordLock = RecordLock::new("gWorld's RTSWorld record", &WORLD_RTS_HELD);
+/// gWorld's `EEWorld` record.
+static WORLD_FIELDS: RecordLock = RecordLock::new("gWorld's EEWorld record", &WORLD_FIELDS_HELD);
 
 /// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
 /// object at PREFS_SETTINGS, so as aligned as the storage).
@@ -419,11 +441,11 @@ fn settings_place() -> *mut EeAppSettingsFields {
 /// Read the live settings (`gGamePreferences.GetSettings()`). Shared reads nest; a read inside
 /// [`with_settings_mut`]'s closure panics. [`settings_snapshot`] copies them all.
 pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
-    let _access = SettingsAccess::shared();
+    let _access = SETTINGS.shared();
     // SAFETY: validity: gGamePreferences is a static, so the place lives for the program; it is aligned (above),
     // and zeroed storage or what init_game_settings and the writers leave there is a valid EeAppSettingsFields
     // (plain integers, floats, bools, char arrays; zero is valid for each). Exclusivity: only with_settings and
-    // with_settings_mut make references to the place, each under a SettingsAccess. A writer holds SETTINGS_LOCK
+    // with_settings_mut make references to the place, each under a SETTINGS access. A writer holds its lock
     // for writing (no other thread reads meanwhile) and marks its thread -1 (a nested read panics), so no &mut
     // is live while this shared reference is. The higher-ranked closure cannot let the reference escape `_access`.
     f(unsafe { &*settings_place() })
@@ -432,7 +454,7 @@ pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
 /// Change the live settings. The access is exclusive for the closure's run: any settings access inside it
 /// (a callback that reads or writes them) panics instead of aliasing, so keep the closure to the fields.
 pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
-    let _access = SettingsAccess::exclusive();
+    let _access = SETTINGS.exclusive();
     // SAFETY: as in with_settings. The write lock excludes every other thread's access and this thread held
     // none (asserted), and its mark (-1) panics any nested access, so this is the only reference while it lives.
     f(unsafe { &mut *settings_place() })
@@ -441,6 +463,60 @@ pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R 
 /// A copy of the live settings' plain members.
 pub fn settings_snapshot() -> EeAppSettingsFields {
     with_settings(|s| *s)
+}
+
+// ---- gWorld's two records (`RTSWorld`'s and `EEWorld`'s plain members): gWorld owns them; shared reads, one
+// scoped writer each. Later: they are sim state (ee_sim reads them through its WorldView), a candidate for World.
+
+/// A member's place in gWorld's storage (the storage's provenance; `offset` is a `WorldM` field's, so aligned).
+fn world_member<T>(offset: usize) -> *mut T {
+    gWorld.as_mut_ptr().wrapping_add(offset).cast()
+}
+
+// SAFETY (the four accessors below): validity: gWorld is a static, so the member lives for the program, aligned
+// as its `WorldM` field; zeroed storage or what init_globals and the writers leave there is a valid record (raw
+// pointers, integers, floats, bools, math structs: zero is valid for each). Exclusivity: in ee_game only these make
+// references to the member, each under its RecordLock access (a writer holds the write lock and marks its thread,
+// so no other reference made here is live while a `&mut` is). The higher-ranked closures keep the reference inside
+// the access. Outside the lock: ee_sim's WorldView reads the published records by address on the thread that
+// holds the World, as the C++ did; no ee_game write runs while such a read is live there.
+
+/// Read gWorld's `RTSWorld` record. [`world_rts`] copies it.
+pub fn with_world_rts<R>(f: impl FnOnce(&ee_sim::records::EeRtsWorldFields) -> R) -> R {
+    let _access = WORLD_RTS.shared();
+    // SAFETY: see above
+    f(unsafe { &*world_member(offset_of!(WorldM, rts)) })
+}
+
+/// Change gWorld's `RTSWorld` record (no access to it inside `f`).
+pub fn with_world_rts_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R) -> R {
+    let _access = WORLD_RTS.exclusive();
+    // SAFETY: see above
+    f(unsafe { &mut *world_member(offset_of!(WorldM, rts)) })
+}
+
+/// Read gWorld's `EEWorld` record. [`world_fields`] copies it.
+pub fn with_world_fields<R>(f: impl FnOnce(&ee_sim::records::EeWorldFields) -> R) -> R {
+    let _access = WORLD_FIELDS.shared();
+    // SAFETY: see above
+    f(unsafe { &*world_member(offset_of!(WorldM, fields)) })
+}
+
+/// Change gWorld's `EEWorld` record (no access to it inside `f`).
+pub fn with_world_fields_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeWorldFields) -> R) -> R {
+    let _access = WORLD_FIELDS.exclusive();
+    // SAFETY: see above
+    f(unsafe { &mut *world_member(offset_of!(WorldM, fields)) })
+}
+
+/// A copy of gWorld's `RTSWorld` record.
+pub fn world_rts() -> ee_sim::records::EeRtsWorldFields {
+    with_world_rts(|r| *r)
+}
+
+/// A copy of gWorld's `EEWorld` record.
+pub fn world_fields() -> ee_sim::records::EeWorldFields {
+    with_world_fields(|f| *f)
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
@@ -670,7 +746,7 @@ pub(crate) unsafe fn init_globals(
     init_game_options(epochs, &mut (*w).mLobbyOptions);
     crate::gamecpp::camera_io::initialize(&mut (*w).mCameraControl, camera);
     crate::rts::world::ffi::construct_direct(w as usize);
-    crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
+    crate::gamecpp::world::ee_gamecpp_world_init();
 
     owner.update(std::panic::Location::caller(), |world| {
         ee_sim::astar::pm::install(world, crate::path_host::services());
@@ -781,10 +857,27 @@ mod tests {
         });
         entered.1.recv().unwrap();
         // the writer is inside its closure: a read here would alias it, so it cannot start
-        assert!(SETTINGS_LOCK.try_read().is_err());
+        assert!(SETTINGS.lock.try_read().is_err());
         release.0.send(()).unwrap();
         writer.join().unwrap();
         with_settings(|_| ());
+    }
+
+    #[test]
+    fn world_records_are_borrowed_one_writer_at_a_time() {
+        let panics = |f: fn()| std::panic::catch_unwind(f).is_err();
+        // nested reads are fine; any access nested in a writer panics instead of aliasing its `&mut`
+        assert_eq!(with_world_rts(|a| with_world_rts(|b| a.mNumPlayers == b.mNumPlayers)), true);
+        assert!(panics(|| with_world_rts_mut(|_| {
+            world_rts();
+        })));
+        assert!(panics(|| with_world_fields_mut(|_| with_world_fields_mut(|_| ()))));
+        assert!(panics(|| with_world_fields(|_| with_world_fields_mut(|_| ()))));
+        // the two records are disjoint members: a writer of one may read the other
+        let current = with_world_rts_mut(|_| world_fields().mCurrentPlayer);
+        assert_eq!(world_fields().mCurrentPlayer, current);
+        WORLD_RTS_HELD.with(|held| assert_eq!(held.get(), 0));
+        WORLD_FIELDS_HELD.with(|held| assert_eq!(held.get(), 0));
     }
 
     #[test]

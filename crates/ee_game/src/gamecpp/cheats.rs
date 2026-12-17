@@ -246,10 +246,10 @@ impl CheatHost for Host<'_> {
         multiplayer_session()
     }
     fn cheats_enabled(&mut self) -> bool {
-        super::records::g_fields().mCheatsEnabled
+        crate::gamecpp::records::world_fields().mCheatsEnabled
     }
     fn players(&mut self) -> u32 {
-        super::records::g_rts().mNumPlayers
+        crate::gamecpp::records::world_rts().mNumPlayers
     }
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
@@ -350,7 +350,7 @@ impl CheatSweepHost for SweepHost<'_> {
     }
 
     fn set_enabled(&mut self, on: bool) -> bool {
-        std::mem::replace(&mut super::records::g_fields().mCheatsEnabled, on)
+        super::records::with_world_fields_mut(|f| std::mem::replace(&mut f.mCheatsEnabled, on))
     }
 
     fn camera(&mut self) -> [f32; 3] {

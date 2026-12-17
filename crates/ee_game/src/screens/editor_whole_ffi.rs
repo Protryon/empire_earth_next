@@ -83,7 +83,7 @@ impl SewHost for Host<'_> {
         use super::editor_whole::{EE_SCREENS_SEW_OP_CONTINENTS_BUILD, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR};
         if matches!(op, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR | EE_SCREENS_SEW_OP_CONTINENTS_BUILD) {
             let owner = self.1.expect("map creation runs in a world");
-            let map = crate::gamecpp::records::g_rts().mMap as usize;
+            let map = crate::gamecpp::records::world_rts().mMap as usize;
             if op == EE_SCREENS_SEW_OP_CONTINENTS_CLEAR {
                 crate::gamecpp::app_direct::continents_clear(owner, map);
             } else {

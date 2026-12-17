@@ -204,7 +204,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     let steps = env.random.generate_int(0x2d, 0x87);
     let shaper = TilePlan::storm(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let bounds = StormRect::at(start).grown(30, size);
-    let map = super::records::g_rts().mMap as usize as u64;
+    let map = crate::gamecpp::records::world_rts().mMap as usize as u64;
     let window = ee_sim::astar::pm_entry::EePathWindow {
         top: bounds.top,
         left: bounds.left,
@@ -233,7 +233,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     };
     let mut eff_handle: u32 = 0;
     let eff_mgr = *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(
-        super::records::g_fields().mEffectManager as P,
+        crate::gamecpp::records::world_fields().mEffectManager as P,
         0,
     );
     super::fx_world::ee_gamecpp_fw_weather(eff_mgr, &visited, graphic as *mut c_void, &mut eff_handle);
@@ -446,7 +446,7 @@ impl StormHost for Host<'_> {
         }
     }
     fn game_speed(&mut self) -> f32 {
-        super::records::g_rts().mGameSpeed
+        crate::gamecpp::records::world_rts().mGameSpeed
     }
     fn random_range(&mut self, min: f32, max: f32) -> f32 {
         self.random.generate() * (max - min) + min
@@ -539,7 +539,7 @@ fn capture_storm(s: P, phase: u32, time: u32, recording: &Recording) {
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
 pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::GameWorld, recording: &Recording) {
-    let m = super::records::g_fields().mEnvironmentManager as P;
+    let m = crate::gamecpp::records::world_fields().mEnvironmentManager as P;
     if !recording.active() || m == 0 {
         return;
     }
@@ -623,7 +623,7 @@ pub fn ee_gamecpp_env_step(
         *state = 0;
     }
     let interval = ef(m).mInterval;
-    let next = um::lrintf(super::records::g_rts().mGameSpeed * interval as f32) as i32;
+    let next = um::lrintf(crate::gamecpp::records::world_rts().mGameSpeed * interval as f32) as i32;
     ef(m).mNextStep = (next as u32).wrapping_add(time);
 }
 

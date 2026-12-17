@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 
 use crate::gamecpp::records::{
-    complex_of_in, g_fields, try_with_class, try_with_class_in, try_with_unit_in, unit_handle_opt_in, with_unit_mut_in,
+    complex_of_in, try_with_class, try_with_class_in, try_with_unit_in, unit_handle_opt_in, with_unit_mut_in,
 };
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
@@ -100,9 +100,9 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
         }
         IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
         MAP_SIZE => crate::screens::uit_direct::map_dimensions().size as isize,
-        MAX_PLAYERS => g_fields().mMaxPlayers as i32 as isize,
+        MAX_PLAYERS => crate::gamecpp::records::world_fields().mMaxPlayers as i32 as isize,
         SET_MAX_PLAYERS => {
-            g_fields().mMaxPlayers = i0 as i32;
+            crate::gamecpp::records::with_world_fields_mut(|r| r.mMaxPlayers = i0 as i32);
             0
         }
         IS_SELECTED | EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED => {
@@ -164,7 +164,7 @@ impl SeaxHost for Seax<'_> {
     }
     fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
         let point = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-        let map = crate::gamecpp::records::g_rts().mMap as u64;
+        let map = crate::gamecpp::records::world_rts().mMap as u64;
         self.0.expect("placing editor camera").update(std::panic::Location::caller(), |world| {
             ee_sim::units::player_units::place_editor_camera(world, unit as u64, map, point)
         });

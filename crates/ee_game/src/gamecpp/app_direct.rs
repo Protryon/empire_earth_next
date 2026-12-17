@@ -95,7 +95,7 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
 
 /// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
 pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
-    let count = rec::g_rts().mNumPlayers as i32;
+    let count = crate::gamecpp::records::world_rts().mNumPlayers as i32;
     rec::g_player(random.generate_int(1, count - 1) as usize)
 }
 
@@ -123,8 +123,8 @@ pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.
-pub(crate) fn set_game_speed(w: P, speed: f32) {
-    rec::world_rts(w).mGameSpeed = speed;
+pub(crate) fn set_game_speed(speed: f32) {
+    crate::gamecpp::records::with_world_rts_mut(|r| r.mGameSpeed = speed);
     crate::physics::ee_physics_update_timing(super::globals::get!(gPhysics) as *mut c_void);
 }
 

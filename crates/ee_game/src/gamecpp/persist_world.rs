@@ -165,24 +165,25 @@ pub(super) fn ee_gamecpp_pwh_from_world(
     world: *mut c_void,
     camera: &ee_sim::world::camera_targets::CameraTargets,
 ) {
-    let (helper, w) = (helper as P, world as P);
+    let helper = helper as P;
+    let _ = world;
     *scenario_of(helper) = 0;
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    f.mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
+    f.mTimeOfDay = crate::gamecpp::records::world_fields().mTimeOfDay;
     f.mZoom = camera.zoom();
-    f.mGameSpeed = crate::gamecpp::records::world_rts(w).mGameSpeed;
-    f.mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
-    f.mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
+    f.mGameSpeed = crate::gamecpp::records::world_rts().mGameSpeed;
+    f.mPopulationLimit = crate::gamecpp::records::world_rts().mPopulationLimit as u32;
+    f.mNumberOfWondersToWin = crate::gamecpp::records::world_fields().mNumberOfWondersToWin;
     f.mC36 = 0;
     let ids = super::teams::helper_from_world(owner, helper);
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    f.mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
-    f.mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
-    f.mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
-    f.mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
+    f.mVictoryEnabled = crate::gamecpp::records::world_fields().mVictoryEnabled;
+    f.mUnitImprovementsAllowed = crate::gamecpp::records::world_fields().mUnitImprovementsAllowed;
+    f.mTeamsLocked = crate::gamecpp::records::world_fields().mTeamsLocked;
+    f.mCheatsEnabled = crate::gamecpp::records::world_fields().mCheatsEnabled;
     f.mTownIDCounter = ids.town;
     f.mHerdIDCounter = ids.herd;
-    f.mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
+    f.mUsingCarbon = crate::gamecpp::records::world_fields().mUsingCarbon;
 }
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running

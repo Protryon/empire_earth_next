@@ -665,12 +665,12 @@ fn start_state(owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record,
     let (count, next_id) = owner.inspect(|w| (w.contagions.helpers().len(), w.contagions.next_id));
     r.u32(count as u32);
     r.i32(next_id);
-    let effects = !super::records::g_fields().mEffectManager.is_null();
+    let effects = !crate::gamecpp::records::world_fields().mEffectManager.is_null();
     // the effect manager's only member, its Rust manager
     // SAFETY: the live effect manager's first word
     let fx = || {
         *super::records::at_head_mut::<*const ee_render::gfx::ffi_manager::EeGfxEffectManager>(
-            super::records::g_fields().mEffectManager as P,
+            crate::gamecpp::records::world_fields().mEffectManager as P,
             0,
         )
     };

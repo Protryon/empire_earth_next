@@ -660,7 +660,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     super::world::clear_g_world(owner);
     crate::gamecpp::sim_calls::game_state_clear(owner);
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
-    crate::gamecpp::records::g_fields().mGameScreenActive = false;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mGameScreenActive = false);
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
