@@ -358,14 +358,17 @@ pub(crate) fn render_to(
                     destination.right = description.mWidth as f32;
                 }
                 #[cfg(not(test))]
-                crate::rts::ge_direct::surf_copy(
-                    super::rast::rast_on(screen as u32)
-                        .render_target()
-                        .map_or(0, ee_render::ge::cppobj::SurfaceShell::handle),
-                    capture.surface.address(),
-                    source,
-                    destination,
-                );
+                crate::rts::graphics::with_lent_gx(|gx| {
+                    crate::rts::ge_direct::surf_copy(
+                        gx,
+                        super::rast::rast_on(screen as u32)
+                            .render_target()
+                            .map_or(0, ee_render::ge::cppobj::SurfaceShell::handle),
+                        capture.surface.address(),
+                        source,
+                        destination,
+                    )
+                });
                 column += 1;
                 destination.left = (column as f64 * tile_width) as f32;
                 destination.right = ((column + 1) as f64 * tile_width) as f32;
