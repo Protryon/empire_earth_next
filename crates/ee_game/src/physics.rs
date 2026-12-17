@@ -1094,7 +1094,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 // still reads the current slot after any preceding callback.
 fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let view = frame.world;
-    let inputs = if tick.civilization_pending() {
+    let inputs = if tick.needs_civilization_inputs() {
         CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
             scenario_editor: crate::screens::ui_objects::in_scenario_editor(),

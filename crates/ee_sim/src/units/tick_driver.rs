@@ -25,6 +25,7 @@ pub mod offline;
 pub struct TickDriver<'a> {
     owner: &'a dyn GameWorld,
     timing: PhysicsTick,
+    civilization_enabled: bool,
     data: Arc<SimulationData>,
     clock: &'a super::physics_save::SessionClock,
     random: &'a ee_base::random::RandomStream,
@@ -150,18 +151,19 @@ impl<'a> TickDriver<'a> {
         // Snapshot the installed table before the draw. Its trace sink may reenter.
         let session = owner.tick_session()?;
         let data = session.data();
-        let (timing, pending) = active::activate_for_turn(owner, session, start_ms, local, round_speed)?;
+        let (timing, choice) = active::activate_for_turn(owner, session, start_ms, local, round_speed)?;
         Some((
             Self {
                 owner,
                 timing,
+                civilization_enabled: choice.enabled,
                 data,
                 clock: &session.clock,
                 random: &session.random,
                 recording: &session.recording,
                 calamities: &session.environment.calamities,
             },
-            pending,
+            choice.pending,
         ))
     }
 
@@ -181,8 +183,10 @@ impl<'a> TickDriver<'a> {
         })
     }
 
-    pub fn civilization_pending(&self) -> bool {
-        self.clock.saved().mCivTimerRuns
+    /// Immediately after activation, decide whether to query the UI and
+    /// network role. The timer itself checks the live state again on commit.
+    pub fn needs_civilization_inputs(&self) -> bool {
+        self.civilization_enabled
     }
 
     pub fn civilization(self, inputs: CivilizationInputs) -> (ResourceCheck<'a>, CivTimer) {
