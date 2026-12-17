@@ -10,7 +10,7 @@ sink or retained world view must have no way to mutate physics.
 
 ## Worker gate audit at `b3bc4c772b`
 
-The physics queue has three timer commands. The UI's stop poll waits
+The physics queue originally had three timer commands. The UI's stop poll waits
 for `0x402`, which does not change the rate. No production sender of
 physics `0x403` was found. Graphics resume and editor messages with
 the same number go to different queues.
@@ -22,7 +22,7 @@ the same number go to different queues.
 | Start `0x404` | Game `screens/ui_game.rs::start_game` and `gamecpp/server.rs::start_physics` | Submit the wall-time sample, clear worker debt, start the timer and publish running |
 
 The running-to-stopped release store now follows timer shutdown, event
-reset, any required timing update and the worker debt clear. An acquire
+reset and the worker debt clear. An acquire
 poll that observes this transition can proceed with replacement. An
 already stopped timer gives no guarantee about later queued work.
 Do not use this flag as a fence for a separate init or rate command.
@@ -74,10 +74,24 @@ The matching music-volume ID and editor output belong to UI controls.
 Keep both saved fields in EECL v1. The standalone clock restore test
 round-trips non-default values for both.
 
+**Retired timer reset at `cd4de582b8` plus this change.** A second audit
+checked `0x403` with leading zeroes, decimal `1027`, and offsets from
+`0x400`, `WM_USER` and `WM_APP` across Rust, C/C++ and Python sources.
+The graphics queue resumes rendering. UI posts, editor technology reload
+and the save screen use unrelated dispatchers. The decimal matches are
+fixture checkpoints and a language ID. The UI game operation passes only
+`PHYSICS_START` and `PHYSICS_STOP`. Return to Editor sends stop. Startup
+and server posts, `O::ThreadPost`, raw worker thread posts and the
+`ee_physics_post` and `msg_direct::physics_post` forwarders supply no
+reset. There is no external physics message API. The unposted reset
+handler has been removed. The constructor's `mDefaultTicksPerSecond`
+remains part of the RTS save record. The two active commands are tested
+with and without debt while a UI writer is held. A failed event reset
+leaves the timer running flag and worker debt unchanged.
+
 **Remaining cutover work.** The UI editor and startup stop polls precede
 their explicit world replacement locks. Keep those waits outside the
-gate. Preserve the existing held-writer regression for delivery of a
-rate input to a stopped worker.
+gate. Keep the held-writer regression for both stop and start.
 Live batch admission commits debt and samples timing averages together.
 The timer can then call back before the worker reads the input count.
 Move the saved rate to World only when the active writer can apply the
@@ -278,8 +292,8 @@ would change checkpoint continuation.
    observer nor the renderer should acquire World or write saved state.
 4. **Resolve the worker gate before changing writers.** Game
    `rts/physics.rs:564–635` dispatches messages outside the tick's writer
-   scope. StopAndReset is supported even though no live UI caller
-   was found in the worker gate audit above. `sim_world.rs::WorldScope::with_current` explicitly
+   scope. The unused StopAndReset command was retired after the
+   worker gate audit above. `sim_world.rs::WorldScope::with_current` explicitly
    permits a records-only view there. Taking a new World lock synchronously
    in that path risks deadlock. Separate host timer acknowledgement from
    the ordered rate input. Apply the captured rate and speed at the next
