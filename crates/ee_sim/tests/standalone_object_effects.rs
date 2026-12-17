@@ -2868,6 +2868,31 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     invoke_in(&s.owner, member, GoalAction::Start, (actor, 0));
     assert_eq!(invoke_in(&s.owner, member, GoalAction::PatrolTarget, (0, 0)) as u64, first);
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    // Locate the member's serialized goal from its live fields. Keep the
+    // route valid but substitute the mover, a real unit outside the route.
+    let header = s.owner.inspect(|w| {
+        let goal = w.goals().get_raw(member).unwrap();
+        let route = w.patrol_groups().get_raw(patrol::group_in(w, member)).unwrap();
+        let target = w.units().get_by_handle(first).unwrap();
+        [
+            goal.id,
+            goal.action,
+            goal.start_time,
+            goal.creation_time,
+            goal.path_attempts as u32,
+            route.id(),
+            target.rts.mUnitID,
+        ]
+        .map(u32::to_le_bytes)
+        .concat()
+    });
+    let mut malformed = bytes.clone();
+    let mut matches = bytes.windows(header.len()).enumerate().filter(|(_, chunk)| *chunk == header);
+    let end = matches.next().unwrap().0 + header.len();
+    assert!(matches.next().is_none());
+    let replacement = mover.raw().to_le_bytes();
+    malformed[end - replacement.len()..end].copy_from_slice(&replacement);
+    assert!(UnitArchive::decode(&malformed).is_err());
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = World::new();
     let mut seat = Seat::human(slot);
