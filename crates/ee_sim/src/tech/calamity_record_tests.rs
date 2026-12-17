@@ -431,3 +431,58 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert_eq!(db.last_active(kind::TIME_WARP), Some(72));
     start.finish(&db);
 }
+
+#[test]
+fn expiry_stays_visible_through_stop_and_visits_new_casts_without_skipping_a_slot() {
+    use crate::tech::calamity_update::kind;
+    let db = Arc::new(Calamities::default());
+    db.add_active(1, kind::VOLCANO);
+    db.add_active(2, kind::TIME_WARP);
+    let mut tick = CalamityTick::begin(&db, 50.);
+    let mut visits = vec![];
+    while let Some(cast) = tick.current() {
+        let handle = cast.handle;
+        visits.push((cast.slot(), handle));
+        let status = if handle == 2 { 0 } else { 7 };
+        let fields = EeCalamityFields { mTimeAlive: 50., ..Default::default() };
+        if let Some(retiring) = cast.updated(0., &fields, 50., status) {
+            assert_eq!(retiring.handle(), handle);
+            if handle == 1 {
+                assert!(db.is_active(kind::VOLCANO));
+                db.add_active(3, kind::HURRICANE);
+            }
+            retiring.finish();
+        }
+    }
+    assert_eq!(visits, [(0, 1), (0, 2), (1, 3)]);
+    assert_eq!(db.active_handles(), [2]);
+}
+
+#[test]
+fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
+    use crate::tech::calamity_update::kind;
+    for version in [(0, 29), (0, 30), (1, 0)] {
+        let db = Calamities::default();
+        for (handle, kind) in [(1, kind::FIRE), (2, kind::VOLCANO), (3, kind::PLAGUE), (4, kind::LEPROSY)] {
+            db.restore(handle, kind, version);
+        }
+        let expected = if version == (0, 29) { vec![2] } else { vec![1, 2, 3, 4] };
+        assert_eq!(db.active_handles(), expected);
+    }
+}
+
+#[test]
+fn update_capture_uses_the_live_slot_and_post_update_time() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    let db = Arc::new(Calamities::default());
+    db.add_active(17, 9);
+    let bytes = recorded_on("calamity_tick", db.recording.clone(), |_| {
+        let mut tick = CalamityTick::begin(&db, 250.);
+        let cast = tick.current().unwrap();
+        let fields = EeCalamityFields { mPlayerNumber: 3, mTimeAlive: 5000., ..Default::default() };
+        assert!(cast.updated(4750., &fields, 9000., 0).is_none());
+    });
+    let words = [9, 3, 4750f32.to_bits(), 250f32.to_bits(), 5000f32.to_bits(), 9000f32.to_bits(), 0];
+    let payload = words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+    assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"CALU"), &payload));
+}
