@@ -369,10 +369,11 @@ mod live {
             &continents,
             space,
             &mut |x, y| {
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .expect("the continent manager's record is registered")
-                    .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
+                crate::units::rec::order_terrain(world).expect("continent terrain must be installed").region_id_in(
+                    world,
+                    crate::astar::continent_grid::TilePoint { x, y },
+                    4,
+                )
             },
             &mut runs,
         );

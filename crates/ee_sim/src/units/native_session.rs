@@ -41,7 +41,7 @@ impl NativeSession {
                 rng: world.shared.random.seed(),
                 oos: parts.finish_in(world, 0),
                 units: placed_units(world),
-                ai: crate::ai::checksum(world),
+                ai: crate::ai::installed_checksum(world),
             }
         })
     }
