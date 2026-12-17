@@ -295,6 +295,13 @@ set of tests. The staging rules are already in memory and free of the database (
     and its `lobby_options.default_tab` value went (nothing read it: the LAN page always opens on its LAN tab); an
     old `config.yaml`'s value is ignored and Restore Defaults clears it. The `lan_lobby_options` golden changed;
     the `won/host-lobby-options` frozen B needs a refreeze (owner's approval).
+  - The network adapter choice, removed (2026-12-17, owner's request): the Options tab's Choose Network Adapter...
+    (`lan_opt_adapter`), its dialog (`LobbyDialog::ChooseNetworkAdapter`, the shell's `Dialog::ChooseAdapter`), the
+    saved `lobby_options.network_adapter` and the test profile's `EE_TEST_FAKE_ADAPTER` went: a session always
+    binds adapter 0 (`launch.rs`'s `default_adapter`), so the choice only changed the Options tab's shown address
+    and the default LAN name, now this machine's first non-loopback address. An old `config.yaml`'s value is
+    ignored and Restore Defaults clears it. The game's own `mNetworkAdapter` record stays. The
+    `won/host-dialog-adapter` milestone and its references go with the dialog (owner's approval).
 
 The order is L1 and L3 in parallel, then L2, then L4 and L5, then L6 (which can be split by crate). Each phase
 leaves the game working: LAN stays on WON until L5 switches it over.

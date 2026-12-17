@@ -93,7 +93,6 @@ pub(super) fn dispatch_page_action(action: lan_lobby::Action) {
         A::AddLanUsername => shell::ask_lan_name(),
         A::RemoveLanUsername => prefs::remove_lan_name(),
         A::ChangeLanBroadcastPort => shell::ask_lan_port(),
-        A::ChooseNetworkAdapter => shell::ask_adapter(),
         A::ResetFilters => filters::reset(),
         A::RestoreDefaults => prefs::restore_defaults(),
         A::HelpAction(act) => shell::help_action(act),

@@ -1,7 +1,7 @@
 //! The lobby's saved settings, in the `lobby_options` block of `config.yaml`: the Options tab's switches, the
-//! connection speed, the LAN names (the chosen one first used), the LAN broadcast port, the network
-//! adapter and the game list's filter presets ([`super::filters`]). A missing value is its default; Restore
-//! Defaults removes the block's values but the names and filters.
+//! connection speed, the LAN names (the chosen one first used), the LAN broadcast port and the game list's filter
+//! presets ([`super::filters`]). A missing value is its default; Restore Defaults removes the block's values but the
+//! names and filters.
 
 use ee_base::plat_core::config;
 
@@ -13,11 +13,10 @@ const SPEED: &str = "connection_speed";
 const LAN_NAME: &str = "lan_name";
 const LAN_NAMES: &str = "lan_names";
 const LAN_PORT: &str = "lan_broadcast_port";
-const ADAPTER: &str = "network_adapter";
 
-/// Keys of settings since removed (the Options tab's Default Tab): an old `config.yaml` keeps loading, the
-/// value ignored.
-const RETIRED: [&str; 1] = ["default_tab"];
+/// Keys of settings since removed (the Options tab's Default Tab, the network adapter choice): an old
+/// `config.yaml` keeps loading, the values ignored.
+const RETIRED: [&str; 2] = ["default_tab", "network_adapter"];
 
 /// The LAN names kept (the most recently chosen first).
 const MAX_LAN_NAMES: usize = 50;
@@ -173,54 +172,20 @@ pub fn game_port() -> u16 {
     lan_port(POCKET_LOBBY_PORT)
 }
 
-/// This machine's adapters: each its name and address (host order). TEST ONLY: the test profile adds the LAN
-/// harness's `EE_TEST_FAKE_ADAPTER=<name>,<a.b.c.d>` after them.
-pub fn adapters() -> Vec<(String, u32)> {
-    #[allow(unused_mut)]
-    let mut list: Vec<(String, u32)> = ee_base::net_info::adapters_ipv4()
+/// This machine's address on the LAN: its first adapter's that is not a loopback one (0: none).
+pub fn local_host() -> u32 {
+    ee_base::net_info::adapters_ipv4()
         .unwrap_or_default()
         .into_iter()
-        .map(|(name, address, _)| (name, u32::from(address)))
-        .collect();
-    #[cfg(feature = "test_profile")]
-    if let Some(fake) = std::env::var("EE_TEST_FAKE_ADAPTER").ok().as_deref().and_then(fake_adapter) {
-        list.push(fake);
-    }
-    list
+        .map(|(_, address, _)| u32::from(address))
+        .find(|&host| host != 0 && host >> 24 != 127)
+        .unwrap_or(0)
 }
 
-/// `<name>,<a.b.c.d>` -> the adapter's name and host-order address.
-#[cfg(any(test, feature = "test_profile"))]
-fn fake_adapter(spec: &str) -> Option<(String, u32)> {
-    let (name, address) = spec.rsplit_once(',')?;
-    let ip: std::net::Ipv4Addr = address.trim().parse().ok()?;
-    Some((name.trim().to_owned(), u32::from(ip)))
-}
-
-/// The chosen adapter's address (host order; 0: the default).
-pub fn adapter() -> u32 {
-    config::get_int(BLOCK.as_bytes(), ADAPTER.as_bytes()).map_or(0, |host| host as u32)
-}
-
-pub fn set_adapter(host: u32) {
-    config::set_int(BLOCK.as_bytes(), ADAPTER.as_bytes(), host as i32);
-}
-
-/// This machine's address on the LAN: the chosen adapter's, else the first adapter's (0: none).
-pub fn local_host() -> u32 {
-    let chosen = adapter();
-    if chosen != 0 {
-        return chosen;
-    }
-    adapters().into_iter().map(|(_, host)| host).find(|&host| host != 0 && host >> 24 != 127).unwrap_or(0)
-}
-
-/// Restore Defaults: the switches, the speed, the port and the adapter (and the retired keys an old `config.yaml`
+/// Restore Defaults: the switches, the speed and the port (and the retired keys an old `config.yaml`
 /// may still hold, which nothing reads).
 pub fn restore_defaults() {
-    for key in
-        LobbyOptionFlag::ALL.map(LobbyOptionFlag::key).into_iter().chain([SPEED, LAN_PORT, ADAPTER]).chain(RETIRED)
-    {
+    for key in LobbyOptionFlag::ALL.map(LobbyOptionFlag::key).into_iter().chain([SPEED, LAN_PORT]).chain(RETIRED) {
         remove(key);
     }
 }
@@ -268,11 +233,5 @@ mod tests {
         assert_eq!(crc16(&[1]), 0x8005);
         assert_eq!(crc16(&[0xff]), 0x0202);
         assert_eq!(crc16(b"123456789"), 0xfee8);
-    }
-
-    #[test]
-    fn a_fake_adapter_is_a_name_and_an_address() {
-        assert_eq!(fake_adapter("Fake LAN, 10.1.2.3"), Some(("Fake LAN".to_owned(), 0x0a01_0203)));
-        assert_eq!(fake_adapter("nothing"), None);
     }
 }

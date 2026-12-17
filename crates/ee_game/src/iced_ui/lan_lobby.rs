@@ -127,7 +127,6 @@ pub struct Texts {
     pub local_address_label: String,
     pub lan_broadcast_port_label: String,
     pub change_label: String,
-    pub choose_network_adapter: String,
     pub reset_filters: String,
     pub restore_defaults: String,
     pub browser: browser::Labels,
@@ -194,7 +193,6 @@ impl Texts {
             local_address_label: get("LobbyOptions", "LocalAddress"),
             lan_broadcast_port_label: get("LobbyOptions", "LANBroadcastPort"),
             change_label: get("LobbyOptions", "Change"),
-            choose_network_adapter: get("LobbyOptions", "ChooseNetworkAdapter"),
             reset_filters: get("LobbyOptions", "ResetFilters"),
             restore_defaults: get("LobbyOptions", "RestoreDefaults"),
             browser: browser::Labels::read(get),
@@ -401,7 +399,6 @@ pub enum Message {
     AddLanUsername,
     RemoveLanUsername,
     ChangeLanBroadcastPort,
-    ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
     HelpBack,
@@ -433,7 +430,6 @@ pub enum Action {
     AddLanUsername,
     RemoveLanUsername,
     ChangeLanBroadcastPort,
-    ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
     HelpAction(HelpAction),
@@ -742,7 +738,6 @@ impl LanLobbyScreen {
             Message::AddLanUsername => vec![Action::AddLanUsername],
             Message::RemoveLanUsername => vec![Action::RemoveLanUsername],
             Message::ChangeLanBroadcastPort => vec![Action::ChangeLanBroadcastPort],
-            Message::ChooseNetworkAdapter => vec![Action::ChooseNetworkAdapter],
             Message::ResetFilters => {
                 self.snapshot.server_lists = Default::default();
                 vec![Action::ResetFilters]
@@ -1132,17 +1127,6 @@ impl LanLobbyScreen {
             opt.btn_change_port,
             size,
             ProbeWrap::new("lan_opt_change_port", t.change_label.clone(), change_port_btn),
-        ));
-
-        let adapter_btn: Element<'_, Message, R> = self
-            .option_button(t.choose_network_adapter.clone(), sx, sy)
-            .translucent(true)
-            .on_press(Message::ChooseNetworkAdapter)
-            .into();
-        layers.push(place_design(
-            opt.btn_choose_adapter,
-            size,
-            ProbeWrap::new("lan_opt_adapter", t.choose_network_adapter.clone(), adapter_btn),
         ));
 
         // ---- Bottom-right Reset Filters / Restore Defaults buttons

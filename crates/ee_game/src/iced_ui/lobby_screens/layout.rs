@@ -98,7 +98,6 @@ pub struct LanOptionsLayout {
     pub local_addr: [f32; 4],
     pub broadcast_port: [f32; 4],
     pub btn_change_port: [f32; 4],
-    pub btn_choose_adapter: [f32; 4],
     pub btn_reset_filters: [f32; 4],
     pub btn_restore_defaults: [f32; 4],
 }
@@ -308,7 +307,6 @@ impl LobbyLayout {
             local_addr: [386.0, 496.0, 640.0, 514.0],
             broadcast_port: [386.0, 524.0, 556.0, 544.0],
             btn_change_port: [559.0, 520.0, 637.0, 549.0],
-            btn_choose_adapter: [405.0, 559.0, 618.0, 588.0],
             btn_reset_filters: [742.0, 648.0, 854.0, 677.0],
             btn_restore_defaults: [864.0, 648.0, 1005.0, 677.0],
         };
