@@ -647,3 +647,99 @@ mod offline_weather {
         assert!(replay.tick().is_none());
     }
 }
+
+#[test]
+fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
+    let origin = Session::new();
+    let target = Session::new();
+    install_terrain(&origin.store);
+    install_terrain(&target.store);
+    let env = origin.store.shared().environment.clone();
+    env.install_manager(5);
+    let schedule = StormSchedule { max_storms: 7, next_step: 182, interval: 90, ..Default::default() };
+    let mut state = StormState {
+        fields: new_fields(STORM_RAIN),
+        route: StormRoute { start: [2, 6], goal: [10, 6] },
+        path: vec![[10, 6], [8, 6], [6, 6], [2, 6]],
+        center: [2, 6],
+        tiles: vec![[2, 6]],
+        ..Default::default()
+    };
+    state.fields.mState = 8;
+    state.area.set(StormRect::at(state.center));
+    let mut legacy = MemoryBuffer::new(128, true, 1);
+    let records = [73, 5, 12].map(|effect| {
+        env.add_state(5, effect as usize, state.clone());
+        StormRecord { effect, state: state.clone() }
+    });
+    save_storms(&mut legacy, records.into_iter()).unwrap();
+    let mut fields = EeEnvironmentFields { environment: env, mInterval: schedule.interval, ..Default::default() };
+    schedule.publish(&mut fields);
+    fields.save_weather_fields(&mut legacy).unwrap();
+    for _ in 0..3 {
+        assert_eq!(save_footprint(&mut FileFieldIo(&mut legacy), &state.tiles, state.center), 0);
+    }
+    let bytes = schedule.checkpoint(&origin.store, 5).unwrap();
+    assert_eq!(bytes[0], 1);
+    assert_eq!(&bytes[1..], legacy.contents());
+    assert!(schedule.checkpoint(&origin.store, 6).is_err());
+    let mut loaded = StormSchedule::restore_checkpoint(&target.store, 17, 7, &bytes).unwrap();
+    assert_eq!(loaded, schedule);
+    assert_eq!(loaded.checkpoint(&target.store, 17).unwrap(), bytes);
+    let deferred = target.store.shared().environment.storm_state(17, 73).unwrap();
+    assert_eq!(deferred.request, 0);
+    assert_eq!(deferred.fields.mState, 8);
+    let started = target.advance(17, 182, &mut loaded);
+    assert_eq!(started.len(), 3);
+    assert!(started.iter().all(|entry| entry.state.request != 0 && entry.state.fields.mState == 2));
+}
+
+#[test]
+fn invalid_checkpoint_never_installs_partial_storms() {
+    let origin = Session::new();
+    let target = Session::new();
+    install_terrain(&origin.store);
+    install_terrain(&target.store);
+    let source = origin.store.shared();
+    source.environment.install_manager(7);
+    let state = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    source.environment.add_state(7, 11, state.clone());
+    let schedule = StormSchedule::default();
+    let bytes = schedule.checkpoint(&origin.store, 7).unwrap();
+    source.environment.add_state(7, 11, state);
+    assert!(schedule.checkpoint(&origin.store, 7).is_err());
+    let dest = target.store.shared();
+    dest.random.set_seed(37);
+    let mut bad_flag = bytes.clone();
+    bad_flag[0] = 2;
+    let mut path = bytes.clone();
+    path[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut trailing = bytes.clone();
+    trailing.push(1);
+    for data in [&bad_flag[..], &path, &trailing, &bytes[..bytes.len() - 1]] {
+        assert!(StormSchedule::restore_checkpoint(&target.store, 4, 3, data).is_err());
+        assert_eq!(dest.random.seed(), 37);
+        assert!(dest.environment.enabled_manager().is_none());
+        assert!(dest.environment.storm_state(4, 11).is_none());
+    }
+    StormSchedule::restore_checkpoint(&target.store, 4, 3, &bytes).unwrap();
+    assert_eq!(dest.environment.enabled_manager(), Some(4));
+    assert!(StormSchedule::restore_checkpoint(&target.store, 8, 3, &bytes).is_err());
+    assert_eq!(dest.environment.enabled_manager(), Some(4));
+}
+
+#[test]
+fn invalid_route_descriptors_leave_the_session_available_for_installation() {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    let session = Session::new();
+    for (grid, neighbors) in [(&[1; 143][..], &[][..]), (&[1; 144][..], &[2][..]), (&[0; 144][..], &[][..])] {
+        let setup = StormTerrain {
+            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 6 }] }],
+            sectors: &[StormSector { center: [2, 6], location: [2, 6], kind: 1, neighbors }],
+            grid,
+        };
+        assert!(session.store.update(|world| setup.install(world)).is_err());
+    }
+    install_terrain(&session.store);
+}
