@@ -33,6 +33,8 @@ mod native_paths;
 mod native_placement;
 #[path = "native_technologies.rs"]
 mod native_technologies;
+#[path = "native_scenario.rs"]
+mod native_scenario;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 pub use native_terrain::NativeTerrain;
@@ -55,6 +57,8 @@ pub struct NativeSetup {
     phase: Phase,
     calamities_staged: bool,
     version: (u32, u32),
+    time_of_day: f32,
+    round: Option<crate::scenario::round::OfflineRound>,
     unit_order: Option<super::Pending>,
     pending_trim: Vec<SavedUnitId>,
     pending_event_sight: Vec<(PlayerId, [i32; 2])>,
@@ -246,7 +250,8 @@ impl NativePlayers {
         // Research and controller repair both draw before the first input. Replay
         // the seed from the physics chunk when the deferred queue starts.
         world.set_loaded_seed(Some(world.shared.random.seed()));
-        world.standalone_options = Some(header.options);
+        world.standalone_options =
+            Some(crate::app::options_fields::EeAppOptionsFields { mVictory: start.victory_enabled, ..header.options });
         let difficulty = header.options.mDifficulty;
         let classes = world.unit_classes().iter().count();
         let mut seats = Vec::with_capacity(self.seats.count);
@@ -291,6 +296,8 @@ impl NativePlayers {
             terrain: None,
             counters,
             version: header.version,
+            time_of_day: start.time_of_day,
+            round: None,
             unit_order: Some(start.units.clone()),
             pending_trim: Vec::new(),
             pending_event_sight: Vec::new(),

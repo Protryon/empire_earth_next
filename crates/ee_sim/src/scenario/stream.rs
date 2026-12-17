@@ -203,9 +203,19 @@ pub fn manager_load_bytes(
     bytes: &[u8],
     source: LoadSource,
 ) -> ee_base::fs::Result<ScenarioManagerId> {
+    manager_load_version(store, bytes, crate::save_versions::CURRENT, source)
+}
+
+/// A native save supplies its original manager version in the directory.
+pub(crate) fn manager_load_version(
+    store: &mut ScenarioStore,
+    bytes: &[u8],
+    version: (u32, u32),
+    source: LoadSource,
+) -> ee_base::fs::Result<ScenarioManagerId> {
     let mut file = MemoryBuffer::over(bytes.into(), 1024, true);
     let id = new_offline_manager(store);
-    let code = manager_load_in(store, id, &mut file, crate::save_versions::CURRENT, source);
+    let code = manager_load_in(store, id, &mut file, version, source);
     if code != 0 || file.position() as usize != bytes.len() {
         store.remove_manager(id);
         Error::check(code)?;
