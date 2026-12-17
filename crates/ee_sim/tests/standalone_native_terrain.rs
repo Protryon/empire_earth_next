@@ -6,6 +6,7 @@
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
+use ee_data::tables::SimulationData;
 use ee_sim::{
     ai::{json, manifest},
     app::storm::StormSchedule,
@@ -14,10 +15,16 @@ use ee_sim::{
         pm,
         request::{take_completed, EePathAsgFlags},
     },
-    units::{map_save::diamond_rows, tick_driver::offline::TerrainArchive, world_save},
+    units::{
+        map_save::diamond_rows,
+        script::{self, UnitScripts},
+        tick_driver::offline::TerrainArchive,
+        world_save,
+    },
     world::{game_hooks::WorldStore, Map},
     World,
 };
+use std::sync::Arc;
 
 #[path = "support/advance_paths.rs"]
 mod advance_paths;
@@ -58,9 +65,30 @@ struct Catalog {
     objects: world_save::NativeCatalog,
     tech: world_save::NativeTechnologies,
     engines: Vec<manifest::Entry>,
+    data: Arc<SimulationData>,
+    families: Vec<u8>,
+    sets: Vec<u8>,
+    scripts: UnitScripts,
 }
 
-fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
+impl Catalog {
+    fn world(&self) -> World {
+        let world =
+            self.objects.build_world(&self.tech, self.data.clone(), &self.families, &self.sets, &self.scripts).unwrap();
+        assert_eq!(world.tech().epoch_count(), self.tech.epochs());
+        assert_eq!(world.unit_classes().iter().count(), self.objects.class_count());
+        assert_eq!(world.unit_classes().sorted_types().len(), self.objects.class_count());
+        let citizen = world.class(ee_sim::ids::ClassId::new(32)).unwrap();
+        assert_eq!(citizen.ai_script_name_str(), "Citizen");
+        assert!(citizen.links.mBehavior.is_some());
+        assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.mIsHuman);
+        assert_ne!(script::class_action(&world, citizen, script::action_id(b"Idle")), 0);
+        assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);
+        world
+    }
+}
+
+fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
     assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
     let mut chunks = &save[4..];
     let directory = world_save::NativeHeader::read(&mut chunks).unwrap();
@@ -146,10 +174,21 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
             let mut complex = 0;
             for (base, record) in &staged.units {
                 assert!(player.upgrades.contains_key(&base.class));
+                let class = source.class(base.class).unwrap();
+                assert_eq!(class.fields.mUnitType as usize, base.class.index());
                 assert!(base.hit_fraction.is_finite());
                 assert_eq!(base.complex, record.is_some());
                 if let Some(record) = record {
                     assert!(record.scale.is_finite());
+                    if record.action != 0 && record.action != u32::MAX {
+                        assert_ne!(
+                            script::class_action(source, class, record.action as i32),
+                            0,
+                            "unresolved action {} on {}",
+                            record.action,
+                            class.name_str()
+                        );
+                    }
                     complex += 1;
                 }
             }
@@ -263,13 +302,40 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             let extension = text_extension(name.as_bytes())?;
             std::fs::read(db.join(format!("{name}{extension}"))).ok()
         }));
-        let objects = content.compile(find_table(b"dbobjects").unwrap()).unwrap();
-        let tech = content.compile(find_table(b"dbtechtree").unwrap()).unwrap();
-        Catalog {
-            objects: world_save::NativeCatalog::decode(&objects).unwrap(),
-            tech: world_save::NativeTechnologies::decode(&tech).unwrap(),
-            engines: manifest.entries,
+        let mut compile = |name: &[u8]| content.compile(find_table(name).unwrap()).unwrap();
+        let objects = world_save::NativeCatalog::decode(&compile(b"dbobjects")).unwrap();
+        let tech = world_save::NativeTechnologies::decode(&compile(b"dbtechtree")).unwrap();
+        let mut data = SimulationData::default();
+        data.install_world_entries(&compile(b"dbworld")).unwrap();
+        data.install_class_inputs(&compile(b"dbunitbehavior"), &compile(b"dbupgrade"), &compile(b"dbanimals")).unwrap();
+        let data = Arc::new(data);
+        let families = compile(b"dbfamily");
+        let sets = compile(b"dbunitset");
+        let mut scripts = UnitScripts::default();
+        assert_eq!(
+            objects.build_world(&tech, data.clone(), &families, &sets, &scripts).err(),
+            Some("missing unit script")
+        );
+        for entry in std::fs::read_dir(root.join("Unit AI Scripts")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("tai")) {
+                scripts
+                    .insert(path.file_stem().unwrap().to_str().unwrap().as_bytes(), std::fs::read(&path).unwrap())
+                    .unwrap();
+            }
         }
+        // The first non-empty set includes itself. Reject before any
+        // membership lookup can follow the recursive chain.
+        let mut bad = sets.clone();
+        let link = 4
+            + std::mem::size_of::<ee_sim::app::unit_sets::DbUnitSet>()
+            + std::mem::offset_of!(ee_sim::app::unit_sets::DbUnitSet, mIncludedSet);
+        bad[link..link + 4].copy_from_slice(&1i32.to_le_bytes());
+        assert_eq!(
+            objects.build_world(&tech, data.clone(), &families, &bad, &scripts).err(),
+            Some("cyclic native unit set")
+        );
+        Catalog { objects, tech, engines: manifest.entries, data, families, sets, scripts }
     });
     for path in std::env::split_paths(&paths) {
         eprintln!("Checking native mesh and route from {}", path.display());
@@ -278,9 +344,9 @@ fn native_diamond_path_resumes_from_a_saved_match() {
 }
 
 fn replay(bytes: &[u8], catalog: Option<&Catalog>) {
-    let Native { mut map, regions, types, header, physics, weather } = chunks(bytes, catalog);
+    let mut source = catalog.map_or_else(World::new, Catalog::world);
+    let Native { mut map, regions, types, header, physics, weather } = chunks(bytes, catalog, &source);
     let speed = header.speed;
-    let mut source = World::new();
     let handle = source.install_map(terrain(&mut map));
     world_save::restore_terrain(&mut source, handle, &types);
     let (_, runs) = world_save::terrain_runs(&source, handle);
@@ -293,7 +359,7 @@ fn replay(bytes: &[u8], catalog: Option<&Catalog>) {
     eprintln!("Native sectors awaiting repair: {repairs}");
     pm::install_standalone(&mut source, record);
     let bytes = TerrainArchive::save(&source).unwrap();
-    let mut target = World::new();
+    let mut target = catalog.map_or_else(World::new, Catalog::world);
     TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
     // Chunk 2 contains the initial match seed. The stream at save time

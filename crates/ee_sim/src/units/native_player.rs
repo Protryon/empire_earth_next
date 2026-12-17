@@ -17,6 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// This checks save layout compatibility, not equality of every gameplay stat.
 pub struct NativeCatalog {
     classes: BTreeMap<ClassId, bool>,
+    #[cfg(not(test))]
+    pub(super) rows: ClassRows,
 }
 
 fn class_id(value: u32) -> Result<ClassId, &'static str> {
@@ -28,6 +30,9 @@ impl NativeCatalog {
         let mut file = NativeFields(objects);
         let count = file.number()? as usize;
         let (rows, _) = file.0.as_chunks::<EE_DATA_OBJECT_RECORD>();
+        if count > usize::from(u16::MAX) + 1 {
+            return Err("too many object classes");
+        }
         let rows = ClassRows::decode(rows.get(..count).ok_or("truncated object catalog")?);
         let mut classes = BTreeMap::new();
         for (kind, complex) in rows.saved_classes() {
@@ -38,7 +43,11 @@ impl NativeCatalog {
         if classes.is_empty() {
             return Err("empty object catalog");
         }
-        Ok(Self { classes })
+        Ok(Self {
+            classes,
+            #[cfg(not(test))]
+            rows,
+        })
     }
 
     pub fn class_count(&self) -> usize {
