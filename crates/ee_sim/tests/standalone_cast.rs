@@ -1456,8 +1456,8 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
         player.objects.upgrades.resize(unit_type as usize + 1, 0);
         player.objects.upgrades[unit_type as usize] = upgrade;
         player.lists = Some(Box::default());
-        player.group_lists = Some(Default::default());
         player.rts.mNextUniqueID = 4;
+        world.initialize_player_groups(seat);
     });
     (session, id)
 }
