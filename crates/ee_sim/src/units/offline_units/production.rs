@@ -40,15 +40,6 @@ impl Job {
         let player = world.player(owner).ok_or("missing producer seat")?;
         let tree = player.objects.mTechnologies.ok_or("missing production tree")?;
         let tech = world.tech();
-        // Unit installation precedes clock restoration. Check the two
-        // owner links directly, without requiring a running session.
-        // Otherwise the paid order can credit a different player's tree.
-        let fields = tech.tree(tree).ok_or("missing production tree")?;
-        if fields.mPlayerIndex != i32::from(owner.raw())
-            || (!fields.mPlayer.is_null() && fields.mPlayer.raw() as u64 != player.as_handle())
-        {
-            return Err("production owner mismatch");
-        }
         let id = tech.tree_get(tree, technology).ok_or("unknown production technology")?;
         let node = tech.node(id).ok_or("missing production node")?;
         let definition = tech.node_data(id).ok_or("missing production data")?;
@@ -61,6 +52,20 @@ impl Job {
             || (data.mCostResource != 0 && data.mRequiredStatisticValue != 0)
         {
             return Err("unsupported production technology");
+        }
+        // Unit production uses the producer's own seat. Only research
+        // dispatches a tree event, which must reach the paying player.
+        // Check the explicit owner first, just as the running tree does.
+        if !data.mMakesUnit {
+            let fields = tech.tree_fields(tree);
+            let matches = if fields.mPlayer.is_null() {
+                fields.mPlayerIndex == i32::from(owner.raw())
+            } else {
+                fields.mPlayer.raw() as u64 == player.as_handle()
+            };
+            if !matches {
+                return Err("production owner mismatch");
+            }
         }
         let product = data.mUnitClass;
         let class = u16::try_from(product).ok().map(ClassId::new).filter(|&id| world.class(id).is_some());
