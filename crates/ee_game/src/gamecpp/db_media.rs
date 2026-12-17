@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
-use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
+use ee_data::db_tables::{animals, buttons, cliff_terrains, terrains, Animal};
 use ee_data::media::{self, MediaLock, MediaUse};
 use ee_data::tables::{
     animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
@@ -316,9 +316,17 @@ pub(super) fn terrain_set_texture_set_id(t: TerrainIndex, id: i32) {
     with_terrain(t, |terrain| terrain.members.mTextureSetID.store(id, Ordering::Relaxed));
 }
 
+/// The terrain colours (`EETerrainColorTable`: the palette's pixels), made by `colors_load`, emptied by
+/// `colors_unload`.
+static TERRAIN_COLORS: std::sync::RwLock<Vec<EeGameTerrainColor>> = std::sync::RwLock::new(Vec::new());
+
+fn terrain_colors() -> std::sync::RwLockReadGuard<'static, Vec<EeGameTerrainColor>> {
+    TERRAIN_COLORS.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The terrain colour `i` (black past the table).
 pub(crate) fn terrain_color_at(i: u32) -> [f32; 3] {
-    let c = super::records::at_head_mut::<EeGameTerrainColor>(terrain_colors().at(i as usize) as P, 0).mColor;
-    [c.red, c.green, c.blue]
+    terrain_colors().get(i as usize).map_or([0.0; 3], |c| [c.mColor.red, c.mColor.green, c.mColor.blue])
 }
 
 /// `EETerrainTable::Get(i)->mColor`.
@@ -334,7 +342,7 @@ pub(super) fn terrain_color_count() -> u32 {
 
 /// `EETerrainColorTable::Get(i) != NULL`.
 pub(super) fn terrain_color_exists(i: u32) -> bool {
-    !terrain_colors().at(i as usize).is_null()
+    (i as usize) < terrain_colors().len()
 }
 
 /// The terrains' count (`EETerrainTable::GetNumTables`).
@@ -972,20 +980,16 @@ pub fn colors_load() -> i32 {
             verify(false, 84);
             return 1;
         };
-        terrain_colors().resize(pixels.len());
-        for (i, pixel) in pixels.into_iter().enumerate() {
-            let color = Box::new(EeGameTerrainColor {
-                mColor: GeColor {
-                    red: ee_data::pixel::unpack_red(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
-                        * DC_COLOR_SCALE,
-                    green: ee_data::pixel::unpack_green(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
-                        * DC_COLOR_SCALE,
-                    blue: ee_data::pixel::unpack_blue(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
-                        * DC_COLOR_SCALE,
-                },
-            });
-            terrain_colors().set(i, Box::into_raw(color).cast());
-        }
+        let colors = pixels.into_iter().map(|pixel| EeGameTerrainColor {
+            mColor: GeColor {
+                red: ee_data::pixel::unpack_red(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
+                green: ee_data::pixel::unpack_green(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
+                    * DC_COLOR_SCALE,
+                blue: ee_data::pixel::unpack_blue(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
+                    * DC_COLOR_SCALE,
+            },
+        });
+        *TERRAIN_COLORS.write().unwrap_or_else(|e| e.into_inner()) = colors.collect();
     }
     super::release_counted(surface);
     result as i32
@@ -993,15 +997,7 @@ pub fn colors_load() -> i32 {
 
 /// EETerrainColorTable::Unload: every colour destroyed, the table emptied.
 pub fn colors_unload() {
-    let count = terrain_colors().len();
-    for i in 0..count {
-        let c = terrain_colors().at(i);
-        if !c.is_null() {
-            // SAFETY: a colour allocation of this module no one uses again
-            drop(super::take_boxed::<EeGameTerrainColor>(c as P));
-        }
-    }
-    terrain_colors().resize(0);
+    TERRAIN_COLORS.write().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[cfg(test)]
