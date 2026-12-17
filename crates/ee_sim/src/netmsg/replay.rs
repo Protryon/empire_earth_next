@@ -125,7 +125,7 @@ impl Message<'_> {
             Some(AcceptedEdit::Player(order)) => {
                 let _ = store.update(|world| order.apply_in(world));
             }
-            Some(AcceptedEdit::Resign(_)) => return false, // requires explicit victory rules
+            Some(AcceptedEdit::Cheat(_) | AcceptedEdit::Resign(_)) => return false, // requires explicit match rules
             None => {
                 let Some(input) = AcceptedCommand::from_record(slot, &record) else { return false };
                 store.update(|world| input.apply_in(world));
