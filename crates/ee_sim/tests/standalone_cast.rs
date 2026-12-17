@@ -1320,6 +1320,25 @@ fn fire_and_plague_advance_and_cure_without_a_game_consumer() {
 }
 
 #[test]
+fn clearing_a_burning_target_discards_the_helper_and_undelivered_effect() {
+    let session = Session::with_class(0, true, FIRE);
+    session.issue(TARGET, true);
+    session.check_contagion(FIRE, Some(0.), true);
+    let db = session.store.shared().environment.calamities.clone();
+    let mut tick = CalamityTick::begin(&db, 9.);
+    session.store.update(World::clear);
+    tick.advance(&session.store);
+    session.store.update(|world| {
+        assert_eq!(world.active_casts.active_count(), 0);
+        assert_eq!(world.contagions.helpers().len(), 0);
+        assert_eq!(world.contagions.next_id, 0);
+        assert_eq!(world.unit_count(), 0);
+        assert!(world.take_outputs().is_none());
+    });
+    assert_eq!(db.class_count(), 1);
+}
+
+#[test]
 fn contagion_drops_a_dead_victim_before_the_cast_is_retired() {
     for kind in [FIRE, PLAGUE] {
         let session = Session::with_class(0, true, kind);

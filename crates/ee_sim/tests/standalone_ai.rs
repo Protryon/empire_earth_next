@@ -831,6 +831,10 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     }
     retire(&live, player);
     retire(&restored, other);
+
+    assert_ne!(restored.inspect(schedule::snapshot), SavedSchedule::default());
+    restored.update(World::clear);
+    assert_eq!(restored.inspect(schedule::snapshot), SavedSchedule::default());
 }
 
 fn resource_on_map(world: &mut World) -> u64 {
