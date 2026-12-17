@@ -1,118 +1,90 @@
 # Path manager ownership
 
-Audit of `5377eb05e1`. All counts are static Rust call sites. Paths below are relative to
-`crates/ee_sim/src` unless marked game (`crates/ee_game/src`).
+Inventory at `3e62790f34`. All counts are static Rust call sites. File paths
+below are relative to `crates/ee_sim/src`.
 
-**Target.** Keep one plain `PathManager` per installed World. Detach only the work that
-must run outside a borrow. The main obstacle is preserving exactly when a nested call
-can see and change the live queues. The existing mutex is per installation.
+## Current ownership
 
-## Inventory
+The World owns one `Option<astar::pm::Installed>`. Its manager is a plain
+`Option<PathManager>`. The old shared manager slot, cyclic construction,
+publication guards and manager locks are gone. The earlier audit at
+`5377eb05e1` counted 16 production lock sites across `astar/pm.rs` and
+`astar/pm_land.rs`. Both files now have zero.
 
-`world/state.rs:179,327,396` owns, initializes and clears `Option<Installed>`.
-`astar/pm.rs:1713–1744` installs the first game service (game
-`gamecpp/global_objects.rs:675`) or standalone terrain (`app/storm/terrain.rs:111`,
-`units/offline_terrain.rs:330`). The installation owns an
-`Arc<Mutex<Option<PathManager>>>` and the manager holds its weak backlink at line 207.
-Cloning the installation shares the slot, recording and terrain. Its identity keeps a
-retired operation from overwriting a replacement installation.
+An installation owns its generation token. An operation owns an empty
+reservation token. The installation can observe that reservation through a
+weak reference, so abandoning a tick or load releases its claim even inside
+an existing World edit. Neither token carries manager data.
+`Running::edit` borrows the manager and remaining World together.
+`Running::run_then` detaches the queues during host work and explicitly
+restores them on success or unwind. No reservation destructor borrows World.
 
-**16 production slot locks** across two files, including the multiline lock at 2007.
+- The five synchronous answers in `QueueOp` run in the opening edit. Captured
+  answers retain the reservation through the PMRQ writer. Uncaptured waypoint
+  probes use their current unit step. Land checkpoints, graph snapshots,
+  dumps and cursor repair use the caller's borrow.
+- `QueuePass` yields an `Expansion` for each machine. Queue updates, forced
+  completion and graph replay share the same application rules. Cancellation
+  unlinks immediately. The active search owns the node until application ends.
+  A pool epoch protects reused indices on reset. After reinstallation even a
+  numerically identical machine or request handle belongs to another session.
+- `PathUpdate` keeps only its reservation between phases. Sector repair leaves
+  the live queues available during ASRN, CNTQ and CNTR writes. The driver in
+  `units/tick_driver.rs` advances the final repair step in a fresh World edit.
+  PMRQ command closure shares the edit returning the manager. Captures in
+  `astar/pm_capture.rs` skip retired request references after teardown.
 
-| File | Lines | Operation |
-|---|---|---|
-| `astar/pm.rs` | 1623, 1628, 1646 | Read and restore group request cursor, snapshot graph queue |
-| | 1754, 1765, 1772 | Return `Running` on drop, publish before callback, reclaim on drop |
-| | 1806, 1815 | Apply running state, detach searches for first-tick repair |
-| | 2007 | Finish a published sector repair after its final capture |
-| | 2196 | Take queues in `prepare_path_with_input` |
-| | 2541, 2572, 2592 | Stage loaded records and fixups, simulation dump, OOS dump |
-| `astar/pm_land.rs` | 142, 218, 288 | Snapshot, validate restore, install validated land searches |
+## Remaining World access
 
-**28 explicit callback publications** through `during_callback` in `astar/pm.rs`.
+Removing the slot introduced four direct World edits. Count them explicitly
+alongside the opening edit. The files contain five direct owner sites total.
 
-| Sites | Lines | What can reenter |
-|---:|---|---|
-| 11 | 279, 358, 371, 379, 382, 389, 393, 400, 402, 405, 407 | Walker release and machine pool deletion, release and reset |
-| 8 | 576, 586, 588, 597, 669, 690, 697, 709 | Delivery, graph start/run/apply, short path, tile start/reset |
-| 2 | 752, 753 | Queued tile and graph expansion |
-| 2 | 819, 832 | Free bounded machine during reset or clear |
-| 4 | 1458, 1516, 1542, 1551 | Load tile/graph machine, resolve matched and unmatched owners |
-| 1 | 2068 | Report a stranded unit inside an existing World edit |
+| File and lines | Calls | Purpose |
+|---|---:|---|
+| `astar/pm.rs:1934,1936` | 2 | Detach queues for host execution, then restore and apply the completion |
+| `astar/pm.rs:1954,1967` | 2 | Publish queues for nested work, then reclaim them and restore the reservation |
+| `astar/pm.rs:2431` | 1 | Resolve inputs and prepare the operation |
 
-Two additional `Published::new` calls at 2081 and 2126 keep the queues visible over
-sector repair and capture. The third at 1781 implements the 28 sites above.
+The two publication edits still serve 27 calls to `during_callback` in
+`astar/pm.rs`. Each may run many times per tick.
 
-### Production callers
+| Lines | Calls | Action |
+|---|---:|---|
+| 291, 317, 884 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
+| 409, 491–550 | 11 | Release walker, reset or retire pooled machines |
+| 726–847 | 7 | Start, run or apply a new graph, short or full tile path |
+| 909, 922 | 2 | Free bounded machine on reset or clear |
+| 1548, 1606, 1632, 1641 | 4 | Load tile or graph and notify matched or unmatched request owners |
 
-- Nine `pm::call` sites at `astar/request.rs:290`, `astar/cm_unit.rs:342`,
-  `app/storm/checkpoint_requests.rs:119`, `app/storm_creation.rs:323`,
-  `units/waypoints.rs:743,749,793`, `units/unit_file.rs:192` and game
-  `gamecpp/app_direct.rs:105`. Six `pm::call_then` sites at `astar/request.rs:308,322`,
-  `astar/cm_unit.rs:332`, `units/waypoints.rs:750,795` and `units/group_host.rs:283`.
-  `issue_order` at `units/cls_move_host.rs:345` and `restore_pending` at
-  `units/unit_file.rs:320` also enter `run_call`.
-- The two fresh queue takes are normal preparation and `SavedSearches::take`.
-  `prepare_path_with_input` has three callers at `astar/pm.rs:2175,2434` and
-  `astar/pm_capture.rs:343`. The first wraps five `prepare_path` sites at
-  `astar/pm.rs:1682,1791,2095,2447` and `astar/pm_capture.rs:361`.
-  Line 2447 resumes retained queues. Bounded searches enter at `astar/pm_entry.rs:120,192`.
-- Tick driver `units/tick_driver.rs:226` runs after weather and releases queues before
-  area effects. `with_manager` serves graph replay and file save at `astar/pm.rs:1695,2502`.
-  Graph replay callers are `app/storm/checkpoint.rs:533` and
-  `app/storm/checkpoint_requests.rs:133`. Completed requests restore at line 116.
-- Game `gamecpp/persist_world.rs:401,404` reads/writes the three saved parts.
-  `world/load_queue.rs:154–156` applies running state and detaches tile and graph searches.
-  Game `sim_driver/dump.rs:368` and `physics.rs:828` request dumps.
-- Group cursor callers are `units/offline_group_routes.rs:49,139`. Graph checkpoint
-  readers are `app/storm/checkpoint.rs:375,446`. Land checkpoint and restore run from
-  `app/storm/checkpoint.rs:127,316,323,326` and `units/offline_checkpoint.rs:69,173`.
+## Next steps
 
-## Migration order
-
-1. **Make writes exclusive first.** Change `restore_request_cursor` to `&mut self` and
-   its caller to `as_mut()`. Change `apply_saved_running` and `SavedSearches::take` to
-   `&mut World`. Their production callers already have that borrow. Split land install
-   into walker retention and machine insertion in file order, then append the prepared
-   nodes to the manager and restore waypoints. Preserve the two holder increments per
-   search. Keep validation read-only. These signature changes alone remove zero locks.
-2. **Convert the five synchronous answers** in `prepare_call` first. Resolve
-   `HasAutoPath`, `IsPathDone`, `PathGoal`, `SetRegionUpdates` and `AddPending` in
-   the opening edit. Separate the reply, missing-unit diagnostic and owned capture
-   data from `Completed.running`. Preserve the single edit for uncaptured answers.
-   Resolve order inputs even when busy or absent. Cleanup still runs on failure.
-3. **Detach execution by phase.** Keep queue/node mutation in the World. A search
-   continuation carries the installation generation, node ID, machine handle,
-   budget and next action. Release the World for the action, then resume against
-   the same installation. Convert queued expansion first, then start, completion,
-   cancellation, pool retirement and restore. Keep the active node marked until
-   application returns. Nested cancellation unlinks immediately. Recheck membership
-   before applying or rotating and recycle exactly once. Preserve graph then tile
-   budgets, fresh clock reads after callbacks, reverse pending order, and cancellation
-   before resampling the stranded unit's controller.
-4. **Preserve visibility explicitly.** A private per-installation busy state can hide
-   queues through the PMRQ writer and release of retained requests. Bounded searches
-   return the queues before searching. Sector repair exposes them through every
-   capture and finishes against nested edits. Resolve load owners in file order,
-   prepend restored searches in original order, then resolve unmatched owners.
-   Waiters registered during resolution belong to the next tick.
-5. **Remove the slot as one cutover.** Replace `Running`, `Published`, the weak
-   backlink and cyclic construction with the World-owned manager and typed phases.
-   Reject stale resumptions after reset or reinstall. Keep active/busy cleanup in
-   the driver on normal return and unwind. Never reacquire the World from a drop
-   that can run inside `owner.update`. Both stranded reporting at 2068 and
-   `retire_call` inside `request::release_then` already hold that borrow.
+1. **Retire machines with the node.** Borrow the machine arenas and queues in
+   one World edit. Unlink first. Return a typed release only for a walker whose
+   last reference needs a destructor. Revalidate generation and pool epoch
+   before caching a spare. A nested cancellation must never release it twice.
+2. **Keep the manager installed during expansion.** Prepare the pinned
+   `Expansion` in the driver's borrow. Run just that machine outside the borrow,
+   then apply or rotate under the next borrow. A typed continuation should
+   carry the graph or tile budget and application decision. Preserve the
+   32-step threshold, including the final search's overshoot. Recheck queue
+   membership after delivery. Graph and tile passes have separate budgets.
+3. **Convert starts and load notifications.** Keep request IDs, machine
+   allocation and bindings in the opening edit. Yield only to an actual search,
+   writer or owner notification. Resolve saved owners in file order, prepend
+   restored searches in original order, then resolve unmatched owners. Waiters
+   registered during resolution belong to the next tick.
+4. **Remove the detached host driver** once the last such call is gone. Keep
+   the reservation through PMRQ emission and retire its references before
+   consuming a reply. Continue sampling the clock after search callbacks and
+   resolving a stranded unit's controller after cancellation.
 
 ## Verification
 
-Exercise `astar/pm_tests.rs:328–517,607–869,931–1177` for nested cancellation,
-unwind, idle and busy queues, sector capture reentry, graph waiters, bounded
-searches and PMRQ reference lifetime. Replace slot-identity assertions with
-observable session isolation. Add a reset/reinstall during a callback test.
-Run standalone route, weather, occupied-map and checkpoint tests, then compare
-PMRQ and sector capture streams and save/load against the pre-change build.
+Run the `astar::pm::tests` suite, standalone route and weather checkpoints,
+occupied-map tests and physics replay. Include cancellation, reset during
+release or application, reuse of request and machine IDs, abandoned ticks
+and loads, panic recovery, and reinstall between sector output and completion.
+Compare PMRQ and sector capture streams and save/load against the previous tip.
 
-Recount with `rg -n '\.lock\(' crates/ee_sim/src/astar/{pm,pm_land}.rs` and
-`rg -n 'during_callback\(|Published::new\(' crates/ee_sim/src/astar/pm.rs`.
-Track direct World acquisitions too so the migration does not trade every
-queue lock for another World lookup.
+Recount with `rg -n '\.lock\(|\.update\(|\.inspect\(' crates/ee_sim/src/astar/{pm,pm_land}.rs`
+and `rg -n 'during_callback\(' crates/ee_sim/src/astar/pm.rs`.
