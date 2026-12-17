@@ -57,6 +57,22 @@ The 31 linked player fades use a three-second transition. Fade-out only
 applies during a cinematic. An exit restores visibility immediately.
 The standalone driver emits these requests for the caller to present.
 
+## Scripted camera
+
+All 26 scenarios reference scripted camera actions. Among 307 linked
+actions, 287 use object selectors at both ends, 19 specify one area and
+one object, and one specifies two areas. Of the object pairs, 192 select
+the same nonzero object at both ends. The evaluated members determine
+whether those actions start a key path or perform a regular camera move.
+
+The standalone driver emits ordered camera commands only for the local
+recipient. A move supplies saved unit IDs for tracked targets and points
+at the center of area tiles with the installed terrain height. A path
+supplies saved IDs and durations in selection order. The game reads the
+camera offset and unit transforms when presenting each key. Camera path
+progress for capture and the cinematic save and restore still use game
+services.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
@@ -187,6 +203,12 @@ with open("data/db/dbobjects.csv") as table:
 
 def candidates(sm, linked):
     for e in linked:
+        if e["mType"] == 2 and e["mPlayerAction"] == 1:
+            yield "camera"
+            areas = int(e["mUsesLocationArea"]) + int(e["mUsesTargetArea"])
+            yield f"camera with {areas} area endpoints"
+            if not areas and e["mLocationObject"] and e["mLocationObject"] == e["mTargetObject"]:
+                yield "same object camera"
         if e["mType"] == 2 and e["mPlayerAction"] == 11:
             yield "flare"
             yield "area flare" if e["mUsesLocationArea"] else "object flare"
