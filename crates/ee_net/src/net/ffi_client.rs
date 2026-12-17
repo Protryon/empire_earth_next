@@ -4,13 +4,15 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Weak};
 
+use ee_base::fs::{self, FileHandle};
+
 use crate::net::client::*;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
 use crate::net::handles::{NetError, Table};
 use crate::net::native;
-use crate::net::qhost::{FileAccess, FileError, FileH, Msg, QHost, Wait, WaitAny, ERROR_ALREADY_EXISTS};
+use crate::net::qhost::{FileAccess, Msg, QHost, Wait, WaitAny, ERROR_ALREADY_EXISTS};
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -38,11 +40,11 @@ pub trait ClientServices: Send + Sync {
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
     fn msg_add_input(&self, response: Msg, input: Msg) -> i32;
     /// The received file's `Close()`
-    fn file_close(&self, f: FileH);
+    fn file_close(&self, f: FileHandle);
     /// The received file's `Delete()`
-    fn file_delete(&self, f: FileH);
+    fn file_delete(&self, f: FileHandle);
     /// `delete` of the received file
-    fn file_free(&self, f: FileH);
+    fn file_free(&self, f: FileHandle);
     /// `IsPlaybackRecordingSession()` (the game: a server migration in progress)
     fn is_playback_recording_session(&self) -> bool;
     /// `GetConnectTimeout()` (the game: its network adapter preference)
@@ -87,6 +89,7 @@ impl ClFfiHost {
 impl QHost for ClFfiHost {
     type Event = native::Event;
     type Thread = native::Thread;
+    type File = FileHandle;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -141,28 +144,28 @@ impl QHost for ClFfiHost {
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         self.q.deliver(kind, m)
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
         self.q.file_open(f, access)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: FileHandle) {
         self.q.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
+    fn file_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<()> {
         self.q.file_write(f, data)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+    fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.q.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
+    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
         self.q.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
+    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<()> {
         self.q.file_read(f, buf)
     }
 }
@@ -256,21 +259,21 @@ impl ClientHost for ClFfiHost {
     fn msg_xfer_data(&self, m: Msg) -> Vec<u8> {
         (self.q.io.transfer_data)(m)
     }
-    fn fsfile_write(&self, f: FileH, data: &[u8], written: &mut u32) -> i32 {
-        let (status, count) = (self.q.io.file_write)(f, data);
-        *written = count;
-        status
+    fn fsfile_write(&self, f: FileHandle, data: &[u8], written: &mut u32) -> fs::Result<()> {
+        let result = (self.q.io.file_write)(f, data);
+        *written = result.as_ref().map_or(0, |&n| n as u32);
+        result.map(drop)
     }
-    fn fsfile_close(&self, f: FileH) {
+    fn fsfile_close(&self, f: FileHandle) {
         self.services.file_close(f)
     }
-    fn fsfile_delete(&self, f: FileH) {
+    fn fsfile_delete(&self, f: FileHandle) {
         self.services.file_delete(f)
     }
-    fn fsfile_free(&self, f: FileH) {
+    fn fsfile_free(&self, f: FileHandle) {
         self.services.file_free(f)
     }
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> FileH {
+    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<FileHandle> {
         (self.q.io.create_transfer_file)(name, size)
     }
     fn is_playback_recording_session(&self) -> bool {
@@ -471,9 +474,9 @@ mod tests {
         SetSlot(Msg, bool, u8),
         Get(Msg, u32),
         AddInput(Msg, Msg),
-        Close(FileH),
-        Delete(FileH),
-        Free(FileH),
+        Close(FileHandle),
+        Delete(FileHandle),
+        Free(FileHandle),
         Migrating,
         ConnectTimeout,
         Slot,
@@ -521,13 +524,13 @@ mod tests {
             self.push(Call::AddInput(response, input));
             -(input as i32)
         }
-        fn file_close(&self, f: FileH) {
+        fn file_close(&self, f: FileHandle) {
             self.push(Call::Close(f));
         }
-        fn file_delete(&self, f: FileH) {
+        fn file_delete(&self, f: FileHandle) {
             self.push(Call::Delete(f));
         }
-        fn file_free(&self, f: FileH) {
+        fn file_free(&self, f: FileHandle) {
             self.push(Call::Free(f));
         }
         fn is_playback_recording_session(&self) -> bool {
@@ -625,9 +628,10 @@ mod tests {
         h.msg_set_slot(4, false, 0xfe);
         assert_eq!(h.msg_get(4, 2), 402);
         assert_eq!(h.msg_add_input(4, 9), -9);
-        h.fsfile_close(11);
-        h.fsfile_delete(11);
-        h.fsfile_free(11);
+        let eleven = crate::net::ffi::tests::file();
+        h.fsfile_close(eleven);
+        h.fsfile_delete(eleven);
+        h.fsfile_free(eleven);
         assert!(h.is_playback_recording_session());
         assert_eq!(h.connect_timeout(), 7);
         assert_eq!(h.client_slot(), 0xff);
@@ -653,9 +657,9 @@ mod tests {
                 SetSlot(4, false, 0xfe),
                 Get(4, 2),
                 AddInput(4, 9),
-                Close(11),
-                Delete(11),
-                Free(11),
+                Close(eleven),
+                Delete(eleven),
+                Free(eleven),
                 Migrating,
                 ConnectTimeout,
                 Slot,
@@ -671,6 +675,7 @@ mod tests {
             ]
         );
         assert!(queue.calls.lock().unwrap().is_empty());
+        eleven.free();
     }
 
     /// The client makes its local inputs itself and the message I/O answers the export and the received file's
@@ -682,8 +687,10 @@ mod tests {
         assert_eq!(h.process_local_user_input(5, 1), 0);
         assert_eq!(h.msg_export_bytes(5), [5, 5, 5]);
         let mut written = 0;
-        assert_eq!(h.fsfile_write(2, b"abcd", &mut written), 0);
+        let two = crate::net::ffi::tests::file();
+        assert_eq!(h.fsfile_write(two, b"abcd", &mut written), Ok(()));
         assert_eq!(written, 4);
+        two.free();
         assert!(log.0.lock().unwrap().is_empty());
     }
 }

@@ -1182,7 +1182,7 @@ fn load_civ_table(cell: &crate::sim_world::WorldCell, file: FileHandle, table: C
     #[cfg(not(test))]
     {
         let Some((source, bytes)) =
-            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file.raw(), table)
+            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file, table)
         else {
             return 1;
         };
@@ -1264,7 +1264,7 @@ fn ee_gamecpp_startup_database(
     let (table, status) =
         events.with(|events| effects.with(|effects| ee_sim::scenario::event::EvTable::read_files(events, effects)));
     cell.update(std::panic::Location::caller(), |world| table.install_in(world.tech_mut()));
-    verify(i64::from(status) == KESE_OK, 0x3e8);
+    verify(status.is_ok(), 0x3e8);
     super::file_spec_delete(events);
     super::file_spec_delete(effects);
     for (load, line) in TABLES_2 {

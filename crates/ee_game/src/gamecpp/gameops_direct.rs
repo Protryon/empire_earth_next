@@ -310,10 +310,6 @@ mod stubs {
         unreachable!("CxSetColor: no C++ in the tests")
     }
 
-    pub(crate) fn file_close(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileClose: no C++ in the tests")
-    }
-
     pub(crate) fn cx_max_velocity_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("CxMaxVelocity: no C++ in the tests")
     }
@@ -1242,14 +1238,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `FileClose`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let _ = ee_base::fs::FileHandle::from_raw(p as usize).close();
-        0
     }
 
     /// `CxMaxVelocity`.

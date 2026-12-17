@@ -854,9 +854,9 @@ fn read_table<T>(
     lead: impl FnMut(&mut FileHandle, u32) -> T,
     each: impl FnMut(u32, &[u8], T),
 ) -> i32 {
-    crate::gamecpp::db_text::file_open_read(file);
+    let _ = crate::gamecpp::db_text::file_open_read(file);
     let result = read_prefixed(&mut file, size, begin, lead, each);
-    crate::gamecpp::db_text::file_close(file);
+    let _ = crate::gamecpp::db_text::file_close(file);
     result
 }
 

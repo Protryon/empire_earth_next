@@ -257,14 +257,14 @@ impl TownArchive {
         Self { counter, players }
     }
 
-    pub fn save_file(self, file: usize) -> i32 {
+    pub fn save_file(self, file: ee_base::fs::FileHandle) -> i32 {
         write(&mut super::player_save::SaveCtx(file), self.counter, self.players)
     }
 }
 
 /// Decode first, without a live arena borrow. The caller chooses the load destination.
 #[cfg(not(test))]
-pub fn load_file(file: usize, areas: bool) -> (i32, Option<PendingTowns>) {
+pub fn load_file(file: ee_base::fs::FileHandle, areas: bool) -> (i32, Option<PendingTowns>) {
     load(&mut super::player_save::SaveCtx(file), areas)
 }
 

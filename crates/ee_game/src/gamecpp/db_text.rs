@@ -19,8 +19,6 @@ use ee_data::spec::find_table;
 use ee_base::fs::path_obj::new_memory_file;
 use ee_base::fs::FileHandle;
 
-use ee_base::fs::ResultCode as _;
-
 /// `kErrorOK`, `kErrorFailed`.
 const DX_OK: i64 = 0;
 const DX_FAILED: i32 = 9;
@@ -43,18 +41,13 @@ fn c_text(bytes: &[u8]) -> CString {
 const DX_READ: u32 = 1;
 
 /// `file->Open(kFileAccessRead)`.
-pub(crate) fn file_open_read(file: FileHandle) -> i64 {
-    file.open(DX_READ).code() as i64
+pub(crate) fn file_open_read(file: FileHandle) -> ee_base::fs::Result<()> {
+    file.open(DX_READ)
 }
 
 /// `file->Close()`.
-pub(crate) fn file_close(file: FileHandle) -> i64 {
-    file.close().code() as i64
-}
-
-/// `file->GetLength(length)`.
-pub(crate) fn file_length(file: FileHandle, length: &mut u32) -> i64 {
-    file.length().store_in(length) as i64
+pub(crate) fn file_close(file: FileHandle) -> ee_base::fs::Result<()> {
+    file.close()
 }
 
 /// `Read(out)` as the status the host tables pass on and the count: `None` where the original left the count
@@ -86,18 +79,17 @@ pub(crate) fn file_delete(file: FileHandle) {
 
 /// A whole file's bytes; None when it cannot be read.
 fn read_whole_file(spec: FileHandle) -> Option<Vec<u8>> {
-    if file_open_read(spec) != DX_OK {
-        return None;
-    }
-    let mut length: u32 = 0;
-    let mut ok = file_length(spec, &mut length) == DX_OK;
+    file_open_read(spec).ok()?;
+    let length = spec.length();
+    let mut ok = length.is_ok();
+    let length = length.unwrap_or(0);
     let mut data = Vec::new();
     if ok {
         data.resize(length as usize, 0u8);
         let mut read: u32 = 0;
         ok = length == 0 || (file_read(spec, &mut data, &mut read) == DX_OK && read == length);
     }
-    file_close(spec);
+    let _ = file_close(spec);
     ok.then_some(data)
 }
 

@@ -3,7 +3,7 @@
 
 use super::*;
 use ee_base::fs::field_io::BufferIo;
-const END_OF_FILE: i32 = ee_base::fs::Error::EndOfFile.code();
+const END_OF_FILE: ee_base::fs::Result<()> = Err(ee_base::fs::Error::EndOfFile);
 
 fn field(w: i32, h: i32) -> TerrainField {
     let mut f = TerrainField::new(5000);
@@ -142,13 +142,13 @@ fn a_saved_field_loads_back_with_its_heights_tiles_and_normals() {
     let (tx, ty) = *points.iter().find(|&&(x, y)| p.is_valid_tile(x, y)).unwrap();
     p.set_water_info(tx, ty, 0x1e);
     let mut out = BufferIo::writer();
-    assert_eq!(p.save(&mut out), 0);
+    assert_eq!(p.save(&mut out), Ok(()));
     let mut q = TerrainField::new(42);
     assert_ne!(q.fractal, p.fractal);
     let mut valid = [0u8; 256];
     valid[0] = 1;
     let mut input = BufferIo::reader(out.bytes.clone());
-    assert_eq!(q.load(&mut input, &valid), 0);
+    assert_eq!(q.load(&mut input, &valid), Ok(()));
     assert_eq!(q.fractal_seed(), p.fractal_seed());
     assert_eq!(q.fractal, p.fractal);
     assert_eq!(valid_points(&q, 10), points);
@@ -171,14 +171,14 @@ fn a_loaded_tile_naming_an_unregistered_set_reads_zero() {
     p.set_texture_set(tiles[0].0, tiles[0].1, 1);
     p.set_texture_set(tiles[1].0, tiles[1].1, 2);
     let mut out = BufferIo::writer();
-    assert_eq!(p.save(&mut out), 0);
+    assert_eq!(p.save(&mut out), Ok(()));
     let mut q = field(1, 1);
     // sets 0 and 2 registered, 1 a NULL slot
     let mut valid = [0u8; 256];
     valid[0] = 1;
     valid[2] = 1;
     let mut input = BufferIo::reader(out.bytes);
-    assert_eq!(q.load(&mut input, &valid), 0);
+    assert_eq!(q.load(&mut input, &valid), Ok(()));
     assert_eq!(q.tile(tiles[0].0, tiles[0].1).texture_set_id, 0, "the NULL slot is not registered");
     assert_eq!(q.tile(tiles[1].0, tiles[1].1).texture_set_id, 2);
 }
