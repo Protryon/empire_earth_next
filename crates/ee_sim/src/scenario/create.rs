@@ -232,22 +232,29 @@ fn installed_roster(world: &crate::World, id: crate::ids::PlayerId, player: &cra
 /// the group is detached or the area destination is drawn.
 #[cfg(not(test))]
 pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId, leader: &crate::world::Unit) -> bool {
-    use crate::unit_ids::{EEUnitCategory::kUnitCategoryAmbient, EEUnitTypeID::kUnitTypePathPoint};
+    let Some(map) = world.map() else { return false };
+    let (x, y) = (leader.rts.mTileX, leader.rts.mTileY);
+    leader.rts.mPlayer == Some(seat)
+        && map.tile(i64::from(x), i64::from(y)).is_some()
+        && map.terrain.is_valid_tile(x as u32, y as u32)
+        && installed_path_points(world, seat, 2)
+}
 
-    if !crate::units::rec::standalone_orders(world) || leader.rts.mPlayer != Some(seat) {
+/// Route edits create actual path-point units. Check the entire order's
+/// class, player and ID capacity before dispatching its first point.
+#[cfg(not(test))]
+pub(crate) fn installed_path_points(world: &crate::World, seat: crate::ids::PlayerId, count: u32) -> bool {
+    use crate::unit_ids::{EEUnitCategory::kUnitCategoryAmbient, EEUnitTypeID::kUnitTypePathPoint};
+    if !crate::units::rec::standalone_orders(world) {
         return false;
     }
     let Some(owner) = world.player(seat) else { return false };
-    let Some(map) = world.map() else { return false };
-    let (x, y) = (leader.rts.mTileX, leader.rts.mTileY);
     let Some(class) = world.unit_classes().at(kUnitTypePathPoint as usize) else { return false };
     class.fields.mUnitType == kUnitTypePathPoint as u32
         && class.fields.mCategory == kUnitCategoryAmbient as u32
         && class.fields.mTileSize == 1
-        && map.tile(i64::from(x), i64::from(y)).is_some()
-        && map.terrain.is_valid_tile(x as u32, y as u32)
         && installed_class(world, owner, class)
-        && installed_roster(world, seat, owner, 2)
+        && installed_roster(world, seat, owner, count)
 }
 
 /// A conversion builds a replacement, then swaps its references during

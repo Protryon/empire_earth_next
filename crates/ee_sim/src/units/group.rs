@@ -384,6 +384,23 @@ pub fn keeps_non_citizen(unit: Option<&EeUnitRecord>) -> bool {
 pub const EE_UNIT_CATEGORY_LAND_CITIZEN: i64 = 6;
 pub const EE_UNIT_CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 
+/// A new patrol may create a separate point per occupied movement
+/// slot. A route extension needs just one even for a path-point leader.
+#[cfg(not(test))]
+pub(crate) fn patrol_slots(world: &crate::World, selection: &[i32]) -> u32 {
+    let mut slots = 0u32;
+    for &id in selection {
+        if let Some(unit) = world.unit_record(id as u32) {
+            for slot in 1..6 {
+                if in_formation_slot(&unit, slot) {
+                    slots |= 1 << slot;
+                }
+            }
+        }
+    }
+    slots.count_ones().max(1)
+}
+
 /// `EEMAddPatrolPoint::Execute`: with a first selected unit that is a path point, the point goes into its route after
 /// it (`InsertPatrolPointAt`); a first unit patrolling adds the point to its goal's route; else for each formation slot
 /// 1..5 a new active group filled from the selection goes to the player's pending groups, keeps its mobile units and

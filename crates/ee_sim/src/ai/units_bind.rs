@@ -2711,7 +2711,10 @@ fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.patrol(ids, {{x, y}, ...})`: the mobile units patrol through 2..8 points
 fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Mobile, "patrol");
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "patrol") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     if l.type_of(2) != LUA_TTABLE {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2719,9 +2722,10 @@ fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !(2..=8).contains(&n) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let mut points = [(0.0f32, 0.0f32); 8];
-    for k in 1..=n {
-        l.raw_geti(2, k as i64);
+    let mut buffer = [(0, 0); 8];
+    let points = &mut buffer[..n as usize];
+    for (k, point) in points.iter_mut().enumerate() {
+        l.raw_geti(2, k as i64 + 1);
         if l.type_of(-1) != LUA_TTABLE {
             l.pop(1);
             return result(l, BAD_ARGUMENT, 0, 0);
@@ -2729,17 +2733,44 @@ fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.raw_geti(-1, 1);
         l.raw_geti(-2, 2);
         let ok = is_int(l, -2) && is_int(l, -1);
-        let (x, y) = if ok { (int_at(l, -2), int_at(l, -1)) } else { (-1, -1) };
+        if ok {
+            *point = (int_at(l, -2), int_at(l, -1));
+        }
         l.pop(3);
-        if !ok || !g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some()) {
+        if !ok {
             return result(l, BAD_ARGUMENT, 0, 0);
         }
-        points[(k - 1) as usize] = (x as f32, y as f32);
     }
-    for p in &points[..n as usize] {
-        run(&g, s, &message(EEMessageID::kMessageAddPatrolPoint, Execution::Selection, &[V::P(p.0, p.1)]), true);
+    let reason = s.read(|world, state| {
+        if order_tiles(world, &g, points).is_none() {
+            return BAD_ARGUMENT;
+        }
+        if input.world.is_some() {
+            return OK;
+        }
+        let Some(map) = world.map() else { return BAD_ARGUMENT };
+        if points.iter().any(|&(x, y)| !map.terrain.is_valid_tile(x as u32, y as u32)) {
+            return BAD_ARGUMENT;
+        }
+        let Some(seat) = crate::ids::PlayerId::from_index(g.me.id() as usize) else { return CANNOT_DO };
+        let capacity = crate::units::group::patrol_slots(world, &state.ids2) * n as u32;
+        if !crate::scenario::create::installed_path_points(world, seat, capacity) {
+            return CANNOT_DO;
+        }
+        OK
+    });
+    if reason != OK {
+        return result(l, reason, 0, 0);
     }
-    let first = (points[0].0 as i32) * 10000 + points[0].1 as i32;
+    for &(x, y) in points.iter() {
+        run(
+            &g,
+            s,
+            &message(EEMessageID::kMessageAddPatrolPoint, Execution::Selection, &[V::P(x as f32, y as f32)]),
+            true,
+        );
+    }
+    let first = points[0].0 * 10000 + points[0].1;
     done(l, &g, s, "patrol", n, first)
 }
 
