@@ -1063,12 +1063,12 @@ impl PathManager {
                 quiet = Some(result);
                 None
             }
-            ControlFlow::Continue(step) => Some(step),
+            ControlFlow::Continue(step) => Some((step, world.tile_searches.short_lifetime())),
         });
-        let Some(step) = step else { return quiet };
+        let Some((step, lifetime)) = step else { return quiet };
         let pool = self.pool;
         let result = self.resume_after(host, generation.clone(), saved, |host| {
-            try_short_path(host, request, step, Some(&generation))
+            try_short_path(host, request, step, Some((&generation, &lifetime)))
         });
         if self.retired() || self.pool != pool {
             None

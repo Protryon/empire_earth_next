@@ -128,7 +128,7 @@ pub(super) trait Machine: Sized {
         })?;
         if let Some((h, machine, capture, origin)) = pending {
             machine.emit(capture);
-            machine.publish(owner, origin, Some(h), |_, _| ());
+            machine.publish(owner, origin, Some(h), |_, _| ())?;
         }
         Some(answer)
     }

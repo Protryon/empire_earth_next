@@ -807,10 +807,17 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
     pub(super) bounded: u64,
+    // A reset can retire a bounded search even while ASRN owns its
+    // machine. The installation remains live across that reset.
+    short_lifetime: Option<Arc<()>>,
     machines: Pool<PathSearch>,
 }
 
 impl Searches {
+    pub(super) fn short_lifetime(&mut self) -> std::sync::Weak<()> {
+        Arc::downgrade(self.short_lifetime.get_or_insert_with(|| Arc::new(())))
+    }
+
     pub(super) fn grow_limit(&mut self, h: u64) {
         self.machines.get_mut(h).expect("live path search handle").grow_limit();
     }
@@ -820,6 +827,7 @@ impl Searches {
     /// and a nested search can immediately install another bounded machine.
     pub(super) fn retire_bounded(world: &mut crate::World) -> Option<(crate::units::FinalRelease, PathSearch)> {
         let searches = &mut world.tile_searches;
+        searches.short_lifetime = None;
         let handle = std::mem::take(&mut searches.bounded);
         let (_, mut machine) = searches.machines.take(handle)?;
         debug_assert!(machine.bounded);
@@ -1006,6 +1014,7 @@ fn run_search<T: TileWorld>(
 
 #[derive(Default)]
 struct TileRun {
+    restored: bool,
     running: bool,
     accepted: bool,
     steps: i64,
@@ -1026,7 +1035,15 @@ fn run_detached<T: TileWorld>(
         |world| origin.matches(world).then_some((h, machine)),
         |world, s| {
             let cap = s.expand(world, setup);
-            (TileRun { running: s.m.found, accepted: !s.goal().flags[FAILED], steps: s.m.steps.into() }, cap)
+            (
+                TileRun {
+                    restored: true,
+                    running: s.m.found,
+                    accepted: !s.goal().flags[FAILED],
+                    steps: s.m.steps.into(),
+                },
+                cap,
+            )
         },
     )
     .unwrap_or_default()
@@ -1220,6 +1237,7 @@ fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
             let searches = &mut sim.tile_searches;
             let current = searches.bounded;
             if map.is_none() {
+                searches.short_lifetime = None;
                 searches.bounded = 0;
             }
             if let Some(old) = searches.machines.take(current) {
@@ -1411,7 +1429,8 @@ pub trait Bounded {
         window: Option<MarginWindow>,
     );
     fn bounded_window(&mut self, tiles: [Tile; 2], budget: BoundedBudget) -> i32;
-    fn run_bounded(&mut self, bounds: Option<EePathBounds>);
+    /// False when a callback replaced the arena and this search was discarded.
+    fn run_bounded(&mut self, bounds: Option<EePathBounds>) -> bool;
     fn short_result(&mut self, machine: u64, unit: u64) -> (bool, Tile);
     fn reset_bounded(&mut self);
     fn bounded_path(&mut self, include_visited: bool) -> (Vec<TilePoint>, Vec<TilePoint>);
@@ -1480,7 +1499,7 @@ impl<T: TileWorld> Bounded for T {
             limit
         })
     }
-    fn run_bounded(&mut self, bounds: Option<EePathBounds>) {
+    fn run_bounded(&mut self, bounds: Option<EePathBounds>) -> bool {
         run_search(
             self,
             None,
@@ -1491,7 +1510,8 @@ impl<T: TileWorld> Bounded for T {
                 }
             },
             |_| {},
-        );
+        )
+        .restored
     }
     fn short_result(&mut self, machine: u64, unit: u64) -> (bool, Tile) {
         configure(self.session(), None, |world, current| {
