@@ -57,41 +57,50 @@ pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::
     (floor(last.x), floor(last.y))
 }
 
-/// Candidate lists are built in reverse roster order. The random stream
-/// travels with a tie so tracing a draw never holds a World borrow.
-pub enum Membership<D> {
+pub enum Membership {
     Rejected,
     Present,
     NewHerd { animal: i32, id: u16 },
     NewTown(u64),
     Merge { town: u64, candidates: Vec<u64> },
     Join(u64),
-    Draw(Vec<u64>, D),
 }
 
-pub(super) fn herd_choice<D>(
+/// Keep only candidate IDs, in reverse roster order. Resolve a tie after
+/// releasing the roster so a trace callback can change the current herds.
+pub struct HerdTie(Vec<u64>);
+pub type AreaChoice = std::ops::ControlFlow<Membership, HerdTie>;
+
+impl HerdTie {
+    pub(super) fn choose(self, draw: impl FnOnce(i32) -> i32) -> Membership {
+        let index = draw(self.0.len() as i32 - 1);
+        Membership::Join(self.0.get(index as usize).copied().unwrap_or(0))
+    }
+}
+
+pub(super) fn herd_choice(
     herds: &[u64],
     unit: u64,
     holder: u64,
     mut can_take: impl FnMut(u64) -> bool,
     mut contains: impl FnMut(u64, u64) -> bool,
-    draw: impl FnOnce() -> D,
-) -> Option<Membership<D>> {
+) -> Option<AreaChoice> {
+    use std::ops::ControlFlow::{Break, Continue};
     let mut candidates = Vec::new();
     for &herd in herds.iter().rev() {
         if can_take(herd) {
             candidates.push(herd)
         }
         if contains(herd, unit) {
-            return Some(Membership::Present);
+            return Some(Break(Membership::Present));
         }
     }
     Some(match candidates.as_slice() {
         [] => return None,
-        [only] => Membership::Join(*only),
+        [only] => Break(Membership::Join(*only)),
         _ => match candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder)) {
-            Some(h) => Membership::Join(h),
-            None => Membership::Draw(candidates, draw()),
+            Some(h) => Break(Membership::Join(h)),
+            None => Continue(HerdTie(candidates)),
         },
     })
 }
@@ -99,12 +108,21 @@ pub(super) fn herd_choice<D>(
 /// Roster edits and decisions with no intervening draw or unit callback.
 pub trait AreaRoster {
     type Patrol;
-    type Draw;
     fn unassigned(&self, kind: AreaKind) -> Vec<u64>;
     fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)>;
     fn town_tile(&self, unit: u64) -> Option<(i32, i32)>;
     fn town_accepts(&mut self, town: u64, unit: u64) -> bool;
-    fn herd_choice(&mut self, unit: u64) -> Membership<Self::Draw>;
+    fn herd_choice(&mut self, unit: u64) -> AreaChoice;
+
+    fn plan_member(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> AreaChoice {
+        if let Some(area) = pending {
+            self.append(kind, area);
+        }
+        match kind {
+            Town => std::ops::ControlFlow::Break(self.towns_for(unit)),
+            Herd => self.herd_choice(unit),
+        }
+    }
     fn animal(&self, unit: u64) -> bool;
     fn herd_has(&self, herd: u64, unit: u64) -> bool;
     fn tiles(&self, area: u64) -> i32;
@@ -119,7 +137,7 @@ pub trait AreaRoster {
     fn new_town(&mut self, unit: u64) -> u64;
 
     fn append(&mut self, kind: AreaKind, area: u64);
-    fn towns_for(&mut self, unit: u64) -> Membership<Self::Draw> {
+    fn towns_for(&mut self, unit: u64) -> Membership {
         if self.town_tile(unit).is_none() {
             return Membership::Rejected;
         }
@@ -151,10 +169,9 @@ pub trait AreaRoster {
 
 pub trait Areas {
     type Patrol;
-    type Draw;
-    type Records<'w>: AreaRoster<Draw = Self::Draw, Patrol = Self::Patrol>;
+    type Records<'w>: AreaRoster<Patrol = Self::Patrol>;
     fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R;
-    fn draw(&mut self, source: Self::Draw, hi: i32) -> i32;
+    fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership;
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool;
     fn remove(&mut self, kind: AreaKind, area: u64, unit: u64);
     fn create_herd(&mut self, animal: i32, id: u16) -> u64;
@@ -251,15 +268,7 @@ pub trait Areas {
         let mut pending = None;
         let mut added = false;
         for &unit in units.iter().rev() {
-            let choice = self.roster(|r| {
-                if let Some(area) = pending.take() {
-                    r.append(kind, area)
-                }
-                match kind {
-                    Town => r.towns_for(unit),
-                    Herd => r.herd_choice(unit),
-                }
-            });
+            let choice = self.membership(kind, unit, pending.take());
             let area = match choice {
                 Membership::Rejected => {
                     added = false;
@@ -282,12 +291,6 @@ pub trait Areas {
                 }
                 Membership::Join(area) => {
                     added = self.add(kind, area, unit);
-                    continue;
-                }
-                Membership::Draw(candidates, source) => {
-                    let i = self.draw(source, candidates.len() as i32 - 1);
-                    let herd = candidates.get(i as usize).copied().unwrap_or(0);
-                    added = self.add(Herd, herd, unit);
                     continue;
                 }
                 Membership::Merge { town, candidates } => {
