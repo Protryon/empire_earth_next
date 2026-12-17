@@ -1217,7 +1217,7 @@ impl uu_reads::VolcanoSite {
         let z = source.physical_model.location.z();
         block_ring_in(world, 0, self.square, tiles, false, true);
         self.order_ring(tiles);
-        let map = super::rec::MapSource::Published.select(world)?;
+        let map = super::rec::MapSource::Order.select(world)?;
         let mut reader = super::uu_cases::View(world);
         for &[x, y] in tiles.iter() {
             if !map.tile(i64::from(x as u32), i64::from(y as u32)).is_some_and(|tile| tile.is_units_empty()) {
