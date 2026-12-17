@@ -1,6 +1,6 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
 //! supplies class definitions and the AI script.
-use super::{climate::Climate, opponent::Opponent, Driver};
+use super::{climate::Climate, opponent::Opponent, physics::WORKER, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
     ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, UnitArchive,
@@ -45,8 +45,6 @@ use std::io;
 fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
-
-const WORKER: SavedUnitId = SavedUnitId::new(0x0100_0067);
 
 const DESTINATION: [f32; 3] = [10.5, 9.5, 0.];
 
@@ -315,9 +313,43 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
     });
 }
 
+// Check identities inside each session. Equal bytes alone cannot tell us
+// that a command reached the correct group, or that the formation is shared.
+fn check_selection(world: &ee_sim::World, tick: u32) {
+    use ee_sim::formations::units::formation_fields_in;
+    let player = &world.player(WORKER.player().unwrap()).unwrap().objects;
+    let active = world.groups().get_raw(player.mActiveGroup.raw() as u64).unwrap();
+    let hotkey = player.mGroups[3].raw() as u64;
+    let saved = world.groups().get_raw(hotkey).unwrap();
+    let worker = world.units().get_by_saved(WORKER).unwrap().as_handle();
+    if tick >= 9 {
+        assert_eq!(saved.units, [worker], "saved worker at tick {tick}");
+    } else {
+        assert!(saved.units.is_empty());
+    }
+    if tick < 7 || (10..14).contains(&tick) {
+        assert!(active.units.is_empty(), "cleared selection at tick {tick}");
+        return;
+    }
+    assert_eq!(active.units, [worker], "network selection at tick {tick}");
+    if tick >= 9 {
+        assert_eq!(active.saved_group, hotkey, "hotkey link at tick {tick}");
+    }
+    if tick >= 15 {
+        assert_eq!(active.formation, saved.formation, "shared formation at tick {tick}");
+        let shape = formation_fields_in(world, saved.formation);
+        assert_eq!(shape.mType, if tick < 25 { 6 } else { 2 }, "formation command at tick {tick}");
+    }
+}
+
 /// Independent expectations catch a regression common to both processes.
 pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
-    assert_eq!(state.cursor.selection[1], if tick < 7 { 0 } else { 7 });
+    let selection = match tick {
+        0..=6 => 0,
+        10..=13 => 8,
+        _ => 7,
+    };
+    assert_eq!(state.cursor.selection[1], selection);
     let clock = &driver.store.shared().clock;
     assert!(clock.snapshot().is_none());
     assert_eq!(clock.saved().mCurrentTick, tick);
@@ -329,6 +361,7 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
     state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
         check_walk(world, tick);
+        check_selection(world, tick);
         let terminal = tick == END;
         assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -519,6 +552,7 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
         }
         if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {
             replay = MatchRun::load(&actual)?;
+            replay.driver.store.inspect(|world| check_selection(world, tick));
             assert_eq!(checksum, replay.lockstep(tick), "network checksum immediately after restoring tick {tick}");
         }
     }
@@ -526,7 +560,7 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
 }
 
 #[test]
-fn admitted_batches_alone_restore_the_moving_worker_and_opponent_trade() {
+fn admitted_batches_restore_worker_selection_formation_and_opponent_trade() {
     verify_server(40).unwrap();
 }
 
