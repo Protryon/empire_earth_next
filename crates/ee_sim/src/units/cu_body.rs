@@ -208,6 +208,7 @@ pub trait UnitProperties {
     fn patrol_dereference(&mut self, unit: u64, group: u64);
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64);
+    #[cfg(test)]
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64);
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64);
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64);
@@ -384,7 +385,7 @@ pub trait UnitActions {
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     #[cfg(test)]
     fn take_over_load(&mut self, unit: u64, other: u64);
-    fn create_remains_unit(&mut self, unit: u64);
+    fn try_create_remains(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
@@ -1026,15 +1027,20 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     }
     h.cancel_paths(unit);
     h.drop_path(unit);
-    let traffic = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
-    if traffic != 0 {
-        if h.is_air_base(unit) {
-            h.atc_remove_airport(unit, traffic);
-        } else {
-            h.atc_remove_cargo(unit, traffic);
+    #[cfg(not(test))]
+    super::atc::lose_unit(h.world_owner(), unit);
+    #[cfg(test)]
+    {
+        let traffic = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
+        if traffic != 0 {
+            if h.is_air_base(unit) {
+                h.atc_remove_airport(unit, traffic);
+            } else {
+                h.atc_remove_cargo(unit, traffic);
+            }
         }
+        h.write_record(unit, Change::Field(Field::ClearCollision));
     }
-    h.write_record(unit, Change::Field(Field::ClearCollision));
     h.start_action(unit, if killed { 6000 } else { 6003 });
     h.action_changed(unit);
     let next = h.read_record(unit, Query::NextPart) as u64;
@@ -1043,9 +1049,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     }
     if !suppress {
         h.try_spawn_on_death(unit);
-        if h.read_record(unit, DeathObject::Remains) {
-            h.create_remains_unit(unit);
-        }
+        h.try_create_remains(unit);
     }
     #[cfg(not(test))]
     super::cu_cargo::release_passenger(h, None, unit);
@@ -1280,22 +1284,25 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.release_sound(unit);
     }
     h.unit_remove(unit);
-    if !h.is_land_building(unit)
-        || h.read_record(unit, Query::Built) != 0
-        || (h.read_record(unit, RemovingWorld) && h.read_record(unit, Query::Foundation) != 0)
-    {
+    if h.read_record(unit, UnloadButtons) {
         h.unload_buttons(unit);
     }
     h.write_record(unit, Change::Field(Field::Foundation(false)));
 }
 
 #[derive(Clone, Copy)]
-struct RemovingWorld;
+struct UnloadButtons;
 
-impl RecordQuery for RemovingWorld {
+impl RecordQuery for UnloadButtons {
     type Value = bool;
     fn resolve(self, world: &crate::World, unit: u64) -> bool {
-        Query::WorldClearing.resolve(world, unit) != 0 || world.shared.shutting_down()
+        let building = super::rec::unit_and_class_in(world, unit)
+            .and_then(|(_, class)| class)
+            .is_some_and(|class| super::cls_dispatch::is_land_building(class.fields.mCategory as usize));
+        !building
+            || Query::Built.get(world, unit) != 0
+            || ((Query::WorldClearing.get(world, unit) != 0 || world.shared.shutting_down())
+                && Query::Foundation.get(world, unit) != 0)
     }
 
     #[cfg(test)]
@@ -1304,8 +1311,11 @@ impl RecordQuery for RemovingWorld {
         peer: Option<u64>,
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> bool {
-        Query::WorldClearing.recorded(peer, &mut read) != 0
-            || read(crate::units::cu_records::Trace::ShuttingDown, 0, 0) != 0
+        use super::cu_records::Trace;
+        read(Trace::IsLandBuilding, 0, 0) == 0
+            || Query::Built.recorded(peer, &mut read) != 0
+            || ((Query::WorldClearing.recorded(peer, &mut read) != 0 || read(Trace::ShuttingDown, 0, 0) != 0)
+                && Query::Foundation.recorded(peer, read) != 0)
     }
 }
 

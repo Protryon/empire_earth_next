@@ -554,8 +554,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn take_over_load(&mut self, unit: u64, other: u64) {
         self.record(Trace::TakeOverLoad, unit, other, 0, 0, &mut [0.0; 4]);
     }
-    fn create_remains_unit(&mut self, unit: u64) {
-        self.record(Trace::CreateRemainsUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+    fn try_create_remains(&mut self, unit: u64) {
+        if self.read_record(unit, super::DeathObject::Remains) {
+            self.record(Trace::CreateRemainsUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+        }
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         self.record(Trace::IgnoreTarget, unit, target, 0, 0, &mut [0.0; 4]);
