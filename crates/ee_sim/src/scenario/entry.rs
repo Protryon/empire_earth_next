@@ -107,7 +107,12 @@ pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScen
 }
 
 #[cfg(not(test))]
+#[path = "offline.rs"]
+mod offline;
+#[cfg(not(test))]
 pub use game::*;
+#[cfg(not(test))]
+pub use offline::Offline;
 
 #[cfg(not(test))]
 pub mod game {
@@ -150,8 +155,6 @@ pub mod game {
         fn letterbox_out();
         fn letterbox_in();
         fn fade_in();
-        fn save_game_speed() -> f32;
-        fn restore_game_speed();
         fn close_main_form();
         fn ui_state(state: u32);
         fn cursor_lock(locked: bool);
@@ -218,7 +221,8 @@ pub mod game {
             G::restore_camera(self.scene.session(), self.manager);
         }
         fn restore_game_speed(&mut self) {
-            G::restore_game_speed()
+            let speed = self.world().fields().get().mSavedGameSpeed;
+            self.scene.change_speed::<G>(speed);
         }
         fn form_ui_state(&mut self, state: u32) {
             G::ui_state(state)
@@ -239,7 +243,9 @@ pub mod game {
             G::stop_sounds()
         }
         fn save_game_speed(&mut self) {
-            G::save_game_speed();
+            let view = self.world();
+            let speed = view.game_speed();
+            v::put_rec(view.fields(), |fields| fields.mSavedGameSpeed = speed);
         }
         fn close_main_form(&mut self) {
             G::close_main_form()
@@ -711,8 +717,8 @@ pub mod game {
         id
     }
 
-    /// A startup retains only the published view and callback resources.
-    /// The caller owns the manager cursors and borrows the store between calls.
+    /// A startup retains the published view and the owning session. Media
+    /// preparation is optional and may change the manager before replay.
     pub struct Startup<'w> {
         scene: v::ScenarioContext<'w>,
         ctx: EeScenarioHostContext,
@@ -734,8 +740,14 @@ pub mod game {
         ) -> Option<crate::scenario::manager::EeScenarioUnitClassMedia> {
             candidate.resolve(&mut host::<G>(&mut self.ctx, self.scene))
         }
-        pub fn replay<G: ScenarioGame>(&self, effect: mc::ScheduledEffect) {
-            execute_effect::<G>(self.scene, effect, false);
+        /// Resolve the manager after media preparation, then replay the
+        /// original slots. Each action runs outside the store borrow and
+        /// may replace a later entry before the next slot is read.
+        pub fn apply_pending<G: ScenarioGame>(&self) {
+            let mut replay = mc::PendingReplay::new(self.manager());
+            while let Some(effect) = self.scene.owner().update(|world| replay.resume(world.scenario_mut())) {
+                execute_effect::<G>(self.scene, effect, false);
+            }
         }
     }
     // -------------------------------------------------------------------------------------------- the area

@@ -75,6 +75,46 @@ fn ambient_weather(has_environment: bool, enabled: bool, apply: impl FnOnce(bool
     }
 }
 
+/// Rotate the original light vectors in order, retaining the game's
+/// single-precision constants at each step.
+fn daylight(hour: f32) -> (ee_base::math::types::GeVector, ee_base::math::types::GeVector) {
+    use ee_base::math::{
+        transform::RotationOrder,
+        types::{GeTransformation, GeVector},
+    };
+    let mut turn = GeTransformation::IDENTITY;
+    turn.set_orientation(RotationOrder::Ypr, 0., 0., hour * std::f32::consts::TAU);
+    let sun = turn.apply_vector(GeVector::new(-1., 0., 0.));
+    let moon = GeVector::new(-sun.x, -sun.y, -sun.z);
+    turn.set_orientation(RotationOrder::Ypr, 0., 0.62831855, 0.);
+    let sun = turn.apply_vector(sun);
+    let moon = turn.apply_vector(moon);
+    turn.set_orientation(RotationOrder::Ypr, std::f32::consts::FRAC_PI_4, 0., 0.);
+    (turn.apply_vector(sun), turn.apply_vector(moon))
+}
+
+#[cfg(test)]
+#[test]
+fn daylight_keeps_opposite_directions_across_the_full_day() {
+    for hour in [0., 0.25, 0.5, 0.75, 1.] {
+        let (sun, moon) = daylight(hour);
+        assert_eq!([sun.x, sun.y, sun.z], [-moon.x, -moon.y, -moon.z]);
+    }
+}
+
+#[cfg(not(test))]
+impl super::world_views::ScenarioContext<'_> {
+    pub(super) fn change_speed<G: super::entry::ScenarioGame>(self, speed: f32) {
+        let view = self.view.expect("active scenario");
+        let clock = &self.session().shared.clock;
+        let rate = G::tick_rate(clock, view.game_speed());
+        super::world_views::put_rec(view.rts(), |rts| rts.mGameSpeed = speed);
+        if rate != 0 {
+            clock.set_rate(rate, speed);
+        }
+    }
+}
+
 #[cfg(not(test))]
 impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHost<'_, G> {
     fn current_player(&mut self) -> i32 {
@@ -98,7 +138,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
                     posted = Some(message.post());
                 }
             },
-            |won, slot| G::remove_player(self.scene.owner(), won, slot),
+            |won, slot| G::remove_player(self.scene.owner(), self.scene.view.expect("active scenario"), won, slot),
         );
     }
 
@@ -141,7 +181,16 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
         award_points(
             player,
             points,
-            G::add_civilization_points,
+            |slot, amount| {
+                self.scene.edit(|mut edit| {
+                    if let Some(player) = edit.player(slot.into()) {
+                        let civ = &mut player.civilization;
+                        civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount as u32);
+                        civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount as u32);
+                        civ.mNoPointsAdded = false;
+                    }
+                })
+            },
             G::blink_civilization,
             G::scenario_sound,
             G::play_scenario_sound,
@@ -156,7 +205,13 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_time_of_day(&mut self, hour: f32) {
-        G::set_time_of_day(hour);
+        let view = self.scene.view.expect("active scenario");
+        let (sun, moon) = daylight(hour);
+        super::world_views::put_rec(view.fields(), |fields| {
+            fields.mTimeOfDay = hour;
+            fields.mSunDirection = sun;
+            fields.mMoonDirection = moon;
+        });
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool) {
@@ -166,7 +221,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_game_speed(&mut self, speed: f32) {
-        G::set_game_speed(speed);
+        self.scene.change_speed::<G>(speed);
     }
 
     fn set_ambient_weather(&mut self, enabled: bool) {
