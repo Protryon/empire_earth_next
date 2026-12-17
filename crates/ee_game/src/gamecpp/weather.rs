@@ -21,7 +21,7 @@ use ee_base::fs::ResultCode as _;
 use ee_render::gfx::effect_obj::EffectId;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::effect_storm::ArchivedStorm;
-use ee_render::gfx::manager_obj::{ee_gfx_manager_find, EeGfxEffectManager};
+use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
 /// `kGraphicEffectRain`, `kGraphicEffectSnow`.
 const EFFECT_RAIN: i64 = 0x54;
@@ -189,14 +189,10 @@ fn storm_load(s: P, f: Pf) -> i32 {
 /// A dangling archive link is still invalid, as in older saves.
 pub(super) fn restore_geometry(manager: P, effects: P) {
     let Some(env) = owner(manager) else { return };
-    let source = if effects == 0 {
-        std::ptr::null_mut()
-    } else {
-        *super::records::at_head_mut::<*mut EeGfxEffectManager>(effects, 0)
-    };
+    let source = super::fx_world::manager_in(effects);
     for s in env.storm_handles(manager) {
         let storm = sm(s);
-        let archived = if source.is_null() { None } else { ee_gfx_manager_find(source, storm.archive_handle) };
+        let archived = source.and_then(|m| m.find(storm.archive_handle));
         let restored = archived.and_then(|archived| {
             ee_render::gfx::effect_obj::with_record(archived, |record| {
                 if !ee_render::gfx::effect_weather::is_weather(record.kind) {
@@ -578,9 +574,7 @@ pub fn ee_gamecpp_env_repair(world: &dyn ee_sim::world::game_hooks::GameWorld, m
             delete_storm(world, s);
             env.remove_storm(m, i);
         } else {
-            let manager = super::fx_world::current();
-            let visual =
-                if manager.is_null() { None } else { super::records::ref_of(manager).visual(sm(s).archive_handle) };
+            let visual = super::fx_world::current().and_then(|m| m.visual(sm(s).archive_handle));
             attach_visual(s, visual);
         }
     }
