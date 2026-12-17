@@ -1449,7 +1449,7 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.calls += 1;
         self.reset(h);
     }
-    fn release_graph(&mut self, h: u64, _: bool) {
+    fn release_graph(&mut self, h: u64) {
         self.calls += 1;
         self.note(Event::GraphRelease);
         self.reset(h);
