@@ -67,6 +67,52 @@ pub struct NativePlayer {
     pub unit_count: u32,
 }
 
+/// One player's decoded roster, in the native bucket order. The global
+/// and player chain orders remain in the separate world chunk. No partial
+/// player is published if a unit has a goal that cannot be staged.
+pub struct StagedPlayer {
+    pub player: NativePlayer,
+    pub units: Vec<(NativeUnitBase, Option<Box<super::NativeComplex>>)>,
+    pub observer: bool,
+    pub goal_counter: u32,
+    pub has_tech_tree: bool,
+}
+
+impl StagedPlayer {
+    /// Start just after NativeSeats, or at the next controller type. On
+    /// success the next section is the player's tech tree if present, or
+    /// the population limit otherwise.
+    pub fn read(
+        bytes: &mut &[u8],
+        version: (u32, u32),
+        catalog: &NativeCatalog,
+        expected: PlayerId,
+        roster: &[SavedUnitId],
+    ) -> Result<Self, &'static str> {
+        if !((0, 283)..=crate::save_versions::CURRENT).contains(&version) {
+            return Err("unsupported native player version");
+        }
+        let mut tail = *bytes;
+        let player = NativePlayer::read(&mut tail, catalog)?;
+        if player.player != expected {
+            return Err("unexpected player ID");
+        }
+        let mut buckets = player.units(roster, catalog)?;
+        let mut units = Vec::new();
+        while let Some(base) = buckets.read_base(&mut tail)? {
+            let record =
+                if base.complex { Some(Box::new(super::NativeComplex::read(&mut tail, version)?)) } else { None };
+            units.push((base, record));
+        }
+        let mut file = NativeFields(tail);
+        let observer = file.flag()?;
+        let goal_counter = file.number()?;
+        let has_tech_tree = file.flag()?;
+        *bytes = file.0;
+        Ok(Self { player, units, observer, goal_counter, has_tech_tree })
+    }
+}
+
 impl NativePlayer {
     /// Read the controller, upgrades and RTS header at a current native
     /// player boundary. Leave the first hash bucket for the unit reader.
@@ -268,7 +314,20 @@ mod tests {
         words(&mut data, &[3, 0.75f32.to_bits(), 421, 0]);
         words(&mut data, &[0; 126]);
         data.push(1); // observer flag
-        let mut input = data.as_slice();
+        words(&mut data, &[391]);
+        data.extend([1, 55]);
+        let mut tail = data.as_slice();
+        let owner = PlayerId::new(1).unwrap();
+        let id = SavedUnitId::new(0x01000001);
+        let saved = StagedPlayer::read(&mut tail, (0, 285), &catalog, owner, &[id]).unwrap();
+        assert_eq!(tail, &[55]);
+        assert_eq!(saved.units[0].0.id, id);
+        assert!(saved.observer && saved.has_tech_tree);
+        assert_eq!(saved.goal_counter, 391);
+        let mut truncated = &data[..data.len() - 3];
+        assert!(StagedPlayer::read(&mut truncated, (0, 285), &catalog, owner, &[id]).is_err());
+        assert_eq!(truncated.len(), data.len() - 3);
+        let mut input = &data[..data.len() - 6];
         let player = NativePlayer::read(&mut input, &catalog).unwrap();
         assert!(player.computer);
         assert_eq!(player.name, b"abc");

@@ -35,7 +35,7 @@ pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
 
 #[path = "native_player.rs"]
 mod native_player;
-pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade};
+pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
 
 #[path = "native_roster.rs"]
 mod native_roster;
