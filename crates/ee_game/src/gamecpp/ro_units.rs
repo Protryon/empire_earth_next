@@ -58,15 +58,16 @@ pub(super) fn unit_opacity(
         Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale))
     })
     .expect("a unit");
-    ee_render::gfx::fill::unit_opacity_from_facts(
+    let seen = ee_render::gfx::fill::unit_opacity_from_facts(
         &facts,
         || camera.free(),
         cinematic,
         orthographic,
         &viewport,
         &mut Opacity,
-        opacity,
-    )
+    );
+    *opacity = seen.opacity;
+    seen.translucent
 }
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
