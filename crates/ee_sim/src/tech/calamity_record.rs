@@ -239,7 +239,7 @@ impl CastOrder {
     /// Rejected orders still produce CALC unless the database is unloaded.
     pub fn issue(self, world: &mut crate::World) -> CastAdmission {
         let Some(classes) = world.shared.environment.calamities.classes.read().unwrap().clone() else {
-            return CastAdmission::Rejected;
+            return CastAdmission { accepted: false, pending: None };
         };
         let cast = classes.get(self.class as usize).copied().flatten().and_then(|class| self.resolve(world, class));
         let start = CalamityStart { order: self, classes, cast };
@@ -251,7 +251,7 @@ impl CastOrder {
         if let Some((row, _, _)) = start.request(&db) {
             let class = start.classes[row as usize].unwrap();
             if class.kind == kind::CONSCRIPTION {
-                return CastAdmission::Conscription(start);
+                return CastAdmission { accepted: true, pending: Some(start) };
             }
             if matches!(class.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
                 debug_assert!(class.assets().next().is_none());
@@ -266,11 +266,7 @@ impl CastOrder {
         } else if db.recording.active() {
             world.observe_calamity(CastObservation { start, active: None });
         }
-        if cast.is_some() {
-            CastAdmission::Issued
-        } else {
-            CastAdmission::Rejected
-        }
+        CastAdmission { accepted: cast.is_some(), pending: None }
     }
 }
 
@@ -280,19 +276,18 @@ use crate::world::game_hooks::{Access, GameWorld};
 /// and apply effects that themselves need the world.
 #[must_use]
 #[derive(Debug, PartialEq)]
-pub enum CastAdmission {
-    Rejected,
-    Issued,
-    Conscription(CalamityStart),
+pub struct CastAdmission {
+    accepted: bool,
+    pending: Option<CalamityStart>,
 }
 
 impl CastAdmission {
     pub fn accepted(&self) -> bool {
-        !matches!(self, Self::Rejected)
+        self.accepted
     }
 
     pub fn finish(self, owner: &dyn GameWorld) -> bool {
-        let Self::Conscription(start) = self else { return self.accepted() };
+        let Some(start) = self.pending else { return self.accepted };
         let Some((db, mut prepared)) = owner.update(|world| {
             let db = world.shared.environment.calamities.clone();
             let cast = start.begin(world)?.bind_target(world);
@@ -342,7 +337,7 @@ pub enum OrderObservation {
 }
 
 impl OrderObservation {
-    pub fn emit(self, owner: &dyn GameWorld) {
+    fn emit(self, owner: &dyn GameWorld) {
         if matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. }) {
             owner.update(|world| world.observe_order(self));
         }
