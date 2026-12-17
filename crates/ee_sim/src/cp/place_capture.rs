@@ -213,7 +213,7 @@ pub(crate) fn scope_end_in(
 }
 
 impl EeCpPlaceScope {
-    pub(super) fn finish_event(mut self, world: &crate::World) {
+    pub(crate) fn finish_event(mut self, world: &crate::World) {
         debug_assert!(self.events);
         self.owner.with_placement(|scopes| scopes.leave(true, std::thread::current().id()));
         if let Some(player) = super::Owner::Installed(self.player).select_in(world) {
