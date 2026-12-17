@@ -2,7 +2,10 @@
 //! the game map loader's diamond. Save those tiles directly, followed by
 //! the production terrain mesh (when present) and continent-region block.
 //! The latter owns the column-major AI values and all routing links.
-use super::sections::{put_bytes, Reader};
+use super::{
+    sections::{put_bytes, Reader},
+    UnitArchive,
+};
 use crate::{
     astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable},
@@ -17,6 +20,9 @@ use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
 use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EETM\x01";
+// Version 2 adds a region size and whether the unit archive owns placement.
+// Keep the original bytes when neither is present.
+const SPATIAL: &[u8] = b"EETM\x02";
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// The grid is decoded before installation. Region indices bind to new
@@ -81,15 +87,29 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
 }
 
 impl<'a> TerrainArchive<'a> {
-    /// Save a dense row-major map installed with StormTerrain. Unit occupancy
-    /// and building images need their own restoration and are rejected here.
+    /// Save a dense row-major map installed with StormTerrain. Terrain alone
+    /// cannot restore placement, so reject any occupied lists.
     pub fn save(world: &World) -> Result<Vec<u8>> {
+        Self::save_grid(world, false)
+    }
+
+    /// UnitArchive is the sole owner of placement order. Revalidate it on
+    /// the same borrow that supplies the terrain before omitting those lists.
+    pub fn save_with_units(world: &World, units: &UnitArchive) -> Result<Vec<u8>> {
+        let occupied = units.placement_dimensions().is_some();
+        if occupied && (units.player().is_some() || UnitArchive::capture(world)? != *units) {
+            return Err("occupied terrain requires a matching full unit archive");
+        }
+        Self::save_grid(world, occupied)
+    }
+
+    fn save_grid(world: &World, occupied: bool) -> Result<Vec<u8>> {
         if WorldView::from_world(world).is_some() || world.path_manager.is_none() {
             return Err("expected standalone terrain");
         }
         let map = world.map().ok_or("missing map")?;
         let terrain = search_terrain(world).ok_or("missing storm terrain")?;
-        let (_, count) = layout(map)?;
+        let (side, count) = layout(map)?;
         if map.grid_len() != count
             || map.tile_array_len() != count
             || map.fields.mNextTile as usize != count
@@ -100,7 +120,35 @@ impl<'a> TerrainArchive<'a> {
             return Err("expected a complete generated grid");
         }
         routes(world, terrain)?;
-        let mut out = MAGIC.to_vec();
+        if !occupied
+            && (world.units().chain_first.is_some()
+                || world.units().entries().any(|(_, entry)| {
+                    let unit = &entry.unit;
+                    unit.rts.mTile.is_some() || unit.tile_node.is_some() || unit.rts.mTileNode.is_some()
+                }))
+        {
+            return Err("unit placement requires a full archive");
+        }
+        let region_size = if let Some(table) = map.unit_regions_ref() {
+            let size = table.size();
+            if size <= 0
+                || side.div_ceil(size as usize).pow(2) != table.count()
+                || (!occupied && (0..table.count()).any(|i| !table.at(i).unwrap().is_empty()))
+            {
+                return Err("invalid or unpaired combat regions");
+            }
+            size
+        } else {
+            0
+        };
+        let mut out = if occupied || region_size != 0 {
+            let mut header = SPATIAL.to_vec();
+            header.extend(region_size.to_le_bytes());
+            header.push(u8::from(occupied));
+            header
+        } else {
+            MAGIC.to_vec()
+        };
         let r = &map.rts;
         let f = &map.fields;
         for v in [r.mF1955F4, r.mF1955F8, r.mF1955FC] {
@@ -116,7 +164,7 @@ impl<'a> TerrainArchive<'a> {
         for i in 0..count {
             let t = map.tile_by_grid_index(i).ok_or("missing generated tile")?;
             if !std::ptr::eq(t, map.tile_by_array_index(i).unwrap())
-                || !t.is_units_empty()
+                || (!occupied && !t.is_units_empty())
                 || !t.doppelgangers().is_empty()
                 || t.visibility_words().len() != map.words_per_tile()
                 || !t.height().is_finite()
@@ -145,7 +193,33 @@ impl<'a> TerrainArchive<'a> {
     }
 
     pub fn decode(bytes: &'a [u8]) -> Result<Self> {
-        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?);
+        Self::decode_grid(bytes, None)
+    }
+
+    /// Check the saved map dimensions before allocating empty spatial lists.
+    /// Install this terrain first, then attach units with UnitArchive::install
+    /// or UnitArchive::restore.
+    pub fn decode_with_units(bytes: &'a [u8], units: &UnitArchive) -> Result<Self> {
+        let dimensions = units.placement_dimensions();
+        if dimensions.is_some() && units.player().is_some() {
+            return Err("partial placement cannot populate saved terrain");
+        }
+        Self::decode_grid(bytes, dimensions)
+    }
+
+    fn decode_grid(bytes: &'a [u8], placement: Option<(usize, usize)>) -> Result<Self> {
+        let (mut input, region_size, occupied) = if let Some(payload) = bytes.strip_prefix(SPATIAL) {
+            let mut input = Reader(payload);
+            let size = i32::from_le_bytes(input.read()?);
+            let occupied = match input.read()? {
+                [0] if size > 0 => false,
+                [1] if size >= 0 => true,
+                _ => return Err("invalid terrain placement header"),
+            };
+            (input, size, occupied)
+        } else {
+            (Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?), 0, false)
+        };
         let mut map = Box::new(Map::new(f32::from_le_bytes(input.read()?)));
         let r = &mut map.rts;
         r.mF1955F8 = f32::from_le_bytes(input.read()?);
@@ -172,8 +246,14 @@ impl<'a> TerrainArchive<'a> {
             _ => return Err("invalid tile flag"),
         };
         let (size, count) = layout(&map)?;
+        if placement != occupied.then_some((size, region_size as usize)) {
+            return Err("terrain and unit placement disagree");
+        }
         if count > input.0.len() / (8 + 4 * map.words_per_tile()) {
             return Err("truncated terrain grid");
+        }
+        if region_size != 0 {
+            map.init_unit_regions((size as u32).div_ceil(region_size as u32), region_size);
         }
         map.reserve_tiles(count);
         map.reset_grid(count);
