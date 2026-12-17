@@ -1148,7 +1148,7 @@ impl Removal {
 
 /// Unloading leaves the slot in place while transformation and activity
 /// callbacks run. Dead passengers do not change the population.
-fn prepare_unload(step: UnitStep<'_>, index: usize) -> (u64, bool) {
+fn prepare_unload(step: &mut UnitStep<'_>, index: usize) -> (u64, bool) {
     let cargo = Query::Cargo(index).get(step.world, step.handle) as u64;
     let alive = long(Query::HitPoints.get(step.world, cargo)) > 0;
     if alive {
@@ -1164,12 +1164,14 @@ pub(super) enum CargoTransfer {
     Relink { old: u64, new: u64 },
 }
 
-enum TransferStep {
+enum TransferStep<'a> {
+    StartUnload { index: usize, location: &'a [[f32; 4]; 4] },
+    OnGround { passenger: Landing, location: &'a [[f32; 4]; 4] },
     Begin(CargoTransfer),
     Remove { transport: Option<u64>, cargo: u64, kind: Removal },
     Unload(Landing, UnloadPhase),
     ReleaseUnloaded { cargo: u64, retained: bool },
-    Unloaded(bool),
+    Unloaded(Option<u64>),
     ReleaseReplaced { old: u64, index: usize, new: u64 },
     ReleasePassenger { cargo: u64, swap: Option<Swap> },
     ReleaseContainer { cargo: u64, swap: Option<Swap> },
@@ -1179,7 +1181,8 @@ enum TransferStep {
     Done,
 }
 
-enum TransferCallback {
+enum TransferCallback<'a> {
+    Place { cargo: u64, location: &'a [[f32; 4]; 4], lift: Option<f32> },
     Release(super::cu_records::FinalRelease),
     Panel(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
     Idle(u64),
@@ -1200,6 +1203,22 @@ enum UnloadPhase {
 }
 
 impl Landing {
+    /// The placement callback may have changed either class or moved the
+    /// passenger to another tile. Sample the planet and altitude afterwards.
+    fn lift(self, step: &mut UnitStep<'_>) -> Option<f32> {
+        use super::cu_records::RecordQuery;
+        if Query::Class(ClassField::Domains).get(step.world, self.cargo) & MOVEMENT_AIR == 0 {
+            return None;
+        }
+        if let Some(key) = step.world.units().id_of_handle(self.cargo) {
+            super::uu_cloak::assign_planet(step.world, key);
+        }
+        let air_base = super::rec::unit_and_class_in(step.world, step.handle)
+            .and_then(|(_, c)| c)
+            .is_some_and(|c| c.fields.is_air_base());
+        (!air_base).then(|| FloatField::CruiseAltitude.resolve(step.world, self.cargo))
+    }
+
     fn automated_citizen(self, world: &crate::World) -> bool {
         citizen(Query::Class(ClassField::Category).get(world, self.cargo)) && Query::IsHuman.get(world, self.cargo) == 0
     }
@@ -1225,10 +1244,10 @@ impl CargoTransfer {
             Self::Relink { old, .. } => Some(old),
             _ => None,
         };
-        TransferStep::Begin(self).run(owner, unit, previous)
+        TransferStep::Begin(self).run(owner, unit, previous).is_some()
     }
 
-    fn prepare(self, step: &mut UnitStep<'_>) -> TransferStep {
+    fn prepare(self, step: &mut UnitStep<'_>) -> TransferStep<'static> {
         use super::cu_records::RecordQuery;
         match self {
             Self::Replace { old, new } => {
@@ -1255,14 +1274,21 @@ impl CargoTransfer {
     }
 }
 
-impl TransferStep {
+impl<'a> TransferStep<'a> {
     #[cfg(not(test))]
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, previous: Option<u64>) -> bool {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, previous: Option<u64>) -> Option<u64> {
         loop {
             match UnitStep::for_owner(owner, unit, |step| self.advance(step, previous)) {
                 std::ops::ControlFlow::Break(result) => return result,
                 std::ops::ControlFlow::Continue((next, callback)) => {
                     match callback {
+                        TransferCallback::Place { cargo, location, lift } => {
+                            let mut matrix = *location;
+                            if let Some(height) = lift {
+                                matrix[2][3] += height;
+                            }
+                            super::u12a_small::game::set_transformation_of(owner, cargo, &matrix, true);
+                        }
                         TransferCallback::Release(last) => last.finish(owner),
                         TransferCallback::Panel(panel) => super::host_fwd::post_424(&panel),
                         TransferCallback::Idle(cargo) => {
@@ -1280,13 +1306,35 @@ impl TransferStep {
         mut self,
         mut step: UnitStep<'_>,
         previous: Option<u64>,
-    ) -> std::ops::ControlFlow<bool, (Self, TransferCallback)> {
+    ) -> std::ops::ControlFlow<Option<u64>, (Self, TransferCallback<'a>)> {
         use super::cu_records::FinalRelease;
         use std::ops::ControlFlow;
         loop {
             let (release, next) = match self {
                 Self::Begin(request) => {
                     self = request.prepare(&mut step);
+                    continue;
+                }
+                Self::StartUnload { index, location } => {
+                    let (cargo, alive) = prepare_unload(&mut step, index);
+                    let passenger = Landing { cargo, index };
+                    if alive {
+                        return ControlFlow::Continue((
+                            Self::OnGround { passenger, location },
+                            TransferCallback::Place { cargo, location, lift: None },
+                        ));
+                    }
+                    self = Self::Unload(passenger, UnloadPhase::CheckIdle);
+                    continue;
+                }
+                Self::OnGround { passenger, location } => {
+                    self = Self::Unload(passenger, UnloadPhase::Placed);
+                    if let Some(height) = passenger.lift(&mut step) {
+                        return ControlFlow::Continue((
+                            self,
+                            TransferCallback::Place { cargo: passenger.cargo, location, lift: Some(height) },
+                        ));
+                    }
                     continue;
                 }
                 Self::Unload(passenger, phase) => {
@@ -1333,7 +1381,7 @@ impl TransferStep {
                 Self::Remove { transport, cargo, kind } => {
                     let unload = matches!(kind, Removal::Unload(_));
                     let Some((unit, retained)) = kind.remove_from(&mut step, transport, cargo) else {
-                        return ControlFlow::Break(false);
+                        return ControlFlow::Break(None);
                     };
                     self = if unload {
                         Self::ReleaseUnloaded { cargo, retained }
@@ -1345,7 +1393,7 @@ impl TransferStep {
                     }
                     continue;
                 }
-                Self::ReleaseUnloaded { cargo, retained } => (cargo, Self::Unloaded(retained)),
+                Self::ReleaseUnloaded { cargo, retained } => (cargo, Self::Unloaded(retained.then_some(cargo))),
                 Self::Unloaded(retained) => return ControlFlow::Break(retained),
                 Self::ReleasePassenger { cargo, swap } => (cargo, Self::ReleaseContainer { cargo, swap }),
                 Self::ReleaseContainer { cargo, swap } => {
@@ -1381,7 +1429,7 @@ impl TransferStep {
                 }
                 Self::Done => {
                     return ControlFlow::Break(
-                        previous.is_some_and(|old| Query::PreviousPart.get(step.world, step.handle) as u64 == old),
+                        previous.filter(|&old| Query::PreviousPart.get(step.world, step.handle) as u64 == old),
                     )
                 }
             };
@@ -1458,40 +1506,31 @@ fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
 /// references it, else 0.
 pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
     #[cfg(not(test))]
-    let (cargo, alive) = UnitStep::for_owner(h.world_owner(), unit, |step| prepare_unload(step, index as u32 as usize));
+    {
+        TransferStep::StartUnload { index: index as u32 as usize, location }
+            .run(h.world_owner(), unit, None)
+            .unwrap_or_default()
+    }
     #[cfg(test)]
-    let (cargo, alive) = {
-        let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
-        (cargo, long(h.read_peer(unit, cargo, Query::HitPoints)) > 0)
-    };
-    if alive {
-        #[cfg(test)]
-        h.cargo_unloaded(unit, cargo);
-        h.set_unit_transformation(unit, cargo, location);
-        if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
-            h.set_land_planet(cargo);
-            if !h.is_air_base(unit) {
-                // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
-                let mut t = *location;
-                t[2][3] += h.read_peer(unit, cargo, FloatField::CruiseAltitude);
-                h.set_unit_transformation(unit, cargo, &t);
+    {
+        let (cargo, alive) = {
+            let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
+            (cargo, long(h.read_peer(unit, cargo, Query::HitPoints)) > 0)
+        };
+        if alive {
+            h.cargo_unloaded(unit, cargo);
+            h.set_unit_transformation(unit, cargo, location);
+            if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
+                h.set_land_planet(cargo);
+                if !h.is_air_base(unit) {
+                    // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
+                    let mut t = *location;
+                    t[2][3] += h.read_peer(unit, cargo, FloatField::CruiseAltitude);
+                    h.set_unit_transformation(unit, cargo, &t);
+                }
             }
+            h.unloaded_activity(unit, cargo);
         }
-        #[cfg(test)]
-        h.unloaded_activity(unit, cargo);
-    }
-    #[cfg(not(test))]
-    {
-        let phase = if alive { UnloadPhase::Placed } else { UnloadPhase::CheckIdle };
-        let request = TransferStep::Unload(Landing { cargo, index: index as usize }, phase);
-        if request.run(h.world_owner(), unit, None) {
-            cargo
-        } else {
-            0
-        }
-    }
-    #[cfg(test)]
-    {
         let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
         if h.read_peer(unit, cargo, Query::IsHuman) == 0 && citizen(category) {
             drop_container(h, unit, cargo);
