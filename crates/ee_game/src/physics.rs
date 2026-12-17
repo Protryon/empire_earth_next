@@ -1661,15 +1661,15 @@ mod tests {
 
     #[test]
     fn start_input_does_not_wait_for_clock_access_and_is_consumed_once() {
-        let mut world = ee_sim::World::new();
-        let physics = EePhysicsObject { shared: world.shared.clone(), ..Default::default() };
+        let store = ee_sim::world::game_hooks::WorldStore::new(ee_sim::World::new());
+        let physics = EePhysicsObject { shared: store.shared(), ..Default::default() };
         let other = EePhysicsObject::default();
         let input = &physics.members.restart;
         let clock = &physics.shared.clock;
         std::thread::scope(|scope| {
             let (tx, rx) = std::sync::mpsc::channel();
-            let ack = clock.update(|saved| {
-                saved.mTickStartTime = 17;
+            let ack = store.update(|world| {
+                assert_eq!(world.physics_snapshot(Some(17)).mTickStartTime, 17);
                 scope.spawn(move || {
                     input.submit(0);
                     input.submit(u32::MAX);
@@ -1677,20 +1677,21 @@ mod tests {
                 });
                 rx.recv_timeout(std::time::Duration::from_secs(5))
             });
-            ack.expect("start must not wait for clock access");
+            ack.expect("start must not wait for the receiving World");
         });
         assert_eq!(clock.saved().mTickStartTime, 17);
         assert_eq!(other.shared.clock.saved().mTickStartTime, 0);
-        let snapshot = physics.timing_snapshot_in(&mut world).unwrap();
+        let sample = || store.update(|world| physics.timing_snapshot_in(world)).unwrap();
+        let snapshot = sample();
         assert_eq!((snapshot.mTickStartTime, snapshot.mPreviousTickStartTime), (-1, -1));
         assert!(!input.pending());
-        world.admit_live_batch(1);
+        store.update(|world| world.admit_live_batch(1));
         clock.begin_tick(&physics.shared.random, 13).unwrap();
-        world.finish_physics_tick(15);
-        let after = physics.timing_snapshot_in(&mut world).unwrap();
+        store.update(|world| world.finish_physics_tick(15));
+        let after = sample();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime, after.mTickGapSum), (13, -1, 14));
         input.submit(0);
-        assert_eq!(physics.timing_snapshot_in(&mut world).unwrap().mTickStartTime, 0);
+        assert_eq!(sample().mTickStartTime, 0);
     }
 
     #[test]
