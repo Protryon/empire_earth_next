@@ -319,9 +319,6 @@ impl GroupHost for World {
             remove_unit(self, group, member);
         }
     }
-    fn clear_build_targets(&mut self, unit: u64) {
-        self.log.push(format!("clear targets {unit:#x}"));
-    }
     fn post_selection(&mut self, _: &crate::world::game_hooks::SharedWorld) {
         self.log.push("post selection".into());
     }

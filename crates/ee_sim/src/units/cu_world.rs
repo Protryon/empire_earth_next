@@ -1185,7 +1185,7 @@ impl crate::units::step::UnitStep<'_> {
         Some(self.world.units().handle_of_opt(target))
     }
 
-    fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
+    pub(super) fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
         while let Some(target) = self.build_queue(action) {
             if let Some(last) = FinalRelease::take(self.world, target) {
                 return Some(last);
