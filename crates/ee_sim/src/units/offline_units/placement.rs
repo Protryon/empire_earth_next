@@ -154,7 +154,7 @@ impl Placement {
 
     /// A fresh destination may have holes, but every occupied coordinate
     /// must resolve uniquely and no existing links may be overwritten.
-    fn check_empty(&self, world: &World) -> Result<(), &'static str> {
+    pub(super) fn check_empty(&self, world: &World) -> Result<(), &'static str> {
         let map = world.map().ok_or("missing destination map")?;
         if dimensions(map)? != (self.side, self.region_size) || !empty_lists(world) {
             return Err("destination map does not match empty terrain");

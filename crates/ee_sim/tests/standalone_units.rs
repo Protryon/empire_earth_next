@@ -19,7 +19,7 @@ fn installed(reverse: bool) -> (World, [UnitId; 2]) {
     roster(reverse, false)
 }
 
-fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
+fn content(complex: bool) -> (World, Box<Player>, ClassId, Option<StatsHandle>) {
     let mut world = World::new();
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;
@@ -31,6 +31,11 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
     let mut stats = UnitClassUpgrade::new(Some(class_id));
     stats.fields.mMaxHitPoints = 100_000_000;
     let upgrade = StatsHandle::from_u64(world.register_upgrade(stats));
+    (world, player, class_id, upgrade)
+}
+
+fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
+    let (mut world, mut player, class_id, upgrade) = content(complex);
     let mut order = [1, 2];
     if reverse {
         order.reverse();
@@ -326,4 +331,23 @@ fn reject_stale_placements_and_missing_terrain_before_writing() {
     source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next =
         source.units().handle_of(a).unwrap() as usize;
     assert!(UnitArchive::capture(&source).is_err());
+}
+
+#[test]
+fn install_rebuilds_placed_units_without_a_preallocated_unit_list() {
+    let (source, _) = placed();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, mut player, _, upgrade) = content(true);
+    player.objects.upgrades.resize(92, 0);
+    player.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    target.set_player(seat(), player);
+    assert!(archive.install(&mut target).is_err());
+    assert_eq!(target.units().entries().count(), 0);
+    terrain(&mut target);
+    archive.install(&mut target).unwrap();
+    assert_eq!(target.player(seat()).unwrap().rts.mUnitCount, 2);
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    assert!(archive.install(&mut target).is_err());
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }

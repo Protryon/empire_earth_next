@@ -1,4 +1,4 @@
-//! Rebuild off-map units in owner-list order. UnitId and upgrade handles
+//! Rebuild units in owner-list order, then attach the saved spatial lists. UnitId and upgrade handles
 //! are local to the destination and never cross the archive boundary.
 use super::{Row, UnitArchive, EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::{
@@ -14,9 +14,6 @@ impl UnitArchive {
     /// ledger and next ID, so insertion must not charge or advance them.
     /// For externally constructed identities use [Self::restore] instead.
     pub fn install(&self, world: &mut World) -> Result<(), &'static str> {
-        if self.placement.is_some() {
-            return Err("placed units require a preinstalled roster");
-        }
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
@@ -38,6 +35,9 @@ impl UnitArchive {
             self.player.is_none_or(|slot| r.mPlayer == Some(slot) || SavedUnitId::new(r.mUnitID).player() == Some(slot))
         }) {
             return Err("unit seat already populated");
+        }
+        if let Some(order) = &self.placement {
+            order.check_empty(world)?;
         }
         // Validation at capture/decode has already ruled out cycles and
         // cross-seat links. Require a single fully indexed chain per owner,
@@ -110,6 +110,10 @@ impl UnitArchive {
                 bucket.first = handle as usize;
             }
             bucket.count += 1;
+        }
+        if let Some(order) = &self.placement {
+            let ids = crate::world::unit::UnitsById::read(world);
+            order.attach(world, &ids);
         }
         Ok(())
     }
