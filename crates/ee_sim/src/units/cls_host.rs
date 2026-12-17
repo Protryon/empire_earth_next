@@ -9,7 +9,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::units::cls_air::{self as air, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
-use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu::SearchHost;
 use crate::units::uu_host::Session;
@@ -423,11 +422,6 @@ impl CondHost for ClsGame<'_> {
     fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState) -> bool {
         active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event))) != 0
     }
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |t| {
-            crate::units::host_fwd::class_fields_in(t.world, class).unwrap_or_default()
-        })
-    }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
         crate::units::waypoints::can_advance_auto_path(self.owner, unit)
     }
@@ -534,6 +528,6 @@ pub fn ee_units_cls_base_condition(
     event: u32,
 ) -> i32 {
     let mut h = ClsGame::new(owner);
-    let fields = CondHost::class(&mut h, class);
+    let fields = h.assess(|r| cond::TriggerRecords::class_fields(r, class));
     cond::base(&mut h, class, &fields, unit, event)
 }
