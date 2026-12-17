@@ -22,9 +22,8 @@ use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
 use ee_data::media::{self, EeDataMediaUse, MediaLock};
 use ee_data::tables::{
-    ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_from_record, ee_data_button_record_size,
-    ee_data_cliff_terrain_from_record, ee_data_cliff_terrain_record_size, ee_data_terrain_from_record,
-    ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
+    ee_data_animal_from_record, ee_data_button_from_record, ee_data_cliff_terrain_from_record,
+    ee_data_terrain_from_record, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
     EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
 use ee_render::ge::cppobj::TextureShell;
@@ -405,7 +404,7 @@ pub fn ee_gamecpp_db_terrain_load(file: FileHandle) -> i32 {
     let terrain = Cell::new(0 as P);
     read_records(
         file,
-        ee_data_terrain_record_size(),
+        ee_data::tables::DbTerrain::SIZE,
         &mut |count| {
             terrains().resize(count as usize);
             *TERRAIN_AMBIENT.write().unwrap() = vec![None; count as usize];
@@ -618,7 +617,7 @@ pub fn ee_gamecpp_db_cliff_load(file: FileHandle) -> i32 {
     let mut found = false;
     read_records(
         file,
-        ee_data_cliff_terrain_record_size(),
+        ee_data::tables::DbCliffTerrain::SIZE,
         &mut |count| {
             cliff_terrains().resize(count as usize);
             true
@@ -704,7 +703,7 @@ impl Drop for EeGameButton {
 pub fn ee_gamecpp_db_button_load(file: FileHandle) -> i32 {
     read_records(
         file,
-        ee_data_button_record_size(),
+        ee_data::tables::DbButton::SIZE,
         &mut |count| {
             buttons().reset(count as usize);
             true
@@ -835,7 +834,7 @@ pub fn ee_gamecpp_db_animal_load(file: FileHandle) -> i32 {
     ee_gamecpp_db_animal_unload();
     read_records(
         file,
-        ee_data_animal_record_size(),
+        ee_data::tables::DbAnimal::SIZE,
         &mut |_| true,
         &mut |_| {},
         &mut |_, record| {
@@ -972,7 +971,7 @@ mod tests {
     #[test]
     fn command_metadata_is_copied_before_its_texture_owner_retires() {
         use ee_data::tables::DbButton;
-        let mut row = vec![0; ee_data_button_record_size()];
+        let mut row = vec![0; ee_data::tables::DbButton::SIZE];
         let id = offset_of!(DbButton, mID);
         row[id..id + 4].copy_from_slice(&417i32.to_le_bytes());
         let table = ee_data::db_tables::ButtonTable::default();

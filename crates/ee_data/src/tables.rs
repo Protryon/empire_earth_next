@@ -170,11 +170,6 @@ pub fn animal_fields(r: &DbAnimal) -> (EeDataAnimalFields, EeDataAnimalMedia) {
     (fields, media)
 }
 
-/// The size of a dbanimals record.
-pub fn ee_data_animal_record_size() -> usize {
-    core::mem::size_of::<DbAnimal>()
-}
-
 /// `EEAnimal::Load`'s copy of one record into the class's members and the media it names.
 ///
 /// `EEAnimal::Load`'s copy of one record.
@@ -234,11 +229,6 @@ pub fn unit_behavior_fields(r: &DbUnitBehavior) -> Option<EeDataUnitBehaviorFiel
     })
 }
 
-/// The size of a dbunitbehavior record.
-pub fn ee_data_unit_behavior_record_size() -> usize {
-    core::mem::size_of::<DbUnitBehavior>()
-}
-
 /// `EEUnitBehavior::Load`'s copy of one record; false (and `fields` untouched) for a row without a behaviour.
 pub fn ee_data_unit_behavior_from_record(bytes: &[u8], fields: &mut EeDataUnitBehaviorFields) -> bool {
     match unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)) {
@@ -269,11 +259,6 @@ const _: () = assert!(core::mem::size_of::<DbToHit>() == 132);
 /// `EEToHitTable::Load`'s row: each percentage times `kHeightEpsilon`.
 pub fn to_hit_factors(r: &DbToHit) -> [f32; 6] {
     r.mPercents.map(|p| p as f32 * PERCENT)
-}
-
-/// The size of a dbweapontohit record.
-pub fn ee_data_to_hit_record_size() -> usize {
-    core::mem::size_of::<DbToHit>()
 }
 
 /// `EEToHitTable::Load`'s row of six factors from one record.
@@ -336,11 +321,6 @@ pub fn starting_resources_fields(r: &DbStartingResources) -> Option<EeDataStarti
         mAmounts: [r.mFood, r.mWood, r.mStone, r.mGold, r.mIron].map(|a| a),
         mNameID: r.mNameID,
     })
-}
-
-/// The size of a dbstartingresources record.
-pub fn ee_data_starting_resources_record_size() -> usize {
-    core::mem::size_of::<DbStartingResources>()
 }
 
 // ---- EEUCUpgradeTable (db\dbupgrade)
@@ -563,11 +543,6 @@ pub fn ai_targeting_row(r: &DbAiTargeting) -> [i32; 10] {
         r.mMaxValue,
     ]
     .map(|v| v)
-}
-
-/// The size of a dbaiunittargeting record.
-pub fn ee_data_ai_targeting_record_size() -> usize {
-    core::mem::size_of::<DbAiTargeting>()
 }
 
 /// `EEAIUnitTargetingTable::sTable`: the three rows of ten weights, held here since the game's leaves round 1 (None:
@@ -902,11 +877,6 @@ pub fn terrain_fields(r: &DbTerrain) -> EeDataTerrainFields {
     }
 }
 
-/// The size of a dbterrain record (after its lead string).
-pub fn ee_data_terrain_record_size() -> usize {
-    core::mem::size_of::<DbTerrain>()
-}
-
 /// The terrain constructor's members.
 ///
 /// `EETerrainTable::Load`'s copy of one record: the plain members, and the name, colour and unit class ranges.
@@ -967,11 +937,6 @@ pub fn cliff_terrain_fields(r: &DbCliffTerrain) -> Option<EeDataCliffTerrainFiel
     })
 }
 
-/// The size of a dbcliffterrain record.
-pub fn ee_data_cliff_terrain_record_size() -> usize {
-    core::mem::size_of::<DbCliffTerrain>()
-}
-
 /// `EECliffTerrainTable::Load`'s copy of one record; false (and the outputs untouched) for a row without one.
 pub fn ee_data_cliff_terrain_from_record(
     bytes: &[u8],
@@ -1024,11 +989,6 @@ pub struct EeDataButtonFields {
 /// `EEButtonObject::Load`'s copy of a record.
 pub fn button_fields(r: &DbButton) -> EeDataButtonFields {
     EeDataButtonFields { mPosition: r.mPosition, mHotKeyIndex: r.mHotKey, mColumn: r.mColumn, mRow: r.mRow, mID: r.mID }
-}
-
-/// The size of a dbbuttons record.
-pub fn ee_data_button_record_size() -> usize {
-    core::mem::size_of::<DbButton>()
 }
 
 /// `EEButtonObject::Load`'s copy of one record; returns the texture file's name.
@@ -1135,11 +1095,6 @@ pub struct DbDamageTable {
 
 const _: () = assert!(core::mem::size_of::<DbDamageTable>() == 380);
 
-/// The size of a dbfamily record.
-pub fn ee_data_damage_table_record_size() -> usize {
-    core::mem::size_of::<DbDamageTable>()
-}
-
 /// `EETerrainTypeTable::LoadDamageTables`' row of percentages from one record.
 /// `EEDamageTable::Load`'s copy of one record's 0x44 damage columns.
 pub fn ee_data_damage_table_from_record(bytes: &[u8], out: &mut [i32]) {
@@ -1190,11 +1145,6 @@ pub fn sound_fields(r: &DbSound) -> EeDataSoundFields {
         mL24: r.mUnusedPriority,
         mLooping: r.mLooping != 0,
     }
-}
-
-/// The size of a dbsounds record (after its lead string).
-pub fn ee_data_sound_record_size() -> usize {
-    core::mem::size_of::<DbSound>()
 }
 
 /// `EESoundObject::LoadTable`'s copy of one record.
@@ -1349,15 +1299,10 @@ pub fn graphic_effect_fields(r: &DbGraphicEffect) -> Option<(EeDataGraphicEffect
     Some((fields, links))
 }
 
-/// The size of a dbgfxeffects record.
-pub fn ee_data_graphic_effect_record_size() -> usize {
-    core::mem::size_of::<DbGraphicEffect>()
-}
-
 /// `EEGraphicEffect`'s copy of one record; false (and the outputs untouched) for a row that is not an effect.
 ///
 /// # Safety
-/// `bytes` holds `ee_data_graphic_effect_record_size()` bytes; `fields` and `links` are writable.
+/// `bytes` holds `DbGraphicEffect::SIZE` bytes; `fields` and `links` are writable.
 pub fn ee_data_graphic_effect_from_record(
     bytes: &[u8],
     fields: &mut EeDataGraphicEffectFields,
@@ -1428,11 +1373,6 @@ pub fn music_fields(r: &DbMusic) -> EeDataMusicFields {
         mReverbTime: r.mReverbTime,
         mInEpoch: in_epoch,
     }
-}
-
-/// The size of a dbmusic record.
-pub fn ee_data_music_record_size() -> usize {
-    core::mem::size_of::<DbMusic>()
 }
 
 /// `EEMusicObject`'s copy of one record (the file name; the caller appends ".sgt").
@@ -1844,11 +1784,6 @@ pub fn graphic_object_fields(r: &DbGraphicObject, fields: &mut EeDataGraphicObje
         f.mFrameCounts[i] = f.mLastFrames[i].wrapping_sub(f.mStartFrames[i]).wrapping_add(1);
     }
     sounds
-}
-
-/// The size of a dbgraphics record (after its lead strings).
-pub fn ee_data_graphic_object_record_size() -> usize {
-    core::mem::size_of::<DbGraphicObject>()
 }
 
 /// The graphic object constructor's members.
@@ -2534,11 +2469,6 @@ const _: () = assert!(core::mem::size_of::<DbAmbientSound>() == 152);
 /// `gWorldTable`'s rows (the C++ class is its inline readers since the game's leaves round 2).
 static WORLD: std::sync::RwLock<Vec<EeDataWorldEntry>> = std::sync::RwLock::new(Vec::new());
 
-/// The size of a dbworld record.
-pub fn ee_data_world_record_size() -> usize {
-    core::mem::size_of::<EeDataWorldEntry>()
-}
-
 /// `EEWorldTable::Clear`: no rows.
 pub fn ee_data_world_clear() {
     WORLD.write().unwrap_or_else(|e| e.into_inner()).clear();
@@ -2551,7 +2481,7 @@ pub fn ee_data_world_begin(count: usize) {
     w.resize(count, EeDataWorldEntry::default());
 }
 
-/// Row `index` from its record (`ee_data_world_record_size()` bytes); past the rows it is dropped.
+/// Row `index` from its record (`EeDataWorldEntry::SIZE` bytes); past the rows it is dropped.
 pub fn ee_data_world_load(index: usize, bytes: &[u8]) {
     let e = EeDataWorldEntry::from_bytes(bytes);
     if let Some(slot) = WORLD.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
@@ -2588,7 +2518,7 @@ mod world_tests {
         assert_eq!(ee_data_world_entry(5), EeDataWorldEntry::default());
         ee_data_world_clear();
         assert_eq!(ee_data_world_entry(1), EeDataWorldEntry::default());
-        assert_eq!(ee_data_world_record_size(), 28);
+        assert_eq!(EeDataWorldEntry::SIZE, 28);
     }
 }
 
@@ -2692,18 +2622,18 @@ pub fn cp_behavior_store(table: &mut [EeDataCpBehavior; EE_DATA_CP_BEHAVIORS], r
     }
 }
 
-/// `EECPBehavior::Load`'s copy of one record (`ee_data_cp_behavior_record_size()` bytes) into `CP_BEHAVIORS`.
+/// `EECPBehavior::Load`'s copy of one record (`EeDataCpBehavior::SIZE` bytes) into `CP_BEHAVIORS`.
+impl EeDataCpBehavior {
+    /// The size of a record.
+    pub const SIZE: usize = core::mem::size_of::<Self>();
+}
+
 pub fn ee_data_cp_behavior_load(bytes: &[u8]) {
     let mut raw = [0u8; 56];
     let n = bytes.len().min(56);
     raw[..n].copy_from_slice(&bytes[..n]);
     let r = raw.into_record();
     cp_behavior_store(&mut CP_BEHAVIORS.write().unwrap_or_else(|e| e.into_inner()), &r);
-}
-
-/// The size of a dbcpbehavior record.
-pub fn ee_data_cp_behavior_record_size() -> usize {
-    core::mem::size_of::<EeDataCpBehavior>()
 }
 
 trait IntoCpBehavior {
@@ -3130,7 +3060,7 @@ mod tests {
         assert!(f.mBreeds && f.mB84 && !f.mIsPredator);
         assert_eq!(f.mF28, 1.5);
         assert_eq!(m, EeDataAnimalMedia { media: 12, sounds: [-1, 5, 6], list: [0, 0, 9, 0] });
-        assert_eq!(ee_data_animal_record_size(), 272);
+        assert_eq!(DbAnimal::SIZE, 272);
     }
 
     #[test]

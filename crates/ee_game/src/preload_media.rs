@@ -880,7 +880,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
     let mut started = false;
     let result = read_table(
         file,
-        ee_data::tables::ee_data_sound_record_size(),
+        ee_data::tables::DbSound::SIZE,
         |_| {
             started = true;
             true
@@ -923,7 +923,7 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
     let mut started = false;
     let result = read_table(
         file,
-        ee_data::tables::ee_data_graphic_object_record_size(),
+        ee_data::tables::DbGraphicObject::SIZE,
         |_| {
             started = true;
             true
@@ -956,7 +956,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
     let mut rows = Vec::new();
     let result = read_table(
         file,
-        ee_data::tables::ee_data_graphic_effect_record_size(),
+        ee_data::tables::DbGraphicEffect::SIZE,
         |_| true,
         |_, _| {},
         |_, record, ()| {
@@ -977,7 +977,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 /// `EEMusicObject::LoadTable`: the songs by epoch (a "New Music.txt" override plays in every epoch instead of the
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
 pub fn load_music(file: FileHandle) -> i32 {
-    let size = ee_data::tables::ee_data_music_record_size();
+    let size = ee_data::tables::DbMusic::SIZE;
     let mut record = vec![0u8; size];
     let mut next = MusicCatalog::default();
     music_random().seed = ee_base::time::current_time();
@@ -1273,7 +1273,7 @@ mod tests {
     }
 
     fn test_song(name: &[u8]) -> Arc<EeGameMusicObject> {
-        let mut record = vec![0; ee_data::tables::ee_data_music_record_size()];
+        let mut record = vec![0; ee_data::tables::DbMusic::SIZE];
         ee_data::tables::ee_data_new_music_record(name, [0.25, 0.5, 0.75, 1.0], &mut record);
         EeGameMusicObject::from_record(&record)
     }

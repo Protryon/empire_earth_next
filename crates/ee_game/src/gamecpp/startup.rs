@@ -1068,7 +1068,7 @@ fn load_world(f: FileHandle) -> i32 {
     ee_data::tables::ee_data_world_clear();
     let res = super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_world_record_size(),
+        ee_data::tables::EeDataWorldEntry::SIZE,
         &mut |count| {
             ee_data::tables::ee_data_world_begin(count as usize);
             true
@@ -1093,7 +1093,7 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
     }));
     let res = super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_damage_table_record_size(),
+        ee_data::tables::DbDamageTable::SIZE,
         &mut |count| {
             total_count = count as u32;
             counted = true;
@@ -1128,7 +1128,7 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
 fn load_ai_targeting(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_ai_targeting_record_size(),
+        ee_data::tables::DbAiTargeting::SIZE,
         &mut |count| ee_data::tables::ee_data_ai_targeting_begin(count as usize),
         &mut |_| {},
         &mut |i, rec| ee_data::tables::ee_data_ai_targeting_load(i as usize, rec),
@@ -1138,7 +1138,7 @@ fn load_ai_targeting(f: FileHandle) -> i32 {
 fn load_weapon_to_hit(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_to_hit_record_size(),
+        ee_data::tables::DbToHit::SIZE,
         &mut |count| count == 6,
         &mut |_| {},
         &mut |i, rec| ee_data::tables::ee_data_to_hit_load(i as usize, rec),
@@ -1171,7 +1171,7 @@ fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, f: FileHand
 fn load_cp_behavior(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_cp_behavior_record_size(),
+        ee_data::tables::EeDataCpBehavior::SIZE,
         &mut |_| true,
         &mut |_| {},
         &mut |_, rec| ee_data::tables::ee_data_cp_behavior_load(rec),
