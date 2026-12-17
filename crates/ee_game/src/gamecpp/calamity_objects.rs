@@ -458,8 +458,6 @@ pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamitySta
         load_class_media(owner, class, media.player as P, true);
         let cast = owner.update(std::panic::Location::caller(), |w| media.bind_target(w)).publish();
         let c = cast.handle();
-        let helper = cast.helper_target().map(|target| contagion_create(owner, klass(class).mFunctor as P, c, target));
-        cast.initialize(cal(c), helper);
         let started = cap::ee_gamecpp_capture_calamity_start(owner, env, class as *mut c_void, c as *mut c_void, false);
         if let Some(slot) = cast.register(&env.calamities, cal(c), started) {
             cap::ee_gamecpp_capture_calamity_save(owner, &env.calamities, c, slot);
