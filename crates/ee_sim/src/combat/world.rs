@@ -776,6 +776,12 @@ pub(crate) enum ShotTrigger {
     Animation { sound: i32, reload: i32 },
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct ShotLaunch {
+    class: u64,
+    tags: Option<u32>,
+}
+
 enum ShotStart {
     MissingClass,
     Reload(crate::units::cu_world::Reload),
@@ -812,27 +818,47 @@ impl ShotTrigger {
         (frame, ShotStart::Fire { class, tags, draw })
     }
 
+    /// Resolve the animation, timer writes and firing mode on either side of
+    /// each physics draw. The tags belong to the animation at entry.
+    fn timing(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (i32, Option<ShotLaunch>) {
+        enum Phase {
+            Start(ShotTrigger),
+            Install(crate::units::cu_world::ReloadTimer),
+        }
+        let mut phase = Phase::Start(self);
+        let mut frame = 0;
+        let mut launch = None;
+        loop {
+            let draw = crate::units::step::UnitStep::for_owner(owner, unit, |step| match phase {
+                Phase::Start(trigger) => {
+                    let (current, start) = trigger.prepare(step);
+                    frame = current;
+                    match start {
+                        ShotStart::MissingClass => None,
+                        ShotStart::Reload(draw) => Some(draw),
+                        ShotStart::Stored { class } => {
+                            launch = Some(ShotLaunch { class, tags: None });
+                            None
+                        }
+                        ShotStart::Fire { class, tags, draw } => {
+                            launch = Some(ShotLaunch { class, tags: Some(tags) });
+                            draw
+                        }
+                    }
+                }
+                Phase::Install(timer) => timer.commit(step),
+            });
+            let Some(draw) = draw else { return (frame, launch) };
+            phase = Phase::Install(draw.draw());
+        }
+    }
+
     #[cfg(not(test))]
     pub(crate) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-        use crate::units::cu_body::game::Game;
-        let (frame, start) = crate::units::step::UnitStep::for_owner(owner, unit, |step| self.prepare(step));
-        let (class, tags) = match start {
-            ShotStart::MissingClass => return frame,
-            ShotStart::Reload(draw) => {
-                draw.draw(&mut Game::for_owner(owner), unit);
-                return frame;
-            }
-            ShotStart::Stored { class } => (class, None),
-            ShotStart::Fire { class, tags, draw } => {
-                if let Some(draw) = draw {
-                    draw.draw(&mut Game::for_owner(owner), unit);
-                }
-                // Re-read the firing mode and timer after the ordinary draw.
-                crate::units::cu_world::refresh_reload_timer(owner, unit, ReloadSource::HighShot);
-                (class, Some(tags))
-            }
-        };
-        super::cg_context::with_stored_query_for(owner, unit, class, |host| fire_shot(host, unit, tags));
+        let (frame, launch) = self.timing(owner, unit);
+        if let Some(ShotLaunch { class, tags }) = launch {
+            super::cg_context::with_stored_query_for(owner, unit, class, |host| fire_shot(host, unit, tags));
+        }
         frame
     }
 }
