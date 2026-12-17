@@ -291,6 +291,10 @@ set of tests. The staging rules are already in memory and free of the database (
     is a removal for the ratchet), the original's record and control names (`gWonNet`, `mWonNetPassword`, the
     `EEUICWonNet*` boxes), the lobby's data (`Data/WONLobby Resources`, `WONStatus.*`), the retired `ui_iced.won_*`
     config keys the settings ignore, and the `won_glue` shim.
+  - Default Tab, removed (2026-12-17, owner's request): the Options tab's Default Tab combo (`lan_opt_default_tab`)
+    and its `lobby_options.default_tab` value went (nothing read it: the LAN page always opens on its LAN tab); an
+    old `config.yaml`'s value is ignored and Restore Defaults clears it. The `lan_lobby_options` golden changed;
+    the `won/host-lobby-options` frozen B needs a refreeze (owner's approval).
 
 The order is L1 and L3 in parallel, then L2, then L4 and L5, then L6 (which can be split by crate). Each phase
 leaves the game working: LAN stays on WON until L5 switches it over.

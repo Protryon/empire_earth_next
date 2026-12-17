@@ -119,7 +119,6 @@ pub struct Texts {
     pub lobby_music: String,
     pub show_games_in_progress: String,
     pub show_confirmations: String,
-    pub default_tab_label: String,
     pub connection_speed_label: String,
     pub connection_speeds: Vec<String>,
     pub username_label: String,
@@ -187,7 +186,6 @@ impl Texts {
             lobby_music: get("LobbyOptions", "LobbyMusic"),
             show_games_in_progress: get("LobbyOptions", "ShowGamesInProgress"),
             show_confirmations: get("LobbyOptions", "ShowConfirmations"),
-            default_tab_label: get("LobbyOptions", "DefaultTab"),
             connection_speed_label: get("LobbyOptions", "ConnectionSpeed"),
             connection_speeds,
             username_label: get("LobbyOptions", "UsernamePrompt"),
@@ -398,7 +396,6 @@ pub enum Message {
     ConfirmCreateGame,
     CancelCreateGame,
     ToggleOptionFlag(LobbyOptionFlag),
-    CycleDefaultTab,
     CycleConnectionSpeed,
     CycleLanUsername,
     AddLanUsername,
@@ -432,7 +429,6 @@ pub enum Action {
     JoinGame { target: info::Target, password: String },
     HostGame { name: String, password: String },
     SetOptionFlag { flag: LobbyOptionFlag, value: bool },
-    SetDefaultTab(String),
     SetConnectionSpeed(usize),
     AddLanUsername,
     RemoveLanUsername,
@@ -725,17 +721,6 @@ impl LanLobbyScreen {
                 };
                 *slot = !*slot;
                 vec![Action::SetOptionFlag { flag, value: *slot }]
-            }
-            Message::CycleDefaultTab => {
-                let t = &self.snapshot.texts;
-                let choices = [&t.title, &t.direct_connect, &t.options_tab, &t.help_tab];
-                let cur = choices
-                    .iter()
-                    .position(|c| c.eq_ignore_ascii_case(&self.snapshot.options.default_tab))
-                    .unwrap_or(0);
-                let next = choices[(cur + 1) % choices.len()].clone();
-                self.snapshot.options.default_tab = next.clone();
-                vec![Action::SetDefaultTab(next)]
             }
             Message::CycleConnectionSpeed => {
                 let count = self.snapshot.texts.connection_speeds.len().max(1);
@@ -1035,31 +1020,7 @@ impl LanLobbyScreen {
             ));
         }
 
-        // Right column of Common Options: Default Tab, Connection Speed, Username + Add/Remove
-        let default_tab_val = if o.default_tab.is_empty() { t.title.clone() } else { o.default_tab.clone() };
-        let tab_combo: Element<'_, Message, R> =
-            LobbyCombo::new(skin.combo_button.clone(), default_tab_val.clone(), lbl_px, sx, sy, true)
-                .lobby_font(&self.fonts, default, sy)
-                .on_press_maybe(Some(Message::CycleDefaultTab))
-                .into();
-        layers.push(place_design(
-            opt.default_tab_combo,
-            size,
-            ProbeWrap::new("lan_opt_default_tab", default_tab_val, tab_combo),
-        ));
-        layers.push(place_design(
-            opt.default_tab_label,
-            size,
-            container(
-                text(t.default_tab_label.trim_end_matches(':').to_owned())
-                    .size(lbl_px)
-                    .font(normal())
-                    .color(Color::WHITE),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(alignment::Vertical::Center),
-        ));
+        // Right column of Common Options: Connection Speed, Username + Add/Remove
 
         let speed_val = t
             .connection_speeds

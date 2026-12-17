@@ -89,7 +89,6 @@ pub(super) fn dispatch_page_action(action: lan_lobby::Action) {
         A::SetPlayerName(name) => prefs::set_lan_name(&name),
         A::Preset(change) => change.apply(),
         A::SetOptionFlag { flag, value } => shell::set_option_flag(flag, value),
-        A::SetDefaultTab(tab_name) => prefs::set_default_tab(&tab_name),
         A::SetConnectionSpeed(idx) => prefs::set_connection_speed_index(idx),
         A::AddLanUsername => shell::ask_lan_name(),
         A::RemoveLanUsername => prefs::remove_lan_name(),

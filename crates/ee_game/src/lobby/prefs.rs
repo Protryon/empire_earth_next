@@ -1,5 +1,5 @@
 //! The lobby's saved settings, in the `lobby_options` block of `config.yaml`: the Options tab's switches, the
-//! default tab and connection speed, the LAN names (the chosen one first used), the LAN broadcast port, the network
+//! connection speed, the LAN names (the chosen one first used), the LAN broadcast port, the network
 //! adapter and the game list's filter presets ([`super::filters`]). A missing value is its default; Restore
 //! Defaults removes the block's values but the names and filters.
 
@@ -9,12 +9,15 @@ use super::strings;
 use super::types::{LobbyOptionFlag, LobbyOptionsState};
 
 pub(super) const BLOCK: &str = "lobby_options";
-const DEFAULT_TAB: &str = "default_tab";
 const SPEED: &str = "connection_speed";
 const LAN_NAME: &str = "lan_name";
 const LAN_NAMES: &str = "lan_names";
 const LAN_PORT: &str = "lan_broadcast_port";
 const ADAPTER: &str = "network_adapter";
+
+/// Keys of settings since removed (the Options tab's Default Tab): an old `config.yaml` keeps loading, the
+/// value ignored.
+const RETIRED: [&str; 1] = ["default_tab"];
 
 /// The LAN names kept (the most recently chosen first).
 const MAX_LAN_NAMES: usize = 50;
@@ -55,16 +58,6 @@ pub fn flag(flag: LobbyOptionFlag) -> bool {
 
 pub fn set_flag(flag: LobbyOptionFlag, value: bool) {
     config::set_bool(BLOCK.as_bytes(), flag.key().as_bytes(), value);
-}
-
-/// The LAN page's tab when it opens, as the tab's name (`LobbyGlobal`'s `Lan`, `DirectConnect`, `Options`,
-/// `Help` texts): the LAN tab by default.
-pub fn default_tab() -> String {
-    text(DEFAULT_TAB).unwrap_or_else(|| strings::text("LobbyGlobal", "Lan"))
-}
-
-pub fn set_default_tab(name: &str) {
-    set_text(DEFAULT_TAB, name);
 }
 
 /// LobbyOptionsCtrl's `GetConnectionSpeed`: the speed value (5, 15, .., 55) of a combo box entry.
@@ -222,9 +215,11 @@ pub fn local_host() -> u32 {
     adapters().into_iter().map(|(_, host)| host).find(|&host| host != 0 && host >> 24 != 127).unwrap_or(0)
 }
 
-/// Restore Defaults: the switches, the default tab, the speed, the port and the adapter.
+/// Restore Defaults: the switches, the speed, the port and the adapter (and the retired keys an old `config.yaml`
+/// may still hold, which nothing reads).
 pub fn restore_defaults() {
-    for key in LobbyOptionFlag::ALL.map(LobbyOptionFlag::key).into_iter().chain([DEFAULT_TAB, SPEED, LAN_PORT, ADAPTER])
+    for key in
+        LobbyOptionFlag::ALL.map(LobbyOptionFlag::key).into_iter().chain([SPEED, LAN_PORT, ADAPTER]).chain(RETIRED)
     {
         remove(key);
     }
@@ -242,7 +237,6 @@ pub fn options_state() -> LobbyOptionsState {
         lobby_music: flag(F::LobbyMusic),
         show_games_in_progress: flag(F::ShowGamesInProgress),
         show_confirmations: flag(F::ShowConfirmations),
-        default_tab: default_tab(),
         connection_speed_index: connection_speed_index(speed()).clamp(0, 5) as usize,
         usernames: lan_names(),
         selected_username: lan_name(),

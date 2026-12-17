@@ -511,7 +511,6 @@ fn options_snapshot() -> Snapshot {
         lobby_music: true,
         show_games_in_progress: true,
         show_confirmations: true,
-        default_tab: "LAN".into(),
         connection_speed_index: 2,
         usernames: vec!["Augustus".into(), "Octavian".into()],
         selected_username: "Augustus".into(),
@@ -560,7 +559,6 @@ fn options_tab_renders_and_dispatches_actions() {
         s.update(Message::ToggleOptionFlag(LobbyOptionFlag::ShowBanners)),
         vec![Action::SetOptionFlag { flag: LobbyOptionFlag::ShowBanners, value: false }]
     );
-    assert_eq!(s.update(Message::CycleDefaultTab), vec![Action::SetDefaultTab("Direct Connect".into())]);
     assert_eq!(s.update(Message::CycleConnectionSpeed), vec![Action::SetConnectionSpeed(3)]);
     assert_eq!(s.update(Message::CycleLanUsername), vec![Action::SetPlayerName("Octavian".into())]);
     assert_eq!(s.update(Message::ChangeLanBroadcastPort), vec![Action::ChangeLanBroadcastPort]);
@@ -577,7 +575,6 @@ fn options_tab_renders_and_dispatches_actions() {
         "lan_opt_music",
         "lan_opt_in_progress",
         "lan_opt_confirm",
-        "lan_opt_default_tab",
         "lan_opt_speed",
         "lan_opt_username",
         "lan_opt_user_add",
