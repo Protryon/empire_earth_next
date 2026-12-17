@@ -236,3 +236,94 @@ fn active_state_and_changed_registration_reject_the_whole_restore() {
     assert!(archive.restore(&mut target).is_err());
     assert_eq!(target.units().get(first).unwrap().unit.mHitPoints, 3);
 }
+
+fn terrain(world: &mut World) {
+    let mut map = Box::new(ee_sim::world::Map::new(1.));
+    map.rts.mSize = 4;
+    map.reset_grid(16);
+    map.reserve_tiles(1);
+    let (index, _) = map.take_next_tile(3.).unwrap();
+    map.set_grid_slot(2, 1, Some(index));
+    map.init_unit_regions(2, 2);
+    world.install_map(map);
+}
+
+fn placed() -> (World, [UnitId; 2]) {
+    use ee_sim::{
+        ids::{TileNodeHandle, TilePos},
+        units::placement::{link_in, HEAD},
+    };
+    let (mut world, keys) = roster(false, true);
+    terrain(&mut world);
+    let mut after = HEAD;
+    for key in keys {
+        let u = world.units_mut().get_mut(key).unwrap();
+        u.rts.mIsValid = true;
+        u.rts.mTile = Some(TilePos::new(2, 1));
+        u.rts.mTileX = 2;
+        u.rts.mTileY = 1;
+        u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        u.tile_node = Some(Default::default());
+        let handle = u.as_handle();
+        let complex = u.is_complex_alloc();
+        link_in(&mut world, handle, after);
+        after = handle as usize;
+        world.units_mut().add_holder(key);
+        let map = world.map_mut().unwrap();
+        map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
+        map.unit_regions_mut().unwrap().add(1, 0, if complex { handle } else { 0 });
+    }
+    world.units_mut().get_mut(keys[1]).unwrap().complex.mReloadTimer = 472;
+    (world, keys)
+}
+
+#[test]
+fn restore_keeps_chain_tile_and_region_order_with_new_handles() {
+    let (source, _) = placed();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU3");
+    let saved = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, [a, b]) = roster(true, true);
+    terrain(&mut target);
+    saved.restore(&mut target).unwrap();
+    saved.restore(&mut target).unwrap();
+    let first = target.units().handle_of(a).unwrap();
+    let second = target.units().handle_of(b).unwrap();
+    assert_eq!(target.units().first_placed().unwrap().as_handle(), first);
+    assert_eq!(target.units().get(a).unwrap().tile_node.unwrap().next as u64, second);
+    assert_eq!(target.units().get(b).unwrap().tile_node.unwrap().prev as u64, first);
+    assert_eq!(target.units().get(b).unwrap().complex.mReloadTimer, 472);
+    let map = target.map().unwrap();
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[second, first]);
+    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[0, second]);
+    assert_eq!(target.units().holders(b), Some(2));
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+
+    let mut corrupt = bytes;
+    let len = corrupt.len();
+    corrupt[len - 4..].fill(0xff);
+    assert!(UnitArchive::decode(&corrupt).is_err());
+}
+
+#[test]
+fn reject_stale_placements_and_missing_terrain_before_writing() {
+    let (mut source, [a, b]) = placed();
+    let saved = UnitArchive::capture_player(&source, seat()).unwrap();
+    let (mut target, [first, _]) = roster(true, true);
+    target.units_mut().get_mut(first).unwrap().unit.mHitPoints = 2;
+    assert!(saved.restore(&mut target).is_err());
+    terrain(&mut target);
+    target.map_mut().unwrap().set_grid_slot(2, 1, None);
+    assert!(saved.restore(&mut target).is_err());
+    assert_eq!(target.units().get(first).unwrap().unit.mHitPoints, 2);
+    assert!(target.units().first_placed().is_none());
+    assert_eq!(target.units().holders(first), Some(1));
+
+    let second = source.units().handle_of(b).unwrap();
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(second);
+    assert!(UnitArchive::capture(&source).is_err());
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(second);
+    source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next =
+        source.units().handle_of(a).unwrap() as usize;
+    assert!(UnitArchive::capture(&source).is_err());
+}
