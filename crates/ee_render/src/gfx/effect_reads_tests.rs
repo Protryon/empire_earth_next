@@ -228,7 +228,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: i32) -> World<
 
 fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
     std::cell::RefCell::new(EeGfxEffectHead {
-        graphic_effect: w.effect.0 as u64,
+        graphic_effect: w.effect.id(),
         graphic_object: w.kept,
         unit_model: w.unit_model,
         target: w.target,
@@ -494,7 +494,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let token = EffectScope { world: &w.token, session: &w.session };
     let args = EeGfxEffectArgs {
         entry: EffectEntry::BetweenUnits,
-        graphic_effect: w.effect.0 as u64,
+        graphic_effect: w.effect.id(),
         unit: w.unit_handles[0],
         to_unit: target,
         ..Default::default()

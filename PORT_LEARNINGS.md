@@ -48224,8 +48224,15 @@ reset came before the joiner's connection). The reset now empties each slot and 
 - `git add <path>` of a file already removed with `git rm` fails ("pathspec did not match"). When chained with
   `&&` it skips the commit, and the next `git add -A` folds both slices into one commit.
 
+<<<<<<< HEAD
 ## Typed handles across a seam, and a global's symbol list (r4-ge round 5, 2026-12-17)
+||||||| merged common ancestors
+## The TCP plug-in's transfer reset kept its slots (won-next, 2026-12-17)
+=======
+## R4 gfx lane round 5: out-params as returned state (r4-gfx, 2026-12-17)
+>>>>>>> 3ea18af661
 
+<<<<<<< HEAD
 - A seam call can't take a reference to another crate's type. The test fake needs `FakeArg`, and the orphan rule
   forbids implementing it for `&mut ForeignType`. When only one host makes the call (the world checksum's per-player
   part), pass a closure to the generic body instead of a seam method, and the test records the calls itself.
@@ -48236,3 +48243,18 @@ reset came before the joiner's connection). The reset now empties each slot and 
 - Worktrees share their remote-tracking refs. A ratchet against `origin/rust` taken minutes after a merge can compare
   against a newer rust that another lane fetched, and report every crate's unmerged differences. Merge again before
   reading a ratchet failure.
+||||||| merged common ancestors
+`reset_xfer` emptied `Server::connections`, the list `accept_for_xfer` indexes by client (`clients` keeps its entries).
+A saved game's launch resets the transfer and then accepts each joiner's transfer connection: the host panicked with
+"index out of bounds: the len is 0" (`internet_game.py --share-file saved`, game-again, 1 run in ~10: only when the
+reset came before the joiner's connection). The reset now empties each slot and keeps the list as long as `clients`;
+`accept_for_xfer` grows a short list to its client's index instead of panicking.
+>>>>>>>>> Temporary merge branch 2
+=======
+- An in-out pair of plain integers, such as the mouse's smallest moves, becomes a small `Copy` struct. Pass it in
+  by value and return it updated inside the result the function already returns. The caller stores it back. The
+  caller's static stays where it was, and the function stays pure.
+- A closure that counted misses through `&mut u32` could not simply capture the counter: other code in the loop
+  bumps the same counter. Return `Option` from the lookup, collect the four lookups into an array first, and count
+  the `None`s. The order of the increments does not matter for a count.
+>>>>>>> 3ea18af661

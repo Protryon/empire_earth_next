@@ -701,7 +701,11 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn storm_ripple(&mut self, x: f32, y: f32) {
         let token = self.unit.token;
         let ripple = token.session.graphic_effects.get(13);
-        crate::gfx::effect_obj::place(token, ripple as u64, Ge3DPoint::new(x, y, 0.0));
+        crate::gfx::effect_obj::place(
+            token,
+            crate::gfx::effect_reads::GraphicEffectId::from_handle(ripple),
+            Ge3DPoint::new(x, y, 0.0),
+        );
     }
     fn rain_media(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
         crate::gfx::effect_obj::a_rain_media(r.storm.sounds)
