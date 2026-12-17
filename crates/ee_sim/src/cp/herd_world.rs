@@ -984,7 +984,8 @@ pub mod game {
                     .read_for(self.owner, |world, _| {
                         let draw = next.read(world);
                         if draw.starts_point() {
-                            point_random = Some(world.shared.random.clone());
+                            point_random = (!std::ptr::eq(initial, world.shared.random.as_ref()))
+                                .then(|| world.shared.random.clone());
                         }
                         draw
                     })
@@ -1286,15 +1287,16 @@ pub mod game {
             let (work, random) = Grid
                 .read_for(self.owner, |world, _| {
                     let work = walk.advance(world, fields)?;
-                    let random = matches!(&work, GrazingWork::Sample { first: Some(_), .. })
-                        .then(|| world.shared.random.clone());
+                    let random = (matches!(&work, GrazingWork::Sample { first: Some(_), .. })
+                        && !std::sync::Arc::ptr_eq(&self.ctx.assets.random, &world.shared.random))
+                    .then(|| world.shared.random.clone());
                     Some((work, random))
                 })
                 .flatten()?;
             Some(match work {
                 GrazingWork::Sample { unit, area, origin, continent, first } => {
                     let tile = first.map_or(origin, |draw| {
-                        let random = random.as_deref().expect("initial grazing point");
+                        let random = random.as_deref().unwrap_or(&self.ctx.assets.random);
                         self.finish_sample(draw.draw(random), random).expect("supplied grazing area")
                     });
                     Grazing::Sample { unit, area, tile, continent }
