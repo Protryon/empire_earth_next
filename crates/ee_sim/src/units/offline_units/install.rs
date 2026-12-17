@@ -60,6 +60,11 @@ impl UnitArchive {
                     return Err("split unit bucket");
                 }
                 prior = Some(bucket);
+                if world.unit_store.contains(id.raw())
+                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                {
+                    return Err("conflicting live registration");
+                }
                 if !row.binding.indexed || row.binding.last != next.is_none() || world.units().id_by_saved(id).is_some()
                 {
                     return Err("incomplete or conflicting unit index");
@@ -115,7 +120,24 @@ impl UnitArchive {
             let ids = crate::world::unit::UnitsById::read(world);
             order.attach(world, &ids);
         }
+        self.publish_units(world);
         Ok(())
+    }
+
+    // Rebuild live lookup and refresh the pinned record only after the
+    // owner lists, addresses, coordinates and spatial links are final.
+    pub(super) fn publish_units(&self, world: &mut World) {
+        for (&id, row) in &self.rows {
+            if !row.binding.stored {
+                continue;
+            }
+            let handle =
+                world.units().id_by_saved(id).and_then(|key| world.units().handle_of(key)).expect("registered unit");
+            let owner = row.binding.owner;
+            let player = world.player_handle(owner);
+            world.unit_ids.register(id.raw(), handle as usize);
+            crate::units::us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
+        }
     }
 }
 
@@ -137,5 +159,51 @@ impl Row {
             return Err("unit upgrade mismatch");
         }
         StatsHandle::from_u64(handle).map(Some).ok_or("invalid unit upgrade")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::units::{ffi::UnitLookup, player_objects::UnitPtrHandle};
+    use crate::world::Player;
+
+    #[test]
+    fn a_stored_unit_is_republished_with_the_destination_handle() {
+        let seat = PlayerId::new(2).unwrap();
+        let id = SavedUnitId::from_parts(seat, 9);
+        let empty = || {
+            let mut world = World::new();
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(seat.raw());
+            world.set_player(seat, player);
+            world
+        };
+        let mut source = empty();
+        let mut u = Box::new(Unit::new(false));
+        u.rts.mPlayer = Some(seat);
+        u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        u.rts.mUnitID = id.raw();
+        let (_, handle) = source.units_mut().insert(u, false);
+        let p = source.player_mut(seat).unwrap();
+        p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        p.objects.mLastUnit = p.objects.mFirstUnit;
+        p.buckets[9].count = 1;
+        p.buckets[9].first = handle as usize;
+        p.rts.mUnitCount = 1;
+        let owner = p.as_handle();
+        crate::units::us_fill::insert(&mut source, handle, Some((2, owner)));
+        assert!(UnitArchive::capture(&source).is_err());
+        source.unit_ids.register(id.raw(), handle as usize);
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = empty();
+        archive.install(&mut target).unwrap();
+        archive.restore(&mut target).unwrap();
+        let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
+        assert_ne!(live, handle);
+        assert_eq!(target.unit_store.object_of(id.raw()), Some(live));
+        assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     }
 }

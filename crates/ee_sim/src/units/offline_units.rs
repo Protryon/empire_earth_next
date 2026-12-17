@@ -62,6 +62,7 @@ struct Binding {
     first: bool,
     last: bool,
     registered: bool,
+    stored: bool,
     indexed: bool,
 }
 
@@ -167,7 +168,6 @@ impl UnitArchive {
                 || u.reference_count != holders
                 || r.mIsQueuedForDelete
                 || r.mIsEditorSelected
-                || r.mInUnitStore
                 || u.pending_load_refs.is_some()
                 || !u.contacts().is_empty()
             {
@@ -218,7 +218,14 @@ impl UnitArchive {
                 ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
             };
             let handle = u.as_handle();
+            let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
+            if live != if r.mInUnitStore { handle as usize } else { 0 }
+                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then_some(handle)
+            {
+                return Err("inconsistent live unit registration");
+            }
             let binding = Binding {
+                stored: r.mInUnitStore,
                 owner,
                 class,
                 previous: r.mPrevious.map(linked).transpose()?,
@@ -258,6 +265,9 @@ impl UnitArchive {
         }
         for (&id, row) in &self.rows {
             let b = &row.binding;
+            if b.stored && (!b.registered || !b.indexed) {
+                return Err("incomplete live unit registration");
+            }
             if row.idle.as_ref().is_some_and(|cx| cx.ambient.is_some())
                 && b.class
                     .as_ref()
@@ -330,6 +340,7 @@ impl UnitArchive {
         if let Some(order) = placement {
             order.attach(world, &ids);
         }
+        self.publish_units(world);
         Ok(())
     }
 }
@@ -413,6 +424,7 @@ impl Row {
             next,
             first: bits & 1 != 0,
             last: bits & 2 != 0,
+            stored: false,
             registered: bits & 4 != 0,
             indexed: bits & 8 != 0,
         };
@@ -440,7 +452,7 @@ impl UnitArchive {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
         // Preserve the original format byte for byte on ordinary rosters.
-        let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some());
+        let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
         file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_untiled) {
             CHAIN
         } else if self.placement.is_some() {
@@ -456,7 +468,8 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
-                file.write_u8(u8::from(row.idle.is_some())).map_err(|_| "cannot write unit kind")?;
+                file.write_u8(u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1)
+                    .map_err(|_| "cannot write unit kind")?;
                 if let Some(idle) = &row.idle {
                     idle.write(&mut file).map_err(|_| "cannot write idle unit")?;
                 }
@@ -485,11 +498,14 @@ impl UnitArchive {
         for _ in 0..file.read_u32().map_err(|_| "missing unit count")? {
             let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
             if mixed {
-                row.idle = match file.read_u8() {
-                    Ok(0) => None,
-                    Ok(1) => Some(Idle::read(&mut file).map_err(|_| "invalid idle unit")?),
-                    _ => return Err("invalid unit kind"),
-                };
+                let flags = file.read_u8().map_err(|_| "missing unit kind")?;
+                if flags > 3 {
+                    return Err("invalid unit kind");
+                }
+                row.binding.stored = flags & 2 != 0;
+                if flags & 1 != 0 {
+                    row.idle = Some(Idle::read(&mut file).map_err(|_| "invalid idle unit")?);
+                }
             }
             if rows.last_key_value().is_some_and(|(&previous, _)| previous >= id) {
                 return Err("unordered unit IDs");
@@ -501,8 +517,8 @@ impl UnitArchive {
         } else {
             None
         };
-        if mixed && !placed && !rows.values().any(|row| row.idle.is_some()) {
-            return Err("missing idle unit in mixed archive");
+        if mixed && !placed && !rows.values().any(|row| row.idle.is_some() || row.binding.stored) {
+            return Err("missing extended unit in mixed archive");
         }
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
