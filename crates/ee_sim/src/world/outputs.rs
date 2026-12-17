@@ -5,6 +5,18 @@ use super::effects::{EffectHandle, EffectRequest};
 use crate::ids::UnitId;
 use crate::units::ag::GroupMarker;
 
+/// Scenario graphics refer to the issuing session's media table and live units.
+/// Deliver each synchronously before the script resolves its next target.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScenarioGraphic {
+    Load(usize),
+    Unload(usize),
+    Weather(usize, Vec<[i32; 2]>),
+    Placed(usize, ee_base::math::types::Ge3DPoint),
+    Between(usize, [u64; 2]),
+    Unit(usize, u64),
+}
+
 /// Both generations are held by the swap queue until the two notifications
 /// have returned. A deferred consumer must still resolve them in this world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +60,54 @@ pub enum Acquired {
     Power(u32),
     Upgrade { value: f32, category: i32, attribute: i32, power: bool },
     Unknown,
+}
+
+/// Changes to the scenario's local presentation and the game's saved
+/// seat options. A departure is announced only after the result commits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScenarioNotice {
+    SeatOut(u32),
+    LocalPlayerOut,
+    PrepareBriefing,
+    BlinkBriefing,
+    BlinkCivilization,
+    RedrawMinimap,
+}
+
+/// Cinematic presentation is delivered synchronously between scenario
+/// edits. Only the game knows about audio devices, forms and the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CinematicCue {
+    AudioLatency(u32),
+    StopOneShots,
+    HideMessages,
+    Letterbox { enabled: bool, duration_ms: u32 },
+    CloseMainForm,
+    EnterControls,
+    RestoreControls,
+}
+
+/// Synchronous scripted camera commands. Movement endpoints are ordered
+/// destination first, origin second. Unit references are save IDs and never
+/// retain a simulation record across presentation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScenarioCamera {
+    Save(crate::ids::ScenarioManagerId),
+    Restore(crate::ids::ScenarioManagerId),
+    ResetPath,
+    CinematicMode,
+    /// Reset rotation, optionally set the zoom, then visit keys in selection order.
+    Path {
+        zoom: Option<f32>,
+        keys: Vec<(crate::ids::SavedUnitId, i32)>,
+    },
+    Move {
+        units: [Option<crate::ids::SavedUnitId>; 2],
+        points: [ee_base::math::types::Ge3DPoint; 2],
+        tracking: [bool; 2],
+        duration: i32,
+        zoom: f32,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -101,13 +161,30 @@ pub enum Output {
     ScenarioSound(std::num::NonZeroUsize),
     /// One-shot file request. No sample or device instance is returned.
     ScenarioSoundFile(Vec<u8>),
+    /// Display immediately, including the empty line sent to non-speakers.
+    ScenarioDisplay(Vec<u8>),
+    ScenarioNotice(ScenarioNotice),
+    /// Session-local adapter links must be released synchronously, in retirement order.
+    ScenarioWeather(super::environment::WeatherProjection),
+    Cinematic(CinematicCue),
+    ScenarioCamera(ScenarioCamera),
+    ScenarioGraphic(ScenarioGraphic),
+    /// SMEW payload up to the live camera key count and path cursor.
+    ScenarioEffectTrace(Vec<u8>),
+    ScenarioFade {
+        visible: bool,
+        duration_ms: u32,
+    },
+    ScenarioChatLog {
+        text: Vec<u8>,
+        duration_ms: u32,
+    },
     #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
     SoundMedia {
         handle: usize,
         load: bool,
-        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     },
     #[cfg(test)]
     Researched(i32),
@@ -147,6 +224,38 @@ impl MediaRequest {
         Self(Output::UpgradeMedia(request))
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn scenario_display(text: &[u8]) -> Self {
+        Self(Output::ScenarioDisplay(text.to_vec()))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_camera(command: ScenarioCamera) -> Self {
+        Self(Output::ScenarioCamera(command))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_weather(change: super::environment::WeatherProjection) -> Self {
+        Self(Output::ScenarioWeather(change))
+    }
+
+    pub(crate) fn scenario_notice(notice: ScenarioNotice) -> Self {
+        Self(Output::ScenarioNotice(notice))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn refresh_group() -> Self {
+        Self(Output::RefreshGroup)
+    }
+
+    pub(crate) fn scenario_fade(visible: bool, duration_ms: u32) -> Self {
+        Self(Output::ScenarioFade { visible, duration_ms })
+    }
+
+    pub(crate) fn scenario_log(text: &[u8], duration_ms: u32) -> Self {
+        Self(Output::ScenarioChatLog { text: text.to_vec(), duration_ms })
+    }
+
     pub(crate) fn scenario_sound_file(prefix: &[u8], filename: &[u8]) -> Self {
         Self(Output::ScenarioSoundFile([b"Sounds\\".as_slice(), prefix, filename].concat()))
     }
@@ -163,8 +272,8 @@ impl MediaRequest {
         Self(Output::GraphicMedia(request))
     }
 
-    pub(crate) fn sound(handle: usize, load: bool, upgrade: Option<crate::units::upgrade_media::UpgradeSound>) -> Self {
-        Self(Output::SoundMedia { handle, load, upgrade })
+    pub(crate) fn sound(handle: usize, load: bool) -> Self {
+        Self(Output::SoundMedia { handle, load })
     }
 
     #[track_caller]
@@ -182,6 +291,10 @@ impl MediaRequest {
 }
 
 impl crate::World {
+    pub(crate) fn cinematic_cue(&mut self, cue: CinematicCue) {
+        self.outputs.push(Output::Cinematic(cue));
+    }
+
     #[cfg(not(test))]
     pub(crate) fn announce_adaptation(&mut self, colour: [f32; 3], name: Vec<u8>, acquired: Acquired) {
         self.outputs.push(Output::Adaptation { colour, name, acquired });
@@ -207,13 +320,8 @@ impl crate::World {
         MediaRequest::audio(request).queue(self);
     }
 
-    pub(crate) fn sound_media(
-        &mut self,
-        handle: usize,
-        load: bool,
-        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
-    ) {
-        MediaRequest::sound(handle, load, upgrade).queue(self);
+    pub(crate) fn sound_media(&mut self, handle: usize, load: bool) {
+        MediaRequest::sound(handle, load).queue(self);
     }
 
     pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {

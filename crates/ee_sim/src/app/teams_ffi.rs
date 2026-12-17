@@ -103,8 +103,8 @@ pub(crate) struct Allies {
 }
 
 impl Allies {
-    pub fn read(world: &crate::World, player: u32, present: &[bool; PLAYERS], skip: usize) -> Self {
-        let mut members = all_in(world)
+    pub fn read(teams: &Teams, player: u32, present: &[bool; PLAYERS], skip: usize) -> Self {
+        let mut members = teams
             .iter()
             .filter(|team| team.contains(&player))
             .flatten()
@@ -219,11 +219,11 @@ mod tests {
         present[1..=3].fill(true);
         world.teams = Arc::new(vec![vec![2, 3], vec![1, 0, 4, 3, u32::MAX], vec![1, 2, 3, 2]]);
         Arc::make_mut(&mut world.teams).extend((0..29).map(|_| vec![2, 1]));
-        let page = Allies::read(&world, 1, &present, 0);
+        let page = Allies::read(&world.teams, 1, &present, 0);
         assert!(page.more);
         assert_eq!(&page.slots[..4], &[3, 2, 3, 2]);
         assert!(page.slots[4..].iter().all(|&x| x == 2));
-        let next = Allies::read(&world, 1, &present, page.slots.len());
+        let next = Allies::read(&world.teams, 1, &present, page.slots.len());
         assert!(!next.more);
         assert_eq!(&next.slots[..2], &[2, 0]);
     }

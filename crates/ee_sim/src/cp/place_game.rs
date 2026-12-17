@@ -35,7 +35,6 @@ impl Selection for AreaSite {
 /// Player identity and capture session. The live placement belongs to the world.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
-    pub(crate) publication: crate::world::view::WorldPublication,
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -43,15 +42,6 @@ pub struct EeCpPlaceCtx {
     pub player_id: u32,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
     pub capture: bool,
-}
-
-impl EeCpPlaceCtx {
-    pub(crate) fn lobby_options(&self) -> crate::app::options_fields::EeAppOptionsFields {
-        self.publication.clone().read().view().map(|world| *world.lobby_options().get()).unwrap_or_default()
-    }
-    pub(crate) fn game_options(&self) -> crate::app::options_fields::EeAppOptionsFields {
-        self.publication.clone().read().view().map(|world| *world.game_options().get()).unwrap_or_default()
-    }
 }
 
 use super::{place_world as pw, player_world as players, Owner};
@@ -270,9 +260,6 @@ impl PlaceHost for Game<'_> {
         let s = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)).and_then(Option::take);
         pc::scope_end_in(self.cp.owner, s, false);
     }
-    fn has_player0(&mut self) -> bool {
-        self.cp.select(Owner::Slot(0), |_, _| ()).is_some()
-    }
     fn resolve(&mut self, id: u32) -> u64 {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return 0;
@@ -467,15 +454,17 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn effect_templates(&mut self, class: i32) -> [u32; 4] {
+    fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4] {
         self.cp
-            .select(players::Upgrade(Owner::Player(self.cp.me()), class), |_, u| {
-                u.fields.mAreaEffectTemplates.map(|id| id as u32)
+            .select(players::Upgrade(Owner::Player(self.cp.me()), class), |world, u| {
+                u.fields.mAreaEffectTemplates.map(|index| {
+                    (index != 0).then(|| {
+                        let t = world.area_template(index as u32).expect("live area template");
+                        t.fields.mRadius
+                    })
+                })
             })
             .unwrap_or_default()
-    }
-    fn template_radius(&mut self, template: u32) -> f32 {
-        self.cp.session().shared.areas.template_radius(template)
     }
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
@@ -544,39 +533,6 @@ impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.cp.edit_fields(f)
     }
-    fn cheat_on(&mut self, cheat: i32) -> bool {
-        self.cp.session().switches().cheat_on(
-            self.cp.ctx.player_id as u64,
-            self.cp.ctx.lobby_options().mDifficulty,
-            cheat,
-        )
-    }
-    fn retirement_targets(&mut self) -> Vec<u64> {
-        let cp = self.cp;
-        cp.select(Owner::Player(cp.me()), |world, player| {
-            if crate::world::WorldView::from_world(world).is_some_and(|v| v.loading_saved_game()) {
-                return Vec::new();
-            }
-            let epoch =
-                player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
-            if !self.cheat_on(ev::CP_CHEAT_RETIRE) || epoch < ev::CP_EPOCH_WW1 {
-                return Vec::new();
-            }
-            let humans = pw::human_players_in(world, super::player_game::player_count(world));
-            let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
-                let complex = u.complex_unit_in(world)?;
-                let tree = complex.player_in(world)?.player().objects.mTechnologies?;
-                let class = complex.class_in(world)?;
-                let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
-                (world.tech().is_obsolete(node) && complex.hit_points() > 0)
-                    .then(|| (complex.handle(), class.unit_type() as i32))
-            });
-            ev::unseen_retirements(&humans, candidates, |unit, viewer| {
-                crate::combat::leaves::seen_by_in(world, unit, Some(viewer), true)
-            })
-        })
-        .unwrap_or_default()
-    }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         self.cp.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
     }
@@ -638,9 +594,6 @@ impl PlayerHost for Game<'_> {
                 l.centers.push(boxes[i].take().expect("each centre once"));
             }
         });
-    }
-    fn kill(&mut self, unit: u64) {
-        crate::units::unit_calls::game::kill_for(self.cp.owner, unit, true, false, false);
     }
 }
 
@@ -704,15 +657,6 @@ pub(crate) fn next_place_search(
     pl::next_place_search(&mut game_in(cp), placement.map(|p| &p.rust), class, mode, [x, y], first, last, ids, site)
 }
 
-/// `EECPGateClass`
-pub fn ee_cp_gate_class(epoch: i32) -> i32 {
-    pl::gate_class(epoch)
-}
-/// `EECPWallClass`
-pub fn ee_cp_wall_class(epoch: i32) -> i32 {
-    pl::wall_class(epoch)
-}
-
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres
 
 pub(super) fn centers_delete_in(cp: &Cp<'_>) {
@@ -720,16 +664,12 @@ pub(super) fn centers_delete_in(cp: &Cp<'_>) {
     lists::delete_centers(&mut game_in(cp), centers);
 }
 
-pub(super) fn centers_adopt_in(cp: &Cp<'_>, unit: u64) {
-    let mut h = game_in(cp);
-    let centers = h.centers();
-    lists::adopt_by_all(&mut h, &centers, unit);
+pub(super) fn centers_adopt_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
+    lists::adopt_by_all(&mut game_in(cp), centers, unit);
 }
 
-pub(super) fn centers_release_in(cp: &Cp<'_>, unit: u64) {
-    let mut h = game_in(cp);
-    let centers = h.centers();
-    lists::release_by_all(&mut h, &centers, unit);
+pub(super) fn centers_release_in(cp: &Cp<'_>, centers: &[u64], unit: u64) {
+    lists::release_by_all(&mut game_in(cp), centers, unit);
 }
 
 pub(super) fn center_load_in(cp: &Cp<'_>, f: &mut SaveFile<'_>, version: (u32, u32)) -> i32 {
@@ -745,11 +685,9 @@ pub(super) fn center_save_at_in(cp: &Cp<'_>, i: usize, f: &mut SaveFile<'_>, ver
     lists::save(&mut h, c, version.0, version.1, f)
 }
 
-/// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
-pub(crate) fn center_get_center_at(cp: &Cp<'_>, i: usize, tile: &mut Tile) {
-    let mut h = game_in(cp);
-    let c = cp.read_fields(|r| r.lists().handle_at(i));
-    lists::get_center(&mut h, c, tile);
+/// `GetCenter` on a default tile (the next engine's view).
+pub(crate) fn center_get_center(cp: &Cp<'_>, center: u64, tile: &mut Tile) {
+    lists::get_center(&mut game_in(cp), center, tile);
 }
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)
@@ -766,8 +704,4 @@ pub(super) fn choose_civilization_in(cp: &Cp<'_>, epoch: i32, waterless: bool, s
     let index = ev::choose_civilization(&mut game_in(cp), epoch, waterless, space)?;
     let bytes = ev::CP_CIVILIZATIONS[index].as_bytes();
     Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
-}
-
-pub(super) fn retire_obsolete_units_in(cp: &Cp<'_>) {
-    ev::retire_obsolete_units(&mut game_in(cp))
 }

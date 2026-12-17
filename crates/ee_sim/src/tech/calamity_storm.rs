@@ -9,14 +9,7 @@ use crate::world::{
 use ee_base::math::types::Ge3DPoint;
 
 #[cfg(not(test))]
-use {
-    crate::units::{
-        cu_body, rec,
-        step::{StepUnit, UnitStep},
-        uck_dispatch,
-    },
-    crate::world::game_hooks::GameWorld,
-};
+use crate::units::{cu_body, step::UnitStep, uck_dispatch};
 
 pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint) {
     MediaRequest::effect(EffectRequest {
@@ -35,13 +28,6 @@ pub(super) fn spawn(step: &DisasterStep<'_>, height: f32) -> Option<(u64, u64)> 
     let created =
         uck_dispatch::game::create_centered(step.owner, step.class.unit_class, at, step.fields.mPlayerNumber as i32)?;
     (created.unit != 0).then_some((created.class, created.unit))
-}
-
-#[cfg(not(test))]
-pub(super) fn set_built(owner: &dyn GameWorld, unit: u64) {
-    if let Some(complex) = rec::with_unit_in(owner, rec::UnitKey::ComplexOf(unit), |part| part.as_handle()) {
-        cu_body::game::set_built(owner, complex, true, false, true);
-    }
 }
 
 #[cfg(not(test))]
@@ -78,18 +64,9 @@ pub(super) fn create(step: &mut DisasterStep<'_>) -> bool {
     let Some((_, unit)) = spawn(step, step.fields.mHeight) else { return false };
     MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[1], place: attached(unit) })
         .submit(step.owner);
-    set_built(step.owner, unit);
+    cu_body::game::complete_spawned(step.owner, unit);
     bind_target(step, Some(unit));
     true
-}
-
-#[cfg(not(test))]
-pub(super) fn prepare(step: &DisasterStep<'_>) -> Option<Ge3DPoint> {
-    UnitStep::for_owner(step.owner, StepUnit::ComplexOf(step.links.mTargetUnit as u64), |target| {
-        let storm = target.world.units_mut().get_mut(target.key?)?;
-        storm.complex.mIsDeletable = false;
-        Some(crate::units::pm::position(&storm.physical_model.location))
-    })
 }
 
 pub(super) fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_effect: u64) -> EffectRequest<'static> {

@@ -773,26 +773,23 @@ const CLOAK_TEMPLATE: u32 = 0x2e;
 
 impl Session {
     fn with_cloaking() -> Self {
-        use ee_sim::ids::AreaTemplateHandle;
-        use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING};
-        use ee_sim::world::heads::AreaEffectTemplateHead;
+        use ee_sim::tech::area_effect::{EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING};
 
         let session = Self::with_class(0, true, CLOAKING);
         let areas = &session.store.shared().areas;
-        let template = areas.templates.insert(AreaEffectTemplateHead {
-            count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectTemplateFields {
+        let template = areas.template_from_parts(
+            EeAreaEffectTemplateFields {
                 mKind: EE_AREA_EFFECT_CLOAKING,
                 mRadius: 4.,
                 mShape: 2,
                 mMode: 1,
                 ..Default::default()
             },
-            links: Default::default(),
-        });
+            Default::default(),
+        );
         let mut templates = vec![None; CLOAK_TEMPLATE as usize + 1];
-        templates[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
-        areas.manager.lock().unwrap().mTemplates = templates;
+        templates[CLOAK_TEMPLATE as usize] = Some(template);
+        session.store.update(|w| w.area_templates = templates);
         session
     }
 
@@ -811,15 +808,19 @@ impl Session {
             let holders = self.ids.map(|id| world.units().holders(id).unwrap());
             assert_eq!(holders, if active { [3, 1, 1] } else { [1; 3] });
             let areas = &world.shared.areas;
-            let template = areas.manager.lock().unwrap().mTemplates[CLOAK_TEMPLATE as usize].unwrap();
-            let references = areas.templates.read(template.raw(), |head| head.count.mReferenceCount);
-            assert_eq!(references, 1 + u32::from(active));
+            let template = world.area_template(CLOAK_TEMPLATE).unwrap();
+            let references = std::sync::Arc::strong_count(template);
+            assert_eq!(references, 1 + usize::from(active));
             let generated = caster.complex.mAreaEffects.items();
             assert_eq!(generated.len(), usize::from(active));
             if active {
                 let fields = areas.fields(generated[0].raw());
                 assert_eq!(fields.mKind, EE_AREA_EFFECT_CLOAKING);
-                assert_eq!(fields.mTemplate, Some(template));
+                assert!(areas.effects.read(generated[0].raw(), |e| e
+                    .template
+                    .as_ref()
+                    .unwrap()
+                    .read(|t| std::sync::Arc::ptr_eq(t, template))));
                 assert_eq!(fields.mUnit.unwrap().raw() as u64, caster.as_handle());
                 assert_eq!(fields.mPlayer, 1);
             }
@@ -923,9 +924,9 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     let (caster, variant) = session.store.update(|world| {
         let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
         caster.complex.mCloaked = 1;
-        (caster.as_handle(), AreaVariant::capture(world))
+        (caster.as_handle(), AreaVariant::capture(world, CLOAK_TEMPLATE))
     });
-    session.store.shared().areas.install_generated(&session.store, CLOAK_TEMPLATE, caster, variant).unwrap();
+    session.store.shared().areas.install_generated(&session.store, caster, variant).unwrap();
     restore_cast(&session, 0, 7., [false; 2]);
     session.check_cloaking(true);
     session.advance_casts(2.);
@@ -1525,6 +1526,29 @@ fn disaster_casts_hold_player_upgrade_references_until_teardown_without_a_sink()
 }
 
 #[test]
+fn disaster_cast_warns_before_the_first_media_reference_only() {
+    let session = Session::with_class(0, true, METEOR_STORM);
+    let slot = session._header.spells[0].mUnitClassIndex as usize;
+    let seat = PlayerId::new(1).unwrap();
+    session.store.update(|world| {
+        world.unit_classes_mut().insert(ClassId::new(slot as u16), UnitClass::new());
+        let stats = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
+        let player = world.player_mut(seat).unwrap();
+        player.objects.upgrades.resize(slot + 1, 0);
+        player.objects.upgrades[slot] = stats;
+        player.lists = Some(Box::default());
+    });
+    for _ in 0..2 {
+        session.cast_disaster();
+        session.store.inspect(|world| {
+            let lists = world.player(seat).unwrap().lists.as_ref().unwrap();
+            assert_eq!(lists.warnings.len(), 1);
+        });
+    }
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+}
+
+#[test]
 fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release() {
     use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicRequest, GraphicTable};
     use ee_sim::tech::calamity_record::OrderMedia;
@@ -1646,7 +1670,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     db.remove_active(0);
     assert!(phase.take_pending().is_none());
     let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
-    let sound = |load| Output::SoundMedia { handle: 10, load, upgrade: None };
+    let sound = |load| Output::SoundMedia { handle: 10, load };
     assert_eq!(counts(), [(1, 1), (0, 0)]);
     assert_eq!(
         *session.seen.lock().unwrap(),

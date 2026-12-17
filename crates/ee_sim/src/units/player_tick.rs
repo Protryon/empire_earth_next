@@ -488,6 +488,15 @@ mod sweep {
         step: ai::AiStep,
     }
 
+    impl ActiveAi {
+        fn advance(mut self, world: &mut crate::World, answer: Option<ai::Answer>) -> Work {
+            match self.step.tick(world, self.unit, answer) {
+                ControlFlow::Continue(effect) => Work::Effect(self, effect),
+                ControlFlow::Break(class) => Work::Class(self.id, class),
+            }
+        }
+    }
+
     enum Work {
         Begin,
         Player(u64, PlayerAction),
@@ -530,11 +539,8 @@ mod sweep {
                         return;
                     }
                 }
-                Resume::Ai(mut active, answer) => {
-                    sweep.work = Some(match active.step.tick(world, active.unit, answer) {
-                        ControlFlow::Continue(effect) => Work::Effect(active, effect),
-                        ControlFlow::Break(class) => Work::Class(active.id, class),
-                    });
+                Resume::Ai(active, answer) => {
+                    sweep.work = Some(active.advance(world, answer));
                     return;
                 }
                 Resume::Sequence(id, sequence, read) => {
@@ -544,7 +550,18 @@ mod sweep {
                 }
                 Resume::NextUnit => {}
             }
-            sweep.work = sweep.units.next(world).map(|(id, address, turn)| Work::Unit(id, address as u64, turn));
+            let Some((id, address, turn)) = sweep.units.next(world) else { return };
+            let unit = address as u64;
+            // A pending player notification can replace this registration.
+            // Keep the sampled handle across delivery in that case. Otherwise
+            // begin AI while the world that resolved this slot is still borrowed.
+            sweep.work = Some(match turn {
+                UnitTurn::Ai if !world.has_outputs() => {
+                    sweep.shared().stepping_unit.store(id, Ordering::Relaxed);
+                    ActiveAi { id, unit, step: ai::AiStep::new() }.advance(world, None)
+                }
+                _ => Work::Unit(id, unit, turn),
+            });
         }
     }
 

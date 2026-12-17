@@ -1,7 +1,5 @@
 //! Resolve an accepted improvement against the session that executes it.
 use super::{accepted, t, Record};
-#[cfg(not(test))]
-use crate::world::game_hooks::GameWorld;
 
 /// Wire fields only. A unit can change hands between receipt and execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,49 +29,33 @@ impl AcceptedImprovement {
         })
     }
 
-    /// Quote before payment, with the buyer and the class from the same
-    /// generation. Supply text even remotely for the recorded reason length.
+    /// The original quote and queue recheck run in order, with the latter
+    /// charging the *pre-enqueue* level. Only a local rejection emits text.
     #[cfg(not(test))]
-    pub(crate) fn quote(self, world: &crate::World) -> Option<Result<Improvement, Vec<u8>>> {
-        use crate::units::{player::ImprovementOrder, player_econ::game::can_buy_in};
+    pub fn apply_in(self, world: &mut crate::World) -> Option<()> {
+        use crate::units::{
+            player::ImprovementOrder,
+            player_econ::game::{can_buy_in, queue_in},
+        };
         let order = self.resolve(world)?;
         let request = ImprovementOrder { unit_type: order.ty, index: order.kind };
         let mut reason = ee_base::ustring::UWideString::new();
         if order.buyer != 0 && can_buy_in(world, order.buyer, request, &mut reason) {
-            Some(Ok(order))
+            queue_in(world, order.buyer, request);
+        } else if order.local {
+            world.improvement_rejected(reason.bytes().to_vec());
         } else {
-            order.local.then(|| Err(reason.bytes().to_vec()))
+            return None;
         }
-    }
-
-    #[cfg(not(test))]
-    pub fn begin(self, world: &mut crate::World) -> Option<Improvement> {
-        match self.quote(world)? {
-            Ok(order) => Some(order),
-            Err(reason) => {
-                world.improvement_rejected(reason);
-                None
-            }
-        }
+        Some(())
     }
 }
 
 /// The current owner pays, even when no player sent the record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Improvement {
+pub(crate) struct Improvement {
     pub(crate) buyer: u64,
     pub(crate) ty: u32,
     pub(crate) kind: i32,
     pub(crate) local: bool,
-}
-
-#[cfg(not(test))]
-impl Improvement {
-    /// Payment can reenter the computer player. The economy revalidates
-    /// the class and queue during the purchase.
-    pub fn purchase(self, owner: &dyn GameWorld) {
-        if let Some(refs) = crate::units::player::refs_of(owner, self.buyer) {
-            refs.economy(|e| e.queue(owner, self.ty, self.kind as u32, false));
-        }
-    }
 }

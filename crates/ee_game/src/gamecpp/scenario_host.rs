@@ -13,7 +13,6 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{g_physics_saved, g_player, g_rts, rts};
 use crate::gamecpp::{wstr, P};
-use crate::physics::ee_physics_out_of_synch_checksum;
 
 pub(crate) fn camera_move_to(
     unit_a: usize,
@@ -54,6 +53,62 @@ pub(crate) fn camera_move_to(
     let _ = (unit_a, loc_a, flag_a, duration, unit_b, loc_b, flag_b, zoom, yaw, pitch);
 }
 
+/// Apply each command before the scenario evaluates the next endpoint.
+/// Only the presentation layer reads the camera or computes a view transform.
+pub(crate) fn present_camera(owner: &crate::sim_world::WorldCell, command: ee_sim::world::outputs::ScenarioCamera) {
+    use ee_sim::world::outputs::ScenarioCamera;
+    let shared = owner.shared();
+    let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared: &shared }) else { return };
+    match command {
+        ScenarioCamera::Save(manager) => camera.save_camera(manager),
+        ScenarioCamera::Restore(manager) => camera.restore_camera(manager),
+        ScenarioCamera::ResetPath => camera.reset_path(),
+        ScenarioCamera::CinematicMode => camera.cinematic_mode(None),
+        ScenarioCamera::Path { zoom, keys } => {
+            camera.reset_turn();
+            if zoom.is_some() {
+                camera.cinematic_mode(zoom);
+            }
+            for (unit, duration) in keys {
+                let unit = owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
+                }) as usize;
+                // SAFETY: the simulation thread owns the camera while the command runs.
+                let Some(fields) = (unsafe { camera_io::fields().as_ref() }) else { return };
+                let offset = fields.mEndOffset;
+                let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit));
+                let key =
+                    ee_sim::scenario::media_effects::camera_key(offset, focus, camera_io::unit_turn(unit), duration);
+                camera_io::add_key(crate::app::camera::EeAppCameraKey {
+                    mT00: key.view_turn,
+                    mT40: key.offset_turn,
+                    mOffset: key.offset,
+                    mFocus: key.focus,
+                    mWait: key.wait,
+                    mRate: key.rate,
+                    mChanged: key.changed,
+                });
+            }
+            camera_io::start_path();
+        }
+        ScenarioCamera::Move { units, points, tracking, duration, zoom } => {
+            let [unit_a, unit_b] = units.map(|id| id.map_or(EE_APP_CAMERA_NO_UNIT, ee_sim::ids::SavedUnitId::raw));
+            camera_io::move_to(&EeAppCameraMove {
+                unit_a,
+                location_a: points[0],
+                flag_a: tracking[0],
+                duration: duration as f32,
+                unit_b,
+                location_b: points[1],
+                flag_b: tracking[1],
+                zoom,
+                turn_yaw: 0.,
+                turn_pitch: 0.,
+            });
+        }
+    }
+}
+
 pub(crate) fn graphics_post(msg: u32, value: usize) {
     let gfx = g::get!(gGraphics) as usize;
     if gfx != 0 {
@@ -62,97 +117,57 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 }
 
 fn window_size(height: bool) -> u32 {
-    let window = super::game_window().and_then(ee_render::ge::cppobj::Slot::get);
-    window.expect("the game window").size(height)
+    super::game_window().expect("the game window").get().size(height)
 }
 
 use ee_sim::scenario::entry::ScenarioSession;
-pub(crate) struct Game;
-impl ee_sim::scenario::entry::ScenarioGame for Game {
-    fn last_checksum() -> u32 {
-        let physics = g::get!(gPhysics);
-        if physics.is_null() {
-            return 0;
+/// Append the two live viewer fields without feeding them back into simulation.
+pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: Vec<u8>) {
+    let shared = owner.shared();
+    let (keys, path) = camera_io::scenario_controls(ScenarioSession { owner, shared: &shared })
+        .map_or((0, 0), |camera| camera.path_progress());
+    payload.extend(keys.to_le_bytes());
+    payload.extend(path.to_le_bytes());
+    shared.recording.commit(u32::from_le_bytes(*b"SMEW"), &payload);
+}
+
+use ee_sim::world::outputs::CinematicCue;
+
+pub(crate) fn present_cinematic(cue: CinematicCue) {
+    match cue {
+        CinematicCue::AudioLatency(ms) => {
+            if let Some(m) = g::sound_manager() {
+                let _ = m.set_latency(ms);
+            }
         }
-        crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum
-    }
-    fn checksum(flags: u32) -> u32 {
-        ee_physics_out_of_synch_checksum(g::get!(gPhysics), false, flags)
-    }
-    fn restore_checksum(value: u32) -> u32 {
-        let physics = g::get!(gPhysics);
-        if physics.is_null() {
-            return 0;
+        CinematicCue::StopOneShots => {
+            if let Some(m) = g::sound_manager() {
+                m.stop_all_one_shots();
+            }
         }
-        crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum = value;
-        value
-    }
-    fn save_camera(session: ScenarioSession<'_>, manager: ee_sim::ids::ScenarioManagerId) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.save_camera(manager);
+        CinematicCue::HideMessages => {
+            crate::screens::ui_objects::UiSignal::HideMessages.post();
         }
-    }
-    fn restore_camera(session: ScenarioSession<'_>, manager: ee_sim::ids::ScenarioManagerId) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.restore_camera(manager);
+        CinematicCue::Letterbox { enabled, duration_ms } => {
+            graphics_post(if enabled { 0x508 } else { 0x509 }, duration_ms as usize)
         }
-    }
-    fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32) {
-        camera_io::scenario_controls(session).map_or((0, 0), |camera| camera.path_progress())
-    }
-    fn reset_camera_path(session: ScenarioSession<'_>) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.reset_path();
+        CinematicCue::CloseMainForm => {
+            crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
         }
-    }
-    fn reset_camera_turn(session: ScenarioSession<'_>) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.reset_turn();
+        CinematicCue::EnterControls | CinematicCue::RestoreControls => {
+            let entering = matches!(cue, CinematicCue::EnterControls);
+            crate::screens::main_form_ffi::set_ui_state_of(
+                crate::screens::ui_objects::main_game_form(),
+                if entering { 0x11 } else { 0 },
+            );
+            crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);
+            crate::rts::mouse::with(|m| m.set_pointer(if entering { 6 } else { 0 }));
+            if !entering {
+                let x = (window_size(false) / 2) as f32;
+                let y = (window_size(true) / 2) as f32;
+                crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
+            }
         }
-    }
-    fn cinematic_camera_mode(session: ScenarioSession<'_>, zoom: Option<f32>) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.cinematic_mode(zoom);
-        }
-    }
-    fn latency(value: u32) {
-        if let Some(m) = g::sound_manager() {
-            let _ = m.set_latency(value);
-        }
-    }
-    fn hide_messages() {
-        crate::screens::ui_objects::UiSignal::HideMessages.post();
-    }
-    fn stop_sounds() {
-        if let Some(m) = g::sound_manager() {
-            m.stop_all_one_shots();
-        }
-    }
-    fn letterbox_out() {
-        graphics_post(0x509, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
-    }
-    fn letterbox_in() {
-        graphics_post(0x508, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
-    }
-    fn fade_in() {
-        graphics_post(0x506, 0);
-    }
-    fn close_main_form() {
-        crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
-    }
-    fn ui_state(state: u32) {
-        crate::screens::main_form_ffi::set_ui_state_of(crate::screens::ui_objects::main_game_form(), state as i64);
-    }
-    fn cursor_lock(locked: bool) {
-        crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = locked);
-    }
-    fn mouse_pointer(index: i32) {
-        crate::rts::mouse::with(|m| m.set_pointer(index));
-    }
-    fn center_mouse() {
-        let x = (window_size(false) / 2) as f32;
-        let y = (window_size(true) / 2) as f32;
-        crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
     }
 }
 
@@ -182,10 +197,7 @@ fn present_dialog(
     view: ee_sim::world::WorldView<'_>,
     manager: ee_sim::ids::ScenarioManagerId,
 ) {
-    use ee_sim::scenario::{
-        entry::ScenarioGame,
-        round::{Dialog, DialogAction::*},
-    };
+    use ee_sim::scenario::round::{Dialog, DialogAction::*};
     if !g::have!(gCommunications)
         || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
     {
@@ -203,7 +215,7 @@ fn present_dialog(
             action
         });
         match action {
-            Stop => Game::stop_sounds(),
+            Stop => present_cinematic(CinematicCue::StopOneShots),
             Post(message) => key = crate::screens::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared }) {
@@ -212,8 +224,8 @@ fn present_dialog(
             }
             Move { unit, speed, facing } => message_move(unit, speed, facing),
             Hide => {
-                Game::hide_messages();
-                Game::stop_sounds();
+                present_cinematic(CinematicCue::HideMessages);
+                present_cinematic(CinematicCue::StopOneShots);
                 break;
             }
             Finish(_) => break,
@@ -253,16 +265,10 @@ pub(crate) fn update_manager(
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
     let prefix = sound_prefix(view);
-    let mut round = entry::begin_round::<Game>(
-        manager,
-        difficulty,
-        view,
-        owner,
-        shared,
-        view.game_speed(),
-        g_physics_saved().mTickSeconds,
-    )
-    .with_sound_prefix(&prefix);
+    let mut round =
+        entry::begin_round(manager, difficulty, view, owner, shared, view.game_speed(), g_physics_saved().mTickSeconds)
+            .with_physics(scenario_physics())
+            .with_sound_prefix(&prefix);
     loop {
         match round.run() {
             Continue(Dialog) => present_dialog(owner, shared, view, manager),
@@ -288,6 +294,18 @@ pub(crate) fn release_media(
     }
 }
 
+pub(crate) fn scenario_physics() -> ee_sim::scenario::entry::ScenarioPhysics {
+    let physics = g::get!(gPhysics) as P;
+    if physics == 0 {
+        return Default::default();
+    }
+    let object = super::records::physics_obj(physics);
+    ee_sim::scenario::entry::ScenarioPhysics {
+        ticks_per_second: object.rts.mTicksPerSecond,
+        processed: object.members.mInputMessagesProcessed as u32,
+    }
+}
+
 pub(crate) fn prepare_and_apply_pending(
     view: ee_sim::world::WorldView<'_>,
     owner: &crate::sim_world::WorldCell,
@@ -295,12 +313,14 @@ pub(crate) fn prepare_and_apply_pending(
     prepare: bool,
 ) {
     let prefix = sound_prefix(view);
-    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared).with_sound_prefix(&prefix);
+    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared)
+        .with_physics(scenario_physics())
+        .with_sound_prefix(&prefix);
     if prepare {
         release_media(owner, startup.prepare_media());
     }
     while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world.scenario_mut())) {
-        startup.apply::<Game>(step);
+        startup.apply(step);
     }
 }
 
@@ -314,32 +334,15 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
     }
 }
 
-impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn chat_log(text: &[u8], color: u32) {
-        wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
-    }
-    fn display(text: &[u8]) {
-        super::server_direct::display_message(text, false, true);
-    }
-    fn load_graphic(
-        _: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
-        index: u32,
-    ) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
-        crate::preload_media::load_graphic_effect(index)
-    }
-    fn unload_graphic(graphic: usize) {
-        crate::preload_media::effect_unload(graphic);
-    }
-    fn weather(tiles: &[[i32; 2]], graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::Weather(tiles));
-    }
-    fn placed(point: &Ge3DPoint, graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::Placed(*point));
-    }
-    fn between(units: [u64; 2], graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::BetweenUnits { from: units[0], to: units[1] });
-    }
-    fn on_unit(unit: u64, graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 });
-    }
+pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic) {
+    use ee_sim::world::outputs::ScenarioGraphic::*;
+    let (graphic, site) = match action {
+        Load(id) => return crate::preload_media::effect_load(id, false),
+        Unload(id) => return crate::preload_media::effect_unload(id),
+        Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
+        Placed(id, point) => (id, EffectSite::Placed(point)),
+        Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),
+        Unit(id, unit) => (id, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 }),
+    };
+    super::fx_world::create(graphic, site);
 }

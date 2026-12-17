@@ -290,15 +290,13 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick) -> 
         (fx.record.kind, obj::units_of(fx), fx.head.unit, fx.head.graphic_effect, fx.record.damaged.finished)
     });
     if kind != obj::kind::DAMAGED {
-        let result = obj::step_at(token, e, tick);
-        if let Some(impact) = tick.linked_impact {
-            if let Some(at) = impact.position(units) {
-                let placed = obj::place(token, GraphicEffectId::from_handle(impact.graphic as usize), at);
-                // A retiring projectile always reports REMOVE, including
-                // when the linked effect fails to load.
-                if result == 0 {
-                    return placed;
-                }
+        let (result, impact_at) = obj::step_at(token, e, tick);
+        if let Some((impact, at)) = tick.linked_impact.zip(impact_at) {
+            let placed = obj::place(token, GraphicEffectId::from_handle(impact.graphic as usize), at);
+            // A retiring projectile always reports REMOVE, including
+            // when the linked effect fails to load.
+            if result == 0 {
+                return placed;
             }
         }
         return result;

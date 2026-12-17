@@ -141,7 +141,7 @@ pub(super) trait Relocation {
     fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
         write_position(world, unit, to)
     }
-    fn enter(&mut self, to: (i64, i64), same_region: bool);
+    fn enter_region(&mut self, class: u64, to: (i64, i64));
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
@@ -160,46 +160,109 @@ fn activate_on_entry(world: &mut crate::World, unit: u64) {
     }
 }
 
+struct AfterMove {
+    activate: bool,
+    resort: bool,
+}
+
+impl AfterMove {
+    fn finish(self, world: &mut crate::World, unit: u64) {
+        if self.activate {
+            activate_on_entry(world, unit);
+        }
+        if self.resort {
+            super::placement::Change::Resort.apply_in(world, unit);
+        }
+    }
+}
+
+enum MoveEdit {
+    Begin { update: bool },
+    Collision(MoveOrigin),
+    Place { same_region: bool, after: AfterMove },
+    Finish(AfterMove),
+}
+
+enum MoveStage {
+    Edit(MoveEdit),
+    Origin(MoveOrigin),
+    Enter { class: u64, after: AfterMove },
+    Done,
+}
+
+impl MoveEdit {
+    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: u64, to: (i64, i64)) -> MoveStage {
+        match self {
+            Self::Begin { update } => {
+                return begin_move(world, unit, to, update).map_or(MoveStage::Done, MoveStage::Origin)
+            }
+            Self::Collision(mut origin) => {
+                origin.visibility = finish_collision(world, unit, origin.complex);
+                return MoveStage::Origin(origin);
+            }
+            Self::Place { same_region, after } => {
+                // Missing maps cancel the move, while an off-map destination
+                // can still change the unit's ordered position.
+                match h.relocate(world, unit, to) {
+                    None => return MoveStage::Done,
+                    Some(false) => {
+                        if after.resort {
+                            super::placement::Change::Resort.apply_in(world, unit);
+                        }
+                        return MoveStage::Done;
+                    }
+                    Some(true) => {}
+                }
+                // Adding tiles only retains references. Within a region
+                // no callback separates that edit from activation and sort.
+                let class = super::rec::unit_class_handle_in(world, unit);
+                super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit, class });
+                if !same_region {
+                    return MoveStage::Enter { class, after };
+                }
+                after.finish(world, unit);
+            }
+            Self::Finish(after) => after.finish(world, unit),
+        }
+        MoveStage::Done
+    }
+}
+
 fn update_move(
     owner: &mut impl super::eu_more::UnitRecords,
     h: &mut impl Relocation,
     unit: u64,
-    mut origin: MoveOrigin,
+    mut stage: MoveStage,
     to: (i64, i64),
 ) {
-    use super::placement::Change::Resort;
-    if let Some(release) = origin.release.take() {
-        h.release_off_map(release);
-        origin.visibility = owner.records(|world| finish_collision(world, unit, origin.complex));
-    }
-    h.refresh_visibility(origin.visibility, to);
-    let same_region = h.leave(&origin, to);
-    let resort = (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0;
-    let entered = owner.records(|world| {
-        let tile = h.relocate(world, unit, to);
-        // A move outside the map runs no entry callbacks. A missing
-        // map or a removed unit instead cancels the rest of the move.
-        if tile == Some(false) && resort {
-            Resort.apply_in(world, unit);
-        }
-        tile == Some(true)
-    });
-    if !entered {
-        return;
-    }
-    h.enter(to, same_region);
-    let activate = !origin.on_tile && origin.complex;
-    if activate || resort {
-        // Membership and influence callbacks may have moved or removed
-        // the unit. Re-resolve the live complex part for both operations.
-        owner.records(|world| {
-            if activate {
-                activate_on_entry(world, unit);
+    loop {
+        stage = match stage {
+            MoveStage::Edit(edit) => owner.records(|world| edit.apply(world, h, unit, to)),
+            MoveStage::Origin(mut origin) => {
+                if let Some(release) = origin.release.take() {
+                    h.release_off_map(release);
+                    MoveStage::Edit(MoveEdit::Collision(origin))
+                } else {
+                    h.refresh_visibility(origin.visibility, to);
+                    let same_region = h.leave(&origin, to);
+                    let after = AfterMove {
+                        activate: !origin.on_tile && origin.complex,
+                        resort: (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0,
+                    };
+                    MoveStage::Edit(MoveEdit::Place { same_region, after })
+                }
             }
-            if resort {
-                Resort.apply_in(world, unit);
+            MoveStage::Enter { class, after } => {
+                h.enter_region(class, to);
+                // Membership and influence callbacks may move or remove
+                // the unit. Only re-resolve it if there is work left.
+                if !after.activate && !after.resort {
+                    return;
+                }
+                MoveStage::Edit(MoveEdit::Finish(after))
             }
-        });
+            MoveStage::Done => return,
+        };
     }
 }
 
@@ -576,16 +639,26 @@ fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
 pub mod game {
     use super::*;
     use crate::units::cu_fwd_view::OwnedLiveUnit;
-    use crate::units::eu_more::{Game, UnitRecords};
+    use crate::units::eu_more::Game;
     use crate::world::game_hooks::GameWorld;
 
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
-        if let Some(origin) = Game::for_owner(owner).records(|world| begin_move(world, unit, to, update)) {
-            finish_move(owner, unit, origin, to);
-        }
+        update_move(
+            &mut Game::for_owner(owner),
+            &mut OwnedLiveUnit { owner, unit },
+            unit,
+            MoveStage::Edit(MoveEdit::Begin { update }),
+            to,
+        )
     }
     pub(crate) fn finish_move(owner: &dyn GameWorld, unit: u64, origin: MoveOrigin, to: (i64, i64)) {
-        update_move(&mut Game::for_owner(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
+        update_move(
+            &mut Game::for_owner(owner),
+            &mut OwnedLiveUnit { owner, unit },
+            unit,
+            MoveStage::Origin(origin),
+            to,
+        )
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         let ui =

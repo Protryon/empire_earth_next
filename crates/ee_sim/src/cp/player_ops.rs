@@ -60,18 +60,26 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
     }
 }
 
+/// Snapshot only a single building's recipients. A centre callback can
+/// change the order and contents of the lists before the next building.
+pub(super) fn building_centers(world: &crate::World, player: u64) -> Vec<u64> {
+    let p = world.player_by_handle(player).expect("registered player");
+    p.computer().expect("computer player").fields.lists().handles().collect()
+}
+
 /// Resolve only through the next adoption. A centre callback may replace
 /// or reclassify a later unit in the original swap list.
 pub(super) fn next_drop_site(
     world: &crate::World,
+    player: u64,
     pairs: &[(u64, u64)],
     remaining: &mut std::ops::Range<usize>,
-) -> Option<u64> {
+) -> Option<(u64, Vec<u64>)> {
     remaining.find_map(|i| {
         let new = pairs[i].1;
         super::read_unit_in(world, new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
             .unwrap_or(false)
-            .then_some(new)
+            .then(|| (new, building_centers(world, player)))
     })
 }
 
@@ -286,13 +294,26 @@ pub(crate) struct CivilizationMap {
 }
 
 impl CivilizationMap {
-    pub fn read(world: &crate::World, player: u64) -> Self {
+    pub fn for_new_game(world: &crate::World, player: u64) -> Option<Self> {
+        let map = match crate::world::WorldView::from_world(world) {
+            Some(header) => {
+                if header.lobby_options().get().mLoadType != 0 {
+                    return None;
+                }
+                header.map()
+            }
+            None => {
+                if world.standalone_options.as_ref().is_some_and(|options| options.mLoadType != 0) {
+                    return None;
+                }
+                crate::world::MapView::from_world(world)
+            }
+        };
         let player = world.player_by_handle(player).expect("registered player");
         let epoch = player
             .objects
             .mTechnologies
             .map_or(super::events::CP_TECH_NONE, |id| world.tech().tree_fields(id).mCurrentEpoch);
-        let map = crate::world::WorldView::from_world(world).and_then(|header| header.map());
         let (waterless, space) = map
             .map(|view| {
                 let map = view.as_map();
@@ -300,7 +321,7 @@ impl CivilizationMap {
                 (flags & MAP_WATERLESS == MAP_WATERLESS, map.terrain.is_space_map())
             })
             .unwrap_or_default();
-        Self { epoch, waterless, space }
+        Some(Self { epoch, waterless, space })
     }
 }
 
@@ -945,13 +966,23 @@ mod tests {
         let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(other).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         let pairs = [(1, 0), (2, a), (3, a), (4, b), (4, b)];
+        let mut cp = Box::new(crate::world::Player::new_computer());
+        let mut lists = Box::<crate::cp::lists::EeCpLists>::default();
+        lists.list_center(crate::cp::lists::new_center(), false);
+        let first = lists.handle_at(0);
+        cp.computer_mut().unwrap().fields.mLists = Some(lists);
+        let player = w.register_unplaced_player(cp);
         let mut remaining = 0..pairs.len();
-        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(a));
+        assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), Some((a, vec![first])));
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
         w.units_mut().get_mut(other).unwrap().unit.mUnitClass = Some(class);
-        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
-        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
-        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), None);
+        let lists = w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut();
+        lists.list_center(crate::cp::lists::new_center(), true);
+        let front = lists.handle_at(0);
+        assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), Some((b, vec![front, first])));
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().centers.clear();
+        assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), Some((b, vec![])));
+        assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), None);
     }
 
     #[test]

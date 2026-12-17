@@ -57,7 +57,7 @@ impl Collection {
                 return None;
             }
         }
-        Some((effect, Scope::of(world, records, &fields)))
+        Some((effect, Scope::of(world, records, effect)))
     }
 
     fn apply_roster(
@@ -152,15 +152,13 @@ enum Scope {
 }
 
 impl Scope {
-    fn of(world: &crate::World, records: &AreaRecords, fields: &crate::tech::area_effect::EeAreaEffectFields) -> Self {
-        let template = fields.mTemplate.expect("live template");
-        records.templates.read(template.raw(), |t| {
-            if t.fields.mRadius <= 0.0 {
-                Self::AllPlayers { players: crate::app::active::player_limit(world) }
-            } else {
-                Self::Nearby { healing: t.fields.mKind == EE_AREA_EFFECT_HEALING }
-            }
-        })
+    fn of(world: &crate::World, records: &AreaRecords, effect: AreaEffectHandle) -> Self {
+        let t = records.template_fields(effect.raw());
+        if t.mRadius <= 0. {
+            Self::AllPlayers { players: crate::app::active::player_limit(world) }
+        } else {
+            Self::Nearby { healing: t.mKind == EE_AREA_EFFECT_HEALING }
+        }
     }
 
     /// Called only for a covered target. Retain the effect before adding it.
@@ -186,33 +184,26 @@ impl Scope {
         if !healing {
             return None;
         }
-        records.templates.read(fields.mTemplate.expect("live template").raw(), |t| t.links.mGraphicEffect)
+        records.affecting_template(effect).1
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::AreaTemplateHandle;
+
     use crate::tech::area_effect::{
         EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING,
     };
-    use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
+    use crate::world::heads::AreaEffectHead;
 
     fn make(records: &AreaRecords, fields: EeAreaEffectTemplateFields) -> AreaEffectHandle {
         let kind = fields.mKind;
-        let t = records.templates.insert(AreaEffectTemplateHead {
-            count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields,
-            links: Default::default(),
-        });
+        let t = records.template_from_parts(fields, Default::default());
         AreaEffectHandle::from_raw(records.effects.insert(AreaEffectHead {
+            template: Some(t.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectFields {
-                mTemplate: AreaTemplateHandle::from_raw(t),
-                mKind: kind,
-                ..Default::default()
-            },
+            fields: EeAreaEffectFields { mKind: kind, ..Default::default() },
         }))
         .unwrap()
     }
@@ -262,7 +253,7 @@ mod tests {
             &records,
             EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_HEALING, mRadius: 0., ..Default::default() },
         );
-        let scope = Scope::of(&crate::World::new(), &records, &records.fields(effect.raw()));
+        let scope = Scope::of(&crate::World::new(), &records, effect);
         assert!(matches!(scope, Scope::AllPlayers { .. }));
         assert_eq!(scope.apply(&records, &mut units, effect, source, source), None);
         assert_eq!(units.get_by_handle(source).unwrap().complex.mAffectingAreaEffects.items, [effect]);
@@ -342,9 +333,7 @@ mod tests {
             },
         );
         let graphic = AreaGraphicHandle::from_raw(40).unwrap();
-        records
-            .templates
-            .update(records.fields(heal.raw()).mTemplate.unwrap().raw(), |t| t.links.mGraphicEffect = Some(graphic));
+        records.replace_graphic(heal, Some(graphic));
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxHitPoints = 10;
         let stats = world.register_upgrade(stats);
@@ -380,14 +369,12 @@ mod tests {
             &records,
             EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_HEALING, mRadius: 4., ..Default::default() },
         );
-        let scope = Scope::of(&crate::World::new(), &records, &records.fields(heal.raw()));
+        let scope = Scope::of(&crate::World::new(), &records, heal);
         assert_eq!(scope.apply(&records, &mut units, heal, source, source), None);
         assert!(units.get_by_handle(source).unwrap().complex.mAffectingAreaEffects.items.is_empty());
         assert_eq!(scope.apply(&records, &mut units, heal, source, target), None);
         let graphic = AreaGraphicHandle::from_raw(40);
-        records
-            .templates
-            .update(records.fields(heal.raw()).mTemplate.unwrap().raw(), |t| t.links.mGraphicEffect = graphic);
+        records.replace_graphic(heal, graphic);
         assert_eq!(scope.apply(&records, &mut units, heal, source, target), graphic);
         assert_eq!(records.effects.read(heal.raw(), |e| e.count.mReferenceCount), 3);
         assert!(!units.get_by_handle(target).unwrap().complex.mIsCloakable);
@@ -396,8 +383,7 @@ mod tests {
             EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, mRadius: 4., ..Default::default() },
         );
         assert_eq!(
-            Scope::of(&crate::World::new(), &records, &records.fields(cloak.raw()))
-                .apply(&records, &mut units, cloak, source, target),
+            Scope::of(&crate::World::new(), &records, cloak).apply(&records, &mut units, cloak, source, target),
             None
         );
         let u = &units.get_by_handle(target).unwrap().complex;

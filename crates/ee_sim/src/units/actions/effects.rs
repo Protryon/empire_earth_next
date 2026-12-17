@@ -47,7 +47,7 @@ impl UnitStep<'_> {
         CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), self.handle);
     }
 
-    fn finish_path(mut self, hold: Option<u32>) {
+    pub(super) fn finish_path(&mut self, hold: Option<u32>) {
         if let Some(time) = hold {
             if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
                 u.complex.mAnimationTime = time;
@@ -355,15 +355,6 @@ impl ActionReads<'_> {
         self.note(ActionNote::GoalStartTime, 0, 0);
         #[cfg(not(test))]
         self.host.step(|step| step.start_action_goal());
-    }
-    pub(super) fn drop_path(&mut self) {
-        self.drop_path_after(None);
-    }
-    pub(super) fn drop_path_after(&mut self, _hold: Option<u32>) {
-        #[cfg(test)]
-        self.note(ActionNote::DropPath, 0, 0);
-        #[cfg(not(test))]
-        self.host.step(|step| step.finish_path(_hold));
     }
     pub(super) fn release_heal_effect(&mut self) {
         self.note(ActionNote::ReleaseHealEffect, 0, 0);

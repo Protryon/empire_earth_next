@@ -308,3 +308,41 @@ fn a_forced_finish_bypasses_the_cinematic_and_leaves_the_scenario_result_alone()
     assert_eq!(scenario_result(&world, manager), 0);
     assert!(world.shared.clock.saved().mGameOver);
 }
+
+#[test]
+fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() {
+    let mut world = game();
+    seat(&mut world, 1).rts.mObserverMode = true;
+    assert!(Migration { seat: 1, slot: u8::MAX }.begin(&mut world).is_none());
+    assert_eq!(seat(&mut world, 1).rts.mSlot, u8::MAX);
+    assert_eq!(seat(&mut world, 1).saved.mGameResult, 0);
+    assert!(Migration { seat: 2, slot: 7 }.begin(&mut world).is_none());
+    let loss = Migration { seat: 2, slot: u8::MAX }.begin(&mut world).unwrap();
+    let handle = seat(&mut world, 2).as_handle();
+    assert!(input().departure(2, LOST).record(&mut world, handle, 2));
+    let posted = loss.advance(&mut world).unwrap();
+    let p = seat(&mut world, 2);
+    assert_eq!((p.rts.mSlot, p.saved.mGameResult), (7, 0));
+    assert!(matches!(
+        world.take_outputs().unwrap().as_slice(),
+        [crate::world::outputs::Output::ResultAnnouncement { won: false, .. }]
+    ));
+    assert!(posted.advance(&mut world).is_none());
+    let p = seat(&mut world, 2);
+    assert_eq!((p.rts.mSlot, p.saved.mGameResult), (u8::MAX, 2));
+    assert!(world.take_outputs().is_none());
+}
+
+#[test]
+fn migrated_local_seat_releases_its_slot_even_when_defeat_is_suppressed() {
+    let mut world = game();
+    world.shared.defeat_guard.configure(true);
+    seat(&mut world, 1).rts.mSlot = 9;
+    let settings = VictoryInput { local: PlayerId::new(1), ..input() };
+    Migration { seat: 1, slot: u8::MAX }.replay(&mut world, settings);
+    let p = seat(&mut world, 1);
+    assert_eq!((p.rts.mSlot, p.saved.mGameResult), (u8::MAX, 0));
+    assert!(!p.rts.mObserverMode);
+    assert_eq!(teams_ffi::count_in(&world), 2);
+    assert_eq!(world.shared.defeat_guard.hits(), 2);
+}

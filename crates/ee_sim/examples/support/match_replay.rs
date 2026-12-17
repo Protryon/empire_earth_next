@@ -1,9 +1,9 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
-//! supplies class definitions, external fire targets and the AI script.
+//! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
-    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, UnitArchive,
+    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, UnitArchive,
 };
 pub(super) const END: u32 = 4096;
 
@@ -46,25 +46,131 @@ fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) -> io::Result<Match> {
-    let (saved, restored) = if let Some((archive, server)) = saved {
-        if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
-        {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        (Some(archive), Some(server))
-    } else {
-        driver.store.shared().clock.retire();
-        (None, None)
+const WORKER: SavedUnitId = SavedUnitId::new(0x0100_0067);
+
+const DESTINATION: [f32; 3] = [10.5, 9.5, 0.];
+
+/// Issue an independent location goal once. The worker script has to
+/// request its own route, and a restored process must finish that order.
+fn start_walk(driver: &Driver) {
+    use ee_sim::{
+        ids::{TileNodeHandle, TilePos},
+        units::{
+            goal_calls, goal_obj,
+            goals::{grow_unit_goal_queues, unit_set_goal_in, QueueEntry},
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            location::EeUnitsLocationGoal,
+            placement, player,
+            rust_goal::GoalAction,
+        },
+        world::Unit,
     };
+    let (player, worker) = driver.store.update(|world| {
+        let owner = WORKER.player().unwrap();
+        let (class, stats) = super::physics::worker_definition(world, owner);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(owner);
+        unit.rts.mUnitID = WORKER.raw();
+        unit.rts.mIsValid = true;
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = 10;
+        unit.rts.mTileY = 1;
+        unit.rts.mTile = Some(TilePos::new(10, 1));
+        unit.unit.mUnitClass = Some(class);
+        unit.unit.mStats = Some(stats);
+        unit.unit.mHitPoints = 50;
+        unit.complex.mIsBuilt = true;
+        unit.complex.mIsCommandable = true;
+        unit.complex.mCurrentPhysicsAction = 3;
+        // Action changes release both optional effects. The complex-unit
+        // constructor uses the all-ones sentinel for an absent handle.
+        unit.complex.mHealEffect.mValue = u32::MAX;
+        unit.complex.mConversionEffect.mValue = u32::MAX;
+        unit.physical_model.location.m[0][3] = 10.5;
+        unit.physical_model.location.m[1][3] = 1.5;
+        unit.waypoints = Some(Box::default());
+        grow_unit_goal_queues(&mut unit, 1);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let actor = world.units_mut().get_mut(key).unwrap();
+        actor.unit.mComplexUnit = Some(key);
+        actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        actor.tile_node = Some(Default::default());
+        let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().as_handle();
+        placement::link_in(world, handle, after as usize);
+        // Transfer the initial arena hold to the starting tile. The
+        // roster and active queues acquire their own holds on registration.
+        let map = world.map_mut().unwrap();
+        map.terrain.create_flat_mesh(6, 6);
+        map.tile_mut(10, 1).unwrap().add_unit_raw(handle);
+        (world.player_handle(owner), handle)
+    });
+    let refs = player::refs_of(driver.store.as_ref(), player).unwrap();
+    let owner = driver.store.as_ref();
+    player::with_ref(&refs, |p| p.add_unit(owner, worker, true));
+    let goal = goal_calls::goal_new_location_in(
+        owner,
+        false,
+        EeUnitsLocationGoal { location: DESTINATION, forced_move: true, ..Default::default() },
+    );
+    unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal }, false);
+    goal_obj::invoke_in(owner, goal, GoalAction::Start, (worker, 0));
+}
+
+fn check_walk(world: &ee_sim::World, tick: u32) {
+    let actor = world.units().get_by_saved(WORKER).expect("registered worker");
+    let tile = actor.rts.mTile.expect("worker on terrain");
+    let map = world.map().unwrap();
+    assert_eq!(map.tile_at_pos(tile).unwrap().units(), &[actor.as_handle()]);
+    assert_eq!(tile.x, 10);
+    let y = actor.physical_model.location.m[1][3];
+    assert_eq!(tile.y, y.floor() as u16, "worker tile at tick {tick}");
+    let route = actor.waypoints.as_ref().unwrap();
+    let queue = actor.owned_goal_queue(0).unwrap();
+    if matches!(tick, 8 | 12 | 24) {
+        let goal = actor.complex.mActiveGoal.expect("active movement goal");
+        assert!(queue.goals.contains(&goal.to_raw()));
+        assert_eq!(ee_sim::units::location::get_in(world, goal.to_raw()).location, DESTINATION);
+        assert_eq!(actor.complex.mNumPathRequests, 1, "worker requested a replacement route at tick {tick}");
+        assert!(actor.complex.mIsPathDone);
+        // A straight one-tile leg takes four ticks. At each checkpoint
+        // the actor still holds the waypoint it has just reached.
+        assert_eq!(route.len(), 9 - tick as usize / 4, "worker route at tick {tick}");
+        assert_eq!(y, 1.5 + tick as f32 * 0.25, "worker progress at tick {tick}");
+        assert_eq!(actor.complex.mVelocity, 0.25);
+        assert!(map.tile(10, 1).unwrap().is_units_empty());
+    }
+    if tick >= 40 {
+        assert_eq!(tile.y, 9, "worker destination at tick {tick}");
+        assert!((y - DESTINATION[1]).abs() < 0.1, "worker arrival at tick {tick}, y={y}");
+        assert!(route.is_empty() && queue.goals.is_empty());
+        assert!(actor.complex.mActiveGoal.is_none());
+        assert_eq!(
+            ee_sim::units::script::registered_command(world, actor.complex.mCommand),
+            Some(ee_sim::unit_ids::EEUnitActionID::kActionIdle as u32)
+        );
+        assert_eq!(actor.complex.mVelocity, 0.);
+        assert_eq!(actor.complex.mCurrentPhysicsAction, 3);
+    }
+}
+
+pub(super) fn resume(
+    driver: Driver,
+    saved: MatchArchive<'_>,
+    reservations: u32,
+    weather: (usize, i32),
+) -> io::Result<(Driver, Match)> {
+    let ai = saved.ai.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+    let opponent = Opponent::install(&driver.store, Some(ai))?;
+    let (server, round) = saved.resume(&driver.store, Some(weather), None).map_err(io::Error::other)?;
+    let round = round.ok_or(io::ErrorKind::InvalidData)?;
+    let driver = driver.restore_match(reservations, &server)?;
+    let climate = Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? };
+    Ok((driver, Match { round, opponent, climate, cursor: server.cursor }))
+}
+
+pub(super) fn setup(driver: &Driver) -> io::Result<Match> {
+    driver.store.shared().clock.retire();
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
-        if let Some(archive) = &saved {
-            let units = UnitArchive::capture_roster(world).map_err(io::Error::other)?;
-            if archive.units.as_ref() != Some(&units) {
-                return Err(io::Error::other("unit state changed on fresh installation"));
-            }
-            return archive.restore_round(world).map_err(io::Error::other)?.ok_or(io::ErrorKind::InvalidData.into());
-        }
         // The arena allocation and player roster each held a reference.
         // Leave only the roster and any live step-list references, exactly
         // as the child gets from fresh installation.
@@ -144,14 +250,10 @@ pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) 
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
     })?;
     // The opponent validates restored danger layers against this terrain.
-    let (climate, cursor) = if let Some(server) = restored {
-        (Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? }, server.cursor)
-    } else {
-        (Climate::install(&driver.store, None)?, Cursor::default())
-    };
-    let ai = saved.map(|archive| archive.ai.ok_or(io::ErrorKind::InvalidData)).transpose()?;
-    let opponent = Opponent::install(&driver.store, ai)?;
-    Ok(Match { round, opponent, climate, cursor })
+    let climate = Climate::install(&driver.store, None)?;
+    start_walk(driver);
+    let opponent = Opponent::install(&driver.store, None)?;
+    Ok(Match { round, opponent, climate, cursor: Cursor::default() })
 }
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
@@ -161,7 +263,7 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         time_of_day: driver.time_of_day,
         yaw: driver.yaw,
     };
-    let sections = MatchSections { terrain: true, units: MatchUnits::Roster, round: Some(&state.round), ai: true };
+    let sections = MatchSections { terrain: true, units: MatchUnits::All, round: Some(&state.round), ai: true };
     MatchArchive::save(&driver.store, &server, sections).map_err(io::Error::other)
 }
 
@@ -179,7 +281,7 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
     driver.store.inspect(|world| {
         let roster = Roster::capture(world).expect("installed seats");
         block("roster", &roster.encode().expect("player ledger"));
-        let units = UnitArchive::capture_roster(world).expect("both player unit lists");
+        let units = UnitArchive::capture(world).expect("both player unit lists");
         block("units", &units.encode().expect("roster unit state"));
     });
     state.opponent.observe(|word| sample("AI", word));
@@ -226,6 +328,7 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
     }
     state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
+        check_walk(world, tick);
         let terminal = tick == END;
         assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -234,4 +337,152 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         assert_eq!(other.saved.mGameResult, if terminal { 2 } else { 0 }, "opponent at tick {tick}");
         assert_eq!(other.saved.mResourceCaps[3], if tick >= 16 { 17 } else { 0 }, "wood at tick {tick}");
     });
+}
+
+/// A second comparison uses only admitted command batches. There are no
+/// harness purchases, unit list edits, or auxiliary words between steps.
+struct MatchRun {
+    driver: Driver,
+    state: Match,
+}
+
+impl MatchRun {
+    fn new() -> io::Result<Self> {
+        let driver = Driver::match_driver(123, 0, None).map_err(io::Error::other)?;
+        let state = setup(&driver)?;
+        Ok(Self { driver, state })
+    }
+
+    fn load(bytes: &[u8]) -> io::Result<Self> {
+        let mut saved = MatchArchive::decode(bytes).map_err(io::Error::other)?;
+        let driver = Driver::match_driver(0, 0, Some(&mut saved)).map_err(io::Error::other)?;
+        let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
+        let (driver, state) = resume(driver, saved, 0, weather)?;
+        Ok(Self { driver, state })
+    }
+
+    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<(Vec<u8>, Outcome)> {
+        use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
+        let Self { driver, state } = self;
+        let mut server = Server {
+            cursor: std::mem::take(&mut state.cursor),
+            weather: Some(state.climate.manager()),
+            time_of_day: driver.time_of_day,
+            yaw: driver.yaw,
+        };
+        let mut saved = RestoredBatch::restore(bytes).map_err(io::Error::other)?;
+        let turn =
+            Turn { scripts: Some(state.opponent.scripts()), round: Some(&mut state.round), ..Default::default() };
+        let (batch, turn) = saved.resume(turn);
+        let step = server.step(&driver.store, Some(batch), turn);
+        assert!(step.skipped_dumps.is_empty());
+        use ee_sim::world::outputs::{
+            Output::ScenarioNotice as Notice,
+            ScenarioNotice::{LocalPlayerOut, SeatOut},
+        };
+        if tick == END {
+            assert_eq!(step.outputs, [Notice(SeatOut(1)), Notice(LocalPlayerOut)]);
+        } else {
+            assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
+        }
+        let outcome = step.tick.expect("admitted server turn").expect("one tick");
+        state.cursor = server.cursor;
+        state.climate.manager = server.weather.unwrap();
+        driver.time_of_day = server.time_of_day;
+        driver.yaw = server.yaw;
+        check_tick(driver, tick, state);
+        Ok((save(driver, state)?, outcome))
+    }
+}
+
+// Projections that expire this tick can no longer be recovered from the
+// archive. Compare them in delivery order, excluding process-local handles.
+fn compare_turn(a: &Outcome, b: &Outcome, tick: u32) {
+    assert_eq!(a.civilization, b.civilization, "civilization tick {tick}");
+    assert_eq!(a.resources_due, b.resources_due, "resource tick {tick}");
+    assert_eq!(a.area_due, b.area_due, "area tick {tick}");
+    assert_eq!(a.shift_due, b.shift_due, "shift tick {tick}");
+    assert_eq!(a.result, b.result, "result tick {tick}");
+    assert_eq!(a.weather, b.weather, "weather tick {tick}");
+    assert_eq!(a.time_of_day.to_bits(), b.time_of_day.to_bits(), "daylight tick {tick}");
+    match (&a.storms, &b.storms) {
+        (None, None) => {}
+        (Some(a), Some(b)) => {
+            assert_eq!(a.schedule, b.schedule, "storm schedule tick {tick}");
+            assert_eq!(a.changes.len(), b.changes.len(), "storm count tick {tick}");
+            for (i, (a, b)) in a.changes.iter().zip(&b.changes).enumerate() {
+                assert_eq!((a.moved, a.expired), (b.moved, b.expired), "storm {i} transition tick {tick}");
+                assert_eq!(a.output, b.output, "storm {i} output tick {tick}");
+                assert_eq!(a.state.fields, b.state.fields, "storm {i} state tick {tick}");
+                assert_eq!(a.state.center, b.state.center, "storm {i} center tick {tick}");
+                assert_eq!(a.state.area.bounds(), b.state.area.bounds(), "storm {i} area tick {tick}");
+                assert_eq!(a.state.tiles, b.state.tiles, "storm {i} tiles tick {tick}");
+            }
+        }
+        _ => panic!("storm sweep presence tick {tick}"),
+    }
+}
+
+/// The replay writes EEMA v2. A changed length prefix belongs to the
+/// section it introduces, even when all subsequent offsets also change.
+fn match_section(expected: &[u8], at: usize) -> &'static str {
+    if !expected.starts_with(b"EEMA\x02") || at < 5 {
+        return "header";
+    }
+    let mut offset = 5;
+    for name in ["roster", "units", "turn", "scenario", "AI", "terrain"] {
+        let Some((size, _)) = expected.get(offset..).and_then(|tail| tail.split_first_chunk::<4>()) else {
+            return "truncated section";
+        };
+        offset += 4 + u32::from_le_bytes(*size) as usize;
+        if at < offset {
+            return name;
+        }
+    }
+    "trailing bytes"
+}
+
+/// Compare every byte of every checkpoint, including the terminal state.
+/// Rebuild one of the two interleaved sessions from its own previous save.
+pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
+    let mut reference = MatchRun::new()?;
+    let mut replay = MatchRun::new()?;
+    for tick in 1..=ticks {
+        let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick));
+        let (expected, turn) = reference.step(&bytes, tick)?;
+        let (actual, restored) = replay.step(&bytes, tick)?;
+        compare_turn(&turn, &restored, tick);
+        if expected != actual {
+            let at = expected.iter().zip(&actual).position(|(a, b)| a != b).unwrap_or(expected.len().min(actual.len()));
+            panic!(
+                "tick {tick} {} archive byte {at}, restored {:?} ({} bytes) != reference {:?} ({} bytes), RNG {:08x} vs {:08x}",
+                match_section(&expected, at),
+                actual.get(at), actual.len(), expected.get(at), expected.len(),
+                replay.driver.store.shared().random.seed(), reference.driver.store.shared().random.seed()
+            );
+        }
+        if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {
+            replay = MatchRun::load(&actual)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn admitted_batches_alone_restore_the_moving_worker_and_opponent_trade() {
+    verify_server(40).unwrap();
+}
+
+#[test]
+fn replay_diagnostics_locate_section_lengths_and_payloads() {
+    let mut archive = b"EEMA\x02".to_vec();
+    for name in ["roster", "units", "turn", "scenario", "AI", "terrain"] {
+        let start = archive.len();
+        archive.extend(1u32.to_le_bytes());
+        archive.push(77);
+        assert_eq!(match_section(&archive, start), name);
+        assert_eq!(match_section(&archive, start + 4), name);
+    }
+    assert_eq!(match_section(&archive, 4), "header");
+    assert_eq!(match_section(&archive, archive.len()), "trailing bytes");
 }

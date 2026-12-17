@@ -121,7 +121,7 @@ fn deferred_presentation_consumes_reserved_handles_without_changing_the_next_tic
         let headless = disabled.step(false);
         assert_eq!(queued, expected, "delayed tick {n}");
         assert_eq!(headless, expected, "headless tick {n}");
-        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        let live = expected.passengers.iter().flatten().filter(|(_, _, handle)| *handle != 0).count();
         assert_eq!(immediate.present(n * 1000, expected.events), live);
         inbox.extend(queued.events);
         if n == 25 {
@@ -384,11 +384,13 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         });
         // Keep an independent reference to inspect after the manager releases its own.
         let areas = &shared.areas;
-        let id = areas
-            .effects
-            .insert(AreaEffectHead { count: EeAreaEffectCount { mReferenceCount: 1 }, fields: Default::default() });
+        let id = areas.effects.insert(AreaEffectHead {
+            template: None,
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: Default::default(),
+        });
         areas.effects.retain(id);
-        areas.manager.lock().unwrap().mEffects.items.push(AreaEffectHandle::from_raw(id).unwrap());
+        store.update(|world| world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap()));
         (store, id)
     }
 
@@ -403,7 +405,7 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         let area = paths.after_weather();
         assert_eq!(area.area_due, expected);
         let shared = store.shared();
-        assert_eq!(shared.areas.manager.lock().unwrap().mEffects.is_empty(), expected);
+        assert_eq!(store.inspect(|w| w.active_area_effects.is_empty()), expected);
         assert_eq!(shared.areas.effects.read(*id, |effect| effect.count.mReferenceCount), if expected { 1 } else { 2 });
     }
 }
@@ -539,6 +541,18 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     let (units, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
 
+    let before = shared.clock.saved();
+    shared.clock.update(|clock| {
+        clock.mGameTime = -1;
+        clock.mTickTime = 125.;
+        clock.mTickSeconds = 0.125;
+    });
+    let sampled = units.effect_tick();
+    assert_eq!((sampled.game_time, sampled.game_time_bits), (-1, u32::MAX));
+    assert_eq!((sampled.tick_time, sampled.tick_seconds), (125., 0.125));
+    assert_eq!(sampled.game_clock, before.mGameClock);
+    shared.clock.update(|clock| *clock = before);
+
     let db = &shared.environment.calamities;
     let sight = ClassSnapshot { handle: 1, kind: 25, lifetime: 500., ..Default::default() };
     db.replace_classes(vec![Some(sight)]);
@@ -660,4 +674,37 @@ fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_input
     assert_eq!(batch.messages.len(), 1);
     assert_eq!(batch.messages[0].fast, 7);
     assert_eq!(batch.messages[0].kind, EEMessageID::kMessageSnapToDaylight as u8);
+}
+
+#[test]
+fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
+    use ee_sim::units::tick_driver::offline::Server;
+    let mut server = Server::default();
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(0, &server).is_err());
+    server.weather = Some(WeatherManager::Installed { manager: 1, schedule: Default::default() });
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(3, &server).is_err());
+    assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(2, &server).is_ok());
+}
+
+#[test]
+fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
+    use ee_sim::units::player_tick::PlayerTick;
+    use std::sync::atomic::Ordering;
+    let driver = Driver::new(123);
+    let store = driver.store.as_ref();
+    let unit = AMBIENT[0];
+    store.update(|world| active_set_list_in(world, StepList::Update, &[unit]));
+    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None);
+    let shared = store.shared();
+    let mut entered = false;
+    while let Some(phase) = updates.run(store) {
+        let before = shared.stepping_unit.load(Ordering::Relaxed);
+        store.update(|world| phase.prepare(world));
+        if before == 0 && shared.stepping_unit.load(Ordering::Relaxed) == unit {
+            entered = true;
+        }
+    }
+    updates.finish().unwrap();
+    assert!(entered);
+    assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
 }

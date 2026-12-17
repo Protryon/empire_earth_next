@@ -121,6 +121,7 @@ impl PlaceHost for Fake {
     }
     fn layout(&mut self) -> Layout {
         Layout {
+            has_gaia: true,
             epoch: self.epoch,
             drop_off_distance: 6,
             tower_spacing: 1.0,
@@ -173,9 +174,6 @@ impl PlaceHost for Fake {
     }
     fn center_set_order(&mut self, center: u64, ids: &[u32]) {
         self.centers[(center - 0x1000) as usize].0 = ids.to_vec();
-    }
-    fn has_player0(&mut self) -> bool {
-        true
     }
     fn resolve(&mut self, id: u32) -> u64 {
         self.units.iter().position(|u| u.id == id).map_or(0, |i| i as u64 + 1)
@@ -331,15 +329,8 @@ impl PlaceHost for Fake {
     fn morale_recount(&mut self, _unit: u64) -> Option<(i32, i32, f32)> {
         self.morale
     }
-    fn effect_templates(&mut self, _class: i32) -> [u32; 4] {
-        [0, 7, 0, 9]
-    }
-    fn template_radius(&mut self, template: u32) -> f32 {
-        if template == 7 {
-            6.4
-        } else {
-            3.6
-        }
+    fn effect_radii(&mut self, _class: i32) -> [Option<f32>; 4] {
+        [None, Some(6.4), None, Some(3.6)]
     }
 }
 

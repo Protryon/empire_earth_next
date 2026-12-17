@@ -400,27 +400,36 @@ pub(crate) struct DamageRoll {
     delta: f32,
 }
 
+pub(crate) struct Recoil {
+    key: crate::ids::UnitId,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
+impl Recoil {
+    pub(crate) fn prepare(world: &crate::World, victim: &crate::world::Unit) -> Option<Self> {
+        if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
+            return None;
+        }
+        let key = victim.unit.mComplexUnit?;
+        let unit = world.units().get(key)?;
+        (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
+            .then(|| Self { key, random: world.shared.random.clone() })
+    }
+
+    pub(crate) fn draw(self) -> DamageRoll {
+        let (min, max) = if self.random.generate() < 0.5 {
+            (DamageRoll::MIN, DamageRoll::MAX)
+        } else {
+            (-DamageRoll::MAX, -DamageRoll::MIN)
+        };
+        let delta = self.random.generate() * (max - min) + min;
+        DamageRoll { key: self.key, delta }
+    }
+}
+
 impl DamageRoll {
     const MIN: f32 = 0.05;
     const MAX: f32 = 0.2;
-    pub(crate) fn draw(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        victim: impl Into<super::rec::UnitKey>,
-    ) -> Option<Self> {
-        let (key, random) = super::rec::with_world_unit_in(owner, victim, |world, _, victim| {
-            if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
-                return None;
-            }
-            let key = victim.unit.mComplexUnit?;
-            let unit = world.units().get(key)?;
-            (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
-                .then(|| (key, world.shared.random.clone()))
-        })??;
-        let (min, max) = if random.generate() < 0.5 { (Self::MIN, Self::MAX) } else { (-Self::MAX, -Self::MIN) };
-        let delta = random.generate() * (max - min) + min;
-        Some(Self { key, delta })
-    }
-    #[cfg(not(test))]
     pub(crate) fn apply_in(self, world: &mut crate::World) {
         if let Some(unit) = world.units_mut().get_mut(self.key) {
             self.apply_to(unit);
@@ -439,13 +448,17 @@ impl DamageRoll {
 
 /// Tracer impacts have no hit settlement phase.
 pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
-    if let Some(roll) = DamageRoll::draw(owner, victim) {
-        UnitStep::for_owner(owner, step::StepUnit::Retained(roll.key), |step| {
-            let Some(id) = step.key else { return };
-            if let Some(unit) = step.world.units_mut().get_mut(id) {
-                roll.apply_to(unit);
+    let mut roll: Option<DamageRoll> = None;
+    loop {
+        let recoil = UnitStep::for_owner(owner, step::StepUnit::Retained(victim), |step| {
+            if let Some(roll) = roll.take() {
+                roll.apply_in(step.world);
+                return None;
             }
+            Recoil::prepare(step.world, step.world.units().get(step.key?)?)
         });
+        let Some(recoil) = recoil else { return };
+        roll = Some(recoil.draw());
     }
 }
 

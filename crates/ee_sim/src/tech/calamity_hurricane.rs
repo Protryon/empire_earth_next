@@ -36,9 +36,9 @@ fn ready(class: &ClassSnapshot, age: f32) -> bool {
 }
 
 #[derive(Debug, PartialEq)]
-struct Strike {
-    damage: i32,
-    remainder: i32,
+pub(super) struct Strike {
+    pub(super) damage: i32,
+    pub(super) remainder: i32,
 }
 
 /// The total is visible during damage callbacks. Only afterwards does the
@@ -69,13 +69,20 @@ fn track(step: &mut DisasterStep<'_>, elapsed: f32) {
     } else {
         OrderMedia::UpdateSound { handle, secondary: false }.emit(step.owner);
     }
-    let Some(at) = calamity_storm::prepare(step) else { return };
-    step.links.mTargetLocation = at;
-    if let Some(strike) = advance_timer(step.class, &mut step.fields, elapsed) {
-        step.commit();
-        calamity_damage::hurricane(step, strike.damage);
-        step.fields.mIntPlaceHolder1 = strike.remainder;
-    }
+    calamity_damage::hurricane(step, elapsed);
+}
+
+/// Sample the current part after the sound callback, in the same edit
+/// that collects the strike candidates. Publish the full elapsed timer
+/// for observers and leave its remainder until all hits are delivered.
+pub(super) fn sample(world: &mut crate::World, step: &mut DisasterStep<'_>, elapsed: f32) -> Option<Strike> {
+    let key = crate::units::rec::unit_in(world, step.links.mTargetUnit as u64)?.unit.mComplexUnit?;
+    let storm = world.units_mut().get_mut(key)?;
+    storm.complex.mIsDeletable = false;
+    step.links.mTargetLocation = crate::units::pm::position(&storm.physical_model.location);
+    let strike = advance_timer(step.class, &mut step.fields, elapsed)?;
+    step.commit();
+    Some(strike)
 }
 
 #[cfg(not(test))]
@@ -131,6 +138,33 @@ mod tests {
         assert_eq!(launch_point(&class, &mut fields, at), Some(Ge3DPoint::new(1., 2., 5.)));
         assert!(!ready(&class, 89.));
         assert!(ready(&class, 90.));
+    }
+
+    #[test]
+    fn storm_sampling_uses_the_relinked_part_and_only_advances_for_a_live_generation() {
+        use crate::world::{game_hooks::TestOwner, heads::CalamityHead, Unit};
+        let mut world = crate::World::new();
+        let mut storm = Box::new(Unit::new(true));
+        storm.complex.mIsDeletable = true;
+        storm.physical_model.location.m[0][3] = 5.5;
+        let (key, _) = world.units_mut().insert(storm, false);
+        let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let class = ClassSnapshot { damage: 4, storm_tick_time: 30, ..Default::default() };
+        let owner = TestOwner::default();
+        let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
+        step.links.mTargetUnit = target as usize;
+        assert_eq!(sample(&mut world, &mut step, 25.), None);
+        world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);
+        assert_eq!(sample(&mut world, &mut step, 10.), None);
+        assert_eq!(step.fields.mIntPlaceHolder1, 10);
+        assert_eq!(step.links.mTargetLocation.x, 5.5);
+        assert!(!world.units().get(key).unwrap().complex.mIsDeletable);
+        assert_eq!(sample(&mut world, &mut step, 25.), Some(Strike { damage: 4, remainder: 5 }));
+        assert_eq!(step.fields.mIntPlaceHolder1, 35);
+        world.units_mut().remove(key);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert_eq!(sample(&mut world, &mut step, 30.), None);
+        assert_eq!(step.fields.mIntPlaceHolder1, 35);
     }
 
     #[test]

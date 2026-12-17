@@ -823,19 +823,22 @@ fn gltf_shared_frames_lods_and_engine_preload_behavior() {
         result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 1, frame: 1, sub_model: 0, lod: 2 }),
         name: b"lod_test".to_vec(),
-        center: vec![0.5, 0.5, 0.0],
+        center: Ge3DPoint::new(0.5, 0.5, 0.0),
         lods: vec![
             CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 3] },
             CemPolygons { created: Some(1), indices: vec![0, 1, 3] },
         ],
         materials: vec![CemMaterial {
             name: b"m0".to_vec(),
-            values: vec![1, 0, 2, 0, 1, 0, 4],
+            texture_index: 1,
+            lod_ranges: vec![(0, 2), (0, 1)],
+            vertex_start: 0,
+            vertex_count: 4,
             texture_filename: b"t0".to_vec(),
         }],
         tag_point_names: vec![],
         frames: vec![CemFrame {
-            radius: Some(1.0),
+            radius: 1.0,
             target: 0,
             points: vec![
                 Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
@@ -846,8 +849,8 @@ fn gltf_shared_frames_lods_and_engine_preload_behavior() {
             normals: vec![GeVector { x: 0.0, y: 0.0, z: 1.0 }; 4],
             uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             tag_points: vec![],
-            transform: vec![],
-            bbox: vec![],
+            transform: ee_base::math::types::GeTransformation::IDENTITY,
+            bbox: [Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }],
         }],
         sub_models: vec![],
     };

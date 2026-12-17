@@ -66,6 +66,7 @@ impl AnimationModel {
 /// No arena borrow survives the media callbacks made during construction.
 pub struct AreaTemplate {
     pub(super) variant: crate::tech::area_records::AreaVariant,
+    #[cfg(test)]
     pub(super) index: u32,
     pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
 }
@@ -74,7 +75,8 @@ impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
         (index > 0).then(|| Self {
-            variant: crate::tech::area_records::AreaVariant::capture(world),
+            variant: crate::tech::area_records::AreaVariant::capture(world, index as u32),
+            #[cfg(test)]
             index: index as u32,
             records: world.shared.areas.clone(),
         })
@@ -100,6 +102,7 @@ pub trait UnitProperties {
     fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
     #[cfg(test)]
     fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<AreaTemplate>;
+    #[cfg(test)]
     fn keep_strongest(&mut self, unit: u64);
     #[cfg(test)]
     fn release_container(&mut self, unit: u64);
@@ -174,6 +177,7 @@ pub trait UnitProperties {
     fn relink_inactive_part(&mut self, unit: u64, part: u64);
     fn add_build_target_unit(&mut self, unit: u64, target: u64);
     fn release_cargo(&mut self, unit: u64, cargo: u64);
+    #[cfg(test)]
     fn take_off_map(&mut self, unit: u64, other: u64);
     fn set_animation_state(&mut self, unit: u64, animation: i64);
     #[cfg(test)]
@@ -298,6 +302,7 @@ pub trait UnitServices {
     fn unit_remove(&mut self, unit: u64);
     fn remove_cloak_effect(&mut self, unit: u64);
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool;
+    #[cfg(test)]
     fn part_set_away(&mut self, part: u64);
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
     #[cfg(test)]
@@ -344,6 +349,7 @@ pub trait UnitServices {
     fn hero_count(&mut self, unit: u64) -> i32;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
@@ -407,6 +413,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn set_graphic_model(&mut self, unit: u64) -> Option<AnimationModel>;
 
+    #[cfg(test)]
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     #[cfg(test)]
     fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
@@ -437,6 +444,7 @@ pub trait UnitActions {
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     #[cfg(test)]
     fn is_space_map(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn report_unload_failure(&mut self, unit: u64, transport: bool);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     #[cfg(test)]
@@ -599,24 +607,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
                 Trace::DeactivateUnit
             };
             self.record(event, _unit, cargo, 0, 0, &mut [0.; 4]);
-        }
-    }
-
-    /// The move away must finish before deactivating this part and
-    /// following the next link, which can change during the move.
-    fn suspend_part(&mut self, _unit: u64, part: u64) -> u64 {
-        self.part_set_away(part);
-        #[cfg(not(test))]
-        {
-            super::step::UnitStep::for_owner(self.world_owner(), part, |step| {
-                crate::app::active_ffi::queue_unit_in(step.world, part, false);
-                Query::NextPart.get(step.world, part) as u64
-            })
-        }
-        #[cfg(test)]
-        {
-            self.record(crate::units::cu_records::Trace::DeactivateUnit, _unit, part, 0, 0, &mut [0.; 4]);
-            self.read_peer(_unit, part, Query::NextPart) as u64
         }
     }
 
@@ -1085,11 +1075,14 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.cancel_queued_production(unit);
     }
     clear_goal_queues(h, unit);
-    h.keep_strongest(unit);
-    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
-
-    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-
+    #[cfg(not(test))]
+    super::cu_world::UnitEffects::death(unit).run(h.world_owner());
+    #[cfg(test)]
+    {
+        h.keep_strongest(unit);
+        h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
+        h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
+    }
     h.release_conversion_effect(unit);
     h.release_heal_effect(unit);
     h.write_record(unit, Change::Field(Field::Tinted(false)));
@@ -1101,11 +1094,10 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
 
 /// `for (i = 0; i < mGoalQueues.size(); i++) ClearGoalQueue(i)` (the size asked each pass)
 fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut i = 0;
-    while i < h.goal_queue_count(unit) {
-        h.clear_goal_queue(unit, i);
-        i += 1;
-    }
+    #[cfg(not(test))]
+    super::cu_small::clear_actor_queues(h, super::goals::QueueActor::Listed { unit, complex_only: false });
+    #[cfg(test)]
+    super::cu_small::clear_all_goal_queues(h, unit);
 }
 
 /// Ordered teardown of the reference-counted members. Some fields must be
@@ -1481,6 +1473,7 @@ impl super::step::UnitStep<'_> {
 
 #[derive(Clone, Copy)]
 enum PartPhase {
+    ResolveComplex,
     Clear,
     Inspect,
     Build(u64),
@@ -1518,6 +1511,15 @@ impl Completion {
     fn advance(&mut self, mut step: super::step::UnitStep<'_>) -> PartAction {
         loop {
             match self.phase {
+                PartPhase::ResolveComplex => {
+                    let Some(key) = step.key.and_then(|id| step.world.units().get(id)?.unit.mComplexUnit) else {
+                        return PartAction::Done;
+                    };
+                    step = super::step::UnitStep::retained(step.world, key);
+                    self.part = step.handle;
+                    self.phase = PartPhase::Inspect;
+                    continue;
+                }
                 PartPhase::Clear => {
                     step.clear_built_parts();
                     return PartAction::Done;
@@ -1563,7 +1565,7 @@ impl Completion {
                                     super::atc::add_airport_in(step.world, control, super::host_fwd::p(self.part));
                                 }
                             }
-                            crate::cp::player_game::completion_context(step.world, player)
+                            crate::cp::player_game::computer_context(step.world, player)
                         };
                         return PartAction::Notify {
                             player,
@@ -1706,9 +1708,28 @@ impl ActionRecipient {
     }
 }
 
+pub(super) enum MovementCommand {
+    Prepare,
+    Displaced,
+}
+
+impl MovementCommand {
+    fn request(self, step: &mut super::step::UnitStep<'_>) -> i32 {
+        match self {
+            Self::Prepare => super::location::ACTION_PREPARE_TO_MOVE as i32,
+            Self::Displaced => {
+                // A unit pushed out of a footprint loses the old path even
+                // when its dying command prevents installation of idle.
+                step.drop_path();
+                super::uc_create::ACTION_IDLE as i32
+            }
+        }
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    CommandChange::PrepareMove { unit }.run(owner);
+    CommandChange::Movement { unit, command: MovementCommand::Prepare }.run(owner);
 }
 
 #[cfg(not(test))]
@@ -1720,7 +1741,7 @@ pub(crate) fn special_order_action(owner: &dyn crate::world::game_hooks::GameWor
 pub(super) enum CommandChange {
     Created { unit: u64, class: u64 },
     Special { unit: u64, attack: bool },
-    PrepareMove { unit: u64 },
+    Movement { unit: u64, command: MovementCommand },
     Start { unit: u64, action: i32 },
     Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
@@ -1739,7 +1760,7 @@ impl CommandChange {
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
             Self::Created { unit, .. }
             | Self::Special { unit, .. }
-            | Self::PrepareMove { unit }
+            | Self::Movement { unit, .. }
             | Self::Start { unit, .. }
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
@@ -1785,11 +1806,11 @@ impl CommandChange {
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
-                    Some(Self::PrepareMove { unit }) => {
-                        // A waypoint notifies the original actor even if camouflage
+                    Some(Self::Movement { unit, command }) => {
+                        // Movement notifies the original actor even if camouflage
                         // changes the registration during the minimap callback.
                         recipient = Some(ActionRecipient::Actor(unit));
-                        let action = super::location::ACTION_PREPARE_TO_MOVE as i32;
+                        let action = command.request(&mut step);
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
@@ -2396,6 +2417,13 @@ pub mod game {
     /// Removing the built flag does not update sight, load buttons or send local input.
     pub fn clear_built(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         Completion { part: unit, phase: PartPhase::Clear, update_sight: false, load_buttons: false }.run(owner, None);
+    }
+
+    /// The creation or launch visual can replace the complex link. Resolve
+    /// that link when starting completion, then follow the built parts list.
+    pub(crate) fn complete_spawned(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        Completion { part: unit, phase: PartPhase::ResolveComplex, update_sight: false, load_buttons: true }
+            .run(owner, None);
     }
 
     pub(crate) fn complete_building(

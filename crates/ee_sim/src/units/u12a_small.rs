@@ -3,6 +3,8 @@
 //! (`SetLocationXY`, `SetLocation`, `SetTransformation`), `SetScaledModel`, `IsInReach` with its CBQR record,
 //! `SetOwner` and `ClearHolder`. The record functions also cover garrison, collision and squared distances.
 
+#[cfg(not(test))]
+use super::pm::{PushMove, PushResult};
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Link, Query};
@@ -27,13 +29,46 @@ pub fn set_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, p: [f32; 3], updat
 /// Tile movement can change contacts and animation. Update the physical model
 /// and the unit store's position only after those callbacks finish.
 fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z: Option<f32>) {
-    let position = crate::units::uc_body::UnitEdit::Position(x, y, z);
     #[cfg(test)]
-    _h.edit_unit(unit, position);
+    _h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(x, y, z));
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(_h.world_owner(), unit, |step| {
-        position.apply_in(step.world, unit);
-    });
+    place(_h, unit, [x, y], z, None);
+}
+
+#[cfg(not(test))]
+pub(super) fn push_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, push: PushMove) -> PushResult {
+    move_to(h, unit, push.xy[0], push.xy[1], true);
+    place(h, unit, push.xy, None, Some(push))
+}
+
+/// Keep the position mirror and the post-contact push state together.
+/// Starting a shuffle can replace the model. Resume only the frame/time
+/// update in that case, without overwriting a pose changed by the callback.
+#[cfg(not(test))]
+fn place<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    [x, y]: [f32; 2],
+    z: Option<f32>,
+    push: Option<PushMove>,
+) -> PushResult {
+    let mut shuffled = false;
+    loop {
+        let result = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+            if !shuffled {
+                super::uc_body::UnitEdit::Position(x, y, z).apply_in(step.world, unit);
+            }
+            match push {
+                None => Some(PushResult::default()),
+                Some(push) => step.apply_push(push, shuffled),
+            }
+        });
+        if let Some(result) = result {
+            return result;
+        }
+        super::cu_body::set_animation(h, unit, 0xd, -1, true);
+        shuffled = true;
+    }
 }
 
 /// Move to the matrix translation before applying the model transform.

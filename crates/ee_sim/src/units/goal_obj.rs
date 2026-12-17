@@ -357,6 +357,15 @@ pub(crate) enum GoalSeed {
         target: u64,
     },
     Heal(u64),
+    Build {
+        player: u64,
+        target: u64,
+    },
+    BuildByWorker {
+        worker: u64,
+        target: u64,
+    },
+    Cast(super::calamity::Cast),
     Gather {
         resource: u64,
         storage: u64,
@@ -394,6 +403,29 @@ impl GoalSeed {
                     return Some(goal);
                 }
                 crate::combat::goal_attack::create_in(world, goal, attacker, target, convert);
+                return Some(goal);
+            }
+            Self::BuildByWorker { worker, target } => {
+                let player =
+                    super::rec::player_handle_in(world, super::rec::unit_in(world, worker).and_then(|u| u.rts.mPlayer));
+                return Self::Build { player, target }.insert_in(world, arg);
+            }
+            Self::Build { player, target } => {
+                let goal = Self::Bare(super::build::GOAL_BUILD_REPAIR).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                GoalLinks::Build(super::build::BuildSite { player, target }).install(world, goal);
+                return Some(goal);
+            }
+            Self::Cast(order) => {
+                let goal = Self::Bare(super::rust_goal::GOAL_CAST_CALAMITY).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                GoalLinks::Cast(order).install(world, goal);
                 return Some(goal);
             }
             Self::Heal(patient) => {
@@ -486,15 +518,64 @@ impl GoalSeed {
     }
 }
 
+/// Installing and repairing these links only acquires references. The
+/// same world resolves saved IDs, accepts each holder, and receives the body.
+pub(super) enum GoalLinks {
+    Build(super::build::BuildSite),
+    Cast(super::calamity::Cast),
+    SavedBuild { major: u32, minor: u32 },
+    SavedCast,
+    SavedLoad(u8),
+}
+impl GoalLinks {
+    fn install(self, world: &mut World, goal: u64) -> i32 {
+        match self {
+            Self::Build(site) => super::build::install(world, goal, site),
+            Self::Cast(cast) => cast.install(world, goal),
+            Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
+            Self::SavedCast => return super::calamity::restore(world, goal),
+            Self::SavedLoad(kind) => return super::load::ManifestKey { goal, kind }.prepare_in(world),
+        }
+        0
+    }
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
+        (goal, self).commit_for(owner)
+    }
+}
+impl GoalMutation for (u64, GoalLinks) {
+    type Pending = i32;
+    fn prepare_in(self, world: &mut World) -> i32 {
+        self.1.install(world, self.0)
+    }
+}
+
+pub(super) fn retain_saved(world: &mut World, id: u32, lookup: super::ffi::UnitLookup) -> u64 {
+    let handle = lookup.resolve_in(world, id) as u64;
+    super::step::UnitStep::for_tick(world, handle).retain();
+    handle
+}
+
 impl GoalMutation for (u64, GoalUpdate) {
     type Pending = GoalEffect;
     fn prepare_in(self, world: &mut World) -> Self::Pending {
         let (goal, update) = self;
         #[cfg(test)]
-        if !world.goals().executes_orders() && matches!(update, GoalUpdate::Delete) {
-            return GoalUpdate::FreeSlot.apply_in(world.goals_mut(), goal);
+        if !world.goals().executes_orders() {
+            let update = if matches!(update, GoalUpdate::Delete) { GoalUpdate::FreeSlot } else { update };
+            return update.apply_in(world.goals_mut(), goal);
         }
-        update.apply_in(world.goals_mut(), goal)
+        let deleting = matches!(update, GoalUpdate::Delete);
+        let effect = update.apply_in(world.goals_mut(), goal);
+        // A build goal owns one reference. Uncount and drop it before
+        // yielding, keeping only a final unit teardown outside the borrow.
+        let GoalEffect::Detached(crate::world::GoalKind::Build(build)) = effect else { return effect };
+        if let Some(release) = build.release_in(world) {
+            return GoalEffect::Final(release);
+        }
+        if deleting {
+            dealloc_in(world, goal);
+        }
+        GoalEffect::Done
     }
 }
 
@@ -707,6 +788,17 @@ impl<'w> GoalLink<'w> {
         match self.record.map(|g| &g.state) {
             Some(crate::world::GoalKind::Gather(gather)) => gather.handles().0,
             _ => 0,
+        }
+    }
+
+    /// LocationRead::Location copies these coordinates without a handler.
+    /// Other kinds (including inherited movement fields) keep their own
+    /// location dispatch and can re-enter the simulation.
+    pub(super) fn stored_location(&self) -> Option<[f32; 3]> {
+        let record = self.record?;
+        match (record.kind, &record.state) {
+            (GOAL_LOCATION, crate::world::GoalKind::Location(location)) => Some(location.location),
+            _ => None,
         }
     }
 
@@ -935,7 +1027,6 @@ pub fn invoke_io_in(
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
-    io.list.clear();
     let (_, _, call) = prepare_call(owner, goal, action);
     call.run_in(owner, targets, io, &EeUnitsGoalHost::default())
 }
@@ -943,6 +1034,13 @@ pub fn invoke_io_in(
 pub(super) fn detach_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Option<crate::world::GoalKind> {
     match GoalUpdate::Detach.apply_for(owner, goal) {
         GoalEffect::Detached(state) => Some(state),
+        GoalEffect::Final(release) => {
+            #[cfg(not(test))]
+            release.finish(owner);
+            #[cfg(test)]
+            let _ = release;
+            None
+        }
         GoalEffect::Done => None,
         _ => unreachable!("state removal cannot dispatch another destructor"),
     }
@@ -1032,7 +1130,6 @@ impl PendingDelete {
             GoalEffect::Detached(state) => {
                 let mut h = OpHost::with_owner(&host, owner);
                 match state {
-                    GoalKind::Build(b) => crate::units::build::release(b, &mut h),
                     GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
                     GoalKind::Load(l) => crate::units::load::release(&l, &mut h),
                     GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
@@ -1040,6 +1137,12 @@ impl PendingDelete {
                     GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
                     _ => unreachable!("only detached reference owners enter release"),
                 }
+            }
+            GoalEffect::Final(release) => {
+                #[cfg(not(test))]
+                release.finish(owner);
+                #[cfg(test)]
+                let _ = release;
             }
             GoalEffect::Destroy(kind) => {
                 run_goal_in(owner, (GoalAction::Destroy, kind), goal, (0, 0), &mut EeUnitsGoalIo::default(), &host);

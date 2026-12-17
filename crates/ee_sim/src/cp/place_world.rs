@@ -295,6 +295,7 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
     let grid = Terrain::from_world(world);
     let cp = player.computer().expect("computer player");
     Layout {
+        has_gaia: world.player(crate::ids::PlayerId::new(0).unwrap()).is_some(),
         epoch: player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i32),
         drop_off_distance: cp.fields.mDropOffDistance as i32,
         tower_spacing: cp.fields.mTowerSpacing,
@@ -657,7 +658,7 @@ mod tests {
 
     #[test]
     fn placement_layout_observes_staged_player_changes_at_phase_boundaries() {
-        let world = crate::World::new();
+        let mut world = crate::World::new();
         let mut player = crate::world::Player::new_computer();
         let fields = &mut player.computer_mut().unwrap().fields;
         fields.mDropOffDistance = 9;
@@ -668,7 +669,10 @@ mod tests {
         let computer = player.computer_mut().unwrap();
         computer.objects.placement = Some(placement.into());
         computer.fields.mDropOffDistance = 12;
+        world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(crate::world::Player::new()));
         let second = layout_in(&world, &player);
+        assert!(!first.has_gaia);
+        assert!(second.has_gaia);
         assert_eq!(first.center, None);
         assert_eq!(first.map_flags, None);
         assert_eq!((first.drop_off_distance, first.tower_spacing), (9, 0.5));

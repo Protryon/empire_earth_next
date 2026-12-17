@@ -114,24 +114,17 @@ impl ConstructionHost for Mock {
         self.shuffled.push(upgrades.to_vec());
         upgrades.reverse();
     }
-    fn acquisition(&mut self, kind: Acquisition) -> (u32, Acquired) {
+    fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
         self.acquired.push(kind);
-        (
-            match kind {
-                Acquisition::Power { .. } => 77,
-                Acquisition::Upgrade(u) => u,
-            },
-            Acquired::Power(42),
-        )
-    }
-    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: Acquired) {
+        let upgrade = match kind {
+            Acquisition::Power { .. } => 77,
+            Acquisition::Upgrade(u) => u,
+        };
+        self.grants.push((grant.player, upgrade, self.log.len()));
         self.restored.push((grant.player, grant.points, self.log.len()));
         if self.local == grant.player {
-            self.announcements.push((grant.source, name));
+            self.announcements.push((grant.source, Acquired::Power(42)));
         }
-    }
-    fn grant(&mut self, player: u64, upgrade: u32) {
-        self.grants.push((player, upgrade, self.log.len()));
     }
     fn copy_from(&mut self, new: u64, source: u64) {
         self.copied.push((new, source));
@@ -608,15 +601,16 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     matrix[1][3] = 2.5;
     matrix[2][3] = 7.;
     {
-        let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+        let (update, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
         assert_eq!(update.tile, [1, 2]);
         assert!(matches!(movement, TileMove::Transform));
         assert_eq!(world.units().get(id).unwrap().physical_model.location.m, original);
     }
     matrix[0][3] = -1.5;
-    let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+    let (update, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
     assert_eq!(update.tile, [x, y]);
-    assert!(matches!(movement, TileMove::Snap(Some(_))));
+    let TileMove::Snap(origin) = movement else { panic!("expected cross-tile snap") };
+    assert_eq!(origin.coords, (6, 6));
     assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
     assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
     let point = [4., 5., 6.];
@@ -627,6 +621,19 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     world.class_mut(class).unwrap().fields.mDomains = 0;
     assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
     update.capture_result(&world, unit);
+    drop(update);
+
+    // The nearest tile is already occupied by this unit. The pose still
+    // changes, but no second movement or collision callbacks are needed.
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.mTileX = x;
+    u.rts.mTileY = y;
+    matrix[0][0] = 0.5;
+    let (same, movement) = TileUpdate::prepare(&mut UnitStep::for_tick(&mut world, unit), &matrix);
+    assert!(matches!(movement, TileMove::Snapped));
+    assert_eq!(same.tile, [x, y]);
+    assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
+    same.capture_result(&world, unit);
 }
 
 #[test]
@@ -1017,8 +1024,17 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
         grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).unwrap();
     assert_eq!((colour[0], name), (0.25, b"after".to_vec()));
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), 0).is_none());
+    let (ready, acquired) = grant.prepare(&mut world, Acquisition::Upgrade(1));
+    assert!(ready.is_some());
+    assert_eq!(acquired, Acquired::Unknown);
+    let civ = &mut world.player_mut(owner).unwrap().civilization;
+    assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
+    // A nested effect can change the budget and remove the source owner.
+    civ.mUnchanged = true;
+    civ.mAvailablePoints = 19;
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
-    grant.restore(&mut world);
+    grant.restore(&mut world, true);
+    assert!(!world.player(owner).unwrap().civilization.mUnchanged);
     assert_eq!(world.player(owner).unwrap().civilization.mAvailablePoints, 42);
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).is_none());
 }

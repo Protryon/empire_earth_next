@@ -625,7 +625,10 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::a_queue_screen(self.unit.token, self.call, index)
     }
     fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
-        self.ask().tracer_ends(weapon, target_point)
+        let impact = self.call.tick.and_then(|tick| tick.linked_impact);
+        let (ends, at) = self.ask().tracer_ends(weapon, target_point, impact);
+        self.call.impact_at.set(at);
+        ends
     }
     fn tracer_saved_target(&mut self, id: u32) {
         crate::gfx::effect_obj::a_tracer_saved_target(self.call, id)

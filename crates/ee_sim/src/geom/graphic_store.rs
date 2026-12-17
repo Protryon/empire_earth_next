@@ -451,10 +451,10 @@ mod tests {
         let (mut model, shared) = model_info::tests::sample();
         let mut child = model.sub_models[0].clone();
         child.name = b"turret_inner".to_vec();
-        child.frames[0].transform[7] = 3.;
+        child.frames[0].transform.m[1][3] = 3.;
         let outer = &mut model.sub_models[0];
         outer.name = b"turret_base".to_vec();
-        outer.frames[0].transform[7] = 2.;
+        outer.frames[0].transform.m[1][3] = 2.;
         outer.counts.as_mut().unwrap().sub_model = 1;
         outer.sub_models.push(child.clone());
         // The refused second child leaves a hole. A mixed-case prefix

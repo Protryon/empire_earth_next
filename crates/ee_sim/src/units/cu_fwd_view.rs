@@ -9,6 +9,7 @@
 use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
+use crate::units::cu_small::game::release_checked;
 use std::os::raw::c_void;
 
 use crate::units::eu_body::*;
@@ -70,21 +71,6 @@ pub(crate) fn release_and_read_in<R>(
     release_checked(owner, unit, None, inspect)
 }
 
-fn release_checked<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    generation: Option<crate::ids::UnitId>,
-    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
-) -> Option<R> {
-    let release = UnitStep::for_owner(owner, unit, |step| {
-        if generation.is_some_and(|key| step.key != Some(key)) {
-            return None;
-        }
-        step.release(inspect)
-    })?;
-    finish_release(owner, unit, release)
-}
-
 pub(super) fn finish_release<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
@@ -93,14 +79,8 @@ pub(super) fn finish_release<R>(
     use super::cu_records::Release;
     match release {
         Release::Retained(snapshot) => return Some(snapshot),
-        Release::Complex(pending) => {
-            crate::units::cu_small::last_dereference(
-                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                unit,
-                pending,
-            );
-        }
-        Release::Simple => super::unit_calls::game::free_node(owner, unit, true),
+        Release::Complex(pending) => super::cu_small::game::release_complex(owner, pending),
+        Release::Simple => super::cu_small::game::release_simple(owner, unit),
     }
     None
 }
@@ -130,14 +110,9 @@ pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     super::cu_view::LocalOwnership.live_in(owner, unit).owner
 }
 
-/// Resolve the owner and producing type together. Player callbacks must
-/// run after the unit and class borrows end.
-fn owner_and_type(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, i32) {
-    rec::with_unit_and_class_in(owner, unit, |w, u, cls| {
-        let player = rec::player_handle_in(w, u.rts.mPlayer);
-        (player, cls.map_or(0, |c| c.fields.mUnitType as i32))
-    })
-    .unwrap_or_default()
+fn owner_and_type(world: &crate::World, unit: u64) -> (u64, i32) {
+    let Some((u, class)) = rec::unit_and_class_in(world, unit) else { return (0, 0) };
+    (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
 }
 
 pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
@@ -146,10 +121,10 @@ pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
-        let (player, kind) = owner_and_type(self.world_owner(), unit);
-        if let Some(refs) = crate::units::player::refs_of(self.world_owner(), player) {
-            refs.economy(|e| e.refund(self.world_owner(), node, kind as i32, fraction));
-        }
+        super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
+            let (player, kind) = owner_and_type(step.world, unit);
+            super::player_econ::game::refund_in(step.world, player, super::tech_cases::nd(node), kind, fraction);
+        });
     }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
         crate::units::selection::update_selection(
@@ -229,13 +204,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         point[1] = out[1];
         r
     }
-    fn part_set_away(&mut self, part: u64) {
-        let z = super::step::UnitStep::for_owner(self.world_owner(), part, |step| {
-            super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
-            step.key.and_then(|id| step.world.units().get(id)).map_or(0., |u| u.complex.mLastMapPosition.z)
-        });
-        crate::units::u12a_small::game::cu_set_location(self.world_owner(), part, -10000.0, -10000.0, z, true);
-    }
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
         crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
@@ -255,8 +223,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         super::player_units::update_free_unit_power(self.world_owner(), player);
     }
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool {
-        let (player, kind) = owner_and_type(self.world_owner(), unit);
-        crate::units::player_kind::can_produce(self.world_owner(), player, (technology as i32, kind, 1), false, 2, None)
+        super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
+            let (player, kind) = owner_and_type(step.world, unit);
+            super::player_kind::can_produce_in(step.world, player, (technology as i32, kind, 1), false, 2, None)
+        })
     }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(
@@ -270,9 +240,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
         })
         .unwrap_or_default()
-    }
-    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
     }
     fn sight_on_here(&mut self, unit: u64) {
         sight(self.world_owner(), unit, None, true);
@@ -345,25 +312,13 @@ impl Relocation for OwnedLiveUnit<'_> {
         game::remove_from_tiles(self.owner, unit);
         same_region
     }
-    fn enter(&mut self, to: (i64, i64), same_region: bool) {
-        use crate::units::uck_dispatch::game;
-        let unit = self.unit;
-        let class = UnitStep::for_owner(self.owner, unit, |step| {
-            let class = rec::unit_class_handle_in(step.world, unit);
-            crate::units::uck_dispatch::add_to_tiles(
-                step.world,
-                crate::units::unit_queries::UnitQueries { unit, class },
-            );
-            class
-        });
-        if !same_region {
-            game::region_membership(
-                self.owner,
-                class,
-                unit,
-                crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
-            );
-        }
+    fn enter_region(&mut self, class: u64, to: (i64, i64)) {
+        crate::units::uck_dispatch::game::region_membership(
+            self.owner,
+            class,
+            self.unit,
+            crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
+        );
     }
 }
 

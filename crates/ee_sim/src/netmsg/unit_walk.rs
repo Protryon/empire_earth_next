@@ -5,7 +5,8 @@ use super::*;
 pub(super) fn supported(kind: u8) -> bool {
     matches!(
         kind,
-        t::DISBAND
+        t::JIT_MANUFACTURING
+            | t::DISBAND
             | t::GO_FANATIC
             | t::HALT_SELECTED_GROUP
             | t::RETURN_TO_BASE
@@ -18,6 +19,7 @@ pub(super) fn supported(kind: u8) -> bool {
 }
 
 enum Walk {
+    Jit { changed: bool },
     Disband,
     Fanatic,
     Halt,
@@ -115,6 +117,7 @@ impl Orders {
                 }
                 orders.members = 0..v.group_count(group);
                 match kind {
+                    t::JIT_MANUFACTURING => Walk::Jit { changed: false },
                     t::DISBAND => Walk::Disband,
                     t::GO_FANATIC => Walk::Fanatic,
                     t::HALT_SELECTED_GROUP => Walk::Halt,
@@ -151,7 +154,7 @@ impl Orders {
     fn pending(&self) -> bool {
         match &self.walk {
             Walk::Selection(orders) => orders.pending(),
-            Walk::Return { .. } => true,
+            Walk::Jit { .. } | Walk::Return { .. } => true,
             _ => !self.members.is_empty(),
         }
     }
@@ -180,6 +183,10 @@ impl Orders {
                 if matches!(self.walk, Walk::Fanatic) { self.members.next_back()? } else { self.members.next()? };
             let unit = v.group_unit(group, index);
             let step = match self.walk {
+                Walk::Jit { .. } => {
+                    let Some(target) = jit_target(v, unit) else { continue };
+                    Step::one(target, UnitCommand::Jit)
+                }
                 Walk::Disband => Step::disband(v, self.player, unit),
                 Walk::Fanatic if v.in_set(unit, UNIT_SET_FANATICS) && v.hp(unit) > 0 => {
                     #[cfg(not(test))]
@@ -222,10 +229,24 @@ impl Members {
         Some(members)
     }
 
+    /// EEMJITManufacturing (0x4c036f) toggles the sender only after all
+    /// cancellations. Even an empty selection reaches this edit.
+    fn finish_jit(&mut self, world: &mut crate::World) {
+        let Walk::Jit { changed } = &mut self.orders.walk else { return };
+        if let Some(player) = world.player_by_handle_mut(self.orders.player) {
+            player.fields.mJITManufacturing = !player.fields.mJITManufacturing;
+            *changed = true;
+        }
+    }
+
     /// Apply the health cost or refund in the edit that selected this member.
     /// Publish both the receipt and emitter before the kill callback.
     #[cfg(not(test))]
     fn admit(&mut self, world: &mut crate::World) {
+        if self.action.is_none() {
+            self.finish_jit(world);
+            return;
+        }
         if let Some(Action::Fanatic { unit, notice }) = &mut self.action {
             *notice = crate::units::cu_world::go_fanatic(world, *unit);
             return;
@@ -285,6 +306,7 @@ impl Feedback {
         };
         let player = orders.player;
         match orders.walk {
+            Walk::Jit { changed: true } => h.player_command(player, PlayerCommand::UpdateJit),
             Walk::Disband if player == h.current() => h.sound(MessageSound::CashRegister),
             Walk::Destruct => {
                 let unit = h.inspect(|v| v.group_unit(orders.group, 0));
@@ -344,7 +366,12 @@ fn run(
             }),
         };
         #[cfg(test)]
-        let next = host.inspect(|v| pass.read(v));
+        let next = host.inspect(|v| pass.read(v)).map(|mut members| {
+            if members.action.is_none() && matches!(members.orders.walk, Walk::Jit { .. }) {
+                host.simulation_owner().update(|world| members.finish_jit(world));
+            }
+            members
+        });
         let Some(Members { orders, action }) = next else { return };
         let exhausted = action.is_none();
         let research = matches!(action, Some(Action::Research(_)));
