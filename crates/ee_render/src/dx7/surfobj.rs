@@ -4,7 +4,7 @@
 //! (the game calls it through `GESurface`), the `GESurface` base (the reference count, the logical-size members) and
 //! one member, the object; every call on another object is a typed call on its [`DxObjects`] (shared with
 //! [`crate::dx7::scrobj`]): the surfaces it holds are its objects' typed surfaces, never pointers it follows.
-#![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
+#![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::cell::Cell;
 use ee_base::math::types::GeRectangle;

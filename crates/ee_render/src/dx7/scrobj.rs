@@ -4,7 +4,7 @@
 //! class keeps its vtable (the game calls it through `GEScreen`), `CreateAWindow` (the platform window calls) and one
 //! member, the object; every call on another object (the surfaces, the probe window) is a typed call on its
 //! [`DxObjects`].
-#![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
+#![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
 #[cfg(test)]
 use std::sync::Mutex;

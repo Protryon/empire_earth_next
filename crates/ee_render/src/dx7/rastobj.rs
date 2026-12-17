@@ -7,7 +7,7 @@
 //!
 //! Every method that reaches GX takes the caller's `gx` (design note "the graphics system without a global", step
 //! (b)): nothing here locks the graphics system itself.
-#![allow(clippy::missing_safety_doc, clippy::unnecessary_cast)]
+#![allow(clippy::unnecessary_cast)]
 
 use std::ffi::CString;
 
