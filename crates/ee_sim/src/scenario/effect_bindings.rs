@@ -14,12 +14,6 @@ pub trait ScenarioServices {
     fn tick_rate(clock: &crate::units::physics_save::SessionClock, previous_speed: f32) -> u32;
     fn redraw_minimap();
     fn project_weather(change: crate::world::environment::WeatherProjection);
-    fn start_camera_path();
-    fn move_camera(units: [usize; 2], points: [Ge3DPoint; 2], tracking: [bool; 2], duration: f32, zoom: f32);
-    fn camera_offset() -> Ge3DPoint;
-    fn unit_focus(unit: usize) -> Ge3DPoint;
-    fn unit_turn(unit: usize) -> ee_base::math::types::GeTransformation;
-    fn append_camera_key(key: crate::scenario::store::ScenarioCameraKey);
     fn has_main_form() -> bool;
     fn refresh_group();
     fn blink_civilization();

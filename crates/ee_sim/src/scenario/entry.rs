@@ -148,9 +148,6 @@ pub mod game {
         fn save_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
         fn restore_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
         fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32);
-        fn reset_camera_path(session: ScenarioSession<'_>);
-        fn reset_camera_turn(session: ScenarioSession<'_>);
-        fn cinematic_camera_mode(session: ScenarioSession<'_>, zoom: Option<f32>);
         fn latency(value: u32);
         fn hide_messages();
         fn stop_sounds();
