@@ -1187,14 +1187,16 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         view.map().is_some()
     } else {
         // A stance may change allied sight and the population bonus.
-        // The latter still requires the published population limit.
+        // A power 4 holder requires a configured per-player limit.
         let ready = s.read(|world, _| {
             let a = world.player_by_handle(me_ptr.0)?;
             let b = world.player_by_handle(target.handle())?;
             if a.rts.mSaveVisMap && b.rts.mSaveVisMap && (a.lists.is_none() || b.lists.is_none()) {
                 return None;
             }
-            if world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4)) {
+            if world.population_rules.is_none()
+                && world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4))
+            {
                 return None;
             }
             Some(world.map().is_some())

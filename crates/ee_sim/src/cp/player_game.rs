@@ -328,6 +328,7 @@ impl PlayerMutation for RecountPopulation<'_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
         let Self(ctx, rules) = self;
+        let rules = if WorldView::from_world(world).is_none() { rules.or(world.population_rules) } else { rules };
         use super::events as ev;
         let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
         let weights = population_weights(&ctx.session.data());
