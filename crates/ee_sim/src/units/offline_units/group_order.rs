@@ -1,7 +1,7 @@
 //! Orders owned by the group itself, independent of cloned per-unit goals.
 //! Reserved destinations are keyed by saved unit ID. Outstanding path requests
 //! require a manager checkpoint and are rejected by the enclosing snapshot.
-use super::attacks::Attack;
+use super::{attacks::Attack, patrol_goal::PatrolGoal};
 use crate::{
     combat::{
         goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
@@ -13,7 +13,7 @@ use crate::{
         explore::Explore,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::GOAL_EXPLORE,
+        rust_goal::{GOAL_EXPLORE, GOAL_PATROL},
     },
     world::{group::Group, unit::UnitsById, Goal, GoalKind},
     World,
@@ -27,6 +27,7 @@ enum Plan {
     Explore(Explore),
     Attack(Attack),
     Ground(GroundGoal),
+    Patrol(PatrolGoal),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +47,9 @@ impl GroupOrder {
             match &w.goals().get_raw(key).unwrap().state {
                 GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, Plan::Location(*g))),
                 GoalKind::Explore(g) if base.kind == GOAL_EXPLORE => Some((base, Plan::Explore(g.clone()))),
+                GoalKind::Patrol(p) if base.kind == GOAL_PATROL => {
+                    Some((base, Plan::Patrol(PatrolGoal::capture(w, ids, *p)?)))
+                }
                 GoalKind::AttackGround(g) if base.kind == GOAL_ATTACK_GROUND => Some((base, Plan::Ground(*g))),
                 GoalKind::AttackUnit(g) if base.kind == GOAL_ATTACK_UNIT && g.attacker == 0 => {
                     let actor = *group.units.first().ok_or("empty group attack")?;
@@ -59,6 +63,12 @@ impl GroupOrder {
     pub fn attack(&self) -> Option<Attack> {
         match self.goal {
             Some((_, Plan::Attack(a))) => Some(a),
+            _ => None,
+        }
+    }
+    pub fn patrol(&self) -> Option<PatrolGoal> {
+        match self.goal {
+            Some((_, Plan::Patrol(p))) => Some(p),
             _ => None,
         }
     }
@@ -78,7 +88,7 @@ impl GroupOrder {
         self.fields.values().into_iter().all(f32::is_finite)
             && self.goal.as_ref().is_none_or(|(_, plan)| match plan {
                 Plan::Location(g) => g.location.into_iter().all(f32::is_finite) && g.yaw.is_finite(),
-                Plan::Explore(_) => true,
+                Plan::Explore(_) | Plan::Patrol(_) => true,
                 Plan::Ground(g) => g.target.map(f32::from_bits).into_iter().all(f32::is_finite),
                 Plan::Attack(a) => {
                     !members.is_empty()
@@ -94,6 +104,7 @@ impl GroupOrder {
             Plan::Location(g) => GoalKind::Location(*g),
             Plan::Explore(g) => GoalKind::Explore(g.clone()),
             Plan::Ground(g) => GoalKind::AttackGround(*g),
+            Plan::Patrol(p) => GoalKind::Patrol(p.bind(w, ids, true)),
             Plan::Attack(a) => {
                 let actor = w.units().handle_of(ids.resolve(members[0]).unwrap()).unwrap();
                 let mut goal = a.bind(w, ids, actor, true);
@@ -132,6 +143,7 @@ impl GroupOrder {
             Some((_, Plan::Explore(_))) => 2,
             Some((_, Plan::Attack(_))) => 3,
             Some((_, Plan::Ground(_))) => 4,
+            Some((_, Plan::Patrol(_))) => 5,
         })?;
         if let Some((b, ref plan)) = self.goal {
             for v in [b.id, b.action, b.start_time, b.creation_time] {
@@ -155,6 +167,7 @@ impl GroupOrder {
                     f.write_u8(g.group_path_state)?;
                 }
                 Plan::Explore(search) => search.write_checkpoint(f)?,
+                Plan::Patrol(p) => p.write(f)?,
                 Plan::Ground(g) => {
                     for value in g.target {
                         f.write_u32(value)?;
@@ -209,7 +222,7 @@ impl GroupOrder {
             let path_attempts = f.read_i32()?;
             let point = match tag {
                 1 => Some(([f.read_f32()?, f.read_f32()?, f.read_f32()?], f.read_f32()?)),
-                2..=4 => None,
+                2..=5 => None,
                 _ => return Err(Error::Failed),
             };
             let base = GoalBaseSnapshot {
@@ -217,7 +230,8 @@ impl GroupOrder {
                     1 => GOAL_LOCATION,
                     2 => GOAL_EXPLORE,
                     3 => GOAL_ATTACK_UNIT,
-                    _ => GOAL_ATTACK_GROUND,
+                    4 => GOAL_ATTACK_GROUND,
+                    _ => GOAL_PATROL,
                 },
                 id,
                 action,
@@ -242,6 +256,8 @@ impl GroupOrder {
                     })
                 } else if tag == 2 {
                     Plan::Explore(Explore::read_checkpoint(f)?)
+                } else if tag == 5 {
+                    Plan::Patrol(PatrolGoal::read(f)?)
                 } else if tag == 4 {
                     Plan::Ground(GroundGoal { target: [f.read_u32()?, f.read_u32()?, f.read_u32()?] })
                 } else {
