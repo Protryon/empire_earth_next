@@ -731,3 +731,23 @@ fn animation_wrap_uses_the_graphic_after_model_replacement() {
     assert_eq!(request.next_frame(0, None), 0);
     assert_eq!(request.next_frame(i64::MAX, None), 0);
 }
+
+#[test]
+fn displacement_drops_the_path_before_even_a_rejected_idle_change() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.complex.mCollisionResolutionCount = 7.;
+    actor.waypoints = Some(Box::default());
+    actor.waypoints.as_mut().unwrap().add([4., 1., 0.], [0.; 3]);
+    let (id, unit) = world.units_mut().insert(actor, false);
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    assert_eq!(MovementCommand::Prepare.request(&mut step), 8000);
+    assert!(!step.world.units().get(id).unwrap().waypoints.as_ref().unwrap().is_empty());
+    let wanted = MovementCommand::Displaced.request(&mut step);
+    assert_eq!(wanted, 5000);
+    assert!(!accepts_action(ACTION_DYING, wanted as u32));
+    let row = world.units().get(id).unwrap();
+    assert!(row.waypoints.as_ref().unwrap().is_empty());
+    assert_eq!(row.complex.mCollisionResolutionCount, 0.);
+}
