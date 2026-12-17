@@ -186,3 +186,83 @@ pub fn save_footprint(file: &mut impl EffectFile, tiles: &[[i32; 2]], center: [i
     }
     file.write_i32(center[1])
 }
+
+/// Geometry extracted from a saved rain or snow effect before matching
+/// its handle to the separately saved environment manager.
+pub(crate) struct SavedFootprint {
+    effect: u32,
+    center: [i32; 2],
+    tiles: Vec<[i32; 2]>,
+}
+
+impl SavedFootprint {
+    /// The effect manager has already read the base and 3D records. Limit
+    /// the footprint reader to this record, leaving the following effect
+    /// untouched even if the presentation tail is truncated.
+    pub(crate) fn read(input: &mut &[u8], effect: u32, kind: u32) -> Result<Self, &'static str> {
+        use crate::units::save_prim::NativeFields;
+        use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
+        const RAIN: u32 = 0x2a;
+        const SNOW: u32 = 0x3d;
+        if !matches!(kind, RAIN | SNOW) || effect == 0 {
+            return Err("invalid native weather effect");
+        }
+        let mut file = NativeFields(input);
+        file.number()?; // elapsed
+        let count = NativeFields(file.0).number()? as usize;
+        let len = count.checked_mul(8).and_then(|n| n.checked_add(12)).ok_or("oversized native storm")?;
+        let (bytes, rest) = file.0.split_at_checked(len).ok_or("truncated native storm")?;
+        let mut buffer = MemoryBuffer::over(bytes.into(), 128, true);
+        let mut tiles = Vec::new();
+        let mut center = [0; 2];
+        let [x, y] = &mut center;
+        if load_footprint(&mut FileFieldIo(&mut buffer), &mut tiles, x, y) != 0 {
+            return Err("invalid native storm geometry");
+        }
+        file.0 = rest;
+        file.number()?; // intensity
+        file.flag()?; // sustained
+        file.number()?; // drop count
+        if kind == RAIN {
+            file.number()?; // rumble delay
+        }
+        file.take::<20>().ok_or("truncated native weather position, radius or drop list size")?;
+        *input = file.0;
+        Ok(Self { effect, center, tiles })
+    }
+
+    pub(crate) fn geometry(&self) -> NativeFootprint<'_> {
+        NativeFootprint { effect: self.effect, center: self.center, tiles: &self.tiles }
+    }
+}
+
+#[test]
+fn saved_rain_and_snow_leave_the_next_effect_aligned() {
+    use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
+    for kind in [0x2a, 0x3d] {
+        let mut buffer = MemoryBuffer::new(128, true, 1);
+        let tiles = [[3, 4], [8, 7]];
+        assert_eq!(save_footprint(&mut FileFieldIo(&mut buffer), &tiles, [5, 6]), 0);
+        let mut bytes = 1.5f32.to_le_bytes().to_vec();
+        bytes.extend(buffer.contents());
+        bytes.extend(0.7f32.to_le_bytes());
+        bytes.push(1);
+        bytes.extend(17u32.to_le_bytes());
+        if kind == 0x2a {
+            bytes.extend(0.1f32.to_le_bytes());
+        }
+        bytes.extend([0; 20]);
+        for end in 0..bytes.len() {
+            let mut input = &bytes[..end];
+            assert!(SavedFootprint::read(&mut input, 71, kind).is_err());
+            assert_eq!(input.len(), end);
+        }
+        bytes.extend([20, 30, 40]);
+        let mut input = bytes.as_slice();
+        let saved = SavedFootprint::read(&mut input, 71, kind).unwrap();
+        let geometry = saved.geometry();
+        assert_eq!((geometry.effect, geometry.center), (71, [5, 6]));
+        assert_eq!(geometry.tiles, tiles);
+        assert_eq!(input, &[20, 30, 40]);
+    }
+}
