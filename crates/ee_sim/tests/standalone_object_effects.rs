@@ -562,7 +562,18 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
         player.rts.mNextUniqueID = 0xff_ffff;
     });
     rejected(s);
-    s.owner.update(|world| world.player_mut(slot).unwrap().rts.mNextUniqueID = 7);
+    s.owner.update(|world| {
+        world.player_mut(slot).unwrap().rts.mNextUniqueID = 7;
+        // The original mover has a grid tile outside the diamond mesh.
+        assert!(!world.map().unwrap().terrain.is_valid_tile(1, 1));
+    });
+    rejected(s);
+    s.owner.update(|world| {
+        let mover = world.units_mut().get_mut(s.key).unwrap();
+        mover.rts.mTile = Some(ee_sim::ids::TilePos::new(3, 2));
+        mover.rts.mTileX = 3;
+        mover.rts.mTileY = 2;
+    });
 }
 
 #[test]
@@ -678,7 +689,7 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
                         (unit.rts.mTileX, unit.rts.mTileY)
                     })
                     .collect();
-                assert_eq!(tiles, [(1, 1), (3, 4)]);
+                assert_eq!(tiles, [(3, 2), (3, 4)]);
                 return;
             }
             assert!(matches!(order, GoalKind::Location(_)));

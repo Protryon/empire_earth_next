@@ -89,6 +89,21 @@ The standalone store keeps the same tile cache and random stream as a
 connected run. Session-local graphic and unit handles are delivered only
 to a synchronous sink.
 
+## Area patrols
+
+Of 47 linked area tasks missing from the baseline, 41 send a group on
+patrol. All 41 use rectangular destinations across six scenarios. Of
+these, 39 use a stored map selection. The other two need object evaluation.
+
+The installed path uses the ordinary group planner. Before the area draw,
+it checks the leader candidates and each seat's capacity for two new
+PathPoint units, including the roster, technology tree, class 223 and
+its upgrade. The route joins the leader's starting tile to the selected
+destination and uses the existing player patrol list. A destination on
+the starting tile can close the loop without creating a second point.
+Patrol toward an object requires a separate target validation path and
+has no linked examples in this sample.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
@@ -223,6 +238,12 @@ with open("data/db/dbgfxeffects.csv") as table:
 graphic_rows = set()
 def candidates(sm, linked):
     for e in linked:
+        if e["mType"] == 1 and e["mObjectAction"] == 6 and e["mTaskAction"] == 1:
+            assert 2 <= e["mTaskArea"] < len(sm["areas"]) + 2
+            assert not sm["areas"][e["mTaskArea"] - 2]["mSelectMode"]
+            yield "area patrol"
+            if sm["objects"][e["mObject"] - 1]["mIsSelectOnMap"]:
+                yield "stored area patrol"
         if e["mType"] == 5 and e["mGameAction"] == 3:
             graphic_rows.add(e["mPlacedEffect"])
             kind = graphic_kinds[e["mPlacedEffect"]]
