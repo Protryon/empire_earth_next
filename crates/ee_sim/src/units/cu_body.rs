@@ -1706,9 +1706,28 @@ impl ActionRecipient {
     }
 }
 
+pub(super) enum MovementCommand {
+    Prepare,
+    Displaced,
+}
+
+impl MovementCommand {
+    fn request(self, step: &mut super::step::UnitStep<'_>) -> i32 {
+        match self {
+            Self::Prepare => super::location::ACTION_PREPARE_TO_MOVE as i32,
+            Self::Displaced => {
+                // A unit pushed out of a footprint loses the old path even
+                // when its dying command prevents installation of idle.
+                step.drop_path();
+                super::uc_create::ACTION_IDLE as i32
+            }
+        }
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    CommandChange::PrepareMove { unit }.run(owner);
+    CommandChange::Movement { unit, command: MovementCommand::Prepare }.run(owner);
 }
 
 #[cfg(not(test))]
@@ -1720,7 +1739,7 @@ pub(crate) fn special_order_action(owner: &dyn crate::world::game_hooks::GameWor
 pub(super) enum CommandChange {
     Created { unit: u64, class: u64 },
     Special { unit: u64, attack: bool },
-    PrepareMove { unit: u64 },
+    Movement { unit: u64, command: MovementCommand },
     Start { unit: u64, action: i32 },
     Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
@@ -1739,7 +1758,7 @@ impl CommandChange {
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
             Self::Created { unit, .. }
             | Self::Special { unit, .. }
-            | Self::PrepareMove { unit }
+            | Self::Movement { unit, .. }
             | Self::Start { unit, .. }
             | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
@@ -1785,11 +1804,11 @@ impl CommandChange {
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
-                    Some(Self::PrepareMove { unit }) => {
-                        // A waypoint notifies the original actor even if camouflage
+                    Some(Self::Movement { unit, command }) => {
+                        // Movement notifies the original actor even if camouflage
                         // changes the registration during the minimap callback.
                         recipient = Some(ActionRecipient::Actor(unit));
-                        let action = super::location::ACTION_PREPARE_TO_MOVE as i32;
+                        let action = command.request(&mut step);
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
