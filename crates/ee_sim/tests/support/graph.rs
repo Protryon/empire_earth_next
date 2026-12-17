@@ -57,7 +57,11 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
     let last_sub = if recycled { 3 } else { 2 };
     let next_path = if recycled { 5 } else { 3 };
     words(&mut out, &[0, 3, 0, next_path, last_sub, 0]); // state, serial, spare, next path, last sub, checksum
-    words(&mut out, &[2, 1, 1, 2, 0, continent.len() as i32, 0, 0]); // region counters, tile counts, flag width
+    let water = blocks.iter().all(|b| b.kind == 2);
+    let tiles = continent.len() as i32;
+    let (land, sea) = if water { (0, 1) } else { (1, 0) };
+    // Next mass, body, space and surface IDs, then tile counts and flag width.
+    words(&mut out, &[1 + land, 1 + sea, 1, 2, sea * tiles, land * tiles, 0, 0]);
     out.push(0); // clearing
     words(&mut out, &[0; 7]);
     words(&mut out, &[side, count, 1, 1, 5]); // sector side and area, columns, rows, region size
@@ -77,7 +81,7 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
     words(&mut out, &[0, 0, 0, 2, 1, 2]); // shore, chokes, forests, path IDs
     words(&mut out, &[0; 6]); // remaining five ID lists and neighbors
     words(&mut out, &[0; 7]); // counts
-    words(&mut out, &[1, 1]); // category and ID
+    words(&mut out, &[1 + sea, 1]); // category and ID
 
     words(&mut out, &[0, next_path]); // no hills, then paths including the sentinel
     out.push(0);
@@ -86,7 +90,7 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
         let kind = block.kind;
         area(&mut out, Table::PathAreas, id as u32 + 1, &block.points(side, grid_ids));
         words(&mut out, &[1, 1, 1, id, kind, -1]); // sector list, continent, ID, kind, no wall
-        words(&mut out, &[1, 0, 1, 0]); // surface, water, land, space
+        words(&mut out, &[1, sea, land, 0]); // surface, water, land, space
     }
     if recycled {
         out.extend([0, 0]); // retired paths 3 and 4
@@ -147,9 +151,17 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
 
 /// Two land strips with a straight edge. Each has its own path identity.
 pub fn install(world: &mut World, side: i32) -> std::sync::Arc<ee_sim::astar::cm::EeAStarCmRecord> {
+    install_surface(world, side, false)
+}
+
+pub fn install_surface(
+    world: &mut World,
+    side: i32,
+    water: bool,
+) -> std::sync::Arc<ee_sim::astar::cm::EeAStarCmRecord> {
     use ee_sim::astar::{cm::EeAStarCmRecord, pm};
     let split = side / 2;
-    let top = Block { x: 0, y: 0, width: side, height: split, kind: 1 };
+    let top = Block { x: 0, y: 0, width: side, height: split, kind: if water { 2 } else { 1 } };
     let bottom = Block { y: split, height: side - split, ..top };
     let grid: Vec<_> = (0..side * side).map(|i| if i % side < split { 1 } else { 2 }).collect();
     let bytes = regions(side, [top, bottom], &grid, true, None);
