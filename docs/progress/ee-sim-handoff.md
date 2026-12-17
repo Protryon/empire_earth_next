@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 230, 2026-12-17. Simulation checkpoint `d81069ae46`. Fetch `origin/rust`
+Round 232, 2026-12-17. Simulation checkpoint `cd4de582b8`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -175,6 +175,7 @@ removed from the count before measuring round 65.
 | 223–226 (`4caf5db683`) | 0 | 0 | 0 | 0 | 0 |
 | 227–228 (`4660cfa15f`) | 0 | 0 | 0 | 0 | 0 |
 | 229–230 (`d81069ae46`) | 0 | 0 | 0 | 0 | 0 |
+| 231–232 (`cd4de582b8`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -648,6 +649,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 223–226 | 19 | 43 | 62 | 1,107 |
 | 227–228 | 19 | 42 | 61 | 1,107 |
 | 229–230 | 19 | 42 | 61 | 1,107 |
+| 231–232 | 19 | 42 | 61 | 1,106 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1688,6 +1690,20 @@ installation before returning. The patrol test follows a real movement leg
 after a scripted reversal. Native terrain preserves repaired singleton areas
 and diagonal corner identities.
 
+## Rounds 231–232
+
+Tick admission borrows the installed session. A weak script reference
+cannot start physics. Unit sweeps carry the recording they admitted and
+sample the completed tick at the end. The first cast edit resets player
+shake. Group graph requests bind during admission and release their
+waiters in order.
+
+Patrols now move through all four legs under physics. Each crossing
+checks restoration after departure. The scenario hero restriction and
+opponent reward checks use the installed roster. Research and epoch
+counters resume from saved selections. Gate terrain restoration still
+excludes routes that depend on changing gate ownership.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1749,12 +1765,20 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
+**Rounds 231–232 evidence.** At `cd4de582b8` the Linux Rust gate passed
+9,691 tests with 8 ignored. The simulation suite passed 5,309 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The native terrain probe also passed on the four
+1,000-second saves for oracle, late, space and next.
+
 **Rounds 229–230 evidence.** At `d81069ae46` the Linux Rust gate passed
 9,677 tests with 8 ignored. The simulation suite passed 5,295 with 1 ignored.
 Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
 comparisons passed. The release build passed all 28 scenarios, the path
 continuation check, eight save/load comparisons, the tour, two-AI game
-and LAN at tick 2,758.
+and LAN at tick 2,758. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 227–228 evidence.** At `4660cfa15f` the Linux Rust gate passed
 9,667 tests with 8 ignored. The simulation suite passed 5,289 with 1 ignored.
