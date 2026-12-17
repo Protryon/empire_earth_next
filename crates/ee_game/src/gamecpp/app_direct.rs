@@ -5,7 +5,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use ee_sim::astar::cm_passes::RegionJob;
-use std::ffi::c_void;
 
 use super::{records as rec, P};
 
@@ -116,10 +115,11 @@ pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
     owner.update(std::panic::Location::caller(), |w| continents().shutdown(w.areas_mut()));
 }
 
-/// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.
-pub(crate) fn set_game_speed(speed: f32) {
-    crate::gamecpp::records::with_world_rts_mut(|r| r.mGameSpeed = speed);
-    crate::physics::ee_physics_update_timing(super::globals::get!(gPhysics) as *mut c_void);
+/// Supply the worker's real-time tick rate and the published world header.
+pub(crate) fn set_game_speed(speed: ee_sim::netmsg::bodies::GameSpeed) {
+    let physics = rec::physics_obj(super::globals::get!(gPhysics) as P);
+    let ticks = physics.rts.mTicksPerSecond;
+    rec::with_world_rts_mut(|r| speed.apply(&physics.shared.clock, ticks, Some(r)));
 }
 
 /// Retain the current data path for subsequent texture lookups.

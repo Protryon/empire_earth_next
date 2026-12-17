@@ -229,7 +229,9 @@ impl Client {
     }
 }
 
-pub(super) struct Configure {
+/// Configuration supplied independently of saved replies. This is the same
+/// input the Lua binding receives when a script first starts its client.
+pub struct ClientConfig {
     pub url: String,
     pub key: String,
     pub model: String,
@@ -241,7 +243,7 @@ pub(super) struct Configure {
     pub extra: String,
 }
 
-impl PlayerMutation for Configure {
+impl PlayerMutation for ClientConfig {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let s = &mut world.llm;
@@ -254,6 +256,72 @@ impl PlayerMutation for Configure {
         s.max_tokens = if self.max_tokens > 0 && self.max_tokens <= 4096 { self.max_tokens } else { 300 };
         s.temperature = if (0..=200).contains(&self.temperature) { self.temperature } else { 80 };
         s.extra = self.extra;
+    }
+}
+
+#[path = "reply_checkpoint.rs"]
+mod reply_checkpoint;
+
+/// Continuation of a standalone AI replay after the current turn. The driver
+/// retains the unread reply tape separately and restores the game clock,
+/// roster and per-player save blocks before the next turn. This is not a
+/// game save format. No credentials, endpoint or network client are saved.
+pub struct ReplyCheckpoint {
+    slot: ReplySlot,
+    request_seq: u64,
+    answer_seq: [u64; 16],
+    answers: [Vec<u8>; 16],
+    available: bool,
+    configured: bool,
+    catalog: Box<[super::manifest::Entry]>,
+}
+
+#[cfg(not(test))]
+impl ReplyCheckpoint {
+    /// Call after finishing an admitted replay turn and draining its outputs.
+    /// A pending request already belongs to the tape and is never reissued.
+    pub fn save(world: &crate::World) -> Result<Self, &'static str> {
+        if world.has_outputs() {
+            return Err("drain replay outputs before saving AI replies");
+        }
+        let client = &world.llm;
+        Ok(Self {
+            slot: ReplySlot::read(world),
+            request_seq: client.request_seq,
+            answer_seq: client.answer_seq,
+            answers: client.answers.clone(),
+            available: world.ai_session().inputs().llm_available,
+            configured: client.enabled && !client.url.is_empty(),
+            catalog: world.ai_schedule.replay_catalog.clone().ok_or("no admitted AI replay turn")?,
+        })
+    }
+
+    /// Resume only in a fresh world. A configuration supplied by the caller
+    /// must preserve whether the script can submit requests.
+    pub fn restore(&self, world: &mut crate::World, config: ClientConfig) -> Result<(), &'static str> {
+        if world.tick_count() != 0
+            || world.ai_schedule.replay_catalog.is_some()
+            || world.llm.generation != 0
+            || world.llm.request_seq != 1
+            || world.llm.in_flight.is_some()
+        {
+            return Err("AI replay requires a fresh world");
+        }
+        if self.available != world.ai_session().inputs().llm_available
+            || self.configured != (config.enabled && !config.url.is_empty())
+        {
+            return Err("AI replay client availability changed");
+        }
+        config.apply_in(world);
+        world.restore_replay_tick(self.slot.tick);
+        world.ai_schedule.replay_catalog = Some(self.catalog.clone());
+        let client = &mut world.llm;
+        client.generation = self.slot.generation;
+        client.in_flight = self.slot.pending;
+        client.request_seq = self.request_seq;
+        client.answer_seq = self.answer_seq;
+        client.answers.clone_from(&self.answers);
+        Ok(())
     }
 }
 
@@ -371,7 +439,7 @@ mod tests {
     }
 
     fn enable(world: &mut crate::World) {
-        Configure {
+        ClientConfig {
             url: "http://localhost:1234/v1/chat/completions".into(),
             key: "k".into(),
             model: "m".into(),

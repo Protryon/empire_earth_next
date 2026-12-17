@@ -88,7 +88,6 @@ mod imp {
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::Ge3DPoint;
     use ee_base::math::types::GeRectangle;
-    use ee_render::ge::cppobj::Slot;
     use ee_render::ge::light::EeGeLight;
     use ee_render::gfx::effect_reads::Gobj;
     use ee_sim::combat::captured::effect_weapon_point;
@@ -199,7 +198,7 @@ mod imp {
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
-        crate::gamecpp::game_window().and_then(Slot::get).map_or(0, |window| window.size(height))
+        crate::gamecpp::game_window().map_or(0, |window| window.get().size(height))
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
         ge::surface_lock(p, lock);

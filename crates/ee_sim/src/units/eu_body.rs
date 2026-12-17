@@ -111,7 +111,7 @@ impl MoveOrigin {
         use super::player_lists::{move_off_map, OffMapOp};
         if to.0 == OFF_MAP {
             let (x, y) = self.coords;
-            let time = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+            let time = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
             let op = OffMapOp::Add { unit, x: x as i32, y: y as i32, time };
             self.release = move_off_map(world, self.owner, op);
         } else if self.coords.0 == OFF_MAP {
@@ -213,7 +213,7 @@ pub(super) fn selected_owner_in(
 
 /// Activation is a local list edit. Only a selected unit needs a UI post
 /// after the caller releases the World, even when the value did not change.
-pub(super) fn set_points_in(
+pub(crate) fn set_points_in(
     world: &mut crate::World,
     unit: u64,
     points: i64,

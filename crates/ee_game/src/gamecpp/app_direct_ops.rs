@@ -139,7 +139,7 @@ mod imp {
     }
 
     fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
-        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::Slot::object)
+        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::WindowShell::object)
     }
 
     enum AppCmd<'a> {

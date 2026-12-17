@@ -884,6 +884,21 @@ fn resource_name(id: u16) -> Vec<u8> {
 /// Rebuild each list immediately after dropping its old elements. Element
 /// handles depend on this allocation order. Pending IDs are detached last.
 pub(super) fn reset(store: &mut ScenarioStore, manager: ScenarioManagerId, current: Option<ScenarioManagerId>) {
+    reset_lists(store, manager, current, true);
+}
+
+/// Built-in names come from the game resource table and are omitted from
+/// the archive. Offline callers only need the same slots and sentinel values.
+pub(super) fn reset_offline(store: &mut ScenarioStore, manager: ScenarioManagerId) {
+    reset_lists(store, manager, None, false);
+}
+
+fn reset_lists(
+    store: &mut ScenarioStore,
+    manager: ScenarioManagerId,
+    current: Option<ScenarioManagerId>,
+    localized: bool,
+) {
     use ScenarioElementKind::*;
     let Some(m) = store.manager_mut(manager) else {
         return;
@@ -901,7 +916,7 @@ pub(super) fn reset(store: &mut ScenarioStore, manager: ScenarioManagerId, curre
             store.delete_list(manager, kind);
         }
         let id = store.new_element(kind);
-        let text = resource_name(EE_SCENARIO_STRING_IDS[name] as u16);
+        let text = if localized { resource_name(EE_SCENARIO_STRING_IDS[name] as u16) } else { Vec::new() };
         if kind == Objects {
             set_object_name(store, current, id, &text);
         } else {

@@ -85,7 +85,7 @@ impl Collection {
 
 /// Preserve the original candidate order across output delivery. Only handles
 /// and the current scope survive the callback. Coverage and links stay live.
-pub(super) struct Cursor {
+pub(crate) struct Cursor {
     area: Collection,
     alive: Vec<u64>,
     effects: std::ops::Range<usize>,
@@ -94,7 +94,7 @@ pub(super) struct Cursor {
 
 impl Cursor {
     #[cfg(not(test))]
-    pub(super) fn start(world: &crate::World, source: crate::ids::UnitId) -> Option<Self> {
+    pub(crate) fn start(world: &crate::World, source: crate::ids::UnitId) -> Option<Self> {
         use crate::units::uu_ffi;
         let (area, count) = Collection::read(world, world.units().get(source)?, &world.shared.areas)?;
         let mut alive = Vec::new();
@@ -102,7 +102,7 @@ impl Cursor {
         Some(Self { area, alive, effects: 0..count, nearby: None })
     }
 
-    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<(u64, AreaGraphicHandle)> {
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<(u64, AreaGraphicHandle)> {
         let records = world.shared.areas.clone();
         loop {
             if let Some((effect, scope, targets)) = &mut self.nearby {
@@ -134,8 +134,9 @@ impl Cursor {
             match scope {
                 Scope::AllPlayers { players } => {
                     for i in 1..players {
-                        let player = crate::units::player_units::Roster::Slot(i as usize).resolve(world);
-                        self.area.apply_roster(world, &records, effect, scope, player);
+                        if let Some(player) = crate::app::active::player_at(world, i) {
+                            self.area.apply_roster(world, &records, effect, scope, player);
+                        }
                     }
                 }
                 Scope::Nearby { .. } => self.nearby = Some((effect, scope, 0..self.alive.len())),
@@ -146,7 +147,7 @@ impl Cursor {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Scope {
-    AllPlayers { players: u64 },
+    AllPlayers { players: usize },
     Nearby { healing: bool },
 }
 
@@ -155,7 +156,7 @@ impl Scope {
         let template = fields.mTemplate.expect("live template");
         records.templates.read(template.raw(), |t| {
             if t.fields.mRadius <= 0.0 {
-                Self::AllPlayers { players: crate::world::WorldView::from_world(world).map_or(0, |v| v.num_players()) }
+                Self::AllPlayers { players: crate::app::active::player_limit(world) }
             } else {
                 Self::Nearby { healing: t.fields.mKind == EE_AREA_EFFECT_HEALING }
             }

@@ -3,16 +3,113 @@
 //! locations (and the morale from buildings' recount flag and count), then the effects acting on it, each as its
 //! owner unit's id and its index in the owner's own list; then the active list the same way.
 //!
-//! The C++ walks its units into an [`EeAreaEffectRunning`] and saves it through the calamities' I/O trait
-//! ([`crate::tech::calamity_record::CalamityIo`]: `FSFile`'s own typed reads and writes); a load gives one back, which
-//! the C++ puts back on the units at the loaded game's first tick.
+//! The archive carries saved IDs and owner-list indices. At the first tick
+//! the receiving simulation resolves those references against its own roster.
 
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case)]
 
+#[path = "area_restore.rs"]
+mod restore;
+pub(crate) use restore::AreaRestore;
+
 use crate::tech::calamity_record::{
     read_bool, read_f32, read_long, read_ulong, write_bool, write_f32, write_long, write_ulong, CalamityIo,
 };
+
+use crate::ids::AreaEffectHandle;
+use crate::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
+use crate::tech::area_records::AreaRecords;
+use crate::world::{PlayerView, WorldView};
+use ee_base::fs::{field_io::FileFieldIo, FileIo, ResultCode};
+
+impl<F: FileIo> CalamityIo for FileFieldIo<F> {
+    fn read_ulong(&mut self, value: &mut u32) -> i32 {
+        self.0.read_u32().store_in(value)
+    }
+    fn read_long(&mut self, value: &mut i32) -> i32 {
+        self.0.read_i32().store_in(value)
+    }
+    fn read_f32(&mut self, value: &mut f32) -> i32 {
+        self.0.read_f32().store_in(value)
+    }
+    fn read_bool(&mut self, value: &mut bool) -> i32 {
+        self.0.read_bool().store_in(value)
+    }
+    fn write_ulong(&mut self, value: u32) -> i32 {
+        self.0.write_u32(value).code()
+    }
+    fn write_long(&mut self, value: i32) -> i32 {
+        self.0.write_i32(value).code()
+    }
+    fn write_f32(&mut self, value: f32) -> i32 {
+        self.0.write_f32(value).code()
+    }
+    fn write_bool(&mut self, value: bool) -> i32 {
+        self.0.write_bool(value).code()
+    }
+}
+
+impl AreaRecords {
+    fn saved_reference(&self, world: &crate::World, effect: AreaEffectHandle) -> EeAreaEffectSavedRef {
+        let Some(handle) = self.fields(effect.raw()).mUnit else { return Default::default() };
+        let Some(owner) = world.units().get_by_handle(handle.raw() as u64) else {
+            return EeAreaEffectSavedRef { mOwner: 0, mIndex: -1 };
+        };
+        // The original scan kept the last occurrence when a list contained duplicates.
+        let index = owner.complex.mAreaEffects.items().iter().rposition(|&item| item == effect);
+        EeAreaEffectSavedRef { mOwner: owner.rts.mUnitID, mIndex: index.map_or(-1, |i| i as i32) }
+    }
+
+    /// Snapshot each part's complex owner in player and unit list order. Only
+    /// saved IDs and list positions cross into the receiving simulation.
+    pub fn running(&self, world: &crate::World) -> EeAreaEffectRunning {
+        let mut state = EeAreaEffectRunning::default();
+        let mut visit = |player: PlayerView<'_>| {
+            for part in player.units_in(world) {
+                let Some(unit) = part.complex_unit_id().and_then(|id| world.units().get(id)) else { continue };
+                let own = unit.complex.mAreaEffects.items();
+                let affecting = unit.complex.mAffectingAreaEffects.items();
+                if own.is_empty() && affecting.is_empty() {
+                    continue;
+                }
+                state.add_unit(unit.rts.mUnitID);
+                for effect in own {
+                    let fields = self.fields(effect.raw());
+                    let morale = fields.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
+                    state.add_own(EeAreaEffectSavedOwn {
+                        mX: fields.mLocation.x,
+                        mY: fields.mLocation.y,
+                        mIsMorale: morale,
+                        mDirty: morale && fields.mDirty,
+                        mCount: if morale { fields.mCount } else { 0 },
+                    });
+                }
+                for &effect in affecting {
+                    state.add_affecting(self.saved_reference(world, effect));
+                }
+            }
+        };
+        if let Some(view) = WorldView::from_world(world) {
+            for slot in 1..view.num_players() as usize {
+                if let Some(player) = view.player(slot) {
+                    visit(player);
+                }
+            }
+        } else {
+            for (slot, player) in world.players() {
+                if slot.raw() != 0 {
+                    visit(PlayerView::from_player(player));
+                }
+            }
+        }
+        let active = self.manager.lock().unwrap().mEffects.items.clone();
+        for effect in active {
+            state.add_active(self.saved_reference(world, effect));
+        }
+        state
+    }
+}
 
 /// An effect as its owner unit's id (`-1`: none) and its index in the owner's own list (`-1`: not there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +242,17 @@ pub fn load<H: CalamityIo>(h: &mut H) -> (i32, EeAreaEffectRunning) {
 // ---- the running state as the game builds and reads it (`EEAEManager.cpp`) -------------------------------------
 
 impl EeAreaEffectRunning {
+    /// Reject a short read before registering any first-tick work.
+    pub fn load_queued(file: &mut impl CalamityIo, queue: &crate::world::game_hooks::LoadQueue) -> i32 {
+        match Self::load_from(file) {
+            Ok(state) => {
+                queue.restore_areas(state);
+                0
+            }
+            Err(code) => code,
+        }
+    }
+
     /// A unit appended (its effects follow).
     pub fn add_unit(&mut self, id: u32) {
         self.units.push(SavedUnit { id, ..SavedUnit::default() });

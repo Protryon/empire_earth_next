@@ -74,7 +74,7 @@ pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
 /// An entry point's arguments (the manager's `Create*` methods): the graphic effect, the units, the points, the
 /// transformation, the line, the tiles (x, y pairs) and the unit effect's flags.
 #[derive(Clone, Copy, Debug)]
-pub struct EeGfxEffectArgs {
+pub struct EeGfxEffectArgs<'a> {
     pub entry: EffectEntry,
     /// an `EEGraphicEffect*`
     pub graphic_effect: u64,
@@ -86,8 +86,7 @@ pub struct EeGfxEffectArgs {
     pub to: Ge3DPoint,
     pub transformation: GeTransformation,
     pub line: Ge3DLine,
-    pub tiles: *const i32,
-    pub tile_count: u32,
+    pub tiles: &'a [[i32; 2]],
     /// `CreateUnitEffect`'s: the light glow keeps its unit, the emitter's tag point, the confirmation's goal queue
     /// (and `CreateEffect`'s goal queue)
     pub keeps_unit: bool,
@@ -95,7 +94,7 @@ pub struct EeGfxEffectArgs {
     pub goal_index: u32,
 }
 
-impl Default for EeGfxEffectArgs {
+impl Default for EeGfxEffectArgs<'_> {
     fn default() -> Self {
         EeGfxEffectArgs {
             entry: EffectEntry::Unit,
@@ -106,8 +105,7 @@ impl Default for EeGfxEffectArgs {
             to: Ge3DPoint::default(),
             transformation: GeTransformation::IDENTITY,
             line: Ge3DLine::default(),
-            tiles: std::ptr::null(),
-            tile_count: 0,
+            tiles: &[],
             keeps_unit: false,
             tag_point: 0,
             goal_index: 0,
@@ -164,6 +162,20 @@ impl ManagerHost for Objects<'_> {
     }
     fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
         record(e, |r| r.handle)
+    }
+    fn registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::ProjectileClock>) {
+        use effect_store::tracer::{ProjectileClock, ShotFlight};
+        arena::with(ep(e), |fx| {
+            let r = &fx.record;
+            let clock = ProjectileClock::admit(
+                ee_sim::world::graphic_effects::GraphicKind(r.kind),
+                ShotFlight { position: r.shot.position, speed: r.shot.speed },
+                &r.tracer,
+                &self.token.session.graphic_effects,
+                fx.head.graphic_effect as usize,
+            );
+            (r.handle, clock)
+        })
     }
     fn set_handle(&mut self, e: effect_store::EffectKey, handle: u32) {
         record(e, |r| r.handle = handle)
@@ -415,13 +427,7 @@ impl EeGfxEffectManager {
                 let world = views.world;
                 let from = views.source();
                 let to = UnitView::from_world_handle(world, args.to_unit);
-                let plan = effect_store::plan(
-                    args.entry,
-                    kind,
-                    detail_ok,
-                    from.as_ref().and_then(UnitView::complex_unit_id).is_some(),
-                    to.as_ref().and_then(UnitView::complex_unit_id).is_some(),
-                );
+                let plan = effect_store::unit_plan(args.entry, kind, detail_ok, from.as_ref(), to.as_ref());
                 let geometry = if plan.create {
                     effect_ctor::geometry(world, args.entry, &g, from.as_ref(), to.as_ref())
                 } else {

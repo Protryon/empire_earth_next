@@ -23,7 +23,7 @@ use crate::iced_ui::lobby_staging::GameSettings as ScreenSettings;
 
 /// The game's player slots (`EEGameOptions::mPlayers`) and the staging room's player slots.
 pub const GAME_PLAYERS: usize = 16;
-pub const ROOM_PLAYERS: usize = 8;
+pub const ROOM_PLAYERS: usize = ee_net::lobby::seats::ROOM_PLAYERS;
 
 /// The game's options (`EEGameOptions`' fields the lobby sets).
 #[derive(Clone, Debug, PartialEq, Eq)]

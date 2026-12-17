@@ -77,9 +77,6 @@ impl MapHost for Mock {
     fn cliff(&mut self, _id: i32) -> (i32, i32) {
         (2, 5)
     }
-    fn tile_checksum(&mut self, x: i32, y: i32) -> i32 {
-        x * 100 + y
-    }
     fn z(&mut self, x: u32, y: u32) -> f32 {
         self.z[Self::p(x, y)]
     }
@@ -250,22 +247,49 @@ fn remove_flat_cliffs_repaints_the_base_terrain() {
 
 #[test]
 fn checksum_sums_a_window_and_advances_the_cursor() {
-    let mut m = Mock::new();
-    let d = dims();
-    let mut cursor = 0;
-    // one window covers the whole 6 x 6 map: each tile x * 100 + y, its heights 1000 + 3 * 1000 (the scale's minus)
-    let sum = map::compute_checksum(&mut m, &d, &mut cursor);
-    let tiles: i32 = (0..N).flat_map(|x| (0..N).map(move |y| x * 100 + y)).sum();
-    assert_eq!(sum, tiles + 36 * 4000);
-    assert_eq!(cursor, 0); // the next band starts past the map: back to 0
-    let d = EeAppMapDims { size: 100, ..dims() };
-    let mut cursor = 10;
-    let mut e = Mock::new();
-    // every tile of these windows off the mock's map: only the cursor moves (to 10 + 64, inside the row)
-    map::compute_checksum(&mut e, &d, &mut cursor);
-    assert_eq!(cursor, 74);
-    map::compute_checksum(&mut e, &d, &mut cursor);
-    assert_eq!(cursor, 64 * 100);
+    let mut world = crate::World::new();
+    let mut m = Box::new(crate::world::Map::new(1.));
+    m.rts.mSize = 100;
+    m.rts.mU19561C = 3;
+    m.reserve_tiles(1);
+    m.reset_grid(10000);
+    let (i, _) = m.take_next_tile(0.).unwrap();
+    m.set_grid_slot(1, 1, Some(i));
+    let tile = m.tile_mut(1, 1).unwrap();
+    tile.set_terrain_type(10);
+    tile.set_visibility_word(0, 0x0203_0105);
+    tile.set_visibility_word(1, 7);
+    m.terrain.create_flat_mesh(2, 2);
+    for y in 1..=2 {
+        for x in 1..=2 {
+            m.terrain.set_z(x, y, 1.);
+        }
+    }
+    let live = world.install_map(m);
+    // Terrain, three low visibility bytes, and four corner heights.
+    use crate::app::capture;
+    use crate::units::sync_checksum::{compute, MAP_FLAG};
+    world.shared.random.set_seed(7);
+    let bytes = capture::tests::recorded_on("map checksum", world.shared.recording.clone(), |_| {
+        assert_eq!(compute(&mut world, 1, 2), 9);
+        assert_eq!(compute(&mut world, MAP_FLAG, 2), 9 + 10 + 5 + 3 + 7 + 4000);
+    });
+    let payload = [0u32, 4025, 64].map(u32::to_le_bytes).concat();
+    assert_eq!(bytes, capture::record_bytes(u32::from_le_bytes(*b"MAPK"), &payload));
+    assert_eq!(world.map().unwrap().fields.mChecksumCursor, 64);
+    let mut published = crate::world::view_tests::FakeWorld::default();
+    published.rts.mMap = std::ptr::with_exposed_provenance_mut(live as usize);
+    crate::world::game_hooks::GameSession::publish(
+        &mut world,
+        crate::world::WorldView::fixture(&published).fixture_records(),
+    );
+    world.install_map(Box::new(crate::world::Map::new(1.)));
+    for cursor in [6400, 6464, 0] {
+        assert_eq!(map::compute_checksum(&mut world), 0);
+        assert_eq!(world.map_by_handle(live).unwrap().fields.mChecksumCursor, cursor);
+    }
+    assert_eq!(map::compute_checksum(&mut world), 4025);
+    assert_eq!(world.map().unwrap().fields.mChecksumCursor, 0);
 }
 
 #[test]

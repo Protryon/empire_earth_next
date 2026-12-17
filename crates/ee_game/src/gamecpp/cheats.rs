@@ -1,49 +1,10 @@
-//! The cheat codes' host (game core lane, round 10, lane D; was EECheatCodes.cpp's `EECheatHostOp`, `EECheatAction`
-//! and `EECheatKill`, and EEAppCaptureWorld.cpp's cheat sweep host): ee_sim app cheats.rs's [`CheatHost`] over
-//! one-statement cases of EECheatCodes.cpp's `EECore10OpD4` ([`super::EeGameCpp`]'s `Dc` ops): the strings, the chat
-//! log (and its CHLS record), the camera's goto and find, and each cheat's walk over a player's units.
-//!
-//! Simulation code (RUST_PLAN 2.1): the walks visit the player's unit list in its order, each unit's next read after
-//! its body as the C++ did; the research loop counts down with the C++'s `long`.
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
+//! Cheat text, camera and transport for the simulation's cheat decoder.
 use std::ffi::CString;
 
+use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture::Recording;
-use ee_sim::app::cheats::{CheatAction, CheatHost, EeAppCheats};
-use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-
-use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
-
-use super::P;
-
-/// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
-const CATEGORY_RESOURCE: u32 = 1;
-const EPOCH_PREHISTORIC: i32 = 0;
-
-/// A copy of unit `u`'s current upgrade record (its `mStats`).
-fn stats(u: P) -> EeUnitsUnitClassUpgradeFields {
-    let handle = crate::gamecpp::records::with_unit(u, |rec| ee_sim::ids::StatsHandle::opt_raw(rec.unit.mStats));
-    crate::gamecpp::records::with_upgrade(handle, |upgrade| upgrade.fields)
-}
-
-/// The units of a player's list, each one's next read after the body ran.
-fn each_unit(pl: P, mut body: impl FnMut(P)) {
-    let mut u = super::records::with_player(pl, |p| p.objects.mFirstUnit).raw();
-    while u != 0 {
-        body(u);
-        u = crate::gamecpp::records::unit_next(u);
-    }
-}
-
-/// `RTSPlayer::KillUnit(unit, false)`.
-fn player_kill_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, u: P) {
-    #[cfg(not(test))]
-    ee_sim::units::player_units::kill_unit(owner, pl as u64, u as u64, false);
-    #[cfg(test)]
-    let _ = (owner, pl, u);
-}
+use ee_sim::app::cheats::{CheatHost, CheatOutput, CheatPlan, EeAppCheats};
 
 /// `gCommunications->GetIsMultiplayerSession()`.
 pub(crate) fn multiplayer_session() -> bool {
@@ -51,172 +12,10 @@ pub(crate) fn multiplayer_session() -> bool {
         && super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) != 0
 }
 
-/// `upgrade->mImprovement.GetLevel(j)`.
-pub(crate) fn upgrade_level(upgrade: P, j: usize) -> i32 {
-    // SAFETY: a live upgrade's sixteen levels
-    super::records::at_head_mut::<ee_sim::world::UnitClassUpgrade>(upgrade, 0).levels()[j]
-}
-
 /// A C string of the bytes up to the first NUL (what the C++'s `std::string(...).c_str()` passed on).
 fn c_line(line: &[u8]) -> CString {
     let end = line.iter().position(|&b| b == 0).unwrap_or(line.len());
     CString::new(&line[..end]).unwrap_or_default()
-}
-
-/// `RevealMap`'s kill: every unit of the player (resource units emptied first); not `all`: the local player's
-/// viewed unit and its active group's units are spared.
-fn kill(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, all: bool) {
-    let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    each_unit(pl, |u| {
-        let cx = crate::gamecpp::records::complex_of(u);
-        if !all && super::records::with_player(current, |p| p.objects.mViewedUnit).raw() == u {
-            return;
-        }
-        if cx != 0 {
-            if all
-                || !super::message::group_contains(
-                    owner,
-                    super::records::with_player(current, |p| p.objects.mActiveGroup).raw(),
-                    cx,
-                )
-            {
-                crate::gamecpp::gameops_direct::un_kill(cx, &[0, 0, 0], &[]);
-            }
-        } else {
-            if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mResourceAmount) != 0 {
-                crate::gamecpp::records::with_unit_mut(u, |rec| rec.unit.mResourceAmount = 0);
-            }
-            crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
-            if crate::gamecpp::records::with_class(crate::gamecpp::records::unit_class(u), |c| c.fields.mCategory)
-                == CATEGORY_RESOURCE
-            {
-                player_kill_unit(owner, crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize, u);
-            }
-        }
-    });
-}
-
-/// `ResearchAll`: every improvement the player can still get, to the class's highest level; the queued ones dropped.
-fn research_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    let mut next = 0;
-    while let Some(slot) =
-        owner.inspect(|world| ee_sim::units::player_upgrades::next_research_class(world, pl as u64, next))
-    {
-        next = slot.index + 1;
-        let i = slot.index as i32;
-        let class = slot.class as P;
-        let upgrade = slot.upgrade as P;
-        if upgrade != 0 {
-            for j in 0..0x10i64 {
-                let Some(refs) = super::msg_direct::player_refs(owner, pl) else { continue };
-                if !refs.economy(|e| e.can_improve(i as u32, j as i32, None)) {
-                    continue;
-                }
-                let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as i32;
-                let mut n = max.wrapping_sub(upgrade_level(upgrade, j as usize) as i32).wrapping_add(1);
-                while n != 0 {
-                    refs.economy(|e| e.apply(owner, i as i32, j as i32, false));
-                    n = n.wrapping_sub(1);
-                }
-            }
-        }
-        owner.update(|world| {
-            if let Some(player) = world.player_by_handle_mut(pl as u64) {
-                player.fields.mQueued.erase(i as u32);
-            }
-        });
-    }
-}
-
-/// One cheat's work for a player (below the player count).
-fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction, player: u32) {
-    let pl = crate::gamecpp::records::g_player(player as usize);
-    match action {
-        CheatAction::Kill { all } => kill(owner, pl, all),
-        CheatAction::Explore => ee_sim::units::tile_sight_host::explore_unseen_in(owner, pl as u64),
-        CheatAction::MakeVisible => {
-            // the message that makes the whole world visible, from the local player only
-            if pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize {
-                let message =
-                    super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
-                let slot = owner.inspect(|world| world.player_by_handle(pl as u64).map(|p| p.rts.mSlot));
-                crate::lle::nemsg::set_originating_slot(message, slot.expect("live player"));
-                super::net::global().local_input(message, 0xff).ok();
-            }
-        }
-        CheatAction::ResearchAll => research_all(owner, pl),
-        CheatAction::AdvanceEpoch(epoch) => {
-            let tree = owner.inspect(|world| {
-                let tech = world.tech();
-                if epoch >= tech.epoch_count() || epoch <= EPOCH_PREHISTORIC {
-                    return None;
-                }
-                let id = world
-                    .player_id_of_addr(pl)
-                    .and_then(|id| world.player(id))
-                    .and_then(|player| player.objects.mTechnologies)
-                    .expect("a live tech tree");
-                if epoch <= tech.tree_fields(id).mCurrentEpoch {
-                    return None;
-                }
-                ee_sim::tech::nodes::BoundTree::resolve(world, id)
-            });
-            if let Some(tree) = tree {
-                tree.walk_in(owner).set_epoch(epoch);
-            }
-        }
-        CheatAction::RestorePower => each_unit(pl, |u| {
-            let cx = crate::gamecpp::records::complex_of(u);
-            if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) > 0
-                && cx != 0
-                && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mPowerRegenTimer) > 0
-            {
-                let (power, full) = (crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mPower), stats(u).mPower);
-                if power != full {
-                    crate::gamecpp::records::with_unit_mut(cx, |rec| rec.complex.mPower = full);
-                }
-            }
-        }),
-        CheatAction::Heal => each_unit(pl, |u| {
-            if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) > 0 {
-                // SAFETY: a live unit
-                ee_sim::units::eu_body::game::set_hit_points_in(owner, u as u64, stats(u).mMaxHitPoints as i64);
-            }
-        }),
-        CheatAction::Refuel => each_unit(pl, |u| {
-            // living aircraft refuelled; grounded ones commandable again
-            let cx = crate::gamecpp::records::complex_of(u);
-            if !(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints) > 0)
-                || cx == 0
-                || !(stats(u).mFlightTime > 0)
-            {
-                return;
-            }
-            // (the C++ also reset an mIsCommandable byte other than 0 or 1 here; a Rust bool is never one)
-            let flight_time = stats(u).mFlightTime;
-            crate::gamecpp::records::with_unit_mut(cx, |rec| rec.complex.mFlightTime = flight_time);
-        }),
-        CheatAction::ToggleInstantBuild => {
-            owner.update(|world| {
-                let f = &mut world.player_by_handle_mut(pl as u64).expect("live player").fields;
-                f.mInstantBuild = !f.mInstantBuild;
-            });
-        }
-        CheatAction::EndGame { win } => {
-            let local = pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-            crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), if win { local } else { !local });
-        }
-        CheatAction::AddResource(resource, _) | CheatAction::ClearResource(resource) => {
-            owner.update(|world| {
-                if let CheatAction::AddResource(_, amount) = action {
-                    ee_sim::units::player_kind::add_resource_in(world, pl as u64, resource, amount);
-                } else {
-                    world.player_by_handle_mut(pl as u64).expect("live cheat player").saved.mResourceCaps
-                        [resource as usize] = 0;
-                }
-            });
-        }
-    }
 }
 
 /// The camera's location moved to (x, y) at once, following the terrain.
@@ -227,8 +26,8 @@ fn camera_to(x: f32, y: f32) {
     super::camera_io::set_location(&location, true, true);
 }
 
-/// The host: each C++ fact one case.
-struct Host<'a>(Option<(&'a dyn ee_sim::world::game_hooks::GameWorld, &'a Recording)>);
+/// List output records each localized line when capture is active.
+struct Host<'a>(Option<&'a Recording>);
 
 impl CheatHost for Host<'_> {
     fn string(&mut self, id: u32) -> Vec<u8> {
@@ -239,16 +38,10 @@ impl CheatHost for Host<'_> {
     fn multiplayer(&mut self) -> bool {
         multiplayer_session()
     }
-    fn cheats_enabled(&mut self) -> bool {
-        crate::gamecpp::records::world_fields().mCheatsEnabled
-    }
-    fn players(&mut self) -> u32 {
-        crate::gamecpp::records::world_rts().mNumPlayers
-    }
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
         super::wstr::add_chat_text(line.as_bytes());
-        if let Some((_, recording)) = self.0 {
+        if let Some(recording) = self.0 {
             crate::app::world_capture::ee_app_capture_cheat_list(recording, &line);
         }
     }
@@ -269,30 +62,28 @@ impl CheatHost for Host<'_> {
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }
-    fn action(&mut self, action: CheatAction, player: u32) {
-        let (owner, _) = self.0.expect("applying a cheat requires the active session");
-        self::action(owner, action, player);
+}
+
+pub(super) fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, mut plan: CheatPlan, recording: &Recording) {
+    while let Some(output) = plan.advance(owner) {
+        match output {
+            CheatOutput::List => super::records::ref_of(game_cheats()).list(&mut Host(Some(recording))),
+            CheatOutput::MakeVisible { slot } => {
+                let message =
+                    super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
+                crate::lle::nemsg::set_originating_slot(message, slot);
+                super::net::global().local_input(message, 0xff).ok();
+            }
+            CheatOutput::EndGame { victory } => {
+                crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), victory);
+            }
+        }
     }
 }
 
 /// `EECheatCodes()`: the table from the string resources.
 pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
     Box::into_raw(Box::new(EeAppCheats::new(&mut Host(None))))
-}
-
-/// `ApplyCheatCode(code, player, parameter)`.
-///
-/// # Safety
-/// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
-pub fn ee_gamecpp_cheats_apply(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    cheats: &EeAppCheats,
-    code: i32,
-    player: i32,
-    parameter: i32,
-    recording: &Recording,
-) {
-    cheats.apply(&mut Host(Some((owner, recording))), code, player, parameter);
 }
 
 /// Parse the screen text up to the first terminator, preserving the original
@@ -332,14 +123,15 @@ impl CheatSweepHost for SweepHost<'_> {
     }
 
     fn apply(&mut self, cheat: CheatCall) {
-        ee_gamecpp_cheats_apply(
-            self.1,
-            super::records::ref_of(game_cheats()),
+        if let Some(plan) = CheatPlan::decode(
             cheat.code,
-            cheat.player,
+            cheat.player as u32,
             cheat.parameter,
-            self.0,
-        );
+            crate::gamecpp::records::world_fields().mCheatsEnabled,
+            crate::gamecpp::records::world_rts().mNumPlayers,
+        ) {
+            apply(self.1, plan, self.0);
+        }
     }
 
     fn set_enabled(&mut self, on: bool) -> bool {

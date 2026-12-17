@@ -14,19 +14,16 @@ use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
 use ee_sim::ai::next_game::schedule;
-use ee_sim::app::active::StepList;
-use ee_sim::app::active_ffi;
 use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
-use ee_sim::combat::regions::{regions_order_in, regions_restore_in};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
 use ee_sim::units::world_save::*;
+use ee_sim::world::game_hooks::LoadQueue;
 #[cfg(test)]
 use ee_sim::world::game_hooks::SharedWorld;
-use ee_sim::world::game_hooks::{LoadQueue, RestoreRecord};
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
 use super::P;
@@ -57,7 +54,7 @@ pub(super) struct SaveWorld {
     pub areas: std::sync::Arc<ee_sim::tech::area_records::AreaRecords>,
 }
 
-/// The host's context: the file and its version (null at the first tick's restore).
+/// The file, version and session for one load or save.
 #[derive(Default)]
 struct PwCtx<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
@@ -84,11 +81,6 @@ impl<'a> PwCtx<'a> {
         Self { file, major, minor, areas: Some(source.areas), owner: Some(source.owner), fixups: None }
     }
 
-    fn unit_id(&self, unit: u64) -> u32 {
-        self.owner().inspect(std::panic::Location::caller(), |world| {
-            world.units().get_by_handle(unit).expect("saved unit").rts.mUnitID
-        })
-    }
     fn owner(&self) -> &'static crate::sim_world::WorldCell {
         self.owner.expect("a live world block needs its source or destination")
     }
@@ -333,7 +325,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
     }
 }
 
-/// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: screens civ_whole_ffi.rs); None for
+/// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: ee_sim area_effect_save.rs); None for
 /// another part. A save's result is 0.
 fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
     if which != WorldPart::AreaEffects {
@@ -341,11 +333,16 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
     }
     #[cfg(not(test))]
     {
+        let mut io = ee_base::fs::field_io::FileFieldIo(file);
         if load {
-            return Some(crate::screens::civ_whole_ffi::ee_screens_aes_load(file, ctx.fixups()) as i64);
+            return Some(i64::from(ee_sim::tech::area_effect_save::EeAreaEffectRunning::load_queued(
+                &mut io,
+                ctx.fixups(),
+            )));
         }
         let areas = ctx.areas.as_ref().expect("live save owner");
-        crate::screens::civ_whole_ffi::ee_screens_aes_save(ctx.owner(), areas, file);
+        let saved = ctx.owner().inspect(std::panic::Location::caller(), |world| areas.running(world));
+        saved.save_to(&mut io);
     }
     #[cfg(test)]
     let _ = (ctx.areas.as_ref(), file, load);
@@ -486,112 +483,16 @@ impl WorldHost for PwCtx<'_> {
         part(self, false, section, false);
     }
     fn after_load(&mut self, pending: Pending) {
-        self.fixups().restore(RestoreRecord::World(pending));
+        self.fixups().restore_world(pending);
     }
-    fn debug(&mut self, text: &str) {
-        ee_base::error::debug_out(text.as_bytes());
-    }
-    fn chain_ids(&self) -> Vec<u32> {
-        self.owner().inspect(std::panic::Location::caller(), chain_ids)
-    }
-    fn restore_chain(&mut self, saved: &[u32]) -> bool {
-        self.owner().update(std::panic::Location::caller(), |world| restore_chain(world, saved))
-    }
-    fn step_ids(&self, list: StepList) -> Vec<u32> {
-        self.owner().inspect(std::panic::Location::caller(), |world| {
-            active_ffi::active_handles_in(world, list)
-                .into_iter()
-                .map(|handle| world.units().get_by_handle(handle).expect("saved unit").rts.mUnitID)
-                .collect()
-        })
-    }
-    fn complex(&self, id: u32) -> u64 {
-        let u = world_unit(id);
-        if u != 0
-            && crate::gamecpp::records::with_unit(u, |rec| rec.rts.mObjectKind.mValue)
-                == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
-        {
-            u as u64
-        } else {
-            0
-        }
-    }
-    fn step_list(&self, list: StepList) -> Vec<u64> {
-        self.owner().inspect(std::panic::Location::caller(), |world| active_ffi::active_handles_in(world, list))
-    }
-    fn set_step_list(&mut self, list: StepList, units: &[u64]) {
-        self.owner().update(std::panic::Location::caller(), |world| {
-            let ids: Vec<_> = units
-                .iter()
-                .map(|&u| if u == 0 { 0 } else { world.units().get_by_handle(u).expect("saved step unit").rts.mUnitID })
-                .collect();
-            active_ffi::active_set_list_in(world, list, &ids);
-        });
-    }
-    // The stepped list holds a second reference. Pending changes hold just one.
-    fn drop_step(&mut self, list: StepList, unit: u64) {
-        let owner = self.owner();
-        // A final release can destroy the unit. Keep the ID, never a borrowed record, across callbacks.
-        let stepped_id = (list == StepList::Update).then(|| self.unit_id(unit));
-        super::unit_dereference(owner, unit as P);
-        if let Some(id) = stepped_id {
-            super::unit_dereference(owner, unit as P);
-            owner.update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, false));
-        }
-    }
-    fn add_step(&mut self, list: StepList, unit: u64) {
-        let owner = self.owner();
-        super::unit_reference(owner, unit as P);
-        if list == StepList::Update {
-            super::unit_reference(owner, unit as P);
-            let id = self.unit_id(unit);
-            owner.update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, true));
-        }
+    fn order(&self, section: OrderSection) -> SavedOrder {
+        self.owner().inspect(std::panic::Location::caller(), |world| section.capture(world))
     }
     fn timers(&self) -> SavedTimers {
         self.owner().inspect(std::panic::Location::caller(), cm_io::saved_timers)
     }
-    fn forest_at(&self, x: i32, y: i32) -> u64 {
-        self.owner().inspect(std::panic::Location::caller(), |world| {
-            ee_sim::astar::cm_queries::forest_at_in(world, ee_sim::astar::continent_grid::TilePoint { x, y })
-        })
-    }
-    fn set_renewal(&mut self, forest: u64, time: u32) {
-        self.owner().update(std::panic::Location::caller(), |w| cm_io::set_forest_next_renewal_in(w, forest, time));
-    }
-    fn forest_size(&self, forest: u64) -> usize {
-        self.owner().inspect(std::panic::Location::caller(), |w| cm_io::area_tile_count_in(w, forest)) as usize
-    }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         schedule::queue_restore(saved, self.fixups());
-    }
-    fn tile_order(&self) -> Vec<(u32, Vec<u32>)> {
-        let map = map() as u64;
-        self.owner().inspect(std::panic::Location::caller(), |world| TileLists::save(world, map))
-    }
-    fn restore_tiles(&mut self, saved: &[(u32, Vec<u32>)]) -> u32 {
-        let map = map() as u64;
-        self.owner().update(std::panic::Location::caller(), |world| TileLists::restore(world, map, saved))
-    }
-    fn region_order(&self) -> Vec<u32> {
-        let m = map();
-        let table = (m != 0).then(|| crate::rts::map::map(m)).and_then(|m| m.unit_regions_ref());
-        self.owner().inspect(std::panic::Location::caller(), |world| regions_order_in(world, table))
-    }
-    fn restore_region(&mut self, index: u32, ids: &[u32]) -> i32 {
-        let m = map();
-        let mut cloned = (m != 0).then(|| crate::rts::map::map(m)).and_then(|m| m.unit_regions_ref()).cloned();
-        let res = self
-            .owner()
-            .inspect(std::panic::Location::caller(), |world| regions_restore_in(world, cloned.as_mut(), index, ids));
-        if res == 1 {
-            if let Some(restored) = cloned {
-                if let Some(live) = (m != 0).then(|| crate::rts::map::map_mut(m)).and_then(|m| m.unit_regions_mut()) {
-                    *live = restored;
-                }
-            }
-        }
-        res
     }
     fn ghosts(&self) -> (Vec<u64>, usize) {
         let (dead, simple) = gather_ghosts(self.owner());
@@ -632,18 +533,6 @@ impl WorldHost for PwCtx<'_> {
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
         WorldBlock::Ghosts(records).transfer(self);
         self.fixups().release_ghosts();
-    }
-    fn player_count(&self) -> u32 {
-        num_players()
-    }
-    fn player_unit_ids(&self, index: u32) -> Vec<u32> {
-        self.owner()
-            .inspect(std::panic::Location::caller(), |world| ee_sim::units::player_roster::unit_ids(world, index))
-    }
-    fn restore_player_units(&mut self, index: u32, ids: &[u32]) -> bool {
-        self.owner().update(std::panic::Location::caller(), |world| {
-            ee_sim::units::player_roster::restore_order(world, index, ids)
-        })
     }
 }
 fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
@@ -752,17 +641,6 @@ fn save_tech_allowed(file: Pf) -> i64 {
     r
 }
 
-pub(crate) fn restore_record(owner: &'static crate::sim_world::WorldCell, record: RestoreRecord) {
-    match record {
-        RestoreRecord::World(pending) => restore(&mut PwCtx { owner: Some(owner), ..Default::default() }, &pending),
-        #[cfg(test)]
-        RestoreRecord::Areas(_) => unreachable!("test builds skip the area save chunk"),
-        #[cfg(not(test))]
-        RestoreRecord::Areas(state) => crate::screens::civ_whole_ffi::restore_areas(owner, &state),
-        RestoreRecord::Dump(path) => crate::sim_driver::dump::dump_state(&path),
-    }
-}
-
 fn load_tech_allowed(file: Pf, fixups: &LoadQueue) -> i64 {
     let mut lists: Vec<Vec<i32>> = Vec::new();
     let mut players: u32 = 0;
@@ -851,7 +729,8 @@ mod tests {
 
     #[test]
     fn schedule_restore_belongs_to_the_session_receiving_the_world_chunk() {
-        let destination = std::sync::Arc::new(SharedWorld::default());
+        let store = ee_sim::world::game_hooks::WorldStore::default();
+        let destination = store.shared();
         let other = SharedWorld::default();
         {
             let mut ctx = PwCtx::loading(
@@ -868,14 +747,12 @@ mod tests {
             assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }
-        let store = ee_sim::world::game_hooks::WorldStore::default();
-        assert!(other.fixups.tasks().next().is_none());
-        let mut tasks = destination.fixups.tasks();
-        let Some(ee_sim::world::game_hooks::RestoreTask::Edit(edit)) = tasks.next() else { panic!("schedule") };
-        let warning = store.update(|world| edit.apply(world)).expect("empty roster has no player zero");
-        assert!(warning.run(&store).is_none());
-        assert!(tasks.next().is_none());
-        assert!(destination.fixups.tasks().next().is_none());
+        assert!(other.fixups.is_empty());
+        assert!(!destination.fixups.is_empty());
+        // No player zero exists. The simulation handles the schedule warning
+        // before returning, without exposing a resumable edit to the game.
+        assert!(destination.fixups.records_for(&store).next().is_none());
+        assert!(destination.fixups.is_empty());
     }
 
     #[test]

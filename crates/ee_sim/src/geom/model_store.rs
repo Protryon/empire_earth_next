@@ -6,18 +6,18 @@
 //! The lists keep the reader's shape: a model the reader refused has no counts and stores nothing, and a material's
 //! values come in the order the C++ sets them.
 
-use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
 /// The polygon, vertex, tag point, material, frame, sub-model and LOD counts (`GEModel`'s members).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
-    pub polygon: u32,
-    pub vertex: u32,
-    pub tag_point: u32,
-    pub material: u32,
-    pub frame: u32,
-    pub sub_model: u32,
-    pub lod: u32,
+    pub polygon: usize,
+    pub vertex: usize,
+    pub tag_point: usize,
+    pub material: usize,
+    pub frame: usize,
+    pub sub_model: usize,
+    pub lod: usize,
 }
 
 /// The frames a model shares with a neighbour (`ioTextures`, a `std::map<unsigned long, long>` from frame to offset),
@@ -31,12 +31,16 @@ impl SharedFrames<'_> {
     }
 }
 
-/// One material: its name, then the values in the order the C++ sets them (texture index, the polygon start and
-/// length of each LOD, the vertex start, the vertex length), and the texture file name (`mTextureFilenames[i]`).
+/// One material: its name, texture index, each LOD's polygon start and length, its vertex range, and the texture
+/// file name (`mTextureFilenames[i]`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CemMaterial {
     pub name: Vec<u8>,
-    pub values: Vec<u32>,
+    pub texture_index: u32,
+    /// Each LOD's (polygon start, polygon count), one per LOD of the model.
+    pub lod_ranges: Vec<(u32, u32)>,
+    pub vertex_start: u32,
+    pub vertex_count: u32,
     pub texture_filename: Vec<u8>,
 }
 
@@ -44,23 +48,37 @@ pub struct CemMaterial {
 /// vertex indices set, three per polygon.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CemPolygons {
-    pub created: Option<u32>,
+    pub created: Option<usize>,
     pub indices: Vec<u32>,
 }
 
 /// One frame. The vertices and tag points go into the arrays of frame `target` (the last frame for a frame the
-/// model shares, where the original's `LoadFrameChunk` put them); the radius, transform (16 elements, row by row)
-/// and box (the two corners) are the frame's own; the box's dimensions follow when all six values are there.
+/// model shares, where the original's `LoadFrameChunk` put them); the radius, transform and box are the frame's own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CemFrame {
-    pub radius: Option<f32>,
-    pub target: u32,
+    pub radius: f32,
+    pub target: usize,
     pub points: Vec<Ge3DPoint>,
     pub normals: Vec<GeVector>,
     pub uvs: Vec<[f32; 2]>,
     pub tag_points: Vec<Ge3DPoint>,
-    pub transform: Vec<f32>,
-    pub bbox: Vec<f32>,
+    pub transform: GeTransformation,
+    /// The box's corners: bottom left front, top right back.
+    pub bbox: [Ge3DPoint; 2],
+}
+
+impl CemFrame {
+    /// `GEBoundingBox::Load`: the corners as read and their dimensions (no reordering, unlike `Define`).
+    pub fn bounding_box(&self) -> GeBoundingBox {
+        let [bottom_left_front, top_right_back] = self.bbox;
+        GeBoundingBox {
+            bottom_left_front,
+            top_right_back,
+            width: top_right_back.x - bottom_left_front.x,
+            height: top_right_back.z - bottom_left_front.z,
+            depth: top_right_back.y - bottom_left_front.y,
+        }
+    }
 }
 
 /// Why a model was not loaded.
@@ -88,8 +106,7 @@ pub struct CemModel {
     /// The counts the model's arrays are allocated with (`AllocateInternalData`); none for a refused model.
     pub counts: Option<Counts>,
     pub name: Vec<u8>,
-    /// The centre point (x, y, z).
-    pub center: Vec<f32>,
+    pub center: Ge3DPoint,
     pub lods: Vec<CemPolygons>,
     pub materials: Vec<CemMaterial>,
     pub tag_point_names: Vec<Vec<u8>>,
@@ -117,7 +134,7 @@ impl Default for CemModel {
             result: Ok(()),
             counts: None,
             name: Vec::new(),
-            center: Vec::new(),
+            center: Ge3DPoint::default(),
             lods: Vec::new(),
             materials: Vec::new(),
             tag_point_names: Vec::new(),

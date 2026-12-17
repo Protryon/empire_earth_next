@@ -44,6 +44,11 @@ impl Effect3DHost for Host {
         EeGfxModel::NULL
     }
     fn shot_hit(&mut self, _at: Ge3DPoint) {
+        self.calls.push("linked impact".into());
+    }
+    fn tracer_hit(&mut self, hit: ee_sim::world::effect_store::tracer::ProjectileHit) {
+        assert_eq!(hit, ee_sim::world::effect_store::tracer::ProjectileHit::Shot);
+        assert_eq!(self.calls.last().map(String::as_str), Some("linked impact"));
         self.calls.push("hit".into());
     }
     fn beam_start(&mut self) -> Ge3DPoint {
@@ -269,6 +274,29 @@ fn a_tracer_hits_at_the_end() {
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, 7);
     assert_eq!(h.calls.last().map(String::as_str), Some("hit"));
     assert_eq!(r.transformation.m[1][3], 12.0);
+}
+
+#[test]
+fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
+    use ee_sim::world::effect_store::tracer::ProjectileClock;
+    use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
+
+    let mut h = Host::default();
+    let mut r = made(EE_GFX_EFFECT_KIND_SHELLS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut store = EffectStore::new();
+    let clock = ProjectileClock::Shot(ShotFlight { position: 0.75, speed: 0.25 });
+    store.admit(1, true, 0, Some(clock));
+    r.shot.speed = 0.0;
+    for result in [0, 7] {
+        let mut update = EffectUpdate::new(EffectTick { tick_time: 1., ..Default::default() });
+        assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
+        let Some(EffectAction::Step(1, tick)) = update.advance(&mut store) else { panic!("shot") };
+        let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
+        assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, result);
+        assert_eq!(r.transformation.m[1][3], 12.0);
+        update.finish_step((result == 7).then_some(1));
+    }
+    assert_eq!(h.calls.last().map(String::as_str), Some("hit"));
 }
 
 /// A file of typed values.

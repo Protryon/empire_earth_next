@@ -163,7 +163,7 @@ const MOVE_SEA: u8 = 4;
 const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
-fn exec(g: &Game<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
+fn exec(g: &Seat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
     let m = message(id, mode, values);
     case_ops::exec(g, s, &m, None);
 }
@@ -904,7 +904,7 @@ const LUA_TNONE: i32 = -1;
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let state = StateRef::charged(l, me_ptr, COST_CALL);
-    let player = input.game().map_or(0, |g| g.me.id() as i32);
+    let player = input.actor(l).map_or(0, |me| me.id() as i32);
     let kind = l.type_of(1);
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
         let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
@@ -936,7 +936,7 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
         l.pop(1);
         let extra = table_text(l, 1, c"extra");
-        state.notify(crate::ai::llm::Configure {
+        state.notify(crate::ai::llm::ClientConfig {
             url,
             key,
             model,
@@ -1043,20 +1043,31 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     result(l, OK, 1, 0)
 }
 
-fn resource_of(g: &Game<'_>, k: i32) -> i32 {
+fn resource_of(g: &Seat<'_>, k: i32) -> i32 {
     g.me.player().saved.mResourceCaps[k as usize]
 }
 
-/// The other player argument: in the game, not the player itself
-fn other_player(l: LuaCtx<'_>, g: &Game<'_>) -> i32 {
-    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
-    if other <= 0 || other as u64 >= g.world.num_players() {
-        return -1;
+/// A live seat uses the published computer link. An admitted replay
+/// resolves the same slot in its own arena without a game header.
+fn recipient<'t>(input: BindingWorld<'t>, s: StateRef<'_>, slot: i32) -> Option<(PlayerView<'t>, CpHandle)> {
+    if slot <= 0 {
+        return None;
     }
-    match g.world.player(other as usize) {
-        Some(p) if p.handle() != g.me.handle() => other,
-        _ => -1,
+    if let Some(view) = input.world {
+        if slot as u64 >= view.num_players() {
+            return None;
+        }
+        let p = view.player(slot as usize)?;
+        return Some((p, CpHandle(p.computer_player_handle())));
     }
+    s.read(|world, _| {
+        let player = installed_player(world, slot as usize)?;
+        if player.id() != slot as u32 {
+            return None;
+        }
+        let cp = if player.player().computer().is_some() { player.handle() } else { 0 };
+        Some((PlayerView::of(input.token, player.handle())?, CpHandle(cp)))
+    })
 }
 
 /// `ai.tribute(player, {food=, wood=, stone=, gold=, iron=})`: the resources given as a human's tribute
@@ -1064,12 +1075,12 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     s.with_mut(|st| st.ids2.clear());
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let other = other_player(l, &g);
-    if other < 0 || l.type_of(2) != LUA_TTABLE {
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
+    if recipient(input, s, other).is_none_or(|(p, _)| p.handle() == g.me.handle()) || l.type_of(2) != LUA_TTABLE {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let mut amount = [0 as i32; 5];
+    let mut amount = [0i32; 5];
     let mut total: i32 = 0;
     for k in 0..5 {
         amount[k] = units_lua::opt_amount(l, 2, RESOURCE_NAMES[k]);
@@ -1082,12 +1093,15 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if total <= 0 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let other_player = g.world.player(other as usize);
+    // opt_amount can run Lua table accessors. Resolve the slot again.
+    let Some((target, receiver)) = recipient(input, s, other).filter(|(p, _)| p.handle() != g.me.handle()) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     s.notify(world_ops::GiveTribute {
         from: me_ptr,
         sender: g.me.id() as i32,
-        to: other_player.as_ref().map_or(0, |p| p.handle()),
-        receiver: CpHandle(other_player.as_ref().map_or(0, |p| p.computer_player_handle())),
+        to: target.handle(),
+        receiver,
         amounts: amount,
     });
     trace_cmd(&g, s, "tribute", OK, 1, other, total);
@@ -1097,17 +1111,13 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
 pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    StateRef::charged(l, me_ptr, COST_COMMAND);
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let s = StateRef::charged(l, me_ptr, COST_COMMAND);
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
-    if other <= 0 || other as u64 >= g.world.num_players() {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
     let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
     let sender = g.me.id() as i32;
-    let Some(receiver) = g.world.player(other as usize) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let cp = receiver.computer_player_handle();
-    if cp == 0 || receiver.player().computer().is_none_or(|player| player.objects.mNextState.is_null()) {
+    let Some((receiver, cp)) = recipient(input, s, other) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    if cp.is_null() || receiver.player().computer().is_none_or(|player| player.objects.mNextState.is_null()) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     crate::ai::next_game::next_event_add_in(
@@ -1115,7 +1125,7 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         crate::ai::next_value::ViewEvent {
             kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
             unit_type: sender,
-            count: n as i32,
+            count: n,
         },
     );
     result(l, OK, 1, 0)
@@ -1126,7 +1136,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     s.with_mut(|st| st.ids2.clear());
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let mut resource: i32 = -1;
     if l.type_of(1) == LUA_TSTRING {
         resource = match l.to_cstr(1).map_or(&b""[..], CStr::to_bytes) {
@@ -1164,23 +1174,42 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     s.with_mut(|st| st.ids2.clear());
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let other = other_player(l, &g);
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
+    let Some((target, _)) = recipient(input, s, other) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let stance: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
     let ally = stance == b"ally";
-    if other < 0 || (!ally && stance != b"enemy") {
+    if target.handle() == g.me.handle() || (!ally && stance != b"enemy") {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let v = if ally { 0 } else { 1 };
-    let target = g.world.player(other as usize).expect("validated target").handle();
+    let v = i32::from(!ally);
+    let map = if let Some(view) = input.world {
+        view.map().is_some()
+    } else {
+        // A stance may change allied sight and the population bonus.
+        // The latter still requires the published population limit.
+        let ready = s.read(|world, _| {
+            let a = world.player_by_handle(me_ptr.0)?;
+            let b = world.player_by_handle(target.handle())?;
+            if a.rts.mSaveVisMap && b.rts.mSaveVisMap && (a.lists.is_none() || b.lists.is_none()) {
+                return None;
+            }
+            if world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4)) {
+                return None;
+            }
+            Some(world.map().is_some())
+        });
+        let Some(map) = ready else { return result(l, BAD_ARGUMENT, 0, 0) };
+        map
+    };
     crate::units::player_diplomacy::WorldStance {
         ids: [g.me.id(), other as u32],
-        players: [g.me.handle(), target],
+        players: [g.me.handle(), target.handle()],
         stance: v as u32,
-        map: g.world.map().is_some(),
+        map,
     }
     .apply(g.world_owner());
-    trace_cmd(&g, s, "diplomacy", OK, 1, other, v as i32);
+    trace_cmd(&g, s, "diplomacy", OK, 1, other, v);
     result(l, OK, 1, 0)
 }
 

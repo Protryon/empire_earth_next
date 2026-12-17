@@ -25,10 +25,11 @@ impl UnitCommand {
                 }
             }
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false),
-            Self::Disband { player, fraction } => {
-                let (technology, kind) = owner.inspect(|world| refund_source(world, player, unit));
+            Self::Disband { player, source, fraction } => {
                 if let Some(refs) = crate::units::player::refs_of(owner, player) {
-                    refs.economy(|economy| economy.refund(owner, technology, kind, fraction));
+                    refs.economy(|economy| {
+                        economy.refund(owner, source.technology.map_or(0, |node| node.to_raw()), source.kind, fraction)
+                    });
                 }
                 const DISBAND_EMITTER: u32 = 0xbc;
                 owner.update(|world| {
@@ -55,10 +56,7 @@ impl UnitCommand {
             Self::RemoveResearch { technology } => {
                 cu_cargo::remove_research(&mut game, unit, i64::from(technology as i32), 0)
             }
-            Self::HomeBase { base } => cu_world::set_home_base(&mut game, unit, base),
-            Self::Land => owner.update(|world| {
-                world.units_mut().get_by_handle_mut(unit).expect("landing aircraft").complex.mFlightTime = 0;
-            }),
+            Self::HomeBase { base, keep } => cu_world::return_to_base(&mut game, unit, base, keep),
             Self::Scramble { x, y } => {
                 use goals::{unit_queue_goal_in, QueueEntry, TimerUpdate};
                 let goal = crate::units::goal_calls::goal_new_location_in(
@@ -87,19 +85,11 @@ impl UnitCommand {
                         matches!(self, Self::Pack { .. });
                 });
             }
-            Self::Sphere { mode, grow } => owner.update(|world| change_sphere(world, unit, mode, grow)),
         }
     }
 }
 
-fn refund_source(world: &crate::World, player: u64, unit: u64) -> (u64, i32) {
-    use crate::units::player::PlayerQuery;
-    let class = world.units().get_by_handle(unit).and_then(|u| world.class(u.unit.mUnitClass?)).expect("disband class");
-    let technology = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(world, player);
-    (technology.map_or(0, |node| node.to_raw()), class.fields.mUnitType as i32)
-}
-
-fn change_sphere(world: &mut crate::World, unit: u64, mode: i32, grow: bool) {
+pub(super) fn change_sphere(world: &mut crate::World, unit: u64, mode: i32, grow: bool) {
     let Some(id) = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass) else { return };
     let Some(class) = world.class_mut(id) else { return };
     let step = if grow { 0.05 } else { -0.05 };
@@ -197,6 +187,10 @@ mod tests {
         change_sphere(&mut world, selected, 9, true);
         assert_eq!(world.units().get_by_handle(selected).unwrap().complex.mCollisionRadius, 1.05);
         assert_eq!(world.units().get_by_handle(other).unwrap().complex.mCollisionRadius, 42.0);
-        assert_eq!(refund_source(&world, 0, selected), (0, 71));
+        use super::super::{DisbandSource, Simulation, View};
+        world.class_mut(id).unwrap().fields.mCanDisband = false;
+        assert_eq!(View(&world).disband_source(0, selected), None);
+        world.class_mut(id).unwrap().fields.mCanDisband = true;
+        assert_eq!(View(&world).disband_source(0, selected), Some(DisbandSource { technology: None, kind: 71 }));
     }
 }

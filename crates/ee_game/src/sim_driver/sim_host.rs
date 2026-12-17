@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
-use std::ffi::c_void;
 
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
@@ -717,10 +716,11 @@ pub fn sight_capture_sweep(arena: &dyn ee_sim::world::game_hooks::GameWorld, rec
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;
-    let map = crate::gamecpp::map::world_map() as *mut c_void;
-    for _ in 0..2 * bands * bands + 1 {
-        crate::gamecpp::map::ee_gamecpp_map_checksum(arena, recording, map);
-    }
+    arena.update(|world| {
+        for _ in 0..2 * bands * bands + 1 {
+            ee_sim::app::map::compute_checksum(world);
+        }
+    });
 }
 
 pub(super) fn capture_five_minutes(

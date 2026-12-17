@@ -4,10 +4,19 @@
 use ee_data::tables::{EeDataWorldEntry, SimulationData};
 use ee_data::world_constants::EEWorldConstant;
 use ee_sim::app::{
-    active::{update_active_units, StepList},
-    active_ffi::{active_list_in, active_set_list_in, queue_unit_in},
+    active::StepList,
+    active_ffi::{active_list_in, queue_unit_in},
 };
 use ee_sim::ids::{ActionHandle, ClassId, PlayerId, TechNodeId};
+use ee_sim::message_ids::EEMessageID;
+use ee_sim::netmsg::{
+    batch::TickHeader,
+    bodies::{
+        replay::{Cursor, Message, Rules},
+        Record,
+    },
+    records::EE_NETMSG_RECORD_BYTES,
+};
 use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::tech::{contagion, contagion_store};
@@ -18,8 +27,8 @@ use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::sync_checksum::ChecksumParts;
 use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
-use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
-use ee_sim::units::{player, script};
+use ee_sim::units::tick_driver::{offline, CivilizationInputs, TickDriver, WeatherManager};
+use ee_sim::units::{player, script, world_save::OrderSection};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
 use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
@@ -34,8 +43,42 @@ pub(super) const TICKS: u32 = 66;
 pub(super) const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
 pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
+/// Use the same record members and admission sequence as the server.
+/// The first child starts after a selection and must retain its ID.
+fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, commands: &[CollisionCommand]) -> u32 {
+    let mut messages = Vec::new();
+    let empty = Message {
+        slot: 1,
+        target: u8::MAX,
+        kind: EEMessageID::kMessageUnselectAllUnits as u8,
+        fast: 7,
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &[],
+    };
+    if tick == 7 {
+        messages.push(empty);
+    }
+    for command in commands {
+        let mut msg = Message {
+            kind: EEMessageID::kMessageToggleCollisionDetection as u8,
+            fast: if tick < 7 { 0 } else { 7 },
+            ..empty
+        };
+        let mut record = Record::new(msg.kind, &mut msg.fields);
+        record.set_i32(1, command.unit);
+        record.set_i32(2, command.mode);
+        messages.push(msg);
+    }
+    cursor.processed = processed as i32;
+    let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
+    let header = TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 };
+    cursor.play(store, rules, header, &messages).expect("accepted input batch");
+    assert!(cursor.pending_daylight.is_empty());
+    cursor.processed as u32
+}
+
 pub(super) struct Driver {
-    pub(super) store: WorldStore,
+    pub(super) store: std::sync::Arc<WorldStore>,
     delivered: Mutex<Vec<Output>>,
     processed: u32,
     reservations: u32,
@@ -209,7 +252,7 @@ impl Driver {
             player::with_ref(&refs, |p| p.add_unit(&store, unit, true));
         }
         Self {
-            store,
+            store: std::sync::Arc::new(store),
             ambient,
             delivered: Mutex::default(),
             processed: 0,
@@ -229,13 +272,25 @@ impl Driver {
     }
 
     pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
+        self.step_round(connected, commands, None)
+    }
+
+    pub(super) fn step_round(
+        &mut self,
+        connected: bool,
+        commands: &[CollisionCommand],
+        mut round: Option<(offline::Inputs<'_>, &mut super::climate::Climate, &mut Cursor)>,
+    ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
         let shared = self.store.shared();
-        assert!(shared.fixups.records_for(&self.store).next().is_none(), "unexpected host restore record");
+        assert!(shared.fixups.records_for(self.store.as_ref()).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
-        if !commands.is_empty() {
+        let n = shared.clock.saved().mNumTicksDone + 1;
+        if let Some((_, _, cursor)) = round.as_mut() {
+            self.processed = admit(&self.store, cursor, n, self.processed, commands);
+        } else if !commands.is_empty() {
             self.store.update(|world| {
                 for &command in commands {
                     self.processed = self.processed.wrapping_add(1);
@@ -243,13 +298,12 @@ impl Driver {
                 }
             });
         }
-        let n = shared.clock.saved().mNumTicksDone + 1;
         // One citizen reservation request every other tick. Cancel the
         // batch every eight ticks. The player's ledger decides which
         // requests succeed and how much to debit and refund.
         let purchase = if n.is_multiple_of(2) || (n > 1 && n % 8 == 1) {
             self.processed = self.processed.wrapping_add(1);
-            let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
+            let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
             let refs = player::refs_of(owner, self.player).unwrap();
             let node = self.technology.to_raw();
             let mut pending = self.reservations;
@@ -274,83 +328,105 @@ impl Driver {
         } else {
             None
         };
-        let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
+        let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
         // Restart the first unit at the back of the active list. This
         // differs from creation order across the mid-fire checkpoint.
         if n == 6 || n == 9 {
             owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
         }
-        let start = n * 1000;
-        let driver = TickDriver::begin(owner, start).unwrap();
-        let (resources, civ) = owner.inspect(|world| {
-            driver.civilization(CivilizationInputs {
-                server: true,
-                local: world.player_by_handle(self.player),
-                ..Default::default()
-            })
-        });
-        let weather_step = resources.after_civilization();
-        let resources_due = weather_step.resources_due;
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
-        let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
-        let (paths, update) = storms.advance_storms();
-        assert!(update.is_none());
-        let area = paths.after_weather();
-        let area_due = area.area_due;
-        let players = area.after_area();
-        let shift_due = players.shift_due;
-        let (units, capture) = players.update_units(None);
-        capture.unwrap();
-        let calamities = units.after_effects();
-        // A scripted ignition targets the first passenger. The second
-        // passenger is exposed to the same spread test as a live helper.
-        let fire = ContagionFunctor {
-            fields: EeContagionFunctorFields {
-                mKind: EE_CALAMITY_FUNCTOR_FIRE,
-                mUpdates: 1,
-                mUnitSet: 1,
-                mChance: 0.75,
-                mRadius: 2.,
-                ..Default::default()
-            },
-            effects: [shared.graphic_effects.get(0), 0, 0],
-        };
-        if n.is_multiple_of(8) {
-            let [source, near] = self.passengers;
-            fire.infect(owner, source, Cast::default());
-            let params = fire.fields.params(false);
-            let spread = owner.inspect(|world| {
-                let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
-                contagion::infects(
-                    fire.can_infect_in(world, near),
-                    player(source) == player(near),
-                    params.chance,
-                    params.radius * params.radius,
-                    || shared.random.generate(),
-                    || contagion_store::held_distance_in(world, source, near),
-                )
+        let round = round.map(|(inputs, climate, _)| (inputs, climate));
+        let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some((mut inputs, climate)) = round
+        {
+            assert!(!connected);
+            inputs.time_of_day = self.time_of_day;
+            inputs.yaw = self.yaw;
+            inputs.weather = Some(climate.manager());
+            inputs.processed = self.processed as i32;
+            let result = offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick");
+            climate.advance(&result);
+            (
+                result.civilization,
+                result.weather,
+                result.time_of_day,
+                result.resources_due,
+                result.area_due,
+                result.shift_due,
+            )
+        } else {
+            let start = n * 1000;
+            let driver = TickDriver::begin(owner, start).unwrap();
+            let (resources, civ) = owner.inspect(|world| {
+                driver.civilization(CivilizationInputs {
+                    server: true,
+                    local: world.player_by_handle(self.player),
+                    ..Default::default()
+                })
             });
-            if spread.takes {
-                fire.infect(owner, near, Cast::default());
-            }
-        } else if n % 8 == 1 && n > 1 {
-            let burning = owner.inspect(|world| {
-                self.passengers
-                    .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
-            });
-            for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
-                if active {
-                    fire.cure(owner, unit);
+            let weather_step = resources.after_civilization();
+            let resources_due = weather_step.resources_due;
+            let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
+            let (paths, update) = storms.advance_storms();
+            assert!(update.is_none());
+            let area = paths.after_weather();
+            let area_due = area.area_due;
+            let players = area.after_area();
+            let shift_due = players.shift_due;
+            let (units, capture) = players.update_units(None);
+            capture.unwrap();
+            let calamities = units.after_effects();
+            // A scripted ignition targets the first passenger. The second
+            // passenger is exposed to the same spread test as a live helper.
+            let fire = ContagionFunctor {
+                fields: EeContagionFunctorFields {
+                    mKind: EE_CALAMITY_FUNCTOR_FIRE,
+                    mUpdates: 1,
+                    mUnitSet: 1,
+                    mChance: 0.75,
+                    mRadius: 2.,
+                    ..Default::default()
+                },
+                effects: [shared.graphic_effects.get(0), 0, 0],
+            };
+            if n.is_multiple_of(8) {
+                let [source, near] = self.passengers;
+                fire.infect(owner, source, Cast::default());
+                let params = fire.fields.params(false);
+                let spread = owner.inspect(|world| {
+                    let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                    contagion::infects(
+                        fire.can_infect_in(world, near),
+                        player(source) == player(near),
+                        params.chance,
+                        params.radius * params.radius,
+                        || shared.random.generate(),
+                        || contagion_store::held_distance_in(world, source, near),
+                    )
+                });
+                if spread.takes {
+                    fire.infect(owner, near, Cast::default());
+                }
+            } else if n % 8 == 1 && n > 1 {
+                let burning = owner.inspect(|world| {
+                    self.passengers
+                        .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
+                });
+                for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
+                    if active {
+                        fire.cure(owner, unit);
+                    }
                 }
             }
-        }
-        let log = calamities.after_calamities();
-        let (completion, ai) = log.after_log(false, &(self.processed as i32));
-        assert!(ai.is_none(), "fixture has no computer seats");
-        completion.finish(start + 9);
-        self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+            let log = calamities.after_calamities();
+            let (completion, ai) = log.after_log(false, &(self.processed as i32));
+            assert!(ai.is_none(), "fixture has no computer seats");
+            let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+            completion.finish(start + 9);
+            (civ, weather, time_of_day, resources_due, area_due, shift_due)
+        };
+        self.time_of_day = time_of_day;
         self.yaw = weather.yaw;
         if let Some(time) = weather.environment_ms {
             self.next_environment = time + 7000;
@@ -441,10 +517,8 @@ impl Driver {
         archive.write_ulong(frame.collision.unit());
         archive.write_ulong(frame.collision.flags());
         archive.write_ulong(frame.period);
-        assert_eq!(frame.order.len(), self.ambient.len());
-        for &id in &frame.order {
-            archive.write_ulong(id);
-        }
+        let order = self.store.inspect(|world| OrderSection::Units.capture(world));
+        assert_eq!(order.write(&mut archive), 0);
         for timer in frame.timers {
             archive.write_long(timer);
         }
@@ -478,15 +552,11 @@ impl Driver {
         archive.read_ulong(&mut period);
         let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
         let period = std::num::NonZeroU32::new(period).expect("positive collision period");
-        // Both ambient units are active at this checkpoint. Transfer
-        // their registration references before restoring the saved order.
-        update_active_units(&driver.store);
+        // Restore all three step lists through the same first-tick
+        // repairs as a loaded match, including temporarily inactive units.
+        let order = OrderSection::Units.read(&mut archive).unwrap();
+        driver.store.shared().fixups.restore_world(order);
         driver.store.update(|world| {
-            let mut ids = [0; 2];
-            for id in &mut ids {
-                archive.read_ulong(id);
-            }
-            active_set_list_in(world, StepList::Update, &ids);
             world.restore_collision(settings, period);
             for handle in driver.ambient {
                 archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
@@ -518,7 +588,7 @@ impl Driver {
 /// In-memory primitive stream for the production physics codec.
 pub(super) struct Archive {
     pub(super) words: VecDeque<u32>,
-    seed: u32,
+    pub(super) seed: u32,
 }
 
 impl Archive {

@@ -103,21 +103,10 @@ fn buy(
 #[cfg(not(test))]
 pub(crate) fn refresh_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
     if let Some((target, items)) = Upgrades::Purchased.snapshot(owner, player) {
-        ee_gamecpp_civ_add_upgrades(owner, player, &items, target, false);
-    }
-}
-
-/// The caller snapshots upgrades before this loop, including for staged players.
-pub fn ee_gamecpp_civ_add_upgrades(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
-    items: &[u32],
-    target: i32,
-    charge: bool,
-) {
-    for &upgrade in items {
-        if !buy(owner, player, upgrade, Some(target), charge.then(allow_custom)) {
-            break;
+        for upgrade in items {
+            if !buy(owner, player, upgrade, Some(target), None) {
+                break;
+            }
         }
     }
 }

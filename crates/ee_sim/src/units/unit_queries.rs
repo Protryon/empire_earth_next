@@ -120,7 +120,7 @@ pub(crate) struct SavedComplex(pub u32);
 
 impl UnitAddress for SavedComplex {
     fn handle(self, world: &crate::World) -> u64 {
-        super::rec::complex_handle_in(world, super::uu_cases::world_unit_in(world, self.0))
+        super::rec::complex_handle_in(world, super::uu_cases::scenario_unit_in(world, self.0))
     }
 }
 
@@ -281,10 +281,7 @@ impl ActionQueries<'_> {
     }
     pub(crate) fn pending_conversion_time(&self) -> Option<i32> {
         self.inspect(|world, u, _, _| {
-            Some(
-                (u.complex_fields().mConversionStartTime == 0)
-                    .then(|| WorldView::from_world(world).map_or(0, |w| w.game_time() as i32)),
-            )
+            Some((u.complex_fields().mConversionStartTime == 0).then(|| world.game_time_ms() as i32))
         })
         .unwrap_or(Some(0))
     }

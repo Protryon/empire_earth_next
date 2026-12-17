@@ -362,16 +362,7 @@ pub fn storm_repair<H: StormHost>(
 }
 
 /// `U2DPoint<long>::Load(FSFile&)`: 4 on a closed file.
-fn load_center<F: EffectFile>(f: &mut F, x: &mut i32, y: &mut i32) -> i32 {
-    if !f.is_open() {
-        return 4;
-    }
-    let mut res = f.read_i32(x);
-    if res == OK {
-        res = f.read_i32(y);
-    }
-    res
-}
+use ee_sim::app::storm::archive::{load_footprint, save_footprint};
 
 /// `EEE3DStorm::Load`'s and the leaf's own reads after `EEEffect3D::Load`'s: the age, the tiles, the centre, the
 /// intensity, the sustained flag; the count, the rain's thunder delay, a position (discarded), the radius and the
@@ -379,29 +370,8 @@ fn load_center<F: EffectFile>(f: &mut F, x: &mut i32, y: &mut i32) -> i32 {
 pub fn load_storm<F: EffectFile>(r: &mut EeGfxEffectRecord, l: &mut EeGfxStormLists, f: &mut F) -> i32 {
     let s = &mut r.storm;
     let mut res = f.read_f32(&mut s.elapsed);
-    let mut count = 0u32;
     if res == OK {
-        res = f.read_u32(&mut count);
-    }
-    if res == OK {
-        let mut i = 0;
-        while i < count && res == OK {
-            i += 1;
-            let mut x = 0i32;
-            let mut y = 0i32;
-            res = f.read_i32(&mut x);
-            if res != OK {
-                continue;
-            }
-            res = f.read_i32(&mut y);
-            if res != OK {
-                continue;
-            }
-            l.tiles.push([x, y]);
-        }
-    }
-    if res == OK {
-        res = load_center(f, &mut s.center_x, &mut s.center_y);
+        res = load_footprint(f, &mut l.tiles, &mut s.center_x, &mut s.center_y);
     }
     if res == OK {
         res = f.read_f32(&mut s.intensity);
@@ -436,29 +406,7 @@ pub fn save_storm<F: EffectFile>(r: &EeGfxEffectRecord, l: &EeGfxStormLists, f: 
     let s = &r.storm;
     let mut res = f.write_f32(s.elapsed);
     if res == OK {
-        res = f.write_u32(l.tiles.len() as u32);
-    }
-    if res == OK {
-        for t in &l.tiles {
-            if res != OK {
-                break;
-            }
-            res = f.write_i32(t[0]);
-            if res == OK {
-                res = f.write_i32(t[1]);
-            }
-        }
-    }
-    if res == OK {
-        res = if f.is_open() {
-            let mut v = f.write_i32(s.center_x);
-            if v == OK {
-                v = f.write_i32(s.center_y);
-            }
-            v
-        } else {
-            4
-        };
+        res = save_footprint(f, &l.tiles, [s.center_x, s.center_y]);
     }
     if res == OK {
         res = f.write_f32(s.intensity);

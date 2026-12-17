@@ -22,9 +22,12 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
-
+use ee_base::math::types::Ge3DPoint;
+#[cfg(test)]
+use ee_base::math::{
+    transform::RotationOrder,
+    types::{GeTransformation, GeVector},
+};
 use ee_sim::units::player_body as pb;
 
 use super::P;
@@ -280,10 +283,7 @@ pub fn set_player_game_result(player: P, state: i32) {
 
 pub(crate) fn set_result_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, state: i32) {
     use ee_sim::units::player_rest::ResultChange;
-    let mut change = ResultChange::Request { player, state };
-    while let Some(message) = owner.update(|world| change.advance(world)) {
-        change = message.post();
-    }
+    ResultChange::Request { player, state }.apply(owner);
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
@@ -848,12 +848,13 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     owner.update(std::panic::Location::caller(), ee_sim::ai::next_game::schedule::collect_computer_players);
     progress(22);
     start_teams(owner, w);
+    let victory = crate::gamecpp::records::state_options(st);
     crate::gamecpp::records::with_world_fields_mut(|r| {
-        r.mNumberOfWondersToWin = crate::gamecpp::records::state_options(st).mWondersForVictory;
-        r.mVictoryEnabled = crate::gamecpp::records::state_options(st).mVictory;
+        r.mNumberOfWondersToWin = victory.mWondersForVictory;
+        r.mVictoryEnabled = victory.mVictory;
     });
     ee_gamecpp_world_set_time_of_day(sf(st).mTimeOfDay);
-    super::app_direct::set_game_speed(sf(st).mGameSpeed);
+    super::app_direct::set_game_speed(ee_sim::netmsg::bodies::GameSpeed(sf(st).mGameSpeed));
     let observer = super::records::player_rts(super::records::world_current_player(w)).mObserverMode;
     crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
@@ -1325,16 +1326,7 @@ pub(super) fn mark_options_out(id: u32) {
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.
 pub fn ee_gamecpp_world_set_time_of_day(time_of_day: f32) {
-    let mut t = GeTransformation::IDENTITY;
-    let down = GeVector::new(-1.0, 0.0, 0.0);
-    t.set_orientation(RotationOrder::Ypr, 0.0, 0.0, time_of_day * 6.2831855);
-    let sun = t.apply_vector(down);
-    let moon = GeVector::new(sun.x * -1.0, sun.y * -1.0, sun.z * -1.0);
-    t.set_orientation(RotationOrder::Ypr, 0.0, 0.62831855, 0.0);
-    let sun2 = t.apply_vector(sun);
-    let moon2 = t.apply_vector(moon);
-    t.set_orientation(RotationOrder::Ypr, 0.78539819, 0.0, 0.0);
-    let (sun, moon) = (t.apply_vector(sun2), t.apply_vector(moon2));
+    let (sun, moon) = ee_sim::scenario::player_effects::daylight(time_of_day);
     crate::gamecpp::records::with_world_fields_mut(|r| {
         r.mTimeOfDay = time_of_day;
         r.mSunDirection = sun;

@@ -63,7 +63,8 @@ impl Drop for CppCounted {
                 CountedKind::Borrowed => {}
                 CountedKind::Texture => Box::from_raw(rust.cast::<crate::ge::texobj_tex::EeGeTexture>()).destroy(),
                 #[cfg(not(test))]
-                CountedKind::Surface => crate::dx7::surfobj::ee_dx7sf_destroy(rust.cast()),
+                CountedKind::Surface => (*Box::from_raw(rust.cast::<crate::dx7::surfobj::EeDx7Surface>()))
+                    .delete(&mut crate::dx7::gx::RawGx),
                 #[cfg(test)]
                 CountedKind::Surface => {}
             }
@@ -255,9 +256,7 @@ impl SurfaceShell {
 }
 
 /// A GE object that is one pointer to its Rust object: the slot the game hands around by its address (a
-/// `GEWindow*` is the slot its [`GameWindow`] was made with; a `GETextureManager*` the game's manager slot).
-///
-/// [`GameWindow`]: crate::ge::smallobj::GameWindow
+/// `GETextureManager*` is the game's manager slot).
 pub struct Slot<T>(NonNull<*mut T>);
 
 impl<T> Clone for Slot<T> {
@@ -307,8 +306,37 @@ impl<T> Slot<T> {
     }
 }
 
-/// A `GEWindow*`.
-pub type WindowShell = Slot<crate::ge::smallobj::GameWindow>;
+/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::probe_new_window`).
+///
+/// [`GameWindow`]: crate::ge::smallobj::GameWindow
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowShell(NonNull<crate::ge::smallobj::GameWindow>);
+
+impl WindowShell {
+    /// The window at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// `handle` is 0 or a live window, live while the value is used.
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        NonNull::new(std::ptr::with_exposed_provenance_mut(handle)).map(Self)
+    }
+
+    /// The window's address (the `GEWindow*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
+    }
+
+    /// The window's address.
+    pub fn object(self) -> *mut crate::ge::smallobj::GameWindow {
+        self.0.as_ptr()
+    }
+
+    /// The window, borrowed for the caller's statement.
+    pub fn get<'a>(self) -> &'a mut crate::ge::smallobj::GameWindow {
+        // SAFETY: live by `from_handle`'s contract
+        unsafe { &mut *self.0.as_ptr() }
+    }
+}
 
 /// A `GETextureManager*`.
 #[cfg(not(test))]
@@ -381,9 +409,35 @@ pub mod made {
     ) -> SurfaceShell {
         let surface = CppCounted::make(CountedKind::Surface, |owner| {
             let owner = NonNull::new(std::ptr::with_exposed_provenance_mut(owner)).expect("an Arc");
-            crate::dx7::surfobj::ee_dx7sf_new(SurfaceShell(Shared(owner)), gx_surface, desc, parent).cast()
+            use crate::dx7::surfobj::{EeDx7Surface, GameObjects};
+            let surface = EeDx7Surface::create(&GameObjects, SurfaceShell(Shared(owner)), gx_surface, *desc, parent);
+            Box::into_raw(Box::new(surface)).cast()
         });
         SurfaceShell(surface)
+    }
+
+    /// A `GEScreen` its maker owns: `delete (GEScreen*)p` when dropped. [`ScreenShell`] is its view.
+    #[derive(Debug)]
+    pub struct OwnedScreen(super::ScreenShell);
+
+    impl OwnedScreen {
+        /// The screen's view (live while this owner is).
+        pub fn shell(&self) -> super::ScreenShell {
+            self.0
+        }
+    }
+
+    impl Drop for OwnedScreen {
+        fn drop(&mut self) {
+            // SAFETY: the owner holds the screen `screen_make` boxed, freed once here
+            let mut b = unsafe { Box::from_raw(self.0 .0.as_ptr()) };
+            if let Some(screen) = b.dx7.take() {
+                #[cfg(not(test))]
+                screen.destroy(&mut crate::dx7::gx::RawGx);
+                #[cfg(test)]
+                drop(screen);
+            }
+        }
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
@@ -393,7 +447,7 @@ pub mod made {
         name: &str,
         attached: bool,
         shares_primary: bool,
-    ) -> ScreenShell {
+    ) -> OwnedScreen {
         use crate::dx7::gx::{RawGx, RawHost};
         use crate::dx7::scrobj::EeDx7Screen;
         use crate::dx7::surfobj::GameObjects;
@@ -407,19 +461,7 @@ pub mod made {
         // SAFETY: the screen was just made; its record is borrowed for the constructor only
         let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
         dx7.start(&mut RawGx, &mut RawHost);
-        owner
-    }
-
-    /// `delete (GEScreen*)p`.
-    ///
-    /// # Safety
-    /// `screen` is from [`screen_make`], not used again.
-    #[cfg(not(test))]
-    pub unsafe fn screen_free(screen: ScreenShell) {
-        let mut b = Box::from_raw(screen.0.as_ptr());
-        if let Some(screen) = b.dx7.take() {
-            screen.destroy(&mut crate::dx7::gx::RawGx);
-        }
+        OwnedScreen(owner)
     }
 }
 

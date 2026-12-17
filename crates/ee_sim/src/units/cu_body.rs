@@ -74,7 +74,7 @@ impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
         (index > 0).then(|| Self {
-            variant: crate::tech::area_records::AreaVariant::capture(world, crate::world::view::game_variant_id(world)),
+            variant: crate::tech::area_records::AreaVariant::capture(world),
             index: index as u32,
             records: world.shared.areas.clone(),
         })
@@ -360,7 +360,6 @@ pub trait UnitActions {
     fn clear_model(&mut self, unit: u64);
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
-    fn detach_affecting_effects(&mut self, unit: u64);
     #[cfg(test)]
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn create_remains_unit(&mut self, unit: u64);

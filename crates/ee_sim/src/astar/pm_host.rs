@@ -11,7 +11,7 @@ use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
-use crate::astar::world_view::RegisteredManager;
+use crate::astar::world_view::search_terrain;
 use crate::units::rec;
 use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
@@ -28,9 +28,7 @@ const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
 use crate::world::game_hooks::GameWorld;
 
 pub(super) fn sub_sectors_in(world: &crate::World) -> &[u64] {
-    RegisteredManager::in_world(world)
-        .record()
-        .map_or(&[], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice())
+    search_terrain(world).map_or(&[], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice())
 }
 
 /// `U2DPoint<long>::DistanceTo`: the root of the squared distance, truncated.
@@ -140,8 +138,7 @@ pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, b
     let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
     let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
     let (x, y) = u.tile_xy();
-    let continent = RegisteredManager::in_world(w)
-        .record()
+    let continent = search_terrain(w)
         .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
         .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
     Some((continent, !computer || transport))
@@ -180,7 +177,7 @@ fn blocked_tiles(
 ) -> Option<Vec<(i64, i64)>> {
     let (mut blocked, contacts) = rec::with_world_unit_in(owner, handle, |world, id, _| {
         let walker = UnitView::from_world_id(world, id)?;
-        let game_time = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+        let game_time = PathClock::read(world).time;
         let wc = walker.class_in(world);
         let mut contacts = Vec::new();
         if let Some(class) = wc.filter(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0) {
@@ -214,7 +211,7 @@ fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> 
 
 /// Resolve the grid or sparse sector list against the same world as the manager.
 pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
-    RegisteredManager::in_world(world).record().map_or(0, |r| r.sub_sector_at_in(world, TilePoint { x, y }))
+    search_terrain(world).map_or(0, |r| r.sub_sector_at_in(world, TilePoint { x, y }))
 }
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
@@ -368,7 +365,7 @@ impl TileRequest {
             }
         });
         let history = unit.and_then(|id| Self::count_request(w, id)).map(|id| {
-            let time = crate::world::WorldView::from_world(w).map_or(0, |v| v.game_time() as u32);
+            let time = PathClock::read(w).time;
             (id, time)
         });
         Some(Self { to, kind, history })
@@ -393,7 +390,7 @@ impl TileRequest {
 pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) -> i32 {
     let from = (i64::from(from.0), i64::from(from.1));
     let to = (i64::from(to.0), i64::from(to.1));
-    let same = RegisteredManager::in_world(w).record().is_none_or(|r| {
+    let same = search_terrain(w).is_none_or(|r| {
         let continent = |(x, y): (i64, i64)| r.continent_at_in(w, TilePoint { x: x as i32, y: y as i32 });
         continent(from) == continent(to)
     });

@@ -48,7 +48,13 @@ pub(super) enum CommandStep<'t> {
 }
 
 impl<'t> CommandSlot<'t> {
-    pub(super) fn begin(self, world: &mut crate::World, mode: Execution, record: &Record<'_>) -> CommandStep<'t> {
+    pub(super) fn begin(
+        self,
+        world: &mut crate::World,
+        mode: Execution,
+        record: &Record<'_>,
+        installed: Option<&'t crate::world::WorldRead<'t>>,
+    ) -> CommandStep<'t> {
         let restore = (mode != Execution::AsIs).then(|| {
             let saved = world.player_id_of_addr(self.player as usize).and_then(|id| {
                 let p = world.player_mut(id)?;
@@ -57,12 +63,16 @@ impl<'t> CommandSlot<'t> {
             RestoreSlot { saved, selection: (mode == Execution::Selection).then_some(self.player) }
         });
         let slot = if restore.is_some() { BORROWED_SLOT } else { 0xff };
-        let sender = self.roster.and_then(|header| {
-            first_sender(
+        let sender = match self.roster {
+            Some(header) => first_sender(
                 slot,
                 (1..header.num_players()).filter_map(|i| header.player(i as usize)).map(|p| (p, p.slot())),
-            )
-        });
+            ),
+            None => installed.and_then(|token| {
+                let sender = crate::netmsg::bodies::command_sender(world, slot)?;
+                PlayerView::of(token, sender.as_handle())
+            }),
+        };
         let rejected = matches!(mode, Execution::Selection | Execution::BorrowedChecked)
             && sender.is_none_or(|p| p.handle() != self.player);
         if rejected || record.apply_local(world, sender) {
@@ -136,7 +146,7 @@ mod tests {
 
     fn start<'t>(slot: CommandSlot<'t>, world: &mut crate::World, order: &Message) -> CommandStep<'t> {
         let mut bytes = order.fields();
-        slot.begin(world, order.mode, &Record::new(order.kind as u8, &mut bytes))
+        slot.begin(world, order.mode, &Record::new(order.kind as u8, &mut bytes), None)
     }
 
     #[test]

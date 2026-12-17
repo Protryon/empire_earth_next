@@ -1,0 +1,117 @@
+use super::*;
+use crate::ids::PlayerId;
+use crate::tech::area_effect as ae;
+use crate::tech::area_effect_save::{EeAreaEffectSavedOwn, SavedUnit};
+use crate::tech::area_records::AreaVariant;
+use crate::world::{game_hooks::WorldStore, heads::AreaEffectHead, Player, Unit};
+
+const ID: u32 = 0x0100_0007;
+
+fn fixture() -> (World, UnitId, u64) {
+    let mut world = World::new();
+    let player = PlayerId::new(1).unwrap();
+    let mut u = Box::new(Unit::new(true));
+    u.rts.mUnitID = ID;
+    u.rts.mPlayer = Some(player);
+    let (key, handle) = world.units_mut().insert(u, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let mut p = Box::new(Player::new());
+    p.buckets[7].first = handle as usize;
+    p.buckets[7].count = 1;
+    world.set_player(player, p);
+    (world, key, handle)
+}
+
+fn generated_effect(world: &mut World, key: UnitId, kind: i32) -> AreaEffectHandle {
+    let handle = world.shared.areas.effects.insert(AreaEffectHead {
+        count: ae::EeAreaEffectCount { mReferenceCount: 1 },
+        fields: ae::EeAreaEffectFields { mKind: kind, ..Default::default() },
+    });
+    let effect = AreaEffectHandle::from_raw(handle).unwrap();
+    world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.push(effect);
+    effect
+}
+
+fn saved(index: i32) -> EeAreaEffectSavedRef {
+    EeAreaEffectSavedRef { mOwner: ID, mIndex: index }
+}
+
+#[test]
+fn repeated_restore_preserves_reference_order_and_counts_each_occurrence() {
+    let (mut world, key, _) = fixture();
+    let morale = generated_effect(&mut world, key, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
+    let healing = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
+    let store = WorldStore::new(world);
+    let shared = store.shared();
+    let first = EeAreaEffectSavedOwn { mX: 1.5, mY: -2., mIsMorale: true, mDirty: true, mCount: 4 };
+    let state = EeAreaEffectRunning {
+        units: vec![SavedUnit {
+            id: ID,
+            own: vec![first, EeAreaEffectSavedOwn { mX: 3., ..first }],
+            affecting: vec![saved(1), saved(0), saved(1)],
+        }],
+        active: vec![saved(0), saved(0), saved(1)],
+    };
+    shared.fixups.restore_areas(state.clone());
+    shared.fixups.discard();
+    assert!(shared.fixups.records_for(&store).next().is_none());
+    assert_eq!(shared.areas.fields(morale.raw()).mCount, 0);
+    for _ in 0..2 {
+        shared.fixups.restore_areas(state.clone());
+        assert!(shared.fixups.records_for(&store).next().is_none());
+        let f = shared.areas.fields(morale.raw());
+        assert_eq!((f.mLocation.x, f.mLocation.y, f.mDirty, f.mCount), (1.5, -2., true, 4));
+        let f = shared.areas.fields(healing.raw());
+        assert_eq!((f.mLocation.x, f.mDirty, f.mCount), (3., false, 0));
+        store.inspect(|world| {
+            assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, [healing, morale, healing])
+        });
+        assert_eq!(shared.areas.manager.lock().unwrap().mEffects.items, [morale, morale, healing]);
+        for effect in [morale, healing] {
+            assert_eq!(shared.areas.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
+        }
+    }
+}
+
+#[test]
+fn mismatch_skips_locations_but_resolves_valid_references() {
+    let (mut world, key, _) = fixture();
+    let effect = generated_effect(&mut world, key, ae::EE_AREA_EFFECT_HEALING);
+    let mut restore = AreaRestore::new(EeAreaEffectRunning {
+        units: vec![
+            SavedUnit { id: ID + 1, ..Default::default() },
+            SavedUnit {
+                id: ID,
+                own: vec![EeAreaEffectSavedOwn { mX: 1., ..Default::default() }; 2],
+                affecting: vec![saved(-1), saved(0)],
+            },
+        ],
+        active: vec![saved(1), EeAreaEffectSavedRef { mOwner: ID + 1, mIndex: 0 }, saved(0)],
+    });
+    assert!(restore.advance(&mut world).is_none());
+    assert_eq!(restore.lost, 5);
+    assert_eq!(world.shared.areas.fields(effect.raw()).mLocation.x, 0.);
+    assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, [effect]);
+    assert_eq!(world.shared.areas.manager.lock().unwrap().mEffects.items, [effect]);
+}
+
+#[test]
+fn last_active_release_reenters_the_same_world_to_drop_its_owner() {
+    let (world, key, handle) = fixture();
+    let store = WorldStore::new(world);
+    let shared = store.shared();
+    shared.areas.append_template(
+        &ae::EeAreaEffectData { mID: 1, mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() },
+        None,
+    );
+    let effect = shared.areas.install_generated(&store, 0, handle, AreaVariant::default()).unwrap();
+    store.update(|world| {
+        assert_eq!(world.units().holders(key), Some(2));
+        assert_eq!(world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.pop(), Some(effect));
+    });
+    shared.areas.manager.lock().unwrap().mEffects.items.push(effect);
+    shared.fixups.restore_areas(Default::default());
+    assert!(shared.fixups.records_for(&store).next().is_none());
+    assert!(shared.areas.manager.lock().unwrap().mEffects.is_empty());
+    assert_eq!(store.inspect(|world| world.units().holders(key)), Some(1));
+}

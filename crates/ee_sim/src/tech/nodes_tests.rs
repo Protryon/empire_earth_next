@@ -1289,18 +1289,18 @@ fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
     let owner: &dyn GameWorld = &cell;
     let tree = owner.update(|world| world.tech_mut().new_tree());
     let mut walk = owner.inspect(|w| BoundTree::resolve(w, tree).unwrap()).walk_in(owner);
-    owner.update(|w| w.tech_media(7, Media::Class, 14, true));
+    UpgradeRequest::slot(7, 14, Request::Load(0x7f)).submit(owner);
     walk.refresh(TechRefresh::Title(2));
-    owner.update(|w| w.tech_media(7, Media::ClassButtons, 14, false));
+    UpgradeRequest::slot(7, 14, Request::UnloadButtons).submit(owner);
     owner.update(|world| {
         assert_eq!(world.tech().tree_fields(tree).mEpochNameID, world.tech().epoch_title_id(2));
         world.tech_mut().remove_tree(tree).unwrap();
         assert_eq!(
             world.take_outputs().unwrap(),
             vec![
-                Output::TechMedia { player: 7, kind: Media::Class, id: 14, load: true },
+                Output::UpgradeMedia(UpgradeRequest::slot(7, 14, Request::Load(0x7f))),
                 Output::ShowEpochName,
-                Output::TechMedia { player: 7, kind: Media::ClassButtons, id: 14, load: false },
+                Output::UpgradeMedia(UpgradeRequest::slot(7, 14, Request::UnloadButtons)),
             ]
         );
     });
@@ -1334,10 +1334,7 @@ fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the
     assert!(walk.unload_obsolete_media(node));
     owner.update(|world| {
         assert!(world.tech().fields(node).mIsUnitMediaLoaded);
-        assert_eq!(
-            world.take_outputs().unwrap(),
-            [Output::TechMedia { player: 0, kind: Media::Class, id: 1, load: false }]
-        );
+        assert_eq!(world.take_outputs().unwrap(), [Output::UpgradeMedia(UpgradeRequest::slot(0, 1, Request::Unload))]);
         world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = false;
     });
     assert!(!walk.unload_obsolete_media(node));

@@ -50,11 +50,14 @@ pub struct PathClock {
 }
 
 impl PathClock {
-    fn read(world: &crate::World) -> Self {
-        crate::world::WorldView::from_world(world).map_or_else(Self::default, |w| Self {
-            time: w.game_time() as u32,
-            speed: w.game_speed(),
-            loading: w.loading_saved_game(),
+    pub(super) fn read(world: &crate::World) -> Self {
+        if let Some(w) = crate::world::WorldView::from_world(world) {
+            return Self { time: w.game_time() as u32, speed: w.game_speed(), loading: w.loading_saved_game() };
+        }
+        world.shared.clock.standalone_time_and_speed().map_or_else(Self::default, |(time, speed)| Self {
+            time,
+            speed,
+            loading: false,
         })
     }
 }
@@ -1591,7 +1594,7 @@ pub type ClosestTile = fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32);
 /// Borrow the active session only while processing this operation.
 pub struct PathServices<'a> {
     pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub closest_tile: ClosestTile,
+    pub closest_tile: Option<ClosestTile>,
     pub(super) recording: Arc<crate::app::capture::Recording>,
 }
 
@@ -1624,7 +1627,9 @@ fn endpoints_with(
 
 impl PathHost for PathServices<'_> {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        endpoints_with(self.owner, map, tiles, self.closest_tile)
+        endpoints_with(self.owner, map, tiles, |foreign, point| {
+            self.closest_tile.expect("standalone paths require the installed map")(foreign, point)
+        })
     }
 }
 /// The simulation owns the queues. A running call takes them out of this
@@ -1633,14 +1638,40 @@ type ManagerSlot = Mutex<Option<PathManager>>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Installed {
+    pub(super) terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
     slot: Arc<ManagerSlot>,
     recording: Arc<crate::app::capture::Recording>,
-    closest_tile: ClosestTile,
+    closest_tile: Option<ClosestTile>,
 }
 
 /// Keep the first host registered for this world.
 pub fn install(world: &mut crate::World, closest_tile: ClosestTile) {
+    install_paths(world, Some(closest_tile), None);
+}
+
+/// Install the path queues and the continent tables belonging to this map.
+/// Standalone searches operate on the installed map only. Unlike the editor,
+/// they cannot delegate requests for another map to an external owner.
+pub fn install_standalone(
+    world: &mut crate::World,
+    mut terrain: super::cm::EeAStarCmRecord,
+) -> Arc<super::cm::EeAStarCmRecord> {
+    assert!(world.path_manager.is_none(), "path manager already installed");
+    let size = world.map().expect("standalone paths require an installed map").rts.mSize as u32;
+    assert_eq!((terrain.width, terrain.height), (size, size));
+    terrain.tables_mut().recording = Some(world.shared.recording.clone());
+    let terrain = Arc::new(terrain);
+    install_paths(world, None, Some(terrain.clone()));
+    terrain
+}
+
+fn install_paths(
+    world: &mut crate::World,
+    closest_tile: Option<ClosestTile>,
+    terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
+) {
     world.path_manager.get_or_insert_with(|| Installed {
+        terrain,
         closest_tile,
         recording: world.shared.recording.clone(),
         slot: Arc::new_cyclic(|owner| Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))),
@@ -1700,7 +1731,7 @@ pub(crate) fn with_manager<R>(
 /// borrowed. Any lookup or callback happens after releasing that borrow.
 pub(crate) struct SavedSearches {
     running: Running,
-    closest_tile: ClosestTile,
+    closest_tile: Option<ClosestTile>,
     recording: Arc<crate::app::capture::Recording>,
     graphs: Option<std::collections::BTreeMap<i64, request::Attach>>,
 }
@@ -1715,7 +1746,7 @@ pub(crate) fn apply_saved_running(world: &crate::World) {
 
 impl SavedSearches {
     pub(crate) fn take(world: &crate::World) -> Option<Box<Self>> {
-        let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
+        let Installed { slot, closest_tile, recording, .. } = world.path_manager.clone()?;
         let manager = slot.lock().unwrap().take()?;
         let running = Running { slot, manager };
         Some(Box::new(Self { running, closest_tile, recording, graphs: None }))
@@ -1933,7 +1964,7 @@ impl<'a> PathUpdate<'a> {
         let (host, running, (scope, work)) = prepare_path(owner, None, |world, m, host| {
             let mut scope = super::pm_capture::open_update(world, m, host);
             let time = if m.auto_paths.is_empty() && (!m.paths.is_empty() || m.updating_regions) {
-                crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32)
+                PathClock::read(world).time
             } else {
                 0
             };
@@ -2018,7 +2049,7 @@ pub(super) fn prepare_path<'a, T>(
         let (host, running) = match retained {
             Some((host, running)) => (host, Some(running)),
             None => {
-                let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
+                let Installed { slot, closest_tile, recording, .. } = world.path_manager.clone()?;
                 let host = PathServices { owner, closest_tile, recording };
                 let manager = slot.lock().unwrap().take();
                 (host, manager.map(|manager| Running { slot, manager }))

@@ -7,8 +7,9 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 use ee_sim::app::capture::Recording;
+use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
 use ee_sim::app::storm::{self as st, StormSchedule, StormState};
-use ee_sim::app::storm::{StormRoute, STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW, STORM_UNKNOWN};
+use ee_sim::app::storm::{StormRoute, STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
 
@@ -71,55 +72,6 @@ fn with_visual(id: EffectId, edit: impl FnOnce(&mut EeGfxEffectRecord)) {
     effect_obj::with_record(id, edit).expect("a referenced storm visual");
 }
 
-fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
-    i64::from(ee_base::math::u2d::point_io_long(&mut file.f(), pt, save).code())
-}
-
-fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
-    let mut fields = [rect.bottom, rect.left, rect.right, rect.top];
-    let _ = ee_base::math::u2d::rect_io_long(&mut file.f(), file.is_open(), &mut fields, save);
-    if !save {
-        // A short read still updates the fields read before the error.
-        [rect.bottom, rect.left, rect.right, rect.top] = fields;
-    }
-}
-
-/// A short read still leaves the fields read so far in the staged save.
-fn storm_load(state: &mut StormState, link: &mut StormVisual, f: Pf) {
-    let mut count: u32 = 0;
-    let mut r = f.read_ulong(&mut count);
-    if r != 0 {
-        return;
-    }
-    state.path.resize(count as usize, [0, 0]);
-    for point in &mut state.path {
-        if point_io(point, f, false) != 0 {
-            return;
-        }
-    }
-    let mut bounds = state.area.bounds();
-    rect_io(&mut bounds, f, false);
-    point_io(&mut state.route.start, f, false);
-    point_io(&mut state.route.goal, f, false);
-    rect_io(&mut bounds, f, false);
-    state.area.set(bounds);
-    let mut buf = [0u8; 4];
-    r = super::cpp_file_read_bytes(f.0, &mut buf) as i64;
-    link.archive_handle = u32::from_ne_bytes(buf);
-    let k = &mut state.fields;
-    if r == 0
-        && f.read_f32(&mut k.mTargetIntensity) == 0
-        && f.read_f32(&mut k.mIntensity) == 0
-        && f.read_f32(&mut k.mStep) == 0
-        && f.read_long(&mut k.mType) == 0
-        && f.read_long(&mut k.mState) == 0
-        && f.read_ulong(&mut k.mNextMoveTime) == 0
-        && f.read_bool(&mut k.mIsSevere) == 0
-    {
-        f.read_ulong(&mut k.mEndTime);
-    }
-}
-
 /// The two save chunks can arrive in either order. Decode the footprint
 /// from the last loaded pair before detail filtering can retire the visual.
 /// A dangling archive link is still invalid, as in older saves.
@@ -176,35 +128,6 @@ pub(super) fn missing_storms(manager: &EeGfxEffectManager) -> Vec<ArchivedStorm>
                 .then(|| with_link(handle, |link| link.fallback(&state)))
         })
         .collect()
-}
-
-/// Per-storm I/O errors do not change the manager save result.
-fn storm_save(state: &mut StormState, handle: u32, f: Pf) {
-    let count = state.path.len() as u32;
-    if f.write_ulong(count) != 0 {
-        return;
-    }
-    for point in &mut state.path {
-        if point_io(point, f, true) != 0 {
-            return;
-        }
-    }
-    rect_io(&mut state.area.bounds(), f, true);
-    point_io(&mut state.route.start, f, true);
-    point_io(&mut state.route.goal, f, true);
-    rect_io(&mut state.area.bounds(), f, true);
-    let k = state.fields;
-    if f.write_ulong(handle) == 0
-        && f.write_f32(k.mTargetIntensity) == 0
-        && f.write_f32(k.mIntensity) == 0
-        && f.write_f32(k.mStep) == 0
-        && f.write_long(k.mType) == 0
-        && f.write_long(k.mState) == 0
-        && f.write_ulong(k.mNextMoveTime) == 0
-        && f.write_bool(k.mIsSevere) == 0
-    {
-        f.write_ulong(k.mEndTime);
-    }
 }
 
 /// Mirror the simulator's new geometry for rendering and the legacy effect
@@ -328,50 +251,19 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate) {
     }
 }
 
-/// `Load`: the storms (each a new unknown storm loaded), the state, the wind, the timing and the colours; the first
-/// read error.
+/// Load into a staged manager. Geometry may arrive from the effects chunk later.
 pub(super) fn load(m: P, f: Pf) -> i32 {
-    let mut count: u32 = 0;
-    let mut r = f.read_ulong(&mut count);
-    if r != 0 {
-        return r as i32;
-    }
+    let mut file = f.f();
+    let storms = match load_storms(&mut file) {
+        Ok(storms) => storms,
+        Err(error) => return error.code(),
+    };
     let env = owner(m).expect("live weather manager");
     clear_storms(&env, m);
-    for _ in 0..count {
-        let mut state = StormState { fields: st::new_fields(STORM_UNKNOWN), ..Default::default() };
-        let mut link = StormVisual::default();
-        storm_load(&mut state, &mut link, f);
-        link.register(&env, m, state);
+    for StormRecord { state, effect } in storms {
+        StormVisual { archive_handle: effect, effect: None }.register(&env, m, state);
     }
-    if {
-        r = f.read_long(&mut ef(m).mState);
-        r == 0
-    } && {
-        r = f.read_f32(&mut ef(m).mWind);
-        r == 0
-    } && {
-        r = f.read_f32(&mut ef(m).mWindTarget);
-        r == 0
-    } && {
-        r = f.read_f32(&mut ef(m).mWindRate);
-        r == 0
-    } && {
-        r = f.read_ulong(&mut ef(m).mNextStep);
-        r == 0
-    } && {
-        r = f.read_long(&mut ef(m).mInterval);
-        r == 0
-    } && {
-        r = ee_data::value_codecs::color_load(&mut { f.0 }).map(|c| ef(m).mC24 = c).code() as _;
-        r == 0
-    } && {
-        r = ee_data::value_codecs::color_load(&mut { f.0 }).map(|c| ef(m).mC18 = c).code() as _;
-        r == 0
-    } {
-        r = f.read_ulong(&mut ef(m).mL50);
-    }
-    r as i32
+    ef(m).load_weather_fields(&mut file).code()
 }
 
 /// Reconnect visuals when available. Only a broken link in the original
@@ -393,48 +285,14 @@ pub fn ee_gamecpp_env_repair(world: &dyn ee_sim::world::game_hooks::GameWorld, m
     0
 }
 
-/// `Save`: as `Load`; the first write error.
 pub(super) fn save(m: P, f: Pf) -> i32 {
     let env = owner(m).expect("live weather manager");
-    let storms = env.storm_handles(m);
-    let count = storms.len() as u32;
-    let mut r = f.write_ulong(count);
-    if r != 0 {
-        return r as i32;
-    }
-    for s in storms {
-        let mut state = env.storm_state(m, s).expect("saved storm");
-        let archive_handle = with_link(s, |link| link.archive_handle);
-        storm_save(&mut state, archive_handle, f);
-    }
-    if {
-        r = f.write_long(ef(m).mState);
-        r == 0
-    } && {
-        r = f.write_f32(ef(m).mWind);
-        r == 0
-    } && {
-        r = f.write_f32(ef(m).mWindTarget);
-        r == 0
-    } && {
-        r = f.write_f32(ef(m).mWindRate);
-        r == 0
-    } && {
-        r = f.write_ulong(ef(m).mNextStep);
-        r == 0
-    } && {
-        r = f.write_long(ef(m).mInterval);
-        r == 0
-    } && {
-        r = ee_data::value_codecs::color_save(&ef(m).mC24, &mut { f.0 }).code() as _;
-        r == 0
-    } && {
-        r = ee_data::value_codecs::color_save(&ef(m).mC18, &mut { f.0 }).code() as _;
-        r == 0
-    } {
-        r = f.write_ulong(ef(m).mL50);
-    }
-    r as i32
+    let mut file = f.f();
+    let records = env.storm_handles(m).into_iter().map(|s| StormRecord {
+        state: env.storm_state(m, s).expect("saved storm"),
+        effect: with_link(s, |link| link.archive_handle),
+    });
+    save_storms(&mut file, records).and_then(|()| ef(m).save_weather_fields(&mut file)).code()
 }
 
 pub(super) fn set_weather(world: &dyn ee_sim::world::game_hooks::GameWorld, manager: P, enabled: bool) {
@@ -486,12 +344,13 @@ mod tests {
         let source = StormVisual { effect: None, archive_handle: 27 };
         let file = super::super::persistent::MemFile::new(256, 1);
         let io = Pf(file.handle());
-        storm_save(&mut state, source.archive_handle, io);
+        save_storms(&mut io.f(), std::iter::once(StormRecord { state: state.clone(), effect: source.archive_handle }))
+            .unwrap();
         let archive = source.fallback(&state);
         super::super::cpp_file_rewind(file.handle());
-        let mut loaded = StormState::default();
-        let mut link = StormVisual::default();
-        storm_load(&mut loaded, &mut link, io);
+        let saved = load_storms(&mut io.f()).unwrap().next().unwrap();
+        let link = StormVisual { archive_handle: saved.effect, effect: None };
+        let loaded = saved.state;
         let env = Environment::default();
         link.register(&env, 1, loaded);
         let handle = env.storm_handles(1)[0];

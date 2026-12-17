@@ -164,6 +164,11 @@ impl<'a> LuaCtx<'a> {
         Self(self.0, Some(owner))
     }
 
+    #[cfg(not(test))]
+    pub(super) fn standalone(self) -> bool {
+        matches!(self.1, Some(super::lua_host::BindingOwner::Standalone(_)))
+    }
+
     pub(super) fn owner(self) -> &'a dyn crate::world::game_hooks::GameWorld {
         self.1.expect("unit binding requires gameplay").owner()
     }

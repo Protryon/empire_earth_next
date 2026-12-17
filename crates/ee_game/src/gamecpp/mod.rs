@@ -819,10 +819,10 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
     records::at_head_mut::<ee_base::ts::ReadWriteLock>(lock, 0)
 }
 
-/// `gGameWindow`: the game window's slot, or None before the window is made and after it is deleted.
+/// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    // SAFETY: `gGameWindow` is null or the live window's slot, which the game frees only after clearing it
+    // SAFETY: `gGameWindow` is null or the live window, which the game frees only after clearing it
     unsafe { ee_render::ge::cppobj::WindowShell::from_handle(globals::get!(gGameWindow) as usize) }
 }
 

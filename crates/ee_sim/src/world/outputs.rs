@@ -75,7 +75,6 @@ pub enum Output {
     ImprovementRejected(Vec<u8>),
     ShowEpochName,
     TechMedia {
-        player: usize,
         kind: crate::tech::node_media::Media,
         id: i32,
         load: bool,
@@ -218,8 +217,8 @@ impl crate::World {
         self.outputs.push(Output::ObserveCalamity(cast));
     }
 
-    pub(crate) fn tech_media(&mut self, player: usize, kind: crate::tech::node_media::Media, id: i32, load: bool) {
-        self.outputs.push(Output::TechMedia { player, kind, id, load });
+    pub(crate) fn tech_media(&mut self, kind: crate::tech::node_media::Media, id: i32, load: bool) {
+        self.outputs.push(Output::TechMedia { kind, id, load });
     }
 
     pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {

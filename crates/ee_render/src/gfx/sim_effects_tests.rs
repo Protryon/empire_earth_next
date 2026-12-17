@@ -13,19 +13,18 @@ fn args(place: EffectPlace) -> EeGfxEffectArgs {
     args_of(&EffectRequest { graphic_effect: G, place }).unwrap()
 }
 
-fn base(entry: EffectEntry) -> EeGfxEffectArgs {
+fn base(entry: EffectEntry) -> EeGfxEffectArgs<'static> {
     EeGfxEffectArgs { entry, graphic_effect: G, ..EeGfxEffectArgs::default() }
 }
 
 fn same(a: &EeGfxEffectArgs, b: &EeGfxEffectArgs) {
-    // EeGfxEffectArgs holds a raw pointer: compare member by member
     assert_eq!(a.entry, b.entry);
     assert_eq!(a.graphic_effect, b.graphic_effect);
     assert_eq!((a.unit, a.to_unit), (b.unit, b.to_unit));
     assert_eq!((a.at, a.to), (b.at, b.to));
     assert_eq!(a.transformation, b.transformation);
     assert_eq!(a.line, b.line);
-    assert_eq!((a.tiles, a.tile_count), (b.tiles, b.tile_count));
+    assert_eq!(a.tiles, b.tiles);
     assert_eq!((a.keeps_unit, a.tag_point, a.goal_index), (b.keeps_unit, b.tag_point, b.goal_index));
 }
 
@@ -68,11 +67,8 @@ fn weather_tiles_as_x_y_pairs() {
     let tiles = [[3, 4], [5, 6], [7, 8]];
     let a = args(EffectPlace::Weather { tiles: &tiles });
     assert_eq!(a.entry, EffectEntry::Weather);
-    assert_eq!(a.tile_count, 3);
-    // SAFETY: the pairs' six ints
-    let flat = unsafe { std::slice::from_raw_parts(a.tiles, 6) };
-    assert_eq!(flat, &[3, 4, 5, 6, 7, 8]);
-    same(&a, &EeGfxEffectArgs { tiles: a.tiles, tile_count: 3, ..base(EffectEntry::Weather) });
+    assert_eq!(a.tiles.as_flattened(), &[3, 4, 5, 6, 7, 8]);
+    same(&a, &EeGfxEffectArgs { tiles: &tiles, ..base(EffectEntry::Weather) });
 }
 
 #[test]

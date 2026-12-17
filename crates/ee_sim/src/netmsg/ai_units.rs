@@ -2,12 +2,12 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, AcceptedImprovement, DeleteRefund, Footprint, Improvement, Order, Record, ReplantOrders, Research,
+    decode_order, AcceptedImprovement, DeleteRefund, Improvement, Order, Record, ReplantOrders, Research,
     SelectedAction, SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
-use crate::units::{cu_cargo, uu_adapt, uu_body::Replacement, uu_ffi};
+use crate::units::{cu_cargo, uu_body::Replacement, uu_ffi};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
 
 #[derive(Default)]
@@ -23,7 +23,6 @@ enum Resume {
     Next,
     Rejected(Vec<u8>),
     UpdateJit,
-    Probe(Replacement, Footprint),
     SetPacked {
         unit: u64,
         packed: bool,
@@ -50,7 +49,7 @@ impl Orders {
     pub(crate) fn start_in(
         &mut self,
         world: &mut crate::World,
-        roster: WorldView<'_>,
+        roster: Option<WorldView<'_>>,
         sender: Option<PlayerView<'_>>,
         kind: EEMessageID,
         record: &Record<'_>,
@@ -58,7 +57,7 @@ impl Orders {
         if let Some(order) = decode_order(record, kind as u8) {
             let actor = match order {
                 Order::BuildGate(_) => None,
-                Order::BuildWall { .. } => roster.player(record.i32(4) as usize),
+                Order::BuildWall { .. } => roster?.player(record.i32(4) as usize),
                 _ => sender,
             };
             let player = actor.map_or(0, |p| p.handle());
@@ -75,7 +74,8 @@ impl Orders {
         if kind == EEMessageID::kMessageReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }
-        let (orders, first) = SelectedOrders::start(&mut View(world), record, selection)?;
+        let (orders, first) =
+            SelectedOrders::start(&mut View(world), record, selection, super::bodies::PlacementMap::Active)?;
         self.selection = Some(orders);
         self.advance(world, first)
     }
@@ -100,29 +100,6 @@ impl Orders {
                     world.local_feedback(self.player(), Output::UpdateJit);
                     return Some(Action::Publish);
                 }
-                Resume::Probe(request, mut check) => {
-                    while check.pending() {
-                        let [x, y] = check.tile;
-                        if world.map().and_then(|map| map.tile(x, y)).is_some() {
-                            let ok = uu_adapt::can_place_at(
-                                world,
-                                world.shared.camera.free(),
-                                (self.player(), check.kind as i32),
-                                [check.at[0] as f32, check.at[1] as f32, 0.0],
-                                check.tile.map(|coord| coord as i32),
-                                false,
-                                0,
-                            );
-                            check.checked(ok);
-                            continue;
-                        }
-                        check.checked(false);
-                    }
-                    if check.fits {
-                        return Some(Action::Replace(request, false));
-                    }
-                    self.no_room = true;
-                }
                 Resume::SetPacked { unit, packed } => {
                     world.units_mut().get_by_handle_mut(unit).expect("replacement unit").complex.mIsPacked = packed;
                 }
@@ -132,8 +109,8 @@ impl Orders {
             match action {
                 Some(SelectedAction::Delete(u, quote)) => return Some(Action::Delete(u, quote)),
                 Some(SelectedAction::Research(unit, change)) => return Some(Action::Research(unit, change)),
-                Some(SelectedAction::Replace(request, None)) => return Some(Action::Replace(request, true)),
-                Some(SelectedAction::Replace(request, Some(check))) => self.resume = Resume::Probe(request, check),
+                Some(SelectedAction::Replace(request, packed)) => return Some(Action::Replace(request, packed)),
+                Some(SelectedAction::NoRoom) => self.no_room = true,
                 None if std::mem::take(&mut self.no_room) => {
                     world.local_feedback(orders.player, Output::MayNotUnpack);
                     return Some(Action::Publish);
