@@ -351,7 +351,10 @@ fn turret_scan_uses_the_shared_model_once_with_glb_priority_and_escaped_names() 
     assert_eq!(host.take_log(), ["read gun.glb true"]);
     let mut layouts = GraphicDefinitions::new(host);
     for name in [b"gun".as_slice(), b"other", b"gun"] {
-        assert_eq!(layouts.geometry(name, b"").layout.mounts(), expected.layout.mounts());
+        assert_eq!(
+            layouts.geometry(name, [b"".as_slice(); EE_DATA_GRAPHIC_STATES]).layout.mounts(),
+            expected.layout.mounts()
+        );
     }
     assert_eq!(layouts.host.take_log(), ["read gun.glb true", "read other.glb false", "read other.gltf true"]);
 }
@@ -376,12 +379,12 @@ fn model_geometry_matches_imported_radii_and_part_zero_selection() {
     assert!(radius.is_some());
     assert_eq!(declared, Some(4.25));
     assert_ne!(radius, declared);
-    assert_eq!(definitions.geometry(b"base", b"").initial_radius, radius);
-    assert_eq!(definitions.geometry(b"base", b"named").initial_radius, declared);
-    assert_eq!(definitions.geometry(b"named", b"badcount").initial_radius, radius);
-    assert_eq!(definitions.geometry(b"", b"named").initial_radius, declared);
-    assert_eq!(definitions.geometry(b"base", b"missing").initial_radius, None);
-    assert_eq!(definitions.geometry(b"", b"").initial_radius, None);
+    assert_eq!(definitions.geometry(b"base", [b"".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, radius);
+    assert_eq!(definitions.geometry(b"base", [b"named".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, declared);
+    assert_eq!(definitions.geometry(b"named", [b"badcount".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, radius);
+    assert_eq!(definitions.geometry(b"", [b"named".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, declared);
+    assert_eq!(definitions.geometry(b"base", [b"missing".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, None);
+    assert_eq!(definitions.geometry(b"", [b"".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, None);
 }
 
 #[test]
@@ -398,8 +401,51 @@ fn declared_radius_uses_scene_root_and_does_not_fetch_external_geometry() {
     }"#;
     let host = TestHost::new(&[("m.gltf", model), ("a.bin", b"abc")]);
     let mut definitions = GraphicDefinitions::new(host);
-    assert_eq!(definitions.geometry(b"m", b"").initial_radius, Some(6.5));
+    assert_eq!(definitions.geometry(b"m", [b"".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, Some(6.5));
     assert_eq!(definitions.host.take_log(), ["read m.glb false", "read m.gltf true"]);
+}
+
+#[test]
+fn weapon_counts_follow_the_mesh_tree_and_animation_overrides() {
+    let root = br#"{
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[
+            {"mesh":0,"extensions":{"EE_model":{"radii":[2]}},"children":[1,2,3]},
+            {"name":"weapon_mountA","children":[4]},
+            {"name":"Weapon_mountB"},
+            {"name":"weapon_mount_mesh","mesh":0,"children":[5,6]},
+            {"name":"weapon_mount_hidden"},
+            {"name":"weapon_mountA"},
+            {"name":"weap\u006fn_mountC"},
+            {"name":"weapon_mount_detached"}
+        ],
+        "meshes":[{"primitives":[{"attributes":{}}]}]
+    }"#;
+    let other = br#"{
+        "asset":{"version":"2.0"},
+        "nodes":[{"mesh":0,"extensions":{"EE_model":{"radii":[5]}},"children":[1]},{"name":"weapon_mount"}],
+        "meshes":[{"primitives":[{"attributes":{}}]}]
+    }"#;
+    let host = TestHost::new(&[("m.gltf", root), ("n.gltf", other)]);
+    let mut definitions = GraphicDefinitions::new(host);
+    let mut names = [b"".as_slice(); EE_DATA_GRAPHIC_STATES];
+    names[2] = b"n";
+    names[3] = b"missing";
+    names[4] = b"n";
+    let graphic = definitions.geometry(b"m", names);
+    assert_eq!(graphic.initial_radius, Some(2.));
+    assert_eq!(&graphic.weapon_counts[..6], &[Some(3), Some(3), Some(1), None, Some(1), Some(3)]);
+    assert_eq!(
+        definitions.host.take_log(),
+        [
+            "read m.glb false",
+            "read m.gltf true",
+            "read n.glb false",
+            "read n.gltf true",
+            "read missing.glb false",
+            "read missing.gltf false"
+        ]
+    );
 }
 
 #[test]
@@ -411,7 +457,11 @@ fn turret_scan_skips_non_mesh_names_and_defers_media_errors() {
     let mut layouts = GraphicDefinitions::new(host);
     for _ in 0..2 {
         for name in ["", "none", "tags", "bad", "m/gun"] {
-            assert!(layouts.geometry(name.as_bytes(), b"").layout.mounts().is_empty());
+            assert!(layouts
+                .geometry(name.as_bytes(), [b"".as_slice(); EE_DATA_GRAPHIC_STATES])
+                .layout
+                .mounts()
+                .is_empty());
         }
     }
     assert_eq!(

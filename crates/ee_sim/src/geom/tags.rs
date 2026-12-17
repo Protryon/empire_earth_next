@@ -127,6 +127,11 @@ fn starts(name: &[u8], prefix: &[u8]) -> bool {
     name.starts_with(prefix)
 }
 
+/// A weapon mount is a named tag, never the mesh that owns it.
+pub fn is_weapon_mount(name: &[u8]) -> bool {
+    name.starts_with(b"weapon_mount")
+}
+
 impl EeGfxGraphicTags {
     /// `CollectTagPoints(part, model, parent)` (0xd8bb2): `model`'s tag points (and its sub-models', under the
     /// combined transformation) into the kinds' lists for its root model (not for part 0's model's own when `part`
@@ -155,7 +160,7 @@ impl EeGfxGraphicTags {
                     lists.entry(root).or_default().add(models, model, i as u32);
                 }
             }
-            if starts(&name, b"weapon_mount") {
+            if is_weapon_mount(&name) {
                 self.weapons[part].get_or_insert_default().add(models, model, i as u32);
             }
             if starts(&name, b"attack") {

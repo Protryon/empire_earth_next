@@ -938,12 +938,12 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            // Shared mounts and the first animation radius are simulation
-            // inputs. Ignore unused rows, textures and shadow models.
+            // Install shared turrets, animation weapon counts and part zero's
+            // radius. Skip unused rows, textures and shadow models.
             let geometry = if obj.fields.mMediaIndex == 0 {
                 Default::default()
             } else {
-                definitions.geometry(&owner.names[0], &owner.names[3])
+                definitions.geometry(&owner.names[0], std::array::from_fn(|i| &owner.names[3 + 2 * i][..]))
             };
             next.push_with_geometry(owner, collision, geometry);
         },
