@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `0b21bdc278`. All counts are static Rust call sites. File paths
+Inventory at `297e3f6706`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -42,25 +42,27 @@ for ownership of machine storage.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2945` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
-| `astar/pm.rs:2407` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2952` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2414` | Complete the command, release a walker, or publish queues for nested work |
 | `astar/search_pool.rs:79` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
 
-Five production sites call `during_callback`, down from 27. Four suspend
-installed queues. The uninstalled fallback has no live queues to publish.
-The extra call at line 994 is test-only.
+Five production sites call `during_callback`, down from 27. Three suspend
+installed queues. The two uninstalled fallback paths have no live queues
+to publish. The extra call at line 1006 is test-only.
 
 | Lines | Calls | Action |
 |---|---:|---|
 | 754 | 1 | Release or discard a search outside an installation |
-| 947, 956 | 2 | Deliver a tile path or insert unit goals along a graph route |
-| 1112, 1136 | 2 | Start a short or full tile path |
+| 949 | 1 | Deliver a tile path outside an installation |
+| 968 | 1 | Insert unit goals along a graph route |
+| 1124, 1148 | 2 | Start a short or full tile path |
 
-Six sites publish only if the World edit encounters work requiring
+Seven sites publish only if the World edit encounters work requiring
 reentry. These cover a node holder at line 589, machine and node retirement
-at line 732, the first ASGR writer at line 1001, forced or resumed expansion
-at line 1192, bounded search retirement at line 1251 and destruction of a
-waiting group at line 1956. The call at line 2429 implements the common
+at line 732, tile delivery at line 956, the first ASGR writer at line 1013,
+forced or resumed expansion at line 1204, bounded search retirement at
+line 1263 and destruction of a waiting group at line 1968. The call at
+line 2436 implements the common
 suspension operation above.
 
 ## Starting and restoring searches
@@ -104,6 +106,11 @@ returns, the manager checks the installation, pool, queued node and machine
 handle before growing the limit. This avoids a second machine edit. A reset
 or replacement invalidates the old node before rotation or delivery. PMRQ
 observes the final queue order after the search writers return.
+
+Tile delivery collects the search points and resolves the retained walker
+in one edit. A missing walker leaves the queues private. A failed search
+sets the unit's completion flag before a detour can reenter. A found path
+sets the flag only when the unit installs the route.
 
 ## Retirement order
 
