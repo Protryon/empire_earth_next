@@ -1657,11 +1657,16 @@ pub(crate) struct Installed {
 
 impl Installed {
     /// Queue order is part of the next update's shared expansion budget.
-    pub(crate) fn checkpoint_graphs(&self, world: &crate::World, external: &[(u32, u64)]) -> Option<Vec<Node>> {
+    pub(crate) fn checkpoint_graphs(
+        &self,
+        world: &crate::World,
+        external: &[(u32, u64)],
+        land_saved: bool,
+    ) -> Option<Vec<Node>> {
         let slot = self.slot.lock().unwrap();
         let m = slot.as_ref()?;
         if !m.active.is_empty()
-            || !m.paths.is_empty()
+            || (!land_saved && !m.paths.is_empty())
             || !m.pending.is_empty()
             || m.updating_regions
             || m.loaded_running.is_some()

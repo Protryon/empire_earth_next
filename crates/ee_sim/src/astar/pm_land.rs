@@ -146,10 +146,9 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
     }
     let mut roster = BTreeMap::new();
     for (key, unit) in world.units().iter() {
-        if unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty()) {
-            if roster.insert(unit.rts.mUnitID, key).is_some() {
-                return Err(Error::Failed);
-            }
+        let active = unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty());
+        if active && roster.insert(unit.rts.mUnitID, key).is_some() {
+            return Err(Error::Failed);
         }
     }
     if graphs && roster.is_empty() && m.paths.is_empty() && m.record == PathRecord::default() {
@@ -214,11 +213,11 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
-    pub(crate) fn read(world: &World, bytes: &[u8]) -> Result<Self> {
+    pub(crate) fn read(world: &World, bytes: &[u8], graphs: bool) -> Result<Self> {
         let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
         let slot = installed.slot.lock().unwrap();
         let m = slot.as_ref().ok_or(Error::AlreadyExists)?;
-        if !supported(m, false) || !m.paths.is_empty() || m.record != PathRecord::default() {
+        if !supported(m, graphs) || !m.paths.is_empty() || m.record != PathRecord::default() {
             return Err(Error::AlreadyExists);
         }
         let (data, check) = bytes.split_last_chunk::<8>().ok_or(Error::Failed)?;
@@ -311,6 +310,6 @@ impl Prepared {
 
 /// Restore to an idle standalone manager. Nothing changes on rejection.
 pub fn restore(world: &mut World, bytes: &[u8]) -> Result<()> {
-    Prepared::read(world, bytes)?.install(world);
+    Prepared::read(world, bytes, false)?.install(world);
     Ok(())
 }
