@@ -44,10 +44,12 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     assert_eq!(other.checkpoint_clock().unwrap(), image);
     for shift_due in [true, false] {
         let tick = |session: &SharedWorld| {
-            let tick = PhysicsTick::begin(session, 3).unwrap();
-            assert_eq!(tick.shift_check_due(), shift_due);
-            assert_eq!(tick.area_check_due(), !shift_due);
-            tick.finish(9);
+            assert!(PhysicsTick::begin(session, 3).is_some());
+            session.clock.update(|saved| {
+                assert_eq!(saved.shift_check_due(), shift_due);
+                assert_eq!(saved.area_check_due(), !shift_due);
+            });
+            session.clock.finish_tick(9);
             (session.effect_random.random(), session.effect_random.jitter().generate())
         };
         assert_eq!(tick(&live.shared), tick(&other.shared));

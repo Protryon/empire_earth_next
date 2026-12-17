@@ -7,6 +7,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
 use ee_base::random::RandomStream;
+#[cfg(test)]
 use std::sync::Arc;
 
 pub struct TickStart {
@@ -118,7 +119,7 @@ impl EeUnitsPhysicsSaved {
     }
 
     /// Commit daylight and retain only the timing needed across the wind draw.
-    fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
+    pub(super) fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
         let daylight = self.advance_daylight(current);
         let now = self.mGameTime as u32;
         let environment_ms = deadline.is_some_and(|due| due <= now).then_some(now);
@@ -133,14 +134,14 @@ fn wind(previous_yaw: f32, elapsed: f32, draw: f32) -> (f32, GeVector) {
     (yaw, transform.apply_vector(GeVector::new(0.0, 0.001, 0.0)))
 }
 
-struct WeatherSample {
+pub(super) struct WeatherSample {
     daylight: Option<f32>,
     environment_ms: Option<u32>,
     elapsed: f32,
 }
 
 impl WeatherSample {
-    fn finish(self, previous_yaw: f32, draw: f32) -> Weather {
+    pub(super) fn finish(self, previous_yaw: f32, draw: f32) -> Weather {
         let (yaw, wind) = wind(previous_yaw, self.elapsed, draw);
         Weather { daylight: self.daylight, yaw, wind, environment_ms: self.environment_ms }
     }
@@ -159,7 +160,7 @@ pub struct CivTimer {
 }
 
 impl EeUnitsPhysicsSaved {
-    fn civilization(&mut self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
+    pub(super) fn civilization(&mut self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
         let mut result = CivTimer::default();
         if !self.mCivTimerRuns {
             return result;
@@ -186,7 +187,7 @@ impl EeUnitsPhysicsSaved {
         result
     }
 
-    fn resource_timer_due(&mut self, delay_seconds: i32) -> bool {
+    pub(super) fn resource_timer_due(&mut self, delay_seconds: i32) -> bool {
         let due = self.mResourceTimerPending && delay_seconds.wrapping_mul(1000) as f32 <= self.mGameClock;
         if due {
             self.mResourceTimerPending = false;
@@ -194,15 +195,15 @@ impl EeUnitsPhysicsSaved {
         due
     }
 
-    fn area_check_due(&mut self) -> bool {
+    pub fn area_check_due(&mut self) -> bool {
         advance_interval(&mut self.mAreaEffectsClock, self.mTickTime, PhysicsTick::AREA_PERIOD_MS)
     }
 
-    fn shift_check_due(&mut self) -> bool {
+    pub fn shift_check_due(&mut self) -> bool {
         advance_interval(&mut self.mShiftModeClock, self.mTickTime, 4000.0)
     }
 
-    fn player_tick(&self) -> super::player_tick::PlayerTick {
+    pub(super) fn player_tick(&self) -> super::player_tick::PlayerTick {
         super::player_tick::PlayerTick {
             game_time: self.mGameTime as u32,
             tick_ms: self.mTickTimeMs,
@@ -231,12 +232,10 @@ pub struct Weather {
     pub environment_ms: Option<u32>,
 }
 
-/// Timing for one playable tick. Only the clock and physics draws are
-/// available here. The driver runs reentrant gameplay between clock phases.
+/// The admitted HUD time survives callbacks. Further clock samples and
+/// edits use the session held by the driver that admitted this tick.
 #[must_use]
 pub struct PhysicsTick {
-    clock: Arc<SessionClock>,
-    random: Arc<RandomStream>,
     pub clock_ms: f32,
 }
 
@@ -249,57 +248,7 @@ impl PhysicsTick {
         if start.game_over {
             return None;
         }
-        Some(Self { clock: session.clock.clone(), random: session.random.clone(), clock_ms: start.clock_ms })
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn civilization_pending(&self) -> bool {
-        self.clock.saved().mCivTimerRuns
-    }
-
-    pub fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
-        self.clock.update(|saved| saved.civilization(server, can_buy, needs_choice))
-    }
-
-    pub fn resource_timer_due(&self, delay_seconds: i32) -> bool {
-        self.clock.update(|saved| saved.resource_timer_due(delay_seconds))
-    }
-
-    /// Wind consumes exactly one session draw even with a stopped day clock
-    /// and a disabled environment. A disabled manager has no deadline.
-    pub fn advance_weather(&self, time_of_day: f32, yaw: f32, environment_due: Option<u32>) -> Weather {
-        let sample = self.clock.update(|saved| saved.prepare_weather(time_of_day, environment_due));
-        sample.finish(yaw, self.random.generate())
-    }
-
-    /// Process at most one interval per step even if a long step left debt.
-    /// Sample after path callbacks, which can change the clock.
-    pub fn area_check_due(&self) -> bool {
-        self.clock.update(EeUnitsPhysicsSaved::area_check_due)
-    }
-
-    pub fn shift_check_due(&self) -> bool {
-        self.clock.update(EeUnitsPhysicsSaved::shift_check_due)
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn elapsed(&self) -> f32 {
-        self.clock.saved().mTickTime
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn game_time(&self) -> u32 {
-        self.clock.saved().mGameTime as u32
-    }
-
-    /// Freeze the player sweep time only when that phase starts.
-    pub fn player_tick(&self) -> super::player_tick::PlayerTick {
-        self.clock.saved().player_tick()
-    }
-
-    /// Publish completion after pending unit changes have been flushed.
-    pub fn finish(self, end_ms: u32) {
-        self.clock.finish_tick(end_ms);
+        Some(Self { clock_ms: start.clock_ms })
     }
 }
 
@@ -351,18 +300,34 @@ mod tests {
             s.mAreaEffectsClock = 4100.;
             s.mShiftModeClock = 3500.;
         });
+        let clocks = Arc::strong_count(&session.clock);
+        let streams = Arc::strong_count(&session.random);
         let tick = PhysicsTick::begin(session, 7).unwrap();
-        assert!(tick.area_check_due());
-        assert!(tick.shift_check_due());
-        let player = tick.player_tick();
+        assert_eq!(Arc::strong_count(&session.clock), clocks);
+        assert_eq!(Arc::strong_count(&session.random), streams);
+        assert_eq!(tick.clock_ms, 500.);
+        let player = session.clock.update(|saved| {
+            assert!(saved.area_check_due());
+            assert!(saved.shift_check_due());
+            saved.player_tick()
+        });
         assert_eq!((player.game_time, player.tick_ms, player.elapsed), (500, 500, 500.));
-        tick.finish(16);
+        session.clock.finish_tick(16);
         let saved = session.clock.saved();
         assert_eq!(saved.mAreaEffectsClock, 2600.);
         assert_eq!(saved.mShiftModeClock, 0.);
         assert_eq!(saved.mNumTicksDone, 1);
         assert_eq!(other.shared.clock.saved().mNumTicksDone, 0);
         assert_eq!(other.shared.random.seed(), untouched);
+    }
+
+    #[test]
+    fn resource_timer_uses_the_current_clock_once_at_the_deadline() {
+        let mut saved = EeUnitsPhysicsSaved { mResourceTimerPending: true, mGameClock: 999.5, ..Default::default() };
+        assert!(!saved.resource_timer_due(1));
+        saved.mGameClock = 1000.;
+        assert!(saved.resource_timer_due(1));
+        assert!(!saved.resource_timer_due(1));
     }
 
     #[test]
@@ -405,6 +370,7 @@ mod tests {
             });
         })));
         let tick = PhysicsTick::begin(&session, 14).unwrap();
+        assert_eq!(tick.clock_ms, 62.5);
         let after_start = clock.saved();
         assert_eq!(after_start.mTicksToProcess, 3);
         assert_eq!(after_start.mPreviousTickStartTime, 12);
@@ -420,7 +386,8 @@ mod tests {
             });
             during_wind.set_rate(2, 1.);
         })));
-        let weather = tick.advance_weather(0.25, 0., Some(62));
+        let sample = clock.update(|saved| saved.prepare_weather(0.25, Some(62)));
+        let weather = sample.finish(0., session.random.generate());
         session.random.set_trace(None);
         assert_eq!(weather.environment_ms, Some(62));
         assert_eq!(weather.daylight, Some(0.25 + (0.125 + 0.0625 * 0.0016666667)));
@@ -430,9 +397,9 @@ mod tests {
         assert_eq!(weather.yaw.to_bits(), yaw.to_bits());
         assert_eq!(session.random.seed(), expected.seed);
         assert_eq!(clock.saved().mTimeOfDayStep, -0.25);
-        let player = tick.player_tick();
+        let player = clock.saved().player_tick();
         assert_eq!((player.game_time, player.tick_ms), (900, 500));
-        tick.finish(15);
+        clock.finish_tick(15);
     }
 
     #[test]

@@ -455,6 +455,36 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
 }
 
 #[test]
+fn interleaved_completions_keep_the_session_that_admitted_each_tick() {
+    fn through_log(store: &WorldStore, rate: u32, start: u32) -> ee_sim::units::tick_driver::TickCompletion<'_> {
+        let clock = &store.shared().clock;
+        clock.set_rate(rate, 1.);
+        clock.update(|s| s.mTicksToProcess = 1);
+        let tick = TickDriver::begin(store, start).unwrap();
+        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let (storms, _) = resources.after_civilization().weather(0., 0., None);
+        let (paths, _) = storms.advance_storms();
+        let (after, capture) = paths.after_weather().after_area().update_units(None);
+        capture.unwrap();
+        let (completion, ai) = after.after_effects().after_calamities().after_log(false, &0);
+        assert!(ai.is_none());
+        completion
+    }
+    let first = WorldStore::new(World::new());
+    let second = WorldStore::new(World::new());
+    let a = through_log(&first, 2, 11);
+    let b = through_log(&second, 4, 20);
+    b.finish(27);
+    assert_eq!(second.shared().clock.saved().mTickWorkSum, 7);
+    assert_eq!(first.shared().clock.saved().mNumTicksDone, 0);
+    a.finish(23);
+    assert_eq!(first.shared().clock.saved().mTickWorkSum, 12);
+    assert_eq!(first.shared().clock.saved().mGameTime, 500);
+    assert_eq!(second.shared().clock.saved().mGameTime, 250);
+    assert_eq!(second.shared().clock.saved().mNumTicksDone, 1);
+}
+
+#[test]
 fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
     use ee_sim::app::active_ffi::active_list_in;
     let store = WorldStore::new(World::new());
