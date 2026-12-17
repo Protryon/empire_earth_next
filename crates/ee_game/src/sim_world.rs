@@ -717,7 +717,7 @@ impl WorldCell {
                 Output::UpdateJit => crate::gamecpp::msg_direct::ui_update_jit(),
                 Output::SwapCamera(pair) => crate::physics::swap_camera(self, pair),
                 Output::SwapEffects(pair) => crate::physics::swap_effects(self, pair),
-                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(marker),
+                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(self, marker),
                 Output::ImprovementRejected(bytes) => crate::gamecpp::message::improvement_feedback(&bytes),
             }
         }

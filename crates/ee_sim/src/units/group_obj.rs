@@ -87,13 +87,9 @@ pub fn formation_of_in(w: &World, g: u64) -> u64 {
     w.groups().get_raw(g).map_or(0, |gr| gr.formation)
 }
 
-/// Command markers use the formation and effects table of the same world.
-pub fn marker_assets(
-    world: &World,
-    group: u64,
-) -> (i32, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>) {
+pub(super) fn marker_formation(world: &World, group: u64) -> i32 {
     let gr = world.groups().get_raw(group).expect("live group handle");
-    (formations::formation_fields_in(world, gr.formation).mType, world.shared.graphic_effects.clone())
+    formations::formation_fields_in(world, gr.formation).mType
 }
 
 struct SelectedFormation;

@@ -159,7 +159,7 @@ pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
     Patient::Replacement { old, new }.bind(h, goal);
 }
 
-fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32; 3] {
+pub(crate) fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32; 3] {
     let target = record.heal().target;
     if target == 0 {
         inout

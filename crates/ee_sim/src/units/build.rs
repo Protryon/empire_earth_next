@@ -63,7 +63,7 @@ pub fn save_has_live_state(major: u32, minor: u32) -> bool {
 /// One build/repair goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Build {
-    location: [f32; 3],
+    pub(super) location: [f32; 3],
     center: [f32; 3],
     player: u64,
     target: Held,
