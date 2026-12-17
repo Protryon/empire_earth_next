@@ -2683,7 +2683,7 @@ mod work_site_tests {
         // During loading the map alone cannot supply gameplay records.
         assert!(host.tile_screen(worker, (3, 4), false));
         assert!(!host.at_resource(worker, farm));
-        host.owner.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        host.owner.update(|w| w.set_standalone_rate(10, 1.));
         assert!(!host.tile_screen(worker, (3, 4), false));
         assert!(host.tile_screen(worker, (3, 4), true));
         assert!(host.tile_screen(worker, (3, 3), false));

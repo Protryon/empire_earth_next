@@ -493,7 +493,7 @@ mod tests {
         apply(area, sharer);
         assert_eq!(seen(1), 0, "an unpublished staged map has no footprint");
         session.update(|world| {
-            world.shared.clock.set_standalone_rate(2, 1.);
+            world.set_standalone_rate(2, 1.);
             let mut other = Box::new(Player::new());
             other.rts.mPlayerID = 4;
             world.set_player(PlayerId::new(4).unwrap(), other);
@@ -518,7 +518,7 @@ mod tests {
         let (owner, a) = build_sight_world(150);
         let session = &owner as &dyn GameWorld;
         let held = session.update(|w| {
-            w.shared.clock.set_standalone_rate(2, 1.);
+            w.set_standalone_rate(2, 1.);
             w.units_mut().add_holder(a.unit_id).unwrap()
         });
         for on in [true, false] {

@@ -187,9 +187,10 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         worker.complex.mProductionTime = 10;
         let (id, unit) = world.units_mut().insert(worker, true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-        world.shared.clock.update(|clock| {
-            clock.mTickTimeMs = tick;
-            clock.mGameTime = 0;
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mTickTimeMs: tick,
+            mGameTime: 0,
+            ..world.shared.clock.saved()
         });
         world.shared.clock.publish();
         world.fanaticism_colors.time = u32::MAX;
@@ -464,13 +465,17 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
     priest.complex.mConversionStartTime = u32::MAX - 2;
     let (id, unit) = world.units_mut().insert(priest, false);
     let query = UnitQueries { unit, class };
-    world.shared.clock.update(|tick| {
-        tick.mGameTime = 1;
-        tick.mTickSeconds = 0.25;
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 1,
+        mTickSeconds: 0.25,
+        ..world.shared.clock.saved()
     });
     world.shared.clock.publish();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
-    world.shared.clock.update(|tick| tick.mGameTime = 2);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 2,
+        ..world.shared.clock.saved()
+    });
     let step = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
     assert_eq!(step.input.work_timer, 731);
     assert_eq!(step.input.tick_seconds, 0.25);
