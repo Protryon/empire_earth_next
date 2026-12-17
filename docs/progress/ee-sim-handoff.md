@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 167, 2026-12-17. Simulation checkpoint `ad9f351813`. Fetch `origin/rust`
+Round 168, 2026-12-17. Simulation checkpoint `c266eed436`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -149,6 +149,7 @@ removed from the count before measuring round 65.
 | 163–164 (`1b3a1762d0`) | 0 | 0 | 0 | 0 | 0 |
 | 165–166 (`06ce3c489d`) | 0 | 0 | 0 | 0 | 0 |
 | 167 (`ad9f351813`) | 0 | 0 | 0 | 0 | 0 |
+| 168 (`c266eed436`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -596,6 +597,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 163–164 | 39 | 52 | 91 | 1,103 |
 | 165–166 | 37 | 53 | 90 | 1,111 |
 | 167 | 38 | 52 | 90 | 1,116 |
+| 168 | 34 | 54 | 88 | 1,120 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1084,7 +1086,7 @@ The game no longer dispatches group orders or gate construction. Gate
 construction reads the named player. Walls use the named selection.
 Path and created-class results still update the record. The simulation
 now locks civilizations after timer notification, advances the sender's
-epoch and cancels selected improvements. The [command inventory](ee-sim-deterministic-engine.md#command-ownership-after-round-166)
+epoch and cancels selected improvements. The [command inventory](ee-sim-deterministic-engine.md#command-ownership-after-round-168)
 separates remaining game edits from admission and presentation.
 
 Standalone area queries work from installed terrain and roster data.
@@ -1184,6 +1186,23 @@ load and release added three accesses in calamity_record.rs. The net
 count stays at 90. Keep callbacks outside the borrow and look up the
 current seat again when a callback can change ownership.
 
+## Round 168
+
+The server replay cursor applies validated remote records, counts broadcasts,
+tracks fast selection by player, handles slot changes and reports the first
+unsupported command. Immediate edits share the live decoder. The two-seat
+replay now installs one server tick at a time, carries selection IDs across
+processes and keeps the clock unpublished. It still uses a fixed match
+definition. General group and unit orders need separate replay coverage.
+
+The shared effect store advances shot and beam deadlines after pending
+destruction. The renderer still owns the live store. Logic bombs now use
+installed animation-zero radii. The technology template walk, cheat admission
+and approved civilization grants run in simulation. Lua help, tribute and
+diplomacy can use installed players. Computer checksums include population,
+town and danger values without a live controller link. Check the full
+[delivery audit](ee-sim-output-audit.md) for the remaining dependencies.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1244,6 +1263,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 168 evidence.** The Linux Rust gate passed with 9,106 tests and eight ignored.
+Both 4,096-tick proofs and Windows x64 cross-target Clippy passed.
+Release checks used c185e9cff1 before two AI test fixture fixes. The live
+tour, two-AI and LAN gates, 28 scenarios, editor comparison, 686-tick
+restore and eight seed-2 save/load comparisons passed for round 168. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Round 167 evidence.** The Linux Rust gate passed with 9,083 tests and eight
 ignored. Both 4,096-tick proofs passed, as did Windows x64 cross-target
