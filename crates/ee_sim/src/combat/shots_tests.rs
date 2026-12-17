@@ -75,17 +75,16 @@ impl Shot<'_> {
         let start = ShotStart { flight: self.state, impact: self.impact, target: self.target };
         execute(self, start);
     }
-    pub(super) fn splash(&mut self, effect: u64, at: [f32; 3]) {
-        self.events.push(Splash(effect, at));
-    }
-    pub(super) fn place_for_death(&mut self, at: [f32; 3], project: bool) {
-        self.events.push(Place(at, project));
-    }
-    pub(super) fn death_effect(&mut self, effect: u64) {
-        assert_eq!(effect, self.impact.death);
-        self.events.push(DeathEffect);
-    }
-    pub(super) fn begin_impact(&mut self) {
+    pub(super) fn begin_impact(&mut self, effect: Option<ImpactEffect>) {
+        match effect {
+            Some(ImpactEffect::Splash { graphic, at }) => self.events.push(Splash(graphic, at)),
+            Some(ImpactEffect::Death { graphic, at, project }) => {
+                assert_eq!(graphic, self.impact.death);
+                self.events.push(Place(at, project));
+                self.events.push(DeathEffect);
+            }
+            None => {}
+        }
         if self.death_sound {
             self.events.push(Sound);
         }
@@ -173,12 +172,10 @@ impl Shot<'_> {
         assert_eq!(goal, self.target.goal);
         self.attack_location
     }
-    pub(super) fn release_population(&mut self) {
+    pub(super) fn retire_missile(&mut self) {
         if self.charge > 0 {
             self.events.push(Population(self.charge));
         }
-    }
-    pub(super) fn hide_minimap(&mut self) {
         self.events.push(Hide);
     }
     pub(super) fn step_physics(&mut self) {

@@ -1,7 +1,7 @@
 //! Live shot operations. World reads produce owned values before any call that can
 //! change the current order, class, physics model or visibility.
 
-use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact};
+use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact, ImpactEffect};
 use crate::combat::world_views::stats_in;
 use crate::units::{
     audio::{self, Playback},
@@ -11,7 +11,6 @@ use crate::units::{
 };
 #[cfg(not(test))]
 use crate::units::{cu_body, rust_goal::GoalAction, uc_body};
-#[cfg(not(test))]
 use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::{
     game_hooks::GameWorld,
@@ -34,6 +33,34 @@ fn attack_target(world: &crate::World, goal: u64) -> u64 {
     }
 }
 
+impl ImpactEffect {
+    fn queue(self, world: &mut crate::World, unit: u64) {
+        use ee_base::math::types::Ge3DPoint;
+        let request = match self {
+            Self::Splash { graphic, at: [x, y, z] } => {
+                EffectRequest { graphic_effect: graphic, place: EffectPlace::Placed { at: Ge3DPoint { x, y, z } } }
+            }
+            Self::Death { graphic, at: [x, y, z], project } => {
+                // Project against the published map, which can differ from the map under construction.
+                let height = if project {
+                    let map = WorldView::from_world(world)
+                        .and_then(|view| world.map_by_handle(view.rts().get().mMap as usize as u64))
+                        .expect("terrain map");
+                    crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
+                } else {
+                    z
+                };
+                UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
+                EffectRequest {
+                    graphic_effect: graphic,
+                    place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                }
+            }
+        };
+        world.emit_effect(request);
+    }
+}
+
 impl Shot<'_> {
     pub(super) fn source(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
@@ -53,38 +80,33 @@ impl Shot<'_> {
             death: links.map_or(0, |l| l.mDeathEffect.raw() as u64),
         }
     }
-    pub(super) fn place_for_death(&self, [x, y, z]: [f32; 3], ground: bool) {
-        use ee_base::math::types::Ge3DPoint;
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let w = step.world;
-            // Project against the published map, which can differ from the map
-            // under construction. No callback separates projection from placement.
-            let height = if ground {
-                let map = WorldView::from_world(w)
-                    .and_then(|world| w.map_by_handle(world.rts().get().mMap as usize as u64))
-                    .expect("terrain map");
-                crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
-            } else {
-                z
-            };
-            UnitEdit::Position(x, y, Some(height)).apply_in(w, self.unit);
-        });
-    }
-    pub(super) fn begin_impact(&self) {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let world = &mut *step.world;
-            let sound = UnitView::from_world_handle(world, self.unit)
-                .and_then(|view| stats_in(world, &view))
-                .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
-            if sound != 0 {
-                let at = crate::units::uck_dispatch::SpatialSound::read(world, self.unit, Some(self.class))
-                    .parameters(world, sound);
-                audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
-            }
-            if let Some(u) = step.combat_unit() {
-                u.complex.mCurrentPhysicsAction = 2;
-            }
-        });
+    /// Placement and its effect form a single edit. Delivery may replace
+    /// the unit or its sound, so resume physics with a fresh unit step.
+    pub(super) fn begin_impact(&self, effect: Option<ImpactEffect>) {
+        enum Stage {
+            Effect(ImpactEffect),
+            Physics,
+        }
+        for stage in effect.into_iter().map(Stage::Effect).chain([Stage::Physics]) {
+            UnitStep::for_owner(self.owner, self.unit, |step| {
+                let world = &mut *step.world;
+                if let Stage::Effect(effect) = stage {
+                    effect.queue(world, self.unit);
+                    return;
+                }
+                let sound = UnitView::from_world_handle(world, self.unit)
+                    .and_then(|view| stats_in(world, &view))
+                    .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
+                if sound != 0 {
+                    let at = crate::units::uck_dispatch::SpatialSound::read(world, self.unit, Some(self.class))
+                        .parameters(world, sound);
+                    audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
+                }
+                if let Some(u) = step.combat_unit() {
+                    u.complex.mCurrentPhysicsAction = 2;
+                }
+            });
+        }
     }
     pub(super) fn begin_rotting(&self) {
         UnitStep::for_owner(self.owner, self.unit, |step| {
@@ -201,18 +223,29 @@ impl Shot<'_> {
         }
         out
     }
-    pub(super) fn release_population(&self) {
+    pub(super) fn retire_missile(&self) {
+        #[cfg(not(test))]
+        let mut dot = None;
         UnitStep::for_owner(self.owner, self.unit, |step| {
             let w = step.world;
-            let Some(u) = step.key.and_then(|id| w.units().get(id)) else { return };
+            let Some(id) = step.key else { return };
+            let Some(u) = w.units().get(id) else { return };
             let cost = u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mWeight);
             if cost > 0 {
-                let Some(id) = u.rts.mPlayer else { return };
-                if let Some(pl) = w.player_mut(id) {
+                let owner = u.rts.mPlayer;
+                if let Some(pl) = owner.and_then(|player| w.player_mut(player)) {
                     pl.saved.mPopulationCount -= cost;
                 }
             }
-        })
+            #[cfg(not(test))]
+            {
+                dot = w.units().get(id).and_then(|record| crate::app::minimap::live::UnitDot::read(w, record));
+            }
+        });
+        #[cfg(not(test))]
+        if let Some(dot) = dot {
+            dot.apply(crate::app::minimap::live::Movement::Hide);
+        }
     }
     /// Rotting, opacity and both flight clocks are record-only work. Return
     /// a torpedo transform for the model callback after releasing the arena.
@@ -259,13 +292,6 @@ impl Shot<'_> {
 
 #[cfg(not(test))]
 impl Shot<'_> {
-    pub(super) fn splash(&self, effect: u64, [x, y, z]: [f32; 3]) {
-        let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
-        crate::world::outputs::MediaRequest::effect(EffectRequest { graphic_effect: effect, place }).submit(self.owner);
-    }
-    pub(super) fn death_effect(&self, effect: u64) {
-        crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
-    }
     pub(super) fn set_animation(&self, index: i32) {
         cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);
     }
@@ -339,10 +365,6 @@ impl Shot<'_> {
             self.class,
             crate::units::actions::ActionSequence::Base,
         );
-    }
-    pub(super) fn hide_minimap(&self) {
-        use crate::app::minimap::live::{move_unit, Movement};
-        move_unit(self.owner, self.unit, Movement::Hide);
     }
     pub(super) fn step_physics(&self) {
         crate::units::pm::step_of_class_in(self.owner, self.class, self.unit);
@@ -498,12 +520,47 @@ mod tests {
     }
 
     #[test]
+    fn death_effect_observes_the_new_position_before_impact_physics() {
+        use crate::world::outputs::Output;
+        struct Observe {
+            session: TestOwner,
+            id: UnitId,
+            physics: Mutex<Vec<u32>>,
+        }
+        impl GameWorld for Observe {
+            fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+                let mut world = self.session.0.try_lock().unwrap();
+                edit(&mut world);
+                let u = world.units().get(self.id).unwrap();
+                assert_eq!(u.physical_model.location.m[2][3], 5.5);
+                let mut physics = self.physics.lock().unwrap();
+                physics.push(u.complex.mCurrentPhysicsAction);
+                if physics.len() == 1 {
+                    let events = world.take_outputs().unwrap();
+                    assert!(matches!(
+                        events.as_slice(),
+                        [Output::Effect { request: EffectRequest { graphic_effect: 200, .. }, reserved: None }]
+                    ));
+                    world.units_mut().get_mut(self.id).unwrap().unit.mStats = None;
+                }
+            }
+        }
+        let (session, ids) = build_world(0, false);
+        session.0.lock().unwrap().units_mut().get_mut(ids.shot_id).unwrap().complex.mCurrentPhysicsAction = 1;
+        let owner = Observe { session, id: ids.shot_id, physics: Mutex::default() };
+        let shot =
+            Shot { owner: &owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        shot.begin_impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false }));
+        assert_eq!(*owner.physics.lock().unwrap(), [1, 2]);
+    }
+
+    #[test]
     fn missing_sound_stats_do_not_skip_impact_physics() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
         owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.mStats = None);
-        shot.begin_impact();
+        shot.begin_impact(None);
         owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCurrentPhysicsAction, 2));
     }
 
@@ -588,16 +645,15 @@ mod tests {
 
         // Mutating shot_a must never bleed into world_b (or touch any global fallback world).
         assert!(shot_a.finish_motion(FlightTimer::Missile).is_none());
-        shot_a.begin_impact();
+        shot_a.begin_impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false }));
         shot_a.begin_rotting();
-        shot_a.place_for_death([3.0, 4.0, 5.5], false);
         owner_a.update(|w| {
             let class = w.units().get(a.shot_id).unwrap().unit.mUnitClass.unwrap();
             w.unit_classes_mut().get_mut(class).unwrap().fields.mUnitType =
                 super::super::shots::TYPE_BOMB_FOR_SAS as u32;
         });
         assert_eq!(shot_a.after_fire(), 12.5);
-        shot_a.release_population();
+        shot_a.retire_missile();
 
         assert_eq!(shot_a.flight().flight_time, 14);
         assert_eq!(shot_b.flight().flight_time, 35);
