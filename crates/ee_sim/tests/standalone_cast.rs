@@ -106,20 +106,32 @@ impl Session {
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
         }
+        if matches!(kind, TELEPORT | TIME_WARP) {
+            use ee_sim::units::player_objects::SelectedGroupHandle;
+            use ee_sim::world::group::{Group, GroupKind};
+
+            // Taking a unit off the map deselects it from both live groups.
+            let owner = player.as_handle();
+            let mut selection = || {
+                let group = Group { player: owner, kind: GroupKind::Selected, ..Default::default() };
+                SelectedGroupHandle::from_raw(world.groups_mut().alloc(group).to_raw() as usize)
+            };
+            player.objects.mActiveGroup = selection();
+            player.objects.mSelectedGroup = selection();
+            player.group_lists = Some(Default::default());
+            player.lists = Some(Box::default());
+            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
         if kind == TIME_WARP {
             spell.mLifeTime = 14.;
             spell.mDepartTime = 2;
             spell.mAwayTime = 5;
-            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
-            player.lists = Some(Box::default());
         }
         if kind == TELEPORT {
             spell.mLifeTime = 10.;
             spell.mHoldTime = 3;
             spell.mDamageShare = 0.5;
             spell.mPlacementRange = 0;
-            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
-            player.lists = Some(Box::default());
         }
         if matches!(kind, DROP_OBJECT | TELEPORT) {
             let effects = &world.shared.graphic_effects;
