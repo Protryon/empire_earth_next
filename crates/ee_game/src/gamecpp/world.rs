@@ -281,7 +281,6 @@ pub fn ee_gamecpp_world_init() {
         r.mShowCollisionSpheres = false;
         r.mBB9D = true;
         r.mMediaLoaded = false;
-        r.mCollisionDetectionFlags = 15;
     });
     super::stats_history::with(|s| s.reset());
 }
@@ -319,7 +318,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let (session, class_count) =
         owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
     if !ee_base::util::system::shutdown_in_progress() && map() != 0 {
-        super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random);
+        super::world_stats::ee_gamecpp_world_record_statistics(owner, w);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
         super::picker::lock_default(false);
@@ -397,7 +396,6 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     reset_active(owner, ee_sim::app::active::ActiveReset::default());
-    super::globals::set!(gCollisionDetectionUnit, 2000);
     set_calamity_helper(owner, 0);
     super::app_direct_ops::w_delete_influence();
     crate::gamecpp::records::with_world_fields_mut(|r| {
@@ -640,6 +638,17 @@ pub fn ee_gamecpp_world_remove_player(
     let Some(pl) = depart_player(owner, w, id, Some(won)) else {
         return;
     };
+    notify_departure(w, pl);
+}
+
+/// The simulation already removed the seat. Mirror the departure in the
+/// game's saved options before any cinematic or minimap callbacks.
+pub(crate) fn publish_departure(id: u32, player: u64) {
+    mark_options_out(id);
+    notify_departure(super::records::g_world(), player as P);
+}
+
+fn notify_departure(w: P, pl: P) {
     direct::end_cinematic();
     if pl == player(w, current() as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -1336,8 +1345,12 @@ pub fn ee_gamecpp_world_set_count(
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
 fn world_mark_out(arena: &mut ee_sim::World, w: P, id: u32) {
-    let entry = super::options_player_new();
     arena.player_by_handle_mut(player(w, id) as u64).expect("departing player").rts.mObserverMode = true;
+    mark_options_out(id);
+}
+
+fn mark_options_out(id: u32) {
+    let entry = super::options_player_new();
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);

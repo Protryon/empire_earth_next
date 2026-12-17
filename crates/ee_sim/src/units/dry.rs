@@ -737,16 +737,14 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_start_action(&mut self, unit: u32, action: i32) {
         self.log(&[START_ACTION, unit, action as u32]);
     }
-    fn unit_load_farm(&mut self, unit: u32) -> u32 {
-        let farm = self.game.unit_load_farm(unit);
+    fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>) -> u32 {
+        let farm = self.game.farm_route(unit, sites);
         self.log(&[LOAD_FARM, unit, farm]);
+        if farm != EE_UNIT_ID_NONE {
+            self.log(&[DROP_SITES, farm, u32::from(!sites.is_empty())]);
+            Self::log_ids(&mut self.log, sites);
+        }
         farm
-    }
-    fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
-        let found = self.game.farm_drop_sites(farm, out);
-        self.log(&[DROP_SITES, farm, u32::from(found)]);
-        Self::log_ids(&mut self.log, out);
-        found
     }
     fn can_take(&mut self, target: u32, unit: u32) -> bool {
         let r = self.game.can_take(target, unit);

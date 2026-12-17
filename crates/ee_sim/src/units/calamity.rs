@@ -340,9 +340,12 @@ fn id_or(held: Held, none: u32, host: &mut dyn CalamityHost) -> u32 {
 
 /// The checksum's part: the source's and target's ids, the tile and the technology.
 pub fn checksum(goal: u64, host: &mut dyn CalamityHost) -> i64 {
-    let c = state(host, goal);
-    let sum = id_or(c.source, 0, host)
-        .wrapping_add(id_or(c.target, 0, host))
+    checksum_of(state(host, goal), |held| id_or(held, 0, host))
+}
+
+pub(super) fn checksum_of(c: Cast, mut id: impl FnMut(Held) -> u32) -> i64 {
+    let sum = id(c.source)
+        .wrapping_add(id(c.target))
         .wrapping_add((c.x as u32).wrapping_add(c.y as u32).wrapping_add(c.technology as u32));
     i64::from(sum as i32)
 }

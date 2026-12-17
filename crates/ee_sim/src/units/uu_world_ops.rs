@@ -117,20 +117,18 @@ pub(super) fn step_aside(
 }
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
-pub fn editor_transport_takes<H: UuOps + ?Sized>(h: &mut H, player: u64, unit_type: i32) -> bool {
-    h.read(|r| {
-        let id = r.unit_under_mouse();
-        if id == -1 {
-            return false;
-        }
-        let carrier = r.world_unit(id);
-        let transport = if carrier != 0 { r.complex(carrier) } else { 0 };
-        transport != 0
-            && r.player(transport) == player
-            && r.transport_capacity(carrier) > 0
-            && r.cargo_room(transport) >= r.type_weight(unit_type)
-            && r.type_can_enter(transport, unit_type)
-    })
+pub fn editor_transport_takes(r: &mut impl Records, player: u64, unit_type: i32) -> bool {
+    let id = r.unit_under_mouse();
+    if id == -1 {
+        return false;
+    }
+    let carrier = r.world_unit(id);
+    let transport = if carrier != 0 { r.complex(carrier) } else { 0 };
+    transport != 0
+        && r.player(transport) == player
+        && r.transport_capacity(carrier) > 0
+        && r.cargo_room(transport) >= r.type_weight(unit_type)
+        && r.type_can_enter(transport, unit_type)
 }
 
 /// `EEPlanWall`'s new piece (its CreateUnit, shape, health, payment and paid flag, in the C++'s order)

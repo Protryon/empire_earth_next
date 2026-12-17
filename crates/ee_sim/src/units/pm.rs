@@ -91,7 +91,7 @@ pub struct EeUnitsPmTick {
     pub tick_time: f32,
     /// `mGameTime`
     pub game_time: i32,
-    /// `gCollisionPeriod`, `gWorld.mCollisionDetectionFlags`
+    /// Session collision interval and flags.
     pub collision_period: u32,
     pub detection_flags: u32,
     /// `gPhysicsModelsF` (world table entry 79: the trample's minimum squared distance), `kHeightEpsilon`
@@ -186,6 +186,36 @@ pub struct EeUnitsPmTile {
     pub height: f32,
 }
 
+/// Falling planes keep the unit's tile when sinking or moving off-map.
+/// Helicopters use the tile under their starting pose instead.
+pub struct AircraftFall {
+    pub plane: Option<u64>,
+    pub from: Ge3DPoint,
+    pub moved: bool,
+}
+
+impl AircraftFall {
+    pub(super) fn resolve(
+        &self,
+        at: &mut Ge3DPoint,
+        mut tile: impl FnMut(i32, i32) -> u64,
+        unit_tile: impl FnOnce(u64) -> u64,
+    ) -> u64 {
+        if self.moved {
+            let dest = tile(floor(at.x), floor(at.y));
+            if dest != 0 {
+                return dest;
+            }
+            at.x = self.from.x;
+            at.y = self.from.y;
+        }
+        match self.plane {
+            Some(obj) => unit_tile(obj),
+            None => tile(floor(self.from.x), floor(self.from.y)),
+        }
+    }
+}
+
 /// The landing model decides when the aircraft crosses sea level. The
 /// surface and velocity must then be resolved together on the live map.
 #[derive(Clone, Copy, Debug, Default)]
@@ -245,6 +275,35 @@ impl StepTile {
             return Self::Blocked;
         }
         Self::Open(tile.ai_value())
+    }
+}
+
+/// Land units use their cruise altitude while swimming. Descending aircraft
+/// always test against the mesh itself.
+pub enum GroundSurface {
+    Land { unit: u64, cruise_altitude: f32 },
+    Mesh,
+}
+
+/// A motion decision uses one generation of the pose and waypoint list.
+#[derive(Clone, Copy)]
+pub struct RouteLeg {
+    pub location: GeTransformation,
+    pub target: Ge3DPoint,
+    pub count: i32,
+    pub remaining: f32,
+}
+
+impl RouteLeg {
+    pub(super) fn read(unit: &crate::world::Unit) -> Option<Self> {
+        let path = unit.waypoints.as_deref()?;
+        let ([x, y, z], remaining) = path.path_start()?;
+        Some(Self {
+            location: unit.physical_model.location,
+            target: Ge3DPoint::new(x, y, z),
+            count: path.len() as i32,
+            remaining,
+        })
     }
 }
 
@@ -588,6 +647,7 @@ pub trait PmHost {
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
         let motion = self.motion(obj);
+        let leg = self.waypoint_leg(obj);
         let mut i = EeUnitsSpeedIn {
             speed: motion.speed,
             max_speed: motion.linear.max,
@@ -595,32 +655,20 @@ pub trait PmHost {
             inverse_accel: motion.linear.inverse_accel,
             yaw_rate: self.angular_velocity(obj).yaw,
             slope_penalty: if helicopter { 0. } else { motion.slope_penalty },
-            waypoints: self.waypoint_count(obj),
+            waypoints: leg.map_or(0, |l| l.count),
             ..Default::default()
         };
-        if i.waypoints >= 2 {
-            self.path_length(obj, &mut i.path_length);
+        if let Some(leg) = leg.filter(|l| l.count >= 2) {
+            i.path_length = leg.remaining;
         }
         i
     }
-    /// The beginning and destination of a single movement leg.
-    fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
-        let t = self.location(obj);
-        self.next_waypoint(obj).map(|target| (t, target))
-    }
-    /// `mWaypoints.size()`
-    fn waypoint_count(&mut self, obj: u64) -> i32;
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint>;
-    /// `mWaypoints.begin()->mLocation.GetZ()`
-    fn first_waypoint_z(&mut self, obj: u64) -> f32;
-    /// `GetPathLength(io)`
-    fn path_length(&mut self, obj: u64, io: &mut f32);
+    fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
     /// Recheck the selected graphic after a shuffle callback before advancing collision time.
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32);
-    /// `mTile`
-    fn tile_of(&mut self, obj: u64) -> u64;
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint>;
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64;
     fn motion_goal(&mut self, obj: u64) -> MotionGoal;
     /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint;
@@ -628,9 +676,6 @@ pub trait PmHost {
     /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
     fn resource_type(&mut self, unit: u64) -> u32;
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
-    /// the class's `HasArrived(unit, distance)`, the unit's `IsSwimming()`, `PlaceOnGround(p)`, the class's
-    /// `GetHeightAt(unit, p)`
-    fn is_swimming(&mut self, obj: u64) -> bool;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool);
@@ -659,14 +704,6 @@ pub trait PmHost {
         input.goal_kind = self.motion_goal(obj).kind;
         input
     }
-    fn collision_at_rest(&mut self, obj: u64) -> bool {
-        let class = self.class(obj);
-        let mut stopped = false;
-        self.with_cx(obj, &mut |cx| stopped = linear_rest(cx, class.max_velocity));
-        stopped
-            && self.angular_velocity(obj).yaw == 0.
-            && !(class.is_melee != 0 && self.motion_goal(obj).kind == GOAL_ATTACK_UNIT)
-    }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         let mut shuffle = false;
         if self.command_type(obj) == ACTION_IDLE {
@@ -683,22 +720,12 @@ pub trait PmHost {
         speed: f32,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush);
-    /// Apply the stored roll decay, returning the actual value written for tracing.
-    fn level_roll(&mut self, unit: u64, before: f32, elapsed: f32) -> f32;
+    /// A roll note may reenter before we inspect contact and rest state.
+    fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> AfterMotion;
     /// Contact handles in prepend order, detached from the world before collision callbacks.
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
-    /// Snapshot the roll and the collision predicates before any collision callback.
-    fn after_step_inputs(&mut self, obj: u64) -> (f32, bool, bool) {
-        let mut state = (0., false, false);
-        self.with_cx(obj, &mut |cx| state = (cx.mRoll, cx.mIsCollidable != 0, cx.mCollisionResolutionCount != 0.));
-        state.2 |= state.1 && self.contact_count(obj) > 0;
-        state
-    }
-    fn contact_count(&mut self, obj: u64) -> i32;
     /// 0: not a gate, 1: a gate the unit collides with, 2: a closed gate (`EEUCGate` and command not 0x3a99)
     fn contact_gate(&mut self, obj: u64) -> i32;
-    /// `gWorld.mMap->GetTile(x, y)` (an `RTSTile*`, 0: off the map)
-    fn tile(&mut self, x: i32, y: i32) -> u64;
     fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
@@ -707,10 +734,9 @@ pub trait PmHost {
     fn unbuilt_land_building(&mut self, unit: u64) -> bool;
     /// the map's `GetGroundPoint`, `GetTerrainPitch`, `GetTerrainRoll`; the terrain mesh's left, right, front and back
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint;
+    fn ground_point(&mut self, p: Ge3DPoint, surface: GroundSurface) -> Ge3DPoint;
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32);
-    fn edge_planes(&mut self) -> [Ge3DPlane; 4];
-    fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
+    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool;
     /// `EEAdjustDiveDepth(unit, io)`
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
     /// Apply terrain contact and emit splash, death and decal effects in that order.
@@ -1451,7 +1477,7 @@ pub(crate) fn accelerate_with(
         speed,
         max_speed,
         accel,
-        waypoints: c.h.waypoint_count(u.obj),
+        waypoints: c.h.waypoint_leg(u.obj).map_or(0, |l| l.count),
         ..Default::default()
     };
     let result = physics::accelerate(&i, distance, mode);
@@ -1594,8 +1620,8 @@ pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>,
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn finish_push(self, started_shuffle: bool, elapsed: f32) {
-        let Some(key) = self.key else { return };
+    pub(super) fn finish_push(&mut self, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
+        let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
             let model = super::cu_body::AnimationModel::read(self.world, self.handle);
             self.world.shared.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
@@ -1603,6 +1629,10 @@ impl super::step::UnitStep<'_> {
         if let Some(u) = self.world.units_mut().get_mut(key) {
             finish_push(&mut u.complex, frame, elapsed);
         }
+        if !on_ground {
+            return None;
+        }
+        Some(position(&self.world.units().get(key).map(|u| u.physical_model.location).unwrap_or_default()))
     }
 }
 
@@ -1652,10 +1682,8 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                     stopped = true;
                 }
             }
-            c.h.finish_push(u.obj, started_shuffle, c.t.tick_time);
-            if on_ground && !c.h.is_swimming(u.obj) {
-                let location = c.h.location(u.obj);
-                c.h.place_on_ground(u.obj, position(&location));
+            if let Some(at) = c.h.finish_push(u.obj, started_shuffle, c.t.tick_time, on_ground) {
+                c.h.place_on_ground(u.obj, at);
             }
             c.h.refresh_transformation(u.obj);
         } else {
@@ -1670,34 +1698,92 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
     clear_push(c, u);
 }
 
-/// `EEPhysicsModel::AfterStep`: the roll levelled (motion.rs over the store), then the collisions resolved
-/// (`Collide`, `Move`) unless the unit rests with no push; a resting or non-collidable unit's collision time cleared.
-pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let (before, mut collidable, mut needs_resolution) = c.h.after_step_inputs(u.obj);
-    if before != 0.0 {
-        let step = c.t.tick_seconds;
-        let after = c.h.level_roll(u.obj, before, step);
-        if c.h.noting() {
-            c.note(NOTE_ROLL, u, &[bits(before), bits(step), bits(after)]);
-        }
-        // A roll write or diagnostic callback may have changed contacts.
-        (_, collidable, needs_resolution) = c.h.after_step_inputs(u.obj);
-    }
-    if !needs_resolution {
-        return;
+#[derive(Debug, PartialEq)]
+pub enum AfterMotion {
+    Roll { before: f32, after: f32 },
+    Done,
+    StopShuffle,
+    Resolve,
+}
+
+/// The stationary melee attack exemption must use the current goal after
+/// the roll note. A non-collidable unit never stops the idle shuffle here.
+pub(super) fn collision_outcome(
+    cx: &EeUnitsComplexUnitFields,
+    contacts: bool,
+    speed: f32,
+    yaw: f32,
+    attacking: impl FnOnce() -> bool,
+    idle: impl FnOnce() -> bool,
+) -> (AfterMotion, bool) {
+    let collidable = cx.mIsCollidable != 0;
+    if cx.mCollisionResolutionCount == 0. && !(collidable && contacts) {
+        return (AfterMotion::Done, false);
     }
     if collidable {
-        if c.h.collision_at_rest(u.obj) {
-            wr!(c, u, mCollisionResolutionCount, 0.0);
-            if c.h.idle_shuffle(u.obj) {
-                c.h.set_animation(u.obj, 7, -1, true);
-            }
-        } else {
-            collide(c, k, u);
-            move_unit(c, k, u);
+        if !linear_rest(cx, speed) || yaw != 0. || attacking() {
+            return (AfterMotion::Resolve, false);
         }
-    } else {
-        wr!(c, u, mCollisionResolutionCount, 0.0);
+        if cx.mAnimation == 0xd && idle() {
+            return (AfterMotion::StopShuffle, true);
+        }
+    }
+    (AfterMotion::Done, true)
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn after_motion(self, roll_elapsed: Option<f32>) -> AfterMotion {
+        let Some((unit, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
+            return AfterMotion::Done;
+        };
+        let cx = &unit.complex;
+        let before = cx.mRoll;
+        if let Some(elapsed) = roll_elapsed.filter(|_| before != 0.) {
+            return AfterMotion::Roll { before, after: self.level_roll(before, elapsed) };
+        }
+        let (action, clear) = collision_outcome(
+            cx,
+            !unit.contacts().is_empty(),
+            class.map_or(0., |c| c.fields.mMaxVelocity),
+            cx.mAngularVelocity.yaw,
+            || {
+                class.is_some_and(|c| c.fields.mIsMelee)
+                    && cx.mGoalState.is_some_and(|id| {
+                        super::goal_obj::goal_kind_at_in(self.world, id.to_raw() as usize) == GOAL_ATTACK_UNIT
+                    })
+            },
+            || {
+                crate::world::UnitView::from_world_handle(self.world, self.handle)
+                    .is_some_and(|v| v.command_type() == ACTION_IDLE)
+            },
+        );
+        if clear {
+            if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                unit.complex.mCollisionResolutionCount = 0.;
+            }
+        }
+        action
+    }
+}
+
+/// Level the roll once, then refresh contacts after any diagnostic callback.
+pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+    let step = c.t.tick_seconds;
+    let mut elapsed = Some(step);
+    loop {
+        match c.h.after_motion(u.obj, elapsed.take()) {
+            AfterMotion::Roll { before, after } => {
+                if c.h.noting() {
+                    c.note(NOTE_ROLL, u, &[bits(before), bits(step), bits(after)]);
+                }
+            }
+            AfterMotion::Done => return,
+            AfterMotion::StopShuffle => return c.h.set_animation(u.obj, 7, -1, true),
+            AfterMotion::Resolve => {
+                collide(c, k, u);
+                return move_unit(c, k, u);
+            }
+        }
     }
 }
 
@@ -1765,8 +1851,6 @@ fn push_moving_base(
     let mut ot = 0.0f32;
     let mut sign = 1.0f32;
     let mut other_sign = 1.0f32;
-    let mut other_left = 0.0f32;
-    let mut left = 0.0f32;
     let location = own.location;
     let mut direction = forward(&location);
     let other_location = other.location;
@@ -1823,12 +1907,8 @@ fn push_moving_base(
     if near || (crossing && t < 0.75 && ot < 0.75) {
         if other_speed <= speed && !near && other.max_velocity > 0.0 {
             if own.velocity > 0.0 && other.velocity > 0.0 && other_speed == speed {
-                if c.h.waypoint_count(o.obj) > 0 {
-                    c.h.path_length(o.obj, &mut other_left);
-                }
-                if c.h.waypoint_count(u.obj) > 0 {
-                    c.h.path_length(u.obj, &mut left);
-                }
+                let other_left = c.h.waypoint_leg(o.obj).map_or(0., |l| l.remaining);
+                let left = c.h.waypoint_leg(u.obj).map_or(0., |l| l.remaining);
                 if left > other_left || (other_left == left && unit_id(c, o) < unit_id(c, u)) {
                     let v = own.velocity * 0.25;
                     set_velocity(c, u, v);
@@ -2038,32 +2118,49 @@ fn clip_edge(plane: &Ge3DPlane, move_line: &mut Ge3DLine, io: &mut Ge3DPoint, sx
 /// `EEPhysicsModel::ClipStep`: the new location kept on the map (a move off the map undone; one through the
 /// terrain's edge planes cut back and slid inside); false when the move was changed.
 pub(crate) fn clip_step_base(c: &mut Ctx, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+    if mv.x == 0. && mv.y == 0. && mv.z == 0. {
+        return true;
+    }
+    c.h.clip_to_map(mv, io)
+}
+
+pub(super) fn undo_step(mv: GeVector, io: &mut Ge3DPoint) -> bool {
+    *io = Ge3DLine { start: *io, direction: mv }.point_at(-1.);
+    false
+}
+
+/// Grid membership comes from the active map. Only consult the published
+/// terrain for moves that end on the active grid.
+pub(super) fn clip_to_map(
+    mv: GeVector,
+    io: &mut Ge3DPoint,
+    valid: impl Fn(i32, i32) -> bool,
+    edges: impl FnOnce() -> [Ge3DPlane; 4],
+) -> bool {
     let x = floor(io.x);
     let y = floor(io.y);
     let mut result = true;
-    if mv.x != 0.0 || mv.y != 0.0 || mv.z != 0.0 {
-        let mut move_line = Ge3DLine { start: *io, direction: mv };
-        if c.h.tile(x, y) != 0 {
-            let planes = c.h.edge_planes();
-            if c.h.tile(x - 1, y - 1) == 0 {
-                if clip_edge(&planes[0], &mut move_line, io, 1.0, 1.0, true) {
-                    result = false;
-                }
-            } else if c.h.tile(x + 1, y + 1) == 0 && clip_edge(&planes[1], &mut move_line, io, -1.0, -1.0, true) {
+    let mut move_line = Ge3DLine { start: *io, direction: mv };
+    if valid(x, y) {
+        let planes = edges();
+        if !valid(x - 1, y - 1) {
+            if clip_edge(&planes[0], &mut move_line, io, 1.0, 1.0, true) {
                 result = false;
             }
-            if c.h.tile(x - 1, y + 1) == 0 {
-                if clip_edge(&planes[2], &mut move_line, io, 1.0, -1.0, false) {
-                    result = false;
-                }
-            } else if c.h.tile(x + 1, y - 1) == 0 && clip_edge(&planes[3], &mut move_line, io, -1.0, 1.0, false) {
-                result = false;
-            }
-        } else {
-            *io = move_line.point_at(-1.0);
+        } else if !valid(x + 1, y + 1) && clip_edge(&planes[1], &mut move_line, io, -1.0, -1.0, true) {
             result = false;
         }
+        if !valid(x - 1, y + 1) {
+            if clip_edge(&planes[2], &mut move_line, io, 1.0, -1.0, false) {
+                result = false;
+            }
+        } else if !valid(x + 1, y - 1) && clip_edge(&planes[3], &mut move_line, io, -1.0, 1.0, false) {
+            result = false;
+        }
+    } else {
+        return undo_step(mv, io);
     }
+
     result
 }
 
@@ -2081,8 +2178,8 @@ impl EeUnitsPmTick {
                 out.tick_time = p.mTickTime;
                 out.game_time = p.mGameTime;
             }
-            out.detection_flags = view.fields().get().mCollisionDetectionFlags as u32;
         }
+        out.detection_flags = world.collision_settings.flags();
         out.collision_period = world.collision_period;
         out.trample_min = super::pm_flight::trample_min(world);
         out.height_epsilon = 0.01; // kHeightEpsilon

@@ -10,7 +10,6 @@
 //! are `unsigned long` and wrap as the C++'s did; the countdown is the C++'s unsigned arithmetic.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_sim::app::teams_ffi;
 use ee_sim::tech::civ_session::Upgrade;
 use ee_sim::tech::civilization::{apply_all, reapply, UpgradeBudget, EE_TECH_CIV_DEFERRED_INDEX};
 
@@ -167,76 +166,24 @@ pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::Game
 // ---- the wonder victory of the world's team `team` (were EEVCWonder's and EEVictoryCondition's, each team's
 // condition object: its state was the team; the teams are ee_sim app teams_ffi.rs's)
 
-/// The countdown's winning entry: the standing wonders (time, player) sorted, the one completing the count.
-pub fn winning_entry(mut entries: Vec<(u32, u32)>, needed: u32) -> (u32, u32) {
-    entries.sort();
-    entries[needed as usize - 1]
-}
-
-/// The seconds left: the victory time less the seconds since the winning wonder (the C++'s unsigned arithmetic),
-/// at least 0.
-pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
-    let left = (victory_time as u32).wrapping_sub(game_time.wrapping_sub(built) / 1000) as i32;
-    if left <= 0 {
-        0
-    } else {
-        left as u32
-    }
-}
-
-/// Ordered HUD rows. The caller sorts equal remaining times stably by team.
+/// Ordered HUD rows. Team eligibility and countdown arithmetic are shared
+/// with the simulation's result phase.
 #[cfg(not(test))]
 pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell) -> Vec<(i64, u32)> {
     let needed = crate::gamecpp::records::world_fields().mNumberOfWondersToWin;
     if needed == 0 {
         return Vec::new();
     }
-    owner
-        .inspect(std::panic::Location::caller(), |world| teams_ffi::snapshot_with_wonders(world, needed))
-        .standings
-        .into_iter()
-        .filter_map(|team| {
-            let (winner, seconds) = countdown(team.wonders, needed);
-            (winner != 0).then_some((winner as i64, seconds))
-        })
-        .collect()
-}
-
-fn countdown(entries: Vec<(u32, u32)>, needed: u32) -> (usize, u32) {
-    if needed != 0 && entries.len() >= needed as usize {
-        let (time, player) = winning_entry(entries, needed);
-        let left = seconds_left(
-            ee_data::tables::ee_data_world_entry(
-                ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32,
-            )
-            .mLongValue as i32,
-            (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as u32,
-            time,
-        );
-        (crate::gamecpp::records::g_player(player as usize), left)
-    } else {
-        (0, 0)
-    }
-}
-
-/// `EETeam::GetVictoryState` (`EEVCWonder`'s): 1 (won) when the team's countdown has run out, outside cinematics.
-pub(crate) fn wonder_standings(owner: &crate::sim_world::WorldCell) -> Vec<(i64, Vec<u64>)> {
-    let fields = crate::gamecpp::records::world_fields();
-    let needed = if fields.mInCinematic { 0 } else { fields.mNumberOfWondersToWin };
-    if needed == 0 {
-        return Vec::new();
-    }
-    let snapshot =
-        owner.inspect(std::panic::Location::caller(), |world| teams_ffi::snapshot_with_wonders(world, needed));
-    snapshot
-        .standings
-        .into_iter()
-        .filter_map(|team| {
-            let (player, remaining) = countdown(team.wonders, needed);
-            (player != 0 && remaining == 0)
-                .then(|| (1, snapshot.teams[team.team_index].iter().copied().map(u64::from).collect()))
-        })
-        .collect()
+    let time_ms = crate::gamecpp::records::g_physics_saved().mGameTime as u32;
+    owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
+            .into_iter()
+            .filter_map(|(_, slot, seconds)| {
+                let player = crate::gamecpp::records::g_player(slot as usize);
+                (player != 0).then_some((player as i64, seconds))
+            })
+            .collect()
+    })
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
@@ -300,20 +247,5 @@ mod tests {
         assert!(civ.mDeferredUpgrades.as_slice().is_empty());
         assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (0, 0));
         assert!(civ.mNoPointsAdded && civ.mUnchanged);
-    }
-
-    #[test]
-    fn the_winning_wonder_is_the_counts_by_time_then_player() {
-        let entries = vec![(5000, 3), (1000, 2), (1000, 1), (9000, 2)];
-        assert_eq!(winning_entry(entries.clone(), 1), (1000, 1));
-        assert_eq!(winning_entry(entries.clone(), 2), (1000, 2));
-        assert_eq!(winning_entry(entries, 3), (5000, 3));
-    }
-
-    #[test]
-    fn the_countdown_is_unsigned_and_stops_at_zero() {
-        assert_eq!(seconds_left(600, 70_000, 10_000), 540);
-        assert_eq!(seconds_left(600, 700_000, 10_000), 0);
-        assert_eq!(seconds_left(0, 1_000, 1_000), 0);
     }
 }

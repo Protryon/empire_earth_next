@@ -59,6 +59,29 @@ async fn sign_up(client: &LobbyClient, name: &str) {
     client.create_account(&request).await.unwrap();
 }
 
+/// The next event matching `wanted` (other items skipped) within `wait`, or `None`.
+async fn next_event_within<T>(
+    events: &mut EventStream,
+    wait: Duration,
+    mut wanted: impl FnMut(&Event) -> Option<T>,
+) -> Option<T> {
+    tokio::time::timeout(wait, async {
+        loop {
+            match events.next().await.expect("the stream ended") {
+                EventItem::Event { event, .. } => {
+                    if let Some(found) = wanted(&event) {
+                        return found;
+                    }
+                }
+                EventItem::Ended(error) => panic!("the stream ended: {error:?}"),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .ok()
+}
+
 /// The next event matching `wanted` (other items skipped), within 10 s.
 async fn next_event<T>(events: &mut EventStream, mut wanted: impl FnMut(&Event) -> Option<T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -121,15 +144,29 @@ async fn rooms_chat_and_a_game_from_hosting_to_launch() {
     bob.join_room(&room.id, None).await.unwrap();
     let members = alice.room_members(&room.id).await.unwrap();
     assert_eq!(members.len(), 2, "{members:?}");
-    alice.send_room_message(&room.id, "hello Bob").await.unwrap();
-    let line = next_event(&mut bob_events, |event| match event {
+    // The streams open in the background and a first connection replays nothing, so the line is said again until
+    // both streams have it (then both are open for the steps after).
+    let room_line = |event: &Event| match event {
         Event::Chat(chat) if chat.room_id.as_ref() == Some(&room.id) => Some(chat.line.clone()),
         _ => None,
-    })
-    .await;
+    };
+    let (mut to_bob, mut to_alice) = (None, None);
+    for _ in 0..50 {
+        alice.send_room_message(&room.id, "hello Bob").await.unwrap();
+        if to_bob.is_none() {
+            to_bob = next_event_within(&mut bob_events, Duration::from_millis(200), room_line).await;
+        }
+        // the sender receives its own line too
+        if to_alice.is_none() {
+            to_alice = next_event_within(&mut alice_events, Duration::from_millis(200), room_line).await;
+        }
+        if to_bob.is_some() && to_alice.is_some() {
+            break;
+        }
+    }
+    let line = to_bob.expect("Bob's stream never had the line");
+    assert!(to_alice.is_some(), "Alice's stream never had her own line");
     assert_eq!((line.from.name.as_str(), line.text.as_str()), ("Alice", "hello Bob"));
-    // the sender receives its own line too
-    next_event(&mut alice_events, |event| matches!(event, Event::Chat(_)).then_some(())).await;
 
     // Alice hosts; Bob finds the game and joins it
     let create = CreateGame {

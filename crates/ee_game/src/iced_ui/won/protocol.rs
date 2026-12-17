@@ -85,9 +85,9 @@ pub struct ProtocolLobby<B> {
     users: Ids,
     rooms: Ids,
     games: Ids,
-    /// chat lines before this many are cleared (`/clear`)
-    chat_cleared: usize,
-    staging_chat_cleared: usize,
+    /// chat lines numbered ([`Chat::seq`]) below these are cleared (`/clear`)
+    chat_cleared: u64,
+    staging_chat_cleared: u64,
 }
 
 impl<B: LobbyBackend> ProtocolLobby<B> {
@@ -107,12 +107,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         }
     }
 
-    #[cfg(test)]
     pub fn backend(&self) -> &B {
         &self.backend
     }
 
-    #[cfg(test)]
+    /// The backend, for what only it offers (the LAN lobby's host and join, `lan_protocol.rs`).
     pub fn backend_mut(&mut self) -> &mut B {
         &mut self.backend
     }
@@ -269,7 +268,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             })
             .collect();
         let chat: Vec<wi::WonChatEntry> =
-            state.chat.iter().skip(self.chat_cleared).map(|c| chat_entry(c, me.as_ref())).collect();
+            state.chat.iter().filter(|c| c.seq >= self.chat_cleared).map(|c| chat_entry(c, me.as_ref())).collect();
         let reply_target = state
             .chat
             .iter()
@@ -390,7 +389,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     self.send(LobbyAction::Whisper { to, text });
                 }
             }
-            A::ClearChat => self.chat_cleared = self.state().chat.len(),
+            A::ClearChat => self.chat_cleared = cleared_after(&self.state().chat, self.chat_cleared),
             A::AddFriend(target) => self.friend(target.user_id, true),
             A::ToggleIgnore { target, ignored } => {
                 if let Some(user) = self.user(target.user_id) {
@@ -418,23 +417,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 }
             }
             A::Friend(InternetFriendAction::Refresh) => {}
-            // the service has no moderators' tools, quick play, account help pages, credits, WON account options,
-            // server presets or chat commands of WON's
-            A::Settings(_)
-            | A::Preset(_)
-            | A::OpenCredits
-            | A::CloseCredits
-            | A::Inspect(..)
-            | A::OpenAccountHelp(_)
-            | A::RequestHelp(..)
-            | A::ReloadDocuments
-            | A::QuickPlay(_)
-            | A::OpenLoginHelp
-            | A::ReturnToGame
-            | A::ChatCommand(_)
-            | A::AdminAction { .. }
-            | A::RefreshBadUsers
-            | A::RemoveBadUser(_) => {}
+            // the service has no server presets, game details, staging tab or chat commands of WON's
+            A::Preset(_) | A::Inspect(..) | A::ReturnToGame | A::ChatCommand(_) => {}
         }
         None
     }
@@ -612,10 +596,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             custom_civs_allowed: flag("custom_civs_allowed", d.custom_civs_allowed),
             victory_allowed: flag("victory_allowed", d.victory_allowed),
         };
+        let cleared = self.staging_chat_cleared;
         let chat = state
             .staging_chat
             .iter()
-            .skip(self.staging_chat_cleared)
+            .filter(|c| c.seq >= cleared)
             .map(|c| {
                 let line = &c.line;
                 let whisper = match (line.scope, &c.to) {
@@ -646,7 +631,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             map_types,
             colors,
             local_player_id: me_number,
-            local_player_name: state.account.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+            local_player_name: state.my_name().unwrap_or_default().to_owned(),
             is_host: me.as_ref() == Some(&host),
             slots,
             observers,
@@ -745,7 +730,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             A::SendTeamChat(text) => Some(LobbyAction::StagingChat { text, team_only: true }),
             A::SendWhisper { target, text } => self.user(target.user_id).map(|to| LobbyAction::Whisper { to, text }),
             A::ClearChat { .. } => {
-                self.staging_chat_cleared = self.state().staging_chat.len();
+                self.staging_chat_cleared = cleared_after(&self.state().staging_chat, self.staging_chat_cleared);
                 None
             }
             A::SetReady(ready) => Some(LobbyAction::SetReady(ready)),
@@ -759,8 +744,21 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             | A::Browse(_)
             | A::AnswerJoin { .. } => None,
         };
-        if let Some(action) = action {
+        if let Some(mut action) = action {
+            if let LobbyAction::SetSettings(patch) = &mut action {
+                self.keep_file(patch);
+            }
             self.send(action);
+        }
+    }
+
+    /// A settings patch keeps the room's scenario or saved game (the patch's `file` and `fileName` are always sent:
+    /// null would clear them), unless it changes the game type.
+    fn keep_file(&self, patch: &mut ApiSettings) {
+        let Some(current) = self.state().staging.as_ref().map(|staging| &staging.settings) else { return };
+        if patch.mode.is_none() || patch.mode == current.mode {
+            patch.file.clone_from(&current.file);
+            patch.file_name.clone_from(&current.file_name);
         }
     }
 
@@ -813,6 +811,12 @@ fn friend_status(user: &UserSummary) -> FriendStatus {
         Presence::InRoom => FriendStatus::InChat,
         Presence::InStaging | Presence::InGame => FriendStatus::InGame,
     }
+}
+
+/// The `/clear` mark that hides every line of `chat` (by number, so the log dropping its oldest lines at its cap
+/// does not hide the lines after); `mark` when there is nothing to clear.
+fn cleared_after(chat: &[Chat], mark: u64) -> u64 {
+    chat.last().map_or(mark, |last| mark.max(last.seq + 1))
 }
 
 fn chat_entry(chat: &Chat, me: Option<&Id>) -> wi::WonChatEntry {

@@ -191,7 +191,7 @@ pub fn display_clear() {
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
 pub fn ee_gamecpp_enumerate_display_devices() {
     let mut last = EeGamecppVideoMode {
-        pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32,
+        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8 as u32,
         ..EeGamecppVideoMode::default()
     };
     use ee_render::ge::rastobj::{active, list};
@@ -364,10 +364,9 @@ pub fn ee_gamecpp_make_click_effect(
     let mut handle: u32 = 0;
     crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
     let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-    let record = *super::records::at_head_mut(flare, 0);
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let id = super::records::player_rts(local).mPlayerID;
-    super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
+    super::fx_world::ee_gamecpp_fw_set_local(flare, id as i32);
 }
 
 /// `gWorld.mMap`.

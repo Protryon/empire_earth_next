@@ -185,3 +185,21 @@ fn recording_tribute_keeps_resource_totals_even_when_series_updates_are_suppress
     SeriesChange::Lower(5).record(&mut player, 0x11, 202, 0);
     assert_eq!(player.stats_store.last(0x11), 7);
 }
+
+#[test]
+fn saved_group_resets_share_recording_rules_and_support_staged_players() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::default());
+    let mut state = RecordContext { shutdown: true, loading: true, editor: true, game_screen_active: false };
+    assert_eq!(state.flags(), EE_UNITS_STATS_SHUTDOWN);
+    state.saved_group_reset(&mut world, player, 1);
+    state.shutdown = false;
+    assert_eq!(state.flags(), EE_UNITS_STATS_LOADING);
+    state.saved_group_reset(&mut world, player, 2);
+    state.loading = false;
+    assert_eq!(state.flags(), EE_UNITS_STATS_EDITOR);
+    state.saved_group_reset(&mut world, player, 3);
+    state.game_screen_active = true;
+    state.saved_group_reset(&mut world, player, 4);
+    assert_eq!(world.player_by_handle(player).unwrap().stats_store.series[0x15].points, [p(1, 4)]);
+}

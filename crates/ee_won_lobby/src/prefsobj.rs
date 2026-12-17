@@ -163,15 +163,6 @@ impl EeWonLobbyPrefs {
             self.set_flag(F::UserDirty, true);
         }
     }
-    /// `LobbySetLastRoom`: a new server or room marks the user's settings changed.
-    pub fn set_last_room(&mut self, server: &[u8], room: &[u8]) {
-        if server == self.text(EeWonPrefsText::LastServerName) && room == self.text(EeWonPrefsText::LastRoomName) {
-            return;
-        }
-        self.set_text(EeWonPrefsText::LastServerName, server);
-        self.set_text(EeWonPrefsText::LastRoomName, room);
-        self.set_flag(F::UserDirty, true);
-    }
 
     /// `RestoreDefaults` (0x75c720): no last server or room, the Quick Play tab for a logged-in user or the LAN tab
     /// for the LAN user, every option on but anonymity, the port 8585, the speed 25, the default adapter. Returns
@@ -287,12 +278,7 @@ mod tests {
         p.restore_defaults(b"Q", b"L");
         p.after_restore(old);
         assert!(p.flag(F::GlobalDirty) && p.flag(F::UserDirty));
-        // the last room and the tab
-        p.set_flag(F::UserDirty, false);
-        p.set_last_room(b"", b"");
-        assert!(!p.flag(F::UserDirty));
-        p.set_last_room(b"s", b"");
-        assert!(p.flag(F::UserDirty));
+        // the tab
         p.set_flag(F::UserDirty, false);
         p.change_tab_select(b"L");
         assert!(!p.flag(F::UserDirty));

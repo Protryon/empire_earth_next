@@ -8,28 +8,8 @@ use std::sync::{Arc, Mutex};
 use ee_lobby_api::{Event, Id};
 use tokio::sync::broadcast;
 
-/// Who an event is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Audience {
-    /// Every signed-in stream.
-    Everyone,
-    /// The streams of these accounts.
-    Accounts(Vec<Id>),
-}
-
-impl Audience {
-    /// One account.
-    pub fn account(id: &Id) -> Self {
-        Self::Accounts(vec![id.clone()])
-    }
-
-    pub fn includes(&self, account: &Id) -> bool {
-        match self {
-            Self::Everyone => true,
-            Self::Accounts(accounts) => accounts.contains(account),
-        }
-    }
-}
+/// Who an event is for (`ee_lobby_rooms`' type: the games' rules address their events with it).
+pub use ee_lobby_rooms::Audience;
 
 /// A published event: its sequence number (the SSE `id`), its audience and the event.
 #[derive(Debug)]

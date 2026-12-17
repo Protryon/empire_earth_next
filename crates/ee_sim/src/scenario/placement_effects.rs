@@ -536,6 +536,11 @@ impl UnitMutation for PlacementStep<'_, '_> {
     type Output = Option<PlacementAction>;
 
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        // Enabling the unit may have replaced its complex root. Restore
+        // permissions on the same part used to start this placement.
+        if matches!(self.phase, PlacementPhase::Assign(_) | PlacementPhase::Depart(Departure::Begin)) {
+            super::unit_effects::TaskPermissions.apply(world, unit);
+        }
         let manager = match self.phase {
             PlacementPhase::Assign(_) | PlacementPhase::Begin(_) | PlacementPhase::Found(_) => {
                 super::world_views::published_manager(self.view)

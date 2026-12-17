@@ -765,10 +765,26 @@ pub(super) fn capture_minute(token: &ee_sim::world::WorldRead, shared: &ee_sim::
     ee_sim::app::sight_capture::whole(token, Some(recording), SIGHT_SNAPSHOT, 0, || {});
 }
 
+/// One automatic dismissal per communications tick, using the same ordered
+/// acceptance as the HUD without needing a UI queue or timer.
 pub(super) fn close_scenario_dialog() {
-    if h(O::DialogShowing, 0, &[]) != 0 {
-        h(O::ShowDialogMessage, 0, &[]);
+    if !gc::globals::get!(gScenarioSimDialogs) {
+        return;
     }
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let Some(view) = scope.view() else { return };
+        let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
+        else {
+            return;
+        };
+        let owner = scope.owner.expect("live scenario owner");
+        let id = owner.inspect(std::panic::Location::caller(), |world| {
+            world.scenario().manager(mid).and_then(|m| m.fields.mShowingDialog)
+        });
+        if let Some(id) = id {
+            crate::physics::show_dialog(owner, view, id);
+        }
+    });
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.

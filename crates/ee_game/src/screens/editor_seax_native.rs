@@ -19,7 +19,7 @@ use ee_base::math::types::GeTransformation;
 mod sys {
 
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
-    pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
+    pub(crate) use ee_render::gfx::manager_obj::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::units::cls_level::LevelSite;
     pub(crate) use ee_sim::units::player_rest::CloakChange;
     pub(crate) use ee_sim::units::ucn_noted::facing_quarter_in;

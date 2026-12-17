@@ -378,19 +378,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             gc::globals::set!(gScenarioSimDialogs, a[0] != 0);
             0
         }
-        O::DialogShowing => {
-            let sm = crate::gamecpp::records::world_fields().mScenarioManager as usize;
-            i64::from(
-                gc::globals::get!(gScenarioSimDialogs)
-                    && ee_sim::ids::ScenarioManagerId::from_raw(sm as u64)
-                        .and_then(|mid| {
-                            owner.inspect(std::panic::Location::caller(), |world| {
-                                world.scenario().manager(mid).map(|mgr| mgr.fields.mIsShowingDialog)
-                            })
-                        })
-                        .unwrap_or(false),
-            )
-        }
         O::DmCxWpCount => {
             if p == 0 {
                 return Some(0);
@@ -749,7 +736,6 @@ mod tests {
             EeSimDriverSim::DmCxQueues,
             EeSimDriverSim::DmCxQueueSize,
             EeSimDriverSim::DmCxGoal,
-            EeSimDriverSim::DialogShowing,
         ] {
             assert_eq!(sim_direct(op, 0, &zeros, &fzeros), Some(0), "sim_direct({op:?})");
         }

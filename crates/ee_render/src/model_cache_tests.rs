@@ -3,14 +3,14 @@
 //! commit that added the cache, fixtures and retail models, until the GE model went.)
 
 use super::*;
-use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons};
+use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons, ModelError};
 use crate::renderer::model_store::ModelDrawState;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 /// A two-level model with two frames and a second level of detail, and its one sub-model with two frames.
 fn tank() -> CemModel {
     let child_cem = CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 1 }),
         name: b"turret_sub".to_vec(),
         center: vec![0.5, 0.25, 1.0],
@@ -55,7 +55,7 @@ fn tank() -> CemModel {
     };
 
     CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 2, frame: 2, sub_model: 1, lod: 2 }),
         name: b"tank_root".to_vec(),
         center: vec![0.1, 0.2, 0.3],
@@ -241,7 +241,7 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     for h in [root, child, grandchild] {
         assert!(!cache.collision_id(h).is_null());
     }
-    assert_eq!(cache.remove(root), OK);
+    assert_eq!(cache.remove(root), Ok(()));
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn simulation_placements_share_renderer_references_and_collision_ids() {
     let mut slot = None;
     assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
     assert_eq!(cache.references(root), 2);
-    assert_eq!(cache.remove_all(), managers::IN_USE);
+    assert_eq!(cache.remove_all(), Err(RemoveError::InUse));
     cache.reference(root);
     assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
     assert_eq!(cache.references(root), 3);
@@ -320,7 +320,7 @@ fn cache_teardown_drains_simulation_releases_even_without_a_frame() {
     world.shared.models.dereference(first);
     assert!(!cache.is_live(first));
     assert!(cache.is_live(second));
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(second));
     assert!(cache.draws.lock().is_empty());
     assert!(cache.table.take_retired().is_empty());
@@ -342,7 +342,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.dereference(root);
     assert_eq!(cache.references(root), 2);
     // held by a record: the cache keeps it
-    assert_eq!(cache.remove_all(), managers::IN_USE);
+    assert_eq!(cache.remove_all(), Err(RemoveError::InUse));
     assert!(cache.is_live(root));
     cache.dereference(root);
     assert!(!cache.is_live(root) && !cache.is_live(child));
@@ -360,7 +360,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.reference(child);
     cache.dereference(child);
     assert!(cache.is_live(child) && cache.is_live(again));
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(again));
 }
 
@@ -369,7 +369,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
 fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let cache = ModelCache::new();
     let owner = ee_sim::World::new();
-    let refused = CemModel { result: 9, ..hierarchy() };
+    let refused = CemModel { result: Err(ModelError::Refused), ..hierarchy() };
     assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), None);
     let b = cache.store(&owner.shared.collision, b"b", &hierarchy(), &[]).unwrap();
     let a = cache.store(&owner.shared.collision, b"a", &hierarchy(), &[]).unwrap();
@@ -380,7 +380,7 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let b_at = text.find("The b model file is loaded in memory with a reference count of 2.").unwrap();
     assert!(a_at < b_at);
     cache.dereference(b);
-    assert_eq!(cache.remove_all(), OK);
+    assert_eq!(cache.remove_all(), Ok(()));
     assert!(!cache.is_live(a) && !cache.is_live(b));
 }
 
@@ -401,5 +401,5 @@ fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
     assert_eq!(frame(0)[2].uv, [0.0, 1.25]);
     // frame 2's source is past the frames: no array, default vertices
     assert_eq!(frame(2), vec![ModelVertex::default(); 3]);
-    assert_eq!(cache.remove(root), OK);
+    assert_eq!(cache.remove(root), Ok(()));
 }

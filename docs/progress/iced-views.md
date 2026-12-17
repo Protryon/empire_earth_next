@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 112
-- **Covered by live parity milestone**: 99
-- **Explicitly excluded (with reason)**: 13
-- **Backed by snapshot golden**: 111/112
+- **Total reachable iced views**: 104
+- **Covered by live parity milestone**: 98
+- **Explicitly excluded (with reason)**: 6
+- **Backed by snapshot golden**: 103/104
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -84,17 +84,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `editor_hidden_ui` | `editor_triggers` | — | Scenario Editor — Hide UI State | `iced:editor-hidden-ui` | `scenario_editor_hidden_ui` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `won_internet_root` | `won_internet` | 31 | WON Root / Multiplayer Entry Screen (Init Failed: no WON server reachable) | `won:host-lobby-open` (+ `won:joiner-lobby-open`) | `won_internet_root_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | `won:host-internet-login` | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_login_help` | `won_internet` | 31 | WON Internet — Login Help | — | `won_login_help_1024x768` | `won_internet_tests::login_help_opens_the_local_page_without_requesting_terms` | The frozen original login capture shows announcements. No original Login Help page was captured before the legacy renderer was removed. |
-| `won_internet_lost_username` | `won_internet` | 31 | WON Internet — Lost Username | — | `won_login_lost_username_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed. |
-| `won_internet_lost_password` | `won_internet` | 31 | WON Internet — Lost Password | — | `won_login_lost_password_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed. |
 | `won_internet_create_account` | `won_internet` | 36 | WON Internet — Create Account Screen | `won:host-internet-create-account` | `won_internet_create_account_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | `won:host-internet-tou` | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_credits` | `won_internet` | 31 | WON Internet — Credits Screen | `won:host-internet-credits` | `won_internet_credits_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | `won:host-internet-lobby` | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_quick_play_novice` | `won_internet` | 32 | WON Internet — Quick Play (Novice) | — | `won_internet_quick_play_800x600` | `won_internet_tests::quick_play_preference_keyboard_and_pixels` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed. |
-| `won_internet_quick_play_expert` | `won_internet` | 32 | WON Internet — Quick Play (Expert) | — | `won_internet_quick_play_expert_1024x768` | `won_internet_tests::quick_play_preference_keyboard_and_pixels` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed. |
-| `won_internet_news` | `won_internet` | 32 | WON Internet — News | — | `won_internet_news_1024x768` | `won_internet_tests::news_and_help_route_and_search_independently` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet News tab was captured before the legacy renderer was removed. |
-| `won_internet_help` | `won_internet` | 32 | WON Internet — Help | — | `won_internet_help_1024x768` | `won_internet_tests::news_and_help_route_and_search_independently` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet Help tab was captured before the legacy renderer was removed. |
 | `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |

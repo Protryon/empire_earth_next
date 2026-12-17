@@ -48,7 +48,7 @@ pub fn ee_gamecpp_capture_statistics_sweep(
     if !shared.recording.active() || crate::gamecpp::records::world_rts().mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world(), &shared.random);
+    super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world());
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
@@ -81,24 +81,21 @@ pub fn ee_gamecpp_capture_statistics_sweep(
     }
     let players = crate::gamecpp::records::world_rts().mNumPlayers;
     r.u32(players as u32);
-    for i in 0..players {
-        let p = super::records::g_player(i as usize);
-        if p == 0 {
-            r.u32(0);
-            continue;
+    let roster: Vec<_> = (0..players).map(|i| super::records::g_player(i as usize) as u64).collect();
+    owner.inspect(|world| {
+        for handle in roster {
+            if handle == 0 {
+                r.u32(0);
+                continue;
+            }
+            r.u32(1);
+            let pl = world.player_by_handle(handle).expect("statistics capture player");
+            for k in 2..7 {
+                r.i32(pl.saved.mResourceCaps[k]);
+            }
+            statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
         }
-        r.u32(1);
-        owner
-            .inspect(|w| {
-                ee_sim::units::player::with_player_in(w, p as u64, |pl| {
-                    for k in 2..7 {
-                        r.i32(pl.saved.mResourceCaps[k]);
-                    }
-                    statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
-                })
-            })
-            .expect("statistics capture player");
-    }
+    });
     r.u32(shared.random.seed());
     r.commit();
 }

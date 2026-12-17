@@ -6,15 +6,11 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
-use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
-use ee_render::gfx::effect_obj::{ee_gfx_effect_storm_move, EeGfxEffectHead};
-use ee_render::gfx::effect_state::EeGfxEffectRecord;
-use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::rfil;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
@@ -746,38 +742,6 @@ pub(super) fn rc_fill(
         };
         rfil::write(&classes, &f);
     });
-}
-
-// ---- EEEffect's storm bounds (EEEffectHost.cpp)
-
-use ee_sim::world::environment::StormRect;
-
-fn fx_put_bounds(out: &mut StormRect, b: &[i32; 4]) {
-    out.left = b[0] as i32;
-    out.top = b[1] as i32;
-    out.right = b[2] as i32;
-    out.bottom = b[3] as i32;
-}
-
-/// EEEffect::Move (the weather storms'): every tile one step towards its place around the new centre, the storm
-/// recentred on the terrain there; the tiles' bounds written when it moved (ee_gfx effect_storm.rs).
-///
-/// # Safety
-/// `effect` is a live effect, `bounds` its caller's rectangle.
-pub fn storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut StormRect) {
-    let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
-    // SAFETY: `effect` is the caller's live storm effect; `b` holds the four bounds
-    if unsafe { ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x, y, b.as_mut_ptr()) } {
-        fx_put_bounds(out, &b);
-    }
-}
-
-/// EEEffect::GetBounds: the storm's tiles' bounds, written when it has tiles.
-pub fn storm_bounds(record: *const c_void, bounds: &mut StormRect) {
-    let mut b = [0i32; 4];
-    if ee_gfx_storm_bounds(super::records::ref_of(record.cast::<EeGfxEffectRecord>()), &mut b) {
-        fx_put_bounds(bounds, &b);
-    }
 }
 
 #[cfg(test)]

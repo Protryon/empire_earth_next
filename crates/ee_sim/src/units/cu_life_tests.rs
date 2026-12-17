@@ -498,24 +498,65 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
 
 #[test]
 fn the_checksum_sums_the_selected_parts_as_longs() {
-    let mut h = Mock::default()
-        .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
-        .answer(Trace::Read(Query::TileY), 0, 0, 3)
-        .answer(Trace::Read(Query::TileX), 0, 0, 4)
-        .answer(Trace::Read(Query::ComplexLocation(0)), 0, 0, bits(-1.0))
-        .answer(Trace::Read(Query::HasActiveGroup), 0, 0, 1)
-        .answer(Trace::UnitChecksum, 0, 3, 100);
-    let x = i64::from((-1.0f32).to_bits() as i32);
-    assert_eq!(get_checksum(&mut h, 1, 3), (100 + 17 + 1 + x) as i32 as i64);
-    // the goals and effects only with their flags
-    assert_eq!(h.count(Trace::GoalQueueCount), 0);
-    let mut h = Mock::default()
-        .sequence(Trace::GoalQueueCount, 0, 0, &[1, 1])
-        .answer(Trace::QueueGoalCount, 0, 0, 2)
-        .answer(Trace::GoalChecksum, 0, 0, 5)
-        .sequence(Trace::GeneratedCount, 0, 0, &[1, 1])
-        .answer(Trace::AreaEffectChecksum, 0, 0, 7);
-    assert_eq!(get_checksum(&mut h, 1, 0x28), 17);
+    let read = |q| match q {
+        Query::HitPoints => 10,
+        Query::TileY => 3,
+        Query::TileX => 4,
+        Query::ComplexLocation(0) => bits(-1.),
+        Query::HasActiveGroup => 1,
+        _ => 0,
+    };
+    let physics = (-1f32).to_bits().wrapping_add(1);
+    assert_eq!(record_checksums(3, read), [17, physics]);
+    assert_eq!(record_checksums(2, read), [0, physics]);
+    assert_eq!(record_checksums(1, read), [17, 0]);
+    assert_eq!(record_checksums(0x28, |_| panic!("diagnostic flags read a record")), [0, 0]);
+}
+
+#[test]
+fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
+    use crate::units::{
+        goal_calls::empty_goal,
+        goal_obj::{invoke_in, GoalRecord},
+        rust_goal::{GoalAction, Held},
+    };
+    use crate::world::{game_hooks::TestOwner, GoalKind};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 0x8123_4567;
+    let (_, handle) = world.units_mut().insert(unit, true);
+    let mut cases = Vec::new();
+    for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
+        let goal = world.goals_mut().alloc(kind, false, 0).to_raw();
+        let mut state = empty_goal(&mut world, kind).unwrap();
+        match &mut state {
+            GoalKind::Location(movement) => movement.location = [1., -3., 2.],
+            GoalKind::AttackUnit(attack) => {
+                attack.target = handle;
+                attack.tile = [-17, 5];
+            }
+            GoalKind::AttackGround(ground) => ground.target = [u32::MAX, 1, 4],
+            GoalKind::Heal(heal) => {
+                heal.target = handle;
+                heal.elapsed = 93;
+            }
+            GoalKind::Calamity(cast) => cast.source = Held::Object(handle),
+            _ => {}
+        }
+        world.goals_mut().set_kind_state(goal, state);
+        cases.push((kind, goal));
+    }
+    let stale = world.goals_mut().alloc(1, false, 0);
+    world.goals_mut().remove(stale);
+    cases.push((0, stale.to_raw()));
+    cases.push((0, 0));
+    let owner = TestOwner(std::sync::Mutex::new(world));
+    for (kind, goal) in cases {
+        let expected = invoke_in(&owner, goal, GoalAction::Checksum, (0, 0));
+        let world = owner.0.lock().unwrap();
+        assert_eq!(GoalRecord::in_world(&world, goal).checksum(), expected, "kind {kind}");
+    }
 }
 
 #[test]
@@ -905,13 +946,25 @@ fn random_heading_is_drawn_once_even_without_a_class() {
 
 #[test]
 fn effect_checksum_wraps_across_both_lists() {
-    let mut h = Mock::default()
-        .answer(Trace::AffectingCount, 0, 0, 1)
-        .answer(Trace::AffectingChecksum, 0, 0, i64::from(i32::MAX))
-        .answer(Trace::GeneratedCount, 0, 0, 1)
-        .answer(Trace::AreaEffectChecksum, 0, 0, 1);
-    assert_eq!(get_checksum(&mut h, 1, 8), i64::from(i32::MIN));
-    assert_eq!(h.count(Trace::GoalQueueCount), 0);
+    use crate::{
+        ids::AreaEffectHandle,
+        tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields},
+        world::heads::AreaEffectHead,
+    };
+    let world = crate::World::new();
+    let effect = |player| {
+        AreaEffectHandle::from_raw(world.shared.areas.effects.insert(AreaEffectHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectFields { mPlayer: player, ..Default::default() },
+        }))
+        .unwrap()
+    };
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mAffectingAreaEffects.items = vec![effect(i32::MAX)];
+    unit.complex.mAreaEffects.items = vec![effect(1)];
+    assert_eq!(diagnostic_checksum(&world, &unit, 8), i32::MIN as u32);
+    assert_eq!(diagnostic_checksum(&world, &unit, 0x20), 0);
 }
 
 #[test]

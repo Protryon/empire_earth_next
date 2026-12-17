@@ -35,3 +35,5 @@ ee_lobby_server = { path = "../ee_lobby_server" }
 # mock servers and the relay tests' in-process server (axum), the end-to-end tests' database (sqlx)
 axum = "0.8.9"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres"] }
+# the relay's lobby.ca_file test: a private CA and a server certificate it signs (ring, as everywhere)
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem", "crypto"] }

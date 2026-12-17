@@ -90,7 +90,7 @@ pub struct EeGfx2DPoint {
 fn set_position<H: Effect2DHost>(r: &mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
     // SAFETY: the function's contract
     r.position = p;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
 }
 
 /// A transformation's translation (`GE3DPoint(const GETransformation&)`).
@@ -376,7 +376,7 @@ fn impact<H: Effect2DHost>(
         }
         // 0xe11ca: the frame and start for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -561,7 +561,7 @@ fn lightning<H: Effect2DHost>(
         }
         // 0xe2a0b: the frame for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 r.sprite.draw_frame = r.sprite.frame;
                 h.queue(4);
@@ -647,7 +647,7 @@ fn plasma<H: Effect2DHost>(
         }
         // 0xe5804 (the fire trail's too): the frame and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -743,7 +743,7 @@ fn pulse_wave<H: Effect2DHost>(
         }
         // 0xe5d39: the age and radius for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -857,7 +857,7 @@ fn ripple<H: Effect2DHost>(
         }
         // 0xe7ecd: the age for the draw, render queue 3
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 r.aged.draw_age = r.aged.age;
                 h.queue(3);
@@ -926,7 +926,7 @@ fn fire_trail<H: Effect2DHost>(
         }
         // 0xe5804: the age and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;

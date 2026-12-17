@@ -1998,9 +1998,9 @@ impl WonStagingScreen {
             return skin::won_internet_chrome_tabs(
                 won,
                 size,
-                [&t.quick_play_tab, &t.lobby_tab, &t.game_tab, &t.news_tab, &t.options_tab, &t.help_tab],
-                [Some("ws_quick_play"), Some("ws_lobby"), None, Some("ws_news"), Some("ws_options"), Some("ws_help")],
-                [
+                &[&t.quick_play_tab, &t.lobby_tab, &t.game_tab, &t.news_tab, &t.options_tab, &t.help_tab],
+                &[Some("ws_quick_play"), Some("ws_lobby"), None, Some("ws_news"), Some("ws_options"), Some("ws_help")],
+                &[
                     browse(InternetTab::QuickPlay),
                     browse(InternetTab::Lobby),
                     None,
@@ -2009,7 +2009,7 @@ impl WonStagingScreen {
                     browse(InternetTab::Help),
                 ],
                 2,
-                true,
+                None,
                 &t.logout,
                 "ws_logout",
                 Some(Message::LeaveGame),
@@ -2020,9 +2020,9 @@ impl WonStagingScreen {
         skin::won_root_chrome_tabs(
             won,
             size,
-            [&t.lan_tab, &t.direct_connect_tab, &t.game_tab, &t.options_tab, &t.help_tab],
-            [Some("ws_lan"), Some("ws_direct"), None, Some("ws_options"), Some("ws_help")],
-            [browse(LanTab::Lan), browse(LanTab::DirectConnect), None, browse(LanTab::Options), browse(LanTab::Help)],
+            &[&t.lan_tab, &t.direct_connect_tab, &t.game_tab, &t.options_tab, &t.help_tab],
+            &[Some("ws_lan"), Some("ws_direct"), None, Some("ws_options"), Some("ws_help")],
+            &[browse(LanTab::Lan), browse(LanTab::DirectConnect), None, browse(LanTab::Options), browse(LanTab::Help)],
             2,
             true,
             &t.logout,

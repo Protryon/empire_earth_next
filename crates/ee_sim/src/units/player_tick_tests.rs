@@ -39,7 +39,7 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
     world.groups_mut().get_raw_mut(first).unwrap().units.push(unit);
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![first, later];
     let mut sweep = PlayerSweep::new(TICK, None);
-    assert!(matches!(sweep.advance(&mut world,PlayerResume::Start(1)),
+    assert!(matches!(sweep.advance(&mut world,PlayerResume::Start),
         Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==unit));
     world.groups_mut().get_raw_mut(first).unwrap().units.clear();
     world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
@@ -61,7 +61,7 @@ fn selected_view_is_checked_again_after_unview() {
     let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(handle as usize);
     let mut sweep = PlayerSweep::new(TICK, None);
-    assert!(matches!(sweep.advance(&mut world, PlayerResume::Start(1)), Some((_, PlayerAction::Unview))));
+    assert!(matches!(sweep.advance(&mut world, PlayerResume::Start), Some((_, PlayerAction::Unview))));
     let pl = world.player_by_handle_mut(player).unwrap();
     pl.objects.mViewedUnit = RtsUnitHandle::from_raw(0);
     pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(handle as usize);
@@ -78,9 +78,7 @@ fn timers_finish_before_the_next_live_slot_is_captured() {
     init_groups(&mut world, player);
     let old = install(&mut world, 3);
     let mut sweep = PlayerSweep::new(TICK, None);
-    assert!(
-        matches!(sweep.advance(&mut world,PlayerResume::Start(2)),Some((p,PlayerAction::Traffic(None))) if p==player)
-    );
+    assert!(matches!(sweep.advance(&mut world,PlayerResume::Start),Some((p,PlayerAction::Traffic(None))) if p==player));
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Events(player)),
         Some((_, PlayerAction::Timer(TimerAction::Advance(4))))
@@ -342,9 +340,10 @@ fn healing_starts_only_after_installing_the_player() {
 #[test]
 fn scheduling_begins_even_without_a_player() {
     let mut world = World::new();
+    world.collision_settings.set_unit(2);
     world.update_order.reset(&[1, 2, 3]);
     let mut sweep = PlayerSweep::new(TICK, None);
-    assert!(sweep.advance(&mut world, PlayerResume::Start(2)).is_none());
+    assert!(sweep.advance(&mut world, PlayerResume::Start).is_none());
     assert_eq!(world.collision_period, 2);
     assert_eq!(world.tick_count(), 1);
 }

@@ -163,10 +163,24 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn next_part_action(&mut self, action: u32) {
-        self.note(ActionNote::NextPartAction, i64::from(action), 0);
+        #[cfg(test)]
+        if self.host.has_next_part() {
+            self.note(ActionNote::NextPartAction, i64::from(action), 0);
+        }
         #[cfg(not(test))]
         {
-            let part = self.host.inspect_link(|world, unit| door(world, unit, false));
+            let part = self
+                .host
+                .inspect_target(|t| {
+                    t.inspect_class(|world, unit, _, _| {
+                        Some(world.units().handle_of_opt(unit.complex_fields().mNextPart))
+                    })
+                })
+                .unwrap_or_default();
+            if part == 0 {
+                return;
+            }
+            self.note(ActionNote::NextPartAction, i64::from(action), 0);
             live::start_action(self.owner, part, i64::from(action));
             // Starting the part can replace its link or class.
             self.host
@@ -223,14 +237,21 @@ impl ActionReads<'_> {
             );
         }
     }
-    pub(super) fn play_death_sound(&mut self) {
-        self.note(ActionNote::DeathSound, 0, 0);
+    pub(super) fn death_sound(&mut self) {
+        #[cfg(test)]
+        if self.host.death_sound() {
+            self.note(ActionNote::DeathSound, 0, 0);
+        }
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
             crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |step| {
                 let world = step.world;
                 let cue = audio::UnitCue::Death.resolve(world, self.host.unit);
+                if cue.handle == 0 {
+                    return;
+                }
+                self.note(ActionNote::DeathSound, 0, 0);
                 let params = crate::units::uck_dispatch::SoundClass(Some(self.host.class), cue.handle)
                     .resolve(world, self.host.unit);
                 cue.queue(world, Playback::Spatial(params));
@@ -276,11 +297,22 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn queue_takeoff(&mut self) {
-        self.note(ActionNote::QueueTakeoff, 0, 0);
+        #[cfg(test)]
+        if self.host.exiting_unit() != -1 {
+            self.note(ActionNote::QueueTakeoff, 0, 0);
+        }
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            if let Some((atc, airport)) = self.host.inspect_link(|world, u| takeoff(world, u?)) {
+            let Some(request) = self.host.inspect_target(|order| {
+                let exiting =
+                    order.inspect_class(|_, u, _, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default();
+                (exiting != -1).then(|| order.unit().and_then(|u| takeoff(order.world, u)))
+            }) else {
+                return;
+            };
+            self.note(ActionNote::QueueTakeoff, 0, 0);
+            if let Some((atc, airport)) = request {
                 crate::units::atc::host_queue_request(self.owner, atc, p(unit), p(airport), 0);
             }
         }

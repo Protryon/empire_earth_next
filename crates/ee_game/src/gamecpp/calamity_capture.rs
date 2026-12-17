@@ -669,13 +669,13 @@ fn start_state(owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record,
     // the effect manager's only member, its Rust manager
     // SAFETY: the live effect manager's first word
     let fx = || {
-        *super::records::at_head_mut::<*const ee_render::gfx::ffi_manager::EeGfxEffectManager>(
+        *super::records::at_head_mut::<*const ee_render::gfx::manager_obj::EeGfxEffectManager>(
             crate::gamecpp::records::world_fields().mEffectManager as P,
             0,
         )
     };
-    r.u32(if effects { ee_render::gfx::ffi_manager::ee_gfx_manager_count(fx(), false) } else { 0 });
-    r.u32(if effects { ee_render::gfx::ffi_manager::ee_gfx_manager_count(fx(), true) } else { 0 });
+    r.u32(if effects { ee_render::gfx::manager_obj::ee_gfx_manager_count(fx(), false) } else { 0 });
+    r.u32(if effects { ee_render::gfx::manager_obj::ee_gfx_manager_count(fx(), true) } else { 0 });
 }
 
 /// EECalamityCaptureStartEventHook: a world call of the start or stop being recorded.
@@ -696,6 +696,59 @@ pub fn ee_gamecpp_capture_start_point(which: i32, x: f32, y: f32, z: f32) {
     e.push(1, which, z.to_bits() as i32 as i32, x, y);
 }
 
+fn begin_start(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    kl: P,
+    k: P,
+    stop: bool,
+) -> Option<Record> {
+    if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {
+        return None;
+    }
+    let mut r = Record::default();
+    r.i32(stop as i32);
+    r.i32(klass(kl).mClassEnum as i32);
+    start_state(owner, &mut r, k);
+    {
+        let mut e = events(&START_EVENTS);
+        e.clear();
+        e.collecting += 1;
+    }
+    Some(r)
+}
+
+fn finish_start(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    k: P,
+    record: Option<Record>,
+    result: bool,
+) {
+    let Some(mut r) = record else { return };
+    events(&START_EVENTS).collecting -= 1;
+    start_state(owner, &mut r, k);
+    r.i32(result as i32);
+    events(&START_EVENTS).drain_into(&mut r);
+    r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
+}
+
+/// Special orders have identical before/after state at Start. No gameplay
+/// runs during this observation, even when invoked inside another CALT.
+pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::tech::calamity_record::CastObservation) {
+    let shared = owner.shared();
+    let env = &shared.environment;
+    let db = &env.calamities;
+    if let Some((k, slot)) = cast.active(db) {
+        let class = super::records::cal_links(k).mClass as P;
+        let record = begin_start(owner, env, class, k, false);
+        finish_start(owner, env, k, record, true);
+        cast.record_start(db, super::calamity_objects::cal(k));
+        ee_gamecpp_capture_calamity_save(owner, db, k as *mut c_void, slot);
+    }
+    cast.finish(db);
+}
+
 /// EECalamityCaptureStart (`stop` false) and EECalamityCaptureStop: the class's Start or Stop and, capturing (and
 /// not inside another one's record), its CALT record.
 pub fn ee_gamecpp_capture_calamity_start(
@@ -714,24 +767,9 @@ pub fn ee_gamecpp_capture_calamity_start(
             super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Start) != 0
         }
     };
-    if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {
-        return run(kl, k);
-    }
-    let mut r = Record::default();
-    r.i32(stop as i32);
-    r.i32(klass(kl).mClassEnum as i32);
-    start_state(owner, &mut r, k);
-    {
-        let mut e = events(&START_EVENTS);
-        e.clear();
-        e.collecting += 1;
-    }
+    let record = begin_start(owner, env, kl, k, stop);
     let result = run(kl, k);
-    events(&START_EVENTS).collecting -= 1;
-    start_state(owner, &mut r, k);
-    r.i32(result as i32);
-    events(&START_EVENTS).drain_into(&mut r);
-    r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
+    finish_start(owner, env, k, record, result);
     result
 }
 

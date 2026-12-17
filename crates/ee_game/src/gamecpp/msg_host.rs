@@ -169,19 +169,24 @@ impl MsgHost for Network<'_> {
         }
     }
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
-        if crate::gamecpp::gameops_direct::map_tile(0, &tile, &[]) == 0 {
-            return false;
-        }
-        let free_camera = self.shared.camera.free();
-        ee_sim::units::uu_adapt::can_place_at(
-            self.owner,
-            free_camera,
-            (player, kind as i32),
-            [at[0] as f32, at[1] as f32, 0.0],
-            [tile[0] as i32, tile[1] as i32],
-            false,
-            0,
-        )
+        self.owner.inspect(Location::caller(), |world| {
+            let Some(view) = ee_sim::world::WorldView::from_world(world) else {
+                return false;
+            };
+            if view.map().and_then(|m| m.tile(i64::from(tile[0] as u32), i64::from(tile[1] as u32))).is_none() {
+                return false;
+            }
+            let free_camera = self.shared.camera.free();
+            ee_sim::units::uu_adapt::can_place_at(
+                world,
+                free_camera,
+                (player, kind as i32),
+                [at[0] as f32, at[1] as f32, 0.0],
+                [tile[0] as i32, tile[1] as i32],
+                false,
+                0,
+            )
+        })
     }
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
         unit_order(self.owner, player, group, order)
@@ -220,11 +225,15 @@ impl Network<'_> {
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>) {
         let Frame { message, kind, slot, fields, list, .. } = frame;
-        if let Some(edit) = execute(self, message, kind, slot, fields, list) {
-            let notice = self.owner.update(Location::caller(), |world| edit.apply_in(world));
-            if let Some(notice) = notice {
-                notice.deliver(self);
+        match execute(self, message, kind, slot, fields, list) {
+            Some(AcceptedEdit::Player(edit)) => {
+                let notice = self.owner.update(Location::caller(), |world| edit.apply_in(world));
+                if let Some(notice) = notice {
+                    notice.deliver(self);
+                }
             }
+            Some(AcceptedEdit::Replant(input)) => input.apply(self.owner),
+            None => {}
         }
     }
 }

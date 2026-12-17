@@ -31,7 +31,7 @@ pub(crate) fn set_stance(
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
 pub(crate) fn clear_effects(manager: P) {
     crate::sim_world::WorldScope::with_current(|scope| {
-        ee_render::gfx::ffi_manager::ee_gfx_manager_clear(scope.token(), *rec::at_head_mut(manager, 0))
+        ee_render::gfx::manager_obj::ee_gfx_manager_clear(scope.token(), *rec::at_head_mut(manager, 0))
     });
 }
 
@@ -91,12 +91,6 @@ pub(crate) fn dump_textures_and_models(file: ee_base::fs::FileHandle) {
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
 pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
     ee_data::tables::starting_resources(level).and_then(|row| row.mAmounts.get(index).copied()).map_or(0, i64::from)
-}
-
-/// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
-pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
-    let count = crate::gamecpp::records::world_rts().mNumPlayers as i32;
-    rec::g_player(random.generate_int(1, count - 1) as usize)
 }
 
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).

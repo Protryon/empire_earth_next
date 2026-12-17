@@ -939,7 +939,8 @@ impl Population {
 
 /// The producer may change the roster. Walk the current chain only until
 /// the next draw, then resume from the attempted producer after its callback.
-pub(super) struct NextProducer {
+#[derive(Clone, Copy)]
+struct NextProducer {
     pub previous: u64,
     pub producer: u32,
 }
@@ -1729,28 +1730,105 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
     }
+}
 
-    /// `EEPlayer::UpdateFreeUnitPower`: with the slavery power, every `mFreeUnitInterval` calls a free citizen (male
-    /// or female by a draw per producer tried) at the first capitol that makes one, else the first town center; the
-    /// local player hears it and the interval grows by one.
-    pub fn update_free_unit_power(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        if !self.free_unit_due() {
-            return;
-        }
-        let created = [TYPE_CAPITOL, TYPE_TOWN_CENTER].into_iter().any(|producer| {
-            let mut previous = 0;
-            while let Some((unit, draw)) = self.h.next_producer(previous, producer) {
-                let class = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
-                if self.h.produce(owner, unit, class as usize) {
-                    return true;
+/// The draw observer, production and audio may all reenter. Only carry the
+/// attempted producer's handle between callbacks, never a borrowed class.
+enum FreeUnitPower {
+    Tick,
+    Search(NextProducer),
+    Drawn(NextProducer, f32),
+    Created,
+    Extend,
+}
+
+enum FreeUnitAction {
+    Draw(NextProducer, std::sync::Arc<ee_base::random::RandomStream>),
+    Produce(NextProducer, super::player_upgrades::Production),
+    Announce(std::sync::Arc<super::audio::Sounds>),
+}
+
+impl FreeUnitPower {
+    fn advance(mut self, world: &mut crate::World, player: u64) -> Option<FreeUnitAction> {
+        use super::player::{CurrentPlayer, PlayerQuery, PlayerSounds};
+        loop {
+            self = match self {
+                Self::Tick => {
+                    if !super::player_civ::has_power_in(world, player, POWER_SLAVERY) {
+                        return None;
+                    }
+                    let saved = &mut world.player_by_handle_mut(player).expect("free unit owner").saved;
+                    saved.mFreeUnitCounter = saved.mFreeUnitCounter.wrapping_add(1);
+                    if saved.mFreeUnitCounter < saved.mFreeUnitInterval {
+                        return None;
+                    }
+                    Self::Search(NextProducer { previous: 0, producer: TYPE_CAPITOL })
                 }
-                previous = unit;
+                Self::Search(mut cursor) => {
+                    if let Some((unit, stream)) = cursor.read(world, player) {
+                        cursor.previous = unit;
+                        return Some(FreeUnitAction::Draw(cursor, stream));
+                    }
+                    if cursor.producer == TYPE_TOWN_CENTER {
+                        return None;
+                    }
+                    Self::Search(NextProducer { previous: 0, producer: TYPE_TOWN_CENTER })
+                }
+                Self::Drawn(cursor, draw) => {
+                    let made = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
+                    let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: 0 };
+                    if let Some(order) = source.resolve(world).production(made as usize) {
+                        return Some(FreeUnitAction::Produce(cursor, order));
+                    }
+                    Self::Search(cursor)
+                }
+                Self::Created => {
+                    world.player_by_handle_mut(player).expect("free unit owner").saved.mFreeUnitCounter = 0;
+                    if CurrentPlayer.read(world, player) == Some(player) {
+                        return Some(FreeUnitAction::Announce(PlayerSounds.read(world, player)));
+                    }
+                    Self::Extend
+                }
+                Self::Extend => {
+                    let saved = &mut world.player_by_handle_mut(player).expect("free unit owner").saved;
+                    saved.mFreeUnitInterval = saved.mFreeUnitInterval.wrapping_add(1);
+                    return None;
+                }
             }
-            false
-        });
-        if created {
-            self.free_unit_created();
         }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn update_free_unit_power(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    if player == 0 {
+        return;
+    }
+    let mut phase = FreeUnitPower::Tick;
+    while let Some(action) =
+        super::player::PlayerEdit::run(owner, player, |edit| phase.advance(edit.world, edit.player))
+    {
+        phase = match action {
+            FreeUnitAction::Draw(cursor, stream) => FreeUnitPower::Drawn(cursor, stream.generate()),
+            FreeUnitAction::Produce(cursor, order) => {
+                if super::uc_produce::produce_unit(
+                    &mut super::uc_body::game::Game::for_owner(owner),
+                    order.producer_class,
+                    order.producer,
+                    order.product_class,
+                    false,
+                ) {
+                    FreeUnitPower::Created
+                } else {
+                    FreeUnitPower::Search(cursor)
+                }
+            }
+            FreeUnitAction::Announce(sounds) => {
+                let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
+                sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]));
+                FreeUnitPower::Extend
+            }
+        };
     }
 }
 

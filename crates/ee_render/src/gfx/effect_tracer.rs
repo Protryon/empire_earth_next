@@ -48,7 +48,7 @@ fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mu
         r.tracer.length = a.length;
         r.transformation = a.transform;
     }
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
     ends.has_target
 }
 
@@ -82,7 +82,7 @@ pub fn tracer<H: Effect3DHost>(
         }
         // 0xfc9d7: the draw copies, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 let b = r.tracer;
                 r.tracer_draw = TracerDraw { age: b.age, length: b.length, scroll: b.scroll, width: b.width };

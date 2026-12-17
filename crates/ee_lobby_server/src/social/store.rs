@@ -49,13 +49,7 @@ struct UserState {
 }
 
 /// A user's place in a game ([`crate::games`] sets it with [`Social::set_game`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GamePlace {
-    /// In the game's staging room.
-    Staging(Id),
-    /// Playing (launched).
-    Playing(Id),
-}
+pub use ee_lobby_rooms::GamePlace;
 
 /// A token bucket: `burst` lines at once, then one per `chat_interval`.
 struct Bucket {

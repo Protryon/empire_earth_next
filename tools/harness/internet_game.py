@@ -3,6 +3,7 @@ two players through it, a game launched and played through the relay.
 
   python -I tools/harness/internet_game.py [--slot K] [--out DIR] [--no-build] [--relay-bytes N] [--timeout S]
   python -I tools/harness/internet_game.py --with-game [--exe EXE] [--data TREE] [--play-seconds 60]
+                                           [--no-return] [--again-seconds 20]
 
 Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS internet-game` or
 `RESULT FAIL internet-game <stage>`:
@@ -20,6 +21,10 @@ Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS 
   game-chat   both in the room; a line typed in one is seen by the other
   game-host   the host creates a game; game-join: the joiner finds it in the game list and joins
   game-launch both ready, the host starts; game-play: --play-seconds of play, physics advancing on both ends
+  game-return (unless --no-return) the joiner, then the host, quit to the post-game summary and close it: both
+              are back in the lobby, signed in, in the room, out of the staging room, and the server shows nobody
+              in the room in a game (presence)
+  game-again  a second game hosted, joined and launched as the first, --again-seconds of play
 
 Evidence: --out (default build/internet_game/<time>[-s<K>]): lobby-server.log, files/, bot-a.log, bot-b.log,
 host/ and joiner/ (with --with-game), summary.json. Exit 0 on PASS.
@@ -154,16 +159,31 @@ def run_bots(a, server, out, stages, summary):
 # ---- the game stages (--with-game): need the Internet screens on the new lobby and the fixture lines below ----
 
 def parse_lobbynet(text):
-    """The fixture's `lobbynet` line (to be added with the screens, README "The Internet game gate"):
-    lobbynet signedin <0/1> room <0/1> chat <lines> games <n> staging <players> ready <n> launched <0/1>"""
+    """The fixture's `lobbynet` line (README "The Internet game gate"): lobbynet signedin <0/1> room <0/1>
+    chat <lines> games <n> staging <players> ready <n> launched <launches> away <room members in a game>"""
     for line in text.splitlines():
         p = line.split()
-        if p[:1] == ['lobbynet'] and len(p) >= 15:
+        if p[:1] == ['lobbynet'] and len(p) >= 17:
             try:
-                return {p[i]: int(p[i + 1]) for i in range(1, 15, 2)}
+                return {p[i]: int(p[i + 1]) for i in range(1, len(p) - 1, 2)}
             except ValueError:
                 return None
     return None
+
+
+def quit_to_lobby(g):
+    """Ends `g`'s game as a player does (the pause menu's Exit, the post-game summary's Exit): back in the lobby."""
+    import fixture_driver
+    import fixture_game as fg
+
+    fixture_driver.dismiss(g, g.state())
+    fg.press(g, None, fg.GAME, 'hud_options', (fg.PAUSE,), 'the pause menu')
+    seq = g.command(f'screenevent {fg.PAUSE} {fg.EV["go_exit_yes"]}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == fg.POST_GAME, 'the post-game summary', 120)
+    seq = g.command(f'screenevent {fg.POST_GAME} {fg.EV["pgs_exit"]}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] != fg.POST_GAME, 'the post-game summary closed', 120)
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['shown'] == 1, 'the lobby shown again', 120)
+    g.note('LOBBY shown again after the game')
 
 
 def run_game(a, server, out, stages, summary):
@@ -225,58 +245,96 @@ def run_game(a, server, out, stages, summary):
         wait_net(joiner, lambda s: s['chat'] > before, 'the host\'s line at the joiner', 30)
         stages.record(stage, True)
 
+        def host_game(name):
+            host.iclick('won_game_host', 'Host')
+            host.itype('won_create_name', name, 'the game name')
+            host.iclick('won_create_ok', 'Create')
+            wait_net(host, lambda s: s['staging'] >= 1, 'the host in staging', 60)
+
+        def join_game():
+            joiner.iclick('won_tab_game', 'the game list')
+            joiner.iclick('won_game_refresh', 'Refresh')
+            wait_net(joiner, lambda s: s['games'] >= 1, 'the game listed', 60)
+            joiner.iclick('won_game_0', 'the game row')
+            joiner.iclick('won_game_join', 'Join')
+            wait_net(host, lambda s: s['staging'] >= 2, 'both in staging', 60)
+
+        def launch(launches):
+            # the host has Start Game, no Ready: the joiner's ready is what the launch waits for
+            joiner.iclick('ws_ready', 'Ready')
+            wait_net(host, lambda s: s['ready'] >= 1, 'the joiner ready', 30)
+            host.iclick('ws_launch', 'Start Game')
+            for g in ends:
+                wait_net(g, lambda s: s['launched'] >= launches, f'launch {launches}', 60)
+            tel = {g.label: fixture_driver.wait_running(g, timeout=240) for g in ends}
+            if tel['host']['world_players'] != tel['joiner']['world_players']:
+                raise RuntimeError(f'the ends see different player counts: {tel}')
+            for label, t in tel.items():
+                # a player the host's server did not seat is dropped at the start: an observer who cannot leave
+                dropped = [p['index'] for p in t.get('players', []) if p['index'] > 0 and p.get('observer')]
+                if dropped:
+                    raise RuntimeError(f'[{label}] players {dropped} start as observers (dropped at the start)')
+            return tel
+
+        def play(seconds, tel, samples_name):
+            start, samples = time.monotonic(), []
+            while time.monotonic() - start < seconds:
+                time.sleep(5)
+                row = dict(wall_s=round(time.monotonic() - start, 1))
+                for g in ends:
+                    g.check_alive()
+                    st = g.state()
+                    fixture_driver.dismiss(g, st)
+                    t = st['telemetry']
+                    row[g.label] = dict(pt=t.get('ticks'), ct=t.get('ct'), over=t.get('over'),
+                                        multiplayer=t.get('multiplayer'))
+                    if t.get('over'):
+                        raise RuntimeError(f'[{g.label}] the game ended at PT {t.get("ticks")}')
+                samples.append(row)
+            (out / samples_name).write_text(json.dumps(samples, indent=1) + '\n')
+            final = {g.label: g.state()['telemetry'] for g in ends}
+            for g in ends:
+                if final[g.label].get('ticks', 0) <= tel[g.label]['ticks']:
+                    raise RuntimeError(f'[{g.label}] no physics tick during the play')
+                if not final[g.label].get('multiplayer'):
+                    raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+            return final
+
         stage = 'game-host'
-        host.iclick('won_game_host', 'Host')
-        host.itype('won_create_name', a.game_name, 'the game name')
-        host.iclick('won_create_ok', 'Create')
-        wait_net(host, lambda s: s['staging'] >= 1, 'the host in staging', 60)
+        host_game(a.game_name)
         stages.record(stage, True)
 
         stage = 'game-join'
-        joiner.iclick('won_tab_game', 'the game list')
-        joiner.iclick('won_game_refresh', 'Refresh')
-        wait_net(joiner, lambda s: s['games'] >= 1, 'the game listed', 60)
-        joiner.iclick('won_game_0', 'the game row')
-        joiner.iclick('won_game_join', 'Join')
-        wait_net(host, lambda s: s['staging'] >= 2, 'both in staging', 60)
+        join_game()
         stages.record(stage, True)
 
         stage = 'game-launch'
-        # the host has Start Game, no Ready: the joiner's ready is what the launch waits for
-        joiner.iclick('ws_ready', 'Ready')
-        wait_net(host, lambda s: s['ready'] >= 1, 'the joiner ready', 30)
-        host.iclick('ws_launch', 'Start Game')
-        for g in ends:
-            wait_net(g, lambda s: s['launched'] == 1, 'the launch', 60)
-        tel = {g.label: fixture_driver.wait_running(g, timeout=240) for g in ends}
-        summary['start'] = tel
-        if tel['host']['world_players'] != tel['joiner']['world_players']:
-            raise RuntimeError(f'the ends see different player counts: {tel}')
+        summary['start'] = tel = launch(1)
         stages.record(stage, True)
 
         stage = 'game-play'
-        start, samples = time.monotonic(), []
-        while time.monotonic() - start < a.play_seconds:
-            time.sleep(5)
-            row = dict(wall_s=round(time.monotonic() - start, 1))
-            for g in ends:
-                g.check_alive()
-                st = g.state()
-                fixture_driver.dismiss(g, st)
-                t = st['telemetry']
-                row[g.label] = dict(pt=t.get('ticks'), ct=t.get('ct'), over=t.get('over'), multiplayer=t.get('multiplayer'))
-                if t.get('over'):
-                    raise RuntimeError(f'[{g.label}] the game ended at PT {t.get("ticks")}')
-            samples.append(row)
-        (out / 'samples.json').write_text(json.dumps(samples, indent=1) + '\n')
-        final = {g.label: g.state()['telemetry'] for g in ends}
-        summary['final'] = final
-        for g in ends:
-            if final[g.label].get('ticks', 0) <= tel[g.label]['ticks']:
-                raise RuntimeError(f'[{g.label}] no physics tick during the play')
-            if not final[g.label].get('multiplayer'):
-                raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+        summary['final'] = final = play(a.play_seconds, tel, 'samples.json')
         stages.record(stage, True, ' '.join(f'{k} PT {v.get("ticks")}' for k, v in final.items()))
+
+        if not a.no_return:
+            stage = 'game-return'
+            # the joiner first: the host's leaving ends the game on the service for everyone
+            for g in (joiner, host):
+                quit_to_lobby(g)
+            back = {}
+            for g in ends:
+                back[g.label] = wait_net(g, lambda s: s['signedin'] == 1 and s['room'] == 1 and s['staging'] == 0
+                                         and s['away'] == 0, 'signed in, in the room, nobody in a game', 60)
+            summary['returned'] = back
+            stages.record(stage, True)
+
+            stage = 'game-again'
+            host_game(a.game_name + 'b')
+            join_game()
+            tel2 = launch(2)
+            final2 = play(a.again_seconds, tel2, 'samples-again.json')
+            summary['again'] = dict(start=tel2, final=final2)
+            stages.record(stage, True, ' '.join(f'{k} PT {v.get("ticks")}' for k, v in final2.items()))
     except StageFailed:
         raise
     except Exception as error:   # noqa: BLE001 (the stage's failure, whatever raised it)
@@ -338,6 +396,8 @@ def main():
     ap.add_argument('--data', help='the unified open data tree to stage (with --with-game)')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play (with --with-game)')
+    ap.add_argument('--no-return', action='store_true', help='stop after the play (no game-return, game-again)')
+    ap.add_argument('--again-seconds', type=float, default=20, help='wall seconds of the second game\'s play')
     a = ap.parse_args()
     a.slot = harness_slot.current(a.slot)
     if a.out is None:
