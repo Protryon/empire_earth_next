@@ -48,15 +48,16 @@ impl Links {
 
 /// The target receives the viewer before retaining the source. Retention
 /// only increments the arena count, so the copy remains one borrowed edit.
-pub(super) struct CopyImage {
+pub struct CopyImage {
     pub other: u64,
     pub player: u64,
 }
 
-impl super::dop_records::RecordUpdate for CopyImage {
-    type Output = Option<ImageMedia>;
-    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
-        use super::dop_records::{ModelView, RecordEdit};
+impl CopyImage {
+    /// Load the returned simple image media after releasing the world.
+    #[must_use = "deliver the source media after releasing the world"]
+    pub fn initialize(self, world: &mut crate::World, target: u64) -> Option<ImageMedia> {
+        use super::dop_records::{ModelView, RecordEdit, RecordUpdate};
         let linked = Links { player: Some(self.player), ..Default::default() }.apply(world, target);
         let source = world.image(self.other);
         let _ = super::step::UnitStep::for_tick(world, source.unit).retain();

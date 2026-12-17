@@ -12,7 +12,6 @@ struct Log {
     capture: Option<(u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
-    allocated: Option<(u8, bool)>,
     attempts: i32,
     id: u32,
     hp: i32,
@@ -38,10 +37,6 @@ impl GoalHost for Log {
         1
     }
 
-    fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
-        self.allocated = Some((kind, arg));
-        0x9002
-    }
     fn path_attempts(&mut self, _: u64) -> i32 {
         self.attempts
     }
@@ -100,13 +95,16 @@ fn the_ground_goal_through_the_dispatch() {
     }
     // the clone: a new goal object of the kind with the base goal's flag, the same target
 
-    assert_eq!(run(GoalAction::Clone, GOAL_ATTACK_GROUND, goal, 0, 1, &mut h, &mut q).0, 0x9002);
-    assert_eq!(h.allocated, Some((GOAL_ATTACK_GROUND, true)));
+    let copy = run(GoalAction::Clone, GOAL_ATTACK_GROUND, goal, 0, 1, &mut h, &mut q).0 as u64;
+    h.session().inspect(|world| {
+        let record = world.goals().get_raw(copy).unwrap();
+        assert_eq!((record.kind, record.b1c), (GOAL_ATTACK_GROUND, true));
+    });
     let mut r = [0.0f32; 3];
-    run(GoalAction::Location, GOAL_ATTACK_GROUND, 0x9002, 0, 0, &mut h, &mut r);
+    run(GoalAction::Location, GOAL_ATTACK_GROUND, copy, 0, 0, &mut h, &mut r);
     assert_eq!(r, p);
     run(GoalAction::Destroy, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q);
-    run(GoalAction::Destroy, GOAL_ATTACK_GROUND, 0x9002, 0, 0, &mut h, &mut q);
+    run(GoalAction::Destroy, GOAL_ATTACK_GROUND, copy, 0, 0, &mut h, &mut q);
     run(GoalAction::Location, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q);
     assert_eq!(q, [0.0; 3], "the record went");
 }

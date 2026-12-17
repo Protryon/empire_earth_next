@@ -2,7 +2,7 @@
 //! [`ProtocolLobby`], and their dialogs and staging room too. WON's Internet stack is not reached from here; the LAN
 //! and Direct Connect pages stay the lobby's.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use ee_won_lobby::lobbystrings;
@@ -38,6 +38,8 @@ pub fn start_service(handle: &ee_net::runtime::NetHandle) {
     let service = ee_net::lobby::LobbyService::from_config(&version, handle, remember);
     let identity = crate::gamecpp::entry::lobby_identity();
     install_backend(Box::new(super::service_backend::ServiceBackend::new(service, Some(identity))));
+    // the LAN page's service (`lan.protocol: lobby`)
+    super::lan_protocol_live::start(handle, &version);
 }
 
 /// The lobby shows its Internet page (the login or the rooms): the service's screens stand in for it.
@@ -55,25 +57,25 @@ pub(in super::super) fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     f(lobby)
 }
 
-/// A launch arrived this run (the fixture's `lobbynet ... launched`).
-static LAUNCHED: AtomicBool = AtomicBool::new(false);
+/// The launches that arrived this run (the fixture's `lobbynet ... launched`).
+static LAUNCHED: AtomicU32 = AtomicU32::new(0);
 
 /// Once a pump: the service's notices.
 pub(in super::super) fn poll() {
-    let (launches, staging, me) = with(|l| {
+    let (launches, staging, me, file) = with(|l| {
         let launches = l.poll();
         let state = l.state();
-        (launches, state.staging.clone(), state.me().cloned())
+        (launches, state.staging.clone(), state.me().cloned(), state.game_file.clone())
     });
     for launch in launches {
-        LAUNCHED.store(true, Ordering::Release);
-        super::internet_launch::begin(launch, staging.as_ref(), me.as_ref());
+        LAUNCHED.fetch_add(1, Ordering::AcqRel);
+        super::internet_launch::begin(launch, staging.as_ref(), me.as_ref(), file.as_ref());
     }
 }
 
 /// The fixture's line on the lobby service (tools/harness/README.md, "The Internet game gate"): signed in, in a
 /// room, the room's chat lines, the games listed, the humans in this player's staging room and how many of them
-/// are ready, a launch received.
+/// are ready, the launches received, and the room's members the server shows in a game (staging or playing).
 pub fn lobbynet_line() -> String {
     with(|l| {
         let state = l.state();
@@ -84,16 +86,22 @@ pub fn lobbynet_line() -> String {
             .filter(|slot| slot.kind == ee_lobby_api::SlotKind::Human && slot.user.is_some())
             .collect();
         format!(
-            "lobbynet signedin {} room {} chat {} games {} staging {} ready {} launched {}\n",
+            "lobbynet signedin {} room {} chat {} games {} staging {} ready {} launched {} away {}\n",
             u8::from(state.account.is_some()),
             u8::from(state.room.is_some()),
             state.chat.len(),
             state.games.len(),
             humans.len(),
             humans.iter().filter(|slot| slot.ready).count(),
-            u8::from(LAUNCHED.load(Ordering::Acquire)),
+            LAUNCHED.load(Ordering::Acquire),
+            state.room.iter().flat_map(|room| room.members.iter()).filter(|member| in_game(member.presence)).count(),
         )
     })
+}
+
+/// The server shows the user in a game (its staging room, or playing).
+fn in_game(presence: ee_lobby_api::Presence) -> bool {
+    matches!(presence, ee_lobby_api::Presence::InStaging | ee_lobby_api::Presence::InGame)
 }
 
 /// The lobby's texts for the Internet screen.

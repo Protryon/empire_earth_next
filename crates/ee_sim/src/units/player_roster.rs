@@ -315,10 +315,13 @@ impl Action {
                 w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[Killed].clear();
                 Self::Done
             }
-            Self::Invalidate(unit) if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid => {
-                Self::InvalidUnit(unit)
-            }
-            Self::Invalidate(unit) | Self::InvalidUnit(unit) => {
+            action @ (Self::Invalidate(unit) | Self::InvalidUnit(unit)) => {
+                if matches!(action, Self::Invalidate(_)) {
+                    super::eu_more::deactivate(w, unit);
+                    if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
+                        return Self::InvalidUnit(unit);
+                    }
+                }
                 detach(w.units_mut(), unit);
                 if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
                     super::placement::Change::Unlink.apply_in(w, unit);
@@ -514,23 +517,35 @@ mod tests {
         assert!(!empty.advance(&mut world));
         let mut empty = RosterWalk::removals(5);
         assert!(!empty.advance(&mut world));
-        let id = super::super::group_obj::new_active_group(&mut world, first);
-        world.player_by_handle_mut(first).unwrap().group_lists =
-            Some(super::super::group_obj::EeUnitsPlayerGroups { running: vec![id], ..Default::default() });
+        // Empty groups without goals can now be retired inline. Give each
+        // player a goal whose destructor interrupts the roster walk.
+        let running = |world: &mut World, player| {
+            let id = super::super::group_obj::new_active_group(world, player);
+            let goal = world.goals_mut().alloc(0, false, 0);
+            world.groups_mut().get_raw_mut(id).unwrap().goal = goal.to_raw();
+            world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running.push(id);
+            goal
+        };
+        let first_goal = running(&mut world, first);
         let mut walk = RosterWalk::removals(5);
         assert!(walk.advance(&mut world));
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==first));
         let second = install(&mut world, 4);
-        let id = super::super::group_obj::new_active_group(&mut world, second);
-        world.player_by_handle_mut(second).unwrap().group_lists =
-            Some(super::super::group_obj::EeUnitsPlayerGroups { running: vec![id], ..Default::default() });
+        let second_goal = running(&mut world, second);
         let store = crate::world::game_hooks::WorldStore::new(world);
         let mut host = super::super::group_host::GameGroups::for_owner(&store);
         walk.groups.as_mut().unwrap().deliver(&mut host);
-        assert!(store.update(|w| walk.advance(w)));
+        store.update(|w| {
+            assert!(walk.advance(w));
+            assert!(w.goals().get(first_goal).is_none());
+            assert!(w.goals().get(second_goal).is_some());
+        });
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==second));
         walk.groups.as_mut().unwrap().deliver(&mut host);
-        assert!(!store.update(|w| walk.advance(w)));
+        store.update(|w| {
+            assert!(!walk.advance(w));
+            assert!(w.goals().get(second_goal).is_none());
+        });
     }
 
     #[test]
@@ -751,6 +766,28 @@ mod tests {
         assert_eq!(w.unit_store.object_of(0x0200_0009), Some(unit));
         assert_eq!(w.unit_store.object_of(0x0200_0007), None);
         assert_eq!(w.player_by_handle(player).unwrap().rts.mUnitCount, 1);
+    }
+
+    #[test]
+    fn invalidation_queues_deactivation_only_once_across_a_warning() {
+        let mut world = World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let class = crate::ids::ClassId::new(1);
+        world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.unit.mUnitClass = Some(class);
+        u.rts.mUnitID = u32::MAX;
+        u.unit.mComplexUnit = Some(id);
+        u.unit.mHitPoints = 5;
+        u.rts.mIsValid = false;
+        let warning = Invalidate(unit).advance(&mut world, 0);
+        assert_eq!(warning, InvalidUnit(unit));
+        assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
+        let pending =
+            |world: &mut World| crate::app::active::Lists::InWorld(&std::cell::RefCell::new(world)).take_unborn();
+        assert_eq!(pending(&mut world), [unit]);
+        assert_eq!(warning.advance(&mut world, 0), Done);
+        assert!(pending(&mut world).is_empty());
     }
 
     #[test]

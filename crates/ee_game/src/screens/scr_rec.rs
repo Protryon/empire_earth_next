@@ -16,6 +16,7 @@ use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::gamecpp::{global_objects, records};
 use crate::screens::form_managers::with_sci_fields;
 use crate::screens::uit_direct::sbt_game_resources;
+use ee_base::fs::FileHandle;
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
 
@@ -256,23 +257,23 @@ pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
 
 // ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)
 
-pub(crate) fn sci_map(m: usize) -> usize {
+pub(crate) fn sci_map(m: usize) -> FileHandle {
     with_sci_fields(m, |f| f.mMap)
 }
-pub(crate) fn sci_file(m: usize) -> usize {
+pub(crate) fn sci_file(m: usize) -> FileHandle {
     with_sci_fields(m, |f| f.mFile)
 }
-pub(crate) fn sci_sound(m: usize) -> usize {
+pub(crate) fn sci_sound(m: usize) -> FileHandle {
     with_sci_fields(m, |f| f.mSound)
 }
 pub(crate) fn sci_map_null(m: usize) {
-    with_sci_fields(m, |f| f.mMap = 0)
+    with_sci_fields(m, |f| f.mMap = FileHandle::NULL)
 }
 pub(crate) fn sci_file_null(m: usize) {
-    with_sci_fields(m, |f| f.mFile = 0)
+    with_sci_fields(m, |f| f.mFile = FileHandle::NULL)
 }
 pub(crate) fn sci_sound_null(m: usize) {
-    with_sci_fields(m, |f| f.mSound = 0)
+    with_sci_fields(m, |f| f.mSound = FileHandle::NULL)
 }
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
@@ -294,11 +295,8 @@ pub(crate) fn sci_file_name(m: usize, o: crate::screens::game_cpp::EeScreensShim
 }
 
 /// `*spec = *static_cast<FSFileSpec*>(file)`.
-fn spec_assign(spec: usize, file: usize) {
-    use ee_base::fs::FileHandle;
-    let dst = FileHandle::from_raw(spec as usize);
-    let src = FileHandle::from_raw(file as usize);
-    if spec == file {
+fn spec_assign(dst: FileHandle, src: FileHandle) {
+    if dst == src {
         // Assignment resets open/search state even for the same spec. Snapshot the name first.
         dst.with(|f| {
             let copy = ee_base::fs::spec::TempSpec::clone_from(f.spec());
@@ -310,25 +308,24 @@ fn spec_assign(spec: usize, file: usize) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn sci_spec_from_map(m: usize, spec: usize) {
+pub(crate) fn sci_spec_from_map(m: usize, spec: FileHandle) {
     spec_assign(spec, sci_map(m))
 }
 #[cfg(not(test))]
-pub(crate) fn sci_spec_from_file(m: usize, spec: usize) {
+pub(crate) fn sci_spec_from_file(m: usize, spec: FileHandle) {
     spec_assign(spec, sci_file(m))
 }
 #[cfg(not(test))]
-pub(crate) fn sci_spec_from_sound(m: usize, spec: usize) {
+pub(crate) fn sci_spec_from_sound(m: usize, spec: FileHandle) {
     spec_assign(spec, sci_sound(m))
 }
 
 /// `gDataPath->FindFile(UString(name), (FSFileSpec*&)m->mFile)`.
 #[cfg(not(test))]
-pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
-    let mut file = sci_file(m);
-    let r = crate::screens::fs_direct::data_find_file(name, crate::screens::game_cpp::EeScreensShimPtrOut(&mut file));
+pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> ee_base::fs::Result<()> {
+    let file = crate::screens::fs_direct::find_data_file(name.bytes())?;
     with_sci_fields(m, |f| f.mFile = file);
-    r as i64
+    Ok(())
 }
 
 // ---- a save header's record (player/tech round 10: gamecpp persist_parts.rs)
@@ -385,11 +382,11 @@ fn intro_spec_assignment_preserves_names_on_self_assignment_and_resets_access() 
     let read_access = target.0.file_access;
     let dst = ee_base::fs::FileHandle::own(target);
     let src = ee_base::fs::FileHandle::own(source);
-    spec_assign(dst.raw(), src.raw());
+    spec_assign(dst, src);
     src.with(|f| f.spec_mut().file.assign_bytes(b"other.scn"));
     src.free();
     dst.with(|f| f.spec_mut().file_access = 2);
-    spec_assign(dst.raw(), dst.raw());
+    spec_assign(dst, dst);
     let target = dst.release().expect("an owned spec");
     assert_eq!(target.0.volume.bytes(), b"disk");
     assert_eq!(target.0.directory.bytes(), b"scenarios/");

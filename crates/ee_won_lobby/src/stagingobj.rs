@@ -43,9 +43,6 @@ fn threw(r: isize) -> Result<isize, Threw> {
 /// `a` its `ByteBuffer*`, `c` its bytes, `d` their length.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Some calls were only the Internet routing logic's (removed with the WON Internet stack); they keep their
-// numbers for the goldens until those are regenerated.
-#[allow(dead_code)]
 pub enum EeWonStagingCall {
     /// The host (1), leave (2), logout (3) and start/ready (4) buttons (`c`).
     Control = 1,
@@ -58,15 +55,12 @@ pub enum EeWonStagingCall {
     IAmCaptain,
     IAmReady,
     JoinGame,
-    HostGame,
     Logout,
     /// `KickClient(b, c)`.
     KickClient,
     HandleDisconnect,
     /// `HandleClientLeft(b)`.
     HandleClientLeft,
-    /// `HandleKicked(b, c)`.
-    HandleKicked,
     ResetReadyFlags,
     SetGameInProgress,
     LeaveGame,
@@ -1154,12 +1148,10 @@ impl EeWonStaging {
             EeWonStagingCall::IAmCaptain => return self.i_am_captain() as isize,
             EeWonStagingCall::IAmReady => return self.i_am_ready() as isize,
             EeWonStagingCall::JoinGame => self.join_game(a),
-            EeWonStagingCall::HostGame => self.host_game(),
             EeWonStagingCall::Logout => return self.logout(c != 0) as isize,
             EeWonStagingCall::KickClient => self.kick_client(b, c != 0),
             EeWonStagingCall::HandleDisconnect => self.handle_disconnect(c != 0),
             EeWonStagingCall::HandleClientLeft => self.handle_client_left(b),
-            EeWonStagingCall::HandleKicked => self.handle_kicked(b, c != 0),
             EeWonStagingCall::ResetReadyFlags => self.reset_ready_flags(),
             EeWonStagingCall::SetGameInProgress => self.set_game_in_progress(c != 0),
             EeWonStagingCall::LeaveGame => return self.leave_game(c != 0) as isize,
@@ -1323,12 +1315,10 @@ mod tests {
             7 => IAmCaptain,
             8 => IAmReady,
             9 => JoinGame,
-            10 => HostGame,
             11 => Logout,
             12 => KickClient,
             13 => HandleDisconnect,
             14 => HandleClientLeft,
-            15 => HandleKicked,
             16 => ResetReadyFlags,
             17 => SetGameInProgress,
             18 => LeaveGame,
@@ -1378,8 +1368,16 @@ mod tests {
                 }
                 ops += expect.len();
                 EXPECT.with(|e| *e.borrow_mut() = expect);
+                // the recording's codes: 2 a list action, 10 HostGame and 15 HandleKicked (the original's
+                // calls; the room's host button and a kick message reach them here)
                 let got = if code == 2 {
                     replay_room_action(&staging, c, a);
+                    0
+                } else if code == 10 {
+                    staging.host_game();
+                    0
+                } else if code == 15 {
+                    staging.handle_kicked(b, c != 0);
                     0
                 } else {
                     staging.call(call_of(code), a, b, c, d)

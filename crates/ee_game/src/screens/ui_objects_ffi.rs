@@ -177,7 +177,8 @@ pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, 
             0
         }
         EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
-            load_saved_game(game, a);
+            // the file `post_load_saved_game` queued with the message
+            load_saved_game(game, crate::screens::ui15a_direct::take_posted_load());
             0
         }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {

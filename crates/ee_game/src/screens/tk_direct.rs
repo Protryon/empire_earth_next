@@ -60,35 +60,29 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
 
 /// Give each lookup its own file. A nested preview must not overwrite the
 /// outer preview's file or release its archive member.
-fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
-    use crate::gamecpp::OwnedPtr;
+/// The caller frees the file.
+fn map_file(name: &[u8]) -> Option<ee_base::fs::FileHandle> {
     use ee_base::{
         fs::{path_obj::FsPath, spec::TempSpec},
         ustring::UString,
     };
 
-    let mut resource = 0;
-    let result = crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(
-        EeScreensShimText::of(name),
-        EeScreensShimText::of(b""),
-        &mut resource,
-    );
-    let resource = OwnedPtr::new(resource, crate::screens::fs_direct::spec_delete);
-    if result == 0 {
+    if let Ok(resource) = crate::screens::ui15a_direct::find_save_game_file(name, b"") {
         return Some(resource);
     }
 
     let path = FsPath::startup_directory_path(b"");
     let mut directory = TempSpec::startup();
     let found = path.find_file(&UString::from_bytes(name), &mut directory.0).ok()?;
-    Some(OwnedPtr::new(found.into_handle().raw(), crate::screens::fs_direct::spec_delete))
+    Some(found.into_handle())
 }
 
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     let file = map_file(name)?;
-    let (_, bytes) =
-        ee_base::fs::FileHandle::from_raw(file.0).with(|f| ee_base::fs::spec::read_spec_bytes(f.spec()))?;
+    let read = file.with(|f| ee_base::fs::spec::read_spec_bytes(f.spec()));
+    file.free();
+    let (_, bytes) = read?;
     crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes)
 }
 

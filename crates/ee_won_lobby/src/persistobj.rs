@@ -28,7 +28,6 @@ use ee_won_net::file::{EeWonFileReader, EeWonFileWriter};
 use ee_won_net::ipobj::{self, EeWonIpAddr};
 use ee_won_net::text;
 use ee_won_net::wire::{Reader, Writer};
-use ee_won_net::wonfile::EeWonFile;
 
 use crate::lobbymap::{compare, EeWonLobbyKeyKind as K, Key};
 use crate::persist::{self, Event};
@@ -350,11 +349,6 @@ impl EeWonPersist {
     fn user_file_name(id: i64) -> String {
         persist::user_file_name(id as i32)
     }
-    /// `FindUnusedUserId`.
-    fn find_unused_user_id(&self) -> i64 {
-        let ids: Vec<i32> = (0..self.user_ids.len()).map(|i| self.user_ids.num_at(i) as i64 as i32).collect();
-        i64::from(persist::find_unused_user_id(&ids))
-    }
     /// `DecryptString`: an empty text when it cannot be decoded.
     fn decrypt(&self, data: &[u8]) -> Vec<u32> {
         let Some(plain) = self.key.decrypt(data) else { return Vec::new() };
@@ -388,30 +382,6 @@ impl EeWonPersist {
         if self.prefs.restore_defaults(&q, &l) {
             let n = self.default_lan_name();
             self.set_text(EeWonPrefsText::LanName, &n);
-        }
-    }
-    /// `PruneUsers`: at most 50 (persist.rs chooses; a dropped user with an id loses its file and its id).
-    fn prune_users(&mut self) {
-        if self.users.len() <= 50 {
-            return;
-        }
-        let list: Vec<(i32, i64)> =
-            (0..self.users.len()).map(|i| (self.users.at(i).user_id as i32, self.users.at(i).last_use)).collect();
-        let mut drop = vec![0u8; list.len()];
-        for (i, with_file) in persist::prune_users(&list) {
-            drop[i] = if with_file { 2 } else { 1 };
-        }
-        // from the end, so the earlier positions stay
-        for i in (0..drop.len()).rev() {
-            if drop[i] == 0 {
-                continue;
-            }
-            if drop[i] == 2 {
-                let id = self.users.at(i).user_id;
-                delete_file(&Self::user_file_name(id));
-                self.user_ids.erase(&num_key(id));
-            }
-            self.users.erase_at(i);
         }
     }
     /// `PruneLanNames`.
@@ -705,53 +675,6 @@ impl EeWonPersist {
 
     // ---- the Lobby* functions
 
-    /// `LobbyAddUser`: the record, or None (`inExistingOnly` and a user never seen before).
-    fn add_user(&mut self, name: Vec<u32>, password: Vec<u32>, existing_only: bool) -> *mut EeWonPersistUser {
-        if !existing_only {
-            self.prune_users();
-        }
-        let (i, _) = self.users.insert(Key::Units(name.clone()));
-        if existing_only && self.users.at(i).last_use == 0 {
-            self.users.erase_at(i);
-            return std::ptr::null_mut();
-        }
-        if self.users.at(i).user_id == 0 {
-            let id = self.find_unused_user_id();
-            self.users.at_mut(i).user_id = id;
-            self.user_ids.insert(num_key(id));
-            delete_file(&Self::user_file_name(id));
-        }
-        let now = self.now();
-        let u = self.users.at_mut(i);
-        u.last_use = now;
-        u.name = name;
-        u.password = password;
-        self.prefs.set_flag(F::GlobalDirty, true);
-        self.users.at_mut(i) as *mut EeWonPersistUser
-    }
-    /// `LobbyGetCurrentUser`.
-    fn current_user(&mut self) -> *mut EeWonPersistUser {
-        let id = self.prefs.current_user();
-        if id == 0 {
-            return std::ptr::null_mut();
-        }
-        for i in 0..self.users.len() {
-            if self.users.at(i).user_id == id {
-                return self.users.at_mut(i) as *mut EeWonPersistUser;
-            }
-        }
-        std::ptr::null_mut()
-    }
-    /// `LobbyAddFriend`: the friend (the map's).
-    fn add_friend(&mut self, name: &[u32], id: i64) -> isize {
-        let (i, _) = self.friends.insert(num_key(id));
-        if *self.friends.at(i) == 0 {
-            let shell = self.friend_new(name, id);
-            *self.friends.at_mut(i) = shell;
-            self.prefs.set_flag(F::UserDirty, true);
-        }
-        *self.friends.at(i)
-    }
     // ServerListCtrl.cfg registered these before the first user's preferences loaded.
     // The game-specific epoch and map names are registered separately by EE lobby glue.
     fn register_server_filters(&mut self, strings: &crate::lobbystrings::LobbyStrings) {
@@ -847,14 +770,6 @@ impl EeWonPersist {
         self.select_recent_lan_name();
         self.prefs.set_flag(F::UserDirty, true);
     }
-    /// `LobbySetReconnectId`: then saves.
-    fn set_reconnect_id(&mut self, a: &EeWonIpAddr, id: i64) {
-        let (i, _) = self.reconnect.insert(addr_key(a));
-        let now = self.now();
-        self.reconnect.at_mut(i)[0] = now;
-        self.reconnect.at_mut(i)[1] = id as i32 as i64;
-        self.save_user();
-    }
 
     /// One call (see [`EeWonPersistCall`]); `t1`, `t2` the texts, `a`, `b` the numbers; a text result's count in
     /// `out` (its units the object's own, valid to the next call).
@@ -930,30 +845,7 @@ impl EeWonPersist {
                 self.load_user();
                 0
             }
-            C::CurrentUser => self.current_user() as isize,
-            #[cfg(test)]
-            C::UserCount => self.users.len() as isize,
-            #[cfg(test)]
-            C::UserNameAt => return self.give(self.users.units_at(a as usize).to_vec(), out),
-            #[cfg(test)]
-            C::UserLastUseAt => self.users.at(a as usize).last_use as i32 as isize,
-            C::FindUser => match self.users.find(&Key::Units(t1)) {
-                Some(i) => self.users.at_mut(i) as *mut EeWonPersistUser as isize,
-                None => 0,
-            },
-            C::AddUser => self.add_user(t1, t2, a != 0) as isize,
-            C::FriendCount => self.friends.len() as isize,
-            C::FriendAt => *self.friends.at(a as usize),
             C::FindFriend => self.friends.get(&num_key(a)).copied().unwrap_or(0),
-            C::AddFriend => self.add_friend(&t1, a),
-            C::RemoveFriend => {
-                let gone = self.friends.erase(&num_key(a));
-                self.prefs.set_flag(F::UserDirty, gone.is_some());
-                if let Some(f) = gone {
-                    self.friend_release(*f);
-                }
-                0
-            }
             #[cfg(test)]
             C::IgnoredCount => self.ignored.len() as isize,
             #[cfg(test)]
@@ -983,11 +875,6 @@ impl EeWonPersist {
                 self.prefs.change_tab_select(&b);
                 0
             }
-            C::SetLastRoom => {
-                let (s, r) = (self.narrow(&t1), self.narrow(&t2));
-                self.prefs.set_last_room(&s, &r);
-                0
-            }
             C::LanNameCount => self.lan_names.len() as isize,
             C::LanNameAt => return self.give(self.lan_names.units_at(a as usize).to_vec(), out),
             C::SetLanName => {
@@ -1010,20 +897,6 @@ impl EeWonPersist {
                 if self.direct.erase(&addr_key(addr)).is_some() {
                     self.prefs.set_flag(F::UserDirty, true);
                 }
-                0
-            }
-            C::ReconnectId => {
-                // SAFETY: as AddDirect
-                let addr = unsafe { &*(a as isize as *const EeWonIpAddr) };
-                match self.reconnect.get(&addr_key(addr)) {
-                    Some(r) => r[1] as i32 as isize,
-                    None => 0,
-                }
-            }
-            C::SetReconnectId => {
-                // SAFETY: as AddDirect
-                let addr = unsafe { &*(a as isize as *const EeWonIpAddr) }.clone();
-                self.set_reconnect_id(&addr, b);
                 0
             }
             #[cfg(test)]
@@ -1140,19 +1013,11 @@ fn write_file(name: &str, bytes: &[u8]) -> bool {
     true
 }
 
-/// `WONFile(name).Delete(true)`.
-fn delete_file(name: &str) {
-    EeWonFile::new(name.as_bytes()).delete(true);
-}
-
 /// The calls of [`ee_won_persist_call`]: the `Lobby*` functions (and the class's methods they ran). `a`, `b` are
 /// numbers, `t1`, `t2` texts; a record is an `EeWonPersistUser*`, a friend its shell, an address an
 /// `EeWonIpAddr*`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Some calls were only the Internet routing logic's (removed with the WON Internet stack); they keep their
-// numbers for the goldens until those are regenerated.
-#[allow(dead_code)]
 pub enum EeWonPersistCall {
     /// `GetFlag(a)` (an `EeWonPrefsFlag`); false without lobby data.
     Flag = 0,
@@ -1180,31 +1045,8 @@ pub enum EeWonPersistCall {
     RestoreDefaults,
     /// `LobbySetCurrentUser((LobbyUserInfo*)a)`.
     SetCurrentUser,
-    /// `LobbyGetCurrentUser`.
-    CurrentUser,
-    /// `LobbyGetUserCount`.
-    #[cfg(test)]
-    UserCount,
-    /// `LobbyGetUserNameAt(a)`: a text.
-    #[cfg(test)]
-    UserNameAt,
-    /// `LobbyGetUserLastUseAt(a)`.
-    #[cfg(test)]
-    UserLastUseAt,
-    /// `LobbyFindUser(t1)`.
-    FindUser = 17,
-    /// `LobbyAddUser(t1, t2, a)`.
-    AddUser,
-    /// `LobbyGetFriendCount`.
-    FriendCount,
-    /// `LobbyGetFriendAt(a)`.
-    FriendAt,
     /// `LobbyFindFriend(a)`.
     FindFriend,
-    /// `LobbyAddFriend(t1, a)`.
-    AddFriend,
-    /// `LobbyRemoveFriend(a)`.
-    RemoveFriend,
     /// `LobbyGetIgnoredNameCount`.
     #[cfg(test)]
     IgnoredCount,
@@ -1212,7 +1054,7 @@ pub enum EeWonPersistCall {
     #[cfg(test)]
     IgnoredAt,
     /// `LobbyIsNameIgnored(t1)`.
-    IsIgnored = 26,
+    IsIgnored,
     /// `LobbySetNameIgnored(t1, a)`.
     SetIgnored,
     /// `LobbyIsCDKeyBlocked(a)`.
@@ -1221,8 +1063,6 @@ pub enum EeWonPersistCall {
     Text,
     /// `LobbySetTabSelect(t1)`.
     ChangeTabSelect,
-    /// `LobbySetLastRoom(t1, t2)`.
-    SetLastRoom,
     /// `LobbyGetLanNameCount`.
     LanNameCount,
     /// `LobbyGetLanNameAt(a)`: a text.
@@ -1239,10 +1079,6 @@ pub enum EeWonPersistCall {
     DirectNameAt,
     /// `LobbyRemoveDirectConnect(*(EeWonIpAddr*)a)`.
     RemoveDirect,
-    /// `LobbyGetReconnectId(*(EeWonIpAddr*)a)`.
-    ReconnectId,
-    /// `LobbySetReconnectId(*(EeWonIpAddr*)a, b)`.
-    SetReconnectId,
     /// `LobbyGetFilterValues(t1).size()`.
     #[cfg(test)]
     FilterCount,
@@ -1254,7 +1090,7 @@ pub enum EeWonPersistCall {
     /// `LobbyRemoveFilterValue(t1, t2)`.
     RemoveFilterValue,
     /// `LobbyResetFilters`.
-    ResetFilters = 46,
+    ResetFilters,
     /// `LobbyAddGameOption(t1, t2, a)`.
     AddGameOption,
 }

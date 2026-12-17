@@ -75,28 +75,30 @@ fn arrival_and_room_use_the_most_specific_transport() {
     let mut cargo = Box::new(Unit::new(true));
     cargo.unit.mUnitClass = Some(key);
     let (_, cargo) = world.units_mut().insert(cargo, true);
-    let mut read = |category: u32| {
+    let read = |world: &mut crate::World, category: u32| {
         let mut c = UnitClass::new();
         c.fields.mCategory = category;
         let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
-        Room::read(&world, UnitQueries { unit: 0, class }, cargo)
+        Room::read(world, UnitQueries { unit: 0, class }, cargo)
     };
-    assert!(read(0x10).fits(|_| unreachable!(), || unreachable!()));
-    let fortress = read(0x1d);
+    assert!(read(&mut world, 0x10).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
+    let fortress = read(&mut world, 0x1d);
     let queried = std::cell::Cell::new(false);
     assert!(fortress.fits(
-        |p| {
+        &mut world,
+        |_, p| {
             assert_eq!(p, 0);
             queried.set(true);
             48
         },
-        || {
+        |_, p| {
+            assert_eq!(p, 0);
             assert!(queried.get());
             50
         }
     ));
-    assert!(!fortress.fits(|_| 49, || 50));
-    assert!(!read(3).fits(|_| unreachable!(), || unreachable!()));
+    assert!(!fortress.fits(&mut world, |_, _| 49, |_, _| 50));
+    assert!(!read(&mut world, 3).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
 }
 
 #[test]

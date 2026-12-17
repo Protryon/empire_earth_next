@@ -78,10 +78,6 @@ impl ClassProfile {
             death_effect: record.links.mDeathEffect.raw() as u64,
         }
     }
-    // The production and transport code reads the unsigned type field as a signed long.
-    pub fn signed_type(self) -> i64 {
-        i64::from(self.unit_type as i32)
-    }
     pub(super) fn needs_transform(self) -> bool {
         self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
     }

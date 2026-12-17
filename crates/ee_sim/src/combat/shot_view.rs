@@ -3,18 +3,14 @@
 
 use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact};
 use crate::combat::world_views::stats_in;
-#[cfg(not(test))]
 use crate::units::{
     audio::{self, Playback},
-    cu_body,
-    rust_goal::GoalAction,
-    uc_body,
-};
-use crate::units::{
     step::UnitStep,
     uc_body::UnitEdit,
     unit_queries::{Target, UnitQueries},
 };
+#[cfg(not(test))]
+use crate::units::{cu_body, rust_goal::GoalAction, uc_body};
 #[cfg(not(test))]
 use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::{
@@ -74,10 +70,19 @@ impl Shot<'_> {
             UnitEdit::Position(x, y, Some(height)).apply_in(w, self.unit);
         });
     }
-    pub(super) fn physics_action(&self, action: u32) {
+    pub(super) fn begin_impact(&self) {
         UnitStep::for_owner(self.owner, self.unit, |step| {
+            let world = &mut *step.world;
+            let sound = UnitView::from_world_handle(world, self.unit)
+                .and_then(|view| stats_in(world, &view))
+                .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
+            if sound != 0 {
+                let at = crate::units::uck_dispatch::SpatialSound::read(world, self.unit, Some(self.class))
+                    .parameters(world, sound);
+                audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
+            }
             if let Some(u) = step.combat_unit() {
-                u.complex.mCurrentPhysicsAction = action;
+                u.complex.mCurrentPhysicsAction = 2;
             }
         });
     }
@@ -111,29 +116,35 @@ impl Shot<'_> {
             stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.mLineOfSight + u.sight())
         })
     }
-    pub(super) fn ignition_roll(&self) -> Option<IgnitionRoll> {
-        self.source()
-            .inspect_target_for(self.owner, |source| {
-                let w = source.world;
-                let set = w
-                    .shared
-                    .environment
-                    .calamities
-                    .class(crate::tech::calamity_class::ClassKey::Index(0x17))
-                    .map_or(0, |c| c.unit_set as usize);
-                let cx = source.view()?.complex_unit_in(w)?;
-                let goal = cx.goal_id()?;
-                if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
-                    return None;
-                }
-                let target = attack_target(w, cx.goal_handle());
-                let target_type = UnitView::from_world_handle(w, target)
-                    .and_then(|t| t.class_in(w))
-                    .map_or(0, |class| class.unit_type() as u32);
-                crate::app::unit_sets::contains_in(w, set, target_type).then(|| w.shared.random.clone())
-            })
-            // The trace callback may inspect the simulation. Release the arena first.
-            .map(|stream| IgnitionRoll::from_draw(stream.generate()))
+    pub(super) fn ignition(&self) -> (i32, Option<IgnitionRoll>) {
+        let (goal, stream) = self.source().inspect_target_for(self.owner, |source| {
+            let flight = Flight::read(source.world, self.unit);
+            let stream = (flight.unit_type == super::shots::TYPE_FLAMING_ARROW)
+                .then(|| Self::ignition_stream(&source))
+                .flatten();
+            (flight.goal, stream)
+        });
+        // Draw after releasing the arena. A trace callback may change the goal.
+        (goal, stream.map(|stream| IgnitionRoll::from_draw(stream.generate())))
+    }
+    fn ignition_stream(source: &Target<'_>) -> Option<std::sync::Arc<ee_base::random::RandomStream>> {
+        let w = source.world;
+        let set = w
+            .shared
+            .environment
+            .calamities
+            .class(crate::tech::calamity_class::ClassKey::Index(0x17))
+            .map_or(0, |c| c.unit_set as usize);
+        let cx = source.view()?.complex_unit_in(w)?;
+        let goal = cx.goal_id()?;
+        if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
+            return None;
+        }
+        let target = attack_target(w, cx.goal_handle());
+        let target_type = UnitView::from_world_handle(w, target)
+            .and_then(|t| t.class_in(w))
+            .map_or(0, |class| class.unit_type() as u32);
+        crate::app::unit_sets::contains_in(w, set, target_type).then(|| w.shared.random.clone())
     }
     pub(super) fn try_fire(&self, roll: IgnitionRoll) {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
@@ -252,19 +263,6 @@ impl Shot<'_> {
     pub(super) fn death_effect(&self, effect: u64) {
         crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
     }
-    pub(super) fn death_sound(&self) {
-        UnitStep::for_owner(self.owner, self.unit, |step| {
-            let world = step.world;
-            let Some(view) = crate::world::UnitView::from_world_handle(world, self.unit) else { return };
-            let Some(stats) = stats_in(world, &view) else { return };
-            let sound = stats.links().mDeathSound.raw() as u64;
-            if sound != 0 {
-                let at = crate::units::uck_dispatch::SpatialSound::read(world, self.unit, Some(self.class))
-                    .parameters(world, sound);
-                audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
-            }
-        });
-    }
     pub(super) fn set_animation(&self, index: i32) {
         cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);
     }
@@ -317,8 +315,7 @@ impl Shot<'_> {
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
     }
-    pub(super) fn goal_location(&self) -> ([f32; 3], bool) {
-        let goal = self.source().inspect_target_for(self.owner, |source| source.view().map_or(0, |u| u.goal_handle()));
+    pub(super) fn goal_location(&self, goal: u64) -> ([f32; 3], bool) {
         let mut at = [0.; 3];
         crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, goal, 0, &mut at, true);
         (
@@ -498,6 +495,16 @@ mod tests {
     }
 
     #[test]
+    fn missing_sound_stats_do_not_skip_impact_physics() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        owner.update(|w| w.units_mut().get_mut(ids.shot_id).unwrap().unit.mStats = None);
+        shot.begin_impact();
+        owner.inspect(|w| assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCurrentPhysicsAction, 2));
+    }
+
+    #[test]
     fn torpedo_finishes_both_timers_before_the_water_plane_callback() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
@@ -564,7 +571,7 @@ mod tests {
         assert_eq!(shot_b.after_fire(), 32.5);
         assert!(shot_a.leaves_remains());
         assert!(shot_b.leaves_remains());
-        assert!(shot_a.ignition_roll().is_none());
+        assert!(shot_a.ignition().1.is_none());
         shot_a.try_fire(IgnitionRoll::from_draw(0.99));
 
         assert_eq!(
@@ -578,7 +585,7 @@ mod tests {
 
         // Mutating shot_a must never bleed into world_b (or touch any global fallback world).
         assert!(shot_a.finish_motion(FlightTimer::Missile).is_none());
-        shot_a.physics_action(4);
+        shot_a.begin_impact();
         shot_a.begin_rotting();
         shot_a.place_for_death([3.0, 4.0, 5.5], false);
         owner_a.update(|w| {
@@ -598,7 +605,7 @@ mod tests {
 
         owner_a.inspect(|w| {
             let u = w.units().get(a.shot_id).unwrap();
-            assert_eq!(u.complex.mCurrentPhysicsAction, 4);
+            assert_eq!(u.complex.mCurrentPhysicsAction, 2);
             assert_eq!(u.complex.mRottingAwayTime, 40);
             assert!(!w.units().get(a.target_id).unwrap().complex.mIsTinted);
             assert_eq!(w.player(PlayerId::new(1).unwrap()).unwrap().saved.mPopulationCount, 47);

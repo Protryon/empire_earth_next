@@ -423,21 +423,40 @@ pub mod game {
         maximum: u32,
         random: bool,
     ) {
-        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
-        let s = if scene.capturing() { scene.seed() } else { 0 };
-        use crate::scenario::unit_change::UnitIdentity;
-        let UnitIdentity { handle: unit, id } = target;
-        {
-            let mut h = crate::scenario::host_native::LiveChange::new(scene, unit);
-            crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
+        let seed = if scene.capturing() { scene.seed() } else { 0 };
+        let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
+        crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
+        capture_change::<G>(scene, target.id, change, maximum, random, seed);
+    }
+
+    pub(in crate::scenario) fn apply_attributes<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        targets: crate::scenario::unit_effects::AttributeTargets,
+        change: crate::scenario::effect_types::AttributeChange,
+    ) {
+        let mut walk = crate::scenario::unit_effects::AttributeWalk::new(targets, change);
+        while !walk.finished() {
+            let recording = scene.capturing();
+            let seed = if recording { scene.seed() } else { 0 };
+            let Some((target, next)) = scene.edit(|edit| edit.apply_attributes(&mut walk, recording)) else { break };
+            let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
+            crate::scenario::unit_change::resume_change(&mut h, next);
+            capture_change::<G>(scene, target.id, change, 0, false, seed);
         }
+    }
+
+    fn capture_change<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        id: i32,
+        change: crate::scenario::effect_types::AttributeChange,
+        maximum: u32,
+        random: bool,
+        s: u32,
+    ) {
+        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 {
-                scene.records(|records| records.saved(id as u32).identity())
-            } else {
-                UnitIdentity::MISSING
-            };
+            let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
@@ -448,39 +467,59 @@ pub mod game {
         }
     }
 
-    // ----------------------------------------------------------------------------------------- the trigger
-    /// `EESMTrigger::Evaluate` (with the SMTE record).
-    impl<G: ScenarioGame> EeScenarioRoundHost<'_, G> {
-        pub fn evaluate_trigger(&self, schedule: &mut round::Schedule, trigger: round::Trigger) {
-            let mut ctx = EeScenarioHostContext { difficulty: self.difficulty(), ..Default::default() };
-            schedule.evaluate(trigger, &mut host::<G>(&mut ctx, self.scene), self.scene);
-        }
+    /// A single manager update. No manager or arena borrow survives a
+    /// presentation, a trigger evaluation or a timed effect.
+    pub struct Round<'w, G> {
+        host: EeScenarioRoundHost<'w, G>,
+        schedule: round::Schedule,
+        prepared: Option<(round::Work, sm_capture::RoundRecords)>,
+    }
 
-        pub fn execute_timed(&self, effect: mc::ScheduledEffect, cinematic: bool) {
-            execute_effect::<G>(self.scene, effect, cinematic);
-        }
-
-        /// Return owned bytes so publishing never holds the scheduler borrow.
-        pub fn advance_round(
-            &self,
-            world: &mut crate::World,
-            schedule: &mut round::Schedule,
-        ) -> (round::Work, sm_capture::RoundRecords) {
-            let (work, trigger) = self.resume(world, schedule);
-            let mut capture = if matches!(work, round::Work::CompletedRound) && self.scene.capturing() {
+    impl<G: ScenarioGame> Round<'_, G> {
+        /// Assemble capture before the world is released, including any
+        /// trigger that just returned from a reentrant condition callback.
+        pub fn advance(&mut self, world: &mut crate::World) {
+            let (work, trigger) = self.host.resume(world, &mut self.schedule);
+            let scene = self.host.scene;
+            let mut capture = if matches!(work, round::Work::CompletedRound) && scene.capturing() {
                 sm_capture::round_in(
                     world,
                     &mut cap::Files,
-                    self.manager,
-                    self.scene.view,
-                    self.scene.random,
+                    self.host.manager,
+                    scene.view,
+                    scene.random,
                     crate::save_versions::CURRENT,
                 )
             } else {
                 sm_capture::RoundRecords::default()
             };
             capture.trigger = trigger;
-            (work, capture)
+            self.prepared = Some((work, capture));
+        }
+
+        /// Called after releasing the arena. Publish SMTE, optional SMSV
+        /// and SMUP before callbacks can change the next scheduling decision.
+        pub fn run(&mut self) -> Option<round::RoundAction<'_>> {
+            use round::{RoundAction, Work};
+            let scene = self.host.scene;
+            if let Some((work, capture)) = self.prepared.take() {
+                capture.publish(scene.recording.expect("live scenario recording"));
+                match work {
+                    Work::Dialog => return Some(RoundAction::Dialog),
+                    Work::Camera => return Some(RoundAction::Camera),
+                    Work::Trigger(trigger) => {
+                        let mut ctx =
+                            EeScenarioHostContext { difficulty: self.host.difficulty(), ..Default::default() };
+                        self.schedule.evaluate(trigger, &mut host::<G>(&mut ctx, scene), scene);
+                    }
+                    Work::Timed(effect, cinematic) => execute_effect::<G>(scene, effect, cinematic),
+                    Work::Idle | Work::CompletedRound => {}
+                }
+            }
+            if self.schedule.take_exit() {
+                cinematic::exit_cinematic(&mut self.host);
+            }
+            self.schedule.next(self.host.manager)
         }
     }
 
@@ -652,9 +691,15 @@ pub mod game {
         view: crate::world::WorldView<'w>,
         owner: &'w dyn crate::world::game_hooks::GameWorld,
         shared: &'w crate::world::game_hooks::SharedWorld,
-    ) -> EeScenarioRoundHost<'w, G> {
+        speed: f32,
+        tick_seconds: f32,
+    ) -> Round<'w, G> {
         let scene = v::ScenarioContext::live(view, owner, shared);
-        EeScenarioRoundHost::new(manager, Some(difficulty), scene)
+        Round {
+            host: EeScenarioRoundHost::new(manager, Some(difficulty), scene),
+            schedule: round::Schedule::new(speed, tick_seconds),
+            prepared: None,
+        }
     }
 
     /// Install the built-in entries before the new manager handle escapes.

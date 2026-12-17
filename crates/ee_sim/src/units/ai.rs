@@ -332,7 +332,7 @@ impl AiStep {
     ) -> ControlFlow<Option<ClassUpdate>, Effect> {
         match self.advance(UnitStep::for_tick(world, unit), answer) {
             Some(effect) => Continue(effect),
-            None => Break(crate::units::rec::unit_in(world, unit).and_then(|u| ClassUpdate::for_unit(world, u))),
+            None => Break(ClassUpdate::for_unit(world, unit)),
         }
     }
 

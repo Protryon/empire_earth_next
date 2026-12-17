@@ -5,6 +5,7 @@
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::screens::main_form::{EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_CTL_BRIEFING_ALERT};
+use ee_base::fs::FileHandle;
 
 /// A media string's bytes with an extension (`theName = mMediaStrings.m...; theName += ext`).
 fn name_with(f: impl FnOnce(Out), extension: &[u8]) -> Vec<u8> {
@@ -32,56 +33,56 @@ pub(crate) fn get<C: Cpp + ?Sized>(c: &mut C) -> usize {
 
 /// `OpenMap`: the scenario's map picture (.jpg, else .png) from Scenarios; whether one was found.
 pub(crate) fn open_map<C: Cpp + ?Sized>(c: &mut C, m: usize) -> bool {
-    if c.sci_map(m) != 0 {
+    if !c.sci_map(m).is_null() {
         c.sci_delete_map(m);
     }
     c.sci_map_null(m);
     let jpeg = name_with(|o| c.sci_map_name(m, o), b".jpg");
-    if c.sci_open_map(m, Text::of(&jpeg)) == 0 {
+    if c.sci_open_map(m, Text::of(&jpeg)).is_ok() {
         return true;
     }
     let png = name_with(|o| c.sci_map_name(m, o), b".png");
-    c.sci_open_map(m, Text::of(&png)) == 0
+    c.sci_open_map(m, Text::of(&png)).is_ok()
 }
 
 /// `OpenScenario`: the scenario file again by name from Scenarios or the data path; whether it was found (false
 /// without one).
 pub(crate) fn open_scenario<C: Cpp + ?Sized>(c: &mut C, m: usize) -> bool {
-    if c.sci_file(m) == 0 {
+    if c.sci_file(m).is_null() {
         return false;
     }
     let name = name_with(|o| c.sci_file_name(m, o), b"");
     c.sci_delete_file(m);
     c.sci_file_null(m);
-    c.sci_open_file(m, Text::of(&name)) == 0 || c.sci_find_file(m, Text::of(&name)) == 0
+    c.sci_open_file(m, Text::of(&name)).is_ok() || c.sci_find_file(m, Text::of(&name)).is_ok()
 }
 
 /// `OpenSound`: the scenario's sound (.mp3) from Sounds; whether it was found.
 pub(crate) fn open_sound<C: Cpp + ?Sized>(c: &mut C, m: usize) -> bool {
-    if c.sci_sound(m) != 0 {
+    if !c.sci_sound(m).is_null() {
         c.sci_delete_sound(m);
     }
     c.sci_sound_null(m);
     let name = name_with(|o| c.sci_sound_name(m, o), b".mp3");
-    c.sci_open_sound(m, Text::of(&name)) == 0
+    c.sci_open_sound(m, Text::of(&name)).is_ok()
 }
 
 /// `GetMap`, `GetScenario`, `GetSound`: the file opened and its spec copied into `spec`; whether it was found.
-pub(crate) fn get_map<C: Cpp + ?Sized>(c: &mut C, m: usize, spec: usize) -> bool {
+pub(crate) fn get_map<C: Cpp + ?Sized>(c: &mut C, m: usize, spec: FileHandle) -> bool {
     let found = open_map(c, m);
     if found {
         c.sci_spec_from_map(m, spec);
     }
     found
 }
-pub(crate) fn get_scenario<C: Cpp + ?Sized>(c: &mut C, m: usize, spec: usize) -> bool {
+pub(crate) fn get_scenario<C: Cpp + ?Sized>(c: &mut C, m: usize, spec: FileHandle) -> bool {
     let found = open_scenario(c, m);
     if found {
         c.sci_spec_from_file(m, spec);
     }
     found
 }
-pub(crate) fn get_sound<C: Cpp + ?Sized>(c: &mut C, m: usize, spec: usize) -> bool {
+pub(crate) fn get_sound<C: Cpp + ?Sized>(c: &mut C, m: usize, spec: FileHandle) -> bool {
     let found = open_sound(c, m);
     if found {
         c.sci_spec_from_sound(m, spec);
@@ -108,6 +109,7 @@ pub(crate) fn set_blinking<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
+    use ee_base::fs::FileHandle;
 
     /// `EEUISCIFormManager::DeleteObjects`.
     pub fn ee_screens_sci_delete_objects(m: usize) {
@@ -122,15 +124,15 @@ pub(crate) mod ffi {
         super::open_map(&mut Ffi, m)
     }
     /// `EEUISCIFormManager::GetMap` (`spec` the `FSFileSpec*` out).
-    pub fn ee_screens_sci_get_map(m: usize, spec: usize) -> bool {
+    pub fn ee_screens_sci_get_map(m: usize, spec: FileHandle) -> bool {
         super::get_map(&mut Ffi, m, spec)
     }
     /// `EEUISCIFormManager::GetScenario`.
-    pub fn ee_screens_sci_get_scenario(m: usize, spec: usize) -> bool {
+    pub fn ee_screens_sci_get_scenario(m: usize, spec: FileHandle) -> bool {
         super::get_scenario(&mut Ffi, m, spec)
     }
     /// `EEUISCIFormManager::GetSound`.
-    pub fn ee_screens_sci_get_sound(m: usize, spec: usize) -> bool {
+    pub fn ee_screens_sci_get_sound(m: usize, spec: FileHandle) -> bool {
         super::get_sound(&mut Ffi, m, spec)
     }
     /// `EEUISCIFormManager::HasMedia`.
@@ -184,7 +186,7 @@ sci_manager()"
         );
         let mut f = Fake::default();
         f.answer("sci_open_sound", &[1]);
-        assert!(!get_sound(&mut f, M, 0x50));
+        assert!(!get_sound(&mut f, M, FileHandle::from_raw(0x50)));
         assert!(!f.calls().contains("sci_spec_from_sound"));
     }
 
@@ -195,17 +197,17 @@ sci_manager()"
         assert_eq!(f.calls(), "sci_file(48)");
         let mut f = Fake::default();
         f.answer("sci_file", &[1]).text("sci_file_name", b"s.scn").answer("sci_open_file", &[1]);
-        assert!(get_scenario(&mut f, M, 0x50));
-        assert!(f
-            .calls()
-            .ends_with("sci_open_file(48, \"s.scn\")\nsci_find_file(48, \"s.scn\")\nsci_spec_from_file(48, 80)"));
+        assert!(get_scenario(&mut f, M, FileHandle::from_raw(0x50)));
+        assert!(f.calls().ends_with(
+            "sci_open_file(48, \"s.scn\")\nsci_find_file(48, \"s.scn\")\nsci_spec_from_file(48, FileHandle(80))"
+        ));
         let mut f = Fake::default();
         f.answer("sci_has_hints", &[1]);
         assert!(has_media(&mut f, M));
         assert_eq!(f.calls(), "sci_has_instructions(48)\nsci_has_hints(48)");
         let mut f = Fake::default();
         f.answer("sci_open_map", &[0]);
-        assert!(get_map(&mut f, M, 0x50));
+        assert!(get_map(&mut f, M, FileHandle::from_raw(0x50)));
     }
 
     #[test]

@@ -374,6 +374,13 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 /// Immutable placement data, including terrain and movement masks. Callbacks
 /// that change the world stay outside the walk.
 pub trait PlacementReader {
+    fn obstruction_line(&mut self, capture: &super::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
+        super::uu_line::tile_line_recorded(crate::app::capture_record::Record::commit, capture, from, to, false, true)
+            .into_iter()
+            .map(|(x, y)| [x, y])
+            .collect()
+    }
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool;
     fn terrain_allows(&mut self, at: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool;
     fn water_flag(&mut self, at: Tile) -> i32;
     fn naval_obstacle(&mut self, at: Tile) -> bool;
@@ -421,6 +428,9 @@ impl PlacementReader for super::uu_cases::View<'_> {
         let terrain = super::rec::TileSource::Handle(tile)
             .in_world(self.0)
             .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32);
+        self.moves_on(actor, terrain)
+    }
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool {
         let target = actor.resolve(self.0);
         target
             .dispatch()
@@ -562,11 +572,17 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn obstruction_line(&mut self, capture: &super::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
+        self.tile_line(capture, from, to, false, true)
+    }
     fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
         if self.is_edge_tile(x, y) {
             return false;
         }
         let terrain = self.tile_terrain(tile);
+        self.moves_on(actor, terrain)
+    }
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool {
         self.can_move_on_terrain(actor.class, actor.unit, terrain)
     }
     fn water_flag(&mut self, [x, y]: Tile) -> i32 {
@@ -680,6 +696,7 @@ pub trait SearchTerrain: PlacementReader {
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32;
 
+    fn passable_flags(&mut self, class: u64, unit: u64) -> i32;
     fn build_continent(&mut self, at: Tile) -> u16;
     fn build_region(&mut self, id: u16) -> u64;
     fn selected_region(&mut self, player: u64) -> Option<(u64, u8)>;
@@ -744,15 +761,11 @@ pub trait UuHost {
     #[cfg(test)]
     fn class(&mut self, class: u64) -> EeUnitsUuClass;
     /// `obj->IsPassableBy(by)` (virtual; `by` an `EEComplexUnit*` or 0)
+    #[cfg(test)]
     fn passable_by(&mut self, obj: u64, by: u64) -> bool;
     /// `class->CanMoveOnTerrain(unit, terrain)`
+    #[cfg(test)]
     fn can_move_on_terrain(&mut self, class: u64, unit: u64, terrain: i32) -> bool;
-    /// `class->GetPassableFlags(unit)`
-    fn passable_flags(&mut self, class: u64, unit: u64) -> i32;
-    /// `gContinentManager`'s `GetContinentID(x, y)`, `GetContinentByID`, `GetContinentAt(x, y)`, the continent's
-    /// `GetID()`, `AreConnected`, `AreConnectedForUnit`, `GetTileFlag`, `mTileFlags[row * mFlagsWidth + column]`
-    fn continent_id(&mut self, x: i32, y: i32) -> u16;
-    fn continent_by_id(&mut self, id: u16) -> u64;
     #[cfg(test)]
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
@@ -775,8 +788,6 @@ pub trait UuHost {
     fn is_human(&mut self, player: u64) -> bool {
         self.read_placement(|reader| reader.human(player))
     }
-    /// `gWorld.mPlayers[index]`'s unit list (`mFirstUnit`, `mNext`)
-    fn player_units(&mut self, index: i32) -> Vec<u64>;
     /// a complex unit's `mPreviousPart` (`next` false) or `mNextPart`
     #[cfg(test)]
     fn part(&mut self, complex: u64, next: bool) -> u64;
@@ -1160,11 +1171,6 @@ pub(super) fn tile_unit_of_type_in(
 }
 
 /// `EEGetPlayerUnitsOfType` (0x24c395): appends player `index`'s units of the type (its list's order); their number.
-pub fn player_units_of_type<H: UuHost + ?Sized>(h: &mut H, unit_type: i32, index: i32, out: &mut Vec<u64>) -> i32 {
-    let units = h.player_units(index);
-    h.read_placement(|reader| player_units_of_type_in(reader, units.iter().copied(), unit_type, out))
-}
-
 pub(super) fn player_units_of_type_in(
     reader: &mut dyn PlacementReader,
     units: impl Iterator<Item = u64>,
@@ -2203,9 +2209,11 @@ pub(super) struct PlacementSearch {
     request: crate::units::uc_produce::FindPlacement,
     pub class: UuClassView,
     map: u64,
+    continent: u64,
+    kind: i32,
 }
 impl PlacementSearch {
-    pub(super) fn read(reader: &mut dyn PlacementReader, request: crate::units::uc_produce::FindPlacement) -> Self {
+    pub(super) fn read(reader: &mut impl SearchTerrain, request: crate::units::uc_produce::FindPlacement) -> Self {
         let map = reader.map_handle();
         let class = if request.class != 0 {
             UuClassView(reader.class_record_for(request.class).fields, request.class)
@@ -2214,7 +2222,10 @@ impl PlacementSearch {
         } else {
             UuClassView(Default::default(), 0)
         };
-        Self { request, class, map }
+        let kind = if class.1 == 0 { 0 } else { reader.passable_flags(class.1, request.unit) };
+        let id = reader.build_continent([request.x as i32, request.y as i32]);
+        let continent = if id == 0 { 0 } else { reader.build_region(id) };
+        Self { request, class, map, kind, continent }
     }
 }
 
@@ -2228,7 +2239,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
     search: PlacementSearch,
     m: &mut GeTransformation,
 ) -> bool {
-    let PlacementSearch { request, class: cls, map } = search;
+    let PlacementSearch { request, class: cls, map, kind, continent } = search;
     let crate::units::uc_produce::FindPlacement {
         point,
         unit: obj,
@@ -2241,12 +2252,6 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
         ..
     } = request;
     let class_obj = cls.1;
-    let mut kind = 0;
-    if class_obj != 0 {
-        kind = h.passable_flags(class_obj, obj);
-    }
-    let id = h.continent_id(x as i32, y as i32);
-    let continent = if id != 0 { h.continent_by_id(id) } else { 0 };
     let mut ring = i32::from(!include_center);
     let mut searching = true;
     let mut location = [0.0f32; 3];

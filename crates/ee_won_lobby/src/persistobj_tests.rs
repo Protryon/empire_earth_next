@@ -88,7 +88,6 @@ fn defaults_and_no_data() {
     assert_eq!(no_data(C::ConnectionSpeed, &mut n), 50);
     assert_eq!(n, 0);
     assert_eq!(no_data(C::LanBroadcastPort, &mut n), 8585);
-    assert_eq!(no_data(C::FriendCount, &mut n), 0);
     // the default name with the address's number
     let q = make(true);
     let name: String = q.default_lan_name().iter().map(|&c| char::from_u32(c).unwrap()).collect();
@@ -109,25 +108,6 @@ fn ignored_names_ignore_case_and_set_the_dirty_flag_to_the_change() {
     call(&mut p, C::SetIgnored, "bob", "", 0, 0);
     assert_eq!(call(&mut p, C::IgnoredCount, "", "", 0, 0), 0);
     assert_eq!(call(&mut p, C::Flag, "", "", F::UserDirty as i64, 0), 1);
-}
-
-#[test]
-fn friends_hold_one_reference_each() {
-    let mut p = make(false);
-    let f = call(&mut p, C::AddFriend, "Ann", "", 30, 0);
-    assert_eq!(call(&mut p, C::AddFriend, "Other", "", 30, 0), f);
-    call(&mut p, C::AddFriend, "Zed", "", 7, 0);
-    assert_eq!(call(&mut p, C::FriendCount, "", "", 0, 0), 2);
-    // by id
-    assert_eq!(call(&mut p, C::FriendAt, "", "", 1, 0), f);
-    assert_eq!(call(&mut p, C::FindFriend, "", "", 30, 0), f);
-    assert_eq!(call(&mut p, C::FindFriend, "", "", 31, 0), 0);
-    call(&mut p, C::RemoveFriend, "", "", 30, 0);
-    WORLD.with(|w| assert_eq!(w.borrow().friends[0].2, 0));
-    call(&mut p, C::RemoveFriend, "", "", 30, 0);
-    assert_eq!(call(&mut p, C::Flag, "", "", F::UserDirty as i64, 0), 0);
-    drop(p);
-    WORLD.with(|w| assert!(w.borrow().friends.iter().all(|f| f.2 == 0)));
 }
 
 #[test]
@@ -197,29 +177,6 @@ fn direct_connects_by_address() {
     assert_eq!(unsafe { &*first }.addr().six_bytes(), [0x1f, 0x90, 10, 0, 0, 1]);
     p.call(C::RemoveDirect, Vec::new(), Vec::new(), &b as *const _ as i64, 0, &mut n);
     assert_eq!(call(&mut p, C::DirectCount, "", "", 0, 0), 1);
-    assert_eq!(p.call(C::ReconnectId, Vec::new(), Vec::new(), &a as *const _ as i64, 0, &mut n), 0);
-}
-
-#[test]
-fn users_by_name_and_the_current_user() {
-    let mut p = make(false);
-    // existing only: a new user is not kept
-    assert_eq!(call(&mut p, C::AddUser, "Ann", "pw", 1, 0), 0);
-    assert_eq!(call(&mut p, C::UserCount, "", "", 0, 0), 0);
-    let ann = call(&mut p, C::AddUser, "Ann", "pw", 0, 0) as *mut EeWonPersistUser;
-    let bob = call(&mut p, C::AddUser, "bob", "", 0, 0) as *mut EeWonPersistUser;
-    assert_eq!(unsafe { (*ann).user_id }, 1);
-    assert_eq!(unsafe { (*bob).user_id }, 2);
-    assert_eq!(call(&mut p, C::FindUser, "ANN", "", 0, 0), ann as isize);
-    assert_eq!(text(&mut p, C::UserNameAt, "", 1), "bob");
-    assert_eq!(call(&mut p, C::Flag, "", "", F::GlobalDirty as i64, 0), 1);
-    // again: the same record, its id kept, its time stamped
-    let t = unsafe { (*ann).last_use };
-    assert_eq!(call(&mut p, C::AddUser, "aNN", "x", 0, 0), ann as isize);
-    assert!(call(&mut p, C::UserLastUseAt, "", "", 0, 0) > t as isize);
-    assert_eq!(unsafe { &*ann }.password, u("x"));
-    p.prefs.set_current_user(2);
-    assert_eq!(call(&mut p, C::CurrentUser, "", "", 0, 0), bob as isize);
 }
 
 #[test]

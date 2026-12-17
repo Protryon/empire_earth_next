@@ -156,7 +156,7 @@ mod game {
     use super::*;
     use crate::units::uu_ffi as f;
 
-    pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+    pub struct Placement<'a>(pub &'a crate::World);
     impl PlacementQueries for Placement<'_> {
         fn line_blocked(
             &mut self,
@@ -207,17 +207,31 @@ mod game {
 
 // The entry points (each the C++ adapter's whole body; every handle live or 0, every pointer writable).
 
-/// Test a line for a unit without requesting its wall or final tile.
 #[cfg(not(test))]
-pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> bool {
-    let (mut wall, mut x, mut y) = (0, 0, 0);
-    line_blocked(&mut game::Placement(owner), from, to, &mut wall, (&mut x, &mut y))
+pub(super) enum LineOrigin {
+    Unit(u64),
+    Tile([i32; 2]),
+}
+
+/// Keep a moving unit's start tile with the blockers it sees.
+#[cfg(not(test))]
+pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, from: LineOrigin, to: [i32; 2]) -> bool {
+    super::uu_cases::read_records_in(owner, |reader| {
+        let start = match from {
+            LineOrigin::Unit(unit) => {
+                super::rec::unit_in(reader.0, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
+            }
+            LineOrigin::Tile(tile) => tile,
+        };
+        let (mut wall, mut x, mut y) = (0, 0, 0);
+        line_blocked(&mut game::Placement(reader.0), start, to, &mut wall, (&mut x, &mut y))
+    })
 }
 
 /// Safe `EECanPlace` entry point for Rust callers.
 #[cfg(not(test))]
 pub fn can_place_at(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    world: &crate::World,
     free_camera: bool,
     target: (u64, i32),
     at: [f32; 3],
@@ -225,7 +239,7 @@ pub fn can_place_at(
     skip_player_checks: bool,
     ignore_owner: i32,
 ) -> bool {
-    can_place(&mut game::Placement(owner), free_camera, target.0, target.1, at, tile, skip_player_checks, ignore_owner)
+    can_place(&mut game::Placement(world), free_camera, target.0, target.1, at, tile, skip_player_checks, ignore_owner)
 }
 
 #[cfg(test)]

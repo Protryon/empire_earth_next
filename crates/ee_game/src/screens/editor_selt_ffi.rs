@@ -144,7 +144,7 @@ fn statement(
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
             use crate::screens::editor_world::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
-            let file = ee_base::fs::FileHandle::from_raw(p[1]).file_name();
+            let file = transfer.file().file_name();
             let file = file.as_slice();
             let mid = current_manager().expect("live manager");
             owner
@@ -167,7 +167,7 @@ fn statement(
             crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)
                 .unwrap_or(0)
         }
-        _ => world(owner, op, p, a)
+        _ => world(owner, op, p, a, transfer.file())
             .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer))
             .unwrap_or(0),
     }
@@ -175,8 +175,14 @@ fn statement(
 
 /// The statements on the world, its players and the user interface (were `ee_screenscpp_seltx` cases: each the call
 /// the C++ made, on the Rust object it forwarded to); None for the C++'s.
-fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
-    use crate::gamecpp::{h, records, O};
+fn world(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    p: [usize; 2],
+    a: [i64; 2],
+    spec: ee_base::fs::FileHandle,
+) -> Option<i64> {
+    use crate::gamecpp::records;
     let player = p[1] as *mut c_void;
     use crate::screens::ui_objects::{self, UiSignal};
     let mesh = || {
@@ -238,7 +244,6 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = ee_base::fs::FileHandle::from_raw(p[1]);
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
                 spec.with(|file| {
@@ -264,14 +269,6 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
                 EE_SCREENS_SEFM_RESUME_GROUP
             };
             crate::screens::editor_calls::sefm_call(what, 0, 0, None);
-        }
-        // a new spec, its volume the startup volume, its directory the scenarios'
-        EE_SCREENS_SELTX_SPEC_NEW => return Some(h(O::FileSpecNew, 0, &[])),
-        EE_SCREENS_SELTX_SPEC_VOLUME => {
-            h(O::FileSpecSetVolumeStartup, p[1] as _, &[]);
-        }
-        EE_SCREENS_SELTX_SPEC_DIRECTORY => {
-            h(O::FileSpecSetStartupData, p[1] as _, &[0]);
         }
         _ => return None,
     }

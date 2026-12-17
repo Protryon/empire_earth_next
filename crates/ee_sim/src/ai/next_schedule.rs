@@ -40,7 +40,6 @@ enum Work {
     Error(MicroError),
     Strategy(CpHandle, ScheduledPlayer),
     Player(TurnAction),
-    Profile(u32, i64),
     Finish,
 }
 
@@ -108,10 +107,11 @@ impl Micro {
 }
 
 /// One game-log tick. Unit checksums must precede the physics counter sample.
-pub struct Tick {
+pub(crate) struct Tick {
     time: u32,
     session: Arc<Session>,
     trace: Option<String>,
+    pub input_tick: crate::ai::llm::ReplySlot,
 }
 
 impl Tick {
@@ -131,7 +131,7 @@ impl Tick {
         } else {
             None
         };
-        Some(Self { time, session: session.clone(), trace })
+        Some(Self { time, session: session.clone(), trace, input_tick: crate::ai::llm::ReplySlot::read(w) })
     }
 
     /// Emit this line after releasing the read and before loading the AI catalog.
@@ -139,7 +139,8 @@ impl Tick {
         self.trace.as_deref().map(str::as_bytes)
     }
 
-    pub fn start<'a>(self, response: Option<crate::ai::llm::LlmResponse>) -> Run<'a> {
+    pub fn start<'a>(self, delivery: Option<crate::ai::llm::Delivery>) -> Run<'a> {
+        let response = delivery.and_then(|input| self.input_tick.consume(input, &self.session.shared.recording));
         Run {
             tick: self,
             pending: None,
@@ -150,10 +151,8 @@ impl Tick {
     }
 }
 
-/// The driver supplies the World only for Advance. All other requests
-/// may re-enter the simulation and must run outside the borrow.
+/// Only clock sampling and civilization file I/O leave the tick driver.
 pub enum Request {
-    Advance,
     StartProfile,
     Civilization { player: u64, path: &'static [u8] },
     EndProfile,
@@ -163,16 +162,23 @@ enum Phase<'a> {
     Micro(Micro),
     Prepare(Option<ScheduledPlayer>),
     Active { turn: Box<crate::cp::player_game::Update<'a>>, scripts: ScriptInputs<'a>, bonus: Option<bool> },
-    Elapsed(i64),
     Report,
     Commit,
     Done,
 }
 
+/// Outcomes of a single borrowed edit. A profile target contains only
+/// simulation data. The driver combines it with the external measurement.
+pub(crate) enum Advance {
+    Work,
+    Done,
+    Profile { session: Arc<Session>, player: u32, time: u32 },
+}
+
 /// One simulation turn. The game can pause it for external inputs without
 /// keeping either a World borrow or a clock callback in the simulation.
 #[must_use]
-pub struct Run<'a> {
+pub(crate) struct Run<'a> {
     tick: Tick,
     pending: Option<Work>,
     player: CpHandle,
@@ -181,16 +187,21 @@ pub struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    /// Apply a single uninterrupted phase. Return false at the end of the
-    /// tick. Displaced VMs stay alive until the driver releases its borrow.
-    pub fn advance_in(&mut self, world: &mut crate::World) -> bool {
+    /// Displaced VMs stay alive until the driver releases its borrow.
+    pub fn advance_in(&mut self, world: &mut crate::World) -> Advance {
         assert!(self.pending.is_none(), "undispatched AI work");
-        self.pending = self.step_in(world);
-        if self.pending.is_none() {
-            self.phase = Phase::Done;
-            return false;
+        if matches!(self.phase, Phase::Report) {
+            let player = self.player.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
+            self.phase = Phase::Commit;
+            return Advance::Profile { session: self.tick.session.clone(), player, time: self.tick.time };
         }
-        true
+        self.pending = self.step_in(world);
+        if self.pending.is_some() {
+            Advance::Work
+        } else {
+            self.phase = Phase::Done;
+            Advance::Done
+        }
     }
 
     fn step_in(&mut self, world: &mut crate::World) -> Option<Work> {
@@ -208,10 +219,6 @@ impl<'a> Run<'a> {
                 world.ai_schedule.cursor = finish_turn(Some(fields), self.profiling, cursor, seats, interval, time);
                 Some(Work::Finish)
             }
-            Phase::Elapsed(micros) => {
-                let id = self.player.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
-                Some(Work::Profile(id, *micros))
-            }
             Phase::Commit => {
                 let s = &mut world.ai_schedule;
                 s.cursor = finish_turn(None, false, s.cursor, s.players.len(), s.interval, time);
@@ -223,7 +230,8 @@ impl<'a> Run<'a> {
 
     /// Deliver the last edit's work before requesting another World borrow.
     /// Lua, profiling and civilization selection can all re-enter the game.
-    pub fn request(&mut self, scripts: ScriptInputs<'a>) -> Option<Request> {
+    pub fn dispatch(&mut self, scripts: ScriptInputs<'a>) -> std::ops::ControlFlow<Option<Request>> {
+        use std::ops::ControlFlow::{Break, Continue};
         let time = self.tick.time;
         let session = &self.tick.session;
         if let Some(work) = self.pending.take() {
@@ -248,18 +256,14 @@ impl<'a> Run<'a> {
                     self.profiling = trace_on(session);
                     self.phase = Phase::Prepare(Some(seat));
                     if self.profiling {
-                        return Some(Request::StartProfile);
+                        return Break(Some(Request::StartProfile));
                     }
                 }
                 Work::Player(action) => {
                     let Phase::Active { turn, scripts, .. } = &mut self.phase else { unreachable!() };
                     if let Some(path) = turn.dispatch(action, time, *scripts) {
-                        return Some(Request::Civilization { player: self.player.0, path });
+                        return Break(Some(Request::Civilization { player: self.player.0, path }));
                     }
-                }
-                Work::Profile(id, micros) => {
-                    trace::ee_ai_trace_profile(session, id, time, micros);
-                    self.phase = Phase::Commit;
                 }
                 Work::Finish => {
                     let Phase::Active { turn, .. } = std::mem::replace(&mut self.phase, Phase::Done) else {
@@ -267,10 +271,10 @@ impl<'a> Run<'a> {
                     };
                     turn.finish();
                     if !self.profiling {
-                        return None;
+                        return Break(None);
                     }
                     self.phase = Phase::Report;
-                    return Some(Request::EndProfile);
+                    return Break(Some(Request::EndProfile));
                 }
             }
         }
@@ -280,18 +284,11 @@ impl<'a> Run<'a> {
         }
         match &mut self.phase {
             Phase::Active { turn, bonus, .. } => *bonus = turn.start_bonus(),
-            Phase::Report => return Some(Request::EndProfile),
-            Phase::Done => return None,
+            Phase::Report => return Break(Some(Request::EndProfile)),
+            Phase::Done => return Break(None),
             _ => {}
         }
-        Some(Request::Advance)
-    }
-
-    /// Resolve the current player ID in the first edit after the clock
-    /// sample. The cursor advances only once the profile line is delivered.
-    pub fn report_profile(&mut self, micros: i64) {
-        assert!(matches!(self.phase, Phase::Report));
-        self.phase = Phase::Elapsed(micros);
+        Continue(())
     }
 }
 

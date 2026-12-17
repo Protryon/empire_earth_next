@@ -1,18 +1,26 @@
 use super::*;
+use ee_base::fs::FileHandle;
 
 // Operation 55 records elapsed seconds as the original float bits in UI replays.
 const UPDATE_CAMERA: u32 = 55;
 
 // Operation 37 is the original driver's PostLoadGame record.
+// The file ops are recorded as ops on the file's number.
 impl GameLoader for Replay {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
         self.op(37, i64::from(skip_media), i64::from(clear_world), 0);
+    }
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64 {
+        self.op(op, file.raw() as i64, b, 0)
     }
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
         self.op(37, i64::from(skip_media), i64::from(clear_world), 0);
+    }
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64 {
+        self.op(op, file.raw() as i64, b, 0)
     }
 }
 
@@ -96,7 +104,7 @@ fn run_handles_the_queue_then_quits() {
 #[test]
 fn invalid_save_is_reported_and_deleted() {
     let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
-    load_saved_game(&mut h, 42);
+    load_saved_game(&mut h, FileHandle::from_raw(42));
     let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
     assert_eq!(ops, [EE_SCREENS_UG_OP_LOAD_HEADER, EE_SCREENS_UG_OP_INVALID_SAVE, EE_SCREENS_UG_OP_DELETE_FILE]);
 }
@@ -164,7 +172,7 @@ fn golden_ui_game() {
             "T" => test_scenario(&mut h),
             "S" => save_and_test_scenario(&mut h),
             "L" => {
-                let file = h.ops[0][1];
+                let file = FileHandle::from_raw(h.ops[0][1] as usize);
                 load_saved_game(&mut h, file)
             }
             _ => assert_eq!(run(&mut h), 0),

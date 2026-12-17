@@ -165,6 +165,7 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
         }
         (GOAL_ATTACK_GROUND, GoalAction::NewGround, None) => GoalSeed::Ground([x, y, z]),
         (GOAL_PATROL, GoalAction::PatrolNewEmpty, None) => GoalSeed::Patrol,
+        (GOAL_PATROL, GoalAction::NewPatrol, None) => GoalSeed::PatrolRoute { group: plan.a, target: plan.b },
         (GOAL_EXPLORE, GoalAction::NewExplore, None) => GoalSeed::Explore,
         _ => return deferred(plan),
     };

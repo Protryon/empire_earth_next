@@ -20,6 +20,30 @@ use std::sync::{Arc, Mutex};
 
 use crate::units::uu_tiles::Tile;
 
+/// `EEGetNextTile` (30).
+pub fn tile_in_direction(
+    recording: &crate::app::capture::Recording,
+    x: i32,
+    y: i32,
+    direction: i32,
+    distance: i32,
+) -> [i32; 2] {
+    let n = Note::for_session(30, Some(Session::borrowed(recording)));
+    n.i(x.into()).i(y.into()).i(direction.into()).i(distance.into());
+    let t = super::uu_tiles::tile_in_direction(x, y, direction, distance);
+    n.i(t[0].into()).i(t[1].into());
+    t
+}
+
+/// `EEGetTileDirection` (14).
+pub fn tile_direction(recording: &crate::app::capture::Recording, (x1, y1): (i32, i32), (x2, y2): (i32, i32)) -> i32 {
+    let n = Note::for_session(14, Some(Session::borrowed(recording)));
+    n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
+    let r = super::uu_tiles::tile_direction(x1, y1, x2, y2);
+    n.i(r.into());
+    r
+}
+
 /// `EEComputeSoundParameters`' kind (never recorded).
 const KIND_SOUND_PARAMETERS: u32 = 82;
 #[cfg(test)]

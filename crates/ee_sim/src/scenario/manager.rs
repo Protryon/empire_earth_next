@@ -45,7 +45,9 @@ pub struct EeScenarioManagerFields {
     pub mB234: bool,
     pub mIsMovingCamera: bool,
     pub mShowDebugIDs: bool,
-    pub mIsShowingDialog: bool,
+    /// In-flight presentation, transient like the original showing flag.
+    pub mShowingDialog: Option<super::round::DialogId>,
+    /// Transient request consumed after the round capture, cleared on reset.
     pub mIsEndingCinematic: bool,
 }
 
@@ -170,7 +172,7 @@ pub fn reset(f: &mut EeScenarioManagerFields, q: &mut EeScenarioTimedQueue) {
     f.mStartY = 0.0;
     q.entries.clear();
     f.mShowDebugIDs = false;
-    f.mIsShowingDialog = false;
+    f.mShowingDialog = None;
     f.mIsEndingCinematic = false;
     f.mB234 = true;
 }
@@ -426,7 +428,8 @@ mod tests {
             mTime: 9.0,
             mSavedCameraMode: 4,
             mNextAreaID: 8,
-            mIsShowingDialog: true,
+            mShowingDialog: Some(super::super::round::DialogId(1)),
+            mIsEndingCinematic: true,
             ..Default::default()
         };
         let mut q = EeScenarioTimedQueue { entries: vec![entry(1, 1, false, false)] };
@@ -467,6 +470,16 @@ mod tests {
         let mut b = Bytes::default();
         b.elements = [vec![], vec![0], vec![0], vec![0], vec![0, 1], vec![]];
         b
+    }
+
+    #[test]
+    fn pending_cinematic_exit_keeps_the_legacy_manager_stream() {
+        let (mut f, timed, mut baseline) = sample();
+        let (_, _, mut pending) = sample();
+        assert_eq!(save(&mut baseline, &f, &timed, 0x14), 0);
+        f.mIsEndingCinematic = true;
+        assert_eq!(save(&mut pending, &f, &timed, 0x14), 0);
+        assert_eq!(baseline.data, pending.data);
     }
 
     #[test]

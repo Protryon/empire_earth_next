@@ -49,17 +49,22 @@ impl CarrierHost for Mock {
         let g = self.u(unit).goal;
         self.g(g).location
     }
-    fn home_first_slot(&mut self, unit: u64) -> u64 {
-        if let Some(&a) = self.home.get(&0) {
-            self.home.insert(unit, a);
-            a
-        } else {
-            self.say("killed".into());
-            0
+    fn start_holding(&mut self, cls: u64, unit: u64) -> Option<Arc<RandomStream>> {
+        let t = self.location(unit);
+        if self.home_base(unit) == 0 {
+            if let Some(&a) = self.home.get(&0) {
+                self.home.insert(unit, a);
+            } else {
+                self.say("killed".into());
+                return None;
+            }
         }
-    }
-    fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>) {
-        (self.unit_tile(home), self.circle_random.clone())
+        self.drop_path(unit);
+        let home = self.home_base(unit);
+        let tile = self.unit_tile(home);
+        let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, self.flight_command(cls, unit).cruise);
+        path_toward(self, unit, at(t.x(), t.y(), t.z()), target, true);
+        Some(self.circle_random.clone())
     }
     fn finish_holding(&mut self, _class: u64, unit: u64) {
         let waypoint = self.u(unit).waypoints.first().copied();

@@ -10,7 +10,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ee_lobby_api::game::Launch;
+use ee_lobby_api::game::{Launch, LaunchRoute};
 use ee_lobby_api::Id;
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_lobby_server::relay::{RelayHub, TicketGrant};
@@ -51,7 +51,7 @@ impl Relay {
     fn launch(&self, game: &Id, peer: u16) -> Launch {
         let ticket = self.hub.issue_ticket(TicketGrant { game: game.clone(), account: ids::new_id(), peer });
         let relay = Url::parse(&format!("{}/v1/games/{game}/relay", self.base)).unwrap();
-        Launch { game_id: game.clone(), ticket, relay, peer }
+        Launch { game_id: game.clone(), peer, route: LaunchRoute::Relay { ticket, relay } }
     }
 
     fn plugin(&self, rt: &NetRuntime, game: &Id, peer: u16) -> Arc<Tcp<RelayHost>> {
@@ -340,5 +340,45 @@ fn a_client_transfer_connect_waits_for_the_host() {
         std::thread::sleep(Duration::from_millis(10));
     };
     assert_eq!(&buffer[..n], b"early");
+    assert_eq!(from, SocketAddrV4::new(virtual_address(1), 33334));
+}
+
+#[test]
+fn a_holding_host_admits_its_clients_only_when_asked() {
+    let rt = NetRuntime::new().expect("NetRuntime::new");
+    let relay = Relay::start(&rt);
+    let game = ids::new_id();
+    let host =
+        RelayHost::open(&rt.net_handle(), &relay.launch(&game, HOST_PEER), RelayOptions::default()).expect("host");
+    host.hold_peers();
+    let client = RelayHost::open(&rt.net_handle(), &relay.launch(&game, 1), RelayOptions::default()).expect("client");
+    let host_socket = host.open(ee_net_tcp::host::SOCK_DGRAM);
+    assert!(host.bind(host_socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33334)));
+    // an event: the socket does not block (the game's server reads it so)
+    let event = event_new(true);
+    assert!(host.select_event(host_socket, &event, ee_net_tcp::host::EVENT_READ));
+
+    let game_socket = client.open(ee_net_tcp::host::SOCK_DGRAM);
+    assert!(client.bind(game_socket, ANY));
+    let host_game = SocketAddrV4::new(virtual_address(HOST_PEER), 33334);
+    assert_eq!(client.send_to(game_socket, b"request", host_game), Ok(7));
+
+    // made, but holding: the request waits (the game's own connection request goes first)
+    let mut buffer = [0u8; 16];
+    let until = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < until {
+        assert!(!matches!(host.recv_from(host_socket, &mut buffer), Ok((1.., _))), "a held frame was read");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    host.admit_peers();
+    let deadline = Instant::now() + WAIT;
+    let (n, from) = loop {
+        if let Ok(read @ (1.., _)) = host.recv_from(host_socket, &mut buffer) {
+            break read;
+        }
+        assert!(Instant::now() < deadline, "no datagram at the host after the admission");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(&buffer[..n], b"request");
     assert_eq!(from, SocketAddrV4::new(virtual_address(1), 33334));
 }

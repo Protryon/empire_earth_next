@@ -2045,7 +2045,16 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some(tech) = tech.filter(|_| is_int(l, 3) && is_int(l, 4)) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x, y) = (int_at(l, 3), int_at(l, 4));
-    if !crate::units::player_kind::own_can_produce(g.world_owner(), g.me_ptr.0, (tech as i32, 0x20, 1), true, 3, None) {
+    if crate::units::player_kind::approved_production(
+        g.world_owner(),
+        g.me_ptr.0,
+        (tech as i32, 0x20, 1),
+        true,
+        3,
+        None,
+    )
+    .is_none()
+    {
         trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type, x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
@@ -2497,15 +2506,19 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     // (no CanProduce: EEPlanWall and EEBuildWall check the placement and pay the pieces; a wall tech is never
     // "available" the production way for a computer player)
-    let Some(node) = s.read(|world, _| tech_ops::player_node_in(world, &g.me, tech as i32)) else {
+    let Some(affordable) = s.read(|world, _| {
+        let node = tech_ops::player_node_in(world, &g.me, tech as i32)?;
+        let player = world.player_by_handle(g.me_ptr.0).expect("wall builder");
+        let query = crate::cp::player_game::AffordQuery { node: node.to_raw(), unit_type: 0x20, count: 1 };
+        Some(
+            crate::cp::player_game::free_epoch(world, player, query.node)
+                || crate::units::player_econ::game::affordable(world, g.me_ptr.0, query),
+        )
+    }) else {
         trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     };
-    if !crate::cp::player_game::can_afford_in(
-        s.owner,
-        g.me_ptr.0,
-        crate::cp::player_game::AffordQuery { node: node.to_raw(), unit_type: 0x20, count: 1 },
-    ) {
+    if !affordable {
         trace_cmd(&g, s, "wall", CANNOT_AFFORD, 0, unit_type, x1);
         return result(l, CANNOT_AFFORD, 0, 0);
     }

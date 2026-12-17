@@ -73,8 +73,8 @@ pub struct GaState {
     pub mMessage: Option<NonZeroUsize>,
     /// The calamity's class (`EECalamityClass*`).
     pub mCalamityClass: Option<NonZeroUsize>,
-    /// The quick save's memory file (`FSMemoryFile*`, the host's).
-    pub mFile: Option<NonZeroUsize>,
+    /// The quick save's memory file (`FSMemoryFile*`; the host's quick save sets it).
+    pub mFile: Option<ee_base::fs::FileHandle>,
     /// The editor paint's record (`EESEAPaintRust`'s: `editor_actions.rs`).
     pub mPaint: Option<crate::screens::editor_actions::PaintRef>,
     /// The editor's whole action (`EESEARust`'s: `editor_whole.rs`).
@@ -544,16 +544,15 @@ pub const EE_SCREENS_GA_E_MUTE: i64 = 11;
 pub const EE_SCREENS_GA_E_SERVER_PAUSE: i64 = 12;
 /// The quick load of `EEQuickSave<mName>` (its error box).
 pub const EE_SCREENS_GA_E_QUICK_LOAD: i64 = 13;
-/// The quick save into a new memory file (answered; its file name kept).
+/// The quick save into a new memory file (kept in mFile; its file name kept).
 pub const EE_SCREENS_GA_E_QUICK_SAVE: i64 = 14;
-/// The memory file `p` written to disk under the kept name.
+/// The memory file mFile written to disk under the kept name.
 pub const EE_SCREENS_GA_E_QUICK_WRITE: i64 = 15;
 /// The volumes (f0, f1) restored, the physics' owed ticks cleared.
 pub const EE_SCREENS_GA_E_UNMUTE: i64 = 16;
 /// The editor's current tab resumed.
 pub const EE_SCREENS_GA_E_RESUME_GROUP: i64 = 17;
-/// The memory file `p` deleted.
-pub const EE_SCREENS_GA_E_DELETE_FILE: i64 = 18;
+// (18 was the memory file's delete: `GaEditorCall::DeleteFile`)
 /// The trigger tab's object screen's `UpdateSelection`.
 pub const EE_SCREENS_GA_E_OBJECT_SELECTION: i64 = 19;
 /// The editor form's `SetLoadText(mText)`.
@@ -670,6 +669,8 @@ pub enum GaEditorCall {
     /// The UI thread's undo (true) or redo of its lists' last action.
     UndoRedo(bool),
     WholeFree(crate::screens::editor_whole::SewActionRef),
+    /// The quick save's memory file deleted.
+    DeleteFile(ee_base::fs::FileHandle),
 }
 
 /// The editor's click kinds.
@@ -865,7 +866,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
             self.release(unit);
         }
         if let Some(file) = r.mFile {
-            self.editor(EE_SCREENS_GA_E_DELETE_FILE, file.get(), 0);
+            self.h.editor_call(GaEditorCall::DeleteFile(file));
             self.set(|r| r.mFile = None);
         }
         if let Some(paint) = self.r.mPaint.take() {
@@ -1947,13 +1948,13 @@ impl<'a, H: GaHost> Ga<'a, H> {
             self.editor(EE_SCREENS_GA_E_QUICK_LOAD, 0, 0);
         } else {
             if let Some(old) = self.get().mFile {
-                self.editor(EE_SCREENS_GA_E_DELETE_FILE, old.get(), 0);
+                self.h.editor_call(GaEditorCall::DeleteFile(old));
                 self.set(|r| r.mFile = None);
             }
-            let file = self.editor(EE_SCREENS_GA_E_QUICK_SAVE, 0, 0) as usize;
-            self.set(|r| r.mFile = NonZeroUsize::new(file));
+            // The host keeps the new memory file in mFile, and the write takes it from there.
+            self.editor(EE_SCREENS_GA_E_QUICK_SAVE, 0, 0);
             if self.get().mWriteToFile {
-                self.editor(EE_SCREENS_GA_E_QUICK_WRITE, file, 0);
+                self.editor(EE_SCREENS_GA_E_QUICK_WRITE, 0, 0);
             }
         }
         if !paused && self.net(EE_SCREENS_GA_N_IS_SERVER, &[]) != 0 {

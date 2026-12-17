@@ -166,7 +166,7 @@ fn destroy_complex(
     }
     #[cfg(test)]
     assert!(queues.into_iter().all(|q| q.is_empty()), "live goal destruction requires a world owner");
-    lifecycle.retire_unit(id);
+    super::eu_more::retire_unit(lifecycle, id);
 }
 
 enum Detached {

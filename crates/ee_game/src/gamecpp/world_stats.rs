@@ -1,11 +1,9 @@
-//! Post-game scores, history order and play times. Collect owned player data
-//! before the physics draws and publish the final statistics before archiving.
+//! Presentation inputs and storage for post-game history. The session owns
+//! score calculation, resource changes and the physics random stream.
 
-use ee_sim::app::statistics::{record_statistics, ScoreData, Scoring, StatsPlayer, StatsRecord as Score, StatsWorld};
-use ee_sim::units::player::{with_player_in, with_player_mut_in};
-use ee_sim::units::player_stats::{
-    EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
-};
+use ee_sim::app::statistics::{ArchiveSettings, PlayerScore, ScoreSettings, ScoreSheet};
+use ee_sim::units::player::with_player_in;
+use ee_sim::units::player_stats::RecordContext;
 
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
@@ -28,82 +26,39 @@ pub fn world_stats_suffix(suffix: i32) -> String {
     }
 }
 
-/// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
-/// screen.
-fn record_flags(w: P) -> u32 {
-    if ee_base::util::system::shutdown_in_progress() {
-        EE_UNITS_STATS_SHUTDOWN
-    } else if crate::gamecpp::records::world(w).mLoadingSavedGame {
-        EE_UNITS_STATS_LOADING
-    } else if crate::screens::ui_objects::in_scenario_editor() && !crate::gamecpp::records::world(w).mGameScreenActive {
-        EE_UNITS_STATS_EDITOR
-    } else {
-        0
+pub(crate) fn record_context(w: P) -> RecordContext {
+    let world = super::records::world(w);
+    RecordContext {
+        shutdown: ee_base::util::system::shutdown_in_progress(),
+        loading: world.mLoadingSavedGame,
+        editor: crate::screens::ui_objects::in_scenario_editor(),
+        game_screen_active: world.mGameScreenActive,
     }
 }
 
-/// The record of the player in the world's slot `slot` (`mPlayers[slot]`), `o` its place's scores and flags.
-fn record_of(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, o: &Score, history_end_time: i32) -> StatsRecord {
-    let pl = crate::gamecpp::records::world_player(w, o.slot);
-    let (saved, color, series, statistics_end_time, id, mut name, slot) = owner
-        .inspect(|world| {
-            with_player_in(world, pl as u64, |pl| {
-                let c = pl.objects.mColor;
-                (
-                    pl.saved,
-                    [c.red, c.green, c.blue],
-                    (*pl.stats_store).clone(),
-                    pl.statistics.mEndTime,
-                    pl.rts.mPlayerID,
-                    pl.names.mName.bytes_vec(),
-                    pl.rts.mSlot,
-                )
-            })
-        })
-        .expect("history player");
-    let options = super::records::world_options_ptr(w);
-    name.extend_from_slice(world_stats_suffix(o.suffix.unwrap_or(0)).as_bytes());
-    let mut resources = [0; 7];
-    for r in 2..7 {
-        resources[r] = saved.mResourceCaps[r] as u32;
-    }
+fn record_of(mut player: PlayerScore) -> StatsRecord {
+    player.name.extend_from_slice(world_stats_suffix(player.suffix.unwrap_or(0)).as_bytes());
     StatsRecord {
-        statistics: series,
-        statistics_end_time,
-        name,
+        statistics: player.statistics,
+        statistics_end_time: player.statistics_end_time,
+        name: player.name,
         name_suffix: Vec::new(),
-        tail: EeUnitsStatsRecordTail {
-            color,
-            result: saved.mGameResult as i32,
-            // SAFETY: the options' slot of the player, its plain members
-            team: if id > 0 { super::records::opt_player_mut(gobj::opt_slot(options, id as u32 - 1)).mTeam } else { 0 },
-            end_time: if statistics_end_time != 0 { statistics_end_time } else { history_end_time as u32 },
-            resources,
-            score: o.score as u32,
-            economy_score: o.economy_score as u32,
-            epoch_score: o.epoch_score as u32,
-            military_score: o.military_score as u32,
-            tech_score: o.tech_score as u32,
-            slot,
-            is_local: o.is_local,
-            is_human: o.is_human,
-        },
+        tail: player.tail,
     }
 }
 
-/// EEWorld::RecordStatistics on `world`.
-pub fn ee_gamecpp_world_record_statistics(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    world: P,
-    random: &ee_base::random::RandomStream,
-) {
-    let w = world;
+/// Preserve the RTS slot order during world replacement, including any
+/// registered players that are waiting to be installed in the arena.
+fn roster(w: P, count: usize) -> Vec<u64> {
+    (0..count).map(|i| super::records::world_player(w, i) as u64).collect()
+}
+
+pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
     let fields = *super::records::opt_mut(options);
     let campaign = !super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
-    let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
     let world = crate::gamecpp::records::world(w);
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
     let tile_count = crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts(w).mMap as P) as i32;
@@ -115,7 +70,6 @@ pub fn ee_gamecpp_world_record_statistics(
         s.tail.teams_locked = teams_locked;
         s.tail.is_scenario = scenario;
         s.tail.is_campaign = campaign;
-        s.tail.end_time = end_time;
         if let Some(name) = campaign_name {
             s.campaign_name = name;
         }
@@ -124,73 +78,25 @@ pub fn ee_gamecpp_world_record_statistics(
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
     let default_text = super::wstr::c_string(default_name.0);
     let count = super::records::world_rts(w).mNumPlayers as usize;
-    let mut stats_world = StatsWorld {
-        players: Vec::with_capacity(count),
+    let settings = ScoreSettings {
         current: super::records::world(w).mCurrentPlayer,
         is_scenario: scenario,
-        end_time,
-        ..Default::default()
+        starting_resources: ee_data::tables::starting_resources(fields.mResources as usize)
+            .map_or([0; 5], |row| row.mAmounts),
+        default_name: default_text.as_ref().map(|text| text.as_bytes()),
+        recording: record_context(w),
     };
-    let mut scoring = Scoring {
-        slots: Vec::with_capacity(count),
-        time: end_time as u32,
-        flags: record_flags(w),
-        random: |low: f32, high: f32| random.generate() * (high - low) + low,
+    let players = roster(w, count);
+    let sheet = owner.inspect(|arena| ScoreSheet::capture(arena, &players, settings));
+    stats_history::with(|s| s.tail.end_time = sheet.end_time());
+    let scores = sheet.calculate();
+    let players = roster(w, count);
+    let archive = ArchiveSettings {
+        teams: std::array::from_fn(|i| super::records::opt_player_mut(gobj::opt_slot(options, i as u32)).mTeam),
+        recording: record_context(w),
     };
-    for i in 0..count {
-        let handle = super::records::g_player(i) as u64;
-        let (player, data) = owner
-            .inspect(|world| {
-                with_player_in(world, handle, |pl| {
-                    let name = &pl.names.mName;
-                    let default_name = match default_text.as_ref() {
-                        Some(text) => !name.is_null() && name.bytes() == text.as_bytes(),
-                        None => name.is_null(),
-                    };
-                    let player = StatsPlayer {
-                        id: pl.rts.mPlayerID,
-                        human: pl.kind.mKind == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
-                        default_name,
-                        observer: pl.rts.mObserverMode,
-                        disconnected: pl.saved.mDisconnected,
-                        result: pl.saved.mGameResult,
-                    };
-                    let data = ScoreData { stats: (*pl.stats_store).clone(), caps: pl.saved.mResourceCaps };
-                    (player, data)
-                })
-            })
-            .expect("score player");
-        stats_world.players.push(player);
-        scoring.slots.push(data);
-    }
-    for r in 0..5 {
-        // SAFETY: the world's options record
-        let level = super::records::world_options_mut(w).mResources as usize;
-        stats_world.base[r] = super::app_direct::resource_level_amount(level, r) as i32;
-        stats_world.level[r] = stats_world.base[r];
-    }
-    let result = record_statistics(&mut scoring, &stats_world);
-    // Only the physics RNG runs during scoring. No player reference or
-    // history lock spans it, and the play-time change below is archive-only.
-    for (i, data) in scoring.slots.into_iter().enumerate() {
-        let player = super::records::g_player(i) as u64;
-        owner
-            .update(|world| {
-                with_player_mut_in(world, player, |pl| {
-                    *pl.stats_store = data.stats;
-                    pl.saved.mResourceCaps = data.caps;
-                })
-            })
-            .expect("scored player");
-    }
-    let order = result.records;
-    let mut records: Vec<StatsRecord> = order.iter().map(|o| record_of(owner, w, o, end_time)).collect();
-    let (time, flags) = ((crate::gamecpp::records::g_physics_saved().mGameTime as i64) as u32, record_flags(w));
-    for (record, o) in records.iter_mut().zip(&order) {
-        if let Some(time_played) = o.play_time {
-            record.statistics.set(0x18, time_played as u32, time, flags);
-        }
-    }
+    let result = owner.update(|arena| scores.publish(arena, &players, archive));
+    let records = result.records.into_iter().map(record_of).collect();
     stats_history::with(|s| {
         s.records = records;
         if let Some(current) = result.current_index {

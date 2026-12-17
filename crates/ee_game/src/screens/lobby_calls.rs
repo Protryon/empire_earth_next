@@ -195,7 +195,7 @@ pub(crate) enum LobbyLoad {
 pub(crate) fn lobby_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], directory: &[u8], how: LobbyLoad) -> u32 {
     match how {
         LobbyLoad::Lobby(load_type) => {
-            if c.ll_open_lobby(Text::of(file), Text::of(directory)) != 0 {
+            if c.ll_open_lobby(Text::of(file), Text::of(directory)).is_err() {
                 return EE_SCREENS_LE_LOAD_NOT_FOUND;
             }
             let header = c.lobby_header();
@@ -205,7 +205,7 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], directory: &[u
         LobbyLoad::Start => {
             let header = c.header_new();
             c.ll_check_clear();
-            let r = if c.ll_open_check(Text::of(file), Text::of(directory)) != 0 {
+            let r = if c.ll_open_check(Text::of(file), Text::of(directory)).is_err() {
                 EE_SCREENS_LE_LOAD_NOT_FOUND
             } else {
                 let spec = c.ll_check_file();
@@ -218,7 +218,7 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], directory: &[u
 }
 
 /// The check after the file opened: the header's versions and load, then its options against the lobby's.
-fn ll_check<C: Cpp + ?Sized>(c: &mut C, header: usize, spec: usize, load_type: Option<u32>) -> u32 {
+fn ll_check<C: Cpp + ?Sized>(c: &mut C, header: usize, spec: ee_base::fs::FileHandle, load_type: Option<u32>) -> u32 {
     c.header_set_major(header);
     c.header_set_minor(header);
     if c.header_load(header, spec) != 0 {
@@ -326,7 +326,7 @@ mod tests {
         f.answer("lobby_header", &[0x70]).answer("lobby_file", &[0x80]).answer("ll_missing_count", &[2]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2)), EE_SCREENS_LE_LOAD_MISMATCH);
         let calls = f.calls();
-        assert!(calls.contains("header_load(112, 128)\nll_options_from_header(112)\nll_missing_clear()"));
+        assert!(calls.contains("header_load(112, FileHandle(128))\nll_options_from_header(112)\nll_missing_clear()"));
         assert!(calls.contains("ll_current_load_type(2)\nll_check_load(112)\nlobby_missing_clear()"));
         assert!(calls.ends_with("lobby_missing_add(0)\nlobby_missing_add(1)"));
         let mut f = Fake::default();

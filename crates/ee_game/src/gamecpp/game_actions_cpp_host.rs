@@ -260,6 +260,58 @@ const fn ga_k(op: u32, field: i64) -> u32 {
     (op << 8) | (field as u32)
 }
 
+/// The editor's file cases (`EE_SCREENS_GAH_E_SPEC_QUICK`, `_SPEC_FILE_NAME`, `_WRITE`, `_SAVE_INTO`) on `file`;
+/// `other` is `_SAVE_INTO`'s destination.
+pub(crate) fn ga_file(
+    key: u32,
+    r: &mut EeScreensGaFields,
+    file: ee_base::fs::FileHandle,
+    other: ee_base::fs::FileHandle,
+) -> i64 {
+    use crate::screens::game_actions_host::*;
+    match key {
+        EE_SCREENS_GAH_E_SPEC_QUICK | EE_SCREENS_GAH_E_SPEC_FILE_NAME => {
+            // The editor allocated this spec for the current save/load request.
+            if file.is_null() {
+                return 0;
+            }
+            let name = if key == EE_SCREENS_GAH_E_SPEC_QUICK {
+                crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice())
+            } else {
+                r.data.file_name.clone()
+            };
+            file.with(|file| {
+                if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
+                    spec.file.assign_bytes(&name);
+                }
+            });
+            0
+        }
+        EE_SCREENS_GAH_E_WRITE => {
+            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
+                &r.data.file_name,
+                current_time() as u32,
+                file,
+                file,
+            );
+            0
+        }
+        EE_SCREENS_GAH_E_SAVE_INTO => {
+            #[cfg(not(test))]
+            file.with(|source| {
+                if let Some(memory) = source.as_memory_mut() {
+                    let mut dest = other;
+                    let _ = memory.state_mut().save_prefixed(&mut dest);
+                }
+            });
+            #[cfg(test)]
+            let _ = other;
+            0
+        }
+        _ => 0,
+    }
+}
+
 /// `ee_screenscpp_ga` (was `EEARust.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
@@ -284,11 +336,12 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
-            crate::gamecpp::msg_direct::with_statistics(
-                owner.unwrap_or_else(|| rec::user_interface().owner),
-                cur_pl(),
-                |s, time, flags| s.raise(0x15, 1, time, flags),
-            );
+            let owner = owner.unwrap_or_else(|| rec::user_interface().owner);
+            let player = cur_pl() as u64;
+            let time =
+                if super::globals::get!(gPhysics).is_null() { 0 } else { rec::g_physics_saved().mGameTime as u32 };
+            let context = super::world_stats::record_context(rec::g_world());
+            owner.update(std::panic::Location::caller(), |world| context.saved_group_reset(world, player, time));
             0
         }
         EE_SCREENS_GA_OP_PICK => {
@@ -430,7 +483,7 @@ pub(crate) fn ga(
                 let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
                 let mut handle = i[1] as u32;
                 crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::ffi_manager::target_marker(scope.token(), p as u64, pt, i[0] as u32, &mut handle)
+                    ee_render::gfx::manager_obj::target_marker(scope.token(), p as u64, pt, i[0] as u32, &mut handle)
                 });
                 i[1] = i64::from(handle);
             }
@@ -439,7 +492,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FX_LOCAL => {
             #[cfg(not(test))]
             {
-                ee_render::gfx::ffi_manager::set_local(i[2] as u32, i[1] as i32);
+                ee_render::gfx::manager_obj::set_local(i[2] as u32, i[1] as i32);
             }
             0
         }
@@ -569,47 +622,10 @@ pub(crate) fn ga(
                 &r.data.description,
             ) as i64
         }
-        EE_SCREENS_GAH_E_SPEC_QUICK | EE_SCREENS_GAH_E_SPEC_FILE_NAME => {
-            // The editor allocated this spec for the current save/load request.
-            if p == 0 {
-                return 0;
-            }
-            let name = if op == EE_SCREENS_GAH_E_SPEC_QUICK {
-                crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice())
-            } else {
-                r.data.file_name.clone()
-            };
-            ee_base::fs::FileHandle::from_raw(p as usize).with(|file| {
-                if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-                    spec.file.assign_bytes(&name);
-                }
-            });
-            0
-        }
+        // Quick save sets the action's name before writing the memory
+        // file. Both the save header and the destination spec use it.
         EE_SCREENS_GAH_E_TEXT_NAME => {
-            let file = crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice());
-            r.data.file_name = file;
-            0
-        }
-        EE_SCREENS_GAH_E_WRITE => {
-            let file = ee_base::fs::FileHandle::from_raw(p as usize);
-            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
-                &r.data.file_name,
-                current_time() as u32,
-                file,
-                file,
-            );
-            0
-        }
-        EE_SCREENS_GAH_E_SAVE_INTO => {
-            #[cfg(not(test))]
-            {
-                ee_base::fs::FileHandle::from_raw(p as usize).with(|source| {
-                    if let Some(memory) = source.as_memory_mut() {
-                        let _ = memory.state_mut().save_prefixed(&mut ee_base::fs::FileHandle::from_raw(i[1] as usize));
-                    }
-                });
-            }
+            r.data.file_name = crate::gamecpp::persist_text::quick_save_name(&r.data.name);
             0
         }
         EE_SCREENS_GAH_N_STRING => {
@@ -896,6 +912,18 @@ pub(crate) fn ga(
 mod hud_action_tests {
     use super::GameAction;
     use crate::screens::game_actions::{EE_SCREENS_GA_BUILD, EE_SCREENS_GA_SCROLL};
+
+    #[test]
+    fn quick_save_sets_the_destination_for_named_and_toolbar_actions() {
+        use crate::screens::game_actions::{EeScreensGaFields, EE_SCREENS_GA_EDITOR_QUICK};
+        use crate::screens::game_actions_host::EE_SCREENS_GAH_E_TEXT_NAME;
+        let mut fields = EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_QUICK);
+        for (name, expected) in [("gate", "EEQuickSavegate"), (".scn", "EEQuickSave.scn")] {
+            fields.data.name = name.as_bytes().to_vec();
+            super::ga(None, EE_SCREENS_GAH_E_TEXT_NAME, &mut fields, 0, &mut [0; 8], &mut [0.; 8]);
+            assert_eq!(fields.data.file_name, expected.as_bytes());
+        }
+    }
 
     #[test]
     fn dispatch_reads_the_queued_payload_and_never_invents_a_parent_for_standalone_fields() {

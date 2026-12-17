@@ -7,6 +7,7 @@
 
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
+use ee_base::fs::FileHandle;
 use queue::{Command, Inbox};
 
 use crate::screens::hud_direct::{atoi, resource_string};
@@ -100,7 +101,7 @@ impl Localization {
     }
 
     pub fn run(&self, x: &mut Seltx) {
-        let spec = st(x, EE_SCREENS_SELTX_SPEC_NEW, 0, 0, 0) as usize;
+        let spec = new_file(x);
         let name = match self {
             Self::Export(name) | Self::Import { file: name, .. } => name,
         };
@@ -109,7 +110,7 @@ impl Localization {
             Self::Export(_) => export(x, spec),
             Self::Import { validate, .. } => import(x, spec, name, *validate),
         }
-        st(x, EE_SCREENS_SELTX_SPEC_DELETE, 0, spec, 0);
+        on_file(x, EE_SCREENS_SELTX_SPEC_DELETE, spec);
     }
 }
 
@@ -177,7 +178,24 @@ pub enum Transfer<'a> {
     None,
     Text(&'a [u8]),
     Output(&'a mut Vec<u8>),
-    Line(&'a mut [u8; LINE_BUFFER]),
+    /// A file statement's file (`_SPEC_*`, `_FOPEN_*`, `_CLOSE`, `_WRITE_HEADER`, the manager's text transfers).
+    File(FileHandle),
+    /// `_SPEC_FILE`: the file and its name.
+    FileName(FileHandle, &'a [u8]),
+    /// `_FGETS`: the file and the line read.
+    FileLine(FileHandle, &'a mut [u8; LINE_BUFFER]),
+    /// `_SPEC_NEW`: the new file.
+    NewFile(&'a mut FileHandle),
+}
+
+impl Transfer<'_> {
+    /// The file a file statement is on (none for the others).
+    pub fn file(&self) -> FileHandle {
+        match self {
+            Transfer::File(file) | Transfer::FileName(file, _) | Transfer::FileLine(file, _) => *file,
+            _ => FileHandle::NULL,
+        }
+    }
 }
 
 pub type Seltx<'a> = dyn FnMut(u32, [usize; 2], [i64; 2], Transfer<'_>) -> i64 + 'a;
@@ -188,6 +206,18 @@ fn st(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64) -> i64 {
 
 fn st_text(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64, text: &[u8]) -> i64 {
     x(op, [p0, p1], [a0, 0], Transfer::Text(text))
+}
+
+/// A statement on the file `file`.
+fn on_file(x: &mut Seltx, op: u32, file: FileHandle) -> i64 {
+    x(op, [0; 2], [0; 2], Transfer::File(file))
+}
+
+/// `new FSFileSpec` (`_SPEC_NEW`).
+fn new_file(x: &mut Seltx) -> FileHandle {
+    let mut file = FileHandle::NULL;
+    x(EE_SCREENS_SELTX_SPEC_NEW, [0; 2], [0; 2], Transfer::NewFile(&mut file));
+    file
 }
 
 fn read_text(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64) -> Vec<u8> {
@@ -464,41 +494,41 @@ fn string(id: i64) -> Vec<u8> {
 
 /// `EESEIAExport::Virtual4`: the scenario's text written to the chosen file under its version header, the success
 /// (and a changed file name) or a file error shown.
-fn export(x: &mut Seltx, file: usize) {
+fn export(x: &mut Seltx, file: FileHandle) {
     let mut error = Vec::new();
-    if st(x, EE_SCREENS_SELTX_FOPEN_W, 0, file, 0) == 0 {
+    if on_file(x, EE_SCREENS_SELTX_FOPEN_W, file) == 0 {
         st(x, EE_SCREENS_SELTX_REFRESH_GROUP, 0, 0, 0);
-        if st(x, EE_SCREENS_SELTX_WRITE_HEADER, 0, file, 0) != 0 {
-            if st(x, EE_SCREENS_SELTX_EXPORT_TEXT, 0, file, 0) != 0 {
+        if on_file(x, EE_SCREENS_SELTX_WRITE_HEADER, file) != 0 {
+            if on_file(x, EE_SCREENS_SELTX_EXPORT_TEXT, file) != 0 {
                 get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
                 message(x, &error);
             } else {
                 let mut text = string(EE_SCREENS_SELTX_IDS_FILE_EXPORTED_SUCCESSFULLY);
-                if st(x, EE_SCREENS_SELTX_NAME_CHANGED, 0, file, 0) != 0 {
+                if on_file(x, EE_SCREENS_SELTX_NAME_CHANGED, file) != 0 {
                     get_string(EE_SCREENS_SELTX_IDS_EXPORTED_FILE_NAME_HAS_CHANGED, &mut error);
                     text.push(b'\n');
                     text.extend_from_slice(&error);
                 }
-                st(x, EE_SCREENS_SELTX_SET_EXPORT_NAME, 0, file, 0);
+                on_file(x, EE_SCREENS_SELTX_SET_EXPORT_NAME, file);
                 message(x, &text);
             }
-            st(x, EE_SCREENS_SELTX_CLOSE, 0, file, 0);
+            on_file(x, EE_SCREENS_SELTX_CLOSE, file);
             return;
         }
-        st(x, EE_SCREENS_SELTX_CLOSE, 0, file, 0);
+        on_file(x, EE_SCREENS_SELTX_CLOSE, file);
     }
     get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
     message(x, &error);
 }
 
-fn set_scenario_path(x: &mut Seltx, spec: usize, name: &[u8]) {
-    st(x, EE_SCREENS_SELTX_SPEC_VOLUME, 0, spec, 0);
-    st(x, EE_SCREENS_SELTX_SPEC_DIRECTORY, 0, spec, 0);
-    st_text(x, EE_SCREENS_SELTX_SPEC_FILE, 0, spec, 0, name);
+fn set_scenario_path(x: &mut Seltx, spec: FileHandle, name: &[u8]) {
+    on_file(x, EE_SCREENS_SELTX_SPEC_VOLUME, spec);
+    on_file(x, EE_SCREENS_SELTX_SPEC_DIRECTORY, spec);
+    x(EE_SCREENS_SELTX_SPEC_FILE, [0; 2], [0; 2], Transfer::FileName(spec, name));
 }
 
 /// Bind the filename at the time of the click. A later edit must not change a pending answer.
-fn scenario_spec(x: &mut Seltx, form: usize, spec: usize) -> Option<Vec<u8>> {
+fn scenario_spec(x: &mut Seltx, form: usize, spec: FileHandle) -> Option<Vec<u8>> {
     let mut name = read_text(x, EE_SCREENS_SELTX_R_EDIT_TEXT, form, 0, EE_SCREENS_SELTX_LOCALIZATION_EDIT);
     if name.is_empty() {
         st_text(
@@ -519,37 +549,37 @@ fn scenario_spec(x: &mut Seltx, form: usize, spec: usize) -> Option<Vec<u8>> {
 /// `EESEIEExport::ProcessEvent`: the export to `data\Scenarios\<name>.lcl`, asking first when the file exists; the
 /// open's result (nonzero when the file was new).
 pub fn export_event(x: &mut Seltx, form: usize) -> i64 {
-    let spec = st(x, EE_SCREENS_SELTX_SPEC_NEW, 0, 0, 0) as usize;
+    let spec = new_file(x);
     let mut result = 0;
     if let Some(file) = scenario_spec(x, form, spec) {
-        result = st(x, EE_SCREENS_SELTX_FOPEN_R, 0, spec, 0);
+        result = on_file(x, EE_SCREENS_SELTX_FOPEN_R, spec);
         if result == 0 {
-            st(x, EE_SCREENS_SELTX_CLOSE, 0, spec, 0);
+            on_file(x, EE_SCREENS_SELTX_CLOSE, spec);
             Localization::Export(file).submit(x, Some(&string(EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK)));
         } else {
             Localization::Export(file).submit(x, None);
         }
     }
-    st(x, EE_SCREENS_SELTX_SPEC_DELETE, 0, spec, 0);
+    on_file(x, EE_SCREENS_SELTX_SPEC_DELETE, spec);
     result
 }
 
 /// `EESEIEImport::ProcessEvent`: asks to confirm the import of `data\Scenarios\<name>.lcl` (validating first);
 /// the open's result.
 pub fn import_event(x: &mut Seltx, form: usize) -> i64 {
-    let spec = st(x, EE_SCREENS_SELTX_SPEC_NEW, 0, 0, 0) as usize;
+    let spec = new_file(x);
     let mut result = 0;
     if let Some(file) = scenario_spec(x, form, spec) {
-        result = st(x, EE_SCREENS_SELTX_FOPEN_R, 0, spec, 0);
+        result = on_file(x, EE_SCREENS_SELTX_FOPEN_R, spec);
         if result == 0 {
             let text = string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT);
             Localization::Import { file, validate: true }.submit(x, Some(&text));
-            st(x, EE_SCREENS_SELTX_CLOSE, 0, spec, 0);
+            on_file(x, EE_SCREENS_SELTX_CLOSE, spec);
         } else {
             st_text(x, EE_SCREENS_SELTX_FORM_MESSAGE, form, 0, 0, &string(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND));
         }
     }
-    st(x, EE_SCREENS_SELTX_SPEC_DELETE, 0, spec, 0);
+    on_file(x, EE_SCREENS_SELTX_SPEC_DELETE, spec);
     result
 }
 
@@ -564,11 +594,11 @@ pub fn header_version(line: &[u8]) -> Option<u32> {
 
 /// `EESEIAImport::Virtual4`: the trigger text read from the file after its version header is checked; a validation
 /// run lists the errors and asks to import anyway; the file closed on every path.
-fn import(x: &mut Seltx, file: usize, name: &[u8], validate: bool) {
+fn import(x: &mut Seltx, file: FileHandle, name: &[u8], validate: bool) {
     let mut line = Vec::new();
-    if st(x, EE_SCREENS_SELTX_FOPEN_R, 0, file, 0) == 0 {
+    if on_file(x, EE_SCREENS_SELTX_FOPEN_R, file) == 0 {
         let mut buffer = [0u8; LINE_BUFFER];
-        let read = x(EE_SCREENS_SELTX_FGETS, [0, file], [0; 2], Transfer::Line(&mut buffer)) != 0;
+        let read = x(EE_SCREENS_SELTX_FGETS, [0; 2], [0; 2], Transfer::FileLine(file, &mut buffer)) != 0;
         line = if read {
             buffer[..buffer.iter().position(|&c| c == 0).unwrap_or(LINE_BUFFER)].to_vec()
         } else {
@@ -577,7 +607,8 @@ fn import(x: &mut Seltx, file: usize, name: &[u8], validate: bool) {
         if let Some(version) = header_version(&line) {
             if version <= st(x, EE_SCREENS_SELTX_TEXT_VERSION, 0, 0, 0) as u32 {
                 let failed =
-                    x(EE_SCREENS_SELTX_IMPORT_TEXT, [0, file], [version as i64, validate as i64], Transfer::None) != 0;
+                    x(EE_SCREENS_SELTX_IMPORT_TEXT, [0; 2], [version as i64, validate as i64], Transfer::File(file))
+                        != 0;
                 if failed {
                     if validate {
                         get_string(EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING, &mut line);
@@ -594,7 +625,7 @@ fn import(x: &mut Seltx, file: usize, name: &[u8], validate: bool) {
                     message(x, &string(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY));
                 }
                 st(x, EE_SCREENS_SELTX_RESUME_GROUP, 0, 0, 0);
-                st(x, EE_SCREENS_SELTX_CLOSE, 0, file, 0);
+                on_file(x, EE_SCREENS_SELTX_CLOSE, file);
                 return;
             }
         }
@@ -602,7 +633,7 @@ fn import(x: &mut Seltx, file: usize, name: &[u8], validate: bool) {
     } else {
         get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut line);
     }
-    st(x, EE_SCREENS_SELTX_CLOSE, 0, file, 0);
+    on_file(x, EE_SCREENS_SELTX_CLOSE, file);
     message(x, &line);
 }
 

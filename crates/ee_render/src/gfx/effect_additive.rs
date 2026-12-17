@@ -59,7 +59,7 @@ fn follow_unit<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
         r.pass.scale = scale;
         r.transformation = location;
     }
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
     let radius = h.unit_model_radius();
     r.bounding_radius = radius * r.pass.scale;
 }
@@ -85,7 +85,7 @@ pub(crate) fn additive<H: Effect3DHost>(
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 let frame = h.unit_frame();
                 {

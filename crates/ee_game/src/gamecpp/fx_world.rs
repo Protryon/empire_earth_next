@@ -14,18 +14,17 @@ use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
+use ee_render::gfx::effect_common::{EeGfxEffectFile, EeGfxStormHost};
 use ee_render::gfx::effect_obj::{
-    ee_gfx_effect_world_set, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
-    EeGfxEffectTick, EeGfxEffectWorld,
+    register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectTick,
+    EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
-use ee_render::gfx::effect_state::EeGfxEffectRecord;
-use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
-use ee_render::gfx::ffi_manager::{
-    ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, ee_gfx_manager_world_set, EeGfxEffectArgs,
+use ee_render::gfx::goal_markers::EeGfxGoalHost;
+use ee_render::gfx::manager_obj::{
+    ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, register_manager_world, EeGfxEffectArgs,
     EeGfxEffectManager, EeGfxManagerWorld,
 };
-use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_sim::world::effect_store::EffectEntry;
 
 use super::effect_host::{
@@ -37,8 +36,8 @@ use super::effect_host::{
     ee_gamecpp_fx_ground_point, ee_gamecpp_fx_icons_selected, ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound,
     ee_gamecpp_fx_rain_sounds, ee_gamecpp_fx_set_area_effects, ee_gamecpp_fx_sound_object_load,
     ee_gamecpp_fx_sound_object_unload, ee_gamecpp_fx_sound_release, ee_gamecpp_fx_storm_is_water,
-    ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
-    ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
+    ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build, ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece,
+    ee_gamecpp_fx_weapon_point,
 };
 use super::persistent::Pf;
 use super::P;
@@ -53,7 +52,7 @@ use ee_sim::world::game_hooks::GameWorld;
 enum FwCmd<'a> {
     Init(&'a EeGfxObjectLayout),
     ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
-    ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32),
+    ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32, Option<ee_sim::world::effects::EffectHandle>),
 }
 
 fn exec_fw(cmd: FwCmd<'_>) -> i32 {
@@ -62,14 +61,21 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
         match cmd {
             FwCmd::Init(layout) => {
                 ee_gfx_object_layout_set(layout);
-                ee_gfx_effect_world_set(Box::leak(Box::new(world())));
-                ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
+                register_effect_world(Box::leak(Box::new(world())));
+                register_manager_world(Box::leak(Box::new(manager_world())));
                 0
             }
             FwCmd::ManagerIo(m, f, major, minor, save) => {
                 if save {
                     crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_save(scope.token(), m, f, major, minor)
+                        ee_gfx_manager_save(
+                            scope.token(),
+                            m,
+                            f,
+                            major,
+                            minor,
+                            super::weather::missing_storms(super::records::ref_of(m)),
+                        )
                     }) as i32
                 } else {
                     crate::sim_world::WorldScope::with_current(|scope| {
@@ -77,10 +83,9 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
                     }) as i32
                 }
             }
-            FwCmd::ManagerCreate(m, a, handle) => {
-                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.token(), m, a, handle))
-                    as i32
-            }
+            FwCmd::ManagerCreate(m, a, handle, reserved) => crate::sim_world::WorldScope::with_current(|scope| {
+                ee_gfx_manager_create(scope.token(), m, a, handle, reserved)
+            }) as i32,
         }
     }
 }
@@ -94,13 +99,12 @@ fn media_unload(o: u64) {
 fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame
 }
-fn regions() -> *mut EeGfxEffectRegions {
+fn regions() -> usize {
     let map = super::map::world_map();
     if map == 0 {
-        return std::ptr::null_mut();
+        return 0;
     }
-    // SAFETY: the live map's record
-    crate::rts::map::map(map).effect_regions_handle() as *mut EeGfxEffectRegions
+    crate::rts::map::map(map).effect_regions_handle()
 }
 fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let vp = super::rast::game_viewport();
@@ -151,16 +155,13 @@ fn unit_graphic(owner: &dyn GameWorld, u: u64) -> u64 {
 }
 
 // the weather storms' map
-fn storm_on_map(_: *mut c_void, x: i32, y: i32) -> bool {
-    crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize != 0
-}
-fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
+fn storm_ground_z(x: i32, y: i32) -> f32 {
     crate::rts::map::terrain(super::map::world_map()).z(x as u32, y as u32)
 }
 
 /// The unit handle of an answer's effect.
 fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
-    super::records::ref_of(ask.effect).unit
+    ask.head().unit
 }
 
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
@@ -223,13 +224,7 @@ fn world() -> EeGfxEffectWorld {
         terrain,
         raster: super::ro_raster::raster_table(),
         unit_graphic,
-        storm: EeGfxStormHost {
-            context: std::ptr::null_mut(),
-            on_map: storm_on_map,
-            is_water: ee_gamecpp_fx_storm_is_water,
-            ground_z: storm_ground_z,
-            step_toward: ee_gamecpp_fx_storm_step_toward,
-        },
+        storm: EeGfxStormHost { is_water: ee_gamecpp_fx_storm_is_water, ground_z: storm_ground_z },
         answers3d: EeGfxEffectAnswers3D {
             animation_sound: ee_gamecpp_fx_animation_sound,
             wall_gate_posts: ee_gamecpp_fx_wall_gate_posts,
@@ -260,7 +255,7 @@ fn world() -> EeGfxEffectWorld {
     }
 }
 
-// ---- the manager's world (ee_gfx ffi_manager.rs EeGfxManagerWorld)
+// ---- the manager's world (ee_gfx manager_obj.rs EeGfxManagerWorld)
 
 pub(crate) fn current() -> *mut EeGfxEffectManager {
     let m = super::records::g_fields().mEffectManager;
@@ -279,13 +274,13 @@ fn goal_player_count(owner: &dyn GameWorld) -> u32 {
     owner.inspect(|world| ee_sim::world::WorldView::from_world(world).expect("live marker world").num_players() as u32)
 }
 fn memory_file() -> EeGfxEffectFile {
-    file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)).raw() as *mut c_void)
+    file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)))
 }
-fn memory_file_rewind(context: *mut c_void) {
-    super::cpp_file_rewind(handle(context));
+fn memory_file_rewind(file: FileHandle) {
+    super::cpp_file_rewind(file);
 }
-fn memory_file_free(context: *mut c_void) {
-    super::file_spec_delete(handle(context));
+fn memory_file_free(file: FileHandle) {
+    super::file_spec_delete(file);
 }
 
 fn manager_world() -> EeGfxManagerWorld {
@@ -345,50 +340,45 @@ pub(crate) fn register_gfx_layout() {
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
 
-/// The file an effect file's context names (the renderer's `EeGfxEffectFile` keeps the handle as its context).
-pub(super) fn handle(context: *mut c_void) -> FileHandle {
-    FileHandle::from_raw(context as usize)
-}
-
-fn file_is_open(context: *mut c_void) -> bool {
-    Pf(handle(context)).is_open()
+fn file_is_open(file: FileHandle) -> bool {
+    Pf(file).is_open()
 }
 // `FSFile::Read(v, 4)`: the bytes read land in `*v` itself, so a failed or short read leaves the rest of the old value
 // in place (as the C++ and the host op these replaced did).
-fn file_read_u32(context: *mut c_void, v: &mut u32) -> i32 {
+fn file_read_u32(file: FileHandle, v: &mut u32) -> i32 {
     let mut buf = v.to_ne_bytes();
-    let r = super::cpp_file_read_bytes(handle(context), &mut buf);
+    let r = super::cpp_file_read_bytes(file, &mut buf);
     *v = u32::from_ne_bytes(buf);
     r
 }
-fn file_read_i32(context: *mut c_void, v: &mut i32) -> i32 {
+fn file_read_i32(file: FileHandle, v: &mut i32) -> i32 {
     let mut buf = v.to_ne_bytes();
-    let r = super::cpp_file_read_bytes(handle(context), &mut buf);
+    let r = super::cpp_file_read_bytes(file, &mut buf);
     *v = i32::from_ne_bytes(buf);
     r
 }
-fn file_read_f32(context: *mut c_void, v: &mut f32) -> i32 {
-    Pf(handle(context)).read_f32(v) as i32
+fn file_read_f32(file: FileHandle, v: &mut f32) -> i32 {
+    Pf(file).read_f32(v) as i32
 }
-fn file_read_bool(context: *mut c_void, v: &mut bool) -> i32 {
-    Pf(handle(context)).read_bool(v) as i32
+fn file_read_bool(file: FileHandle, v: &mut bool) -> i32 {
+    Pf(file).read_bool(v) as i32
 }
-fn file_write_u32(context: *mut c_void, v: u32) -> i32 {
-    super::cpp_file_write_bytes(handle(context), &v.to_ne_bytes())
+fn file_write_u32(file: FileHandle, v: u32) -> i32 {
+    super::cpp_file_write_bytes(file, &v.to_ne_bytes())
 }
-fn file_write_i32(context: *mut c_void, v: i32) -> i32 {
-    super::cpp_file_write_bytes(handle(context), &v.to_ne_bytes())
+fn file_write_i32(file: FileHandle, v: i32) -> i32 {
+    super::cpp_file_write_bytes(file, &v.to_ne_bytes())
 }
-fn file_write_f32(context: *mut c_void, v: f32) -> i32 {
-    Pf(handle(context)).write_f32(v) as i32
+fn file_write_f32(file: FileHandle, v: f32) -> i32 {
+    Pf(file).write_f32(v) as i32
 }
-fn file_write_bool(context: *mut c_void, v: bool) -> i32 {
-    Pf(handle(context)).write_bool(v) as i32
+fn file_write_bool(file: FileHandle, v: bool) -> i32 {
+    Pf(file).write_bool(v) as i32
 }
 
-fn file(context: *mut c_void) -> EeGfxEffectFile {
+fn file(handle: FileHandle) -> EeGfxEffectFile {
     EeGfxEffectFile {
-        context,
+        context: handle,
         is_open: file_is_open,
         read_u32: file_read_u32,
         read_i32: file_read_i32,
@@ -402,7 +392,7 @@ fn file(context: *mut c_void) -> EeGfxEffectFile {
 }
 
 fn manager_io(m: *mut EeGfxEffectManager, file_: FileHandle, major: u32, minor: u32, save: bool) -> i32 {
-    let f = file(file_.raw() as *mut c_void);
+    let f = file(file_);
     exec_fw(FwCmd::ManagerIo(m, &f, major, minor, save))
 }
 
@@ -438,7 +428,7 @@ fn args(entry: EffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
 }
 
 fn create(m: *mut EeGfxEffectManager, a: &EeGfxEffectArgs, handle: *mut u32) -> i32 {
-    exec_fw(FwCmd::ManagerCreate(m, a, handle))
+    exec_fw(FwCmd::ManagerCreate(m, a, handle, None))
 }
 
 fn point(at: *const Ge3DPoint) -> Ge3DPoint {
@@ -531,24 +521,42 @@ pub fn ee_gamecpp_fw_weather(
     effect: *mut c_void,
     handle: *mut u32,
 ) -> i32 {
-    create(m, &weather_args(tiles, effect), handle)
+    create(m, &weather_args(tiles, effect.addr()), handle)
 }
 
-fn weather_args(tiles: &[[i32; 2]], effect: *mut c_void) -> EeGfxEffectArgs {
+/// Attach presentation to a slot already reserved by the storm simulation.
+/// A low-detail session leaves the slot without a visual effect.
+pub(super) fn create_storm(
+    shape: &ee_sim::app::storm::StormFootprint,
+    graphic: usize,
+) -> Option<ee_render::gfx::effect_obj::EffectId> {
+    let manager = current();
+    if manager.is_null() || graphic == 0 {
+        return None;
+    }
+    let mut created = 0;
+    let args = weather_args(&shape.tiles, graphic);
+    let slot = ee_sim::world::effects::EffectHandle(shape.handle);
+    exec_fw(FwCmd::ManagerCreate(manager, &args, &mut created, Some(slot)));
+    super::records::ref_of(manager).visual(created)
+}
+
+fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs {
     EeGfxEffectArgs {
         tiles: if tiles.is_empty() { std::ptr::null() } else { tiles.as_flattened().as_ptr() },
         tile_count: tiles.len() as u32,
-        ..args(EffectEntry::Weather, effect)
+        entry: EffectEntry::Weather,
+        graphic_effect: graphic as u64,
+        transformation: GeTransformation { m: [[0.0; 4]; 4] },
+        ..Default::default()
     }
 }
 
-/// EEEffect::SetLocalTo: shown only to `player`, not saved.
-pub fn ee_gamecpp_fw_set_local(record: *mut EeGfxEffectRecord, player: i32) {
-    // SAFETY: a live effect's record
-    let r = super::records::at_head_mut::<EeGfxEffectRecord>(record as P, 0);
-    r.saved = false;
-    r.local_only = true;
-    r.player = player as i32;
+/// EEEffect::SetLocalTo on the effect `EffGet` returned (0: none): shown only to `player`, not saved.
+pub fn ee_gamecpp_fw_set_local(effect: usize, player: i32) {
+    if let Some(e) = ee_render::gfx::effect_obj::EffectId::from_key(effect) {
+        ee_render::gfx::manager_obj::set_local_to(e, player);
+    }
 }
 
 #[cfg(test)]
@@ -565,10 +573,10 @@ mod tests {
     #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {
         let tiles = [[1, 2], [-3, 4]];
-        let a = weather_args(&tiles, 0x10 as *mut c_void);
+        let a = weather_args(&tiles, 0x10);
         assert_eq!(a.tile_count, 2);
         assert_eq!(a.tiles, tiles.as_flattened().as_ptr());
-        assert!(weather_args(&[], std::ptr::null_mut()).tiles.is_null());
+        assert!(weather_args(&[], 0).tiles.is_null());
         assert_eq!(a.graphic_effect, 0x10);
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit == 0 && !a.keeps_unit);
@@ -583,14 +591,5 @@ mod tests {
         assert_ne!((f.read_i32)(f.context, &mut i), 0);
         memory_file_free(f.context);
         assert_eq!((u, i), (0xdead_beef, -7));
-    }
-
-    #[test]
-    fn set_local_hides_the_effect_from_the_save() {
-        let mut r = EeGfxEffectRecord::new(0);
-        assert!(r.saved);
-        ee_gamecpp_fw_set_local(&mut r, 3);
-        assert!(!r.saved && r.local_only);
-        assert_eq!(r.player, 3);
     }
 }
