@@ -80,6 +80,9 @@ Counts (`.rs` lines, `unsafe {` blocks) at 3d88bf652b -> after this step: `ee_wo
 
 ## Left
 
+All of it went with the crates (2026-12-17, docs/progress/lan-on-lobby-protocol-plan.md L6): the list below is the
+state before that.
+
 1. Auth and login, CD keys and certificates (`authcpp`, `authctx`, `authflow`, `authlogin`, `authobj`, `cdkey`,
    `cdkeystore`, `cert`, `certhost`, `getcert`, `reqhost`, `server`, `servctx`) and `lobbyprv`'s server and auth
    construct ops: the LAN host's peer authentication on a join reaches them. They go with the peer authentication.

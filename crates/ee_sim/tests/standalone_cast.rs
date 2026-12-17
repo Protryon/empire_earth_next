@@ -10,9 +10,19 @@ use ee_sim::world::view::{PublishedWorld, WorldRecords};
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
+const EARTHQUAKE: i32 = 3;
+const HURRICANE: i32 = 4;
+const PLAGUE: i32 = 7;
+const VOLCANO: i32 = 9;
+const FIRE: i32 = 10;
 const MORALE: i32 = 13;
+const TIME_WARP: i32 = 14;
+const TELEPORT: i32 = 15;
 const CONSCRIPTION: i32 = 20;
 const LOGIC_BOMB: i32 = 21;
+const DROP_OBJECT: i32 = 22;
+const CLOAKING: i32 = 23;
+const METEOR_STORM: i32 = 24;
 const LINE_OF_SIGHT: i32 = 25;
 const CASTER: u32 = 0x0100_0001;
 const TARGET: u32 = 0x0100_0002;
@@ -67,6 +77,7 @@ impl Session {
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
         class.fields.mUnitType = 91;
+        class.fields.mIsDeletable = matches!(kind, FIRE | PLAGUE);
         world.unit_classes_mut().insert(class_id, class);
         let ids = [CASTER, TARGET, PART].map(|id| {
             let mut unit = Box::new(Unit::new(id != PART));
@@ -96,11 +107,108 @@ impl Session {
         }
         let mut header = Box::<Header>::default();
         let mut spell = EeCalamityClassFields { mClassEnum: kind, ..Default::default() };
+        if matches!(kind, FIRE | PLAGUE) {
+            spell.mClassFlags = ee_sim::tech::calamity_class::class_flags(kind);
+            spell.mSpreadTime = 1000;
+            spell.mLifeTime = 10.;
+            let victim = world.units_mut().get_mut(target).unwrap();
+            victim.complex.mIsDeletable = true;
+            victim.complex.mCalamityFlags = 0x80;
+            if kind == FIRE {
+                // A transported unit still burns and holds its effect, but skips direct combat damage.
+                victim.complex.mPreviousPart = Some(caster);
+            }
+        }
+        if matches!(kind, EARTHQUAKE | HURRICANE | VOLCANO | METEOR_STORM) {
+            let mut map = Self::sight_map();
+            // The diamond must contain every corner of the volcano footprint.
+            map.terrain.create_flat_mesh(7, 7);
+            header.rts.mMap = world.install_map(map) as *mut _;
+            spell.mUnitClassIndex = 99; // Absent unless the fixture installs a disaster class.
+            spell.mLifeTime = 10.;
+            spell.mTickTime = 5000;
+            spell.mRadius = 2.;
+            match kind {
+                EARTHQUAKE => {
+                    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+                    let mut data = SimulationData::default();
+                    data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 1., ..Default::default() });
+                    world.install_data(std::sync::Arc::new(data));
+                    let source = &mut world.units_mut().get_mut(caster).unwrap().physical_model.location;
+                    source.m[0][3] = 3.5;
+                    source.m[1][3] = 3.5;
+                    spell.mSourceSpeed = 5.;
+                    spell.mSpeed = 2.;
+                    spell.mDuration = 1.;
+                    spell.mShakeInterval = 10.;
+                    spell.mCrackCount = 2;
+                }
+                HURRICANE => {
+                    spell.mStartSize = 2.;
+                    spell.mStormDelay = 5;
+                }
+                VOLCANO => spell.mVolcanoDelay = 10,
+                METEOR_STORM => {
+                    spell.mLifeTime = 300.;
+                    spell.mMinimumInterval = 50.;
+                    spell.mMaximumInterval = 50.;
+                }
+                _ => unreachable!(),
+            }
+        }
         if kind == LINE_OF_SIGHT {
             spell.mLifeTime = 10.;
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if matches!(kind, TELEPORT | TIME_WARP) {
+            use ee_sim::units::player_objects::SelectedGroupHandle;
+            use ee_sim::world::group::{Group, GroupKind};
+
+            // Taking a unit off the map deselects it from both live groups.
+            let owner = player.as_handle();
+            let mut selection = || {
+                let group = Group { player: owner, kind: GroupKind::Selected, ..Default::default() };
+                SelectedGroupHandle::from_raw(world.groups_mut().alloc(group).to_raw() as usize)
+            };
+            player.objects.mActiveGroup = selection();
+            player.objects.mSelectedGroup = selection();
+            player.group_lists = Some(Default::default());
+            player.lists = Some(Box::default());
+            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if kind == TIME_WARP {
+            spell.mLifeTime = 14.;
+            spell.mDepartTime = 2;
+            spell.mAwayTime = 5;
+        }
+        if kind == TELEPORT {
+            spell.mLifeTime = 10.;
+            spell.mHoldTime = 3;
+            spell.mDamageShare = 0.5;
+            spell.mPlacementRange = 0;
+        }
+        if matches!(kind, DROP_OBJECT | TELEPORT | FIRE | HURRICANE | VOLCANO | EARTHQUAKE) {
+            let graphic_kind = if kind == FIRE { 0x3e } else { 0x30 };
+            let effects = &world.shared.graphic_effects;
+            effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
+                fields: ee_data::tables::EeDataGraphicEffectFields { mKind: graphic_kind, ..Default::default() },
+                object: 0,
+                linked: [0; 3],
+            })]);
+            if kind == FIRE {
+                spell.mGraphicEffect2 = effects.get(0) as *mut _;
+            } else {
+                spell.mGraphicEffect1 = effects.get(0) as *mut _;
+            }
+        }
+        if kind == DROP_OBJECT {
+            spell.mLifeTime = 10.;
+            spell.mUnitClassIndex = 1;
+        }
+        if kind == CLOAKING {
+            spell.mLifeTime = 10.;
         }
         if kind == LOGIC_BOMB {
             spell.mEffectTime2 = 2;
@@ -177,7 +285,7 @@ fn conscription_charges_once_and_applies_to_the_living_parent_without_delivery()
         session.check(remaining, paid, if target == PART { [2, 1, 2] } else { [2, 2, 1] });
 
         let mut tick = CalamityTick::begin(&db, 16.);
-        assert!(tick.advance(&session.store).is_none());
+        tick.advance(&session.store);
         assert_eq!(db.active_count(), 0);
         session.check(remaining, paid, [1; 3]);
     }
@@ -205,8 +313,8 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.check(0, true, [1; 3]);
 }
 
-fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
-    use ee_sim::tech::calamity_class::ClassKey;
+fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
+    use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_UNIT};
     use ee_sim::world::heads::CalamityHead;
 
     let db = session.store.shared().environment.calamities.clone();
@@ -218,20 +326,26 @@ fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) 
     head.fields.mTimeAlive = age;
     head.fields.mBoolPlaceHolder1 = flags[0];
     head.fields.mBoolPlaceHolder2 = flags[1];
-    head.fields.mHasTargetUnit = true;
-    head.fields.mTargetUnitID = PART;
+    head.fields.mHasTargetUnit = target_kind(class.kind) == EE_CALAMITY_TARGET_UNIT;
+    if class.kind == TELEPORT {
+        head.fields.mHasTargetLocation = true;
+        head.links.mTargetLocation = ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 0.);
+    }
     head.fields.mOriginatingUnitID = CASTER;
     head.fields.mPlayerNumber = 1;
     head.links.mClass = class.handle as usize;
     let [caster, _, part] = session.ids;
-    let [caster, part] = session.store.update(|world| {
-        [caster, part].map(|id| {
+    session.store.update(|world| {
+        let mut retain = |id| {
             world.units_mut().add_holder(id).unwrap();
             world.units().handle_of(id).unwrap() as usize
-        })
+        };
+        head.links.mCasterUnit = retain(caster);
+        if head.fields.mHasTargetUnit {
+            head.fields.mTargetUnitID = PART;
+            head.links.mTargetUnit = retain(part);
+        }
     });
-    head.links.mCasterUnit = caster;
-    head.links.mTargetUnit = part;
     let original = address(head.as_ref());
     assert_eq!(db.activate_order(head, &class), (original, 0));
 }
@@ -240,11 +354,11 @@ fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) 
 fn restored_conscription_releases_repaired_links_without_repeating_start() {
     let session = Session::new(PRICE, true);
     let db = session.store.shared().environment.calamities.clone();
-    restore_part_cast(&session, 0, 0., [false; 2]);
+    restore_cast(&session, 0, 0., [false; 2]);
     session.check(PRICE, false, [2, 1, 2]);
 
     let mut tick = CalamityTick::begin(&db, 16.);
-    assert!(tick.advance(&session.store).is_none());
+    tick.advance(&session.store);
     assert_eq!(db.active_count(), 0);
     session.check(PRICE, false, [1; 3]);
 }
@@ -259,7 +373,7 @@ fn clearing_a_match_discards_unexpired_orders_before_reusing_the_arena() {
     session.store.update(World::clear);
     assert_eq!(db.active_count(), 0);
     assert_eq!(db.class_count(), 1);
-    assert!(tick.advance(&session.store).is_none());
+    tick.advance(&session.store);
     session.store.inspect(|world| assert_eq!(world.unit_count(), 0));
 }
 
@@ -267,6 +381,7 @@ impl Session {
     fn sight_map() -> Box<ee_sim::world::Map> {
         let mut map = Box::new(ee_sim::world::Map::new(1.));
         map.rts.mSize = 12;
+        map.init_unit_regions(12, 4);
         map.set_player_count(2);
         map.reserve_tiles(144);
         map.reset_grid(144);
@@ -296,7 +411,7 @@ impl Session {
         session
     }
 
-    fn cast_sight(&self) {
+    fn cast_global(&self) {
         let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Global };
         let admission = self.store.update(|world| order.issue(world));
         assert!(admission.accepted());
@@ -322,11 +437,11 @@ fn sight_bonus_reveals_then_leaves_explored_tiles_at_exact_expiry() {
     let session = Session::with_sight();
     let db = session.store.shared().environment.calamities.clone();
     session.check_sight(0., 0, false);
-    session.cast_sight();
+    session.cast_global();
     session.check_sight(3., 2, true);
-    assert!(CalamityTick::begin(&db, 9.).advance(&session.store).is_none());
+    CalamityTick::begin(&db, 9.).advance(&session.store);
     session.check_sight(3., 2, true);
-    assert!(CalamityTick::begin(&db, 1.).advance(&session.store).is_none());
+    CalamityTick::begin(&db, 1.).advance(&session.store);
     session.check_sight(0., 1, false);
 }
 
@@ -335,7 +450,7 @@ fn sight_teardown_reverses_only_living_casters_and_always_releases_references() 
     for dead in [false, true] {
         let session = Session::with_sight();
         let db = session.store.shared().environment.calamities.clone();
-        session.cast_sight();
+        session.cast_global();
         session.check_sight(3., 2, true);
         if dead {
             // Isolate the Stop health guard from the separate unit death workflow.
@@ -380,7 +495,7 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
         };
         check(false);
         assert_eq!(db.active_count(), 1);
-        assert!(CalamityTick::begin(&db, 16.).advance(&session.store).is_none());
+        CalamityTick::begin(&db, 16.).advance(&session.store);
         assert_eq!(db.active_count(), 0);
         check(issued);
     }
@@ -393,7 +508,7 @@ const EXPIRES_BEFORE_DELAY: u32 = 2;
 impl Session {
     fn advance_casts(&self, elapsed: f32) {
         let db = self.store.shared().environment.calamities.clone();
-        assert!(CalamityTick::begin(&db, elapsed).advance(&self.store).is_none());
+        CalamityTick::begin(&db, elapsed).advance(&self.store);
     }
 
     fn check_morale(&self, counts: [i32; 2], casts: u32) {
@@ -461,7 +576,7 @@ fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
             parent.mNegativeMorale = 1;
         });
         let age = if applied { 4. } else { 2. };
-        restore_part_cast(&session, POSITIVE, age, [applied, false]);
+        restore_cast(&session, POSITIVE, age, [applied, false]);
         session.check_morale([2 + i32::from(applied), 1], 1);
         session.advance_casts(1.);
         session.check_morale([3, 1], 1);
@@ -471,9 +586,9 @@ fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
 }
 
 impl Session {
-    fn with_logic_bomb() -> Self {
+    fn with_queued_target(kind: i32) -> Self {
         use ee_sim::units::goals::EeUnitsGoalQueue;
-        let session = Self::with_class(0, true, LOGIC_BOMB);
+        let session = Self::with_class(0, true, kind);
         session.store.update(|world| {
             let target = world.units_mut().get_mut(session.ids[1]).unwrap();
             target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: target.as_handle(), ..Default::default() }));
@@ -507,7 +622,7 @@ impl Session {
 #[test]
 fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at_expiry() {
     for target in [TARGET, PART] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         session.issue(target, true);
         session.check_bomb(Some(target), None);
         session.advance_casts(2.);
@@ -526,7 +641,7 @@ fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at
 #[test]
 fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
     for reason in [0x1a, 0x1c] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         session.store.update(|world| {
             let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
             target.mIsDisabled = true;
@@ -544,7 +659,7 @@ fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
 #[test]
 fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
     for elapsed in [1., 5.] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         session.issue(PART, true);
         session.advance_casts(elapsed);
         session.check_bomb(Some(PART), (elapsed >= 5.).then_some(0x1c));
@@ -561,14 +676,671 @@ fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
 #[test]
 fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
     for fired in [false, true] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         // An intervening action has cleared the original disable. Only a
         // pending bomb should apply it on crossing the five-second threshold.
         let age = if fired { 6. } else { 4. };
-        restore_part_cast(&session, 0, age, [true, fired]);
+        restore_cast(&session, 0, age, [true, fired]);
         session.advance_casts(1.);
         session.check_bomb(Some(PART), (!fired).then_some(0x1c));
         session.advance_casts(8. - age);
         session.check_bomb(None, None);
     }
+}
+
+const CLOAK_TEMPLATE: u32 = 0x2e;
+
+impl Session {
+    fn with_cloaking() -> Self {
+        use ee_sim::ids::AreaTemplateHandle;
+        use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING};
+        use ee_sim::world::heads::AreaEffectTemplateHead;
+
+        let session = Self::with_class(0, true, CLOAKING);
+        let areas = &session.store.shared().areas;
+        let template = areas.templates.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectTemplateFields {
+                mKind: EE_AREA_EFFECT_CLOAKING,
+                mRadius: 4.,
+                mShape: 2,
+                mMode: 1,
+                ..Default::default()
+            },
+            links: Default::default(),
+        });
+        let mut templates = vec![None; CLOAK_TEMPLATE as usize + 1];
+        templates[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
+        areas.manager.lock().unwrap().mTemplates = templates;
+        session
+    }
+
+    fn check_cloaking(&self, active: bool) {
+        use ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING;
+
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(db.is_active(CLOAKING), active);
+            let [caster, target, part] = self.ids.map(|id| world.units().get(id).unwrap());
+            assert_eq!(caster.complex.mCloaked, u32::from(active));
+            assert_eq!((target.complex.mCloaked, part.complex.mCloaked), (0, 0));
+
+            // The cast and its generated area each hold a reference to the caster.
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, if active { [3, 1, 1] } else { [1; 3] });
+            let areas = &world.shared.areas;
+            let template = areas.manager.lock().unwrap().mTemplates[CLOAK_TEMPLATE as usize].unwrap();
+            let references = areas.templates.read(template.raw(), |head| head.count.mReferenceCount);
+            assert_eq!(references, 1 + u32::from(active));
+            let generated = caster.complex.mAreaEffects.items();
+            assert_eq!(generated.len(), usize::from(active));
+            if active {
+                let fields = areas.fields(generated[0].raw());
+                assert_eq!(fields.mKind, EE_AREA_EFFECT_CLOAKING);
+                assert_eq!(fields.mTemplate, Some(template));
+                assert_eq!(fields.mUnit.unwrap().raw() as u64, caster.as_handle());
+                assert_eq!(fields.mPlayer, 1);
+            }
+        });
+    }
+}
+
+#[test]
+fn cloaking_owns_its_generated_area_until_expiry_or_teardown() {
+    for teardown in [false, true] {
+        let session = Session::with_cloaking();
+        session.check_cloaking(false);
+        session.cast_global();
+        session.check_cloaking(true);
+        session.advance_casts(9.);
+        session.check_cloaking(true);
+        if teardown {
+            session.store.shared().environment.calamities.destroy_orders(&session.store);
+        } else {
+            session.advance_casts(1.);
+        }
+        session.check_cloaking(false);
+    }
+}
+
+#[test]
+fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
+    use ee_sim::tech::area_records::AreaVariant;
+
+    let session = Session::with_cloaking();
+    // Recreate the unit archive's generated area before transferring the repaired cast.
+    let (caster, variant) = session.store.update(|world| {
+        let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
+        caster.complex.mCloaked = 1;
+        (caster.as_handle(), AreaVariant::capture(world, 0))
+    });
+    session.store.shared().areas.install_generated(&session.store, CLOAK_TEMPLATE, caster, variant).unwrap();
+    restore_cast(&session, 0, 7., [false; 2]);
+    session.check_cloaking(true);
+    session.advance_casts(2.);
+    session.check_cloaking(true);
+    session.advance_casts(1.);
+    session.check_cloaking(false);
+}
+
+impl Session {
+    fn check_drop(&self, active: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(db.is_active(DROP_OBJECT), active);
+            assert_eq!(world.units().len(), self.ids.len());
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, if active { [2, 1, 2] } else { [1; 3] });
+        });
+    }
+}
+
+#[test]
+fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
+    use ee_base::math::types::Ge3DPoint;
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+
+    let session = Session::with_class(0, true, DROP_OBJECT);
+    let [caster, parent, part] = session.ids;
+    let unit = session.store.update(|world| {
+        let complex = world.units_mut().get_mut(parent).unwrap();
+        complex.rts.mTileX = 14;
+        complex.rts.mTileY = 23;
+        let target = world.units_mut().get_mut(part).unwrap();
+        target.rts.mTileX = 5;
+        target.rts.mTileY = 7;
+        world.units().handle_of(caster).unwrap()
+    });
+    session.issue(PART, true);
+    session.check_drop(true);
+    // Leave presentation queued until after retirement. Movement must not change
+    // the launch point, and the caster dying in flight must prevent the drop.
+    session.store.update(|world| {
+        world.units_mut().get_mut(part).unwrap().rts.mTileX = 8;
+        world.units_mut().get_mut(caster).unwrap().unit.mHitPoints = 0;
+    });
+    session.advance_casts(9.);
+    session.check_drop(true);
+    session.advance_casts(1.);
+    session.check_drop(false);
+    assert_eq!(
+        session.store.update(World::take_outputs).unwrap(),
+        [Output::Effect {
+            request: EffectRequest {
+                graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
+                place: EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
+            },
+            reserved: None,
+        }]
+    );
+}
+
+#[test]
+fn restored_drop_object_resumes_its_age_without_relaunching() {
+    let session = Session::with_class(0, true, DROP_OBJECT);
+    session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 0);
+    restore_cast(&session, 0, 7., [false; 2]);
+    session.check_drop(true);
+    session.advance_casts(2.);
+    session.check_drop(true);
+    session.advance_casts(1.);
+    session.check_drop(false);
+    assert!(session.store.update(World::take_outputs).is_none());
+}
+
+impl Session {
+    fn with_teleport() -> Self {
+        let session = Self::with_class(0, true, TELEPORT);
+        session.store.update(|world| {
+            let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
+            caster.rts.mTileX = 3;
+            caster.rts.mTileY = 4;
+            caster.rts.mTile = Some(ee_sim::ids::TilePos::new(3, 4));
+            caster.physical_model.location.m[0][3] = 3.25;
+            caster.physical_model.location.m[1][3] = 4.75;
+            let unit = caster.as_handle();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+        });
+        session
+    }
+
+    fn cast_teleport(&self) {
+        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let admission = self.store.update(|world| order.issue(world));
+        assert!(admission.accepted());
+        assert!(admission.finish(&self.store));
+    }
+
+    fn check_teleport(&self, active: bool, disabled: bool, hp: i32) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(TELEPORT), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            let caster = world.units().get(self.ids[0]).unwrap();
+            assert_eq!(caster.complex.mIsDisabled, disabled);
+            assert_eq!(caster.complex.mDisabledReason, if disabled { 0x10 } else { 0 });
+            assert_eq!(caster.unit.mHitPoints, hp);
+            assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
+        });
+    }
+}
+
+#[test]
+fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() {
+    for dead_at_start in [true, false] {
+        let session = Session::with_teleport();
+        let kill =
+            || session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 0);
+        if dead_at_start {
+            kill();
+        }
+        session.cast_teleport();
+        if !dead_at_start {
+            session.check_teleport(true, true, 100);
+            session.advance_casts(2.);
+            session.check_teleport(true, true, 100);
+            kill();
+            session.advance_casts(1.);
+        }
+        session.check_teleport(false, false, 0);
+        let events = session.store.update(World::take_outputs).unwrap_or_default();
+        if dead_at_start {
+            assert!(events.is_empty());
+        } else {
+            use ee_sim::world::effects::{EffectPlace, EffectRequest};
+            use ee_sim::world::outputs::Output;
+            let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
+            let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+            let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+            assert_eq!(events, [Output::Effect { request, reserved: None }]);
+        }
+        session.store.inspect(|world| {
+            let caster = world.units().get(session.ids[0]).unwrap();
+            assert_eq!((caster.rts.mTileX, caster.rts.mTileY), (3, 4));
+        });
+    }
+}
+
+#[test]
+fn teleport_remembers_the_departure_point_and_holds_the_caster_once() {
+    let session = Session::with_teleport();
+    session.cast_teleport();
+    for elapsed in [3., 3.] {
+        session.advance_casts(elapsed);
+        session.store.inspect(|world| {
+            let caster = world.units().get(session.ids[0]).unwrap();
+            assert!(caster.complex.mIsDisabled);
+            assert_eq!((caster.complex.mU0DC.x, caster.complex.mU0DC.y), (3.25, 4.75));
+            assert_eq!((caster.rts.mTileX, caster.rts.mTileY), (-10000, -10000));
+            let player = world.player(PlayerId::new(1).unwrap()).unwrap();
+            let records = &player.lists.as_ref().unwrap().off_map;
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].mReason, 4);
+            assert_eq!(records[0].mLocation, [3, 4]);
+            assert_eq!(records[0].mUnit.raw() as u64, caster.as_handle());
+        });
+    }
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+    session.store.inspect(|world| {
+        assert!(!world.units().get(session.ids[0]).unwrap().complex.mIsDisabled);
+        assert_eq!(world.shared.environment.calamities.active_count(), 0);
+    });
+}
+
+#[test]
+fn restored_teleport_after_arrival_skips_hold_and_damage_until_expiry() {
+    let session = Session::with_teleport();
+    session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 49);
+    restore_cast(&session, 0, 7., [true, true]);
+    session.advance_casts(2.);
+    session.check_teleport(true, false, 49);
+    session.advance_casts(1.);
+    session.check_teleport(false, false, 49);
+    session.store.inspect(|world| {
+        let caster = world.units().get(session.ids[0]).unwrap();
+        assert_eq!((caster.rts.mTileX, caster.rts.mTileY), (3, 4));
+        assert!(world.player(PlayerId::new(1).unwrap()).unwrap().lists.as_ref().unwrap().off_map.is_empty());
+    });
+}
+
+impl Session {
+    fn with_time_warp() -> Self {
+        let session = Self::with_queued_target(TIME_WARP);
+        session.store.update(|world| {
+            let target = world.units_mut().get_mut(session.ids[1]).unwrap();
+            target.complex.mIsBuilt = true;
+            target.rts.mTileX = 3;
+            target.rts.mTileY = 4;
+            target.rts.mTile = Some(ee_sim::ids::TilePos::new(3, 4));
+            target.physical_model.location.m[0][3] = 3.25;
+            target.physical_model.location.m[1][3] = 4.75;
+            let unit = target.as_handle();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+        });
+        session
+    }
+
+    fn check_warp(&self, active: bool, disabled: Option<u32>, tinted: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(TIME_WARP), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, if active { [2, 1, 2] } else { [1; 3] });
+            let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
+            assert!(!caster.mIsDisabled && !part.mIsDisabled);
+            assert_eq!(target.mIsDisabled, disabled.is_some());
+            assert_eq!(target.mDisabledReason, disabled.unwrap_or_default());
+            assert_eq!(target.mIsTinted, tinted);
+        });
+    }
+}
+
+#[test]
+fn time_warp_tints_the_linked_parent_on_schedule_and_clears_it_on_stop() {
+    let session = Session::with_time_warp();
+    session.issue(PART, true);
+    session.check_warp(true, Some(0xf), false);
+    session.advance_casts(1.);
+    session.check_warp(true, Some(0xf), false);
+    session.advance_casts(1.);
+    session.check_warp(true, Some(0xf), true);
+    let color = || {
+        session.store.inspect(|world| {
+            let color = world.units().get(session.ids[1]).unwrap().complex.mColor;
+            [color.red, color.green, color.blue]
+        })
+    };
+    assert_eq!(color(), [0.484375, 0., 0.734375]);
+    session.advance_casts(1.);
+    assert_eq!(color(), [0.; 3]);
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+    session.check_warp(false, None, false);
+}
+
+#[test]
+fn time_warp_accepts_protected_targets_and_preserves_the_existing_reason_until_stop() {
+    for reason in [0x1a, 0x1c] {
+        let session = Session::with_time_warp();
+        session.store.update(|world| {
+            let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+            target.mIsDisabled = true;
+            target.mDisabledReason = reason;
+            target.mIsTinted = true;
+        });
+        session.issue(PART, true);
+        session.check_warp(true, Some(reason), true);
+        session.store.shared().environment.calamities.destroy_orders(&session.store);
+        session.check_warp(false, None, false);
+    }
+}
+
+#[test]
+fn time_warp_releases_dead_targets_without_reenabling_them() {
+    for dead_at_start in [true, false] {
+        let session = Session::with_time_warp();
+        let kill_parent = || {
+            session.store.update(|world| {
+                world.units_mut().get_mut(session.ids[1]).unwrap().unit.mHitPoints = 0;
+                world.units_mut().get_mut(session.ids[2]).unwrap().unit.mHitPoints = 1;
+            })
+        };
+        if dead_at_start {
+            kill_parent();
+        }
+        session.issue(PART, true);
+        if dead_at_start {
+            session.check_warp(false, None, false);
+        } else {
+            session.check_warp(true, Some(0xf), false);
+            kill_parent();
+            session.advance_casts(1.);
+            session.check_warp(false, Some(0xf), false);
+        }
+    }
+}
+
+#[test]
+fn restored_time_warp_skips_both_crossed_thresholds_and_releases_at_expiry() {
+    let session = Session::with_time_warp();
+    session.store.update(|world| {
+        let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+        target.mIsDisabled = true;
+        target.mDisabledReason = 0xf;
+        target.mIsTinted = true;
+    });
+    restore_cast(&session, 0, 10., [true, true]);
+    session.advance_casts(3.);
+    session.check_warp(true, Some(0xf), true);
+    session.advance_casts(1.);
+    session.check_warp(false, None, false);
+    session.store.inspect(|world| {
+        let target = world.units().get(session.ids[1]).unwrap();
+        assert_eq!((target.rts.mTileX, target.rts.mTileY), (3, 4));
+        assert_eq!(target.unit.mHitPoints, 1);
+    });
+}
+
+#[test]
+fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
+    let session = Session::with_time_warp();
+    session.issue(PART, true);
+    session.advance_casts(5.);
+    session.store.update(|world| {
+        let player = world.player(PlayerId::new(1).unwrap()).unwrap();
+        let records = &player.lists.as_ref().unwrap().off_map;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].mReason, 3);
+        assert_eq!(records[0].mLocation, [3, 4]);
+        assert_eq!(records[0].mUnit.raw() as u64, world.units().handle_of(session.ids[1]).unwrap());
+        let target = world.units_mut().get_mut(session.ids[1]).unwrap();
+        assert_eq!((target.rts.mTileX, target.rts.mTileY), (-10000, -10000));
+        assert!(!target.complex.mIsTinted);
+        target.unit.mHitPoints = 0;
+    });
+    session.advance_casts(4.);
+    session.store.inspect(|world| {
+        assert_eq!(world.shared.environment.calamities.active_count(), 0);
+        assert_eq!(world.units().holders(session.ids[0]), Some(1));
+        assert_eq!(world.units().holders(session.ids[2]), Some(1));
+        let target = world.units().get(session.ids[1]).unwrap();
+        assert_eq!((target.rts.mTileX, target.rts.mTileY), (-10000, -10000));
+    });
+}
+
+impl Session {
+    fn check_contagion(&self, kind: i32, age: Option<f32>, infected: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            let active = age.is_some();
+            assert_eq!(db.is_active(kind), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(world.contagions.helpers().len(), usize::from(active));
+            assert_eq!(world.contagions.next_id, 1);
+            let target = world.units().get(self.ids[1]).unwrap();
+            if let Some(age) = age {
+                let helper = world.contagions.helper(1).unwrap();
+                assert_eq!(helper.calamity, db.active_handle(0).unwrap() as u64);
+                assert_eq!(helper.fields.mTimeSinceLastSpread, age);
+                assert_eq!(helper.fields.mTimeSinceLastUpdate, age);
+                assert_eq!(helper.units.len(), usize::from(infected));
+                if infected {
+                    assert_eq!(helper.units[0], target.as_handle());
+                }
+            }
+            let marks = if infected { ee_sim::tech::calamity_class::class_flags(kind) } else { 0 };
+            assert_eq!(target.complex.mCalamityFlags, 0x80 | marks);
+            assert_eq!(target.complex.mIsDeletable, !infected);
+            assert_eq!(target.complex.mFireEffect.mValue, u32::from(infected && kind == FIRE));
+            // The spell and helper independently retain the target.
+            let cast = u32::from(active);
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, [1 + cast, 1 + cast + u32::from(infected), 1]);
+        });
+    }
+}
+
+#[test]
+fn fire_and_plague_advance_and_cure_without_a_game_consumer() {
+    use ee_sim::world::effects::EffectHandle;
+    use ee_sim::world::outputs::Output;
+
+    let fire = Session::with_class(0, true, FIRE);
+    let plague = Session::with_class(0, true, PLAGUE);
+    for (session, kind) in [(&fire, FIRE), (&plague, PLAGUE)] {
+        session.issue(TARGET, true);
+        session.check_contagion(kind, Some(0.), true);
+        session.advance_casts(9.);
+        session.check_contagion(kind, Some(9.), true);
+    }
+    fire.advance_casts(1.);
+    fire.check_contagion(FIRE, None, false);
+    plague.check_contagion(PLAGUE, Some(9.), true);
+    plague.advance_casts(1.);
+    plague.check_contagion(PLAGUE, None, false);
+    let events = fire.store.update(World::take_outputs).unwrap();
+    assert!(matches!(
+        events.as_slice(),
+        [Output::Effect { reserved: Some(EffectHandle(1)), .. }, Output::FinishFire(EffectHandle(1))]
+    ));
+}
+
+#[test]
+fn contagion_drops_a_dead_victim_before_the_cast_is_retired() {
+    for kind in [FIRE, PLAGUE] {
+        let session = Session::with_class(0, true, kind);
+        session.issue(TARGET, true);
+        session.check_contagion(kind, Some(0.), true);
+        session.store.update(|world| world.units_mut().get_mut(session.ids[1]).unwrap().unit.mHitPoints = 0);
+        session.advance_casts(1.);
+        session.check_contagion(kind, Some(1.), false);
+        session.store.shared().environment.calamities.destroy_orders(&session.store);
+        session.check_contagion(kind, None, false);
+    }
+}
+
+impl Session {
+    fn disaster(kind: i32) -> Self {
+        let session = Self::with_class(0, true, kind);
+        session.cast_disaster();
+        session.check_disaster(kind, true, 0);
+        session
+    }
+
+    fn cast_disaster(&self) {
+        self.store.shared().random.set_seed(123);
+        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let admission = self.store.update(|world| order.issue(world));
+        assert!(admission.finish(&self.store));
+    }
+
+    fn check_disaster(&self, kind: i32, active: bool, draws: usize) {
+        let mut expected = ee_base::random::URandom::new(123);
+        for _ in 0..draws {
+            expected.generate();
+        }
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(kind), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
+            assert_eq!(world.shared.random.seed(), expected.seed);
+        });
+    }
+}
+
+#[test]
+fn earthquake_waits_for_the_wave_then_draws_two_offsets_per_crack_once() {
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+    let session = Session::disaster(EARTHQUAKE);
+    // The epicenter is five tiles away, with source speed five tiles per second.
+    session.advance_casts(500.);
+    session.check_disaster(EARTHQUAKE, true, 0);
+    session.advance_casts(500.);
+    session.check_disaster(EARTHQUAKE, true, 4);
+    session.advance_casts(1000.);
+    session.check_disaster(EARTHQUAKE, true, 4);
+    session.advance_casts(1.);
+    session.check_disaster(EARTHQUAKE, false, 4);
+    let cracks = session.store.update(World::take_outputs).unwrap();
+    assert_eq!(cracks.len(), 2);
+    for event in cracks {
+        let Output::Effect { request: EffectRequest { place: EffectPlace::Between { from, to }, .. }, reserved: None } =
+            event
+        else {
+            panic!("expected a crack at the epicenter")
+        };
+        assert_eq!([from.x, from.y, from.z], [6.5, 7.5, 0.]);
+        assert!((1.5..2.5).contains(&from.distance_to(to)));
+    }
+}
+
+#[test]
+fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+    let session = Session::disaster(HURRICANE);
+    let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
+    let place =
+        EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.), goal_index: 0 };
+    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+    assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
+    session.advance_casts(5.);
+    session.check_disaster(HURRICANE, true, 0);
+    session.advance_casts(5.);
+    session.check_disaster(HURRICANE, false, 0);
+}
+
+#[test]
+fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
+    use ee_sim::unit_ids::EEUnitTypeID;
+    use ee_sim::units::player_lists::PlayerList;
+    use ee_sim::world::UnitClassUpgrade;
+
+    let session = Session::with_class(0, true, HURRICANE);
+    let id = ClassId::new(session._header.spells[0].mUnitClassIndex as u16);
+    let seat = PlayerId::new(1).unwrap();
+    let unit_type = EEUnitTypeID::kUnitTypeHurricane as u32;
+    session.store.update(|world| {
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = unit_type;
+        class.fields.mTileSize = 1;
+        class.fields.mIsComplex = 1;
+        class.fields.mIsDeletable = true;
+        world.unit_classes_mut().insert(id, class);
+        let mut stats = UnitClassUpgrade::new(Some(id));
+        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mScale = 1.;
+        let upgrade = world.register_upgrade(stats);
+        let player = world.player_mut(seat).unwrap();
+        player.objects.upgrades.resize(unit_type as usize + 1, 0);
+        player.objects.upgrades[unit_type as usize] = upgrade;
+        player.lists = Some(Box::default());
+        player.group_lists = Some(Default::default());
+        player.rts.mNextUniqueID = 4;
+    });
+    session.cast_disaster();
+    session.check_disaster(HURRICANE, true, 0);
+    // Readiness uses the age at the beginning of the update.
+    session.advance_casts(5.);
+    session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
+    session.advance_casts(1.);
+    let storm = session.store.inspect(|world| {
+        let pending = &world.player(seat).unwrap().lists.as_deref().unwrap()[PlayerList::Pending];
+        assert_eq!(pending.len(), 1);
+        let (key, unit) =
+            world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(id)).expect("spawned hurricane");
+        assert_eq!(pending[0], unit.as_handle());
+        assert_eq!(unit.rts.mPlayer, Some(seat));
+        assert_eq!(unit.unit.mComplexUnit, Some(key));
+        assert!(unit.complex.mIsBuilt);
+        assert!(!unit.complex.mIsDeletable);
+        assert_eq!(unit.unit.mHitPoints, 70);
+        let location = &unit.physical_model.location;
+        assert_eq!([location.x(), location.y(), location.z()], [6., 7., 2.]);
+        assert_eq!(world.units().holders(key), Some(3));
+        key
+    });
+    session.advance_casts(1.);
+    session.store.inspect(|world| {
+        assert_eq!(world.unit_count(), 4);
+        assert_eq!(world.unit_classes().get(id).unwrap().fields.mNumUnits, 1);
+        assert_eq!(world.units().holders(storm), Some(3));
+    });
+}
+
+#[test]
+fn volcano_launch_offsets_the_footprint_and_survives_exact_lifetime() {
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+    let session = Session::disaster(VOLCANO);
+    let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint::new(6., 6., 0.) };
+    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+    assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
+    session.advance_casts(10.);
+    session.check_disaster(VOLCANO, true, 0);
+    assert!(session.store.update(World::take_outputs).is_none());
+    session.advance_casts(1.);
+    session.check_disaster(VOLCANO, false, 0);
+}
+
+#[test]
+fn meteor_storm_keeps_separate_launch_and_sound_deadlines_without_a_renderer() {
+    let session = Session::disaster(METEOR_STORM);
+    session.advance_casts(100.);
+    session.check_disaster(METEOR_STORM, true, 0);
+    // The first launch draws two coordinates, the next interval, and a sound delay.
+    session.advance_casts(1.);
+    session.check_disaster(METEOR_STORM, true, 4);
+    session.advance_casts(49.);
+    session.check_disaster(METEOR_STORM, true, 4);
+    // One launch even when two are due. Sound is still on cooldown.
+    session.advance_casts(60.);
+    session.check_disaster(METEOR_STORM, true, 7);
+    session.advance_casts(90.);
+    session.check_disaster(METEOR_STORM, false, 7);
 }

@@ -238,8 +238,8 @@ def probed_rects(txt):
 # the iced screens that cover the whole frame (iced_ui ScreenId::covers_frame): over the world, they hide it
 COVERS_FRAME = ('MainMenu', 'SinglePlayer', 'Settings', 'RandomMap', 'Campaign', 'LoadSave', 'InGameLoad',
                 'ScenarioPicker', 'PostGame', 'CivBuilder', 'CivName', 'CivSave', 'CivLoad', 'SaveGame', 'GameTools',
-                'ScenarioIntro', 'CampaignScenario', 'Splash', 'CampaignEditor', 'LanLobby', 'WonInternet',
-                'WonStaging')
+                'ScenarioIntro', 'CampaignScenario', 'Splash', 'CampaignEditor', 'LanLobby', 'LobbyInternet',
+                'LobbyStaging')
 # a dialog over the world: its panel reaches this far past its widgets
 DIALOG_MARGIN = 24
 

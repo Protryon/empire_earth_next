@@ -43,6 +43,14 @@ pub struct Inputs {
     pub experiments: Option<String>,
 }
 
+impl crate::World {
+    /// Install the map seed at match setup, including saved games and editor
+    /// tests. A restored Lua VM loads its modules before restoring memory.
+    pub fn set_ai_seed(&mut self, seed: u32) {
+        self.ai_game_seed = seed;
+    }
+}
+
 impl Session {
     /// Configure before publishing the session to players or starting any game threads.
     pub fn configure(&self, inputs: Inputs) {

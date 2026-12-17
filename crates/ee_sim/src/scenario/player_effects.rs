@@ -42,9 +42,10 @@ fn apply_trigger(fields: &mut EeScenarioTriggerFields, change: TriggerChange) {
     }
 }
 
-fn finish_player(player: i32, won: bool, set_result: impl FnOnce(i32), remove: impl FnOnce(bool, u32)) {
-    set_result(if won { 1 } else { 2 });
-    remove(won, player as u32);
+fn finish_player(player: i32, won: bool, commit: impl FnOnce(i32) -> Option<u64>, notify: impl FnOnce(u64, u32)) {
+    if let Some(handle) = commit(if won { 1 } else { 2 }) {
+        notify(handle, player as u32);
+    }
 }
 
 fn award_points(
@@ -69,9 +70,43 @@ fn is_current(view: WorldView<'_>, player: i32) -> bool {
     view.player(player as u32 as usize).map(|p| p.handle()) == view.current_player().map(|p| p.handle())
 }
 
-fn ambient_weather(has_environment: bool, enabled: bool, apply: impl FnOnce(bool)) {
-    if has_environment {
-        apply(enabled);
+/// Rotate the original light vectors in order, retaining the game's
+/// single-precision constants at each step.
+fn daylight(hour: f32) -> (ee_base::math::types::GeVector, ee_base::math::types::GeVector) {
+    use ee_base::math::{
+        transform::RotationOrder,
+        types::{GeTransformation, GeVector},
+    };
+    let mut turn = GeTransformation::IDENTITY;
+    turn.set_orientation(RotationOrder::Ypr, 0., 0., hour * std::f32::consts::TAU);
+    let sun = turn.apply_vector(GeVector::new(-1., 0., 0.));
+    let moon = GeVector::new(-sun.x, -sun.y, -sun.z);
+    turn.set_orientation(RotationOrder::Ypr, 0., 0.62831855, 0.);
+    let sun = turn.apply_vector(sun);
+    let moon = turn.apply_vector(moon);
+    turn.set_orientation(RotationOrder::Ypr, std::f32::consts::FRAC_PI_4, 0., 0.);
+    (turn.apply_vector(sun), turn.apply_vector(moon))
+}
+
+#[cfg(test)]
+#[test]
+fn daylight_keeps_opposite_directions_across_the_full_day() {
+    for hour in [0., 0.25, 0.5, 0.75, 1.] {
+        let (sun, moon) = daylight(hour);
+        assert_eq!([sun.x, sun.y, sun.z], [-moon.x, -moon.y, -moon.z]);
+    }
+}
+
+#[cfg(not(test))]
+impl super::world_views::ScenarioContext<'_> {
+    pub(super) fn change_speed<G: super::entry::ScenarioGame>(self, speed: f32) {
+        let view = self.view.expect("active scenario");
+        let clock = &self.session().shared.clock;
+        let rate = G::tick_rate(clock, view.game_speed());
+        super::world_views::put_rec(view.rts(), |rts| rts.mGameSpeed = speed);
+        if rate != 0 {
+            clock.set_rate(rate, speed);
+        }
     }
 }
 
@@ -94,11 +129,20 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             won,
             |state| {
                 let mut posted = None;
-                while let Some(message) = self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
-                    posted = Some(message.post());
+                loop {
+                    match self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
+                        std::ops::ControlFlow::Continue(message) => posted = Some(message.post()),
+                        std::ops::ControlFlow::Break(departed) => break departed,
+                    }
                 }
             },
-            |won, slot| G::remove_player(self.scene.owner(), won, slot),
+            |handle, slot| {
+                G::mark_options_out(slot);
+                super::cinematic::end_cinematic(&mut self.scene.round::<G>());
+                if self.scene.view.and_then(|view| view.current_player()).is_some_and(|p| p.handle() == handle) {
+                    G::local_player_out();
+                }
+            },
         );
     }
 
@@ -141,7 +185,16 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
         award_points(
             player,
             points,
-            G::add_civilization_points,
+            |slot, amount| {
+                self.scene.edit(|mut edit| {
+                    if let Some(player) = edit.player(slot.into()) {
+                        let civ = &mut player.civilization;
+                        civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount as u32);
+                        civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount as u32);
+                        civ.mNoPointsAdded = false;
+                    }
+                })
+            },
             G::blink_civilization,
             G::scenario_sound,
             G::play_scenario_sound,
@@ -156,7 +209,13 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_time_of_day(&mut self, hour: f32) {
-        G::set_time_of_day(hour);
+        let view = self.scene.view.expect("active scenario");
+        let (sun, moon) = daylight(hour);
+        super::world_views::put_rec(view.fields(), |fields| {
+            fields.mTimeOfDay = hour;
+            fields.mSunDirection = sun;
+            fields.mMoonDirection = moon;
+        });
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool) {
@@ -166,12 +225,14 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_game_speed(&mut self, speed: f32) {
-        G::set_game_speed(speed);
+        self.scene.change_speed::<G>(speed);
     }
 
     fn set_ambient_weather(&mut self, enabled: bool) {
-        let has_environment = self.scene.view.is_some_and(|view| !view.fields().get().mEnvironmentManager.is_null());
-        ambient_weather(has_environment, enabled, G::enable_environment);
+        let session = self.scene.session();
+        if let Some(change) = session.shared.environment.set_weather(session.owner, enabled) {
+            G::project_weather(change);
+        }
     }
 }
 
@@ -241,15 +302,19 @@ mod tests {
             finish_player(
                 7,
                 won,
-                |value| result.set(Some(value)),
-                |victory, player| {
+                |value| {
+                    result.set(Some(value));
+                    Some(23)
+                },
+                |handle, player| {
                     assert_eq!(result.get(), Some(expected));
-                    assert_eq!((victory, player), (won, 7));
+                    assert_eq!((handle, player), (23, 7));
                     removed.set(true);
                 },
             );
             assert!(removed.get());
         }
+        finish_player(7, false, |_| None, |_, _| panic!("guarded loss notified the game"));
     }
 
     #[test]
@@ -333,16 +398,5 @@ mod tests {
         apply_trigger(&mut fields, TriggerChange::SetFired(false));
         expected.mHasFired = false;
         assert_eq!(fields, expected);
-    }
-
-    #[test]
-    fn weather_needs_an_environment_manager() {
-        for enabled in [true, false] {
-            let mut setting = None;
-            ambient_weather(false, enabled, |v| setting = Some(v));
-            assert_eq!(setting, None);
-            ambient_weather(true, enabled, |v| setting = Some(v));
-            assert_eq!(setting, Some(enabled));
-        }
     }
 }

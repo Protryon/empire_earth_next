@@ -34,6 +34,7 @@ mod golden;
 pub mod hud;
 pub(crate) mod hud_model;
 pub mod lan_lobby;
+mod lobby_screens;
 pub mod main_menu;
 pub(crate) mod minimap_flare;
 pub mod modal_dialog;
@@ -49,48 +50,55 @@ pub mod splash;
 pub mod theme;
 pub mod toolkit_text;
 pub mod ui_db;
-mod won;
 #[cfg(not(test))]
-pub use won::drive_lobby;
-pub use won::lobby_covered;
+pub use lobby_screens::drive_lobby;
+pub use lobby_screens::lobby_covered;
 
 /// The fixture's `lobbynet` line (the Internet lobby service's state).
 #[cfg(not(test))]
 pub fn lobbynet_line() -> String {
-    won::protocol_live::lobbynet_line()
+    lobby_screens::protocol_live::lobbynet_line()
 }
 
-/// The fixture's `lannet` line (the LAN lobby service's state; empty with `lan.protocol: won`).
+/// The fixture's `lannet` line (the LAN lobby service's state; empty while the LAN page is not live).
 #[cfg(not(test))]
 pub fn lannet_line() -> String {
-    won::lan_protocol_live::lannet_line()
+    lobby_screens::lan_protocol_live::lannet_line()
+}
+
+/// The fixture's names of the lobby's view and of its dialog on top (its `lobbyview` line).
+pub fn lobby_view_names() -> (&'static str, &'static str) {
+    #[cfg(not(test))]
+    return (lobby_screens::subview_name(), lobby_screens::dialog_name());
+    #[cfg(test)]
+    ("none", "none")
 }
 
 /// The LAN lobby's launch hand-off: the lobby launch code installs itself here.
-pub use won::lan_launch;
+pub use lobby_screens::lan_launch;
 
 /// The game's client connected to a lobby game's host, or not (the launch waits for it).
 #[cfg(not(test))]
 pub fn lobby_connect_status(connected: bool) {
-    won::lobby_launch::connect_status(connected);
+    lobby_screens::lobby_launch::connect_status(connected);
 }
 
 /// Back in the lobby after a game: a lobby game (Internet or LAN) is left on its lobby service.
 #[cfg(not(test))]
 pub fn lobby_game_returned() {
-    won::lobby_launch::returned();
+    lobby_screens::lobby_launch::returned();
 }
 
 /// The Internet lobby service behind its screens (once, at the network start-up).
 pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle) {
     #[cfg(not(test))]
-    won::protocol_live::start_service(handle);
+    lobby_screens::protocol_live::start_service(handle);
     #[cfg(test)]
     let _ = handle;
 }
-pub mod won_dialogs;
-pub mod won_internet;
-pub mod won_staging;
+pub mod lobby_dialogs;
+pub mod lobby_internet;
+pub mod lobby_staging;
 
 mod actions;
 mod bridge;
@@ -166,10 +174,10 @@ pub const FORM_DEBUG_SOUND: u32 = 22;
 pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
 /// The campaign editor screen (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
-/// The LAN lobby screen (`EEFormID::kFormMultiplayer` / `ee_won_lobby` LAN mode).
+/// The LAN lobby screen (`EEFormID::kFormMultiplayer`, the lobby shell's LAN page).
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
-/// The WON Internet lobby & account screens (`ee_won_lobby` Internet/Login mode).
-pub const FORM_WON_INTERNET: u32 = won_internet::FORM_WON_INTERNET;
+/// The Internet lobby & account screens (the lobby shell's Internet page).
+pub const FORM_LOBBY_INTERNET: u32 = lobby_internet::FORM_LOBBY_INTERNET;
 /// The generic modal dialog (`EEUIFError`, `screens/dialog.rs`).
 pub const FORM_MODAL_DIALOG: u32 = modal_dialog::FORM_MODAL_DIALOG;
 
@@ -206,9 +214,9 @@ pub enum ScreenId {
     CampaignEditor,
     EditorTriggers,
     LanLobby,
-    WonInternet,
-    WonDialogs,
-    WonStaging,
+    LobbyInternet,
+    LobbyDialogs,
+    LobbyStaging,
     ModalDialog,
     DebugSound,
 }
@@ -244,9 +252,9 @@ const ALL_SCREENS: [ScreenId; 35] = [
     ScreenId::CampaignEditor,
     ScreenId::EditorTriggers,
     ScreenId::LanLobby,
-    ScreenId::WonInternet,
-    ScreenId::WonDialogs,
-    ScreenId::WonStaging,
+    ScreenId::LobbyInternet,
+    ScreenId::LobbyDialogs,
+    ScreenId::LobbyStaging,
     ScreenId::ModalDialog,
     ScreenId::DebugSound,
 ];
@@ -287,9 +295,9 @@ impl ScreenId {
             ScreenId::Splash => FORM_SPLASH,
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
-            ScreenId::WonInternet => FORM_WON_INTERNET,
+            ScreenId::LobbyInternet => FORM_LOBBY_INTERNET,
             ScreenId::ModalDialog => FORM_MODAL_DIALOG,
-            ScreenId::EditorTriggers | ScreenId::WonDialogs | ScreenId::WonStaging => return None,
+            ScreenId::EditorTriggers | ScreenId::LobbyDialogs | ScreenId::LobbyStaging => return None,
         })
     }
 
@@ -326,7 +334,7 @@ impl ScreenId {
             FORM_SPLASH => Some(ScreenId::Splash),
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
-            FORM_WON_INTERNET => Some(ScreenId::WonInternet),
+            FORM_LOBBY_INTERNET => Some(ScreenId::LobbyInternet),
             FORM_MODAL_DIALOG => Some(ScreenId::ModalDialog),
             _ => None,
         }
@@ -387,8 +395,8 @@ impl ScreenId {
                 | ScreenId::Splash
                 | ScreenId::CampaignEditor
                 | ScreenId::LanLobby
-                | ScreenId::WonInternet
-                | ScreenId::WonStaging
+                | ScreenId::LobbyInternet
+                | ScreenId::LobbyStaging
         )
     }
 
@@ -434,9 +442,9 @@ impl ScreenId {
             ScreenId::CampaignEditor => "campaign editor",
             ScreenId::EditorTriggers => "scenario editor triggers dialog",
             ScreenId::LanLobby => "LAN lobby",
-            ScreenId::WonInternet => "WON Internet lobby",
-            ScreenId::WonDialogs => "WON multiplayer dialogs",
-            ScreenId::WonStaging => "multiplayer staging room",
+            ScreenId::LobbyInternet => "Internet lobby",
+            ScreenId::LobbyDialogs => "multiplayer lobby dialogs",
+            ScreenId::LobbyStaging => "multiplayer staging room",
             ScreenId::ModalDialog => "modal dialog",
         }
     }
@@ -854,7 +862,7 @@ fn pop_screen(activate_below: bool) -> bool {
             if screen == ScreenId::PostGame {
                 crate::screens::post_game_ffi::closed();
                 if entry.resume_lobby {
-                    crate::won_glue::post_return_from_game();
+                    crate::lobby::shell::post_return_from_game();
                 }
             }
             #[cfg(not(test))]
@@ -1229,7 +1237,7 @@ fn pump_pass() {
         // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
         // stack entry carries the toolkit's form under the lobby), so it names its own
         let top_form = stack.last().map_or(0, |&(screen, form)| {
-            if won::is_lobby_screen(screen) {
+            if lobby_screens::is_lobby_screen(screen) {
                 screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
             } else if screen.is_model_backed() {
                 screen.toolkit_form().unwrap_or(0)
@@ -1306,7 +1314,7 @@ fn form_id_of(form: Cpp) -> u32 {
 /// Visible layers, bottom first. Lobby layers replace the underlying world forms.
 #[cfg(not(test))]
 fn iced_stack() -> Vec<(ScreenId, Cpp)> {
-    if let Some(lobby) = won::lobby_screens() {
+    if let Some(lobby) = lobby_screens::lobby_screens() {
         let (top, _) = top_form();
         return lobby.into_iter().map(|screen| (screen, top)).collect();
     }
@@ -1668,7 +1676,7 @@ pub fn fixture_lines() -> String {
             out.push_str(&format!("iced_lan selected {} joinable {}\n", u8::from(selected), u8::from(joinable)));
         }
         #[cfg(not(test))]
-        if m.top_form != live_form && !m.stack.last().is_some_and(|&s| won::is_lobby_screen(s)) {
+        if m.top_form != live_form && !m.stack.last().is_some_and(|&s| lobby_screens::is_lobby_screen(s)) {
             return out;
         }
         if let Some((tab, sub, pp, hidden)) = probed_editor_state_ext(&m.probed) {

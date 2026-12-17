@@ -82,6 +82,22 @@ pub(crate) type OpenFn = fn(l: LuaCtx<'_>, context: *mut c_void);
 /// Script file reader: given a game-relative path, returns the file bytes if present.
 pub type ReadFn = Box<dyn FnMut(&str) -> Option<Vec<u8>>>;
 
+/// A script can retain the game's permanent cell or a weak link to the
+/// standalone store that owns it. A VM must never keep its own arena alive.
+pub(crate) enum BindingOwner {
+    Game(&'static dyn crate::world::game_hooks::GameWorld),
+    Standalone(std::sync::Weak<crate::world::game_hooks::WorldStore>),
+}
+
+impl BindingOwner {
+    pub(super) fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        match self {
+            Self::Game(owner) => *owner,
+            Self::Standalone(store) => store,
+        }
+    }
+}
+
 /// What the state is made with (`EECPLuaConfig`).
 pub struct Config {
     /// The services associated with this script, shared with its simulation world.
@@ -94,7 +110,7 @@ pub struct Config {
     pub check_memory: bool,
     /// Only gameplay scripts install world bindings. Save checks and
     /// standalone replay interpreters never inherit another state's world.
-    pub(crate) world: Option<(crate::world::view::WorldPublication, &'static dyn crate::world::game_hooks::GameWorld)>,
+    pub(crate) world: Option<(crate::world::view::WorldPublication, BindingOwner)>,
     pub(crate) open: Option<OpenFn>,
     pub open_context: *mut c_void,
 }
@@ -104,7 +120,7 @@ pub struct Config {
 struct AllocState {
     // Keep the read outside the mutable host. A binding may call back into
     // the host or raise via longjmp, so its stack cannot own this token.
-    world: Option<(crate::world::WorldRead<'static>, &'static dyn crate::world::game_hooks::GameWorld)>,
+    world: Option<(crate::world::WorldRead<'static>, BindingOwner)>,
     host: RefCell<Host>,
     bytes: AtomicUsize,
     peak: AtomicUsize,
@@ -207,16 +223,16 @@ pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
     with_host(l, |h| h.config.session.clone())
 }
 
-/// The token is immutable and does not hold a lock. Restrict the reference to
-/// this callback, even if the binding invokes another callback on the same host.
-pub(super) fn with_binding_read<R>(l: LuaCtx<'_>, f: impl FnOnce(Option<&crate::world::WorldRead<'static>>) -> R) -> R {
-    with_alloc(l, |alloc| f(alloc.world.as_ref().map(|(token, _)| token)))
-}
-
-/// The cell belongs to the VM's original game. It outlives the VM and the
-/// copy held by a binding carries no lease or guard across Lua errors.
-pub(super) fn binding_owner(l: LuaCtx<'_>) -> &'static dyn crate::world::game_hooks::GameWorld {
-    with_alloc(l, |alloc| alloc.world.as_ref().expect("unit binding requires gameplay").1)
+/// Only borrowed handles cross a Lua call. No guard or Arc is left on the
+/// stack if a binding raises. Neither reference may escape this callback.
+pub(super) fn with_bindings<R>(
+    l: LuaCtx<'_>,
+    f: impl for<'a> FnOnce(LuaCtx<'a>, &'a crate::world::WorldRead<'static>) -> R,
+) -> R {
+    with_alloc(l, |alloc| {
+        let (token, owner) = alloc.world.as_ref().expect("unit binding requires gameplay");
+        f(l.bind(owner), token)
+    })
 }
 
 /// Borrow only for the duration of a callback operation. Never carry the guard across a raise.
@@ -1133,6 +1149,23 @@ impl LuaHost {
         self.host().config.session.clone()
     }
 
+    /// The player, store and publication must still be the ones that
+    /// installed the closures. Never inspect a stale Lua player upvalue.
+    #[cfg(not(test))]
+    pub(super) fn replay_matches(
+        &self,
+        store: &std::sync::Arc<crate::world::game_hooks::WorldStore>,
+        world: &crate::World,
+        player: super::CpHandle,
+    ) -> bool {
+        let Some((token, BindingOwner::Standalone(original))) = &self.alloc.world else { return false };
+        let host = self.host();
+        std::sync::Weak::ptr_eq(original, &std::sync::Arc::downgrade(store))
+            && std::sync::Arc::ptr_eq(&host.config.session, world.ai_session())
+            && host.config.open_context == player.as_ptr()
+            && token.publication().matches_world(world)
+    }
+
     /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
     pub fn new(config: Config) -> LuaHost {
         let mut host = Self::allocate(config);
@@ -1153,7 +1186,13 @@ impl LuaHost {
     /// Create a state before installing any libraries. The unit bindings'
     /// golden driver installs a smaller set and measures every allocation.
     fn allocate(mut config: Config) -> LuaHost {
-        let world = config.world.take().map(|(publication, owner)| (publication.read_for(owner), owner));
+        let world = config.world.take().map(|(publication, owner)| {
+            let token = match &owner {
+                BindingOwner::Game(cell) => publication.read_for(*cell),
+                BindingOwner::Standalone(store) => publication.read_for_vm(store),
+            };
+            (token, owner)
+        });
         let rng = config.seed;
         let limit = config.memory_limit;
         let host = RefCell::new(Host {
@@ -1547,7 +1586,16 @@ mod tests {
     }
 
     // ai.used as the bindings register it (EECPNextUnits.cpp LuaUsed)
-    const TEST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[lua_cost, used_binding];
+    const TEST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[lua_cost, used_binding, seed_binding];
+
+    fn seed_binding(l: LuaCtx<'_>) -> i32 {
+        with_bindings(l, |l, _| {
+            let seed = l.check_integer(1);
+            l.owner().update(|world| world.set_ai_seed(seed as u32));
+            l.charge(l.check_integer(2));
+            0
+        })
+    }
 
     unsafe extern "C-unwind" fn test_cb<const K: usize>(l: *mut lua_State) -> i32 {
         TEST_CBS[K](LuaCtx::from_raw(l))
@@ -1587,21 +1635,90 @@ mod tests {
             }
         }
         let mut gameplay = config(10);
-        gameplay.world = Some((crate::world::WorldRead::unpublished().publication(), &TestOwner));
+        gameplay.world = Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Game(&TestOwner)));
         let script = LuaHost::new(gameplay);
         let replay = LuaHost::new(config(11));
-        with_binding_read(script.ctx(), |world| {
-            let token = world.expect("configured world");
-            with_binding_read(replay.ctx(), |other| assert!(other.is_none()));
-            with_binding_read(script.ctx(), |nested| assert!(std::ptr::eq(token, nested.unwrap())));
+        with_bindings(script.ctx(), |l, token| {
+            with_alloc(replay.ctx(), |other| assert!(other.world.is_none()));
+            with_bindings(script.ctx(), |_, nested| assert!(std::ptr::eq(token, nested)));
             let mut visited = false;
             with_host(script.ctx(), |host| {
                 assert_eq!(host.config.seed, 10);
-                binding_owner(script.ctx()).inspect(|_| visited = true);
+                l.owner().inspect(|_| visited = true);
             });
             assert!(visited);
             assert!(token.view().is_none());
         });
+    }
+
+    #[test]
+    fn standalone_vm_borrows_only_its_original_store_and_never_pins_it() {
+        use crate::world::game_hooks::WorldStore;
+        use std::sync::Arc;
+
+        let store = Arc::new(WorldStore::default());
+        let weak = Arc::downgrade(&store);
+        let mut gameplay = config(12);
+        gameplay.open = Some(|l, _| {
+            l.push_cfunction(test_cb::<2>);
+            l.set_field(-2, c"seed");
+        });
+        gameplay.world =
+            Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Standalone(weak.clone())));
+        let mut script = LuaHost::new(gameplay);
+        // The error jumps out of a live binding, after the edit has committed.
+        assert!(!script.run(b"ai.seed(17, 500000)", c"fail", &mut Value::Nil));
+        assert_eq!(script.status(), Status::Budget);
+        with_bindings(script.ctx(), |_, token| {
+            assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), Some(17));
+        });
+        assert_eq!(Arc::strong_count(&store), 1);
+        drop(store);
+        let replacement = Arc::new(WorldStore::default());
+        replacement.update(|world| world.set_ai_seed(43));
+        assert!(weak.upgrade().is_none());
+        with_bindings(script.ctx(), |_, token| {
+            assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), None);
+        });
+    }
+
+    #[test]
+    fn map_seed_selects_the_player_stream_and_saved_memory_resumes_it() {
+        use crate::ai::next_state::{NextState, ScriptPlan};
+        fn script(world: &crate::World, player: u32) -> LuaHost {
+            let mut state = NextState { script: b"seeded".to_vec(), ..Default::default() };
+            let ScriptPlan::Open { seed, .. } = state.plan_script(world.ai_session(), player, world.ai_game_seed, &[])
+            else {
+                panic!("fresh script")
+            };
+            let mut settings = config(seed);
+            settings.session = world.ai_session().clone();
+            LuaHost::new(settings)
+        }
+
+        let mut first = crate::World::new();
+        let mut other = crate::World::new();
+        first.set_ai_seed(0xf123_4567);
+        other.set_ai_seed(42);
+        first.shared.random.set_seed(99);
+        let mut lua = script(&first, 2);
+        assert_eq!(lua.rng_state(), 0xf123_4567_0000_0002);
+        assert_eq!(script(&first, 3).rng_state(), 0xf123_4567_0000_0003);
+        assert_eq!(script(&other, 2).rng_state(), 0x0000_002a_0000_0002);
+        let initial = lua.random();
+        let mut memory = Vec::new();
+        assert!(lua.save_memory(&mut memory));
+        let expected = lua.random();
+        assert_eq!(first.shared.random.seed(), 99);
+
+        first.clear();
+        assert_eq!(script(&first, 2).rng_state(), 2);
+        first.set_ai_seed(0xf123_4567);
+        let mut restored = script(&first, 2);
+        assert_eq!(restored.random(), initial);
+        restored.random();
+        assert!(restored.restore_memory(&memory));
+        assert_eq!(restored.random(), expected);
     }
 
     #[test]

@@ -376,10 +376,6 @@ pub(crate) fn pdcs_name_at() -> usize {
     scratch_handle(S::kScratchPdcsName) as usize
 }
 
-/// `gResource->GetString((long)id, ctx->mName)`.
-pub(crate) fn civf_name_string(ctx: &mut crate::screens::civ_file_calls::CivFileContext, id: i64) {
-    wstr::resource(ctx.name.0, id);
-}
 /// `*(UWideString*)name = EEShimText(text)`.
 pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
     assign_wide_text(name, t);
@@ -642,12 +638,8 @@ pub(crate) fn c_print(format: &[u8], args: &[PrintArg]) -> Vec<u8> {
     out
 }
 
-/// Detach the messages before publishing them to the lobby.
-pub(crate) fn uim_motd(_ui: usize, game: usize, system: usize) {
-    let copy = |address| if address == 0 { Vec::new() } else { wstr::bytes(address) };
-    let (game, system) = (copy(game), copy(system));
-    ee_won_lobby::gameprv::set_message_of_the_day(&String::from_utf8_lossy(&game), &String::from_utf8_lossy(&system));
-}
+/// The server's message of the day: the lobby service's Internet page shows its own, so nothing reads this one.
+pub(crate) fn uim_motd(_ui: usize, _game: usize, _system: usize) {}
 
 /// `sprintf(*out, format, ...)`: the formatted text assigned to `out`.
 fn print_into(out: *mut CppWide, format: *const CppWide, args: &[PrintArg]) {

@@ -1,4 +1,4 @@
-//! Drain one ordered input event on the game thread. The active WON lobby gets
+//! Drain one ordered input event on the game thread. The active lobby gets
 //! first refusal while it drives the game window. The winit thread owns Win32 messages.
 
 #[cfg(not(test))]
@@ -37,7 +37,7 @@ pub fn pump() -> bool {
     let depth = section.map_or(0, ee_base::ts::ReentrantMutex::leave_all);
     {
         let _relock = Relock(section, depth);
-        if ee_won_lobby::lobbyrun::driving() {
+        if crate::lobby::shell::driving() {
             crate::fixture::lobby::pump();
             // The lobby handles its inputs and returns unclaimed game-window events.
             let Some(event) = poll_event() else {

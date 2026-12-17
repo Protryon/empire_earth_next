@@ -47,7 +47,7 @@ fn every_toolkit_form_names_its_screen_and_the_pseudo_screens_have_none() {
         }
     }
     // no toolkit form of their own: drawn over the editor's form, or the lobbies' (no form)
-    for screen in [ScreenId::EditorTriggers, ScreenId::WonDialogs, ScreenId::WonStaging] {
+    for screen in [ScreenId::EditorTriggers, ScreenId::LobbyDialogs, ScreenId::LobbyStaging] {
         assert_eq!(screen.toolkit_form(), None, "{screen:?}");
     }
     // the scenario editor's form is u32::MAX (past the old 64-bit mask, which dropped it: drawn twice)
@@ -189,9 +189,9 @@ fn a_batch_of_actions_stops_when_one_changes_the_screen() {
 fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     let mut set = ScreenSet::default();
     assert!(ALL_SCREENS.iter().all(|&s| !set.contains(s)));
-    set.insert(ScreenId::WonStaging);
+    set.insert(ScreenId::LobbyStaging);
     set.insert(ScreenId::CivSave);
-    assert!(set.contains(ScreenId::WonStaging));
+    assert!(set.contains(ScreenId::LobbyStaging));
     // the builder's forms fail together (one screen draws them)
     for civ in [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad] {
         assert!(set.contains(civ), "{civ:?}");
@@ -518,12 +518,11 @@ fn screen_action_click_sound_classification() {
     assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
     assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
-    assert!(ScreenAction::Lobby(LobbyAction::WonInternet(won_internet::Action::RefreshGames)).plays_click_sound());
-    assert!(ScreenAction::Lobby(LobbyAction::WonDialogs(won_dialogs::Action::DismissDialog)).plays_click_sound());
-    assert!(ScreenAction::Lobby(LobbyAction::WonStaging(won_staging::Action::LaunchGame)).plays_click_sound());
-    assert!(
-        !ScreenAction::Lobby(LobbyAction::WonStaging(won_staging::Action::SendChat("hi".into()))).plays_click_sound()
-    );
+    assert!(ScreenAction::Lobby(LobbyAction::LobbyInternet(lobby_internet::Action::RefreshGames)).plays_click_sound());
+    assert!(ScreenAction::Lobby(LobbyAction::LobbyDialogs(lobby_dialogs::Action::DismissDialog)).plays_click_sound());
+    assert!(ScreenAction::Lobby(LobbyAction::LobbyStaging(lobby_staging::Action::LaunchGame)).plays_click_sound());
+    assert!(!ScreenAction::Lobby(LobbyAction::LobbyStaging(lobby_staging::Action::SendChat("hi".into())))
+        .plays_click_sound());
 }
 
 #[test]
@@ -1329,11 +1328,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
     let _ = splash::Snapshot::read(&mut host);
 
-    // 26-29. WON / LAN screens (LobbyStrings key lookups: lan_lobby, won_internet, won_staging, won_dialogs)
+    // 26-29. Internet / LAN screens (LobbyStrings key lookups: lan_lobby, lobby_internet, lobby_staging, lobby_dialogs)
     let lobby_keys = std::cell::RefCell::new(BTreeSet::new());
     {
         let record = |res: &str, name: &str| {
-            // `won_staging::Texts::read` uses `(1..).map_while(...)` for numbered option lists.
+            // `lobby_staging::Texts::read` uses `(1..).map_while(...)` for numbered option lists.
             let trailing_num: Option<u32> = name
                 .rfind(|c: char| !c.is_ascii_digit())
                 .map(|idx| &name[idx + 1..])
@@ -1346,12 +1345,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             Some(format!("{res}.{name}"))
         };
         let _ = lan_lobby::Texts::read(record);
-        let _ = won_internet::Texts::read(record);
-        let _ = won_staging::Texts::read(record);
-        let _ = won_dialogs::Texts::read(record);
+        let _ = lobby_internet::Texts::read(record);
+        let _ = lobby_staging::Texts::read(record);
+        let _ = lobby_dialogs::Texts::read(record);
     }
     let lobby_key_count = lobby_keys.borrow().len();
-    assert!(lobby_key_count >= 100, "expected >= 100 WON/LAN lobby string keys, got {lobby_key_count}");
+    assert!(lobby_key_count >= 100, "expected >= 100 Internet/LAN lobby string keys, got {lobby_key_count}");
 
     // The developer-only sound panel's OK button and ten sound names.
     let _ = debug_sound::Texts::read(&mut host);
@@ -1464,7 +1463,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         csv_path.display()
     );
     eprintln!(
-        "OK: resolved {} unique iced screen string IDs ({} static + runtime) across all screens ({} modules + {} WON/LAN keys) + verified {}",
+        "OK: resolved {} unique iced screen string IDs ({} static + runtime) across all screens ({} modules + {} Internet/LAN keys) + verified {}",
         host.seen.len(),
         static_ids.len(),
         screen_files,
@@ -1746,7 +1745,7 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         for &(callee, arg_idx) in CALLS {
             if bytes[i..].starts_with(callee.as_bytes()) {
                 let boundary_before = i == 0 || !is_ident(bytes[i - 1]);
-                let is_string_lookup = callee == "text" && clean[..i].ends_with("lobbystrings::");
+                let is_string_lookup = callee == "text" && clean[..i].ends_with("strings::");
                 let after = i + callee.len();
                 let open_pos = skip_turbofish(after);
                 if boundary_before && !is_string_lookup && open_pos < bytes.len() && bytes[open_pos] == b'(' {
@@ -1842,8 +1841,8 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
         }
         files_to_scan.push((name.to_string(), path));
     }
-    // 2. won/ and bridge/ subdirectories
-    for sub in ["won", "bridge"] {
+    // 2. lobby_screens/ and bridge/ subdirectories
+    for sub in ["lobby_screens", "bridge"] {
         let sub_dir = iced_dir.join(sub);
         let mut sub_entries: Vec<_> =
             std::fs::read_dir(&sub_dir).expect("read iced_ui subdir").filter_map(Result::ok).collect();
@@ -1891,13 +1890,16 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
     }
 
     let scanned = files_to_scan.len();
-    assert!(scanned >= 50, "expected to scan >= 50 iced_ui + won/bridge + ee_iced widget files, scanned {scanned}");
+    assert!(
+        scanned >= 50,
+        "expected to scan >= 50 iced_ui + lobby_screens/bridge + ee_iced widget files, scanned {scanned}"
+    );
     assert!(
         violations.is_empty(),
         "found hardcoded user-facing literals in iced UI sources (route through string table IDs instead):\n{}",
         violations.join("\n")
     );
-    eprintln!("OK: audited {scanned} iced UI source files (screens + won/ + bridge/ + ee_iced widgets) with 0 hardcoded user-facing literals");
+    eprintln!("OK: audited {scanned} iced UI source files (screens + lobby_screens/ + bridge/ + ee_iced widgets) with 0 hardcoded user-facing literals");
 }
 
 #[test]

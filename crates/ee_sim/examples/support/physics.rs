@@ -18,7 +18,7 @@ use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::sync_checksum::ChecksumParts;
 use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
-use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
+use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::units::{player, script};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
@@ -288,18 +288,19 @@ impl Driver {
         });
         let weather_step = resources.after_civilization();
         let resources_due = weather_step.resources_due;
-        // Enable storms after one overdue step. A fixed seven-second
+        // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
-        let deadline = (n > 1).then_some(self.next_environment);
-        let (paths, weather) = weather_step.weather(self.time_of_day, self.yaw, deadline);
+        let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
+        let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
+        let (paths, update) = storms.advance_storms();
+        assert!(update.is_none());
         let area = paths.after_weather();
         let area_due = area.area_due;
         let players = area.after_area();
         let shift_due = players.shift_due;
         let (units, capture) = players.update_units(None);
         capture.unwrap();
-        let mut calamities = units.after_effects();
-        assert!(calamities.current().is_none(), "fixture cannot run a game-owned calamity");
+        let calamities = units.after_effects();
         // A scripted ignition targets the first passenger. The second
         // passenger is exposed to the same spread test as a live helper.
         let fire = ContagionFunctor {

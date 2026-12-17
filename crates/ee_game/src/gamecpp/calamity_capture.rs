@@ -22,7 +22,7 @@ use ee_base::fs::FileHandle;
 use crate::gamecpp::calamity_io::contagion;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields};
 use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
-use ee_sim::tech::contagion_store::{EeContagionHelper, EeContagionManager};
+use ee_sim::tech::contagion_store::{ContagionSnapshot, EeContagionHelper, EeContagionManager};
 
 use super::P;
 
@@ -496,6 +496,7 @@ pub fn ee_gamecpp_capture_calamity_aged(
 
 /// The event lists the hooks collect while a run's record is open (the physics thread's; a run inside a run's
 /// collects into the outer one, as the C++'s file statics did).
+#[derive(Default)]
 struct Events {
     bytes: Vec<u8>,
     count: u32,
@@ -528,7 +529,6 @@ impl Events {
 
 static UPDATE_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
 static START_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
-static CONTAGION_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
 
 fn events(list: &std::sync::Mutex<Events>) -> std::sync::MutexGuard<'_, Events> {
     list.lock().unwrap_or_else(|e| e.into_inner())
@@ -591,24 +591,6 @@ pub fn ee_gamecpp_capture_calamity_event(op: i32, a: i32, b: i32, c: f32, d: f32
         return;
     }
     e.push(op, a, b, c, d);
-}
-
-/// EECalamityCaptureUpdate: the class's Update of the calamity and, capturing, its CALW record.
-pub fn ee_gamecpp_capture_calamity_update(
-    owner: &crate::sim_world::WorldCell,
-    env: &ee_sim::world::environment::Environment,
-    kl: *mut c_void,
-    k: *mut c_void,
-    elapsed: f32,
-) -> i32 {
-    let (kl, k) = (kl as P, k as P);
-    if !env.calamities.recording.active() {
-        return super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Update { elapsed });
-    }
-    let record = begin_update(kl, k, elapsed);
-    let result = super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Update { elapsed });
-    finish_update(env, k, record, result);
-    result
 }
 
 fn begin_update(kl: P, k: P, elapsed: f32) -> Record {
@@ -746,21 +728,25 @@ enum OrderPhase {
     Start(P),
     Update(P),
     Stop(P),
+    Contagion(i32),
 }
 
 /// Pending prefixes for this session's synchronous observations. A nested
 /// start or stop has no CALT of its own but still needs a matching stack entry.
 #[derive(Default)]
-pub(crate) struct OrderCapture(std::sync::Mutex<Vec<(OrderPhase, Option<Record>)>>);
+pub(crate) struct OrderCapture {
+    prefixes: std::sync::Mutex<Vec<(OrderPhase, Option<Record>)>>,
+    contagion: std::sync::Mutex<Events>,
+}
 
 impl OrderCapture {
     fn begin(&self, phase: OrderPhase, record: Option<Record>) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).push((phase, record));
+        self.prefixes.lock().unwrap_or_else(|e| e.into_inner()).push((phase, record));
     }
 
     fn finish(&self, phase: OrderPhase) -> Option<Record> {
         let (opened, record) =
-            self.0.lock().unwrap_or_else(|e| e.into_inner()).pop().expect("missing order observation");
+            self.prefixes.lock().unwrap_or_else(|e| e.into_inner()).pop().expect("missing order observation");
         assert_eq!(opened, phase);
         record
     }
@@ -782,6 +768,8 @@ pub(crate) fn observe_order(
         return;
     }
     let capture = &owner.order_capture;
+    use super::calamity::cap;
+    let warp_event = |event: i64| ee_gamecpp_capture_calamity_event(event as i32, 0, 0, 0., 0.);
     match observation {
         Begin { handle } => {
             let class = super::records::cal_links(handle).mClass;
@@ -796,10 +784,59 @@ pub(crate) fn observe_order(
             capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed)));
         }
         StartPoint(at) => super::calamity::start_point(&at),
+        TeleportHold => super::calamity::capture_teleport_hold(),
+        TeleportJump => super::calamity::capture_teleport_jump(),
         BombMark => super::calamity::capture_bomb_mark(),
         BombDisable => super::calamity::capture_bomb_disable(),
         Morale => super::calamity::capture_morale(),
         DestroyEffect(effect) => super::calamity::capture_destroy(effect),
+        CreateHelper(id) => ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_HELPER as i32, id, 0, 0., 0.),
+        ApplyEffect => ee_gamecpp_capture_calamity_event(cap::CAL_W_APPLY_EFFECT as i32, 0, 0, 0., 0.),
+        PlacedEffect { effect, at } => {
+            ee_gamecpp_capture_calamity_event(cap::CAL_W_PLACED_EFFECT as i32, effect as i32, 0, at.x, at.z);
+        }
+        HelperUpdate { id, present } => {
+            ee_gamecpp_capture_calamity_event(cap::CAL_W_HELPER_UPDATE as i32, id, i32::from(present), 0., 0.);
+        }
+        ContagionBegin { helper, elapsed } => {
+            capture.begin_contagion(helper.fields.mHelperID, || {
+                let mut r = Record::default();
+                let k = helper.calamity as P;
+                r.i32(if k != 0 { klass(super::records::cal_links(k).mClass).mClassEnum as i32 } else { -1 });
+                helper_state(owner, &mut r, &helper);
+                r.f32(elapsed);
+                r
+            });
+        }
+        ContagionEnd(helper) => {
+            if let Some(r) = capture.finish_contagion(helper.fields.mHelperID, |r| helper_state(owner, r, &helper)) {
+                r.commit_to(&db.recording, u32::from_le_bytes(*b"CONT"));
+            }
+        }
+        CreateVolcano(result) => ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_VOLCANO as i32, result, 0, 0., 0.),
+        CreateStorm(created) => {
+            ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_STORM as i32, i32::from(created), 0, 0., 0.)
+        }
+        Strike(unit) => ee_gamecpp_capture_calamity_event(cap::CAL_W_STRIKE as i32, unit as i32, 0, 0., 0.),
+        UnitsNear(count) => ee_gamecpp_capture_calamity_event(cap::CAL_W_UNITS_NEAR as i32, count as i32, 0, 0., 0.),
+        Immune(unit) => ee_gamecpp_capture_calamity_event(cap::CAL_W_IMMUNE as i32, unit as i32, 0, 0., 0.),
+        TakeHit { unit, damage, player, mode } => {
+            ee_gamecpp_capture_calamity_event(
+                cap::CAL_W_TAKE_HIT as i32,
+                unit as i32,
+                damage,
+                player as f32,
+                mode as f32,
+            );
+        }
+        Cracks => ee_gamecpp_capture_calamity_event(cap::CAL_W_CRACKS as i32, 0, 0, 0., 0.),
+        LaunchMeteor => ee_gamecpp_capture_calamity_event(cap::CAL_W_LAUNCH_METEOR as i32, 0, 0, 0., 0.),
+        RandomGenerate(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 0, 0, value, 0.),
+        RandomRange(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 1, 0, value, 0.),
+        WarpTint => warp_event(cap::CAL_W_WARP_TINT),
+        WarpDepart => warp_event(cap::CAL_W_WARP_DEPART),
+        WarpReturn => warp_event(cap::CAL_W_WARP_RETURN),
+        WarpBlink => warp_event(cap::CAL_W_WARP_BLINK),
         SpecialAttack(id) => super::calamity::capture_order(Observation::SpecialAttack(id)),
         SpecialLocation => super::calamity::capture_order(Observation::SpecialLocation),
         Updated { handle, result } => {
@@ -834,106 +871,56 @@ pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::te
     cast.finish(db);
 }
 
-/// EECalamityCaptureStart (`stop` false) and EECalamityCaptureStop: the class's Start or Stop and, capturing (and
-/// not inside another one's record), its CALT record.
-pub fn ee_gamecpp_capture_calamity_start(
-    owner: &crate::sim_world::WorldCell,
-    env: &ee_sim::world::environment::Environment,
-    kl: *mut c_void,
-    k: *mut c_void,
-    stop: bool,
-) -> bool {
-    let (kl, k) = (kl as P, k as P);
-    let run = |kl: P, k: P| -> bool {
-        if stop {
-            super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Stop);
-            false
-        } else {
-            super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Start) != 0
-        }
-    };
-    let record = begin_start(owner, env, kl, k, stop);
-    let result = run(kl, k);
-    finish_start(owner, env, k, record, result);
-    result
-}
-
-/// `EEContagionHelperUpdate`: the helper's update, blocked by immunity as its calamity's class says.
-pub(crate) fn helper_update(
-    owner: &crate::sim_world::WorldCell,
-    random: &ee_base::random::RandomStream,
-    helper: &mut EeContagionHelper,
-    elapsed: f32,
-) {
-    let blocked = klass(super::records::cal_links(helper_calamity(helper)).mClass).mIsBlockedByImmunity;
-    let params = super::calamity_objects::functor(helper.functor as P).params(blocked);
-    helper.update(&mut contagion(owner), &params, elapsed, random);
-}
-
-fn helper_calamity(helper: &EeContagionHelper) -> P {
-    helper.calamity as P
-}
-
-fn helper_state(r: &mut Record, helper: &EeContagionHelper) {
+/// The helper is detached during the update. Read its ordered unit handles
+/// through the emitting session, including dying units held by reference.
+fn helper_state(owner: &crate::sim_world::WorldCell, r: &mut Record, helper: &ContagionSnapshot) {
     let f = helper.fields;
-    let k = helper_calamity(helper);
-    r.i32(f.mHelperID as i32);
+    r.i32(f.mHelperID);
     r.f32(f.mTimeSinceLastSpread);
     r.f32(f.mTimeSinceLastUpdate);
-    let kf = if k != 0 {
-        Some(*crate::gamecpp::records::at_head_mut::<ee_sim::tech::calamity_record::EeCalamityFields>(k, 0))
-    } else {
-        None
-    };
-    r.f32(kf.map_or(0.0, |f| f.mTimeElapsedSinceLastUpdate));
-    r.f32(kf.map_or(0.0, |f| f.mDiscreteUpdateTime));
+    let k = helper.calamity as P;
+    let fields = (k != 0).then(|| super::records::ref_of(super::records::cal_fields(k)));
+    r.f32(fields.map_or(0., |f| f.mTimeElapsedSinceLastUpdate));
+    r.f32(fields.map_or(0., |f| f.mDiscreteUpdateTime));
     r.u32(helper.units.len() as u32);
-    for &u in &helper.units {
-        let u = u as P;
-        r.u32(unit_id(u));
-        r.i32(crate::gamecpp::records::un(u).mHitPoints as i32);
-        let cx = crate::gamecpp::records::complex_of(u);
-        r.u32(if cx != 0 { crate::gamecpp::records::cx(cx).mCalamityFlags as u32 } else { 0xffff_ffff });
-    }
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let units = world.units();
+        for &handle in &helper.units {
+            let unit = units.get_by_handle(handle).expect("a contagion helper holds its units");
+            r.u32(unit.rts.mUnitID);
+            r.i32(unit.unit.mHitPoints);
+            let complex = unit.unit.mComplexUnit.and_then(|id| units.get(id));
+            r.u32(complex.map_or(u32::MAX, |cx| cx.complex.mCalamityFlags));
+        }
+    });
 }
 
-/// EECalamityCaptureContagionEventHook: a world call of the helper update being recorded.
-pub fn ee_gamecpp_capture_contagion_event(op: i32, a: i32, b: i32, c: f32, d: f32) {
-    let mut e = events(&CONTAGION_EVENTS);
-    if e.collecting == 0 {
-        return;
+impl OrderCapture {
+    /// A nested helper contributes its events to the outer CONT, without
+    /// serializing a second prefix or taking a lock across gameplay.
+    fn begin_contagion(&self, id: i32, prefix: impl FnOnce() -> Record) {
+        let outer = events(&self.contagion).collecting == 0;
+        let record = outer.then(prefix);
+        if outer {
+            events(&self.contagion).collecting = 1;
+        }
+        self.begin(OrderPhase::Contagion(id), record);
     }
-    e.push(op, a, b, c, d);
-}
 
-/// EECalamityCaptureContagion: the helper's Update and, capturing (and not inside another one's record), its CONT
-/// record.
-pub fn ee_gamecpp_capture_contagion(
-    owner: &crate::sim_world::WorldCell,
-    recording: &ee_sim::app::capture::Recording,
-    random: &ee_base::random::RandomStream,
-    hl: &mut EeContagionHelper,
-    elapsed: f32,
-) {
-    if !recording.active() || events(&CONTAGION_EVENTS).collecting != 0 {
-        helper_update(owner, random, hl, elapsed);
-        return;
+    pub(crate) fn contagion_event(&self, op: i32, a: i32, b: i32, c: f32, d: f32) {
+        let mut e = events(&self.contagion);
+        if e.collecting != 0 {
+            e.push(op, a, b, c, d);
+        }
     }
-    let mut r = Record::default();
-    let k = helper_calamity(hl);
-    r.i32(if k != 0 { klass(super::records::cal_links(k).mClass).mClassEnum as i32 } else { -1 });
-    helper_state(&mut r, hl);
-    r.f32(elapsed);
-    {
-        let mut e = events(&CONTAGION_EVENTS);
-        e.clear();
-        e.collecting += 1;
+
+    fn finish_contagion(&self, id: i32, suffix: impl FnOnce(&mut Record)) -> Option<Record> {
+        let mut record = self.finish(OrderPhase::Contagion(id))?;
+        events(&self.contagion).collecting = 0;
+        suffix(&mut record);
+        events(&self.contagion).drain_into(&mut record);
+        Some(record)
     }
-    helper_update(owner, random, hl, elapsed);
-    events(&CONTAGION_EVENTS).collecting -= 1;
-    helper_state(&mut r, hl);
-    events(&CONTAGION_EVENTS).drain_into(&mut r);
-    r.commit_to(recording, u32::from_le_bytes(*b"CONT"));
 }
 
 /// EETechCaptureCastCalamities (EE-SIM --calamities): at the k-th call, every class whose row is k modulo 8 cast by
@@ -981,6 +968,61 @@ mod tests {
         capture.begin(OrderPhase::Start(8), None);
         assert!(capture.finish(OrderPhase::Start(8)).is_none());
         assert_eq!(capture.finish(OrderPhase::Stop(7)).unwrap().payload(), &[3]);
+    }
+
+    #[test]
+    fn detached_helper_preserves_order_and_reads_live_unit_state_at_each_boundary() {
+        use ee_sim::world::unit::Unit;
+        let owner = crate::sim_world::WorldCell::isolated();
+        let (id, held, plain) = owner.update(std::panic::Location::caller(), |world| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = 71;
+            unit.unit.mHitPoints = 25;
+            unit.complex.mCalamityFlags = 6;
+            let (id, held) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            let mut other = Box::new(Unit::new(false));
+            other.rts.mUnitID = 77;
+            other.unit.mHitPoints = -1;
+            other.unit.mComplexUnit = None;
+            let (_, plain) = world.units_mut().insert(other, false);
+            (id, held, plain)
+        });
+        let mut helper = EeContagionHelper::default();
+        helper.fields.mHelperID = 4;
+        helper.units.extend([held, plain]);
+        let before = ContagionSnapshot::from(&helper);
+        helper.units.pop();
+        let mut record = Record::default();
+        helper_state(&owner, &mut record, &before);
+        owner.update(std::panic::Location::caller(), |world| {
+            world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 17;
+        });
+        helper_state(&owner, &mut record, &ContagionSnapshot::from(&helper));
+        let words = [4_i32, 0, 0, 0, 0, 2, 71, 25, 6, 77, -1, -1, 4, 0, 0, 0, 0, 1, 71, 17, 6];
+        assert_eq!(record.payload(), words.into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn nested_helpers_share_only_the_outer_sessions_cont_record() {
+        let capture = OrderCapture::default();
+        let other = OrderCapture::default();
+        capture.begin_contagion(3, || Record(vec![1]));
+        other.begin_contagion(3, Record::default);
+        capture.contagion_event(1, 2, 3, 4., 5.);
+        capture.begin_contagion(8, || panic!("nested helper wrote a prefix"));
+        capture.contagion_event(7, 8, -9, 0., 0.);
+        assert!(capture.finish_contagion(8, |_| panic!("nested helper wrote a suffix")).is_none());
+        assert_eq!(other.finish_contagion(3, |_| {}).unwrap().payload(), &[0; 4]);
+        let record = capture.finish_contagion(3, |r| r.0.push(2)).unwrap();
+        let mut expected = vec![1, 2];
+        for word in [2_i32, 1, 2, 3, 4_f32.to_bits() as i32, 5_f32.to_bits() as i32, 7, 8, -9, 0, 0] {
+            expected.extend(word.to_le_bytes());
+        }
+        assert_eq!(record.payload(), expected);
+        capture.contagion_event(10, 0, 0, 0., 0.);
+        capture.begin_contagion(3, Record::default);
+        assert_eq!(capture.finish_contagion(3, |_| {}).unwrap().payload(), &[0; 4]);
     }
 
     #[test]

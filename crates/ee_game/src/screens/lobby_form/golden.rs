@@ -463,7 +463,7 @@ impl LobbyHost for World {
             EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS => self.levels = (a as i32, a as i32),
             EE_SCREENS_GAME_LE_DISCONNECT => self.line("  send 36 255 disconnect 0".into()),
             EE_SCREENS_GAME_LE_REMOVE_HOST => self.line("  postaction remove 254".into()),
-            EE_SCREENS_GAME_LE_WON_REJOIN => return 1,
+            EE_SCREENS_GAME_LE_LOBBY_REJOIN => return 1,
             EE_SCREENS_GAME_LE_START_SERVER => {
                 self.line("  allownew 0".into());
                 self.line("  resetxfer".into());

@@ -948,29 +948,13 @@ fn note_site(w: &crate::World, unit: u64, class: u64, player: u64, [x, y]: Tile,
     n
 }
 
-pub fn step_aside_in(owner: &dyn GameWorld, unit: u64, class: u64, player: u64, at: Tile, force: bool) {
-    move_from_site(owner, unit, Some((class, player, at)), force)
-}
-
-pub(super) fn clear_site(owner: &dyn GameWorld, unit: u64) {
-    move_from_site(owner, unit, None, false)
-}
-
-fn move_from_site(owner: &dyn GameWorld, unit: u64, site: Option<(u64, u64, Tile)>, force: bool) {
+pub(crate) fn step_aside_in(owner: &dyn GameWorld, site: uu_world::ClearanceSite) {
     use super::uu_world_ops::Records;
     let mut state = None;
     while let Some((movement, stream)) = super::uu_cases::read_records_in(owner, |reader| {
         let (_, scan) = state.get_or_insert_with(|| {
             let w = reader.0;
-            let (class, player, at) = site.unwrap_or_else(|| {
-                let u = UnitView::from_world_handle(w, unit).expect("a unit");
-                let (x, y) = u.tile_xy();
-                (
-                    u.class_in(w).map_or(0, |c| c.handle()),
-                    u.player_in(w).map_or(0, |p| p.handle()),
-                    [x as i32, y as i32],
-                )
-            });
+            let uu_world::SiteInputs { unit, class, player, at, force } = site.resolve(w);
             let note = note_site(w, unit, class, player, at, force);
             (note, uu_world::SiteClearance::new(reader, unit, (class, player, at), force))
         });

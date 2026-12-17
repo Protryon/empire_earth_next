@@ -75,6 +75,11 @@ set of tests. The staging rules are already in memory and free of the database (
   `iced_ui::lan_launch::DirectLauncher`, which L5 implements (details and "For L5" under L4 below).
 - **L5** (2026-12-17, done): LAN and Direct Connect games launch on the lobby protocol, `lan.protocol` defaults to
   `lobby`, and `lan_game.py` drives the new LAN page (details and "For L6" under L5 below).
+- **L6** (2026-12-17, done): WON is deleted. `ee_won_lobby`, `ee_won_net` and `ee_won_core` are gone (81,889 lines,
+  1,187 `unsafe {` blocks; the workspace went from 1,021,926 lines / 1,689 blocks to 940,470 / 501), with the
+  `lan.protocol: won` switch, the WON LAN room's paths, the fixture's `wonhold` / `woninternet` / `wongametype` and
+  `lan_game.py --won`. What the game still took from them is `crates/ee_game/src/lobby` (2,774 lines, no `unsafe`;
+  details under L6 below).
 
 ## Phases
 
@@ -216,6 +221,40 @@ set of tests. The staging rules are already in memory and free of the database (
     - `ipaddr::local_addresses`.
   - Then delete `ee_won_lobby`, `ee_won_net` and `ee_won_core`, the WON fixture commands (`wonhold`,
     `woninternet`, `wongametype`) and the WON core bootstrap in `won_glue.rs`.
+  - Done (2026-12-17), in three commits: the switch and the WON paths out; the move; the deletion.
+    `crates/ee_game/src/lobby` (replacing `won_glue`):
+    - `shell.rs`: the lobby's run (open, the Internet and LAN pages, the LAN tab, the end of a run: leave or a
+      launched game, the return from a game with its "game dissolved" message), its own dialogs (a message, the LAN
+      name, port and adapter) and the show and hide around a game (was `lobbyrun`, `gameprv`, `lanview`,
+      `eewindow`);
+    - `prefs.rs`: the lobby's settings, now the `lobby_options` block of `config.yaml` (the LAN name and its saved
+      names, port, adapter, Options' flags, the default tab, the connection speed, the server filters) in place of the
+      WON lobby's own files (`prefsobj`); `adapters()` reads `ee_base::net_info`;
+    - `filters.rs` (`server_filter`), `help.rs` (the Help pages, `httpdoc`'s local half), `plaintext.rs`,
+      `strings.rs` (`lobbystrings`), `types.rs` (the data types the screens share, was in `lanview`, `records`,
+      `gameprv`);
+    - `launch.rs` (was `won_glue/internet.rs`): a lobby game's options and players into the game, its local
+      address, and `session` (host, join, abandon, the hosted start) over the game's server, no WON op.
+    The iced pages (`iced_ui/won/live.rs`, `lan.rs`, `lan_protocol_live.rs`) read the shell; the fixture's
+    `wonstate` line comes from the shell and the protocol pages. `iced_ui/won/lobby_launch.rs` stays where it was.
+    `tools/won_host_coverage.py` is gone (its enums went with the crates).
+  - iced_compare: the WON-only milestones are no longer captured (host-connect-wait, joiner-connect-wait,
+    host-dialog-file, host-dialog-confirm, host-dialog-add-friend, host-internet-lobby, host-internet-tou, and
+    host-internet-create-account: the LAN gate has no lobby server, so its Internet page offers Retry, not Create
+    Account); the ratchet waits for the owner's approval.
+  - Left: the `won` names in the iced modules (`iced_ui/won*`, the `won_*` widget keys, the fixture's `wonstate`
+    line) and the game seams' `won_*` calls (`screens/es_direct.rs`); the adapter choice is saved but a session
+    still binds adapter 0, and `lobby_options.default_tab` does not pick the first page (both as before); the
+    `won_glue` shim in `lib.rs` for `rts/graphics.rs` (renderer glue, owned elsewhere).
+  - The won names, done (2026-12-17), in two commits: `iced_ui/won/` is `iced_ui/lobby_screens/` (the lobby's kit,
+    pump and live hosts; `crate::lobby` stays the shell), `won_internet`, `won_staging` and `won_dialogs` are
+    `lobby_internet`, `lobby_staging` and `lobby_dialogs`, the `Won*` types `Lobby*`, the seams `lobby_net`,
+    `lobby_info_*`, `lobby_rejoin_room`, the goldens `lobby_*`; the widget keys are `lobby_*` and the fixture's lines
+    `lobbyview` and `lobbytext` (`iced_compare.py` still parses an old capture's `wonstate`). Kept: the
+    `iced_compare --exercise won` name and its milestone ids (the frozen references are filed under them; a rename
+    is a removal for the ratchet), the original's record and control names (`gWonNet`, `mWonNetPassword`, the
+    `EEUICWonNet*` boxes), the lobby's data (`Data/WONLobby Resources`, `WONStatus.*`), the retired `ui_iced.won_*`
+    config keys the settings ignore, and the `won_glue` shim.
 
 The order is L1 and L3 in parallel, then L2, then L4 and L5, then L6 (which can be split by crate). Each phase
 leaves the game working: LAN stays on WON until L5 switches it over.

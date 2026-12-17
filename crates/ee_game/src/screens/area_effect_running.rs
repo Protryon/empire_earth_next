@@ -1,41 +1,11 @@
-//! `EEAEManager.cpp`'s template load and the area effects' running state in Rust over one-statement shims (UI lane
-//! round 11): `Load` (the area-effect file's records into templates), `EEAESaveRunningState` (per unit its own
-//! effects' location and morale count and the effects acting on it, then the active list, each effect as its owner
-//! unit and index: `ee_sim::tech::area_effect_save`'s record) and `EEAELoadRunningState`'s fix-up after the load
-//! (the same put back; the lost references counted).
+//! Save and restore area effects by owner unit and index in the owner's list.
+//! Database templates are installed at startup, before the running state is loaded.
 
 use ee_sim::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
 use ee_sim::tech::area_effect_save::*;
 use ee_sim::tech::calamity_record::CalamityIo;
 
-use crate::screens::game_cpp::{AreaCpp, EeScreensShimULongOut};
-
-/// `EEAEManager::Load(file)` on the manager: the record count, then each record (an empty slot for an id of 0; 3
-/// when a template fails to initialize, as the original, until the next read's result).
-pub(crate) fn load_templates<C: AreaCpp + ?Sized>(c: &mut C, manager: usize, file: ee_base::fs::FileHandle) -> i32 {
-    let mut count: u32 = 0;
-    c.aes_file_open(file);
-    let mut result = c.aes_file_read_count(file, EeScreensShimULongOut::of(&mut count));
-    if result == 0 {
-        for _ in 0..count {
-            c.aes_data_clear();
-            result = c.aes_data_read(file);
-            let template = if c.aes_data_id() > 0 {
-                let template = c.aes_template_new();
-                if !c.aes_template_init(template) {
-                    c.aes_template_error();
-                    result = 3;
-                }
-                template
-            } else {
-                0
-            };
-            c.aes_templates_push(manager, template);
-        }
-    }
-    c.aes_file_close(file);
-    result
-}
+use crate::screens::game_cpp::AreaCpp;
 
 /// An effect as its owner unit's id and its (last) index in the owner's own list; `(-1, -1)` without an owner.
 fn reference<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectSavedRef {
@@ -249,18 +219,6 @@ pub(crate) fn restore<C: AreaCpp + ?Sized>(c: &mut C, s: &EeAreaEffectRunning) {
 mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
-
-    #[test]
-    fn the_templates_keep_an_empty_slot_for_id_0_and_3_for_a_bad_one() {
-        let mut fake = Fake::default();
-        fake.out("aes_file_read_count", 2).answer("aes_data_id", &[0, 4]).answer("aes_template_new", &[70]);
-        assert_eq!(load_templates(&mut fake, 1, ee_base::fs::FileHandle::from_raw(9)), 3);
-        assert!(fake.calls().ends_with(
-            "aes_template_new()\naes_template_init(70)\naes_template_error()\naes_templates_push(1, 70)\n\
-             aes_file_close(FileHandle(9))"
-        ));
-        assert!(fake.calls().contains("aes_templates_push(1, 0)"));
-    }
 
     #[test]
     fn a_reference_is_the_owners_id_and_last_index() {

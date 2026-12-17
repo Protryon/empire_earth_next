@@ -281,7 +281,7 @@ The **full check** before a `main` merge runs all of them.
 | Plain saveload (full check only) | `python -I tools/sim_oracle.py saveload NAME --seeds 2-7 --at 600,1350,2100 --jobs 2 --clean` | 17 of 18 `identical` is normal |
 | Scenarios | `python -I tools/scenario_check.py --jobs 2` | all pass (currently 28/28) |
 | Editor (when editor code changed) | `python -I tools/sim_editor.py` | PASS |
-| WON | `python -I tools/won_host_coverage.py -v` and `cargo test -p ee_won_core -p ee_won_net -p ee_won_lobby -p ee_lobby_api` | `won_host_coverage: PASS` and all tests pass |
+| Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_pocket -p ee_lobby_rooms -p ee_lobby_server` (the server's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
 | Network | `cargo test -p ee_net -p ee_net_tcp` | All tests pass. Check `RESULT PASS lan-game` in the live gate too. |
 | Data (when tables, rules or the text compiler changed) | `python -I tools/eedata/eedata.py check` and `cppgate` | PASS |
 | Live gates | `bash tools/gates.sh` | `GATES PASS` (tour, a 2-AI game, a LAN game) |
@@ -313,8 +313,7 @@ and the negative NaN spelling on the hidden effect label are normalized in the c
 
 **Known flakes:** rerun alone once before calling one a failure.
 - `gates.sh`: the tour's read-back time-out or blank capture.
-- Under load, rerun the async WON replay with `cargo test -p ee_won_net --test golden_asyncop` or the Network
-  Engine socket tests with `cargo test -p ee_net -- --test-threads=1`.
+- Under load, rerun the Network Engine socket tests with `cargo test -p ee_net -- --test-threads=1`.
 - `scenario_check`'s corrupt case under load.
 - The `space` capture.
 

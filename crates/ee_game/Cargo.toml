@@ -25,9 +25,7 @@ ee_net = { path = "../ee_net" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 ee_render = { path = "../ee_render" }
 ee_sim = { path = "../ee_sim" }
-ee_won_lobby = { path = "../ee_won_lobby" }
-ee_won_net = { path = "../ee_won_net" }
-# the lobby protocol's types, read by the Internet screens' seam (iced_ui/won/backend.rs)
+# the lobby protocol's types, read by the Internet screens' seam (iced_ui/lobby_screens/backend.rs)
 ee_lobby_api = { path = "../ee_lobby_api" }
 # the Internet game's launch over the relay (its options and peers)
 ee_lobby_client = { path = "../ee_lobby_client" }
@@ -50,7 +48,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 # presentation bridge (TestPresentation.dll) when it is staged, and the display's no-matching-mode fallback is
 # 32-bit (gamecpp startup.rs); the default exe has neither
 [features]
-test_profile = ["ee_won_lobby/test_profile"]
+test_profile = []
 
 [dev-dependencies]
 ee_base = { path = "../ee_base", features = ["test-rng"] }
