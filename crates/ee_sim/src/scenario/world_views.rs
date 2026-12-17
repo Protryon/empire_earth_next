@@ -1211,8 +1211,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         _ if scene.offline.is_some() => scene.records(|r| {
             let slot = |i| roster_player(r.world, None, i);
             match op {
-                NumPlayers => Some(r.world.players().last().map_or(0, |(id, _)| i64::from(id.raw()) + 1)),
-                PlayerHuman(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_human()))),
                 PlayerComputer(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_computer()))),
                 _ => player_field(op, slot),
             }
@@ -1273,7 +1271,7 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
     let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
-            ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
+            ScenarioRead::World => Some(0),
             _ => None,
         };
     };
@@ -1282,7 +1280,6 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
     let fl = |v: bool| Some(i64::from(v));
     match op {
         ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::NumPlayers => Some(w.num_players() as i64),
         ScenarioRead::MapTileExists(a, b) => {
             fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
@@ -1295,7 +1292,6 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a
     let fl = |v: bool| Some(v as i64);
     match op {
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
-        ScenarioRead::PlayerHuman(a) => fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())),
         ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(at(b, 17)?) as i64),
         ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.mResourceCaps[at(b, 7)?] as i64),
         ScenarioRead::Statistic(a, b) => {
@@ -1575,6 +1571,24 @@ impl<'w> ScenarioContext<'w> {
     }
     pub fn cinematic(self) -> bool {
         self.offline.map_or_else(|| self.view.is_some_and(|view| view.in_cinematic()), |input| input.cinematic)
+    }
+    /// Read every eligible controller before releasing the roster for
+    /// shuffling. Published games use the player links, standalone sessions
+    /// use the controller kind installed on each simulation player.
+    pub(super) fn player_choice(self, kind: i32) -> super::condition::PlayerChoice {
+        use super::condition::PlayerChoice;
+        if self.offline.is_some() {
+            return self.records(|r| PlayerChoice::installed(r.world, kind.into()));
+        }
+        PlayerChoice::read(kind.into(), self.view.map_or(0, |view| view.num_players() as u32), |slot, human| {
+            self.view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
+                if human {
+                    !p.player().objects.mHumanPlayer.is_null()
+                } else {
+                    p.has_computer_player()
+                }
+            })
+        })
     }
     pub fn players(self) -> usize {
         if self.offline.is_some() {
