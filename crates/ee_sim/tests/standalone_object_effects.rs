@@ -650,6 +650,25 @@ fn gradual_facing_queues_a_turn_at_the_current_position() {
 
 #[test]
 fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
+    use ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand;
+    assert_created_unit(31, kUnitCategoryLand);
+}
+
+#[test]
+fn placement_registers_land_specialists_and_stationary_campaign_markers() {
+    use ee_sim::unit_ids::EEUnitCategory::*;
+    for (id, category) in [
+        (32, kUnitCategoryLandCitizen),
+        (1, kUnitCategoryLandPriest),
+        (171, kUnitCategoryLandMilitaryHero),
+        (237, kUnitCategoryBuilding),
+        (476, kUnitCategoryBuilding),
+    ] {
+        assert_created_unit(id, category);
+    }
+}
+
+fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) {
     use ee_sim::{
         ids::{ClassId, TilePos},
         scenario::lists::ScenarioElementKind::Areas,
@@ -659,18 +678,25 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
     };
     let mut s = Session::new();
     let slot = PlayerId::new(1).unwrap();
-    let class_id = ClassId::new(31);
+    let class_id = ClassId::new(id);
+    let marker = category == EEUnitCategory::kUnitCategoryBuilding;
     s.owner.shared().clock.set_standalone_rate(2, 1.);
     let area = s.owner.update(|world| {
         install_task_map(world);
         let mut class = UnitClass::new();
         let c = &mut class.fields;
-        c.mUnitType = 31;
-        c.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+        c.mUnitType = u32::from(id);
+        c.mCategory = category as u32;
         c.mTileSize = 1;
         c.mIsComplex = 1;
         c.mIsDeletable = true;
-        c.mDomains = EEUnitMovementFlag::kMovementLand as u8;
+        if marker {
+            c.mFamily = ee_sim::unit_ids::EEUnitFamily::kUnitFamilyAmbient as u32;
+            c.mIsDecoration = id == 476;
+            c.mBlocksTile = id == 237;
+        } else {
+            c.mDomains = EEUnitMovementFlag::kMovementLand as u8;
+        }
         c.mTerrainTypes[0] = true;
         c.mBuildsOnElevation = true;
         c.mHitPoints = 70;
@@ -694,7 +720,7 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
         f.mIsSelectOnMap = false;
         f.mIsDynamic = false;
         f.mOwner = 7;
-        f.mClass = 31;
+        f.mClass = u32::from(id);
         f.mMinCount = 1;
         f.mMaxCount = 1;
         f.mInAreaCheck = 1;
@@ -713,8 +739,8 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
         stats.fields.mScale = 1.;
         let upgrade = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
-        upgrades.resize(32, 0);
-        upgrades[31] = upgrade;
+        upgrades.resize(class_id.index() + 1, 0);
+        upgrades[class_id.index()] = upgrade;
     });
     assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
     s.owner.update(|world| {
@@ -749,6 +775,9 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
         let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
         assert_eq!(unit.unit.mUnitClass, Some(class_id));
+        if marker {
+            assert_eq!(unit.complex.mRegenerationTimer, 1000);
+        }
         assert_eq!(unit.rts.mPlayer, Some(slot));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));

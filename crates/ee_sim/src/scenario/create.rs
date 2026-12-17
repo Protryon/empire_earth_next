@@ -84,7 +84,7 @@ fn installed_rectangle(map: &crate::world::Map, area: &super::elements::EESMArea
 
 /// The count draw precedes placement. Validate the full construction path
 /// before consuming it, including the owner's upgrade and roster tables.
-/// Restrict the installed path to new land units inside a rectangle. Copies,
+/// Restrict the installed path to new units inside a rectangle. Copies,
 /// walls and proximity searches have additional placement dependencies.
 #[cfg(not(test))]
 pub(super) fn installed_area_creation(
@@ -92,7 +92,9 @@ pub(super) fn installed_area_creation(
     lists: &super::store::ScenarioLists<'_>,
     object: &super::elements::EESMObject,
 ) -> bool {
-    use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
+    use crate::unit_ids::{
+        EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient, EEUnitMovementFlag::kMovementLand,
+    };
     use crate::units::player_lists::PlayerList;
     let f = &object.mFields;
     if !creates(f, object.mUnits.items.len())
@@ -113,12 +115,21 @@ pub(super) fn installed_area_creation(
     }
     let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };
     let c = &class.fields;
-    if c.mUnitType != f.mClass
-        || c.mCategory != kUnitCategoryLand as u32
-        || c.mTileSize != 1
-        || c.mIsComplex != 1
-        || c.mDomains != kMovementLand as u8
-    {
+    // Flags and flares are stationary ambient buildings. They go through
+    // the building initializer, while the land classes use base placement.
+    let marker = c.mCategory == Category::kUnitCategoryBuilding as u32
+        && c.mFamily == kUnitFamilyAmbient as u32
+        && c.mDomains == 0;
+    let land = c.mDomains == kMovementLand as u8
+        && [
+            Category::kUnitCategoryLand,
+            Category::kUnitCategoryLandCitizen,
+            Category::kUnitCategoryLandPriest,
+            Category::kUnitCategoryLandMilitaryHero,
+        ]
+        .iter()
+        .any(|category| *category as u32 == c.mCategory);
+    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
