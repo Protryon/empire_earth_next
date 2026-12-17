@@ -15,7 +15,7 @@ use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::value_codecs::{point_3d_load, point_3d_save};
-use ee_render::gfx::ffi_manager::EeGfxEffectManager;
+use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
 use super::persist_save::{
     PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
@@ -249,8 +249,8 @@ fn delete_object_for_tag(tag: i64, object: P, world_owner: Option<&crate::sim_wo
 pub(super) fn new_effect_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-) -> *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
-    Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new(owner, session)))
+) -> *mut *mut ee_render::gfx::manager_obj::EeGfxEffectManager {
+    Box::into_raw(Box::new(ee_render::gfx::manager_obj::ee_gfx_manager_new(owner, session)))
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.

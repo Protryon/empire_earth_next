@@ -37,10 +37,10 @@ pub struct EeGfxMarchingLists {
 }
 
 /// The marching icons' state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectMarching {
     /// the offsets (made on first use; owned by the record)
-    pub lists: *mut EeGfxMarchingLists,
+    pub lists: Option<Box<EeGfxMarchingLists>>,
     /// `mAreaEffectType` (saved)
     pub area_type: i32,
     /// `mLocation`: the unit's position for the draw
@@ -57,7 +57,7 @@ pub struct EeGfxEffectMarching {
 impl Default for EeGfxEffectMarching {
     fn default() -> EeGfxEffectMarching {
         EeGfxEffectMarching {
-            lists: std::ptr::null_mut(),
+            lists: None,
             area_type: 0,
             location: Ge3DPoint::default(),
             angle: 0.0,
@@ -88,14 +88,8 @@ pub struct EeGfxIconUnit {
 ///
 /// # Safety
 /// `r` is a live record; the reference does not live across a host call.
-fn lists<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxMarchingLists {
-    // SAFETY: the function's contract; the lists are the record's own Box, freed with it
-    unsafe {
-        if r.marching.lists.is_null() {
-            r.marching.lists = Box::into_raw(Box::default());
-        }
-        &mut *r.marching.lists
-    }
+fn lists(r: &mut EeGfxEffectRecord) -> &mut EeGfxMarchingLists {
+    r.marching.lists.get_or_insert_with(Box::default)
 }
 
 /// A transformation's translation.
@@ -123,15 +117,15 @@ fn icon_shown<H: Effect2DHost>(area_type: i32, offset: Ge3DPoint, h: &mut H) -> 
 /// As `marching`.
 fn lay_out<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
-    let (kind, m) = (r.kind, r.marching);
+    let (kind, count, angle, area_type) = (r.kind, r.marching.count, r.marching.angle, r.marching.area_type);
     lists(r).offsets.clear();
-    let count = m.count as i32;
+    let count = count as i32;
     if count > 0 {
         let mut candidates = [Ge3DPoint::default(); MAX_ICONS];
         let radius = r.bounding_radius;
-        let made = marching_offsets_into(kind, count, m.angle, radius, g.param1, &mut candidates);
+        let made = marching_offsets_into(kind, count, angle, radius, g.param1, &mut candidates);
         for p in &candidates[..made] {
-            if icon_shown(m.area_type, *p, h) {
+            if icon_shown(area_type, *p, h) {
                 lists(r).offsets.push(*p);
             }
         }
@@ -147,7 +141,7 @@ fn lay_out<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
     }
     let p = translation(&h.unit_location());
     r.position = p;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
 }
 
 /// The marching icons' virtuals.
@@ -183,7 +177,7 @@ pub fn marching<H: Effect2DHost>(
         EeGfxEffect3DOp::SetUp => h.object_media(),
         // 0xe3c32: the unit's position and the offsets for the draw, render queue 4, while visible; 10 while hidden
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             lists(r).shown.clear();
             if res == 0 {
                 if r.marching.visible {

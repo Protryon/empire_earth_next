@@ -62,17 +62,17 @@ impl EeGfxOrbital {
 }
 
 /// The effect's orbitals (`mOrbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxOrbitals {
     pub list: Vec<EeGfxOrbital>,
     pub angles: Vec<f32>,
 }
 
 /// The orbiting effects' state beyond the shot's and the aged record's.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectOrbit {
     /// owned: made on first use, freed with the record
-    pub orbitals: *mut EeGfxOrbitals,
+    pub orbitals: Option<Box<EeGfxOrbitals>>,
     /// `mOrbitalCount`: the graphic's orbital count when they were copied
     pub count: i32,
     /// the disease's and virus's `mTime` (ms into the frame) and `mFrame` (both saved), the draw's frame
@@ -92,7 +92,7 @@ pub struct EeGfxEffectOrbit {
 impl Default for EeGfxEffectOrbit {
     fn default() -> EeGfxEffectOrbit {
         EeGfxEffectOrbit {
-            orbitals: std::ptr::null_mut(),
+            orbitals: None,
             count: 0,
             time: 0.0,
             frame: 0,
@@ -110,14 +110,8 @@ impl Default for EeGfxEffectOrbit {
 ///
 /// # Safety
 /// `r` is a live record; the result is used only until the next call that may free or replace them.
-fn orbitals<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
-    // SAFETY: the function's contract
-    unsafe {
-        if r.orbit.orbitals.is_null() {
-            r.orbit.orbitals = Box::into_raw(Box::default());
-        }
-        &mut *r.orbit.orbitals
-    }
+fn orbitals(r: &mut EeGfxEffectRecord) -> &mut EeGfxOrbitals {
+    r.orbit.orbitals.get_or_insert_with(Box::default)
 }
 
 /// Copies the graphic's orbitals (`GetOrbitalCount`, `GetOrbital`), at random starting angles when `turn`
@@ -231,7 +225,7 @@ pub(crate) fn orbit<H: Effect3DHost>(
                 t.m[2][3] = from.z;
                 r.transformation = t;
             }
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             let duration = g.duration as f32;
             {
                 r.bounding_radius = g.size;
@@ -245,7 +239,7 @@ pub(crate) fn orbit<H: Effect3DHost>(
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     r.shot.draw_position = r.shot.position;
@@ -271,7 +265,7 @@ pub(crate) fn orbit<H: Effect3DHost>(
                 t.m[1][3] = point.y;
                 t.m[2][3] = point.z;
                 r.transformation = t;
-                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+                h.move_to_transformation(r);
                 0
             } else {
                 r.shot.position = 1.0;
@@ -383,13 +377,13 @@ fn sick<H: Effect3DHost>(
             } else {
                 let location = h.unit_location();
                 r.transformation = location;
-                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+                h.move_to_transformation(r);
             }
             r.bounding_radius = g.size;
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     r.orbit.draw_frame = r.orbit.frame;
@@ -446,7 +440,7 @@ fn step_sick<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, 
     } else {
         let location = h.unit_location();
         r.transformation = location;
-        h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+        h.move_to_transformation(r);
     }
     time = g.tick_time + time;
     let frame_time = animation.frame_time as f32;

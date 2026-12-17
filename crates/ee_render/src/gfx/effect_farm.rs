@@ -267,7 +267,7 @@ fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut D
 
     // SAFETY: as above
     r.transformation = transformation;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
 
     // SAFETY: as above
     r.bounding_radius = radius;
@@ -415,7 +415,7 @@ pub fn farm_effect<H: Effect3DHost>(
         }
         // 0x4f02e7: the draw copies refreshed, queue 0, the draw's reads of the unit
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             let a = f(r);
             if result != OK || a.ground_copy.is_null() || a.crops_copy.is_null() {
                 return 10;

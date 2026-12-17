@@ -39,7 +39,7 @@ pub fn shockwave<H: Effect2DHost>(
                 r.aged.draw_age = 0.0;
                 r.position = r.sprite.start;
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             0
         }
         // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
@@ -47,14 +47,14 @@ pub fn shockwave<H: Effect2DHost>(
             if g.has_unit {
                 let p = h.spawn_point(4);
                 r.position = p;
-                h.move_to_point(r.position);
+                h.move_to_position(r);
             }
             r.bounding_radius = g.size;
             h.object_media()
         }
         // `EEEffect2D::Queue`, then the draw copy and render queue 4
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 r.aged.draw_age = r.aged.age;
                 h.queue(4);

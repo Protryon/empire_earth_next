@@ -77,16 +77,10 @@ impl Default for EeGfxEffectAmbient {
 
 /// `EEEDamagedEffect`'s state: its child effects' handles (owned: made on first use, freed with the record) and the
 /// finished flag (the fire functor sets it).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxEffectDamaged {
-    pub lists: *mut EeGfxEffectLists,
+    pub lists: Option<Box<EeGfxEffectLists>>,
     pub finished: bool,
-}
-
-impl Default for EeGfxEffectDamaged {
-    fn default() -> EeGfxEffectDamaged {
-        EeGfxEffectDamaged { lists: std::ptr::null_mut(), finished: false }
-    }
 }
 
 /// The aged effects' state (water splash, shock wave, screen flash, water ripple, blast wave; the teleport's and the
@@ -133,7 +127,7 @@ pub struct EeGfxEffectShield {
 }
 
 /// An effect's plain state: `EEEffect`'s, `EEEffect3D`'s, `EEEffect2D`'s and the leaves' that moved.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectRecord {
     /// `mKind`
     pub kind: i32,
@@ -1745,22 +1739,22 @@ mod tests {
         assert_eq!(r.particle.age, 100.0);
         // off the map: the 2D particle ends, the 3D one freezes
         let t2 = EeGfxParticleTick { now: 200.0, ..tick };
-        let mut a = r;
+        let mut a = r.clone();
         assert_eq!(particle_update(&mut a, &t2, &mut Flat(0.0, false, false)), 7);
-        let mut b = r;
+        let mut b = r.clone();
         b.kind = EE_GFX_EFFECT_KIND_PARTICLE_3D;
         b.particle.moved = false;
         assert_eq!(particle_update(&mut b, &t2, &mut Flat(0.0, false, false)), 0);
         assert!(!b.particle.moved);
         // the game over stops the 2D particle only
-        let mut g2 = r;
+        let mut g2 = r.clone();
         assert_eq!(
             particle_update(&mut g2, &EeGfxParticleTick { game_over: true, ..t2 }, &mut Flat(0.0, true, false)),
             0
         );
         assert_eq!(g2.particle.age, 100.0);
         // past the duration
-        let mut c = r;
+        let mut c = r.clone();
         assert_eq!(particle_update(&mut c, &EeGfxParticleTick { now: 2000.0, ..tick }, &mut Flat(0.0, true, false)), 7);
         // the tick applies a moved position once and ends past the duration
         let mut moved = false;

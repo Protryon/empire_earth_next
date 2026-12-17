@@ -72,7 +72,7 @@ pub(crate) fn follow<H: Effect3DHost>(
                 r.bounding_radius = g.size;
                 r.transformation = t;
             }
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             0
         }
         EeGfxEffect3DOp::SetUp => {
@@ -98,7 +98,7 @@ pub(crate) fn follow<H: Effect3DHost>(
             result
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     r.aged.draw_age = r.aged.age;

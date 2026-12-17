@@ -76,16 +76,16 @@ impl EeGfxVentPart {
 }
 
 /// The jets (`mParts`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxVentParts {
     pub list: Vec<EeGfxVentPart>,
 }
 
 /// The damage vent's state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectVent {
     /// `mParts` (made on first use; owned by the record)
-    pub parts: *mut EeGfxVentParts,
+    pub parts: Option<Box<EeGfxVentParts>>,
     /// `mDrawCount`: the queue's jet count
     pub draw_count: u32,
     /// `mNextCountCheckTime`: ms to the next match of the jets to the damage
@@ -94,7 +94,7 @@ pub struct EeGfxEffectVent {
 
 impl Default for EeGfxEffectVent {
     fn default() -> EeGfxEffectVent {
-        EeGfxEffectVent { parts: std::ptr::null_mut(), draw_count: 0, next_count_time: 0.0 }
+        EeGfxEffectVent { parts: None, draw_count: 0, next_count_time: 0.0 }
     }
 }
 
@@ -127,14 +127,8 @@ pub struct EeGfxFrames {
 ///
 /// # Safety
 /// `r` is a live record; no other reference to its jets lives.
-pub(crate) fn parts<'a>(r: &mut EeGfxEffectRecord) -> &'a mut Vec<EeGfxVentPart> {
-    // SAFETY: the function's contract; the list is the record's own Box
-    unsafe {
-        if r.vent.parts.is_null() {
-            r.vent.parts = Box::into_raw(Box::default());
-        }
-        &mut (*r.vent.parts).list
-    }
+pub(crate) fn parts(r: &mut EeGfxEffectRecord) -> &mut Vec<EeGfxVentPart> {
+    &mut r.vent.parts.get_or_insert_with(Box::default).list
 }
 
 /// `Aim`: the jet's orientation from its vent's offset towards its aim's, turned to the jet axis.
@@ -161,7 +155,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     r.transformation = t;
-    h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+    h.move_to_transformation(r);
     let elapsed = g.tick_time;
     let due = {
         r.vent.next_count_time -= elapsed;
@@ -298,7 +292,7 @@ pub fn damage_vent<H: Effect3DHost>(
             res
         }
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 // SAFETY: the function's contract; the list is the record's
                 let list = parts(r);

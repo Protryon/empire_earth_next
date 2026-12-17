@@ -5,7 +5,7 @@
 use crate::gfx::effect_reads::EffectScope;
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
-use crate::gfx::ffi_manager::{self as fm, EeGfxEffectArgs};
+use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
 use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
@@ -65,7 +65,7 @@ fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
     if !visibility.battlefield || request.graphic_effect == 0 {
         return;
     }
-    let effect = request.graphic_effect as *mut std::ffi::c_void;
+    let effect = request.graphic_effect;
     match request.place {
         EffectPlace::ImpactDecal { at } => {
             effect_placement::ee_gfx_decal_impact(&effect_obj::decal_host(token), effect, &at)
@@ -101,12 +101,7 @@ impl RenderEffects {
         handle: EffectHandle,
         f: impl FnOnce(&mut crate::gfx::effect_state::EeGfxEffectRecord) -> R,
     ) -> Option<R> {
-        let e = fm::find(fm::current(), handle.0);
-        if e.is_null() {
-            return None;
-        }
-        // SAFETY: a living effect's record (no other reference to it is held across this call)
-        Some(f(unsafe { &mut *(*e).record }))
+        crate::gfx::effect_obj::with_record(fm::find(fm::current(), handle.0)?, f)
     }
 
     pub fn create(token: EffectScope<'_>, request: &EffectRequest, reserved: Option<EffectHandle>) {

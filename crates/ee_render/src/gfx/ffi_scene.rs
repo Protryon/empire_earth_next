@@ -5,7 +5,7 @@
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::capture::{self, GroundHeights, EE_GFX_RING_POINTS};
-use crate::gfx::ffi_effect::EeGfxParticleGround;
+use crate::gfx::effect_common::EeGfxParticleGround;
 
 // ---- the capture's per-object arithmetic (capture.rs)
 
@@ -13,10 +13,10 @@ struct Ground<'a>(&'a EeGfxParticleGround);
 
 impl GroundHeights for Ground<'_> {
     fn is_valid_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.is_valid_tile)(self.0.context, x, y)
+        (self.0.is_valid_tile)(x, y)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.0.mesh_z)(self.0.context, x, y)
+        (self.0.mesh_z)(x, y)
     }
 }
 

@@ -7,7 +7,6 @@
 //! are drawn in the original's order and count; the same f32 operations in order.
 
 use crate::gfx::effect_reads::EffectScope;
-use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};
@@ -23,37 +22,34 @@ pub struct EeGfxDecalEffect {
     pub param4: f32,
     pub param5: f32,
     pub int_param2: i32,
-    pub linked: [*mut c_void; 3],
+    pub linked: [u64; 3],
 }
 
-/// The C++'s answers (`context`: none).
+/// The game's effects as the placement asks them.
 pub struct EeGfxDecalHost<'a> {
     pub(super) token: EffectScope<'a>,
-    pub context: *mut c_void,
-    /// the manager's effect after `effect` in its list (newest first; null: the head), null past the last
-    pub next: fn(context: *mut c_void, effect: *mut c_void) -> *mut c_void,
-    /// an effect's record (`EEEffect::mRecord`)
-    pub record: fn(context: *mut c_void, effect: *mut c_void) -> *mut EeGfxEffectRecord,
-    /// the map's height at a point (`gWorld.mMap->GetHeight`)
-    pub height: fn(context: *mut c_void, point: *const Ge3DPoint) -> f32,
 }
 
-/// The placement's questions (the tests' log).
+/// The placement's questions (the tests' log). Graphic effects are their handles; the manager's effects their store
+/// keys (0: none).
 pub trait DecalHost {
     fn rng(&self) -> &EffectRandom;
-    fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect;
-    /// the manager's list (newest first): the effect after `effect` (null: the head)
-    fn next(&mut self, effect: *mut c_void) -> *mut c_void;
-    fn record(&mut self, effect: *mut c_void) -> *mut EeGfxEffectRecord;
+    fn effect(&mut self, effect: u64) -> EeGfxDecalEffect;
+    /// the manager's list (newest first): the effect after `effect` (0: the head), 0 past the last
+    fn next(&mut self, effect: usize) -> usize;
+    /// whether the effect's record passes `test`
+    fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool;
+    /// the decal's age back to 0
+    fn renew(&mut self, effect: usize);
     fn height(&mut self, point: &Ge3DPoint) -> f32;
-    fn place(&mut self, effect: *mut c_void, point: &Ge3DPoint);
+    fn place(&mut self, effect: u64, point: &Ge3DPoint);
 }
 
 impl DecalHost for &EeGfxDecalHost<'_> {
     fn rng(&self) -> &EffectRandom {
         &self.token.session.effect_random
     }
-    fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect {
+    fn effect(&mut self, effect: u64) -> EeGfxDecalEffect {
         let ge = self.token.graphic(effect as usize);
         let f = ge.fields();
         EeGfxDecalEffect {
@@ -62,32 +58,35 @@ impl DecalHost for &EeGfxDecalHost<'_> {
             param4: f.mParam4,
             param5: f.mParam5,
             int_param2: f.mIntParam2,
-            linked: [ge.linked(0) as *mut c_void, ge.linked(1) as *mut c_void, ge.linked(2) as *mut c_void],
+            linked: [ge.linked(0), ge.linked(1), ge.linked(2)],
         }
     }
-    fn next(&mut self, effect: *mut c_void) -> *mut c_void {
-        (self.next)(self.context, effect)
+    fn next(&mut self, effect: usize) -> usize {
+        crate::gfx::effect_obj::current_next(effect)
     }
-    fn record(&mut self, effect: *mut c_void) -> *mut EeGfxEffectRecord {
-        (self.record)(self.context, effect)
+    fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
+        crate::gfx::effect_obj::with_key_record(effect, |r| test(r)).unwrap_or(false)
+    }
+    fn renew(&mut self, effect: usize) {
+        crate::gfx::effect_obj::with_key_record(effect, |r| r.ambient.age = 0.0);
     }
     fn height(&mut self, point: &Ge3DPoint) -> f32 {
-        (self.height)(self.context, point)
+        (crate::gfx::effect_obj::world().height)(point)
     }
-    fn place(&mut self, effect: *mut c_void, point: &Ge3DPoint) {
-        crate::gfx::effect_obj::place(self.token, effect as u64, *point);
+    fn place(&mut self, effect: u64, point: &Ge3DPoint) {
+        crate::gfx::effect_obj::place(self.token, effect, *point);
     }
 }
 
 /// `AmbientPickVariant` (0xde6a1): the effect or one of its up to three linked variants, each equally likely (no
 /// draw without a linked effect).
-fn pick_variant<H: DecalHost>(h: &mut H, effect: *mut c_void) -> *mut c_void {
+fn pick_variant<H: DecalHost>(h: &mut H, effect: u64) -> u64 {
     let e = h.effect(effect);
-    let count = if !e.linked[2].is_null() {
+    let count = if e.linked[2] != 0 {
         4
-    } else if !e.linked[1].is_null() {
+    } else if e.linked[1] != 0 {
         3
-    } else if !e.linked[0].is_null() {
+    } else if e.linked[0] != 0 {
         2
     } else {
         return effect;
@@ -120,22 +119,23 @@ fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool
 }
 
 /// `AmbientFindNear` (0xde5ca): the first battlefield decal (kind 0x32) of type `kind` within 0.05 of `at` in the
-/// manager's list (compared in double, as the original's literals were): its record.
-fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint) -> *mut EeGfxEffectRecord {
-    let mut e = h.next(std::ptr::null_mut());
-    while !e.is_null() {
-        let r = h.record(e);
-        // SAFETY: the host hands the live records of the manager's effects
-        let d = unsafe { &*r };
-        if d.kind == BATTLEFIELD_DECAL && d.ambient.kind == kind {
-            let (x, y) = ((at.x - d.ambient.center.x) as f64, (at.y - d.ambient.center.y) as f64);
-            if x < 0.05 && x > -0.05 && y < 0.05 && y > -0.05 {
-                return r;
-            }
+/// manager's list (compared in double, as the original's literals were).
+fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint) -> Option<usize> {
+    let near = |d: &EeGfxEffectRecord| {
+        if d.kind != BATTLEFIELD_DECAL || d.ambient.kind != kind {
+            return false;
+        }
+        let (x, y) = ((at.x - d.ambient.center.x) as f64, (at.y - d.ambient.center.y) as f64);
+        x < 0.05 && x > -0.05 && y < 0.05 && y > -0.05
+    };
+    let mut e = h.next(0);
+    while e != 0 {
+        if h.matches(e, &near) {
+            return Some(e);
         }
         e = h.next(e);
     }
-    std::ptr::null_mut()
+    None
 }
 
 /// `kEffect2DBattlefieldAmbient`.
@@ -145,7 +145,7 @@ const BATTLEFIELD_DECAL: i32 = 0x32;
 /// int parameter 2 decals around `location`, raised 0.005, each a picked variant that passed its roll (a failed roll
 /// stops); the first renews a type-0 decal on the spot (its age 0) unless its scatter roll moved it, the others spread
 /// over parameter 5 at the map's height.
-pub fn impact<H: DecalHost>(h: &mut H, effect: *mut c_void, location: &Ge3DPoint) {
+pub fn impact<H: DecalHost>(h: &mut H, effect: u64, location: &Ge3DPoint) {
     let e = h.effect(effect);
     let mut at = *location;
     at.z += 0.005;
@@ -156,11 +156,11 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: *mut c_void, location: &Ge3DPoint
             return;
         }
         if i == 0 {
-            let near = find_near(h, 0, &at);
-            if !near.is_null() && !scatter(h.rng(), &v, &mut at) {
-                // SAFETY: a live record the host handed
-                unsafe { (*near).ambient.age = 0.0 };
-                continue;
+            if let Some(near) = find_near(h, 0, &at) {
+                if !scatter(h.rng(), &v, &mut at) {
+                    h.renew(near);
+                    continue;
+                }
             }
         } else {
             at.x = (0.5 - h.rng().random()) * e.param5 + location.x;
@@ -174,7 +174,7 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: *mut c_void, location: &Ge3DPoint
 /// `EEPlaceTrackDecal` (0xde4a9) after its tests (ambient effects and blood on, the class's blood stain effect
 /// `effect`): a picked variant that passed its roll at `position`, moved forward along the heading (`m00`, `m10`: the
 /// unit's location's first column) for a giraffe (0.4) or a horse (0.3, turned back an eighth), raised 0.005.
-pub fn track<H: DecalHost>(h: &mut H, effect: *mut c_void, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
+pub fn track<H: DecalHost>(h: &mut H, effect: u64, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
     let variant = pick_variant(h, effect);
     let v = h.effect(variant);
     if !roll_chance(h.rng(), &v) {
@@ -202,19 +202,12 @@ pub const EE_GFX_TRACK_GIRAFFE: u32 = 1;
 pub const EE_GFX_TRACK_HORSE: u32 = 2;
 
 /// `impact` over a host table.
-pub fn ee_gfx_decal_impact(host: &EeGfxDecalHost<'_>, effect: *mut c_void, location: &Ge3DPoint) {
+pub fn ee_gfx_decal_impact(host: &EeGfxDecalHost<'_>, effect: u64, location: &Ge3DPoint) {
     impact(&mut &*host, effect, location)
 }
 
 /// `track` over a host table.
-pub fn ee_gfx_decal_track(
-    host: &EeGfxDecalHost<'_>,
-    effect: *mut c_void,
-    position: &Ge3DPoint,
-    kind: u32,
-    m00: f32,
-    m10: f32,
-) {
+pub fn ee_gfx_decal_track(host: &EeGfxDecalHost<'_>, effect: u64, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
     track(&mut &*host, effect, position, kind, m00, m10)
 }
 
@@ -230,9 +223,9 @@ mod tests {
     }
 
     fn fx(param2: f32, int_param2: i32, linked: usize) -> EeGfxDecalEffect {
-        let mut l = [std::ptr::null_mut(); 3];
+        let mut l = [0; 3];
         for (i, x) in l.iter_mut().enumerate().take(linked) {
-            *x = (i + 2) as *mut c_void;
+            *x = (i + 2) as u64;
         }
         EeGfxDecalEffect { param2, param3: 0.0, param4: 0.5, param5: 2.0, int_param2, linked: l }
     }
@@ -241,31 +234,34 @@ mod tests {
         fn rng(&self) -> &EffectRandom {
             &self.rng
         }
-        fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect {
+        fn effect(&mut self, effect: u64) -> EeGfxDecalEffect {
             self.effects[effect as usize - 1]
         }
-        fn next(&mut self, effect: *mut c_void) -> *mut c_void {
-            let next = effect as usize; // 0: the head; i: after decal i - 1
-            if next < self.decals.len() {
-                (next + 1) as *mut c_void
+        fn next(&mut self, effect: usize) -> usize {
+            // 0: the head; i: after decal i - 1
+            if effect < self.decals.len() {
+                effect + 1
             } else {
-                std::ptr::null_mut()
+                0
             }
         }
-        fn record(&mut self, effect: *mut c_void) -> *mut EeGfxEffectRecord {
-            &mut self.decals[effect as usize - 1]
+        fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
+            test(&self.decals[effect - 1])
+        }
+        fn renew(&mut self, effect: usize) {
+            self.decals[effect - 1].ambient.age = 0.0;
         }
         fn height(&mut self, _point: &Ge3DPoint) -> f32 {
             7.0
         }
-        fn place(&mut self, effect: *mut c_void, point: &Ge3DPoint) {
+        fn place(&mut self, effect: u64, point: &Ge3DPoint) {
             self.placed.push((effect as usize, *point));
         }
     }
 
     /// a graphic effect's handle: its 1-based index
-    fn id(n: usize) -> *mut c_void {
-        n as *mut c_void
+    fn id(n: usize) -> u64 {
+        n as u64
     }
 
     fn log(effects: Vec<EeGfxDecalEffect>) -> Log {
