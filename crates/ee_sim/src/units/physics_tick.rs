@@ -18,7 +18,7 @@ impl SessionClock {
     /// Legacy saves divide the base frequency by the current game speed.
     /// Use the saved speed before applying the next cinematic speed change.
     pub fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
-        (self.saved().mTicksPerGameSecond * previous_speed).round() as u32
+        self.saved().restored_tick_rate(previous_speed)
     }
 
     pub fn set_rate(&self, ticks_per_second: u32, speed: f32) {
@@ -33,50 +33,59 @@ impl SessionClock {
         self.configure_rate(ticks_per_second, speed, true);
     }
 
-    fn configure_rate(&self, ticks_per_second: u32, speed: f32, standalone: bool) {
-        self.update_rate(speed, standalone, |s| {
-            s.mTicksPerGameSecond = ticks_per_second as f32 / speed;
-            s.mTickSeconds = 1.0 / s.mTicksPerGameSecond;
-            s.mTickTime = s.mTickSeconds * 1000.0;
-            s.mTickTimeMs = lrintf(s.mTickTime);
-        });
-    }
-
-    /// The physics worker is the sole tick producer. Publish game time
-    /// before drawing so observers see the current tick without a lock cycle.
+    /// Commit game time before the draw. An observer can change the clock
+    /// and debt in between, so commit only the remaining fields afterwards.
     pub fn begin_tick(&self, random: &RandomStream, start_ms: u32) -> Option<TickStart> {
-        let mut start = None;
-        self.update(|s| {
-            if s.mTicksToProcess != 0 {
-                s.mGameClock += s.mTickTime;
-                s.mGameTime = s.mGameClock as i32;
-                start = Some(TickStart { clock_ms: s.mGameClock, game_over: s.mGameOver });
-            }
-        });
-        let start = start?;
+        let start = self.update(EeUnitsPhysicsSaved::start_tick)?;
         let draw = lrintf(random.generate());
-        self.update(|s| {
-            s.mTickRandom = draw;
-            s.mPreviousTickStartTime = s.mTickStartTime;
-            s.mTickStartTime = start_ms as i32;
-            s.mTicksToProcess = s.mTicksToProcess.wrapping_sub(1);
-        });
+        self.update(|saved| saved.consume_tick(start_ms, draw));
         Some(start)
     }
 
     pub fn finish_tick(&self, end_ms: u32) {
-        self.update(|s| {
-            let start = s.mTickStartTime as u32;
-            let gap = start.wrapping_sub(s.mPreviousTickStartTime as u32);
-            accumulate(
-                &mut s.mTickWorkSum,
-                &mut s.mTickWorkCount,
-                &mut s.mAveragePhysicsUpdateTime,
-                end_ms.wrapping_sub(start),
-            );
-            accumulate(&mut s.mTickGapSum, &mut s.mTickGapCount, &mut s.mAverageTimeBetweenPhysicsTicks, gap);
-            s.mNumTicksDone = s.mNumTicksDone.wrapping_add(1);
-        });
+        self.update(|saved| saved.finish_tick(end_ms));
+    }
+}
+
+impl EeUnitsPhysicsSaved {
+    pub(super) fn configure_rate(&mut self, ticks_per_second: u32, speed: f32) {
+        self.mTicksPerGameSecond = ticks_per_second as f32 / speed;
+        self.mTickSeconds = 1.0 / self.mTicksPerGameSecond;
+        self.mTickTime = self.mTickSeconds * 1000.0;
+        self.mTickTimeMs = lrintf(self.mTickTime);
+    }
+
+    fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
+        (self.mTicksPerGameSecond * previous_speed).round() as u32
+    }
+
+    fn start_tick(&mut self) -> Option<TickStart> {
+        if self.mTicksToProcess == 0 {
+            return None;
+        }
+        self.mGameClock += self.mTickTime;
+        self.mGameTime = self.mGameClock as i32;
+        Some(TickStart { clock_ms: self.mGameClock, game_over: self.mGameOver })
+    }
+
+    fn consume_tick(&mut self, start_ms: u32, draw: i32) {
+        self.mTickRandom = draw;
+        self.mPreviousTickStartTime = self.mTickStartTime;
+        self.mTickStartTime = start_ms as i32;
+        self.mTicksToProcess = self.mTicksToProcess.wrapping_sub(1);
+    }
+
+    fn finish_tick(&mut self, end_ms: u32) {
+        let start = self.mTickStartTime as u32;
+        let gap = start.wrapping_sub(self.mPreviousTickStartTime as u32);
+        accumulate(
+            &mut self.mTickWorkSum,
+            &mut self.mTickWorkCount,
+            &mut self.mAveragePhysicsUpdateTime,
+            end_ms.wrapping_sub(start),
+        );
+        accumulate(&mut self.mTickGapSum, &mut self.mTickGapCount, &mut self.mAverageTimeBetweenPhysicsTicks, gap);
+        self.mNumTicksDone = self.mNumTicksDone.wrapping_add(1);
     }
 }
 
@@ -124,35 +133,67 @@ pub struct CivTimer {
     pub notice: Option<CivNotice>,
 }
 
-impl SessionClock {
-    fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
+impl EeUnitsPhysicsSaved {
+    fn civilization(&mut self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
         let mut result = CivTimer::default();
-        self.update(|s| {
-            if !s.mCivTimerRuns {
-                return;
-            }
-            result.blink = can_buy && needs_choice && (!server || s.mTickWorkCount == 0);
-            if !server || !can_buy {
-                s.mCivTimerRuns = false;
-                return;
-            }
-            // Preserve strict cutoffs and priority after a load that skipped a warning.
-            let now = s.mGameTime as u32;
-            result.notice = if now > 300_000 {
-                s.mCivTimerRuns = false;
-                Some(CivNotice::Expired)
-            } else if now > 270_000 && !s.mCivTimerSecondWarning {
-                s.mCivTimerSecondWarning = true;
-                Some(CivNotice::Warning)
-            } else if now > 240_000 && !s.mCivTimerFirstWarning {
-                s.mCivTimerFirstWarning = true;
-                Some(CivNotice::Warning)
-            } else {
-                None
-            };
-        });
+        if !self.mCivTimerRuns {
+            return result;
+        }
+        result.blink = can_buy && needs_choice && (!server || self.mTickWorkCount == 0);
+        if !server || !can_buy {
+            self.mCivTimerRuns = false;
+            return result;
+        }
+        // Preserve strict cutoffs and priority after a load that skipped a warning.
+        let now = self.mGameTime as u32;
+        result.notice = if now > 300_000 {
+            self.mCivTimerRuns = false;
+            Some(CivNotice::Expired)
+        } else if now > 270_000 && !self.mCivTimerSecondWarning {
+            self.mCivTimerSecondWarning = true;
+            Some(CivNotice::Warning)
+        } else if now > 240_000 && !self.mCivTimerFirstWarning {
+            self.mCivTimerFirstWarning = true;
+            Some(CivNotice::Warning)
+        } else {
+            None
+        };
         result
     }
+
+    fn resource_timer_due(&mut self, delay_seconds: i32) -> bool {
+        let due = self.mResourceTimerPending && delay_seconds.wrapping_mul(1000) as f32 <= self.mGameClock;
+        if due {
+            self.mResourceTimerPending = false;
+        }
+        due
+    }
+
+    fn area_check_due(&mut self) -> bool {
+        advance_interval(&mut self.mAreaEffectsClock, self.mTickTime, PhysicsTick::AREA_PERIOD_MS)
+    }
+
+    fn shift_check_due(&mut self) -> bool {
+        advance_interval(&mut self.mShiftModeClock, self.mTickTime, 4000.0)
+    }
+
+    fn player_tick(&self) -> super::player_tick::PlayerTick {
+        super::player_tick::PlayerTick {
+            game_time: self.mGameTime as u32,
+            tick_ms: self.mTickTimeMs,
+            elapsed: self.mTickTime,
+        }
+    }
+}
+
+/// Service one period per pass, retaining any excess for the next tick.
+fn advance_interval(clock: &mut f32, elapsed: f32, period: f32) -> bool {
+    *clock += elapsed;
+    let due = *clock >= period;
+    if due {
+        *clock -= period;
+    }
+    due
 }
 
 /// World fields to publish before stepping the environment manager.
@@ -192,18 +233,11 @@ impl PhysicsTick {
     }
 
     pub fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
-        self.clock.civilization(server, can_buy, needs_choice)
+        self.clock.update(|saved| saved.civilization(server, can_buy, needs_choice))
     }
 
     pub fn resource_timer_due(&self, delay_seconds: i32) -> bool {
-        let mut due = false;
-        self.clock.update(|s| {
-            if s.mResourceTimerPending && delay_seconds.wrapping_mul(1000) as f32 <= s.mGameClock {
-                s.mResourceTimerPending = false;
-                due = true;
-            }
-        });
-        due
+        self.clock.update(|saved| saved.resource_timer_due(delay_seconds))
     }
 
     /// Wind consumes exactly one session draw even with a stopped day clock
@@ -223,27 +257,11 @@ impl PhysicsTick {
     /// Process at most one interval per step even if a long step left debt.
     /// Sample after path callbacks, which can change the clock.
     pub fn area_check_due(&self) -> bool {
-        let mut due = false;
-        self.clock.update(|s| {
-            s.mAreaEffectsClock += s.mTickTime;
-            if s.mAreaEffectsClock >= Self::AREA_PERIOD_MS {
-                s.mAreaEffectsClock -= Self::AREA_PERIOD_MS;
-                due = true;
-            }
-        });
-        due
+        self.clock.update(EeUnitsPhysicsSaved::area_check_due)
     }
 
     pub fn shift_check_due(&self) -> bool {
-        let mut due = false;
-        self.clock.update(|s| {
-            s.mShiftModeClock += s.mTickTime;
-            if s.mShiftModeClock >= 4000.0 {
-                s.mShiftModeClock -= 4000.0;
-                due = true;
-            }
-        });
-        due
+        self.clock.update(EeUnitsPhysicsSaved::shift_check_due)
     }
 
     #[cfg(not(test))]
@@ -258,8 +276,7 @@ impl PhysicsTick {
 
     /// Freeze the player sweep time only when that phase starts.
     pub fn player_tick(&self) -> super::player_tick::PlayerTick {
-        let s = self.clock.saved();
-        super::player_tick::PlayerTick { game_time: s.mGameTime as u32, tick_ms: s.mTickTimeMs, elapsed: s.mTickTime }
+        self.clock.saved().player_tick()
     }
 
     /// Publish completion after pending unit changes have been flushed.
@@ -270,8 +287,7 @@ impl PhysicsTick {
 
 #[test]
 fn civilization_thresholds_are_strict_and_expiry_is_final() {
-    let clock = SessionClock::default();
-    clock.update(|s| s.mCivTimerRuns = true);
+    let mut clock = EeUnitsPhysicsSaved { mCivTimerRuns: true, ..Default::default() };
     for (time, notice) in [
         (240000, None),
         (240001, Some(CivNotice::Warning)),
@@ -281,15 +297,13 @@ fn civilization_thresholds_are_strict_and_expiry_is_final() {
         (300001, Some(CivNotice::Expired)),
         (300002, None),
     ] {
-        clock.update(|s| s.mGameTime = time);
+        clock.mGameTime = time;
         assert_eq!(clock.civilization(true, true, true).notice, notice);
     }
-    clock.update(|s| {
-        s.mCivTimerRuns = true;
-        s.mTickWorkCount = 8;
-    });
+    clock.mCivTimerRuns = true;
+    clock.mTickWorkCount = 8;
     assert_eq!(clock.civilization(false, true, true), CivTimer { blink: true, notice: None });
-    assert!(!clock.saved().mCivTimerRuns);
+    assert!(!clock.mCivTimerRuns);
 }
 
 #[cfg(test)]
