@@ -17,6 +17,10 @@ use crate::{
     World,
 };
 
+#[path = "native_areas.rs"]
+mod native_areas;
+#[path = "native_terrain.rs"]
+mod native_terrain;
 #[path = "native_units.rs"]
 mod native_units;
 
@@ -28,6 +32,7 @@ enum Phase {
 }
 
 pub struct NativeSetup {
+    terrain: Option<native_terrain::TerrainInputs>,
     phase: Phase,
     version: (u32, u32),
     pending_trim: Vec<SavedUnitId>,
@@ -77,6 +82,7 @@ impl NativeSetup {
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
+            state.link_herds(&mut self.world)?;
             state.stage_groups(&mut self.world)?;
             let owner = state.staged.player.player;
             let sight = state.stage_events(&mut self.world)?;
@@ -161,6 +167,7 @@ impl NativePlayers {
             world,
             pending: self,
             phase: Phase::Players,
+            terrain: None,
             version: header.version,
             pending_trim: Vec::new(),
             pending_event_sight: Vec::new(),
