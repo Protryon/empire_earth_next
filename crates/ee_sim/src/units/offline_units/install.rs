@@ -48,6 +48,9 @@ impl UnitArchive {
         }
         let flight_controls = self.flight_controls(world, true)?;
         let locks = self.production_locks(world)?;
+        if self.patrols.present() {
+            self.patrols.preflight(world)?;
+        }
         self.queued.check_content(world, self, None)?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
@@ -150,6 +153,9 @@ impl UnitArchive {
                 order.attach(world, &ids);
             }
             if self.player.is_none() {
+                if self.patrols.present() {
+                    self.patrols.apply(world, &ids);
+                }
                 self.selections.restore(world, &ids, &prior);
                 self.cargo.restore(world, &ids, None);
                 self.restore_attackers(world, &ids, None);

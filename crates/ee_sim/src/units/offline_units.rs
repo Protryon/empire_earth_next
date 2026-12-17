@@ -28,6 +28,12 @@ use selections::Selections;
 #[path = "offline_units/cargo.rs"]
 mod cargo;
 use cargo::Cargo;
+#[path = "offline_units/patrol_goal.rs"]
+mod patrol_goal;
+#[path = "offline_units/patrols.rs"]
+mod patrols;
+use patrol_goal::PatrolGoal;
+use patrols::Patrols;
 #[path = "offline_units/construction.rs"]
 mod construction;
 #[path = "offline_units/gather.rs"]
@@ -106,6 +112,8 @@ const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
 const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 // EEUB carries the complex-unit allocation mode and contact-location pool.
 const POOL: u32 = u32::from_le_bytes(*b"EEUB");
+// EEUC stores the shared routes once, after the nested unit payload.
+const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 const WITH_FLIGHT: u8 = 128;
@@ -154,6 +162,7 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    patrols: Patrols,
     pool: PoolCheckpoint,
     activity: Activity,
     queued: QueuedGoals,
@@ -191,6 +200,7 @@ impl UnitArchive {
         }
         if self.player.is_some_and(|id| !seats[id.index()])
             || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+            || self.patrols.seats().any(|id| !seats[id.index()])
             || self.selections.seats().any(|id| !seats[id.index()])
         {
             return Err("ordinary unit seat missing from roster");
@@ -390,10 +400,17 @@ impl UnitArchive {
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
+        let patrols = Patrols::capture(world, ids, player, &mut extra)?;
+        for (_, goal) in queued.patrol_goals().chain(selections.patrol_goals()) {
+            if let Some(target) = goal.target {
+                let (count, _) = extra.get_mut(&target).ok_or("missing patrol target")?;
+                *count = count.checked_sub(1).ok_or("missing patrol target reference")?;
+            }
+        }
         queued.check_counts(world, ids, &selections, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
         let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
-        let archive = Self { pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -402,12 +419,17 @@ impl UnitArchive {
         Ok(archive)
     }
 
+    fn patrol_goals(&self) -> impl Iterator<Item = (SavedUnitId, PatrolGoal)> + '_ {
+        self.queued.patrol_goals().chain(self.selections.patrol_goals())
+    }
+
     fn validate(&self) -> Result<(), &'static str> {
         self.pool.validate(|id| self.rows.get(&id).is_some_and(|row| row.idle.is_some()))?;
         self.activity.validate(self)?;
         self.queued.validate(self)?;
         self.cargo.validate(self)?;
         self.selections.validate(self)?;
+        self.patrols.validate(self)?;
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
@@ -527,6 +549,9 @@ impl UnitArchive {
         {
             return Err("unit roster mismatch");
         }
+        if self.patrols != current.patrols {
+            self.patrols.preflight(world)?;
+        }
         self.queued.check_content(world, self, Some(&current))?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
@@ -543,6 +568,9 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         if self.player.is_none() {
+            if self.patrols != current.patrols {
+                self.patrols.apply(world, &ids);
+            }
             self.selections.restore(world, &ids, &current.selections);
             self.cargo.restore(world, &ids, Some(&current.cargo));
             self.restore_attackers(world, &ids, Some(&current));
@@ -597,9 +625,11 @@ impl Row {
                 idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
                 std::sync::atomic::Ordering::Relaxed,
             );
+            let patrol = u.complex.mPatrolGroup;
             let group = u.complex.mActiveGroup;
             u.complex = idle.fields(command);
             u.complex.mActiveGroup = group;
+            u.complex.mPatrolGroup = patrol;
             idle.orders.apply(u);
         }
     }
@@ -691,6 +721,9 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        if self.patrols.present() {
+            file.write_u32(PATROLS).map_err(|_| "cannot write patrol header")?;
+        }
         let with_pool = self.pool != PoolCheckpoint::default();
         if with_pool {
             file.write_u32(POOL).map_err(|_| "cannot write pool header")?;
@@ -762,12 +795,17 @@ impl UnitArchive {
         if with_pool {
             self.pool.write(&mut file).map_err(|_| "cannot write unit pool")?;
         }
+        if self.patrols.present() {
+            self.patrols.write(&mut file)?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_patrols = first == PATROLS;
+        let first = if has_patrols { file.read_u32().map_err(|_| "missing patrol payload")? } else { first };
         let has_pool = first == POOL;
         let first = if has_pool { file.read_u32().map_err(|_| "missing pool payload")? } else { first };
         let has_orders = first == GROUPS;
@@ -847,10 +885,19 @@ impl UnitArchive {
         } else {
             PoolCheckpoint::default()
         };
+        let patrols = if has_patrols {
+            let routes = Patrols::read(&mut file, rows.len())?;
+            if player.is_some() || !routes.present() {
+                return Err("invalid patrol section");
+            }
+            routes
+        } else {
+            Patrols::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         archive.validate()?;
         Ok(archive)
     }

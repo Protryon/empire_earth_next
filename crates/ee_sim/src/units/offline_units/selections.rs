@@ -198,6 +198,11 @@ impl Selections {
             s.slots.iter().filter_map(|slot| Some((*slot.members.first()?, slot.order.as_ref()?.attack()?)))
         })
     }
+    pub fn patrol_goals(&self) -> impl Iterator<Item = (SavedUnitId, super::PatrolGoal)> + '_ {
+        self.0.values().flat_map(|s| {
+            s.slots.iter().filter_map(|slot| Some((*slot.members.first()?, slot.order.as_ref()?.patrol()?)))
+        })
+    }
     pub fn goal_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.0.values().flat_map(|s| s.slots.iter().filter_map(|slot| slot.order.as_ref()?.id()))
     }
