@@ -248,8 +248,9 @@ pub(crate) fn update_manager(
     view: ee_sim::world::WorldView<'_>,
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
-) {
+) -> ee_sim::units::game_over::VictoryCheck {
     use ee_sim::scenario::{entry, round::RoundAction::*};
+    use std::ops::ControlFlow::{Break, Continue};
     let mut round = entry::begin_round::<Game>(
         manager,
         difficulty,
@@ -259,10 +260,11 @@ pub(crate) fn update_manager(
         view.game_speed(),
         g_physics_saved().mTickSeconds,
     );
-    while let Some(action) = round.run() {
-        match action {
-            Dialog => present_dialog(owner, shared, view, manager),
-            Camera => move_camera_to_start(owner, shared, manager),
+    loop {
+        match round.run() {
+            Continue(Dialog) => present_dialog(owner, shared, view, manager),
+            Continue(Camera) => move_camera_to_start(owner, shared, manager),
+            Break(check) => return check,
         }
     }
 }
