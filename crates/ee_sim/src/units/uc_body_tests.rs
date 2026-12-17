@@ -987,14 +987,14 @@ fn standalone_production_pauses_only_for_the_active_cinematic_manager() {
     };
 
     // A staged live clock cannot advance the building at its saved rate.
-    world.shared.clock.update(|clock| clock.mTickTimeMs = 125);
+    world.set_physics_rate(8, 1.);
     assert_eq!(tick(&mut world), 1999);
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     assert_eq!(tick(&mut world), 1499);
     let manager = world.scenario_mut().new_manager();
     let victory = OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: None, wonders: 0 };
     world.bind_offline_round(Some(victory));
-    world.shared.clock.set_standalone_rate(2, 0.5);
+    world.set_standalone_rate(2, 0.5);
     assert_eq!(tick(&mut world), 1499);
     world.bind_offline_round(None);
     assert_eq!(tick(&mut world), 1249);

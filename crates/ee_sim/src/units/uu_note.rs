@@ -452,19 +452,22 @@ mod tests {
     fn geometry_recording_keeps_only_the_last_visible_step() {
         let recording = Arc::new(Recording::default());
         assert_eq!(recording.unit_step.sample(), 0);
-        let world = crate::World::new();
+        let mut world = crate::World::new();
         let recording = world.shared.recording.clone();
         let clock = Arc::downgrade(&world.shared.clock);
-        world.shared.clock.update(|s| s.mNumTicksDone = 41);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: 41,
+            ..world.shared.clock.saved()
+        });
         assert_eq!(recording.unit_step.sample(), 0);
         world.shared.clock.publish();
         assert_eq!(recording.unit_step.sample(), 41);
-        world.shared.clock.finish_tick(0);
+        world.finish_physics_tick(0);
         assert_eq!(recording.unit_step.sample(), 42);
-        world.shared.clock.retire();
+        world.retire_clock();
         assert_eq!(recording.unit_step.sample(), 0);
-        world.shared.clock.set_standalone_rate(2, 1.);
-        world.shared.clock.retire();
+        world.set_standalone_rate(2, 1.);
+        world.retire_clock();
         assert_eq!(recording.unit_step.sample(), 42);
         drop(world);
         assert!(clock.upgrade().is_none());
@@ -476,14 +479,17 @@ mod tests {
 
     #[test]
     fn restored_step_is_visible_before_the_first_note_and_wraps_on_completion() {
-        let source = crate::World::new();
-        source.shared.clock.set_standalone_rate(2, 1.);
-        source.shared.clock.update(|s| s.mNumTicksDone = u32::MAX);
+        let mut source = crate::World::new();
+        source.set_standalone_rate(2, 1.);
+        source.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: u32::MAX,
+            ..source.shared.clock.saved()
+        });
         let bytes = source.checkpoint_clock().unwrap();
         let mut restored = crate::World::new();
         restored.restore_clock(&bytes).unwrap();
         assert_eq!(restored.shared.recording.unit_step.sample(), u32::MAX);
-        restored.shared.clock.finish_tick(0);
+        restored.finish_physics_tick(0);
         assert_eq!(restored.shared.recording.unit_step.sample(), 0);
         assert_eq!(source.shared.recording.unit_step.sample(), u32::MAX);
     }
@@ -530,9 +536,13 @@ mod tests {
     }
 
     fn set_tick(tick: u32) {
-        let clock = notes::with(|_, shared| shared.clock.clone());
-        clock.update(|data| data.mNumTicksDone = tick);
-        clock.publish();
+        crate::world::game_hooks::with_world_mut(|world| {
+            world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+                mNumTicksDone: tick,
+                ..world.shared.clock.saved()
+            });
+            world.shared.clock.publish();
+        });
     }
 
     fn utilities() -> Option<NoteStream<128>> {

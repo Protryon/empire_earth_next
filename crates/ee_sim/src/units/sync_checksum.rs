@@ -112,9 +112,12 @@ mod tests {
 
     #[test]
     fn normal_checks_are_session_local_and_do_not_advance_the_random_stream() {
-        let world = World::new();
+        let mut world = World::new();
         let other = World::new();
-        world.shared.clock.update(|clock| clock.mCurrentTick = 7);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mCurrentTick: 7,
+            ..world.shared.clock.saved()
+        });
         world.shared.random.set_seed(u32::MAX);
         other.shared.random.set_seed(19);
         let check = || ChecksumParts::read(&world, 1, 5).finish(0, 0, 0);

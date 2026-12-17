@@ -443,7 +443,7 @@ mod terrain_tests {
         assert!(super::order_player(&world, 1).is_none());
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
         assert!(super::order_map(&world).is_none());
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
         assert_eq!(super::order_player(&world, 1).unwrap().handle(), handle);
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), handle);
@@ -508,7 +508,7 @@ mod terrain_tests {
         let (_, other) = install(b, 8.0);
         let order = TileSource::Order(0, 0);
         assert!(a.inspect(|w| order.in_world(w).is_none()));
-        a.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        a.update(|w| w.set_standalone_rate(10, 1.));
         assert_eq!(a.inspect(|w| order.in_world(w).unwrap().as_handle()), tile);
         assert!(b.inspect(|w| order.in_world(w).is_none()));
         let src = TileSource::Handle(tile);
@@ -523,7 +523,7 @@ mod terrain_tests {
             world.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(handle);
             handle
         });
-        b.update(|world| world.shared.clock.set_standalone_rate(10, 1.));
+        b.update(|world| world.set_standalone_rate(10, 1.));
         assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![occupant]));
         assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
         let source = MapSource::Installed(map);

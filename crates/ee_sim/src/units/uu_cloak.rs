@@ -469,7 +469,7 @@ mod tests {
             pm,
         };
         let mut world = crate::World::new();
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let mut map = Box::new(crate::world::Map::new(1.));
         map.rts.mSize = 8;
         map.terrain.create_flat_mesh(4, 4);

@@ -586,7 +586,7 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
         EeUnitsOrbital { angle: 1.0, speed: 1.0, ..Default::default() },
     ];
     let (id, handle) = world.units_mut().insert(unit, false);
-    world.shared.clock.update(|tick| tick.mTickSeconds = 0.5);
+    world.set_physics_rate(2, 1.);
     world.shared.clock.publish();
     let mut h = Mock::default();
     update_orbitals(&mut h, handle);

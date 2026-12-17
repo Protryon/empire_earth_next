@@ -465,7 +465,7 @@ fn immediate_death_uses_the_installed_gaia_seat_only_for_active_matches() {
     gaia.rts.mPlayerID = 0;
     world.set_player(PlayerId::new(0).unwrap(), gaia);
     assert!(query.resolve(&world).dispatch().unwrap().immediate().is_none());
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     assert_eq!(query.resolve(&world).dispatch().unwrap().immediate(), Some((death, 0, [1, 0])));
     world.units_mut().get_mut(id).unwrap().rts.mTile = None;
     assert!(query.resolve(&world).dispatch().unwrap().immediate().is_none());
