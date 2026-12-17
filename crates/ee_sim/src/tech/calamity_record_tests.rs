@@ -1410,3 +1410,96 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
     AfterRelease::Retire(nested).finish(&mut casts, 0);
     assert_eq!(casts.active_handles(), [next]);
 }
+
+#[test]
+fn quiet_timers_share_one_edit_including_the_first_morale_increment() {
+    use crate::tech::calamity_update::kind;
+    let mut world = crate::World::new();
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mHitPoints = 1;
+    unit.unit.mComplexUnit = Some(key);
+    let db = world.shared.environment.calamities.clone();
+    let kinds = [kind::CLOAKING, kind::TELEPORT, kind::MORALE, kind::LINE_OF_SIGHT, kind::DROP_OBJECT];
+    let mut classes = Vec::new();
+    for kind in kinds {
+        let class = ClassSnapshot {
+            kind,
+            handle: classes.len() as u64 + 1,
+            teleport_hold_time: 30,
+            morale_delay: 10,
+            positive: true,
+            lifetime: 100.,
+            ..Default::default()
+        };
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = class.handle as usize;
+        head.links.mTargetUnit = handle as usize;
+        head.links.mCasterUnit = handle as usize;
+        world.active_casts.activate_order(head, &class);
+        classes.push(Some(class));
+    }
+    db.replace_classes(classes);
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    for interval in 1..=2 {
+        let mut tick = CalamityTick::begin(&db, 10.);
+        assert!(tick.update_units(&owner).is_none());
+        assert_eq!(tick.slot, kinds.len());
+        let state = owner.0.lock().unwrap();
+        assert_eq!(state.1, interval);
+        assert_eq!(state.0.units().get(key).unwrap().complex.mPositiveMorale, 1);
+        for slot in 0..kinds.len() {
+            let fields = state.0.active_casts.order(slot).unwrap().2;
+            assert_eq!(fields.mTimeAlive, interval as f32 * 10.);
+            assert_eq!(fields.mBoolPlaceHolder1, slot == 2);
+        }
+    }
+}
+
+#[test]
+fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::{
+        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+    };
+    struct Probe(WorldStore);
+    impl GameWorld for Probe {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for record in batch.into_records() {
+                if let Output::ObserveOrder(OrderObservation::TeleportJump) = record {
+                    self.0.update(|w| {
+                        let (_, _, fields, links) = w.active_casts.order(0).unwrap();
+                        assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
+                        w.units_mut().get_by_handle_mut(links.mCasterUnit as u64).unwrap().unit.mHitPoints = 0;
+                    });
+                }
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 1;
+    let db = world.shared.environment.calamities.clone();
+    let class =
+        ClassSnapshot { kind: kind::TELEPORT, handle: 19, lifetime: 10., teleport_hold_time: 3, ..Default::default() };
+    db.replace_classes(vec![Some(class)]);
+    let mut head = Box::new(CalamityHead::empty());
+    head.links.mClass = class.handle as usize;
+    head.links.mCasterUnit = handle as usize;
+    world.active_casts.activate_order(head, &class);
+    let owner = Probe(WorldStore::new(world));
+    recorded_on("teleport jump", db.recording.clone(), |_| {
+        let first = CalamityTick::begin(&db, 7.).update_units(&owner).unwrap();
+        assert_eq!(first.result, 0);
+        assert!(first.fields.mBoolPlaceHolder1 && first.fields.mBoolPlaceHolder2);
+        let next = CalamityTick::begin(&db, 1.).update_units(&owner).unwrap();
+        assert_eq!(next.result, 7);
+    });
+}
