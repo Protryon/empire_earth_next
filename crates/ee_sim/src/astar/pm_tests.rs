@@ -1481,6 +1481,84 @@ fn equal_search_and_request_handles_are_isolated_by_session() {
 }
 
 #[test]
+fn final_machine_release_exposes_no_spare_and_reclaims_only_the_original_pool() {
+    use crate::astar::graph_search::{GraphMachines, GraphSearch};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    #[derive(Clone, Copy, PartialEq)]
+    enum DuringRelease {
+        Keep,
+        Reset,
+        Replace,
+    }
+    struct Probe {
+        cell: Arc<TestOwner>,
+        armed: AtomicBool,
+        action: DuringRelease,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.cell.write(caller, edit);
+            if !self.armed.swap(false, Ordering::Relaxed) {
+                return;
+            }
+            let owner: &dyn GameWorld = self.cell.as_ref();
+            owner.inspect(|world| {
+                let queues = world.path_manager.as_ref().unwrap().queues().expect("released for destructor");
+                assert!(queues.auto_paths.is_empty() && queues.spare_graphs.is_empty());
+                assert!(world.graph_searches.get(1).is_none());
+            });
+            match self.action {
+                DuringRelease::Keep => {}
+                DuringRelease::Reset => with_manager(owner, |m, h| m.reset(h)).unwrap(),
+                DuringRelease::Replace => owner.update(|world| {
+                    world.path_manager = None;
+                    install(world);
+                    world.graph_searches = Default::default();
+                    assert_eq!(world.graph_searches.insert(GraphSearch::new(77, 5)), 1);
+                }),
+            }
+        }
+    }
+    for action in [DuringRelease::Keep, DuringRelease::Reset, DuringRelease::Replace] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let probe = Probe { cell: cell.clone(), armed: AtomicBool::new(false), action };
+        let (id, unit) =
+            owner.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
+        let result = with_manager(&probe, |m, host| {
+            let graph = host.new_graph(1, 5);
+            let start = GraphStart {
+                target: GraphTarget { unit, request: 0 },
+                modifier: None,
+                tiles: [(1, 2), (3, 4)],
+                player: 1,
+                unlimited: false,
+            };
+            host.start_graph(graph, start, 8);
+            assert_eq!(owner.update(|w| w.units_mut().release_holder(id)), Some(1));
+            let node = m.new_node(host, 0, 0);
+            m.node_mut(node).graph_machine = graph;
+            m.auto_paths.push_back(node);
+            probe.armed.store(true, Ordering::Relaxed);
+            m.dequeue(host, Queue::Graph, 0);
+            assert!(!probe.armed.load(Ordering::Relaxed));
+        });
+        assert_eq!(result.is_none(), action == DuringRelease::Replace);
+        owner.inspect(|world| {
+            let queues = world.path_manager.as_ref().unwrap().queues().unwrap();
+            assert_eq!(queues.spare_graphs.len(), usize::from(action == DuringRelease::Keep));
+            assert_eq!(queues.free.len(), usize::from(action == DuringRelease::Keep));
+            let machine = world.graph_searches.get(1);
+            match action {
+                DuringRelease::Keep => assert_eq!(machine.unwrap().goal().unit, 0),
+                DuringRelease::Reset => assert!(machine.is_none()),
+                DuringRelease::Replace => assert_eq!(machine.unwrap().machine_type, 77),
+            }
+        });
+    }
+}
+
+#[test]
 fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
