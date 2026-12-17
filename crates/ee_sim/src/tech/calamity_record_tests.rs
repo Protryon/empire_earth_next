@@ -363,7 +363,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(admission.accepted());
         let mut events = world.take_outputs().unwrap().into_iter();
         let Some(Output::ObserveCalamity(denied)) = events.next() else { panic!("missing rejected order") };
-        assert!(denied.active(&db).is_none());
+        assert!(denied.active(&world).is_none());
         denied.finish(&db);
         let start = admission.pending.as_ref().expect("pending area cast");
         assert!(events.next().is_none());
@@ -376,7 +376,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let session = Session(WorldStore::new(world));
         assert!(admission.finish(&session));
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(session.0.inspect(|w| w.active_casts.active_count()), 0);
     });
     let calc = |class, created| {
         let fields = [1, class, u32::MAX, 0, 0, 0, 5, created];
@@ -392,7 +392,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     assert_eq!(db.unload(), 0);
 }
 
-fn activate_fixture(db: &Calamities, kind: i32, class_handle: u64) -> usize {
+fn activate_fixture(db: &mut ActiveCasts, kind: i32, class_handle: u64) -> usize {
     let class = ClassSnapshot { kind, handle: class_handle, ..Default::default() };
     let mut head = Box::new(CalamityHead::empty());
     head.links.mClass = class_handle as usize;
@@ -445,11 +445,11 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
     cast.head.fields.mPlayerNumber = start.order.player;
-    activate_fixture(&db, kind::LEPROSY, 71);
-    let (handle, slot) = db.activate_order(cast.head, cast.class);
+    activate_fixture(&mut w.active_casts, kind::LEPROSY, 71);
+    let (handle, slot) = w.active_casts.activate_order(cast.head, cast.class);
     assert_eq!(slot, 1);
-    assert_eq!(db.last_active(kind::TIME_WARP), Some(handle));
-    assert_eq!(db.order(slot as usize).unwrap().2.mPlayerNumber, 4);
+    assert_eq!(w.active_casts.last_active(kind::TIME_WARP), Some(handle));
+    assert_eq!(w.active_casts.order(slot as usize).unwrap().2.mPlayerNumber, 4);
     start.finish(&db);
 }
 
@@ -514,6 +514,10 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
 
 struct CountEdits(std::sync::Mutex<(crate::World, usize)>);
 impl GameWorld for CountEdits {
+    fn read(&self, _: &'static std::panic::Location<'static>, read: &mut dyn FnMut(&crate::World)) {
+        let state = self.0.try_lock().expect("read outside an edit");
+        read(&state.0);
+    }
     fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
         let mut state = self.0.lock().unwrap();
         state.1 += 1;
@@ -685,15 +689,15 @@ fn admitted_area_effect_without_a_launch_is_never_queued_or_registered() {
     assert!(world.take_outputs().is_none());
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
     assert!(admission.finish(owner));
-    assert_eq!(db.active_count(), 0);
+    assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 0);
     assert!(owner.update(crate::World::take_outputs).is_none());
 }
 
 #[test]
 fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
     use crate::world::game_hooks::TestOwner;
-    let owner = TestOwner(std::sync::Mutex::new(crate::World::new()));
     for &kind in INFECTIONS {
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
         let db = Calamities::default();
         let class = ClassSnapshot { kind, handle: 39, ..Default::default() };
         db.replace_classes(vec![Some(class)]);
@@ -703,21 +707,24 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         head.fields.mIntPlaceHolder1 = 5;
         head.fields.mBoolPlaceHolder1 = true;
         let saved = db.stage_restore(head, (0, 30)).unwrap();
-        let (handle, _) = db.activate_order(Box::new(saved), &class);
-        let mut step = db.unit_spell(&owner, &class, 0);
+        let (handle, _) = owner.update(|w| w.active_casts.activate_order(Box::new(saved), &class));
+        let mut step = db.unit_spell(owner, &class, 0);
         assert_eq!(step.fields.mTimeAlive, 15.);
         assert_eq!(step.fields.mIntPlaceHolder1, 5);
-        db.edit_order(0, handle, |head| {
-            head.links.mSound = 77;
-            head.links.mSecondarySound = 78;
-            head.links.mTargetLocation.x = 42.;
+        owner.update(|w| {
+            w.active_casts.edit_order(0, handle, |head| {
+                head.links.mSound = 77;
+                head.links.mSecondarySound = 78;
+                head.links.mTargetLocation.x = 42.;
+            })
         });
-        let extra = activate_fixture(&db, crate::tech::calamity_update::kind::VOLCANO, 300);
+        let extra =
+            owner.update(|w| activate_fixture(&mut w.active_casts, crate::tech::calamity_update::kind::VOLCANO, 300));
         step.fields.mDiscreteUpdateTime = 20.;
         step.fields.mTimeElapsedSinceLastUpdate = 2.;
         step.links.mEffectHandle.mValue = 11;
         step.commit();
-        let (_, _, fields, links) = db.order(0).unwrap();
+        let (_, _, fields, links) = owner.inspect(|w| w.active_casts.order(0).unwrap());
         assert_eq!(fields.mTimeAlive, 15.);
         assert_eq!(fields.mDiscreteUpdateTime, 20.);
         assert_eq!(fields.mTimeElapsedSinceLastUpdate, 2.);
@@ -726,8 +733,8 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         assert_eq!(links.mTargetLocation.x, 42.);
         step.fields.mTimeAlive = 25.;
         step.commit();
-        assert_eq!(db.order(0).unwrap().2.mTimeAlive, 25.);
-        assert_eq!(db.active_handles(), [handle, extra]);
+        assert_eq!(owner.inspect(|w| w.active_casts.order(0).unwrap()).2.mTimeAlive, 25.);
+        assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [handle, extra]);
     }
 }
 
@@ -758,13 +765,15 @@ fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
 #[test]
 fn expiry_stays_visible_through_stop_and_visits_new_casts_without_skipping_a_slot() {
     use crate::tech::calamity_update::kind;
-    let db = Arc::new(Calamities::default());
-    let volcano = activate_fixture(&db, kind::VOLCANO, 1);
-    let warp = activate_fixture(&db, kind::TIME_WARP, 2);
+    let mut world = crate::World::new();
+    let db = world.shared.environment.calamities.clone();
+    let volcano = activate_fixture(&mut world.active_casts, kind::VOLCANO, 1);
+    let warp = activate_fixture(&mut world.active_casts, kind::TIME_WARP, 2);
+    let owner = crate::world::game_hooks::WorldStore::new(world);
     let mut hurricane = None;
     let mut tick = CalamityTick::begin(&db, 50.);
     let mut visits = vec![];
-    while let Some(cast) = tick.current() {
+    while let Some(cast) = owner.inspect(|w| tick.current(&w.active_casts)) {
         let handle = cast.handle;
         visits.push((cast.slot(), handle));
         let status = if handle == warp { 0 } else { 7 };
@@ -772,14 +781,14 @@ fn expiry_stays_visible_through_stop_and_visits_new_casts_without_skipping_a_slo
         if let Some(retiring) = cast.updated(0., &fields, 50., status) {
             assert_eq!(retiring.handle(), handle);
             if handle == volcano {
-                assert!(db.is_active(kind::VOLCANO));
-                hurricane = Some(activate_fixture(&db, kind::HURRICANE, 3));
+                assert!(owner.inspect(|w| w.active_casts.is_active(kind::VOLCANO)));
+                hurricane = Some(owner.update(|w| activate_fixture(&mut w.active_casts, kind::HURRICANE, 3)));
             }
-            retiring.finish();
+            retiring.finish(&owner);
         }
     }
     assert_eq!(visits, [(0, volcano), (0, warp), (1, hurricane.unwrap())]);
-    assert_eq!(db.active_handles(), [warp]);
+    assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [warp]);
 }
 
 #[test]
@@ -787,6 +796,7 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
     use crate::tech::calamity_update::kind;
     for version in [(0, 29), (0, 30), (1, 0)] {
         let db = Calamities::default();
+        let mut active = ActiveCasts::default();
         let rows = [kind::FIRE, kind::VOLCANO, kind::PLAGUE, kind::LEPROSY];
         db.replace_classes(
             rows.into_iter()
@@ -800,12 +810,12 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
             let Some(saved) = db.stage_restore(record, version) else { return 0 };
             let restored = saved.links.mClass;
             let class = db.class(ClassKey::Handle(restored as u64)).unwrap();
-            db.activate_order(Box::new(saved), &class);
+            active.activate_order(Box::new(saved), &class);
             restored
         });
         assert_eq!(slots, if version == (0, 29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] });
         let expected = if version == (0, 29) { vec![2] } else { vec![1, 2, 3, 4] };
-        let actual = (0..db.active_count()).map(|i| db.order(i).unwrap().3.mClass).collect::<Vec<_>>();
+        let actual = (0..active.active_count()).map(|i| active.order(i).unwrap().3.mClass).collect::<Vec<_>>();
         assert_eq!(actual, expected);
     }
 }
@@ -814,10 +824,11 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
 fn update_capture_uses_the_live_slot_and_post_update_time() {
     use crate::app::capture::{record_bytes, tests::recorded_on};
     let db = Arc::new(Calamities::default());
-    activate_fixture(&db, crate::tech::calamity_update::kind::VOLCANO, 17);
+    let mut active = ActiveCasts::default();
+    activate_fixture(&mut active, crate::tech::calamity_update::kind::VOLCANO, 17);
     let bytes = recorded_on("calamity_tick", db.recording.clone(), |_| {
         let mut tick = CalamityTick::begin(&db, 250.);
-        let cast = tick.current().unwrap();
+        let cast = tick.current(&active).unwrap();
         let fields = EeCalamityFields { mPlayerNumber: 3, mTimeAlive: 5000., ..Default::default() };
         assert!(cast.updated(4750., &fields, 9000., 0).is_none());
     });
@@ -857,7 +868,7 @@ fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
 #[test]
 fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     use crate::tech::calamity_update::kind;
-    let db = Calamities::default();
+    let mut db = ActiveCasts::default();
     let class = ClassSnapshot { kind: kind::SPECIAL_ATTACK, handle: 92, ..Default::default() };
     let make = || {
         let mut head = Box::new(CalamityHead::empty());
@@ -866,7 +877,7 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
         head.fields.mPlayerNumber = 4;
         head
     };
-    let first = activate_fixture(&db, kind::HURRICANE, 17);
+    let first = activate_fixture(&mut db, kind::HURRICANE, 17);
     let (address, slot) = db.activate_order(make(), &class);
     assert_eq!(slot, 1);
     for _ in 0..64 {
@@ -878,9 +889,8 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     let (handle, kind, fields, links) = db.order(0).unwrap();
     assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
     assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
-    let active = db.active.read().unwrap();
+    let active = &db.active;
     assert_eq!(std::ptr::from_ref(active[0].owned.as_ref()).addr(), address);
-    drop(active);
     db.clear_active();
     assert_eq!(db.active_count(), 0);
 }
@@ -979,11 +989,12 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
     saved.fields.mTimeAlive = 700.;
     let mut repaired = db.stage_restore(saved, (0, 30)).unwrap();
     repaired.links.mCasterUnit = 44;
-    activate_fixture(&db, kind::VOLCANO, 17);
-    let (address, slot) = db.activate_order(Box::new(repaired), &class);
+    let mut active = ActiveCasts::default();
+    activate_fixture(&mut active, kind::VOLCANO, 17);
+    let (address, slot) = active.activate_order(Box::new(repaired), &class);
     assert_eq!(slot, 1);
-    db.remove_active(0);
-    let (handle, kind, fields, links) = db.order(0).unwrap();
+    active.remove_active(0);
+    let (handle, kind, fields, links) = active.order(0).unwrap();
     assert_eq!(address, handle);
     assert_eq!(kind, class.kind);
     assert!(class.owns_media());
@@ -1017,9 +1028,9 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
         let Some(Output::ObserveCalamity(observation)) = world.take_outputs().unwrap().pop() else {
             panic!("missing special observation")
         };
-        assert_eq!(observation.active(&db), Some((db.active_handle(0).unwrap(), 0)));
+        assert_eq!(observation.active(&world), Some((world.active_casts.active_handle(0).unwrap(), 0)));
         world.clear();
-        assert!(observation.active(&db).is_none());
+        assert!(observation.active(&world).is_none());
     });
 }
 
@@ -1187,7 +1198,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     };
     struct Session {
         store: WorldStore,
-        db: Arc<Calamities>,
+
         part: crate::ids::UnitId,
         next: crate::ids::UnitId,
         events: std::sync::Mutex<Vec<&'static str>>,
@@ -1200,7 +1211,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     impl OutputSink for Session {
         fn deliver(&self, batch: OutputBatch<'_>) {
             for record in batch.into_records() {
-                let (_, _, fields, links) = self.db.order(0).unwrap();
+                let (_, _, fields, links) = self.store.inspect(|w| w.active_casts.order(0).unwrap());
                 let event = match record {
                     Output::ObserveOrder(OrderObservation::BombMark) => {
                         assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
@@ -1259,9 +1270,9 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     head.links.mTargetUnit = target as usize;
     head.links.mTargetLocation = Ge3DPoint::new(4., 4., 0.);
     head.links.mClass = 1;
-    let (handle, _) = db.activate_order(head, &class);
+    let (handle, _) = world.active_casts.activate_order(head, &class);
     db.replace_classes(vec![Some(class)]);
-    let owner = Session { store: WorldStore::new(world), db: db.clone(), part, next, events: Default::default() };
+    let owner = Session { store: WorldStore::new(world), part, next, events: Default::default() };
     recorded_on("bomb tick", db.recording.clone(), |_| {
         for _ in 0..2 {
             let completed = CalamityTick::begin(&db, 12.).update_units(&owner).unwrap();
@@ -1273,7 +1284,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         }
     });
     assert_eq!(*owner.events.lock().unwrap(), ["mark", "placed", "disable", "reserved"]);
-    assert_eq!(db.order(0).unwrap().3.mEffectHandle.mValue, 1);
+    assert_eq!(owner.store.inspect(|w| w.active_casts.order(0).unwrap()).3.mEffectHandle.mValue, 1);
     owner.store.inspect(|w| {
         assert!(!w.units().get(first).unwrap().complex.mIsDisabled);
         assert!(w.units().get(next).unwrap().complex.mIsDisabled);
@@ -1311,18 +1322,22 @@ fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = class.handle as usize;
         head.links.mTargetUnit = unit as usize;
-        db.activate_order(head, &class);
+        world.active_casts.activate_order(head, &class);
     }
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut tick = CalamityTick::begin(&db, 10.);
     assert!(tick.update_units(&owner).is_none());
     assert_eq!(owner.0.lock().unwrap().1, 1);
     assert_eq!(tick.slot, 3);
-    assert_eq!([0, 1, 2, 3].map(|i| db.order(i).unwrap().2.mTimeAlive), [10., 10., 10., 0.]);
+    assert_eq!(
+        (&owner as &dyn GameWorld).inspect(|w| [0, 1, 2, 3].map(|i| w.active_casts.order(i).unwrap().2.mTimeAlive)),
+        [10., 10., 10., 0.]
+    );
     assert!(tick.update_units(&owner).is_none());
     assert_eq!(tick.slot, 4);
-    assert_eq!(owner.0.lock().unwrap().1, 2);
-    assert_eq!(db.order(3).unwrap().2.mTimeAlive, 10.);
+    // Publish the audible cast's age before sound, then recheck the target.
+    assert_eq!(owner.0.lock().unwrap().1, 3);
+    assert_eq!((&owner as &dyn GameWorld).inspect(|w| w.active_casts.order(3).unwrap()).2.mTimeAlive, 10.);
 }
 
 #[test]
@@ -1333,7 +1348,7 @@ fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
         game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
         outputs::Output,
     };
-    struct Probe(WorldStore, Arc<Calamities>, std::sync::Mutex<Vec<f32>>);
+    struct Probe(WorldStore, std::sync::Mutex<Vec<f32>>);
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
             Access::Connected { store: &self.0, sink: self }
@@ -1344,32 +1359,35 @@ fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
             for record in batch.into_records() {
                 if let Output::ObserveOrder(OrderObservation::HelperUpdate { id, present }) = record {
                     assert_eq!((id, present), (9, false));
-                    self.0.inspect(|w| assert!(w.contagions.helper(id).is_none()));
-                    self.2.lock().unwrap().push(self.1.order(0).unwrap().2.mTimeAlive);
+                    let age = self.0.inspect(|w| {
+                        assert!(w.contagions.helper(id).is_none());
+                        w.active_casts.order(0).unwrap().2.mTimeAlive
+                    });
+                    self.1.lock().unwrap().push(age);
                 }
             }
         }
     }
-    let world = crate::World::new();
+    let mut world = crate::World::new();
     let db = world.shared.environment.calamities.clone();
     let class = ClassSnapshot { kind: kind::PLAGUE, handle: 3, lifetime: 100., ..Default::default() };
     db.replace_classes(vec![Some(class)]);
     let mut head = Box::new(CalamityHead::empty());
     head.links.mClass = 3;
     head.fields.mIntPlaceHolder1 = -1;
-    let (handle, _) = db.activate_order(head, &class);
+    let (handle, _) = world.active_casts.activate_order(head, &class);
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
-    for (id, age, edits) in [(-1, 10., 0), (9, 20., 1)] {
-        db.edit_order(0, handle, |head| head.fields.mIntPlaceHolder1 = id);
+    for (id, age, edits) in [(-1, 10., 1), (9, 20., 2)] {
+        owner.0.lock().unwrap().0.active_casts.edit_order(0, handle, |head| head.fields.mIntPlaceHolder1 = id);
         let completed = CalamityTick::begin(&db, 10.).update_units(&owner).unwrap();
         assert_eq!(completed.fields.mTimeAlive, age);
         assert_eq!(owner.0.lock().unwrap().1, edits);
     }
-    let probe = Probe(WorldStore::new(owner.0.into_inner().unwrap().0), db.clone(), Default::default());
+    let probe = Probe(WorldStore::new(owner.0.into_inner().unwrap().0), Default::default());
     recorded_on("missing plague helper", db.recording.clone(), |_| {
         let completed = CalamityTick::begin(&db, 10.).update_units(&probe).unwrap();
         assert_eq!(completed.fields.mTimeAlive, 30.);
     });
-    assert_eq!(*probe.2.lock().unwrap(), [20.]);
-    assert_eq!(db.order(0).unwrap().2.mTimeAlive, 30.);
+    assert_eq!(*probe.1.lock().unwrap(), [20.]);
+    assert_eq!(probe.0.inspect(|w| w.active_casts.order(0).unwrap()).2.mTimeAlive, 30.);
 }
