@@ -93,7 +93,9 @@ pub(super) fn installed_area_creation(
     object: &super::elements::EESMObject,
 ) -> bool {
     use crate::unit_ids::{
-        EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient, EEUnitMovementFlag::kMovementLand,
+        EEUnitCategory as Category,
+        EEUnitFamily::kUnitFamilyAmbient,
+        EEUnitMovementFlag::{kMovementLand, kMovementSea},
     };
 
     let f = &object.mFields;
@@ -125,11 +127,17 @@ pub(super) fn installed_area_creation(
             Category::kUnitCategoryLand,
             Category::kUnitCategoryLandCitizen,
             Category::kUnitCategoryLandPriest,
+            Category::kUnitCategoryLandTransport,
             Category::kUnitCategoryLandMilitaryHero,
         ]
         .iter()
         .any(|category| *category as u32 == c.mCategory);
-    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker) {
+    // Surface ships use the existing water-plane constructor. Submarines
+    // need a separate seabed search and naval buildings need a footprint.
+    let ship = c.mDomains == kMovementSea as u8
+        && (c.mCategory == Category::kUnitCategoryNaval as u32
+            || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
+    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };

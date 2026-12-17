@@ -1000,6 +1000,22 @@ fn placement_registers_land_specialists_and_stationary_campaign_markers() {
     }
 }
 
+#[test]
+fn placement_registers_surface_ships_and_empty_campaign_transports() {
+    use ee_sim::unit_ids::EEUnitCategory::*;
+    for (id, category) in [
+        (111, kUnitCategoryNavalTransport),
+        (113, kUnitCategoryNavalTransport),
+        (123, kUnitCategoryNaval),
+        (234, kUnitCategoryNaval),
+        (241, kUnitCategoryNaval),
+        (324, kUnitCategoryNaval),
+        (215, kUnitCategoryLandTransport),
+    ] {
+        assert_created_unit(id, category);
+    }
+}
+
 fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> Session {
     use ee_sim::{
         ids::{ClassId, TilePos},
@@ -1012,6 +1028,8 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
     let slot = PlayerId::new(1).unwrap();
     let class_id = ClassId::new(id);
     let marker = category == EEUnitCategory::kUnitCategoryBuilding;
+    let ship = matches!(category, EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalTransport);
+    let terrain = if ship { ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize } else { 0 };
     s.owner.shared().clock.set_standalone_rate(2, 1.);
     let area = s.owner.update(|world| {
         install_task_map(world);
@@ -1026,10 +1044,33 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
             c.mFamily = ee_sim::unit_ids::EEUnitFamily::kUnitFamilyAmbient as u32;
             c.mIsDecoration = id == 476;
             c.mBlocksTile = id == 237;
+        } else if ship {
+            c.mDomains = EEUnitMovementFlag::kMovementSea as u8;
+            c.mWaterKind = match id {
+                234 => 2,
+                123 | 241 | 324 => 1,
+                _ => 0,
+            };
+            let map = world.map_mut().unwrap();
+            let tile = map.tile_mut(3, 4).unwrap();
+            tile.set_terrain_type(terrain as i32);
+            tile.set_height(-2.);
+            map.terrain.set_is_water(3, 4, true);
+            for y in 4..=5 {
+                for x in 3..=4 {
+                    map.terrain.set_z(x, y, -2.);
+                }
+            }
         } else {
             c.mDomains = EEUnitMovementFlag::kMovementLand as u8;
         }
-        c.mTerrainTypes[0] = true;
+        c.mTransportCapacity = match id {
+            111 => 12,
+            113 => 14,
+            215 => 4,
+            _ => 0,
+        };
+        c.mTerrainTypes[terrain] = true;
         c.mBuildsOnElevation = true;
         c.mHitPoints = 70;
         world.unit_classes_mut().insert(class_id, class);
@@ -1068,6 +1109,9 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         assert_eq!(world.unit_count(), 1);
         let mut stats = UnitClassUpgrade::new(Some(class_id));
         stats.fields.mMaxHitPoints = 70;
+        if ship {
+            stats.fields.mTerrainMask = 1 << terrain;
+        }
         stats.fields.mScale = 1.;
         let upgrade = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
@@ -1097,6 +1141,18 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         assert_eq!(world.shared.random.seed(), 37);
         world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect.mLeft = 3.;
     });
+    if ship {
+        s.owner.update(|world| {
+            world.class_mut(class_id).unwrap().fields.mDomains = EEUnitMovementFlag::kMovementLand as u8;
+        });
+        assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), 37);
+            assert_eq!(world.unit_count(), 1);
+            assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 6);
+            world.class_mut(class_id).unwrap().fields.mDomains = EEUnitMovementFlag::kMovementSea as u8;
+        });
+    }
     apply(&mut s, create).unwrap();
     let saved = SavedUnitId::from_parts(slot, 6).raw();
     s.owner.inspect(|world| {
@@ -1109,6 +1165,16 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         assert_eq!(unit.unit.mUnitClass, Some(class_id));
         if marker {
             assert_eq!(unit.complex.mRegenerationTimer, 1000);
+        }
+        if matches!(category, EEUnitCategory::kUnitCategoryLandTransport | EEUnitCategory::kUnitCategoryNavalTransport)
+        {
+            assert!(unit.complex.mCargo.is_empty());
+            assert_eq!(unit.complex.mCargoRoom, world.class(class_id).unwrap().fields.mTransportCapacity);
+        }
+        if ship {
+            let pose = &unit.physical_model.location.m;
+            assert_eq!(world.map().unwrap().terrain.mesh_z(pose[0][3], pose[1][3]), -2.);
+            assert_eq!(pose[2][3], 0.);
         }
         assert_eq!(unit.rts.mPlayer, Some(slot));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
