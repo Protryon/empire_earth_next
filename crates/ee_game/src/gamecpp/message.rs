@@ -404,7 +404,7 @@ fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
 
 /// After a host migration, a player moved to its new slot; one left without a slot announced as dropped and (unless
 /// observing) removed as defeated; the local client told a new host is set.
-fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: P) {
     let text = new_str();
     let format = new_str();
     let index = get_byte(m, 1) as i64;
@@ -417,7 +417,7 @@ fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
             chat(text.0, 1);
         }
     }
-    if let Some(loss) = owner.update(|world| migration.begin(world)) {
+    if let Some(loss) = owner.update(std::panic::Location::caller(), |world| migration.begin(world)) {
         super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, index as u32);
         super::world::finish_result(owner, loss);
     }
@@ -599,9 +599,6 @@ pub fn msg_world_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
 ) {
     match command {
-        WorldCommand::EndCinematic => {
-            super::world::direct::end_cinematic();
-        }
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts
             if super::net::present() && super::net::global().is_client() {

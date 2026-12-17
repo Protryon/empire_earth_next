@@ -669,7 +669,7 @@ fn auto_save(_p: P) {
 fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck) {
     loop {
         match frame.owner.update(std::panic::Location::caller(), |world| check.advance(world)) {
-            VictoryEvent::Departed { slot, player } => gc::world::publish_departure(slot, player),
+            VictoryEvent::Departed { slot, player } => gc::world::publish_departure(frame.owner, slot, player),
             VictoryEvent::Announcement { message, .. } => {
                 let (won, name) = message.announcement();
                 frame.owner.announce_result(won, name);
