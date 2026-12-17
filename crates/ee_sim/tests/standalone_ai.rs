@@ -126,6 +126,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 9 then memory.near = ai.enemy_near(2, 2) end
                 if memory.width == 1 then
                     local resources = ai.resources({has_room=true})
                     local patch = ai.unit(7)
@@ -711,6 +712,79 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         }
     }
     retire(&store, player);
+}
+
+#[test]
+fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
+        units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        world::{Map, Unit, UnitClass, UnitClassUpgrade},
+    };
+    for sees_all in [false, true] {
+        let (store, player, _) = session(None);
+        let me = PlayerId::new(1).unwrap();
+        let key = store.update(|world| {
+            let other = PlayerId::new(2).unwrap();
+            let mut enemy = Box::new(Player::new());
+            enemy.rts.mPlayerID = 2;
+            enemy.lists = Some(Box::default());
+            world.set_player(other, enemy);
+            let class = ClassId::new(3);
+            let mut row = UnitClass::new();
+            row.fields.mUnitType = 3;
+            row.fields.mCategory = 5;
+            row.fields.mInfluence = 7;
+            world.unit_classes_mut().insert(class, row);
+            let mut stats = UnitClassUpgrade::new(Some(class));
+            stats.fields.mAttack = 2.;
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = 0x0200_0007;
+            unit.rts.mPlayer = Some(other);
+            unit.rts.mIsValid = true;
+            unit.rts.mTile = Some(TilePos::new(2, 2));
+            unit.rts.mTileX = 2;
+            unit.rts.mTileY = 2;
+            unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+            unit.unit.mUnitClass = Some(class);
+            unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+            unit.unit.mHitPoints = 25;
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 9;
+            map.reserve_tiles(1);
+            map.reset_grid(81);
+            let (tile, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(2, 2, Some(tile));
+            map.init_unit_regions(3, 3);
+            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            world.install_map(map);
+            key
+        });
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), sees_all, ..Default::default() }];
+        for (ms, war, timer, near) in [(1000, 1, 60000, sees_all), (2000, 1, 60001, false), (3000, 0, 0, false)] {
+            store.update(|world| {
+                world.player_mut(me).unwrap().saved.mEnemies[2] = war;
+                world.units_mut().get_mut(key).unwrap().complex.mTargetSearchTimer = timer;
+            });
+            let (end, ai) = turn(&store, ms);
+            ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+            end.finish(ms + 1);
+            let saved = script_save(&store, player);
+            let state = next_save::decode(&saved.strategy, 0).unwrap();
+            let mut at = 13;
+            let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
+                panic!("missing memory")
+            };
+            assert!(
+                values.contains(&(OwnedKey::Str(b"near".to_vec()), Value::Bool(near))),
+                "sees_all {sees_all} ms {ms}: {values:?}"
+            );
+        }
+        retire(&store, player);
+    }
 }
 
 #[test]

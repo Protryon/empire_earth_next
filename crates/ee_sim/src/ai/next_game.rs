@@ -9,7 +9,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use super::next_scan::{living, Scan};
-use super::units_bind::{BindingWorld, Game, Seat};
+use super::units_bind::{BindingWorld, Seat};
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::units::player::PlayerMutation;
@@ -2673,20 +2673,20 @@ impl crate::units::player::PlayerMutation for SiteCheck<'_, '_> {
     }
 }
 
-pub(super) struct NearbyEnemy<'a, 't>(pub &'a Game<'t>, pub crate::world::MapView<'t>, pub [i32; 2]);
+pub(super) struct NearbyEnemy<'a, 't>(pub &'a Seat<'t>, pub [i32; 2]);
 
 impl crate::units::player::PlayerMutation for NearbyEnemy<'_, '_> {
     type Output = bool;
     fn apply_in(self, world: &mut crate::World) -> bool {
-        let Self(g, map, [x, y]) = self;
+        let Self(g, [x, y]) = self;
+        if g.t.view().map_or_else(|| world.map().is_none(), |view| view.map().is_none()) {
+            return false;
+        }
         let (_, state) = LiveNext::for_player(world, g.me_ptr);
-        state.apply(|s| {
-            if s.capabilities.is_some_and(|c| c.sees_all) {
-                crate::ai::units_bind::world_ops::enemy_near_all(world, g, &map, x, y) > 0
-            } else {
-                site_threat(world, s, x, y, false).0 != 0
-            }
-        })
+        let remembered = state.apply(|s| {
+            (!s.capabilities.is_some_and(|c| c.sees_all)).then(|| site_threat(world, s, x, y, false).0 != 0)
+        });
+        remembered.unwrap_or_else(|| crate::ai::units_bind::world_ops::enemy_near_all(world, g, x, y) > 0)
     }
 }
 
