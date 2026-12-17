@@ -796,18 +796,12 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
 
 /// `EEPMultiplayerHelper::Load`: the physics state and the eight network tick counters; only the server's or client's
 /// physics tick restored from them; the first read error.
-pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
-    // the message number, the client's CT and PT, the communications' CT and last tick, the server's last CT, CT, PT
-    let mut v: [u32; 8] = [0; 8];
-    // SAFETY: the game's physics and the live file (EEPhysics::Load)
-    let mut r = physics::physics_load(physics() as usize, file.0, (major as u32, minor as u32)) as i64;
-    for x in v.iter_mut() {
-        if r != PF_OK {
-            break;
-        }
-        r = file.read_ulong(x);
-    }
-    if r == PF_OK && super::net::present() {
+pub(super) fn pmh_load(major: u32, minor: u32, file: Pf, destination: super::persistent::LoadDestination<'_>) -> i32 {
+    let v = match physics::load_multiplayer(physics() as usize, file.0, (major, minor), destination.session) {
+        Ok(counters) => counters,
+        Err(status) => return status,
+    };
+    if super::net::present() {
         let comms = super::net::global();
         if comms.is_server() {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
@@ -815,7 +809,7 @@ pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
             client.set_current_physics_tick(v[2] as u32).ok();
         }
     }
-    r as i32
+    PF_OK as i32
 }
 
 /// `EEPMultiplayerHelper::Save`: the physics state and the server's or client's network tick counters (nothing for
