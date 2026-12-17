@@ -21,7 +21,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
     let draws = RandomStream::default();
     draws.set_seed(123);
     let mut yaw = 0.;
-    let mut stock = 0;
+    let mut stock = 24;
     let [first, second] = AMBIENT;
     let mut remaining = DECAY_MS;
     for n in 1..=TICKS {
@@ -66,14 +66,26 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
         let (angle, wind) = actual.clock.advance_wind(yaw, &draws);
         assert_eq!((actual.weather.yaw, actual.weather.wind), (angle, wind));
         yaw = angle;
-        stock += draws.generate_int(10, 20) - if actual.area_due { 12 } else { 0 };
+        if n % 8 == 1 {
+            stock = 24;
+        }
+        let purchase = n.is_multiple_of(2).then_some(stock >= 12);
+        if purchase == Some(true) {
+            stock -= 12;
+        }
+        assert_eq!(actual.purchase, purchase);
+        assert_eq!(actual.reservations, ((24 - stock) / 12) as u32);
+        if n.is_multiple_of(8) {
+            let spread = draws.generate() <= 0.75;
+            assert_eq!(actual.events.len(), 1 + usize::from(spread));
+        }
         assert_eq!(actual.stock, stock);
         assert_eq!(actual.seed, draws.seed());
         if n == 24 {
-            assert_eq!(actual.events, [Event::Ignite(0, EffectHandle(5)), Event::Ignite(1, EffectHandle(6))]);
+            assert_eq!(actual.events, [Event::Ignite(0, EffectHandle(4)), Event::Ignite(1, EffectHandle(5))]);
             standalone = Driver::restore(standalone.checkpoint(&actual));
         } else if n == 25 {
-            assert_eq!(actual.events, [Event::Finish(EffectHandle(6)), Event::Finish(EffectHandle(5))]);
+            assert_eq!(actual.events, [Event::Finish(EffectHandle(5)), Event::Finish(EffectHandle(4))]);
         }
     }
     assert!(TickDriver::begin(&standalone.store, 99_000).is_none());
