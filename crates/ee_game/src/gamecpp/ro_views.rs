@@ -650,10 +650,10 @@ fn orthographic() -> bool {
 /// render phase reads them after the world's lock is released.
 pub fn take_render_snapshot() {
     // the world's camera, read under the world's lock
-    let camera = super::records::g_rts().mTransformation;
-    let yaw = super::records::g_rts().mCameraYaw;
-    let pitch = super::records::g_rts().mCameraPitch;
-    let cinematic = super::records::g_fields().mInCinematic;
+    let camera = crate::gamecpp::records::world_rts().mTransformation;
+    let yaw = crate::gamecpp::records::world_rts().mCameraYaw;
+    let pitch = crate::gamecpp::records::world_rts().mCameraPitch;
+    let cinematic = crate::gamecpp::records::world_fields().mInCinematic;
     let map = super::map::world_map();
     let mut s = snapshot();
     s.camera = camera;
@@ -704,7 +704,7 @@ pub(super) fn rc_fill(
     } else {
         0
     };
-    let world_transformation = super::records::g_rts().mTransformation;
+    let world_transformation = crate::gamecpp::records::world_rts().mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if info.ambient { 4 } else { 0 });

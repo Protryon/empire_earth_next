@@ -91,7 +91,7 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn loading_saved_game() -> bool {
-    super::records::g_fields().mLoadingSavedGame
+    crate::gamecpp::records::world_fields().mLoadingSavedGame
 }
 fn regions() -> *mut EeGfxEffectRegions {
     let map = super::map::world_map();
@@ -116,7 +116,7 @@ pub(crate) fn tick() -> EeGfxEffectTick {
     let clock = super::records::g_physics_saved();
     let game_time = i64::from(clock.mGameTime);
     let (w, viewer) = {
-        let fields = crate::gamecpp::records::g_fields();
+        let fields = crate::gamecpp::records::world_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
@@ -126,7 +126,7 @@ pub(crate) fn tick() -> EeGfxEffectTick {
         game_time_bits: game_time_bits(game_time),
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
-        world_speed: super::records::g_rts().mGameSpeed,
+        world_speed: crate::gamecpp::records::world_rts().mGameSpeed,
         game_time,
         game_clock: clock.mGameClock,
         game_over: clock.mGameOver,
@@ -262,7 +262,7 @@ fn world() -> EeGfxEffectWorld {
 // ---- the manager's world (ee_gfx ffi_manager.rs EeGfxManagerWorld)
 
 pub(crate) fn current() -> *mut EeGfxEffectManager {
-    let m = super::records::g_fields().mEffectManager;
+    let m = crate::gamecpp::records::world_fields().mEffectManager;
     if m.is_null() {
         core::ptr::null_mut()
     } else {
