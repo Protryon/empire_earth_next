@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 214, 2026-12-17. Simulation checkpoint `e47b6a0dcb`. Fetch `origin/rust`
+Round 216, 2026-12-17. Simulation checkpoint `5b1c75181d`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -169,6 +169,7 @@ removed from the count before measuring round 65.
 | 202–204 (`bd0dd65d4d`) | 0 | 0 | 0 | 0 | 0 |
 | 205–212 (`fdeea00b33`) | 0 | 0 | 0 | 0 | 0 |
 | 213–214 (`e47b6a0dcb`) | 0 | 0 | 0 | 0 | 0 |
+| 215–216 (`5b1c75181d`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -636,6 +637,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 202–204 | 17 | 38 | 55 | 1,109 |
 | 205–212 | 22 | 51 | 73 | 1,114 |
 | 213–214 | 22 | 50 | 72 | 1,112 |
+| 215–216 | 22 | 54 | 76 | 1,112 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1569,6 +1571,29 @@ The manager still checks out its queues for callbacks. Follow the
 The 72 direct calls and 1,112 owner mentions measure separate layers.
 The owner count excludes game-side save-block handling.
 
+## Rounds 215–216
+
+[Path ownership](ee-sim-path-ownership.md) moved queues into the World.
+This removed the manager's 16 lock sites and added four direct World
+edits. The next targets are the host actions that still need a detached
+queue. Reject stale graph IDs before publishing a path. Preserve the
+sub-sector free list, straight links, actual map edges and continent grid
+when testing restored orders. A worker crosses two sub-sectors after
+terrain reload. Boarding removes the passenger from the map and unloading
+restores its occupancy and transport capacity.
+
+[Clock ownership](ee-sim-clock-ownership.md) records the outstanding
+transition. The capture stamp, game observations, forest regrowth and
+physics phase data no longer need to own a writable clock. The session
+still holds it. Keep the timer callback outside a World acquisition.
+
+Standalone checks now exercise a hit before and after a mid-attack save.
+EEAI stores the home and placement state used by the danger response.
+Preserve the last-attacker hold and both counted group attacks on restore.
+Check the individual checksum components as well as the wire checksum.
+The area and hurricane tests compare registration, expiry and retirement.
+These fixtures do not cover arbitrary retail saves or full campaign play.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1629,6 +1654,16 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 215–216 evidence.** The Linux Rust gate passed 9,603 tests
+with eight ignored. The simulation suite passed 5,234 with one ignored.
+Windows x64 cross-target Clippy, source checks and three 4,096-tick
+comparisons passed on `5b1c75181d`. Linux release checks at `4e17c7d963`
+passed the tour, two-AI game, LAN, 9,358-line editor comparison, all
+28 scenarios, eight save/load comparisons and 686-tick path continuation.
+The release sweep precedes three equivalent clock read substitutions and
+the final standalone map fixture. Native Windows and the complete
+multi-seed merge sweep remain outstanding.
 
 **Rounds 213–214 evidence.** The simulation suite passed 5,196 tests with one ignored.
 Windows x64 cross-target Clippy, source checks and three 4,096-tick

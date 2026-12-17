@@ -6,11 +6,11 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 212
+## Current implementation through round 216
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
-| Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
+| Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
 | Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, nested transports and wider terrain. Test full retail saves independently. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
@@ -116,7 +116,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 212
+### Standalone restoration through round 216
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -217,10 +217,11 @@ piece is the ability to complete the same work from saved state and inputs.
 * **Spells and area effects.** The shared driver now runs all six
   [area manager passes](../../crates/ee_sim/src/tech/area_manager.rs).
   Templates load from explicit records. The game resolves optional media
-  and records the result. The hurricane test covers successful creation and reuse. Compare the
-  full placement and retirement sequence after restore with uninterrupted
-  play. The standalone test exercises global and local healing, a cinematic
-  pause and retirement without media.
+  and records the result. The standalone area test compares
+  placement through retirement and final release after repeated restores
+  with graphics enabled and disabled. The hurricane test restores before
+  placement and after registration and checks expiry on the original
+  deadline. Extend coverage to interacting retail casts.
 * **Weather.** The shared driver samples the deadline with daylight and
   yaw. After the caller publishes those values, the driver advances due
   storms and wind before pathfinding. Callers carry the returned schedule
