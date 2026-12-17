@@ -4,6 +4,7 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
+use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
@@ -286,6 +287,7 @@ pub trait UnitServices {
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle>;
     #[cfg(test)]
     fn set_land_planet(&mut self, unit: u64);
+    #[cfg(test)]
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
     fn player_update_selection(&mut self, part: u64, player: i64);
     fn player_clear_selected_viewed(&mut self, part: u64, player: i64);
@@ -339,6 +341,7 @@ pub trait UnitServices {
 
     fn unit_taken(&mut self, unit: u64, suppress: bool);
     fn update_free_unit_power(&mut self, unit: u64, player: u64);
+    #[cfg(test)]
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool;
     #[cfg(test)]
     fn pay(&mut self, unit: u64, node: u64);
@@ -492,33 +495,14 @@ impl ProductionNotice {
     }
 }
 
-#[cfg(not(test))]
-struct ProductionEdit(Field);
-
-#[cfg(not(test))]
-impl crate::units::dop_records::RecordUpdate for ProductionEdit {
-    type Output = ProductionNotice;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
-        Change::Field(self.0).apply(world, unit);
-        ProductionNotice::for_world(world)
-    }
-}
-
 pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
 
+    #[cfg(test)]
     fn production_edit(&mut self, unit: u64, edit: Field) -> ProductionNotice {
-        #[cfg(not(test))]
-        {
-            use crate::units::dop_records::RecordUpdate;
-            ProductionEdit(edit).commit_in(self.world_owner(), unit)
-        }
-        #[cfg(test)]
-        {
-            self.write_record(unit, Change::Field(edit));
-            ProductionNotice::recorded()
-        }
+        self.write_record(unit, Change::Field(edit));
+        ProductionNotice::recorded()
     }
 
     #[cfg(not(test))]
@@ -1363,25 +1347,11 @@ impl Product {
         })
     }
 
-    #[cfg(not(test))]
-    fn start(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<(f32, bool)> {
-        let owner = h.world_owner();
-        let installed = owner.gameplay_random();
-        let (item, pinned) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |t| {
-            let world = t.world;
-            let item = Self::admit(t, node)?;
-            let pinned = (item.citizen && installed.is_none()).then(|| world.shared.random.clone());
-            Some((item, pinned))
-        })?;
-        let alternate = item.citizen && installed.or(pinned.as_deref()).expect("citizen stream").generate() >= 0.5;
-        Some((item.scale, alternate))
-    }
-
     #[cfg(test)]
-    fn start(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<(f32, bool)> {
+    fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<Self> {
         use super::cu_records::Trace;
         let Some((kind, class, scale)) = h.read_record(unit, super::tech_cases::ProductStats(node)) else {
-            return Some((1., false));
+            return Some(Self { scale: 1., citizen: false });
         };
         if h.record(Trace::ClassIsAircraft, unit, class, 0, 0, &mut [0.; 4]) != 0 {
             let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight)) as i32;
@@ -1392,7 +1362,7 @@ impl Product {
         let selected = h.read_record(unit, Query::LookupClass(kind)) as u64;
         let citizen =
             h.read_record(unit, Query::SelectedClass(selected, ClassField::UnsignedType)) == UNIT_TYPE_CITIZEN;
-        Some((scale, citizen && f32::from_bits(h.record(Trace::Random, unit, 0, 0, 0, &mut [0.; 4]) as u32) >= 0.5))
+        Some(Self { scale, citizen })
     }
 }
 
@@ -1433,58 +1403,172 @@ impl RecordQuery for FemaleCitizen {
     }
 }
 
-/// Change the queue and test whether to post a notice under one borrow.
-/// The notification itself may re-enter and must precede any refund.
-fn edit_production(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, edit: Field) {
-    #[cfg(not(test))]
-    let notice = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        step.change(Change::Field(edit));
-        (super::tech_cases::node_class(step.world, node) <= 0).then(|| ProductionNotice::for_world(step.world))
-    });
-    #[cfg(test)]
-    let notice = {
-        let notice = h.production_edit(unit, edit);
-        (h.node_unit_class(unit, node) as i32 <= 0).then_some(notice)
-    };
-    if let Some(notice) = notice {
-        h.post_jit(notice);
+#[cfg(not(test))]
+fn producer(world: &crate::World, handle: u64) -> (u64, i32) {
+    let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (0, 0) };
+    (super::rec::player_handle_in(world, unit.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
+}
+
+#[cfg(not(test))]
+pub(super) fn refund_order(world: &mut crate::World, unit: u64, node: u64, fraction: f32) {
+    let (player, kind) = producer(world, unit);
+    super::player_econ::game::refund_in(world, player, super::tech_cases::nd(node), kind, fraction);
+}
+
+trait ProductionRecords {
+    fn read<Q: RecordQuery>(&mut self, query: Q) -> Q::Value;
+    fn admit(&mut self, front: &Front) -> Option<Product>;
+    fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice>;
+    fn refund(&mut self, node: u64);
+    fn remove_started(&mut self);
+}
+
+#[cfg(not(test))]
+impl ProductionRecords for super::step::UnitStep<'_> {
+    fn read<Q: RecordQuery>(&mut self, query: Q) -> Q::Value {
+        query.resolve(self.world, self.handle)
+    }
+    fn admit(&mut self, front: &Front) -> Option<Product> {
+        let (player, kind) = producer(self.world, self.handle);
+        if !super::player_kind::can_produce_in(self.world, player, (front.tech as i32, kind, 1), false, 2, None) {
+            return None;
+        }
+        let target = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world);
+        Product::admit(target, front.node)
+    }
+    fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice> {
+        self.change(Change::Field(field));
+        (super::tech_cases::node_class(self.world, node) <= 0).then(|| ProductionNotice::for_world(self.world))
+    }
+    fn refund(&mut self, node: u64) {
+        refund_order(self.world, self.handle, node, 1.);
+    }
+    fn remove_started(&mut self) {
+        self.change(Change::Field(Field::RemoveProduction(0)));
     }
 }
 
-/// `StartProduction()`: the build queue's first available entry started (its effect, the production time, the
-/// JIT notice); unavailable entries are dropped and refunded.
-pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    use super::tech_cases::{ProductionFront, ProductionTime};
-    loop {
-        let Some(front) = h.read_record(unit, ProductionFront::Start) else { return };
-        let mut technology = front.tech;
-        let mut node = front.node;
-        if front.available {
-            if !h.can_produce(unit, technology) {
-                return;
-            }
-            let Some((scale, try_female)) = Product::start(h, unit, node) else { return };
-            if try_female {
-                if let Some(female) = h.read_record(unit, FemaleCitizen) {
-                    technology = female;
-                }
-            }
-            h.play_effect(unit, technology);
-            let time = h.read_record(unit, ProductionTime { node, flags: front.flags, scale });
-            edit_production(h, unit, node, Field::ProductionTime(time));
-            h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
-            return;
+#[cfg(test)]
+impl<H: CuHost + ?Sized> ProductionRecords for (&mut H, u64) {
+    fn read<Q: RecordQuery>(&mut self, query: Q) -> Q::Value {
+        self.0.read_record(self.1, query)
+    }
+    fn admit(&mut self, front: &Front) -> Option<Product> {
+        if !self.0.can_produce(self.1, front.tech) {
+            return None;
         }
+        Product::recorded(self.0, self.1, front.node)
+    }
+    fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice> {
+        let notice = self.0.production_edit(self.1, field);
+        (self.0.node_unit_class(self.1, node) as i32 <= 0).then_some(notice)
+    }
+    fn refund(&mut self, node: u64) {
+        self.0.refund_technology(self.1, node, 1.);
+    }
+    fn remove_started(&mut self) {
+        self.0.write_record(self.1, Change::Field(Field::RemoveProduction(0)));
+    }
+}
+
+enum ProductionPhase {
+    Start,
+    Refund(u64),
+    SetTime(ProductionTime),
+    RemoveStarted,
+}
+
+enum ProductionPause {
+    Notice(ProductionNotice, ProductionPhase),
+    Play { technology: i64, time: ProductionTime, citizen: bool },
+}
+
+impl ProductionPhase {
+    /// An unavailable entry is removed before notifying and refunded afterwards,
+    /// including the last entry. Only recheck Built once an available item is found.
+    fn advance(mut self, records: &mut impl ProductionRecords) -> Option<ProductionPause> {
         loop {
-            // every dropped entry is refunded, the last one too
-            edit_production(h, unit, node, Field::RemoveProduction(0));
-            h.refund_technology(unit, node, 1.0);
-            let Some(next) = h.read_record(unit, ProductionFront::AfterRefund) else { return };
-            if next.available {
-                break;
+            let front = match self {
+                Self::Start => {
+                    let front = records.read(ProductionFront::Start)?;
+                    if front.available {
+                        let product = records.admit(&front)?;
+                        return Some(ProductionPause::Play {
+                            technology: front.tech,
+                            time: ProductionTime { node: front.node, flags: front.flags, scale: product.scale },
+                            citizen: product.citizen,
+                        });
+                    }
+                    front
+                }
+                Self::Refund(node) => {
+                    records.refund(node);
+                    let next = records.read(ProductionFront::AfterRefund)?;
+                    if next.available {
+                        self = Self::Start;
+                        continue;
+                    }
+                    next
+                }
+                Self::SetTime(time) => {
+                    let duration = records.read(time);
+                    if let Some(notice) = records.edit(time.node, Field::ProductionTime(duration)) {
+                        return Some(ProductionPause::Notice(notice, Self::RemoveStarted));
+                    }
+                    records.remove_started();
+                    return None;
+                }
+                Self::RemoveStarted => {
+                    records.remove_started();
+                    return None;
+                }
+            };
+            self = Self::Refund(front.node);
+            if let Some(notice) = records.edit(front.node, Field::RemoveProduction(0)) {
+                return Some(ProductionPause::Notice(notice, self));
             }
-            node = next.node;
         }
+    }
+}
+
+/// `StartProduction()`: leave the world before drawing, playing research
+/// media or notifying the UI. Resume against the queue those callbacks left.
+pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    let mut phase = ProductionPhase::Start;
+    loop {
+        #[cfg(not(test))]
+        let (action, pinned) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+            let action = phase.advance(&mut step);
+            let pinned = matches!(action, Some(ProductionPause::Play { citizen: true, .. }))
+                .then(|| step.world.shared.random.clone());
+            (action, pinned)
+        });
+        #[cfg(test)]
+        let action = phase.advance(&mut (&mut *h, unit));
+        phase = match action {
+            None => return,
+            Some(ProductionPause::Notice(notice, next)) => {
+                h.post_jit(notice);
+                next
+            }
+            Some(ProductionPause::Play { mut technology, time, citizen }) => {
+                if citizen {
+                    #[cfg(not(test))]
+                    let draw =
+                        h.world_owner().gameplay_random().or(pinned.as_deref()).expect("citizen stream").generate();
+                    #[cfg(test)]
+                    let draw =
+                        f32::from_bits(h.record(super::cu_records::Trace::Random, unit, 0, 0, 0, &mut [0.; 4]) as u32);
+                    if draw >= 0.5 {
+                        if let Some(female) = h.read_record(unit, FemaleCitizen) {
+                            technology = female;
+                        }
+                    }
+                }
+                h.play_effect(unit, technology);
+                ProductionPhase::SetTime(time)
+            }
+        };
     }
 }
 
@@ -2245,13 +2329,19 @@ impl RecordQuery for InsuranceQuote {
 }
 
 pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
-    let Some((player, node, before)) = h.read_record(unit, InsuranceQuote) else { return };
-    h.refund_technology(unit, node, fraction);
+    #[cfg(test)]
+    let (player, before) = {
+        let Some((player, node, before)) = h.read_record(unit, InsuranceQuote) else { return };
+        h.refund_technology(unit, node, fraction);
+        (player, before)
+    };
     #[cfg(not(test))]
     let player = {
         let owner = h.world_owner();
         let Some((player, target)) = super::step::UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
+            let (player, node, before) = InsuranceQuote.resolve(world, unit)?;
+            refund_order(world, unit, node, fraction);
             before.credit(world, player);
             let owner = crate::units::rec::player_handle_in(
                 world,
