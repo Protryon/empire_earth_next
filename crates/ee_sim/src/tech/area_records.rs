@@ -559,8 +559,7 @@ impl AreaRecords {
         self.manager.lock().unwrap().mTemplates.get(index as usize).copied().flatten()
     }
 
-    #[cfg(not(test))]
-    pub fn template_media(&self, owner: &dyn crate::world::game_hooks::GameWorld, index: u32, load: bool) {
+    pub(crate) fn template_media(&self, owner: &dyn crate::world::game_hooks::GameWorld, index: u32, load: bool) {
         self.visit_template(index, load, |asset| asset.apply(owner, self));
     }
 
