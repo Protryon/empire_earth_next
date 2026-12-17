@@ -12,8 +12,9 @@ pub(crate) use stubs::*;
 mod stubs {
 
     use super::super::P;
+    use ee_base::fs::FileHandle;
 
-    pub(crate) fn data_path_find_file(_: P, _: &mut P) -> i32 {
+    pub(crate) fn data_path_find_file(_: P, _: &mut FileHandle) -> i32 {
         0
     }
     pub(crate) fn st_player_is_local_name(_: P) -> bool {
@@ -98,7 +99,8 @@ mod imp {
     use core::ffi::c_void;
     use core::ptr::addr_of;
 
-    use ee_base::fs::spec::{EeFsString, TempSpec};
+    use ee_base::fs::spec::TempSpec;
+    use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::{RawGx, RawHost};
 
@@ -128,7 +130,7 @@ mod imp {
         core::ptr::with_exposed_provenance(h)
     }
 
-    fn startup(directory: bool) -> EeFsString {
+    fn startup(directory: bool) -> UString {
         startup_path(directory)
     }
 
@@ -141,7 +143,7 @@ mod imp {
     }
 
     enum AppCmd<'a> {
-        DataPathFindFile(P, &'a mut P),
+        DataPathFindFile(P, &'a mut FileHandle),
         StPlayerIsLocalName(P),
         MessageShowError(P, P),
         WindowResize(u32, u32),
@@ -177,12 +179,12 @@ mod imp {
                     let name = ee_base::ustring::UString::from_bytes(&wstr::bytes(name_h));
                     let mut dir = TempSpec::startup();
                     let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut dir.0))
-                        .unwrap_or(Err(ee_base::fs::status::NOT_FOUND));
+                        .unwrap_or(Err(ee_base::fs::Error::NotFound));
                     let (spec, r) = match found {
-                        Ok(found) => (found.into_handle().raw(), ee_base::fs::status::OK),
-                        Err(status) => (0, status),
+                        Ok(found) => (found.into_handle(), 0),
+                        Err(error) => (FileHandle::NULL, error.code()),
                     };
-                    *out = spec as P;
+                    *out = spec;
                     r as i64
                 }
                 AppCmd::StPlayerIsLocalName(pl) => {
@@ -307,12 +309,11 @@ mod imp {
                     let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
                     let pref =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
-                    let a_ptr = (*rname).as_ptr();
-                    let b_ptr = (*pref).as_ptr();
-                    let eq = if a_ptr.is_null() || b_ptr.is_null() {
-                        a_ptr.is_null() && b_ptr.is_null()
+                    let (a, b) = (&*rname, &*pref);
+                    let eq = if a.is_allocated() && b.is_allocated() {
+                        a.bytes() == b.bytes()
                     } else {
-                        (*rname).bytes() == (*pref).bytes()
+                        !a.is_allocated() && !b.is_allocated()
                     };
                     i64::from(eq)
                 }
@@ -322,7 +323,7 @@ mod imp {
                     let win_rust = game_window_rust();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
-                        return ee_base::fs::status::NOT_FOUND as i64;
+                        return ee_base::fs::Error::NotFound.code() as i64;
                     };
                     (*dx7).activate_screen(
                         sid,
@@ -394,7 +395,7 @@ mod imp {
         }
     }
 
-    pub(crate) fn data_path_find_file(name: P, out: &mut P) -> i32 {
+    pub(crate) fn data_path_find_file(name: P, out: &mut FileHandle) -> i32 {
         exec(AppCmd::DataPathFindFile(name, out)) as i32
     }
     pub(crate) fn st_player_is_local_name(pl: P) -> bool {
@@ -461,7 +462,10 @@ mod imp {
         owner: &'static crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        g::set!(gDataPreLoading, crate::preload::ee_preload_construct(owner, shared, 0));
+        g::set!(
+            gDataPreLoading,
+            crate::preload::ee_preload_construct(owner, shared, ee_base::ts::ThreadPriority::Normal)
+        );
     }
     pub(crate) fn preload_delete(preload: &ee_sim::world::preload::PreloadQueue) {
         exec(AppCmd::PreloadDelete(preload));
@@ -552,7 +556,7 @@ mod imp {
             g::get!(gRasterizer) as usize,
             sid,
             g::get!(gMouse) as usize,
-            0,
+            ee_base::ts::ThreadPriority::Normal,
         );
         g::set!(gGraphics, obj.cast());
     }

@@ -896,7 +896,7 @@ pub fn ee_gamecpp_fx_weapon_point(
 
 /// The initialized contents before the effects capture rewinds or frees its file.
 pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void) -> Vec<u8> {
-    super::with_mem_bytes(file as P, <[u8]>::to_vec)
+    super::with_mem_bytes(super::fx_world::handle(file), <[u8]>::to_vec)
 }
 
 #[cfg(test)]

@@ -401,7 +401,7 @@ fn list_with_extension(path: &FsPath, extension: &[u8], files: &mut FsNameList) 
     pattern.extend(extension.iter().copied().take_while(|&b| b != 0));
     let pattern = std::ffi::CString::new(pattern).expect("extension ends before its first NUL");
     files.clear();
-    path.list_into(&pattern, files);
+    let _ = path.list_into(&pattern, files);
 }
 
 pub(crate) fn cem_files_clear() {

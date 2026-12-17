@@ -1,5 +1,7 @@
 # Borrow the World at simulation phase boundaries
 
+See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
+
 Decision adopted after round 80 on `rust`, 2026-12-16. This supersedes
 the migration strategy in [World threading](world-threading-plan.md).
 The [handoff](ee-sim-handoff.md) tracks checkpoints and verification.

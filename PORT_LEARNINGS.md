@@ -2090,7 +2090,7 @@ Rust functions with the same names; `GX.cpp` keeps the `/include` pragmas that h
 - **`FSMemoryFile(inData, inLength, ...)` now copies** the caller's `new[]` buffer into Rust's and frees it at once: the
   only callers hand their buffer over (`EEDataTextFile`, `GEOpenFormatsFile`), and the one copy is short against the
   conversion that made the bytes.
-- **FSChunk's state is an embedded POD** (`EeFsChunk`, cbindgen emits the struct, `FSChunk.h` includes `rust/ee_rust.h`):
+- **FSChunk's state is an embedded POD** (`Chunk`, cbindgen emits the struct, `FSChunk.h` includes `rust/ee_rust.h`):
   an implicit `FSChunk` copy (a `std::vector<FSChunk>` needs one to exist) still copies the fields, not a Rust pointer.
 - **The FAT and tag maps are BTreeMaps** with the C++ orders: FAT keys byte order (strcmp, unsigned), tags through
   `PlatMbsCmp`; `std::map::insert` becomes `entry().or_insert` (an existing name keeps its entry).
@@ -19232,7 +19232,7 @@ Round 5 of the Low-Level Engine lane (rounds 1-4 above). Net C++ over src + incl
   classes keep their vtables (`FSMemoryFile` derives from `FSFileSpec` and overrides most virtuals) and their members
   (three `UString`s, the access, version and open flag, the handle and the stream; `sizeof(FSFileSpec)` is in every
   embedding class), and each member is one line handing the object, from its vtable pointer on, to Rust as an
-  `EeFsSpec` (`EeFsString` mirrors a `UString` member: its vtable pointer, then round 4's `EeUString`).
+  `FileSpec` (`UString` mirrors a `UString` member: its vtable pointer, then round 4's `EeUString`).
   `static_assert`s pin the size and five offsets. The strings are worked through `ee_ustring`'s record functions in
   the original's order (an `operator+` is a fresh record, `operator=` an assignment), so capacities and the bytes past
   a terminator are the original's; every platform call is the original's, in its order, with the same native errors.
@@ -19259,7 +19259,7 @@ Round 5 of the Low-Level Engine lane (rounds 1-4 above). Net C++ over src + incl
   recursion, or a name list; compressed lengths, offsets, the write and the reopen check with the original's
   verifications), `ExtractAll` (its progress lines through a CR LF text-mode writer, as the C runtime's stdout wrote
   them), `SetArchive`, assignment, copy. The archive file is a by-value `FSFileSpec`: its calls are `spec.rs`'s; the
-  compression's memory files are Rust `EeFsMemFile`s. Stays C++: `GetTag`, `SetTag`, `ListFiles` (they fill a
+  compression's memory files are Rust `MemoryBuffer`s. Stays C++: `GetTag`, `SetTag`, `ListFiles` (they fill a
   `UWideString` and a `std::set` through the table's sinks), `FindFile`'s `new FSMemoryFile`.
 - **FSPath's searches in Rust** (`path.rs`): `FindFile` (directories first, each through a copy of its spec, then the
   archives with the name lower-cased) and `ListFiles`' directory walk run over the vectors' element arrays. The
@@ -35842,7 +35842,7 @@ handle the next statement takes.
   citizen and naval citizen: both searches run first, as the original's two locals, then the tests.
 - **cbindgen renames are global, again**: a `pub type Version = i64` in the capture module rewrote another crate's
   header (`struct Version;` appeared in won_net/adminop.h). Prefix every exported type (`EeScenarioCapVersion`).
-- **A memory file the record hashes can be Rust's**: `FSMemoryFile(EeFsMemFile*, false)` wraps a Rust-owned state,
+- **A memory file the record hashes can be Rust's**: `FSMemoryFile(MemoryBuffer*, false)` wraps a Rust-owned state,
   so the capture's saves write into a Rust file whose bytes Rust hashes, and the C++ statement is one `new`.
 - **The float math moves with its exact operations**: `GERectangle(point, w, h)` is `right = left + (w - 1)`;
   `GEVector::Normalize` and `UMArcTan2` are ee_base's (the C++ inlines call the same Rust), so the aircraft heading
@@ -43879,7 +43879,7 @@ lines deleted: 159 (tests/input/is_system_golden.cpp, retired). The target was n
   (`mState`) to its Rust-owned record (`EeUString`, `EeUWideString`, opaque to C++ now); every member is a Rust call
   (ee_base ustring handle.rs: `ee_ustring_new*`, `ee_uwstring_new*`, `*_blank`, `*_delete`, `*_text`, `*_length`).
   No vtable: sizeof 24/32 -> 8. Rust sees a C++ string as `EeUStringObj` / `EeUWideStringObj` (`rec`, `string()`,
-  `bytes()`, `from_bytes`, `free`); `EeFsString`, cppobj's `CppUString`/`CppUWideString` and hud_direct's `CppWide` are
+  `bytes()`, `from_bytes`, `free`); `UString`, cppobj's `CppUString`/`CppUWideString` and hud_direct's `CppWide` are
   those types. Committed alone (a8bacc452 UString, 9606ac3e5 UWideString) so the next rounds can build on them.
   The record keeps the original's buffer, lengths and capacity rules (the goldens of round 4 still hold); its buffer
   is a Rust allocation C++ formats into (`sprintf`, `Load`), which is why it is bytes and not a `String`.
@@ -45036,7 +45036,7 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
 - A chunk kind that becomes a Rust allocation (`Box`) must be one on every path that makes it: the save's chunk
   list, `CreateDefault`, and the FSPersistentList prototypes EERegisterPersistents registers (FSPersistentList's
   Shutdown deletes those through the same Rust delete). The prototypes now go through one `PersistRegister` case.
-- `FSChunk` needs no C++ object for a save or load: its state `EeFsChunk` and the `ee_fs_chunk_*` functions are
+- `FSChunk` needs no C++ object for a save or load: its state `Chunk` and the `ee_fs_chunk_*` functions are
   enough (kFSCppCalls is registered by the prototypes' registration at start-up).
 
 ## The game core lane, round 24: EEMessage.cpp, EEServer.cpp and EEGameLog.cpp deleted; FSFile, UIFormManager and the FSRestorable managers without a vtable (branch rust-core24, 2026-11-30)
@@ -45281,7 +45281,7 @@ layout +1, Rust +1,747. Short of the brief's -1,500. The vtable census: 32 hiera
 |---|---|---|
 | EEGameOps.cpp (203 cases) | deleted | A: 138 cases in gamecpp gameops_direct.rs (hf/hd answer an op in Rust before the C++); B: 77 calamity cases (EEContagionFunctor a Rust struct; EECalamity, EECalamityClass Rust-made; EECalamityManager's vectors Rust arrays; EECalamityUpdateHost a Rust struct; two headers gone); lead: the picker and the class media; VecUnitsNew/Delete moved with the entry (units' wall gate vector) |
 | the 59 parked cases | 39 answered, 20 left | storms (EEEMStorm.h gone), ambient sounds' list, the physics server deque, the id vectors, the unit forwards, TrimAutoSaves, CxQueueGoal |
-| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and EeFsArchiveObj lost their vtable word; four global storages shrank |
+| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and ArchiveFile lost their vtable word; four global storages shrank |
 | EEComputerPlayerBehaviorTable | deleted | an empty class whose global nothing read |
 | UI controls' dynamic_casts | by kind | `UIControlAs<T>(control, kind)` (lle/UIControl.h); the fixture's six kind tests in Rust (ee_ui direct.rs `control_is`) |
 
@@ -45296,7 +45296,7 @@ What the round learned:
   enum or record change.
 - **A constructor that leaves a record base unset needs Rust to zero the new member** (fork C): the storm list's new
   member held garbage; oracle seeds 2 and 4 crashed until `ee_gamecpp_env_init` zeroed it.
-- **A test record literal names every field**: removing EeFsArchiveObj's vtable word broke a unit test in path_obj.rs that
+- **A test record literal names every field**: removing ArchiveFile's vtable word broke a unit test in path_obj.rs that
   the game build never compiles; only the rust gate found it.
 - **The merge of origin/rust converted files' line endings both ways**: EESaveLoad.cpp, EEPlayer.cpp and
   EECivilizationBuilder.cpp conflicted as whole files; `git diff --ignore-cr-at-eol` showed the real one-line changes,

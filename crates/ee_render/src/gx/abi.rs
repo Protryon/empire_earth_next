@@ -149,23 +149,6 @@ pub struct GxRect {
     pub y2: i32,
 }
 
-/// cbindgen:ignore
-#[cfg(test)]
-/// `platform/PlatFont.h`'s `PlatFontTarget`.
-#[derive(Clone, Copy, Debug)]
-pub struct PlatFontTarget {
-    pub mPixels: *mut c_void,
-    pub mPitch: i32,
-    pub mWidth: i32,
-    pub mHeight: i32,
-    pub mFlags: u32,
-    pub mScale: f32,
-}
-
-/// cbindgen:ignore
-/// `PLAT_FONT_TARGET_PREMULTIPLIED`.
-pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
-
 pub use ee_base::plat_ui::window::{NativeKind, NativeWindow};
 
 #[cfg(test)]

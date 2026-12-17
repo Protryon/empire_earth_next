@@ -2,6 +2,7 @@
 //! Tests use a recording fake generated from the same list of signatures.
 
 use core::fmt;
+use ee_base::fs::FileHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
@@ -145,6 +146,7 @@ macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
 plain_args!(
+    FileHandle,
     u8,
     u32,
     i32,
@@ -240,6 +242,12 @@ macro_rules! rets {
     ($($t:ty),*) => { $(impl ShimRet for $t { fn from_fake(v: i64) -> Self { v as $t } })* };
 }
 rets!(u8, u32, i32, u64, i64, usize, isize, f32);
+
+impl ShimRet for FileHandle {
+    fn from_fake(v: i64) -> Self {
+        FileHandle::from_raw(v as usize)
+    }
+}
 
 impl ShimRet for () {
     fn from_fake(_: i64) -> Self {}
@@ -1759,9 +1767,9 @@ shims! {
     fn hk_target_x() -> f32 = es_direct::hk_target_x;
     fn hk_target_y() -> f32 = es_direct::hk_target_y;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
-    fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
-    fn cl_read_string(file: usize) -> i32 = es_direct::cl_read_string;
-    fn cl_read_colour(file: usize) -> i32 = es_direct::cl_read_colour;
+    fn cl_read_ulong(file: FileHandle, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
+    fn cl_read_string(file: FileHandle) -> i32 = es_direct::cl_read_string;
+    fn cl_read_colour(file: FileHandle) -> i32 = es_direct::cl_read_colour;
     fn cl_string(text: EeScreensShimOut) = str_direct::cl_string;
     fn cl_red() -> f32 = es_direct::cl_red;
     fn cl_green() -> f32 = es_direct::cl_green;
@@ -1769,9 +1777,9 @@ shims! {
     fn cl_set_red(v: f32) = es_direct::cl_set_red;
     fn cl_set_green(v: f32) = es_direct::cl_set_green;
     fn cl_set_blue(v: f32) = es_direct::cl_set_blue;
-    fn cl_write_ulong(file: usize, value: u32) -> i32 = es_direct::cl_write_ulong;
-    fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 = es_direct::cl_write_string;
-    fn cl_write_colour(file: usize) -> i32 = es_direct::cl_write_colour;
+    fn cl_write_ulong(file: FileHandle, value: u32) -> i32 = es_direct::cl_write_ulong;
+    fn cl_write_string(file: FileHandle, text: EeScreensShimText) -> i32 = es_direct::cl_write_string;
+    fn cl_write_colour(file: FileHandle) -> i32 = es_direct::cl_write_colour;
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
     fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;
     fn cbh_string_load(id: u32) -> i32 = str_direct::cbh_string_load;
@@ -2013,8 +2021,8 @@ shims! {
     fn disp_current_bits(screen: u32) -> u64 = es_direct::disp_current_bits;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
     // the status button's bodies (hud_more.rs, UI lane round 13)
-    fn mff_read_bool(file: usize, field: &mut bool) -> i64 = ui15a_direct::mff_read_bool;
-    fn mff_write_bool(file: usize, value: bool) -> i64 = ui15a_direct::mff_write_bool;
+    fn mff_read_bool(file: FileHandle, field: &mut bool) -> i64 = ui15a_direct::mff_read_bool;
+    fn mff_write_bool(file: FileHandle, value: bool) -> i64 = ui15a_direct::mff_write_bool;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: u32, reference: bool) = str_direct::uh_translate;
     fn uh_comms_started() -> bool = es_direct::uh_comms_started;
@@ -2075,16 +2083,16 @@ shims! {
     fn aes_clear_effects() = [owner, records] civ_direct::aes_clear_effects;
     fn aes_add_active(effect: usize) = [records] civ_direct::aes_add_active;
     fn aes_debug_lost(count: u64) = ae_direct::aes_debug_lost;
-    fn aes_file_open(file: usize) = ae_direct::aes_file_open;
-    fn aes_file_read_count(file: usize, count: EeScreensShimULongOut) -> i32 = ae_direct::aes_file_read_count;
+    fn aes_file_open(file: FileHandle) = ae_direct::aes_file_open;
+    fn aes_file_read_count(file: FileHandle, count: EeScreensShimULongOut) -> i32 = ae_direct::aes_file_read_count;
     fn aes_data_clear() = ae_direct::aes_data_clear;
-    fn aes_data_read(file: usize) -> i32 = ae_direct::aes_data_read;
+    fn aes_data_read(file: FileHandle) -> i32 = ae_direct::aes_data_read;
     fn aes_data_id() -> i64 = ae_direct::aes_data_id;
     fn aes_template_new() -> usize = [records] ae_direct::aes_template_new;
     fn aes_template_init(t: usize) -> bool = [records] ae_direct::aes_template_init;
     fn aes_template_error() = ae_direct::aes_template_error;
     fn aes_templates_push(manager: usize, t: usize) = [records] ae_direct::aes_templates_push;
-    fn aes_file_close(file: usize) = ae_direct::aes_file_close;
+    fn aes_file_close(file: FileHandle) = ae_direct::aes_file_close;
     fn aem_manager() -> usize = [records] ae_direct::aem_manager;
     fn ael_count(list: EffectList) -> usize = [owner] ae_direct::ael_count;
     fn ael_at(list: EffectList, index: usize) -> usize = [owner] ae_direct::ael_at;

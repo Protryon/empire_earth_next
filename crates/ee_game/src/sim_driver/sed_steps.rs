@@ -437,22 +437,24 @@ pub fn elevation_heights(width: i32, height: i32) -> Vec<i16> {
 }
 
 /// An elevation file pair: NAME.txt holds "W H", NAME.dat W x H shorts.
-fn write_elevation_file(owner: &crate::sim_world::WorldCell, name: &str, width: i32, height: i32) {
+fn write_elevation_file(name: &str, width: i32, height: i32) {
     const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
-    let dir = x::spec_in(owner, DIRECTORY);
-    ee_base::fs::FileHandle::from_raw(dir).with(|f| f.spec_mut().create_directory());
-    gc::h(gc::O::FxFileSpecDelete, dir, &[]);
+    let dir = x::spec_in(DIRECTORY);
+    let _ = dir.with(|f| f.spec_mut().create_directory());
+    gc::file_spec_delete(dir);
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");
     for (extension, bytes) in [(".dat", data.as_slice()), (".txt", info.as_bytes())] {
-        let file = x::spec_in(owner, DIRECTORY);
-        hs(owner, O::SpecSetFile, file, &format!("{name}{extension}"));
+        let file = x::spec_in(DIRECTORY);
+        gc::server_direct::file_set_file(file, format!("{name}{extension}").as_bytes());
         gc::spec_create(file);
-        if h(owner, O::SpecOpenWrite, file, &[]) == 0 {
-            ee_base::fs::FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().write_bytes(bytes));
-            crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
+        if file.open(2).is_ok() {
+            file.with(|f| {
+                let _ = f.as_file_mut().write(bytes);
+            });
+            let _ = file.close();
         }
-        gc::h(gc::O::FxFileSpecDelete, file, &[]);
+        gc::file_spec_delete(file);
     }
 }
 
@@ -701,14 +703,14 @@ fn with_command(
             // savefile NAME: the body of the quick save NAME
             let name = x::hts(target().0, O::SaveTextName, 0, 1, &format!("EEQuickSave{w1}"));
             out.push(format!("savefile {w1}"));
-            d::file_digest(target().0, &name, out);
+            d::file_digest(&name, out);
         }),
         "elevfile" => Box::new(|out: &mut Vec<String>| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
             if w1 == "-" {
                 return x::pick_map(0x75, 0);
             }
-            write_elevation_file(target().0, w1, l(2), l(3));
+            write_elevation_file(w1, l(2), l(3));
             let found = x::select_elevation_file(w1);
             // kSEMapWaterCutoff, kSEMapWaterDepth, kSEMapLandHeight, kSEMapLandCutoff
             for (i, id) in [0x7d, 0x7c, 0x79, 0x78].into_iter().enumerate() {
@@ -841,7 +843,7 @@ fn with_command(
         "editorsave" => Box::new(|out: &mut Vec<String>| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
             out.push("editorsave".into());
-            d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0), out);
+            d::file_digest(&ht(target().0, O::EditorSaveName, 0, 0), out);
         }),
         "trigger" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_SHOW_TAB, (0x7d0 + l(1)) as u32)),
         "newentry" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_NEW_ENTRY, 0)),
