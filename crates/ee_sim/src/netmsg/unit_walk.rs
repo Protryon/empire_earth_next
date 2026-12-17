@@ -2,7 +2,7 @@
 //! Keep the index, never a borrow of the group, across that boundary.
 use super::*;
 
-fn supported(kind: u8) -> bool {
+pub(super) fn supported(kind: u8) -> bool {
     matches!(
         kind,
         t::DISBAND
@@ -244,39 +244,45 @@ pub(super) fn live<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, kind: u8) -> bo
 }
 
 #[cfg(not(test))]
-pub(super) fn replay(store: &crate::world::game_hooks::WorldStore, slot: u8, record: &Record<'_>) -> bool {
-    if !supported(record.message_type) {
-        return false;
-    }
-    let Some((mut orders, mut pending)) = store.inspect(|world| {
+pub(super) struct ReplayOrders {
+    orders: Orders,
+    first: Action,
+}
+
+#[cfg(not(test))]
+impl ReplayOrders {
+    pub(super) fn begin(world: &crate::World, slot: u8, record: &Record<'_>) -> Option<Self> {
         let selection = if record.message_type == t::SCRAMBLE_AIRCRAFT {
             (0, 0)
         } else {
             let p = command_sender(world, slot)?;
             (p.as_handle(), p.objects.mActiveGroup.raw() as u64)
         };
-        Orders::start(&mut View(world), record, selection, PlacementMap::Active)
-    }) else {
-        return true;
-    };
-    while let Some(action) = pending {
-        if let Action::Run(step) | Action::Research(step) = action {
-            if let Some(trace) = step.trace {
-                crate::netmsg::decisions::capture_decision(
-                    &store.shared().recording,
-                    DecisionKind::DisbandRefund,
-                    &trace,
-                );
-            }
-            let unit = step.unit;
-            for command in step.commands() {
-                command.apply(store, unit);
-            }
-        }
-        if !orders.pending() {
-            break;
-        }
-        pending = store.inspect(|world| orders.next(&mut View(world)));
+        let (orders, first) = Orders::start(&mut View(world), record, selection, PlacementMap::Active)?;
+        Some(Self { orders, first: first? })
     }
-    true
+
+    pub(super) fn finish(self, store: &crate::world::game_hooks::WorldStore) {
+        let Self { mut orders, first } = self;
+        let mut pending = Some(first);
+        while let Some(action) = pending {
+            if let Action::Run(step) | Action::Research(step) = action {
+                if let Some(trace) = step.trace {
+                    crate::netmsg::decisions::capture_decision(
+                        &store.shared().recording,
+                        DecisionKind::DisbandRefund,
+                        &trace,
+                    );
+                }
+                let unit = step.unit;
+                for command in step.commands() {
+                    command.apply(store, unit);
+                }
+            }
+            if !orders.pending() {
+                break;
+            }
+            pending = store.inspect(|world| orders.next(&mut View(world)));
+        }
+    }
 }
