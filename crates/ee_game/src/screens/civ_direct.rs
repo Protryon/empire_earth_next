@@ -10,7 +10,6 @@ use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
-use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
@@ -154,11 +153,6 @@ pub(crate) fn civh_next_unit(unit: usize) -> usize {
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
 
-/// `gWorld.mInCinematic`.
-pub(crate) fn aeh_in_cinematic() -> bool {
-    dispatch(|screen| screen.in_cinematic())
-}
-
 /// Resolve both published slots together. Allied and enemy flags can be
 /// independent, including while a game is being loaded.
 pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
@@ -208,16 +202,6 @@ pub(crate) fn aeh_planet(carrier: usize) -> i32 {
 /// `t->mHitPoints`.
 pub(crate) fn aeh_hit_points(t: usize) -> i32 {
     with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.unit.mHitPoints as i32)).unwrap_or(0)
-}
-
-/// `t->mStats->mMaxHitPoints`.
-pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
-    with_screen_owner(|owner| {
-        read_unit_in(owner, UnitKey::Handle(t), |w, u| {
-            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32)
-        })
-    })
-    .unwrap_or(0)
 }
 
 /// `owner->mStats->mAreaEffectScale`.
@@ -290,11 +274,6 @@ pub(crate) fn aes_set_x(records: &AreaRecords, effect: usize, v: f32) {
 /// `effect->mLocation.mY = v`.
 pub(crate) fn aes_set_y(records: &AreaRecords, effect: usize, v: f32) {
     records.effects.update(effect, |e| e.fields.mLocation.y = v);
-}
-
-/// `effect->mLocation = GE2DPoint(x, y)`.
-pub(crate) fn ael_set_location(records: &AreaRecords, effect: usize, x: f32, y: f32) {
-    records.effects.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
 }
 
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
