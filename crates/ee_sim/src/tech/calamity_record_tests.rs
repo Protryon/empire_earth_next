@@ -547,3 +547,29 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     db.clear_active();
     assert_eq!(db.active_count(), 0);
 }
+
+#[test]
+fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::outputs::Output;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    map.set_grid_slot(0, 0, Some(0));
+    world.install_map(map);
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { handle: 53, kind: kind::SPECIAL_LOCATION, ..Default::default() })]);
+    recorded_on("queued special", db.recording.clone(), |_| {
+        let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
+        assert!(order.issue(&mut world).accepted());
+        let Some(Output::ObserveCalamity(observation)) = world.take_outputs().unwrap().pop() else {
+            panic!("missing special observation")
+        };
+        assert_eq!(observation.active(&db), Some((db.active_handle(0).unwrap(), 0)));
+        world.clear();
+        assert!(observation.active(&db).is_none());
+    });
+}

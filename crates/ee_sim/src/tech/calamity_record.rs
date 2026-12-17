@@ -354,8 +354,10 @@ pub struct CastObservation {
 
 impl CastObservation {
     pub fn active(&self, db: &Calamities) -> Option<(usize, u32)> {
-        self.start.request(db)?;
-        self.active
+        let (_, class, _) = self.start.request(db)?;
+        let (handle, slot) = self.active?;
+        let (current, _, _, links) = db.order(slot as usize)?;
+        (current == handle && links.mClass as u64 == class).then_some((handle, slot))
     }
     pub fn record_start(&self, db: &Calamities, fields: &EeCalamityFields) {
         if let Some((row, _, _)) = self.start.request(db) {
@@ -849,6 +851,13 @@ impl Calamities {
 
     pub fn remove_active(&self, index: usize) {
         self.active.write().unwrap().remove(index);
+    }
+
+    /// Wholesale World::clear drains the whole arena, including all holders.
+    /// Forget links into it without running final releases during the borrow.
+    /// Legacy boxes remain the responsibility of the game teardown.
+    pub(crate) fn discard_orders(&self) {
+        self.active.write().unwrap().retain(|record| record.owned.is_none());
     }
 
     pub fn clear_active(&self) {

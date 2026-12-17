@@ -173,3 +173,17 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.store.shared().environment.calamities.destroy_orders(&second.store);
     second.check(0, true, [1; 3]);
 }
+
+#[test]
+fn clearing_a_match_discards_unexpired_orders_before_reusing_the_arena() {
+    let session = Session::new(PRICE, true);
+    let db = session.store.shared().environment.calamities.clone();
+    session.issue(PART, true);
+    session.check(0, true, [2, 1, 2]);
+    let mut tick = CalamityTick::begin(&db, 16.);
+    session.store.update(World::clear);
+    assert_eq!(db.active_count(), 0);
+    assert_eq!(db.class_count(), 1);
+    assert!(tick.advance(&session.store).is_none());
+    session.store.inspect(|world| assert_eq!(world.unit_count(), 0));
+}
