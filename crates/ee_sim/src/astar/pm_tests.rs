@@ -350,6 +350,24 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
     let probe = Probe { owner: cell.clone(), writes: AtomicUsize::new(0) };
     let request = request::new(cell.as_ref(), 1, 1, [1, 2], [2, 3], &[false; 17]);
     with_manager(&probe, |m, host| {
+        use crate::astar::path_search::{bounded_handle, Bounded};
+        let owner: &dyn GameWorld = cell.as_ref();
+        let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        for reset in [true, false] {
+            host.prepare_bounded(17);
+            host.bind_bounded(unit, 1, None, None);
+            assert_eq!(owner.inspect(|world| world.units().holders(id)), Some(2));
+            probe.writes.store(0, Ordering::Relaxed);
+            if reset {
+                m.reset(host);
+            } else {
+                m.clear(host);
+            }
+            assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+            assert_eq!(owner.inspect(|world| world.units().holders(id)), Some(1));
+            assert_eq!(bounded_handle(owner), 0);
+        }
+
         let tile = host.new_tile(TileSpec { map: 0x77, kind: 1 });
         let graph = host.new_graph(1, 5);
         m.retire_machine(host, Queue::Tile, tile, None);
@@ -360,7 +378,6 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
         assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
         assert!(m.spare_paths.is_empty() && m.spare_graphs.is_empty());
         assert_eq!(request::references(cell.as_ref(), request), Some(1));
-        let owner: &dyn GameWorld = cell.as_ref();
         owner.inspect(|w| {
             assert!(w.graph_searches.get(graph).is_none());
             assert_eq!(super::super::path_search::tile_info_in(w, tile, false).machine_type, 0);
