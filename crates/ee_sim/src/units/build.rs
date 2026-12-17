@@ -207,32 +207,73 @@ impl BuildIdentity {
     }
 }
 
-/// Recheck the live goal and both units after computing the work amount.
-/// Mark a new farm as paid before the payment can reenter work.
-pub struct WorkPayment {
-    goal: u64,
-    worker: u64,
-    outer: u64,
+/// The first callback is payment. A blocked site still needs a timer,
+/// while an absent target leaves the worker unchanged.
+pub struct WorkTick {
+    pub(super) goal: u64,
+    pub(super) worker: u64,
 }
-impl WorkPayment {
-    fn due(state: &Build, hit_points: i32, paid: bool) -> bool {
-        matches!(state.target_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) && hit_points == 1 && !paid
+
+pub struct PreparedWork {
+    target: u64,
+    outer: u64,
+    max: i32,
+    work: Option<WorkCredit>,
+}
+
+struct WorkCredit {
+    amount: i32,
+    node: u64,
+    repair: bool,
+    payer: Option<u64>,
+}
+
+impl super::goal_obj::GoalMutation for WorkTick {
+    type Pending = Option<PreparedWork>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let Self { goal, worker } = self;
+        let initial = state_in(world, goal);
+        let Held::Object(target) = initial.target else { return None };
+        let site = if target == 0 {
+            WorkSite::default()
+        } else {
+            let view = crate::world::UnitView::from_world_handle(world, target).expect("a unit handle");
+            super::rust_goal::work_site_in(world, &view)
+        };
+        let outer = site.outer;
+        let work = site.can_work.then(|| {
+            if !initial.worker_counted {
+                BuilderChange::Join.update(world, outer);
+            }
+            let mut state = initial;
+            let amount = BuildAmount { goal, worker, preview: false }.compute(&mut state, world);
+            GoalUpdate::Build(state).apply_in(world.goals_mut(), goal);
+            let payer = state.prepare_payment(world, worker, outer);
+            WorkCredit { amount, node: state.node, repair: state.repair, payer }
+        });
+        Some(PreparedWork { target, outer, max: site.max_hit_points, work })
     }
 }
-impl super::goal_obj::GoalMutation for WorkPayment {
-    type Pending = (Build, Option<u64>);
-    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+
+impl Build {
+    fn payment_due(&self, hit_points: i32, paid: bool) -> bool {
+        matches!(self.target_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) && hit_points == 1 && !paid
+    }
+
+    /// Mark a new farm as paid before payment can reenter work.
+    fn prepare_payment(&self, world: &mut crate::World, worker: u64, outer: u64) -> Option<u64> {
         use super::cu_records::{Change, Field};
-        let state = state_in(world, self.goal);
-        let Some(outer) = crate::world::UnitView::from_world_handle(world, self.outer) else { return (state, None) };
-        if !Self::due(&state, outer.hit_points() as i32, outer.is_complex() && outer.complex_fields().mIsPaidFor) {
-            return (state, None);
+        let building = crate::world::UnitView::from_world_handle(world, outer)?;
+        if !self
+            .payment_due(building.hit_points() as i32, building.is_complex() && building.complex_fields().mIsPaidFor)
+        {
+            return None;
         }
-        let player = crate::world::UnitView::from_world_handle(world, self.worker)
+        let player = crate::world::UnitView::from_world_handle(world, worker)
             .and_then(|u| u.player_in(world))
             .map_or(0, |p| p.handle());
-        Change::Field(Field::Paid).apply(world, self.outer);
-        (state, Some(player))
+        Change::Field(Field::Paid).apply(world, outer);
+        Some(player)
     }
 }
 
@@ -268,6 +309,15 @@ pub enum BuilderChange {
     Leave,
 }
 impl BuilderChange {
+    pub(super) fn update(self, world: &mut crate::World, unit: u64) {
+        let Some(row) = world.units_mut().get_by_handle_mut(unit) else {
+            assert!(unit == 0 || matches!(self, Self::Join), "a unit handle");
+            return;
+        };
+        let complex = row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        self.apply(&mut row.complex.mNumBuilders, complex);
+    }
+
     /// Only complex units expose their builder count. Joining always
     /// increments the destination, but leaving cannot take it below zero.
     pub(super) fn apply(self, count: &mut i32, complex: bool) -> i32 {
@@ -292,7 +342,10 @@ pub trait BuildHost: GoalHost {
     fn compute_amount(&mut self, work: BuildAmount) -> i32;
     fn schedule(&mut self, worker: u64, schedule: BuildSchedule);
     fn identity(&mut self, goal: u64) -> BuildIdentity;
+    #[cfg(test)]
     fn count_builder(&mut self, unit: u64, change: BuilderChange);
+    #[cfg(not(test))]
+    fn release_building(&mut self, target: u64, counted: bool);
     /// `EEGetAttackPart(unit, target)`, `EEIsInWorkReach(unit, target)`
     fn attack_part(&mut self, unit: u64, target: u64) -> u64;
     fn in_work_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -326,8 +379,6 @@ pub trait BuildHost: GoalHost {
     fn build_event(&mut self, goal: u64);
     /// the computer player's build manager: `BuildingAbandoned(target)`
     fn abandon_building(&mut self, unit: u64, target: u64);
-    /// `SetCurrentPhysicsAction(action)`, `SetVelocity(0)`, no angular velocity
-    fn halt(&mut self, unit: u64, action: i64);
     /// the footprint tests of the goal's building (its player and type): `IsBuildSiteTaken`, `IsFootprintClear`,
     /// `IsSiteFreeOfUnits`
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool;
@@ -351,9 +402,7 @@ pub trait BuildHost: GoalHost {
     fn can_afford_repair(&mut self, unit: u64, outer: u64, amount: i32) -> bool;
     /// the unit's player is the player or not its enemy
     fn friendly(&mut self, player: u64, unit: u64) -> bool;
-    /// Resolve the outermost complex part, hit points and cinematic state together.
-    fn work_site(&mut self, target: u64) -> WorkSite;
-    fn payment(&mut self, work: WorkPayment) -> (Build, Option<u64>);
+    fn begin_work(&mut self, tick: WorkTick) -> Option<PreparedWork>;
     /// the player's `Pay(node, 0x20, fraction)`
     fn pay(&mut self, player: u64, node: u64, fraction: f32);
     /// the unit's `SetHitPoints`
@@ -430,10 +479,15 @@ fn destroy(goal: u64, host: &mut dyn BuildHost) {
 
 pub(super) fn release(b: Build, host: &mut dyn BuildHost) {
     if let Held::Object(t) = b.target {
-        if b.worker_counted {
-            host.count_builder(t, BuilderChange::Leave);
+        #[cfg(not(test))]
+        host.release_building(t, b.worker_counted);
+        #[cfg(test)]
+        {
+            if b.worker_counted {
+                host.count_builder(t, BuilderChange::Leave);
+            }
+            host.dereference(t);
         }
-        host.dereference(t);
     }
 }
 
@@ -613,9 +667,17 @@ trait Construction {
     fn build_time(&self, node: u64) -> i32;
     fn timer(&mut self, worker: u64, time: i32);
     fn production(&mut self, worker: u64, time: i32);
+    fn stop_for_work(&mut self, worker: u64, building: bool);
 }
 
 impl Construction for crate::World {
+    fn stop_for_work(&mut self, worker: u64, building: bool) {
+        let mut step = super::step::UnitStep::for_tick(self, worker);
+        if building {
+            step.drop_path();
+        }
+        step.halt_goal(if building { 6 } else { 3 });
+    }
     fn fields(&mut self, unit: u64) -> EeUnitsBuildUnit {
         if unit == 0 {
             return EeUnitsBuildUnit::default();
@@ -704,6 +766,7 @@ impl BuildAmount {
 /// the end of a tick only successful work updates production, then all
 /// workers reset their timer from the post-payment records.
 pub enum BuildSchedule {
+    WaitForSite,
     Begin { target: u64, complex: u64, node: u64 },
     Tick { outer: u64, paid_work: Option<u64> },
 }
@@ -711,6 +774,7 @@ pub enum BuildSchedule {
 impl BuildSchedule {
     fn apply(self, worker: u64, records: &mut impl Construction) {
         match self {
+            Self::WaitForSite => records.stop_for_work(worker, false),
             Self::Begin { target, complex, node } => {
                 let w = records.fields(worker);
                 let built = records.fields(complex).built;
@@ -724,6 +788,7 @@ impl BuildSchedule {
                     1
                 };
                 records.production(worker, time);
+                records.stop_for_work(worker, true);
             }
             Self::Tick { outer, paid_work } => {
                 let building = records.fields(outer);
@@ -871,13 +936,11 @@ fn begin_building(goal: u64, unit: u64, host: &mut dyn BuildHost) {
         host.deposit(unit, target);
     }
     host.schedule(unit, BuildSchedule::Begin { target: t, complex: target, node: b.node });
-    host.drop_path(unit);
-    host.halt(unit, 6);
 }
 
 /// `BeginRepair`: the unit waits for the site (animation 7) and, but at farms, units are moved off the site.
 fn begin_repair(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    host.halt(unit, 3);
+    host.schedule(unit, BuildSchedule::WaitForSite);
     host.set_animation(unit, 7);
     let t = state(host, goal).target.object();
     let u = host.build_unit(t);
@@ -969,31 +1032,26 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> b
 /// `Work`: a work tick's hit points (a repair only when affordable, paid per tick); a foundation becomes a building
 /// site; the remaining production time and the next work timer.
 pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let initial = state(host, goal);
-    let Held::Object(t) = initial.target else { return };
-    let WorkSite { outer, max_hit_points: max, can_work } = host.work_site(t);
+    let Some(PreparedWork { target: t, outer, max, work }) = host.begin_work(WorkTick { goal, worker: unit }) else {
+        return;
+    };
     let mut paid_work = None;
-    if can_work {
-        if !initial.worker_counted {
-            host.count_builder(outer, BuilderChange::Join);
-        }
-        let amount = build_amount(goal, unit, false, host);
-        let (b, payer) = host.payment(WorkPayment { goal, worker: unit, outer });
+    if let Some(WorkCredit { amount, node, repair, payer }) = work {
         if let Some(player) = payer {
-            host.pay(player, b.node, 1.0);
+            host.pay(player, node, 1.0);
         }
-        if !b.repair || host.can_afford_repair(unit, outer, amount) {
+        if !repair || host.can_afford_repair(unit, outer, amount) {
             let o = host.build_unit(outer);
             let hit_points = o.hit_points.wrapping_add(amount).min(max);
             host.set_hit_points(outer, hit_points);
             if o.foundation && hit_points > 1 {
-                host.foundation_started((outer, t), b.node);
+                host.foundation_started((outer, t), node);
             }
-            if b.repair {
+            if repair {
                 let player = host.build_unit(outer).player;
-                host.pay(player, b.node, amount as f32 / max as f32);
+                host.pay(player, node, amount as f32 / max as f32);
             }
-            paid_work = Some(b.node);
+            paid_work = Some(node);
         }
     }
     host.schedule(unit, BuildSchedule::Tick { outer, paid_work });
@@ -1494,6 +1552,13 @@ pub(crate) mod tests {
     }
 
     impl Construction for World {
+        fn stop_for_work(&mut self, worker: u64, building: bool) {
+            if building {
+                self.drop_path(worker);
+            }
+            let action = if building { 6 } else { 3 };
+            self.log.push(format!("halt {worker:x} {action}"));
+        }
         fn fields(&mut self, unit: u64) -> EeUnitsBuildUnit {
             self.build_unit(unit)
         }
@@ -1606,9 +1671,6 @@ pub(crate) mod tests {
         fn abandon_building(&mut self, u: u64, t: u64) {
             self.log.push(format!("abandoned {u:x} {t:x}"));
         }
-        fn halt(&mut self, u: u64, a: i64) {
-            self.log.push(format!("halt {u:x} {a}"));
-        }
         fn site_taken(&mut self, _t: u64, _p: u64, _k: i32) -> bool {
             true
         }
@@ -1648,25 +1710,27 @@ pub(crate) mod tests {
         fn friendly(&mut self, _p: u64, _u: u64) -> bool {
             self.friendly
         }
-        fn work_site(&mut self, target: u64) -> WorkSite {
+        fn begin_work(&mut self, tick: WorkTick) -> Option<PreparedWork> {
+            let WorkTick { goal, worker } = tick;
+            let initial = get(goal);
+            let Held::Object(target) = initial.target else { return None };
             let outer = outermost(self.build_unit(target).complex, self);
             let o = self.build_unit(outer);
-            WorkSite {
-                outer,
-                max_hit_points: o.max_hit_points,
-                can_work: o.hit_points < o.max_hit_points && !self.cinematic,
-            }
-        }
-        fn payment(&mut self, work: WorkPayment) -> (Build, Option<u64>) {
-            let state = get(work.goal);
-            let o = work.outer;
-            let outer = self.build_unit(o);
-            if !WorkPayment::due(&state, outer.hit_points, outer.paid_for) {
-                return (state, None);
-            }
-            self.unit(o).paid_for = true;
-            self.log.push(format!("paid {o:x}"));
-            (state, Some(self.build_unit(work.worker).player))
+            let max = o.max_hit_points;
+            let work = (o.hit_points < max && !self.cinematic).then(|| {
+                if !initial.worker_counted {
+                    self.count_builder(outer, BuilderChange::Join);
+                }
+                let amount = build_amount(goal, worker, false, self);
+                let state = get(goal);
+                let payer = state.payment_due(o.hit_points, o.paid_for).then(|| {
+                    self.unit(outer).paid_for = true;
+                    self.log.push(format!("paid {outer:x}"));
+                    self.build_unit(worker).player
+                });
+                WorkCredit { amount, node: state.node, repair: state.repair, payer }
+            });
+            Some(PreparedWork { target, outer, max, work })
         }
         fn pay(&mut self, p: u64, n: u64, f: f32) {
             self.log.push(format!("pay {p:x} {n:x} {f}"));
@@ -1868,10 +1932,25 @@ pub(crate) mod tests {
         let mut host = OpHost::with_owner(&table, &session);
         assert_eq!(build_amount(goal, worker, true, &mut host), 8);
         assert!(!state(&host, goal).worker_counted);
-        assert_eq!(build_amount(goal, worker, false, &mut host), 8);
-        assert!(state(&host, goal).worker_counted);
-        host.schedule(worker, BuildSchedule::Tick { outer, paid_work: None });
         host.world_owner().update(|world| {
+            world.units_mut().get_mut(id).unwrap().complex.mNumBuilders = 0;
+        });
+        let tick = host.begin_work(WorkTick { goal, worker }).unwrap();
+        assert_eq!((tick.target, tick.outer, tick.max), (target, outer, 400));
+        let credit = tick.work.unwrap();
+        assert_eq!((credit.amount, credit.payer, credit.repair), (8, None, true));
+        assert!(state(&host, goal).worker_counted);
+        host.begin_work(WorkTick { goal, worker }).unwrap();
+        host.world_owner().inspect(|world| {
+            assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);
+        });
+        host.schedule(worker, BuildSchedule::WaitForSite);
+        host.world_owner().inspect(|world| {
+            assert_eq!(world.units().get(worker_id).unwrap().complex.mCurrentPhysicsAction, 3);
+        });
+        host.schedule(worker, BuildSchedule::Begin { target, complex: outer, node: 0 });
+        host.world_owner().update(|world| {
+            assert_eq!(world.units().get(worker_id).unwrap().complex.mCurrentPhysicsAction, 6);
             let builder = &mut world.units_mut().get_mut(worker_id).unwrap().complex;
             assert_eq!(builder.mWorkTimer, 1000);
             builder.mProductionTime = 37;
@@ -1887,7 +1966,6 @@ pub(crate) mod tests {
 
     #[test]
     fn farm_payment_is_committed_before_reentry_and_uses_the_live_worker_owner() {
-        use crate::units::goal_obj::GoalMutation;
         let mut world = crate::World::new();
         let player_id = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
@@ -1908,10 +1986,9 @@ pub(crate) mod tests {
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Build(state));
         let identity = BuildIdentity::read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
         assert_eq!((identity.player, identity.target, identity.class_type, identity.node), (7, Some(62), 0, 0));
-        let payment = || WorkPayment { goal, worker, outer };
-        assert_eq!(payment().prepare_in(&mut world), (state, Some(player_handle)));
+        assert_eq!(state.prepare_payment(&mut world, worker, outer), Some(player_handle));
         assert!(world.units().get_by_handle(outer).unwrap().complex.mIsPaidFor);
-        assert_eq!(payment().prepare_in(&mut world), (state, None));
+        assert_eq!(state.prepare_payment(&mut world, worker, outer), None);
     }
 
     #[test]
