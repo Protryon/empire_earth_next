@@ -1009,15 +1009,26 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert!(world.groups().get_raw(old).is_none());
         world.player_by_handle_mut(player).unwrap().buckets[2].count = 0;
         assert!(world.units().get_by_handle(second).is_some());
-        for (expected, count) in [(11, 2), (13, 4)] {
-            let Some(RestorePause::Wait { id, group, key }) = restore.advance(world) else { panic!("unfinished path") };
-            assert_eq!((id, key), (expected + 100, expected));
-            assert_eq!(requests(world, group as G).len(), count);
-            assert_eq!(units(world, group as G), vec![unit]);
-            assert_eq!(world.snapshot(unit).active_group, group);
-            assert!(world.player_groups(player, GroupList::Running).is_empty());
-        }
+        // The first pending owner needs no pause. The second one must
+        // displace an earlier waiter before publishing this group.
+        request::register(world, 113, request::Attach::Group { group: 901, key: 7 });
+        let Some(RestorePause::Displaced(request::Attach::Group { group: 901, key: 7 })) = restore.advance(world)
+        else {
+            panic!("expected the previous owner of 113")
+        };
+        let mut waiting = request::begin_resolve(world);
+        let Some(request::Attach::Group { group, key: 11 }) = waiting.remove(&111) else {
+            panic!("first owner was not registered")
+        };
+        assert!(waiting.is_empty(), "displaced owner must see 113 absent");
+        assert_eq!(requests(world, group as G).len(), 4);
+        assert_eq!(units(world, group as G), vec![unit]);
+        assert_eq!(world.snapshot(unit).active_group, group);
+        assert!(world.player_groups(player, GroupList::Running).is_empty());
+        request::register(world, 113, request::Attach::Group { group: 902, key: 8 });
         assert!(restore.advance(world).is_none());
+        assert!(matches!(request::begin_resolve(world).remove(&113),
+            Some(request::Attach::Group { group: owner, key: 13 }) if owner == group));
         assert_eq!(world.player_groups(player, GroupList::Running).len(), 1);
         assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
         assert!(request::get_in(world, missing).is_none());
@@ -1085,7 +1096,10 @@ fn active_groups_save_load_and_restore() {
         let (header, player, [first, second]) = restore_roster(&w);
         publish_roster(&w, &header);
         let mut restore = GroupRestore::new(lists);
-        let Some(RestorePause::Wait { id: 99, group, key: 41 }) = w.update_world(|world| restore.advance(world)) else {
+        let Some(request::Attach::Group { group, key: 41 }) = w.update_world(|world| {
+            assert!(restore.advance(world).is_none());
+            request::begin_resolve(world).remove(&99)
+        }) else {
             panic!("request 99 must wait")
         };
         let r = group as G;

@@ -1299,8 +1299,6 @@ pub struct SavedGraph {
     /// -1 none
     pub unit: i32,
     pub request: Option<RequestRecord>,
-    /// the loaded request (one reference, the load's), 0 none
-    pub request_object: u64,
     /// `mL04`, tile x, y, `mL20`, `mL24`, `mL28`, `mL2C`, `mPasses`, `mL34`
     pub node: [i32; 9],
     pub g: EePathSavedGraph,
@@ -1520,55 +1518,32 @@ impl PathManager {
         }
     }
 
-    /// `LoadGraphSearches`: read now (each request made), resolved at the first tick ([`Self::resolve_graphs`]).
-    pub fn load_graph_searches(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, r: &mut dyn FileIn) -> i32 {
-        let mut searches: Vec<SavedGraph> = Vec::new();
-        let mut result = 0;
-        match r.u32() {
-            Ok(count) => {
-                for _ in 0..count {
-                    match SavedGraph::read(r) {
-                        Ok(mut s) => {
-                            if let Some(rr) = &s.request {
-                                s.request_object = request::from_record(owner, rr);
-                            }
-                            searches.push(s);
-                        }
-                        Err(e) => {
-                            result = e;
-                            break;
-                        }
-                    }
-                }
+    /// Stage plain records only. A truncated file leaves the previous
+    /// generation intact, with no transient handles or queue changes.
+    pub fn load_graph_searches(&mut self, r: &mut dyn FileIn) -> i32 {
+        let count = match r.u32() {
+            Ok(n) => n,
+            Err(e) => return e,
+        };
+        let mut searches = Vec::new();
+        for _ in 0..count {
+            match SavedGraph::read(r) {
+                Ok(s) => searches.push(s),
+                Err(e) => return e,
             }
-            Err(e) => result = e,
         }
-        if result != 0 {
-            request::release_many(owner, searches.iter().map(|s| s.request_object));
-            return result;
-        }
-        self.drop_pending(
-            searches.iter().filter(|s| s.unit != -1).map(|s| s.unit as u32).collect::<Vec<_>>().into_iter(),
-        );
-        // A previous load may never have reached its first tick. Retire
-        // those requests when scheduling the new generation's resolution.
-        let previous = std::mem::replace(&mut self.loaded_graphs, searches);
-        self.during_callback(|| request::queue_resolve(owner, previous.iter().map(|s| s.request_object), None));
+        self.drop_pending(searches.iter().filter(|s| s.unit != -1).map(|s| s.unit as u32));
+        self.loaded_graphs = searches;
         0
     }
 
     /// The loaded game's first tick (after the owners' own fix-ups): each loaded graph search back at the queue's
     /// front, its request given to the owner that waited for it; the owners whose search could not be rebuilt ask
     /// again.
-    fn resolve_graphs(
-        &mut self,
-        host: &mut dyn PathHost,
-        mut waiting: std::collections::BTreeMap<i64, request::Attach>,
-    ) {
-        let searches = std::mem::take(&mut self.loaded_graphs);
+    fn resolve_graphs(&mut self, host: &mut dyn PathHost, batch: GraphRestore) {
+        let GraphRestore { searches, mut waiting } = batch;
         let mut restored = Vec::new();
-        for s in &searches {
-            let request = s.request_object;
+        for (s, request) in searches {
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
             let walker = (s.unit != -1).then_some(s.unit as u32);
             let PathBindings { unit, goal_unit, graph_size, endpoints_present, .. } =
@@ -1835,7 +1810,7 @@ pub(crate) struct SavedSearches {
     running: Running,
     closest_tile: Option<ClosestTile>,
     recording: Arc<crate::app::capture::Recording>,
-    graphs: Option<std::collections::BTreeMap<i64, request::Attach>>,
+    graphs: Option<GraphRestore>,
 }
 
 pub(crate) fn apply_saved_running(world: &crate::World) {
@@ -1863,10 +1838,31 @@ impl SavedSearches {
     }
 }
 
+/// The manager and waiting owners are taken from one generation.
+/// Allocate the load's request references only now, in file order, before
+/// the first search can release a unit or notify an owner.
+struct GraphRestore {
+    searches: Vec<(SavedGraph, u64)>,
+    waiting: std::collections::BTreeMap<i64, request::Attach>,
+}
+
+impl GraphRestore {
+    fn take(world: &mut crate::World, manager: &mut PathManager) -> Self {
+        let searches = std::mem::take(&mut manager.loaded_graphs)
+            .into_iter()
+            .map(|search| {
+                let request = search.request.as_ref().map_or(0, |r| request::from_record_in(world, r));
+                (search, request)
+            })
+            .collect();
+        Self { searches, waiting: request::begin_resolve(world) }
+    }
+}
+
 /// Leave waiting owners in place if the manager is absent or busy.
-pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<SavedSearches>> {
+pub(crate) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<SavedSearches>> {
     let mut searches = SavedSearches::take(world)?;
-    searches.graphs = Some(request::begin_resolve(world));
+    searches.graphs = Some(GraphRestore::take(world, &mut searches.running.manager));
     Some(searches)
 }
 
@@ -2507,7 +2503,7 @@ pub fn load_part(
     let r = with_manager(owner, |m, _| match part {
         SavedPart::Running => m.load_running(&mut file),
         SavedPart::Searches => m.load_searches(&mut file),
-        SavedPart::GraphSearches => m.load_graph_searches(owner, &mut file),
+        SavedPart::GraphSearches => m.load_graph_searches(&mut file),
     })
     .unwrap_or(-1);
     if r != 0 {
@@ -2517,7 +2513,10 @@ pub fn load_part(
     let restore = match part {
         SavedPart::Running => WorldFixup::PathRunning,
         SavedPart::Searches => WorldFixup::PathSearches,
-        SavedPart::GraphSearches => return Ok(()),
+        SavedPart::GraphSearches => {
+            fixups.queue_graphs();
+            return Ok(());
+        }
     };
     fixups.queue(restore);
     Ok(())

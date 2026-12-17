@@ -175,87 +175,63 @@ pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32
 // ---- the owners waiting for their loaded requests
 
 /// The restored group holds a reference until the search resolves or fails.
-#[cfg(not(test))]
-pub(crate) struct Attach {
-    pub group: usize,
-    pub key: i64,
+pub(crate) enum Attach {
+    Group {
+        group: u64,
+        key: i64,
+    },
+    #[cfg(test)]
+    Observe(Observer),
 }
 
 #[cfg(test)]
-pub(crate) type Attach = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
+type Observer = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
 
-pub(super) fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
-    #[cfg(not(test))]
-    crate::units::group_obj::path_resolved(
-        &mut crate::units::group_host::GameGroups::for_owner(owner),
-        waiting.group as crate::units::group_obj::G,
-        waiting.key,
-        request,
-    );
-    #[cfg(test)]
-    waiting(owner, request);
+pub(crate) fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
+    match waiting {
+        Attach::Group { group, key } => crate::units::group_obj::path_resolved(
+            &mut crate::units::group_host::GameGroups::for_owner(owner),
+            group as crate::units::group_obj::G,
+            key,
+            request,
+        ),
+        #[cfg(test)]
+        Attach::Observe(observer) => observer(owner, request),
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Waits {
     awaited: BTreeMap<i64, Attach>,
-    queued: bool,
 }
 
 impl std::fmt::Debug for Waits {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Waits").field("awaited", &self.awaited.keys()).field("queued", &self.queued).finish()
+        f.debug_struct("Waits").field("awaited", &self.awaited.keys()).finish()
     }
 }
 
-/// `EEAwaitAutoPathRequest(id, attach)`: the owner of the running request `id` of a saved graph search waits for it
-/// until the loaded game's first tick (ids are unique: a second owner of one makes the first ask again).
-pub(crate) fn await_request(owner: &dyn GameWorld, id: i64, attach: Attach) {
-    queue_resolve(owner, [], Some((id, attach)));
+/// Remove a duplicate before notifying it. The displaced group can reenter
+/// pathfinding and must see the ID absent until registration resumes.
+pub(crate) fn displace(world: &mut crate::World, id: i64) -> Option<Attach> {
+    world.path_waits.awaited.remove(&id)
 }
 
-/// The graph searches' resolve queued for the loaded game's first tick, after every owner's own fix-up (once).
-pub(super) fn queue_resolve(
-    owner: &dyn GameWorld,
-    previous: impl IntoIterator<Item = u64>,
-    mut waiting: Option<(i64, Attach)>,
-) {
-    // Normally registration and scheduling share a single edit. A duplicate
-    // must first notify the displaced owner while the ID is absent. If that
-    // callback registers the same ID, the original incoming owner still wins.
-    let mut check_id = waiting.as_ref().map(|(id, _)| *id);
-    let mut previous = previous.into_iter();
-    let (fixups, _replaced) = loop {
-        let result = release_then(owner, &mut previous, |world| {
-            let waits = &mut world.path_waits;
-            if let Some(old) = check_id.take().and_then(|id| waits.awaited.remove(&id)) {
-                return Err(old);
-            }
-            let replaced = waiting.take().and_then(|(id, attach)| waits.awaited.insert(id, attach));
-            let first = !std::mem::replace(&mut waits.queued, true);
-            Ok((first.then(|| world.shared.fixups.clone()), replaced))
-        });
-        match result {
-            Ok(queued) => break queued,
-            Err(old) => resolve(owner, old, 0),
-        }
-    };
-    #[cfg(test)]
-    drop(_replaced);
-    if let Some(fixups) = fixups {
-        use crate::world::game_hooks::{LoadPhase, WorldFixup};
-        fixups.queue_at(LoadPhase::Resolve, WorldFixup::ResolveGraphs);
+pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
+    world.path_waits.awaited.insert(id, owner);
+    world.shared.fixups.queue_graphs();
+}
+
+#[cfg(test)]
+pub(super) fn await_request(owner: &dyn GameWorld, id: i64, attach: Observer) {
+    let previous = owner.update(|world| displace(world, id));
+    if let Some(previous) = previous {
+        resolve(owner, previous, 0);
     }
+    owner.update(|world| register(world, id, Attach::Observe(attach)));
 }
 
-pub(crate) fn resolve_saved(world: &mut crate::World) -> Option<Box<super::pm::SavedSearches>> {
-    world.path_waits.queued = false;
-    super::pm::prepare_graph_restore(world)
-}
-
-/// Transfer this load's waiting owners before invoking any callbacks. Owners
-/// registered during resolution wait for a subsequent pass.
-pub(super) fn begin_resolve(world: &mut crate::World) -> BTreeMap<i64, Attach> {
+pub(crate) fn begin_resolve(world: &mut crate::World) -> BTreeMap<i64, Attach> {
     std::mem::take(&mut world.path_waits.awaited)
 }
 
@@ -423,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn retiring_capture_and_saved_queues_counts_repeated_handles_and_ignores_stale_ones() {
+    fn retiring_capture_counts_repeated_handles_and_ignores_stale_ones() {
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let shared = from_record(owner, &RequestRecord::default());
         let old = from_record(owner, &RequestRecord::default());
@@ -431,9 +407,8 @@ mod tests {
         replace_reference(owner, 0, shared);
         release_many(owner, [shared, 0, shared]);
         assert_eq!(references(owner, shared), Some(1));
-        queue_resolve(owner, [old, shared, old], None);
+        release_many(owner, [old, shared, old]);
         owner.inspect(|world| {
-            assert!(world.path_waits.queued);
             assert!(get_in(world, old).is_none());
             assert!(get_in(world, shared).is_none());
         });
@@ -493,10 +468,10 @@ mod tests {
     #[test]
     fn queued_resolution_is_local_to_each_world() {
         let mut first = crate::World::new();
-        first.path_waits.queued = true;
-        first.path_waits.awaited.insert(7, Box::new(|_, _| {}));
+        register(&mut first, 7, Attach::Group { group: 3, key: 17 });
         let second = crate::World::new();
-        assert!(!second.path_waits.queued);
+        assert!(second.shared.fixups.is_empty());
+        assert!(!first.shared.fixups.is_empty());
         assert!(second.path_waits.awaited.is_empty());
         assert!(first.path_waits.awaited.contains_key(&7));
     }
@@ -524,7 +499,7 @@ mod tests {
         use std::sync::{Arc, Mutex};
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let got: Arc<Mutex<Vec<(i64, u64)>>> = Arc::default();
-        let mk = |tag: i64| -> Attach {
+        let mk = |tag: i64| -> Observer {
             let g = got.clone();
             Box::new(move |owner, r| {
                 // A real owner re-enters the world to attach its request.
@@ -546,10 +521,5 @@ mod tests {
             resolve(session, attach, 0);
         }
         assert_eq!(*got.lock().unwrap(), vec![(1, 0), (3, 0x55), (2, 0)]);
-        // the queue was taken once; the resolve clears it
-        session.update(|w| {
-            assert!(w.path_waits.queued);
-            w.path_waits.queued = false;
-        });
     }
 }
