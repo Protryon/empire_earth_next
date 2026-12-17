@@ -200,12 +200,15 @@ impl Environment {
         manager: usize,
         enabled: bool,
         records: Vec<StormRecord>,
+        handles: &super::effect_store::EffectHandles,
+        last: u32,
     ) -> Result<(), Vec<StormRecord>> {
         let mut storms = self.storms.write().unwrap();
         if storms.current != 0 || storms.managers.contains_key(&manager) {
             return Err(records);
         }
         let entries = records.into_iter().map(|r| StormEntry { handle: r.effect as usize, state: r.state }).collect();
+        handles.restore_floor(last);
         storms.managers.insert(manager, entries);
         storms.current = manager;
         storms.enabled = enabled;

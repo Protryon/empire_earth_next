@@ -51,8 +51,9 @@ impl Server {
                 out.extend(deadline.to_le_bytes());
             }
             Some(WeatherManager::Installed { manager, schedule }) => {
-                let weather =
-                    schedule.save_routes_in(world, manager, &[], true).map_err(|_| "unsupported weather queue")?;
+                let weather = schedule
+                    .save_routes_in(world, manager, &[], true, None)
+                    .map_err(|_| "unsupported weather queue")?;
                 put_bytes(&mut out, &weather)?;
                 out.push(2);
             }
