@@ -163,8 +163,8 @@ struct Model {
     materials: Vec<Material>,
     tag_names: Vec<Vec<u8>>,
     radii: Vec<f32>,
-    vertices: Vec<Vec<f32>>,    // per frame: 8 floats per vertex
-    tags: Vec<Vec<f32>>,        // per frame: 3 floats per tag
+    vertices: Vec<Vec<Vertex>>, // per frame
+    tags: Vec<Vec<[f32; 3]>>,   // per frame: each tag point
     transforms: Vec<[f32; 16]>, // per frame: mMatrix rows
     boxes: Vec<[f32; 6]>,
     children: Vec<Model>,
@@ -181,15 +181,18 @@ fn ints(d: &Data, a: &Accessor) -> Result<Vec<u64>, Failure> {
 }
 
 // gltf.py compute_bbox
-fn bounding_box(v: &[f32], vc: usize) -> [f32; 6] {
+/// A model vertex as the game stores it: position, normal, texture coordinates.
+type Vertex = [f32; 8];
+
+fn bounding_box(v: &[Vertex]) -> [f32; 6] {
     let mut b = [0.0f32; 6];
     for c in 0..3 {
-        b[c] = if v.len() >= 3 { v[c] } else { 0.0 };
+        b[c] = v.first().map_or(0.0, |v| v[c]);
         b[c + 3] = b[c];
     }
-    for j in 0..vc {
+    for vertex in v {
         for c in 0..3 {
-            let x = v[8 * j + c];
+            let x = vertex[c];
             if x < b[c] {
                 b[c] = x;
             } else if x > b[c + 3] {
@@ -292,7 +295,7 @@ impl Importer<'_, '_> {
         let fc = ntargets + 1;
         let nmat = mesh.primitives.len();
         let mut counts = vec![0usize; nmat];
-        let mut pverts: Vec<Vec<Vec<f32>>> = vec![Vec::new(); nmat];
+        let mut pverts: Vec<Vec<Vec<Vertex>>> = vec![Vec::new(); nmat];
         let mut pidx: Vec<Vec<u64>> = vec![Vec::new(); nmat];
         for pi in 0..nmat {
             let p = &mesh.primitives[pi];
@@ -340,13 +343,12 @@ impl Importer<'_, '_> {
                         fn_[i] = f32r(nor[i] as f64 + dn[i] as f64);
                     }
                 }
-                let v = &mut pverts[pi][f];
-                v.reserve_exact(8 * n);
-                for i in 0..n {
-                    v.extend_from_slice(&fp[3 * i..3 * i + 3]);
-                    v.extend_from_slice(&fn_[3 * i..3 * i + 3]);
-                    v.extend_from_slice(&uv[2 * i..2 * i + 2]);
-                }
+                pverts[pi][f] = (0..n)
+                    .map(|i| {
+                        let (p, n, t) = (&fp[3 * i..3 * i + 3], &fn_[3 * i..3 * i + 3], &uv[2 * i..2 * i + 2]);
+                        [p[0], p[1], p[2], n[0], n[1], n[2], t[0], t[1]]
+                    })
+                    .collect();
             }
             if p.indices != 0 {
                 let a = self.accessor(p.indices);
@@ -386,8 +388,7 @@ impl Importer<'_, '_> {
                             slots[s + i] = (pi, i);
                         } else {
                             for f in 0..fc {
-                                let a = &pverts[slot.0][f][8 * slot.1..8 * slot.1 + 8];
-                                let b = &pverts[pi][f][8 * i..8 * i + 8];
+                                let (a, b) = (&pverts[slot.0][f][slot.1], &pverts[pi][f][i]);
                                 if a.iter().zip(b).any(|(x, y)| x.to_bits() != y.to_bits()) {
                                     ok = false;
                                     break 'prims;
@@ -416,11 +417,7 @@ impl Importer<'_, '_> {
         }
         let vc = layout.len();
         for f in 0..fc {
-            let mut v = Vec::with_capacity(8 * vc);
-            for &(pi, i) in &layout {
-                v.extend_from_slice(&pverts[pi][f][8 * i..8 * i + 8]);
-            }
-            m.vertices.push(v);
+            m.vertices.push(layout.iter().map(|&(pi, i)| pverts[pi][f][i]).collect());
         }
         // frame fixes
         if let Some(Value::Array(items)) = ext_get("frameFixes") {
@@ -453,11 +450,11 @@ impl Importer<'_, '_> {
                         idx |= (*v as usize) << (8 * b);
                     }
                     // `validate` checked the sparse indices against the count (6 per vertex)
-                    let slot = 8 * (idx / 6) + idx % 6;
-                    if idx >= values.len() || slot >= m.vertices[fi].len() {
+                    let (vertex, component) = (idx / 6, idx % 6);
+                    if idx >= values.len() || vertex >= m.vertices[fi].len() {
                         return fail("EE_model frameFixes does not match the vertices");
                     }
-                    m.vertices[fi][slot] = values[idx];
+                    m.vertices[fi][vertex][component] = values[idx];
                 }
             }
         }
@@ -603,9 +600,7 @@ impl Importer<'_, '_> {
                     Some(s) => s.at(times[f], 3)?,
                     None => rest[12..15].to_vec(),
                 };
-                for c in 0..3 {
-                    m.tags[f].push(f32r(p[c]));
-                }
+                m.tags[f].push([f32r(p[0]), f32r(p[1]), f32r(p[2])]);
             }
         }
         // frame transforms
@@ -670,7 +665,7 @@ impl Importer<'_, '_> {
                 }
             }
             m.transforms.push(rows);
-            m.boxes.push(bounding_box(&m.vertices[f], vc));
+            m.boxes.push(bounding_box(&m.vertices[f]));
         }
         match float_list(ext_get("center"), 3) {
             Some(c) => {
@@ -698,11 +693,10 @@ impl Importer<'_, '_> {
                 for f in 0..fc {
                     // gltf.py compute_radii
                     let mut best = 0.0f64;
-                    let v = &m.vertices[f];
-                    for j in 0..vc {
+                    for vertex in &m.vertices[f] {
                         let mut dist = [0.0f64; 3];
                         for c in 0..3 {
-                            let e = f32r(v[8 * j + c] as f64 - m.center[c] as f64) as f64;
+                            let e = f32r(vertex[c] as f64 - m.center[c] as f64) as f64;
                             dist[c] = f32r(e * e) as f64;
                         }
                         let distance = f32r(f32r(dist[0] + dist[1]) as f64 + dist[2]) as f64;
@@ -832,7 +826,7 @@ fn to_cem_model(m: &Model, shared: SharedFrames, poisoned: &mut bool) -> CemMode
     let fc = m.vertices.len() as u32;
     let counts = Counts {
         polygon: m.polygon_count,
-        vertex: (m.vertices[0].len() / 8) as u32,
+        vertex: m.vertices[0].len() as u32,
         tag_point: m.tag_names.len() as u32,
         material: m.materials.len() as u32,
         frame: fc,
@@ -869,14 +863,14 @@ fn to_cem_model(m: &Model, shared: SharedFrames, poisoned: &mut bool) -> CemMode
         .collect();
     let frames = (0..fc as usize)
         .map(|f| {
-            let v = m.vertices[f].as_chunks::<8>().0;
+            let v = &m.vertices[f];
             CemFrame {
                 radius: Some(m.radii[f]),
                 target: if shared.get(f as u32).is_some() { fc - 1 } else { f as u32 },
                 points: v.iter().map(|c| to_point(&c[0..3])).collect(),
                 normals: v.iter().map(|c| GeVector { x: c[3], y: c[4], z: c[5] }).collect(),
                 uvs: v.iter().map(|c| [c[6], c[7]]).collect(),
-                tag_points: m.tags[f].as_chunks::<3>().0.iter().map(|c| to_point(c)).collect(),
+                tag_points: m.tags[f].iter().map(|c| to_point(c)).collect(),
                 transform: m.transforms[f].to_vec(),
                 bbox: m.boxes[f].to_vec(),
             }
@@ -1086,7 +1080,7 @@ mod tests {
     fn a_model_the_reader_refuses_and_the_sub_models_after_it() {
         let ok = || {
             let mut m = Model { polygon_count: 1, lods: vec![vec![0, 1, 2]], ..Model::default() };
-            m.vertices = vec![vec![0.0; 24]];
+            m.vertices = vec![vec![[0.0; 8]; 3]];
             m.tags = vec![Vec::new()];
             m.radii = vec![1.0];
             m.transforms = vec![[0.0; 16]];
@@ -1119,7 +1113,7 @@ mod tests {
     fn a_later_lods_indices_are_whole_triangles_and_names_end_at_a_nul() {
         let mut m = Model { polygon_count: 1, lods: vec![vec![0, 1, 2], vec![2, 1, 0, 1]], ..Model::default() };
         m.name = b"ab\0cd".to_vec();
-        m.vertices = vec![vec![0.0; 24]];
+        m.vertices = vec![vec![[0.0; 8]; 3]];
         m.tags = vec![Vec::new()];
         m.radii = vec![1.0];
         m.transforms = vec![[0.0; 16]];
