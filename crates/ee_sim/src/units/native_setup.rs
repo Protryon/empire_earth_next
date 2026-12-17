@@ -217,6 +217,9 @@ impl NativePlayers {
         // Player installation queues fixups. Load the clock and stream while the
         // candidate is still fresh and before path lookup requires match timing.
         let counters = world.restore_native_clock(physics, start.speed)?;
+        // Research and controller repair both draw before the first input. Replay
+        // the seed from the physics chunk when the deferred queue starts.
+        world.set_loaded_seed(Some(world.shared.random.seed()));
         world.standalone_options = Some(header.options);
         let difficulty = header.options.mDifficulty;
         let classes = world.unit_classes().iter().count();
