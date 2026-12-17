@@ -18,7 +18,7 @@ use crate::gfx::effect_obj::Effect;
 pub struct EffectId(NonZeroU64);
 
 impl EffectId {
-    fn new(index: u32, generation: u32) -> Self {
+    fn pack(index: u32, generation: u32) -> Self {
         let bits = (u64::from(generation) << 32) | (u64::from(index) + 1);
         EffectId(NonZeroU64::new(bits).expect("an index past 0"))
     }
@@ -69,12 +69,12 @@ pub(crate) fn insert(effect: Effect) -> EffectId {
         Some(index) => {
             let slot = &mut a.slots[index as usize];
             slot.effect = Some(cell);
-            EffectId::new(index, slot.generation)
+            EffectId::pack(index, slot.generation)
         }
         None => {
             let index = u32::try_from(a.slots.len()).expect("fewer than 2^32 effects");
             a.slots.push(Slot { generation: 0, effect: Some(cell) });
-            EffectId::new(index, 0)
+            EffectId::pack(index, 0)
         }
     }
 }
@@ -133,10 +133,10 @@ mod tests {
 
     #[test]
     fn ids_pack_into_nonzero_keys() {
-        let id = EffectId::new(5, 7);
+        let id = EffectId::pack(5, 7);
         assert_eq!((id.index(), id.generation()), (5, 7));
         assert_eq!(EffectId::from_key(id.key()), Some(id));
         assert_eq!(EffectId::from_key(0), None);
-        assert_ne!(EffectId::new(0, 0).key(), 0);
+        assert_ne!(EffectId::pack(0, 0).key(), 0);
     }
 }

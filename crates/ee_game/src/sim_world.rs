@@ -705,7 +705,7 @@ impl WorldCell {
                 }
                 Output::SoundMedia { handle, load, upgrade } => {
                     let status = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
-                    if let Some(source) = upgrade.filter(|_| status != 0) {
+                    if let Some(source) = upgrade.filter(|_| status.is_err()) {
                         self.update(Location::caller(), |world| source.failed(world));
                     }
                 }

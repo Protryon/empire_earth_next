@@ -26,6 +26,7 @@ use super::action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem
 use super::discovery::Advertiser;
 use super::lan::{self, LanHost, LanJoinRequest, LanMember, LanSetup};
 use super::remember::RememberStore;
+use super::seats::seat_room;
 use super::state::{ChatEntry, ChatPlace, Connection, LobbyState};
 use crate::runtime::NetHandle;
 
@@ -89,7 +90,7 @@ struct Done {
     /// The session it belongs to (results of an older session are dropped); `None`: any.
     session: Option<u64>,
     action: ActionKind,
-    result: Result<Outcome, ClientError>,
+    result: Result<Outcome, LobbyProblem>,
 }
 
 /// The connected part (a server is configured).
@@ -186,10 +187,20 @@ impl Live {
         F: FnOnce(LobbyClient) -> Fut,
         Fut: Future<Output = Result<Outcome, ClientError>> + Send + 'static,
     {
+        self.spawn_task(action, session, call);
+    }
+
+    /// [`Self::spawn`] of a task that fails with the service's own problems too.
+    fn spawn_task<F, Fut, E>(&self, action: ActionKind, session: Option<u64>, call: F)
+    where
+        F: FnOnce(LobbyClient) -> Fut,
+        Fut: Future<Output = Result<Outcome, E>> + Send + 'static,
+        E: Into<LobbyProblem>,
+    {
         let future = call(self.client.clone());
         let sender = self.sender.clone();
         self.runtime.spawn(async move {
-            let result = future.await;
+            let result = future.await.map_err(Into::into);
             // the service may be gone: nobody to tell
             let _ = sender.send(Done { session, action, result });
         });
@@ -711,20 +722,22 @@ impl LobbyService {
                 let message = GameChatText { text, team_only };
                 client.send_game_message(&game, &message).await.map(|()| Outcome::Nothing)
             }),
-            LobbyAction::ShareFile { mode, name, data, seats } => live.run(kind, |client| async move {
-                let sha256 = client.upload_file(&game, data.0.to_vec()).await?;
-                let patch = GameSettings {
-                    mode: Some(mode),
-                    file: Some(sha256.clone()),
-                    file_name: Some(name),
-                    ..GameSettings::default()
-                };
-                let mut staging = client.update_settings(&game, &patch).await?;
-                for (slot, patch) in &seats {
-                    staging = client.update_slot(&game, *slot, patch).await?;
-                }
-                Ok(Outcome::File { sha256, data, staging: Some(Box::new(staging)) })
-            }),
+            LobbyAction::ShareFile { mode, name, data, seats } => {
+                live.spawn_task(kind, Some(live.session), |client| async move {
+                    let sha256 = client.upload_file(&game, data.0.to_vec()).await?;
+                    let patch = GameSettings {
+                        mode: Some(mode),
+                        file: Some(sha256.clone()),
+                        file_name: Some(name),
+                        ..GameSettings::default()
+                    };
+                    let mut staging = client.update_settings(&game, &patch).await?;
+                    if let Some(seats) = &seats {
+                        staging = seat_room(&client, &game, seats, staging).await?;
+                    }
+                    Ok::<_, LobbyProblem>(Outcome::File { sha256, data, staging: Some(Box::new(staging)) })
+                })
+            }
             LobbyAction::Launch => {
                 live.run(kind, |client| async move { client.launch_game(&game).await.map(|()| Outcome::Nothing) })
             }
@@ -848,8 +861,7 @@ impl LobbyService {
         }
         let outcome = match done.result {
             Ok(outcome) => outcome,
-            Err(error) => {
-                let problem = LobbyProblem::from(error);
+            Err(problem) => {
                 match done.action {
                     ActionKind::SignIn | ActionKind::CreateAccount => {
                         self.state.set_connection(Connection::SignedOut);

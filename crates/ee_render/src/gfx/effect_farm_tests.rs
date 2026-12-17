@@ -78,15 +78,8 @@ impl Effect3DHost for Host {
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         self.unit
     }
-    fn farm_drop_site(&mut self, x: &mut i32, y: &mut i32) -> bool {
-        match self.drop_site {
-            Some((a, b)) => {
-                *x = a;
-                *y = b;
-                true
-            }
-            None => false,
-        }
+    fn farm_drop_site(&mut self) -> Option<(i32, i32)> {
+        self.drop_site
     }
     fn farm_set_variant(&mut self, variant: i32) {
         self.unit.cloaked = variant;

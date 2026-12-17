@@ -109,7 +109,7 @@ impl GhostHost for Preview<'_> {
     fn ground(&mut self) -> (bool, [f32; 3]) {
         let mut tile = core::ptr::null_mut();
         let mut point = Ge3DPoint::default();
-        let found = super::utilities::ee_gamecpp_point_unit_or_tile(
+        let found = super::utilities::point_unit_or_tile(
             core::ptr::from_ref(&self.screen).cast(),
             &mut tile,
             core::ptr::from_mut(&mut point).cast(),
@@ -126,7 +126,7 @@ impl GhostHost for Preview<'_> {
         let mut out = [0; 2];
         let [x, y] = &mut out;
         let mut tile = core::ptr::null_mut();
-        super::utilities::ee_gamecpp_point_tile_xy(core::ptr::from_ref(&self.screen).cast(), &mut tile, x, y, true);
+        super::utilities::point_tile_xy(core::ptr::from_ref(&self.screen).cast(), &mut tile, x, y, true);
         out
     }
 }

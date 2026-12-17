@@ -201,14 +201,16 @@ pub fn track<H: DecalHost>(h: &mut H, effect: u64, position: &Ge3DPoint, kind: u
 pub const EE_GFX_TRACK_GIRAFFE: u32 = 1;
 pub const EE_GFX_TRACK_HORSE: u32 = 2;
 
-/// `impact` over a host table.
-pub fn ee_gfx_decal_impact(host: &EeGfxDecalHost<'_>, effect: u64, location: &Ge3DPoint) {
-    impact(&mut &*host, effect, location)
-}
+impl EeGfxDecalHost<'_> {
+    /// `impact` over a host table.
+    pub fn impact(&self, effect: u64, location: &Ge3DPoint) {
+        impact(&mut &*self, effect, location)
+    }
 
-/// `track` over a host table.
-pub fn ee_gfx_decal_track(host: &EeGfxDecalHost<'_>, effect: u64, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
-    track(&mut &*host, effect, position, kind, m00, m10)
+    /// `track` over a host table.
+    pub fn track(&self, effect: u64, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
+        track(&mut &*self, effect, position, kind, m00, m10)
+    }
 }
 
 #[cfg(test)]

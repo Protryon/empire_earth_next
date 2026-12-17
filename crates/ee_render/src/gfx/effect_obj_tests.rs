@@ -4,7 +4,6 @@
 //! queues. The effects' world is one registration per test binary, so the tests share it behind a lock.
 
 use ee_base::fs::FileHandle;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, Once};
 
 use super::*;
@@ -14,7 +13,7 @@ use crate::gfx::geffect_table::TestEffect;
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TILES: Mutex<i32> = Mutex::new(1);
-static REGIONS: AtomicUsize = AtomicUsize::new(0);
+static REGIONS: parking_lot::Mutex<Option<EffectRegionsId>> = parking_lot::Mutex::new(None);
 
 fn log(s: String) {
     LOG.lock().unwrap().push(s);
@@ -88,8 +87,8 @@ fn sound_object_unload(id: u32) {
 fn loading() -> bool {
     false
 }
-fn regions() -> usize {
-    REGIONS.load(Ordering::Relaxed)
+fn regions() -> Option<EffectRegionsId> {
+    *REGIONS.lock()
 }
 fn tile_seen(x: i64, y: i64) -> i32 {
     if x < 0 || y < 0 {
@@ -101,7 +100,7 @@ fn tile_seen(x: i64, y: i64) -> i32 {
 fn doppelganger(_: &dyn ee_sim::world::game_hooks::GameWorld, _: i64, _: i64, _: u64, _: bool) -> bool {
     false
 }
-fn in_view(_: *const Ge3DPoint, radius: f32) -> bool {
+fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
     radius < 100.0
 }
 fn tick() -> EeGfxEffectTick {
@@ -110,7 +109,7 @@ fn tick() -> EeGfxEffectTick {
 fn screen(_: bool) -> u32 {
     0
 }
-fn height(_: *const Ge3DPoint) -> f32 {
+fn height(_: &Ge3DPoint) -> f32 {
     0.0
 }
 fn terrain() -> &'static ee_sim::terrain::TerrainField {
@@ -200,8 +199,8 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     world_once();
     take();
     *TILES.lock().unwrap() = 1;
-    let old = REGIONS.swap(ee_gfx_effect_regions_new(4, 10), Ordering::Relaxed);
-    ee_gfx_effect_regions_free(old);
+    let old = REGIONS.lock().replace(EffectRegions::create(4, 10));
+    EffectRegions::free(old);
     let o = Box::<FGobj>::default();
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
@@ -218,7 +217,7 @@ fn fx<R>(e: EffectId, f: impl FnOnce(&mut Effect) -> R) -> R {
 
 /// The base queue of the effect (`in_view`: the 3D kinds' tests too).
 fn base_queue(token: EffectScope<'_>, e: EffectId, in_view: bool) -> i32 {
-    with_ask(e, EeGfxEffect3DOp::Queue, |ask, r| ee_gfx_effect_base_queue(token, ask, r, in_view))
+    with_ask(e, EeGfxEffect3DOp::Queue, |ask, r| r.base_queue(token, ask, in_view))
 }
 
 /// The effect's facts for an operation.
@@ -260,9 +259,9 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let object = rows.push(owner, &session.collision);
     drop(session.graphics.replace(rows, |_| {}));
     let g = TestEffect::new(&table, Default::default(), object);
-    let e = ee_gfx_effect_new(&MockUnits);
+    let e = EffectId::new(&MockUnits);
     assert_eq!((fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)), (1, 0, -1));
-    ee_gfx_effect_attach(token, e, 0x77, g.0 as u64, 0x24, true);
+    e.attach(token, 0x77, g.0 as u64, 0x24, true);
     assert_eq!(fx(e, |o| o.head.unit_id), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(g);
@@ -273,12 +272,12 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
         (fx(e, |o| o.record.kind), fx(e, |o| o.record.keeps_unit), fx(e, |o| o.head.is_2d)),
         (0x24, true, false)
     );
-    ee_gfx_effect_reference(e);
+    e.reference();
     // SAFETY: a live effect, two references
-    ee_gfx_effect_release(e);
+    e.release();
     assert!(take().is_empty(), "one reference left");
     // SAFETY: the last reference
-    ee_gfx_effect_release(e);
+    e.release();
     assert_eq!(take(), ["load false", "unit- 77"]);
     assert!(graphics.upgrade().is_none());
     assert!(table.read(handle, |_| ()).is_none());
@@ -287,8 +286,8 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
 #[test]
 fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_begin(e, kind::RAIN);
+    let e = EffectId::new(&MockUnits);
+    e.begin(kind::RAIN);
     fx(e, |o| o.head.sound = 0x51);
     fx(e, |o| o.head.rumble = 0x52);
     fx(e, |o| o.head.graphic_object = 0x60);
@@ -300,7 +299,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     cache.reference(storm);
     fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Loaded(storm));
     // SAFETY: the last reference
-    ee_gfx_effect_release(e);
+    e.release();
     assert!(!cache.is_live(storm), "the storm's model released (the cache's reference with it)");
     assert_eq!(
         take(),
@@ -318,24 +317,24 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
 #[test]
 fn an_effect_joins_and_leaves_the_region_under_it() {
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_begin(e, 0x24);
+    let e = EffectId::new(&MockUnits);
+    e.begin(0x24);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 15.0;
     t.m[1][3] = 27.0;
-    ee_gfx_effect_set_transformation(e, t);
+    e.set_transformation(t);
     assert_eq!((fx(e, |o| o.record.tile_x), fx(e, |o| o.record.tile_y)), (1, 2));
     assert_eq!(region(1, 2), vec![e]);
     t.m[0][3] = 39.9;
-    ee_gfx_effect_set_transformation(e, t);
+    e.set_transformation(t);
     assert!(region(1, 2).is_empty());
     assert_eq!(region(3, 2), vec![e]);
     // off the grid: the region changes, no list holds it
     t.m[0][3] = 55.0;
-    ee_gfx_effect_set_transformation(e, t);
+    e.set_transformation(t);
     assert_eq!((fx(e, |o| o.record.tile_x), region(3, 2).len()), (5, 0));
     // SAFETY: the last reference
-    ee_gfx_effect_release(e);
+    e.release();
 }
 
 #[test]
@@ -351,15 +350,15 @@ fn line_tiles_follow_the_original_walk() {
 #[test]
 fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_begin(e, kind::MARCHING_LINE);
+    let e = EffectId::new(&MockUnits);
+    e.begin(kind::MARCHING_LINE);
     fx(e, |o| o.record.march.to = Ge3DPoint { x: 35.0, y: 5.0, z: 0.0 });
-    ee_gfx_effect_move_to_point(e, Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 });
+    e.move_to_point(Ge3DPoint { x: 5.0, y: 5.0, z: 0.0 });
     assert_eq!((fx(e, |o| o.record.tile_x), fx(e, |o| o.record.tile_y)), (0, 0));
     assert_eq!(fx(e, |o| o.regions.clone()), vec![(2, 0), (1, 0)]);
     assert_eq!((region(0, 0), region(1, 0), region(2, 0), region(3, 0).len()), (vec![e], vec![e], vec![e], 0));
     // SAFETY: the last reference: its regions left
-    ee_gfx_effect_release(e);
+    e.release();
     assert!(region(1, 0).is_empty() && region(2, 0).is_empty() && region(0, 0).is_empty());
 }
 
@@ -372,7 +371,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
     };
     use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
+    let e = EffectId::new(&MockUnits);
     let (id, handle) = owner.update(|w| {
         let mut unit = Box::new(ee_sim::world::unit::Unit::new(true));
         unit.unit.mHitPoints = 37;
@@ -398,7 +397,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
         w.units_mut().remove(id);
     });
     // SAFETY: the fixture owns the only reference.
-    ee_gfx_effect_release(e);
+    e.release();
 }
 
 #[test]
@@ -407,8 +406,8 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: &session };
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_begin(e, 0x24);
+    let e = EffectId::new(&MockUnits);
+    e.begin(0x24);
     fx(e, |o| o.record.local_only = true);
     fx(e, |o| o.record.player = 1);
     assert_eq!(base_queue(token, e, false), 10, "a different viewer");
@@ -430,28 +429,28 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     fx(e, |o| o.record.transformation.m[0][3] = -3.0);
     assert_eq!(base_queue(token, e, true), 10, "off the map");
     // SAFETY: the last reference
-    ee_gfx_effect_release(e);
+    e.release();
 }
 
 #[test]
 fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_begin(e, kind::TRACER_BEAM);
+    let e = EffectId::new(&MockUnits);
+    e.begin(kind::TRACER_BEAM);
     fx(e, |o| o.head.unit = 0x10);
     fx(e, |o| o.head.target = 0x10);
-    ee_gfx_effect_replace_unit(e, 0x10, 0x20);
+    e.replace_unit(0x10, 0x20);
     assert_eq!(fx(e, |o| o.head.unit_id), Some(UnitId::from_parts(0x20, 3)));
     assert_eq!(fx(e, |o| o.head.target_id), fx(e, |o| o.head.unit_id));
     assert_eq!(take(), vec!["unit- 10", "unit+ 20", "unit- 10", "unit+ 20"]);
     assert_eq!((fx(e, |o| o.head.unit), fx(e, |o| o.head.target)), (0x20, 0x20));
     fx(e, |o| o.record.keeps_unit = true);
-    ee_gfx_effect_replace_unit(e, 0x20, 0x30);
+    e.replace_unit(0x20, 0x30);
     assert!(take().is_empty());
     fx(e, |o| o.head.unit = 0);
     fx(e, |o| o.head.target = 0);
     // SAFETY: the last reference
-    ee_gfx_effect_release(e);
+    e.release();
 }
 
 impl MockEffectOwner for crate::gfx::effect_reads::tests::TestArena {
@@ -474,18 +473,18 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
         world: &ee_sim::world::WorldRead::unpublished_for(arena),
         session: &ee_sim::world::game_hooks::test_shared(),
     };
-    let effect = ee_gfx_effect_new(arena);
-    ee_gfx_effect_begin(effect, kind::TRACER_BEAM);
+    let effect = EffectId::new(arena);
+    effect.begin(kind::TRACER_BEAM);
     fx(effect, |o| o.head.unit = 3);
     fx(effect, |o| o.head.unit_is_saved_id = true);
     fx(effect, |o| o.head.target = 5);
-    assert_eq!(ee_gfx_effect_repair(token, effect), 0);
+    assert_eq!(effect.repair(token), 0);
     assert_eq!(fx(effect, |o| o.head.unit_id), Some(UnitId::from_parts(103, 9)));
     assert_eq!(fx(effect, |o| o.head.target_id), Some(UnitId::from_parts(105, 9)));
-    ee_gfx_effect_replace_unit(effect, 105, 108);
+    effect.replace_unit(105, 108);
     assert_eq!(fx(effect, |o| o.head.target_id), Some(UnitId::from_parts(108, 9)));
     // SAFETY: the effect owns its initial and only reference.
-    ee_gfx_effect_release(effect);
+    effect.release();
     assert_eq!(take(), ["released 105", "released 108", "released 103"]);
     token.session.graphic_effects.replace(Vec::new());
 }
@@ -511,12 +510,12 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
         session: &ee_sim::world::game_hooks::test_shared(),
     };
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_begin(e, kind::TRACER_BEAM);
+    let e = EffectId::new(&MockUnits);
+    e.begin(kind::TRACER_BEAM);
     fx(e, |o| o.head.unit = 3);
     fx(e, |o| o.head.unit_is_saved_id = true);
     fx(e, |o| o.head.target = 5);
-    assert_eq!(ee_gfx_effect_repair(token, e), 0);
+    assert_eq!(e.repair(token), 0);
     assert_eq!(take(), vec!["unit? 3", "unit+ 1003", "unit? 5", "unit+ 1005"]);
     assert_eq!(fx(e, |o| o.head.unit_id), Some(UnitId::from_parts(0x1003, 3)));
     assert_eq!(fx(e, |o| o.head.target_id), Some(UnitId::from_parts(0x1005, 3)));
@@ -524,15 +523,15 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
         (fx(e, |o| o.head.unit), fx(e, |o| o.head.target), fx(e, |o| o.head.unit_is_saved_id)),
         (0x1003, 0x1005, false)
     );
-    let f = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_begin(f, kind::TRACER_BEAM);
+    let f = EffectId::new(&MockUnits);
+    f.begin(kind::TRACER_BEAM);
     fx(f, |o| o.head.unit = 7);
     fx(f, |o| o.head.target = NO_TARGET_SAVED);
-    assert_eq!(ee_gfx_effect_repair(token, f), REMOVE, "its unit is gone");
+    assert_eq!(f.repair(token), REMOVE, "its unit is gone");
     assert_eq!(fx(f, |o| o.head.target), 0);
     for x in [e, f] {
         // SAFETY: the last reference
-        ee_gfx_effect_release(x);
+        x.release();
     }
     token.session.graphic_effects.replace(Vec::new());
 }
@@ -628,8 +627,8 @@ fn a_2d_effect_saves_and_loads_its_parts() {
         session: &ee_sim::world::game_hooks::test_shared(),
     };
     let (_l, g, o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);
+    let e = EffectId::new(&MockUnits);
+    e.attach(token, 0, g.0 as u64, kind::EXPLOSION, false);
     assert!(fx(e, |o| o.head.is_2d));
     fx(e, |x| {
         x.parts.push(Part {
@@ -646,7 +645,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     take();
     let f = file();
     // SAFETY: a live effect; the test's file
-    assert_eq!(ee_gfx_effect_save(token, e, &f, 0, 0x100), 0);
+    assert_eq!(e.save(token, &f, 0, 0x100), 0);
     // Restore by the saved slot, not the prior live row's address.
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
@@ -658,9 +657,9 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let restored = token.session.graphic_effects.get(42);
     assert_ne!(restored, 0);
     assert_ne!(restored, g.0);
-    let copy = crate::gfx::manager_obj::ee_gfx_effect_new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
+    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
     // SAFETY: the copy; the test's file
-    assert_eq!(ee_gfx_effect_load(token, copy, &f, 0, 0x100), 0);
+    assert_eq!(copy.load(token, &f, 0, 0x100), 0);
     let (len, at) = with_bytes(f.context, |b| (b.data.len(), b.at));
     assert!(len != 0 && at == len, "every byte read back");
     assert_eq!(fx(copy, |o| o.record.handle), 12);
@@ -677,7 +676,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
         fx(x, |o| o.head.unit_is_saved_id = false);
         fx(x, |o| o.head.unit = 0);
         // SAFETY: the last reference
-        ee_gfx_effect_release(x);
+        x.release();
     }
     token.session.graphic_effects.replace(Vec::new());
 }
@@ -690,10 +689,10 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
         session: &ee_sim::world::game_hooks::test_shared(),
     };
     let (_l, _g, _o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    let f = ee_gfx_effect_new(&MockUnits);
+    let e = EffectId::new(&MockUnits);
+    let f = EffectId::new(&MockUnits);
     for x in [e, f] {
-        ee_gfx_effect_begin(x, 0x24);
+        x.begin(0x24);
     }
     queue_push(token, 1, 0x300, e);
     queue_push(token, 1, 0x100, f);
@@ -704,12 +703,12 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     // the first-queued texture's group first, though its address is the higher (address order lost the crater glow)
     assert_eq!(order, vec![(0x300, vec![e, f]), (0x100, vec![f])]);
     // SAFETY: the queued effects' references
-    ee_gfx_effect_queues_clear(true);
+    queues_clear(true);
     assert_eq!((fx(e, |o| o.head.references), fx(f, |o| o.head.references)), (1, 1));
     assert!(QUEUES.lock().iter().all(RenderQueue::is_empty));
     for x in [e, f] {
         // SAFETY: the last reference
-        ee_gfx_effect_release(x);
+        x.release();
     }
     token.session.graphic_effects.replace(Vec::new());
 }
@@ -722,8 +721,8 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
         session: &ee_sim::world::game_hooks::test_shared(),
     };
     let (_l, g, o) = setup();
-    let e = ee_gfx_effect_new(&MockUnits);
-    ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);
+    let e = EffectId::new(&MockUnits);
+    e.attach(token, 0, g.0 as u64, kind::EXPLOSION, false);
     fx(e, |o| o.record.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
         x.parts.push(Part {
@@ -748,8 +747,8 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     assert_eq!(snap.parts[0].draw_frame, 2);
 
     // SAFETY: releases the queued reference and the owner's last reference
-    ee_gfx_effect_queues_clear(true);
-    ee_gfx_effect_release(e);
+    queues_clear(true);
+    e.release();
 }
 
 #[test]
@@ -761,8 +760,8 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
     };
     let (_l, _g, _o) = setup();
     for (queued, delayed) in [(false, false), (true, false), (true, true)] {
-        let e = ee_gfx_effect_new(&MockUnits);
-        ee_gfx_effect_reference(e);
+        let e = EffectId::new(&MockUnits);
+        e.reference();
         fx(e, |fx| {
             fx.record.kind = kind::TRACER_BEAM;
             fx.record.position.x = 12.0;
@@ -780,12 +779,12 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
             queue_push(token, 1, 0x300, e);
             queue_push(token, 2, 0x300, e);
             if !delayed {
-                ee_gfx_effect_queues_clear(true);
+                queues_clear(true);
             }
         }
-        ee_gfx_effect_release(e);
+        e.release();
         assert!(take().is_empty());
-        ee_gfx_effect_release(e);
+        e.release();
         let retired = take();
         assert_eq!(e.is_live(), delayed);
         assert!(region(1, 1).is_empty());
@@ -794,7 +793,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
             assert_eq!(retired, ["unit- 20", "unit- 10"]);
             assert_eq!(fx(e, |x| (x.head.target, x.head.unit)), (0, 0));
             assert_eq!(QUEUES.lock()[2].groups[0].1[0].record.position.x, 12.0);
-            ee_gfx_effect_queues_clear(true);
+            queues_clear(true);
             assert_eq!(take(), ["sound- 55"]);
             assert!(!e.is_live());
         } else {
