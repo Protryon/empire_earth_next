@@ -151,6 +151,19 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
     (i64::from(u.id()), flags)
 }
 
+/// `AreConnectedForUnit` with the unit's passable flags and its CNTQ record.
+pub(crate) fn connected_for_unit_in(world: &crate::World, unit: u64, first: u64, second: u64) -> bool {
+    use super::cm_capture::{Kind, Query};
+    let (id, flags) = connection_flags(world, unit);
+    let q = Query::in_world(world, Kind::ConnectedForUnit);
+    q.i(id);
+    q.area_in(world, first);
+    q.area_in(world, second);
+    let result = crate::astar::cm_query::are_connected(world.areas(), first, second, flags);
+    q.i(result as i64);
+    result
+}
+
 /// The source and destination of a region query must use the same grid.
 /// A utility note or random draw can replace the manager between queries.
 pub(crate) struct RegionGrid<'w> {
@@ -363,18 +376,6 @@ mod game {
         } else {
             crate::astar::pm::call(owner, update);
         }
-    }
-
-    /// `AreConnectedForUnit` with the unit's passable flags and its CNTQ record.
-    pub(crate) fn connected_for_unit_in(world: &crate::World, unit: u64, first: u64, second: u64) -> bool {
-        let (id, flags) = connection_flags(world, unit);
-        let q = Query::in_world(world, Kind::ConnectedForUnit);
-        q.i(id);
-        q.area_in(world, first);
-        q.area_in(world, second);
-        let result = crate::astar::cm_query::are_connected(world.areas(), first, second, flags);
-        q.i(result as i64);
-        result
     }
 }
 

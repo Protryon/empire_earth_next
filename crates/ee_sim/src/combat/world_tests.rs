@@ -189,6 +189,51 @@ fn renewing_an_ignored_target_keeps_the_first_tiles_and_order() {
 // ---- reach
 
 #[test]
+fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path() {
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+    use crate::world::{Map, Unit};
+    let mut w = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 4;
+    w.install_map(map);
+    let mut cm = EeAStarCmRecord::new();
+    cm.width = 4;
+    cm.height = 4;
+    let mut continents = vec![0];
+    let mut tiles = vec![0; 16];
+    for i in 1..=2 {
+        let (_, h) = w.areas_mut().alloc(Table::Continents);
+        w.areas_mut().continent_mut(h).unwrap().rec.id = i;
+        continents.push(h);
+        tiles[usize::from(i) * 4 + 1] = i;
+    }
+    cm.continent_ids = Some(tiles.into());
+    cm.tables_mut().tables[Table::Continents as usize] = continents;
+    cm.flags_width = 3;
+    let mut flags = vec![false; 9];
+    flags[5] = true; // continent 1 to 2 only
+    cm.tile_flags = Some(flags.into());
+    crate::astar::pm::install_standalone(&mut w, cm);
+    let mut place = |x| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.mTileX = x;
+        u.rts.mTileY = 1;
+        w.units_mut().insert(u, false).1
+    };
+    let source = place(1);
+    let destination = place(2);
+    let outside = place(-1);
+    let reach = |a, b| linked_reach_in(&w, w.units().get_by_handle(a).unwrap(), b);
+    assert!(!reach(source, destination), "no published manager in a staged session");
+    w.shared.clock.set_standalone_rate(2, 1.);
+    assert!(reach(source, destination));
+    assert!(!reach(destination, source));
+    assert!(!reach(source, outside));
+    assert!(reach(source, source));
+}
+
+#[test]
 fn reach_tries_the_direct_test_the_link_then_the_connection_with_the_target() {
     let (from, to) = (0x10, 0x20);
     let mut w = World { direct_reach: true, ..Default::default() };
