@@ -296,6 +296,7 @@ pub trait UcCreateRust: UcHost {
     /// Resolve the model points and launcher fields from the same unit generation.
     fn prepare_launch(&mut self, class: u64, unit: u64) -> LaunchSource;
     fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch>;
+    #[cfg(test)]
     fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64;
     fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32);
 }
@@ -775,6 +776,126 @@ fn unflatten(rows: &[f32; 16]) -> GeTransformation {
     t
 }
 
+/// A death spawn reserves its ground goal before replacing the owner.
+/// A weapon resolves the target and inherits motion after the transfer.
+#[derive(Clone, Copy)]
+pub(super) enum Projectile {
+    Weapon { class: u64, target: u64 },
+    Death,
+}
+
+enum ArmStage {
+    Launcher,
+    Owner(super::cu_world::PendingLink),
+    Motion,
+}
+
+enum ArmResult {
+    Release(super::cu_world::PendingLink, super::step::FinalRelease),
+    Order(super::goals::PendingCombatOrder),
+    Armed(u64),
+}
+
+struct Arming {
+    projectile: Projectile,
+    source: u64,
+    shot: u64,
+    point: [f32; 3],
+    ground: Option<u64>,
+}
+
+impl Arming {
+    fn advance(&mut self, step: super::step::UnitStep<'_>, stage: ArmStage) -> ArmResult {
+        use super::cu_world::PendingLink;
+        use super::goals::{CombatOrder, PendingCombatOrder};
+        use super::step::UnitStep;
+
+        let complex = step.handle;
+        let world = step.world;
+        let point = self.point;
+        match stage {
+            ArmStage::Launcher => {
+                match self.projectile {
+                    Projectile::Weapon { class, .. } => {
+                        UnitEdit::Launcher(class).apply_in(world, complex);
+                    }
+                    Projectile::Death => {
+                        self.ground = super::goal_obj::GoalSeed::Ground(point).insert_in(world, false);
+                        UnitEdit::Velocity(0.).apply_in(world, complex);
+                        UnitEdit::OwnLauncher.apply_in(world, complex);
+                    }
+                }
+                if let Some((link, last)) = PendingLink::projectile(UnitStep::for_tick(world, complex), self.source) {
+                    return ArmResult::Release(link, last);
+                }
+            }
+            ArmStage::Owner(link) => link.finish(UnitStep::for_tick(world, complex)),
+            ArmStage::Motion => return self.motion(world),
+        }
+        let order = match self.projectile {
+            Projectile::Weapon { target, .. } => CombatOrder::Launch { target, point }.begin(world, self.shot),
+            Projectile::Death => {
+                UnitEdit::ProjectileStart(point).apply_in(world, complex);
+                let goal = self.ground.expect("a ground point needs no targets");
+                PendingCombatOrder::install(world, complex, goal, false)
+            }
+        };
+        if order.needs_callback() {
+            ArmResult::Order(order)
+        } else if matches!(self.projectile, Projectile::Death) {
+            ArmResult::Armed(complex)
+        } else {
+            self.motion(world)
+        }
+    }
+
+    fn motion(&self, world: &mut crate::World) -> ArmResult {
+        ArmResult::Armed(super::step::UnitStep::for_tick(world, self.source).inherit_motion(self.shot))
+    }
+}
+
+impl Projectile {
+    pub(super) fn arm(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        source: u64,
+        shot: u64,
+        point: [f32; 3],
+    ) -> u64 {
+        use super::step::{StepUnit, UnitStep};
+        let mut arming = Arming { projectile: self, source, shot, point, ground: None };
+        let mut stage = ArmStage::Launcher;
+        let mut recipient = StepUnit::ComplexOf(shot);
+        loop {
+            let (complex, next) =
+                UnitStep::for_owner(owner, recipient, |step| (step.handle, arming.advance(step, stage)));
+            recipient = StepUnit::Handle(complex);
+            stage = match next {
+                ArmResult::Release(link, last) => {
+                    #[cfg(not(test))]
+                    {
+                        last.finish(owner);
+                        ArmStage::Owner(link)
+                    }
+                    #[cfg(test)]
+                    {
+                        let _ = link;
+                        panic!("unexpected final release of projectile owner {}", last.unit)
+                    }
+                }
+                ArmResult::Order(order) => {
+                    order.finish(owner);
+                    if matches!(self, Self::Death) {
+                        return complex;
+                    }
+                    ArmStage::Motion
+                }
+                ArmResult::Armed(handle) => return handle,
+            };
+        }
+    }
+}
+
 /// Both launch paths install the effect before setting the launcher and attack goal.
 fn arm_shot<H: UcCreateRust + ?Sized>(
     h: &mut H,
@@ -789,11 +910,16 @@ fn arm_shot<H: UcCreateRust + ?Sized>(
     if profile.creation_effect != 0 {
         h.attach_effect(shot, profile.creation_effect, false);
     }
-    let complex = h.complex_handle(shot);
-    h.edit_unit(complex, UnitEdit::Launcher(class));
-    h.set_projectile_owner(complex, unit);
-    h.assign_projectile_goal(shot, target, location);
-    let complex = h.inherit_motion(unit, shot);
+    #[cfg(not(test))]
+    let complex = Projectile::Weapon { class, target }.arm(h.action_owner(), unit, shot, location);
+    #[cfg(test)]
+    let complex = {
+        let complex = h.complex_handle(shot);
+        h.edit_unit(complex, UnitEdit::Launcher(class));
+        h.set_projectile_owner(complex, unit);
+        h.assign_projectile_goal(shot, target, location);
+        h.inherit_motion(unit, shot)
+    };
     h.launch_projectile(shot_class, complex, location);
 }
 
@@ -1142,9 +1268,6 @@ pub mod game {
             shot.prepare(mounts.len(), FormulaTrace::for_session(&model.assets), |index| {
                 mounts.chain(index, model.frame)
             })
-        }
-        fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).inherit_motion(shot))
         }
         fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32) {
             self.records.records(|world| {

@@ -1552,6 +1552,11 @@ pub(super) struct PendingLink {
 }
 
 impl PendingLink {
+    pub(super) fn projectile(step: super::step::UnitStep<'_>, next: u64) -> Option<(Self, FinalRelease)> {
+        let previous = Query::Owner.get(step.world, step.handle) as u64;
+        Self::begin(step, LinkChange { previous, next, link: Link::Owner })
+    }
+
     fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, FinalRelease)> {
         if change.unchanged() {
             return None;
