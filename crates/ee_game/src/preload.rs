@@ -185,7 +185,7 @@ fn load_game(
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
             crate::gamecpp::scenario_host::graphics_post(0x504, 0);
-            crate::gamecpp::render_to::post_queue_barrier_and_wait(globals::get!(gGraphics));
+            crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
             let _scope = crate::sim_world::WorldScope::write();
             crate::gamecpp::world::clear_g_world(owner);
             crate::physics::ee_physics_clear_server_messages(globals::get!(gPhysics));

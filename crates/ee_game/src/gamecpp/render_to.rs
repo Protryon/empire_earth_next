@@ -6,9 +6,9 @@
 //!
 //! Only a game with a window runs this (a screenshot, the post-game map); no gate reaches the post-game map.
 
+use crate::rts::graphics::GraphicsId;
 use ee_base::ts::Event;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -17,7 +17,6 @@ use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
 
 use super::rast::rast;
-use super::P;
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -190,12 +189,12 @@ fn height_of(r: &GeRectangle) -> f32 {
 }
 
 /// Post the queue barrier, waiting only when the graphics worker accepted it.
-pub fn post_queue_barrier_and_wait(g: *mut c_void) {
+pub fn post_queue_barrier_and_wait(g: Option<GraphicsId>) {
     #[cfg(not(test))]
     {
-        let Some(state) = crate::rts::graphics::signals(g as usize) else { return };
+        let Some(state) = g.and_then(crate::rts::graphics::signals) else { return };
         let Some(done) = &state.queue_done else { return };
-        if crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0)).is_ok() {
+        if g.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x50a, (0, 0)).is_ok()) {
             done.wait();
         }
     }
@@ -204,7 +203,7 @@ pub fn post_queue_barrier_and_wait(g: *mut c_void) {
 }
 
 /// `Render(false, false)`: one frame without the mouse pointer or the flip.
-fn render_frame(g: P) {
+fn render_frame(g: GraphicsId) {
     #[cfg(not(test))]
     crate::rts::graphics::render_direct(g, false, false);
     #[cfg(test)]
@@ -215,7 +214,7 @@ fn render_frame(g: P) {
 #[cfg_attr(test, allow(unused_assignments))]
 pub(crate) fn render_to(
     owner: &crate::sim_world::WorldCell,
-    g: P,
+    g: GraphicsId,
     capture: &mut ScreenCapture,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {

@@ -33,7 +33,8 @@ pub fn fade_in(value: u32) {
 /// `gGraphics->PostScreenShot(capture)` (message 0x505).
 pub fn capture_post(capture: usize) {
     let Some(request) = crate::gamecpp::render_to::ScreenCapture::get(capture) else { return };
-    if crate::rts::graphics::post_direct(graphics(), 0x505, (capture, 0)).is_err() {
+    let graphics = crate::rts::graphics::GraphicsId::current();
+    if !graphics.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x505, (capture, 0)).is_ok()) {
         request.complete(capture);
     }
 }
@@ -55,8 +56,9 @@ pub fn post_resume() {
 
 /// `gGraphics->PostSetRasterizer(gRasterizer, screen)` (message 0x407).
 pub fn post_set_rasterizer(screen: i32) {
+    let Some(graphics) = crate::rts::graphics::GraphicsId::current() else { return };
     let _ = crate::rts::graphics::post_direct(
-        graphics(),
+        graphics,
         0x407,
         (
             crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address),
@@ -72,5 +74,5 @@ pub fn release_scene() {
 
 /// `EEGraphics::PostMessage50AAndWait` on gGraphics.
 pub fn wait_50a() {
-    crate::gamecpp::render_to::post_queue_barrier_and_wait(get!(gGraphics));
+    crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
 }
