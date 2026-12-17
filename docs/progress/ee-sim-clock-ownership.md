@@ -33,11 +33,23 @@ The constructor installs an event target. In base `time/mod.rs`,
 joining the timer thread. `ts/sync.rs::Event::reset` clears the event's
 own bit. None of those operations needs the frame gate.
 
+**Network start.** Game `gamecpp/server.rs::start_physics` posts
+`0x404` and waits for running. It serves both server and client. In sim
+`netmsg/session.rs::communications_tick`, a lobby tick (`0xff`) releases
+`Lock::PhysicsQueue` before dispatching `lobby_input` and `start_game`.
+The server can reach that wait synchronously from
+`ee_net/src/net/server.rs::send_communications_tick` through
+`msgmgr.rs::handle_sent` while it still holds `sct_lock` and `s2aw_lock`.
+The client can also enter the wait through
+`ee_net/src/net/client.rs::process_message` before sending its start
+response. Adding a blocking frame acquisition to `restart_timer` would
+make those callers depend on the frame owner. A test covering only a
+local UI stop cannot establish that this is safe.
+
 **Remaining cutover work.** The UI editor and startup stop polls precede
 their explicit world replacement locks. Keep those waits outside the
-gate. The server's start poll also needs an audit of its outer caller
-before moving `restart_timer` under that gate. Preserve the existing
-held-writer regression for delivery of a rate input to a stopped worker.
+gate. Preserve the existing held-writer regression for delivery of a
+rate input to a stopped worker.
 Live batch admission commits debt and samples timing averages together.
 The timer can then call back before the worker reads the input count.
 Move the saved rate to World only when the active writer can apply the
