@@ -353,11 +353,10 @@ fn check_object(
     Ok(())
 }
 
-/// Visual effects can still change the simulation. An ordinary placement
-/// shuffles area tiles and object evaluation can rebuild a stored selection.
-/// Check those inputs before issuing a load or consuming any random draws.
+/// Graphics and immediate spells use the same place selectors. Validate
+/// their inputs before loading media, shuffling tiles or changing a selection.
 #[cfg(not(test))]
-fn check_graphic(
+fn check_placement(
     world: &crate::World,
     trigger: OfflineTrigger,
     e: &EeScenarioEffectFields,
@@ -365,14 +364,31 @@ fn check_graphic(
 ) -> Result<(), EffectError> {
     use crate::scenario::{trigger_members::supported_object, world_views::ScenarioRecords};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mGameAction };
-    let table = &world.shared.graphic_effects;
-    if table.count() == 0 {
-        return Err(unsupported);
-    }
-    // In a populated catalog an absent row is a defined no-op. The live
-    // loader never reaches the object or area in this case.
-    if table.get(e.mPlacedEffect) == 0 {
-        return Ok(());
+    if e.mGameAction == 2 {
+        use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
+        // Row zero draws a random class, which can require other systems.
+        // Do not consume that draw until all possible classes are supported.
+        let db = &world.shared.environment.calamities;
+        let class = db.class(ClassKey::Index(e.mPlacedEffect)).ok_or(unsupported)?;
+        if e.mPlacedEffect == 0
+            || !matches!(class.kind, kind::PLAGUE | kind::LEPROSY)
+            || class.handle == 0
+            || class.functor.is_none()
+            || !crate::units::rec::standalone_orders(world)
+            || crate::app::unit_sets::set_handle_in(world, class.unit_set as usize) == 0
+            || (class.kind == kind::LEPROSY && world.map().and_then(|map| map.unit_regions_ref()).is_none())
+        {
+            return Err(unsupported);
+        }
+    } else {
+        let table = &world.shared.graphic_effects;
+        if table.count() == 0 {
+            return Err(unsupported);
+        }
+        // In a populated catalog an absent graphic row is a defined no-op.
+        if table.get(e.mPlacedEffect) == 0 {
+            return Ok(());
+        }
     }
     let records = ScenarioRecords::installed(world, trigger);
     let lists = records.current_lists();
@@ -551,7 +567,7 @@ impl TimedEffect {
                 || (kind == 4 && e.mMediaAction <= 3)
                 || (kind == 2
                     && (matches!(e.mPlayerAction, 1 | 5..=8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
-                || (kind == 5 && matches!(e.mGameAction, 3 | 6)) =>
+                || (kind == 5 && matches!(e.mGameAction, 2 | 3 | 6)) =>
             {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
@@ -560,8 +576,8 @@ impl TimedEffect {
                         let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
                         check_message(world, trigger, inputs, (e.mMediaAction == 2).then_some(e.mObject), text)?;
                     }
-                } else if e.mType == 5 && e.mGameAction == 3 {
-                    check_graphic(world, trigger, &e, inputs)?;
+                } else if e.mType == 5 && matches!(e.mGameAction, 2 | 3) {
+                    check_placement(world, trigger, &e, inputs)?;
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
@@ -806,6 +822,7 @@ impl EffectCall {
                     offline: Some(trigger),
                     owner: Some(_owner),
                     shared: Some(&shared),
+                    calamities: Some(&shared.environment.calamities),
                     random: Some(&shared.random),
                     recording: Some(&shared.recording),
                     ..Default::default()

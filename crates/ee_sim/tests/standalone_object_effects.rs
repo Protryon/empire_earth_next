@@ -1568,3 +1568,107 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
         [Load(3), Between(3, [s.saved, other]), GraphicEvent::Unit(3, s.saved), Unload(3)]
     );
 }
+
+#[test]
+fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
+    use ee_sim::{
+        app::unit_sets::{DbUnitSet, ReplaceSets},
+        ids::ClassId,
+        scenario::{area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas},
+        tech::{
+            calamity_class::{class_flags, ClassSnapshot, EeCalamityClassFields},
+            calamity_record::CalamityTick,
+        },
+        world::UnitClass,
+    };
+    const PLAGUE: i32 = 7;
+    const LEPROSY: i32 = 8;
+    for (kind, area) in [(LEPROSY, true), (LEPROSY, false), (PLAGUE, false)] {
+        let mut s = Session::new();
+        let effect = s.schedule(EeScenarioEffectFields {
+            mType: 5,
+            mGameAction: 2,
+            mPlacedEffect: kind as u32,
+            mUsesPlaceArea: area,
+            mPlaceArea: 0,
+            mPlaceObject: 0,
+            ..Default::default()
+        });
+        let shared = s.owner.shared();
+        let db = &shared.environment.calamities;
+        shared.clock.set_standalone_rate(2, 1.);
+        shared.random.set_seed(37);
+        s.owner.update(|world| {
+            install_task_map(world);
+            let class = ClassId::new(1);
+            let mut fields = UnitClass::new();
+            fields.fields.mUnitType = 1;
+            fields.fields.mTileSize = 1;
+            fields.fields.mIsDeletable = true;
+            world.unit_classes_mut().insert(class, fields);
+            let unit = world.units_mut().get_mut(s.key).unwrap();
+            unit.rts.mTileX = 3;
+            unit.rts.mTileY = 3;
+            unit.rts.mIsValid = true;
+            unit.unit.mUnitClass = Some(class);
+            unit.complex.mIsDeletable = true;
+            let handle = unit.as_handle();
+            let map = world.map_mut().unwrap();
+            map.init_unit_regions(1, 8);
+            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            let store = world.scenario_mut();
+            let id = store.new_element(Areas);
+            store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
+            let fields = &mut store.element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+            fields.set_anchor(3, 3);
+            fields.set_rectangle(EeScenarioAreaRect { mLeft: 3., mTop: 3., mRight: 4., mBottom: 4. });
+        });
+        let reject = |s: &mut Session| {
+            assert_eq!(
+                apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+                Err(EffectError::Unsupported { kind: 5, action: 2 })
+            );
+            assert_eq!(shared.random.seed(), 37);
+            assert_eq!(db.active_count(), 0);
+        };
+        reject(&mut s);
+        let mut rows = vec![None; 9];
+        rows[kind as usize] = Some(ClassSnapshot::read(
+            73,
+            &EeCalamityClassFields {
+                mClassEnum: kind,
+                mClassFlags: class_flags(kind),
+                mUnitSet: 1,
+                mSpreadTime: 1000,
+                mLifeTime: 12.,
+                mEffect1Duration: 2,
+                mRadiusTiles: 2,
+                ..Default::default()
+            },
+        ));
+        db.replace_classes(rows);
+        reject(&mut s);
+        s.owner.update(|world| {
+            ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(world);
+        });
+        assert_eq!(s.round.run(&s.owner), Ok(0));
+        assert!(db.is_active(kind), "class {kind}, area {area}");
+        assert_eq!(db.active_count(), 1);
+        let flags = || {
+            s.owner.inspect(|world| {
+                assert!(WorldView::from_world(world).is_none());
+                world.units().get(s.key).unwrap().complex.mCalamityFlags
+            })
+        };
+        if kind == LEPROSY {
+            assert_ne!(shared.random.seed(), 37);
+            assert_eq!(flags(), 0);
+            CalamityTick::begin(db, 2.).advance(&s.owner);
+        }
+        assert_eq!(flags(), class_flags(kind));
+        CalamityTick::begin(db, 12.).advance(&s.owner);
+        assert_eq!(flags(), 0);
+        assert_eq!(db.active_count(), 0);
+        assert_eq!(s.owner.inspect(|world| world.units().holders(s.key)), Some(1));
+    }
+}

@@ -1272,7 +1272,7 @@ impl ScenarioEdit<'_, '_> {
         // Only a skipped target can continue under the same borrow. Every
         // issued order, including a rejected one, crosses the delivery boundary.
         loop {
-            match scan.step(self.world, state, kind)? {
+            match scan.step(self.world, state, kind, self.offline)? {
                 CastStep::Skip if matches!(scan, CastScan::At { .. }) => return None,
                 CastStep::Skip => {}
                 CastStep::Issued(admission) => return Some(admission),
