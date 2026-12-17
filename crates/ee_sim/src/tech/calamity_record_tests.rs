@@ -516,3 +516,34 @@ fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
     assert_eq!(head.links.mCasterUnit, 0);
     assert_eq!(release.advance(&head.fields, &mut head.links), None);
 }
+
+#[test]
+fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
+    use crate::tech::calamity_update::kind;
+    let db = Calamities::default();
+    let class = ClassSnapshot { kind: kind::SPECIAL_ATTACK, handle: 92, ..Default::default() };
+    let make = || {
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = 92;
+        head.links.mTargetUnit = 103;
+        head.fields.mPlayerNumber = 4;
+        head
+    };
+    db.add_active(17, kind::HURRICANE);
+    let (address, slot) = db.activate_order(make(), &class);
+    assert_eq!(slot, 1);
+    for _ in 0..64 {
+        db.activate_order(make(), &class);
+    }
+    assert_eq!(db.active_handle(1), Some(address));
+    assert!(db.order(0).is_none());
+    db.remove_active(0);
+    let (handle, kind, fields, links) = db.order(0).unwrap();
+    assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
+    assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
+    let active = db.active.read().unwrap();
+    assert_eq!(std::ptr::from_ref(active[0].owned.as_deref().unwrap()).addr(), address);
+    drop(active);
+    db.clear_active();
+    assert_eq!(db.active_count(), 0);
+}

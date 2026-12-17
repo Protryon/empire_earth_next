@@ -227,18 +227,6 @@ pub fn class_run(
     sounds: [P; 2],
 ) -> i32 {
     use ee_sim::tech::calamity_class::Phase;
-    use ee_sim::tech::calamity_orders::OrderPhase;
-    if let Some(order) = OrderPhase::select(params.class_enum, phase) {
-        let links = *super::records::cal_links(calamity);
-        let at = links.mTargetLocation;
-        let units = [links.mCasterUnit as u64, links.mTargetUnit as u64];
-        let prepared =
-            owner.inspect(std::panic::Location::caller(), |world| order.prepare(world, units, [at.x, at.y, at.z]));
-        if let Some(observation) = prepared.observation() {
-            super::calamity::capture_order(observation);
-        }
-        return prepared.execute(owner);
-    }
     let host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
