@@ -2606,13 +2606,68 @@ fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "formation", k, 0)
 }
 
+/// The packed and deployed forms of a mobile land unit both use the
+/// single-tile constructor. Require real per-player stats for the health copy.
+fn installed_land_class(world: &crate::World, owner: &crate::world::Player, class: &crate::world::UnitClass) -> bool {
+    use crate::unit_ids::EEUnitCategory as Category;
+    let c = &class.fields;
+    class.id().index() == c.mUnitType as usize
+        && c.mIsComplex == 1
+        && c.mTileSize == 1
+        && c.mDomains == crate::units::group::EE_MOVEMENT_LAND
+        && [
+            Category::kUnitCategoryLand,
+            Category::kUnitCategoryLandCitizen,
+            Category::kUnitCategoryLandMilitaryHero,
+            Category::kUnitCategoryLandPriest,
+        ]
+        .iter()
+        .any(|category| *category as u32 == c.mCategory)
+        && crate::scenario::create::installed_class(world, owner, class)
+}
+
+fn installed_pack(world: &crate::World, player: u64, ids: &[i32], pack: bool) -> bool {
+    let Some(owner) = world.player_by_handle(player) else { return false };
+    let Some(seat) = crate::ids::PlayerId::from_index(owner.rts.mPlayerID as usize) else { return false };
+    let Some(map) = world.map() else { return false };
+    let mut count = 0;
+    for &id in ids {
+        let Some(handle) = world.unit_store.object_of(id as u32) else { return false };
+        let Some(unit) = world.units().get_by_handle(handle) else { return false };
+        if unit.complex.mIsPacked == pack {
+            continue;
+        }
+        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)) else { return false };
+        let Some(next) = class.links.mPackedClass.and_then(|id| world.class(id)) else { continue };
+        let Some(tile) = unit.rts.mTile else { return false };
+        let x = i32::from(tile.x);
+        let y = i32::from(tile.y);
+        if unit.rts.mPlayer != Some(seat)
+            || world.units().handle_of_opt(unit.unit.mComplexUnit) != handle
+            || unit.complex.mPreviousPart.is_some()
+            || unit.complex.mNextPart.is_some()
+            || unit.complex.mIsFoundation
+            || !unit.complex.mCargo.is_empty()
+            || !unit.complex.mHeldUnits.is_empty()
+            || unit.rts.mTileX != x
+            || unit.rts.mTileY != y
+            || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
+            || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
+            || !installed_land_class(world, owner, class)
+            || !installed_land_class(world, owner, next)
+            || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()
+        {
+            return false;
+        }
+        count += 1;
+    }
+    count > 0 && crate::scenario::create::installed_roster(world, seat, owner, count)
+}
+
 /// `ai.pack(ids, on)` and `ai.lock(ids, on)`
 fn switch(l: LuaCtx<'_>, input: BindingWorld<'_>, lock: bool) -> i32 {
     let verb = if lock { "lock" } else { "pack" };
-    // Lock is a local selection edit. Packing can replace the unit and
-    // still needs the game's placement map.
-    let seat = if lock { input.command_seat(l) } else { input.game().map(|g| g.seat) };
-    let Some(g) = seat else {
+    let Some(g) = input.command_seat(l) else {
         StateRef::of(l, input.player);
         return result(l, BAD_ARGUMENT, 0, 0);
     };
@@ -2621,6 +2676,9 @@ fn switch(l: LuaCtx<'_>, input: BindingWorld<'_>, lock: bool) -> i32 {
         Err(n) => return n,
     };
     let on = l.to_boolean(2);
+    if !lock && input.world.is_none() && !s.read(|world, st| installed_pack(world, g.me.handle(), &st.ids2, on)) {
+        return result(l, CANNOT_DO, 0, 0);
+    }
     let msg = if lock { EEMessageID::kMessageLockUnlock } else { EEMessageID::kMessagePackUnpack };
     run(&g, s, &message(msg, Execution::Selection, &[V::I(on as i64)]), !lock);
     done(l, &g, s, verb, l.to_boolean(2) as i32, 0)
