@@ -48,34 +48,26 @@ fn opponent() -> PlayerId {
 
 const DESTINATION: [f32; 3] = [10.5, 9.5, 0.];
 
-/// Issue an independent location goal once. The worker script has to
-/// request its own route, and a restored process must finish that order.
-fn start_walk(driver: &Driver) {
+fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids::ClassId) -> u64 {
     use ee_sim::{
-        ids::{TileNodeHandle, TilePos},
-        units::{
-            goal_calls, goal_obj,
-            goals::{grow_unit_goal_queues, unit_set_goal_in, QueueEntry},
-            kinds::EE_OBJECT_COMPLEX_UNIT,
-            location::EeUnitsLocationGoal,
-            placement, player,
-            rust_goal::GoalAction,
-        },
+        ids::{StatsHandle, TileNodeHandle, TilePos},
+        units::{goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, placement, player},
         world::Unit,
     };
+    let [x, y] = tile;
     let (player, worker) = driver.store.update(|world| {
-        let owner = WORKER.player().unwrap();
-        let (class, stats) = super::physics::worker_definition(world, owner);
+        let owner = id.player().unwrap();
+        let stats = world.player(owner).unwrap().objects.upgrades[class.index()];
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(owner);
-        unit.rts.mUnitID = WORKER.raw();
+        unit.rts.mUnitID = id.raw();
         unit.rts.mIsValid = true;
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileX = 10;
-        unit.rts.mTileY = 1;
-        unit.rts.mTile = Some(TilePos::new(10, 1));
+        unit.rts.mTileX = i32::from(x);
+        unit.rts.mTileY = i32::from(y);
+        unit.rts.mTile = Some(TilePos::new(x, y));
         unit.unit.mUnitClass = Some(class);
-        unit.unit.mStats = Some(stats);
+        unit.unit.mStats = StatsHandle::from_u64(stats);
         unit.unit.mHitPoints = 50;
         unit.complex.mIsBuilt = true;
         unit.complex.mIsCommandable = true;
@@ -85,8 +77,8 @@ fn start_walk(driver: &Driver) {
         // constructor uses the all-ones sentinel for an absent handle.
         unit.complex.mHealEffect.mValue = u32::MAX;
         unit.complex.mConversionEffect.mValue = u32::MAX;
-        unit.physical_model.location.m[0][3] = 10.5;
-        unit.physical_model.location.m[1][3] = 1.5;
+        unit.physical_model.location.m[0][3] = f32::from(x) + 0.5;
+        unit.physical_model.location.m[1][3] = f32::from(y) + 0.5;
         unit.waypoints = Some(Box::default());
         grow_unit_goal_queues(&mut unit, 1);
         let (key, handle) = world.units_mut().insert(unit, false);
@@ -98,14 +90,33 @@ fn start_walk(driver: &Driver) {
         placement::link_in(world, handle, after as usize);
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
-        let map = world.map_mut().unwrap();
-        map.terrain.create_flat_mesh(6, 6);
-        map.tile_mut(10, 1).unwrap().add_unit_raw(handle);
+        world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(handle);
         (world.player_handle(owner), handle)
     });
     let refs = player::refs_of(driver.store.as_ref(), player).unwrap();
     let owner = driver.store.as_ref();
     player::with_ref(&refs, |p| p.add_unit(owner, worker, true));
+    worker
+}
+
+/// Issue an independent location goal once. The worker script has to
+/// request its own route, and a restored process must finish that order.
+fn start_walk(driver: &Driver, guard: Option<SavedUnitId>) {
+    use ee_sim::units::{
+        goal_calls, goal_obj,
+        goals::{unit_set_goal_in, QueueEntry},
+        location::EeUnitsLocationGoal,
+        rust_goal::GoalAction,
+    };
+    let owner = driver.store.as_ref();
+    let class = owner.update(|world| {
+        world.map_mut().unwrap().terrain.create_flat_mesh(6, 6);
+        super::physics::worker_definition(world, WORKER.player().unwrap()).0
+    });
+    let worker = citizen(driver, WORKER, [10, 1], class);
+    if let Some(id) = guard {
+        citizen(driver, id, [9, 9], class);
+    }
     let goal = goal_calls::goal_new_location_in(
         owner,
         false,
@@ -168,6 +179,10 @@ pub(super) fn resume(
 }
 
 pub(super) fn setup(driver: &Driver) -> io::Result<Match> {
+    setup_scenario(driver, None)
+}
+
+fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Match> {
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
         world.retire_clock();
         // The arena allocation and player roster each held a reference.
@@ -201,6 +216,11 @@ pub(super) fn setup(driver: &Driver) -> io::Result<Match> {
         );
         second.saved.mEndOfGameCount = 1;
         second.saved.mResourceCaps[5] = 1_000_000;
+        if guard.is_some() {
+            first.saved.mEnemies[2] = 1;
+            second.saved.mEnemies[1] = 1;
+            second.next_unit = 2;
+        }
         let roster = Roster { seats: vec![first, second], teams: vec![vec![id], vec![opponent()]] };
         roster.install_with_human(world, id).map_err(io::Error::other)?;
         let manager = {
@@ -250,7 +270,7 @@ pub(super) fn setup(driver: &Driver) -> io::Result<Match> {
     })?;
     // The opponent validates restored danger layers against this terrain.
     let climate = Climate::install(&driver.store, None)?;
-    start_walk(driver);
+    start_walk(driver, guard);
     let opponent = Opponent::install(&driver.store, None)?;
     Ok(Match { round, opponent, climate, cursor: Cursor::default() })
 }
@@ -606,6 +626,48 @@ fn compare_orders(
     assert_eq!(a.outputs, b.outputs, "order outputs at {tick}");
     compare_turn(&a.tick.unwrap().unwrap(), &b.tick.unwrap().unwrap(), tick);
     assert_eq!(reference.lockstep(tick), replay.lockstep(tick), "order checksum at {tick}");
+    Ok(())
+}
+
+#[test]
+fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
+    let guard = SavedUnitId::from_parts(opponent(), 1);
+    let driver = Driver::match_driver(123, 0, None).map_err(io::Error::other)?;
+    let state = setup_scenario(&driver, Some(guard))?;
+    let mut reference = MatchRun { driver, state };
+    for tick in 1..=40 {
+        let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick), None, None);
+        reference.advance(&bytes)?.tick.unwrap().unwrap();
+    }
+    reference.driver.store.inspect(|world| {
+        check_walk(world, 40);
+        check_selection(world, 40);
+        assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 50);
+    });
+    let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
+    let kind = EEMessageID::kMessageAttackUnit as u8;
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    Record::new(kind, &mut fields).set_u32(1, guard.raw());
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    for tick in 41..=44 {
+        let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
+        compare_orders(&mut reference, &mut replay, tick, messages)?;
+    }
+    for line in [&reference, &replay] {
+        line.driver.store.inspect(|world| {
+            let worker = world.units().get_by_saved(WORKER).unwrap();
+            let target = world.units().get_by_saved(guard).unwrap();
+            assert_eq!(worker.unit.mHitPoints, 50);
+            assert_eq!(
+                target.unit.mHitPoints,
+                46,
+                "command {:?}, goal {:?}, seed {}",
+                ee_sim::units::script::registered_command(world, worker.complex.mCommand),
+                worker.complex.mActiveGoal,
+                world.shared.random.seed()
+            );
+        });
+    }
     Ok(())
 }
 
