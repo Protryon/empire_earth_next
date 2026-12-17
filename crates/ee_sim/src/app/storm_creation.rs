@@ -191,27 +191,25 @@ impl StormRoute {
             climate == Precipitation::Snow,
         );
         let bounds = StormRect::at(start).grown(30, size);
-        let (map, handles) = owner.inspect(|w| {
+        let window =
+            pm_entry::EePathWindow { top: bounds.top, left: bounds.left, bottom: bounds.bottom, right: bounds.right };
+        let search = pm_entry::WindowSearch {
+            unit: 0,
+            from: start.into(),
+            to: goal.into(),
+            window,
+            kind: 4,
+            revs: 0x6e,
+            modifier: Some(shaper),
+            visited: true,
+        };
+        let (handles, (_, seen)) = pm_entry::find_path_with_map(owner, search, |w| {
             let map = match WorldView::from_world(w) {
                 Some(view) => view.rts().get().mMap.addr() as u64,
                 None => storm_map(w).expect("storm map after step draw").as_handle(),
             };
             (map, w.shared.effect_handles.clone())
         });
-        let window =
-            pm_entry::EePathWindow { top: bounds.top, left: bounds.left, bottom: bounds.bottom, right: bounds.right };
-        let (_, seen) = pm_entry::find_path_visited(
-            owner,
-            0,
-            map,
-            (start[0], start[1]),
-            (goal[0], goal[1]),
-            window,
-            4,
-            0x6e,
-            Some(shaper),
-            true,
-        );
         StormFootprint { handle: handles.reserve(), tiles: seen.into_iter().map(|tile| [tile.x, tile.y]).collect() }
     }
 

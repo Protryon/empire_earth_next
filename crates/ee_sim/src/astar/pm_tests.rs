@@ -931,7 +931,14 @@ fn bounded_searches_use_the_manager_session_recording() {
     let Prepared { host, queues } = prepare_path(owner, None, |_, _, _| ()).unwrap();
     assert!(std::sync::Arc::ptr_eq(&recording, &host.recording));
     assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &host.recording));
-    let busy = prepare_path(owner, None, |_, _, _| panic!("busy queues have no opening snapshot")).unwrap();
+    let (sample, busy) = prepare_path_with_input(
+        owner,
+        None,
+        |world| world.shared.recording.clone(),
+        |_, _, _| panic!("busy queues have no opening snapshot"),
+    );
+    assert!(Arc::ptr_eq(&sample, &host.recording));
+    let busy = busy.unwrap();
     assert!(busy.queues.is_none());
     assert!(Arc::ptr_eq(&busy.host.recording, &host.recording));
     drop(queues);
