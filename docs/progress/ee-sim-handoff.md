@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 143, 2026-12-17. Simulation checkpoint `c762d40f27`. Fetch `origin/rust`
+Round 148, 2026-12-17. Simulation checkpoint `09071e5903`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -139,6 +139,7 @@ removed from the count before measuring round 65.
 | 136–139 (`45be84a268`) | 0 | 0 | 0 | 0 | 0 |
 | 140–141 (`6e86140e86`) | 0 | 0 | 0 | 0 | 0 |
 | 142–143 (`c762d40f27`) | 0 | 0 | 0 | 0 | 0 |
+| 144–148 (`09071e5903`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -576,6 +577,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 136–139 | 32 | 25 | 57 | 1,071 |
 | 140–141 | 35 | 31 | 66 | 1,074 |
 | 142–143 | 47 | 33 | 80 | 1,082 |
+| 144–148 | 38 | 38 | 76 | 1,094 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -997,6 +999,25 @@ with no renderer. Move scenario round progression and approved civilization
 data into standalone coverage. The fixture cannot load a complete match.
 Retain the [engine plan](ee-sim-deterministic-engine.md) as the release checklist.
 
+## Rounds 144–148
+
+Storm records now live in the simulation. Activation, movement, expiry,
+rain probes, wind and deadlines can run without a visual consumer. Publish
+the day and yaw, then run the admitted storm sweep before pathfinding.
+The game projects the changes and still reads legacy effect geometry.
+
+Scenario pending work and round advancement run offline. Supply dialog
+completions explicitly. Replay AI decisions with the published store,
+script catalog, civilization choices and accepted replies. The Lua VM
+holds a weak reference to a standalone store. The game handles file
+lookup and timing. Session replacement invalidates an old AI turn.
+
+Direct acquisitions dropped from 80 to 76 despite moving more logic into
+simulation. Disaster targeting, spawning and contagion effects share
+existing borrows. Release them before any effect that can change the next
+candidate. The standalone driver still uses a synthetic weather deadline.
+Dedicated tests run a scheduled storm through five ticks.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1058,6 +1079,14 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
+**Rounds 144–148 evidence.** Linux workspace gate passed with 8,970 tests,
+eight ignored. The simulation suite passed 4,620 tests. The 4,096-tick
+fixture matched lockstep 4b82355e across three restores and all three
+presentation modes. Windows x64 cross-target Clippy, static checks,
+28 scenarios, editor, 686-tick continuation, tour, two-AI and LAN passed.
+Seed 2 matched calamity, effects, units, app, oracle, groups, placement
+and scenario. The late capture and reload matrix were still running.
+
 **Rounds 136–139 evidence.** The Linux workspace gate passed with 9,429
 tests and eight ignored. The 4,096-tick fixture matched 1,782 ordered events,
 three restores and lockstep 4b82355e across immediate, delayed and absent
@@ -1076,9 +1105,9 @@ ignored after integrating the upstream WON removal. The standalone replay
 matched 4b82355e with all three delivery modes. Windows x64 cross-target
 Clippy and the source checks passed. The live tour, two-AI game, LAN game,
 28 scenarios, 9,358 editor lines and 686-tick continuation passed.
-Calamity, effects, units, app and oracle matched the existing seed 2
-goldens. Other captures and the reload matrix were still running at this
-checkpoint. No native Windows run or full main-merge sweep.
+The completed seed 2 sweep matched 454 goldens and 325 additional streams
+across the same nine profiles as round 139. All eight reloads met the
+existing expectations. No native Windows run or full main-merge sweep.
 
 **Rounds 134–135 evidence.** At `5a3297998e`, seed 2 first differed
 in EFMU at tick 24,021. EFST also differed. The logic bomb mark reserved

@@ -4,8 +4,10 @@
 
 #[path = "storm_creation.rs"]
 mod creation;
+mod schedule;
 pub use creation::{Precipitation, StormFootprint, StormRoute};
 use ee_base::random::RandomStream;
+pub use schedule::StormSchedule;
 use std::ffi::CStr;
 
 /// `EEStormType`'s kinds.
@@ -220,7 +222,7 @@ fn wind_rate(wind: f32, target: f32) -> f32 {
 
 /// The original successful roll consumes one further draw and looks up
 /// rain media. It does not create a storm.
-pub fn roll_for_rain(random: &RandomStream, remaining: usize, max: u32) -> bool {
+pub(super) fn roll_for_rain(random: &RandomStream, remaining: usize, max: u32) -> bool {
     if remaining < max as usize && random.generate() * (1.0 - 0.0001) + 0.0001 <= 0.2 {
         random.generate();
         true
@@ -230,12 +232,12 @@ pub fn roll_for_rain(random: &RandomStream, remaining: usize, max: u32) -> bool 
 }
 
 /// Only write the fields changed by this tick. A draw can run an observer.
-pub enum WindChange {
+pub(super) enum WindChange {
     Step(f32),
     Target { target: f32, rate: Option<f32> },
 }
 
-pub fn advance_wind(random: &RandomStream, wind: f32, target: f32, rate: f32) -> WindChange {
+pub(super) fn advance_wind(random: &RandomStream, wind: f32, target: f32, rate: f32) -> WindChange {
     if wind != target {
         return WindChange::Step(wind_toward(wind, target, rate));
     }

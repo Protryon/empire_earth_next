@@ -6,7 +6,7 @@ use ee_base::random::RandomStream;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
 use ee_sim::ids::PlayerId;
 use ee_sim::units::physics_tick::CivNotice;
-use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
+use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::world::effects::EffectHandle;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::Player;
@@ -244,18 +244,21 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         store
     }
 
-    let restored = session(true);
-    let other = session(false);
+    let restored = std::sync::Arc::new(session(true));
+    let other = std::sync::Arc::new(session(false));
+    let mut replies = ee_sim::ai::llm::ReplyReplay::default();
     let shared = restored.shared();
     let other_shared = other.shared();
     for n in 1..=2 {
         let time = 9_000 + n * 1000;
-        let (tick, capture) = TickDriver::begin(&restored, time)
+        let (tick, capture) = TickDriver::begin(restored.as_ref(), time)
             .unwrap()
             .civilization(CivilizationInputs::default())
             .0
             .after_civilization()
             .weather(0., 0., None)
+            .0
+            .advance_storms()
             .0
             .after_weather()
             .after_area()
@@ -267,12 +270,14 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
 
         // Interleave another session before the restored computer consumes
         // its reply. The other roster must not gain a computer or micro work.
-        let (unrelated, capture) = TickDriver::begin(&other, time)
+        let (unrelated, capture) = TickDriver::begin(other.as_ref(), time)
             .unwrap()
             .civilization(CivilizationInputs::default())
             .0
             .after_civilization()
             .weather(0., 0., None)
+            .0
+            .advance_storms()
             .0
             .after_weather()
             .after_area()
@@ -284,11 +289,40 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
 
         // A restored computer can have micro work before collection. With no
         // VM the entire AI phase ends before a script or file is requested.
-        assert!(ai.start(None).is_none());
+        ai.replay(&restored, &[], &Default::default(), &mut replies).unwrap();
         tick.finish(time + 3);
         assert_eq!(shared.clock.saved().mNumTicksDone, n);
         assert_eq!(other_shared.clock.saved().mNumTicksDone, n);
     }
+    for (time, replaced) in [(12_000, false), (13_000, true)] {
+        restored.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        let (tick, capture) = TickDriver::begin(restored.as_ref(), time)
+            .unwrap()
+            .civilization(CivilizationInputs::default())
+            .0
+            .after_civilization()
+            .weather(0., 0., None)
+            .0
+            .advance_storms()
+            .0
+            .after_weather()
+            .after_area()
+            .update_units(None);
+        capture.unwrap();
+        let (completion, ai) = tick.after_effects().after_calamities().after_log(false, &0);
+        let ai = ai.unwrap();
+        if replaced {
+            restored.update(|world| *world = World::new());
+            assert_eq!(ai.replay(&restored, &[], &Default::default(), &mut replies), Err("AI replay session replaced"));
+        } else {
+            assert_eq!(
+                ai.replay(&other, &[], &Default::default(), &mut replies),
+                Err("AI replay belongs to another store")
+            );
+            completion.finish(12003);
+        }
+    }
+    replies.finish().unwrap();
 }
 
 #[test]
@@ -345,7 +379,9 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
     for ((store, id), expected) in [(&due, true), (&waiting, false)] {
         let tick = TickDriver::begin(store, 1).unwrap();
         let (resources, _) = tick.civilization(CivilizationInputs::default());
-        let (paths, _) = resources.after_civilization().weather(0., 0., None);
+        let (storms, _) = resources.after_civilization().weather(0., 0., None);
+        let (paths, update) = storms.advance_storms();
+        assert!(update.is_none());
         let area = paths.after_weather();
         assert_eq!(area.area_due, expected);
         let shared = store.shared();
@@ -367,7 +403,9 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     });
     let tick = TickDriver::begin(&store, 1).unwrap();
     let (resources, _) = tick.civilization(CivilizationInputs::default());
-    let (paths, _) = resources.after_civilization().weather(0., 0., None);
+    let (storms, _) = resources.after_civilization().weather(0., 0., None);
+    let (paths, update) = storms.advance_storms();
+    assert!(update.is_none());
     let area = paths.after_weather();
     assert!(area.area_due);
     assert!(ee_sim::astar::pm::PathUpdate::begin(&store).is_some(), "path queues still held during area check");
@@ -436,7 +474,9 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     assert!(!weather.manufacturing_notice(4, None));
     assert!(!shared.clock.saved().mResourceTimerPending);
     shared.clock.update(|clock| clock.mGameTime = 265_000);
-    let (paths, result) = weather.weather(0., 0., Some(265_000));
+    let (storms, result) = weather.weather(0., 0., Some(WeatherManager::ClockOnly { deadline: 265_000 }));
+    let (paths, update) = storms.advance_storms();
+    assert!(update.is_none());
     assert_eq!(result.environment_ms, Some(265_000));
     let (completion, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
@@ -454,7 +494,9 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     assert!(!untouched.clock.saved().mCivTimerRuns);
     let weather = resources.after_civilization();
     assert!(!weather.resources_due);
-    let (paths, result) = weather.weather(0., 0., Some(265_000));
+    let (storms, result) = weather.weather(0., 0., Some(WeatherManager::ClockOnly { deadline: 265_000 }));
+    let (paths, update) = storms.advance_storms();
+    assert!(update.is_none());
     assert_eq!(result.environment_ms, None);
     let (completion, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
@@ -473,7 +515,9 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     shared.clock.update(|clock| clock.mTicksToProcess = 1);
     let tick = TickDriver::begin(&store, 5000).unwrap();
     let (resources, _) = tick.civilization(CivilizationInputs::default());
-    let (paths, _) = resources.after_civilization().weather(0., 0., None);
+    let (storms, _) = resources.after_civilization().weather(0., 0., None);
+    let (paths, update) = storms.advance_storms();
+    assert!(update.is_none());
     let (units, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
 
