@@ -2103,6 +2103,12 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if x < 0 || y < 0 || !order_tiles(&g, s, &[(x, y)]) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
+    // A valid tile alone cannot service a route. Reject before changing
+    // the selection or taking ownership of any installed actor.
+    if g.t.view().is_none() && s.read(|world, _| world.path_manager.is_none()) {
+        trace_cmd(&g, s, "move", CANNOT_DO, 0, x, y);
+        return result(l, CANNOT_DO, 0, 0);
+    }
     let queue = opt_bool(l, 4, c"queue", false);
     let forced = opt_bool(l, 4, c"forced", false);
     let formation = opt_bool(l, 4, c"formation", false);

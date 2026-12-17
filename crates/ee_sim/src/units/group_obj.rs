@@ -1804,6 +1804,9 @@ impl PathWork {
     pub(super) fn take(self, world: &mut World, g: G) -> Option<(i64, PathRequest)> {
         use std::ops::Bound::{Excluded, Unbounded};
         match self {
+            // With no path manager RequestPath returns zero. Advance to the
+            // next cluster without installing a request that can never complete.
+            Self::Reply(request) if request.path == 0 => None,
             Self::Reply(request) => {
                 let record = request::get_in(world, request.path).expect("live path request");
                 let key = i64::from(record.r.id);

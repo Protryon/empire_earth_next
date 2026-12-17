@@ -124,6 +124,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     memory.formed = invalid_formation == "bad_argument" and status == "ok" and why == "none" and count == 1
                     local _, invalid = ai.move(ids, 12, 3)
                     local result, reason, n = ai.move(ids, 5, 3, {forced=true})
+                    memory.no_routes = reason == "cannot_do"
                     memory.moved = invalid == "bad_argument" and result == "ok" and reason == "none" and n == 1
                 end
                 if memory.width == 10 then
@@ -1073,8 +1074,33 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
 }
 
 #[test]
+fn installed_citizen_refuses_movement_before_path_installation() {
+    let (store, player, _) = citizen_session(12, false);
+    play(&store, 1, &mut ReplyReplay::default());
+    let saved = script_save(&store, player);
+    let state = next_save::decode(&saved.strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    assert!(values.contains(&(OwnedKey::Str(b"no_routes".to_vec()), Value::Bool(true))), "{values:?}");
+    store.inspect(|world| {
+        let p = world.player(PlayerId::new(1).unwrap()).unwrap();
+        let groups = p.group_lists.as_ref().unwrap();
+        assert!(groups.running.is_empty() && groups.pending.is_empty());
+    });
+    retire(&store, player);
+}
+
+#[test]
 fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
     let (store, player, worker) = citizen_session(12, false);
+    let graph = StormTerrain {
+        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
+        sectors: &[StormSector { center: [5, 3], location: [5, 3], kind: 0, neighbors: &[] }],
+        grid: &[1; 144],
+    };
+    store.update(|world| graph.install(world)).unwrap();
     play(&store, 1, &mut ReplyReplay::default());
     let saved = script_save(&store, player);
     let state = next_save::decode(&saved.strategy, 0).unwrap();
