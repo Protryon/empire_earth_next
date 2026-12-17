@@ -20,9 +20,14 @@ tokio = { workspace = true }
 serde = { version = "1.0.229", features = ["derive"] }
 url = "2.5.9"
 time = "0.3.55"
+# LAN discovery (src/lobby/discovery): the datagram's JSON body; the discovery port shared with address (and on
+# Unix port) reuse, which tokio's own sockets cannot set before binding ("all": `set_reuse_port`)
+serde_json = "1.0.143"
+socket2 = { version = "0.6.5", features = ["all"] }
+# the LAN mode of the lobby service (src/lobby/lan.rs): the host's pocket lobby, in process
+ee_lobby_pocket = { path = "../ee_lobby_pocket" }
 
 [dev-dependencies]
-serde_json = "1.0.143"
 # tests/relay_host.rs and tests/lobby_service.rs: an in-process lobby server and its database
 ee_lobby_server = { path = "../ee_lobby_server" }
 axum = "0.8.9"

@@ -428,3 +428,49 @@ fn settings_without_a_server_are_refused() {
     };
     assert!(matches!(LobbyClient::new(&missing_ca.settings().unwrap(), VERSION), Err(ClientError::Config(_))));
 }
+
+#[tokio::test]
+async fn a_lan_join_holds_a_session_without_an_account() {
+    let router = Router::new()
+        .route(
+            "/v1/lan/join",
+            post(|Json(body): Json<Value>| async move {
+                if body["password"] != "pw" {
+                    return problem(ProblemCode::WrongPassword);
+                }
+                Json(json!({"accessToken": "lan-token", "id": "member_01", "name": body["name"],
+                            "gameId": "game_0001"}))
+                .into_response()
+            }),
+        )
+        // answers not_found to the LAN session's bearer, unauthorized to anything else
+        .route(
+            "/v1/games/{game}",
+            get(|headers: HeaderMap| async move {
+                problem(if bearer(&headers) == "Bearer lan-token" {
+                    ProblemCode::NotFound
+                } else {
+                    ProblemCode::Unauthorized
+                })
+            }),
+        );
+    let client = serve(router).await;
+    assert!(matches!(client.lan_join(" Max", None).await, Err(ClientError::Invalid(_))), "checked before sending");
+    assert_eq!(client.lan_join("Max", Some("no")).await.unwrap_err().code(), Some(ProblemCode::WrongPassword));
+    assert!(!client.is_signed_in() && client.lan_member().is_none());
+
+    let session = client.lan_join("Max", Some("pw")).await.unwrap();
+    assert_eq!((session.id.as_str(), session.game_id.as_str()), ("member_01", "game_0001"));
+    assert!(client.is_signed_in() && client.account().is_none() && client.refresh_token().is_none());
+    let member = client.lan_member().unwrap();
+    assert_eq!((member.name.as_str(), member.game_id.as_str()), ("Max", "game_0001"));
+    let error = client.staging(&id("game_0001")).await.unwrap_err();
+    assert_eq!(error.code(), Some(ProblemCode::NotFound), "the session token goes out as the bearer");
+    assert!(!format!("{client:?}").contains("lan-token"));
+}
+
+#[test]
+fn a_lan_client_speaks_plain_http_to_any_address() {
+    let client = LobbyClient::for_lan("http://192.168.1.20:8888/".parse().unwrap(), VERSION).unwrap();
+    assert_eq!(client.server().as_str(), "http://192.168.1.20:8888/");
+}

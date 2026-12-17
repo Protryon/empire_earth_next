@@ -311,17 +311,46 @@ impl Validate for GameChatText {
     }
 }
 
-/// The launch: how this player reaches the game's relay.
+/// The launch: this player's peer number and how it reaches the game's traffic (`LaunchRoute`).
+///
+/// On the wire the route's fields sit beside `gameId` and `peer`: `ticket` and `relay` for the relay (the lobby
+/// server), `direct` for direct sockets (a LAN host's pocket lobby).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Launch {
     pub game_id: Id,
-    /// Single use, short-lived.
-    pub ticket: String,
-    /// The relay's wss:// URL.
-    pub relay: Url,
-    /// This player's peer number on the relay (0 = the host).
+    /// This player's peer number (0 = the host).
     pub peer: u16,
+    #[serde(flatten)]
+    pub route: LaunchRoute,
+}
+
+/// How a launched player reaches the game's traffic.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum LaunchRoute {
+    /// Through the lobby server's relay.
+    Relay {
+        /// Single use, short-lived.
+        ticket: String,
+        /// The relay's wss:// URL.
+        relay: Url,
+    },
+    /// Straight to the host's sockets (LAN and Direct Connect).
+    Direct { direct: DirectRoute },
+}
+
+/// The host's game sockets, as a LAN player reaches them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectRoute {
+    /// The host's address (IPv4 or IPv6) as this player reaches it.
+    #[schema(value_type = String, example = "192.168.1.20")]
+    pub host: std::net::IpAddr,
+    /// The game's datagram port (33334 plus the port offset).
+    pub game_port: u16,
+    /// The transfer stream's port (33335 plus the port offset).
+    pub transfer_port: u16,
 }
 
 impl Launch {
@@ -329,15 +358,41 @@ impl Launch {
     pub fn is_host(&self) -> bool {
         self.peer == crate::relay::HOST_PEER
     }
+
+    /// The relay's URL and ticket, for a relayed launch.
+    pub fn relay(&self) -> Option<(&Url, &str)> {
+        match &self.route {
+            LaunchRoute::Relay { ticket, relay } => Some((relay, ticket)),
+            LaunchRoute::Direct { .. } => None,
+        }
+    }
+
+    /// The host's sockets, for a direct launch.
+    pub fn direct(&self) -> Option<&DirectRoute> {
+        match &self.route {
+            LaunchRoute::Relay { .. } => None,
+            LaunchRoute::Direct { direct } => Some(direct),
+        }
+    }
+}
+
+impl std::fmt::Debug for LaunchRoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Relay { relay, .. } => {
+                f.debug_struct("Relay").field("ticket", &"***").field("relay", &relay.as_str()).finish()
+            }
+            Self::Direct { direct } => f.debug_struct("Direct").field("direct", direct).finish(),
+        }
+    }
 }
 
 impl std::fmt::Debug for Launch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Launch")
             .field("game_id", &self.game_id)
-            .field("ticket", &"***")
-            .field("relay", &self.relay.as_str())
             .field("peer", &self.peer)
+            .field("route", &self.route)
             .finish()
     }
 }
@@ -485,11 +540,35 @@ mod tests {
                           "peer": 0});
         let launch: Launch = serde_json::from_value(json.clone()).unwrap();
         assert!(launch.is_host());
-        assert_eq!(launch.relay.scheme(), "wss");
+        assert_eq!(launch.relay().unwrap().0.scheme(), "wss");
+        assert!(launch.direct().is_none());
         assert_eq!(serde_json::to_value(&launch).unwrap(), json);
         assert!(!format!("{launch:?}").contains("t-secret"));
         assert!(serde_json::from_value::<Launch>(json!({"gameId": "game_0001", "ticket": "t", "relay": "no url",
                                                         "peer": 1}))
+        .is_err());
+    }
+
+    #[test]
+    fn direct_launches() {
+        let json = json!({"gameId": "game_0001", "peer": 2,
+                          "direct": {"host": "192.168.1.20", "gamePort": 33334, "transferPort": 33335}});
+        let launch: Launch = serde_json::from_value(json.clone()).unwrap();
+        assert!(!launch.is_host() && launch.relay().is_none());
+        let direct = launch.direct().unwrap();
+        assert_eq!(
+            (direct.host.to_string().as_str(), direct.game_port, direct.transfer_port),
+            ("192.168.1.20", 33334, 33335)
+        );
+        assert_eq!(serde_json::to_value(&launch).unwrap(), json);
+        let v6: Launch = serde_json::from_value(json!({"gameId": "game_0001", "peer": 0,
+            "direct": {"host": "::1", "gamePort": 1, "transferPort": 2}}))
+        .unwrap();
+        assert!(v6.direct().unwrap().host.is_ipv6());
+        // neither route, or a host that is not an address
+        assert!(serde_json::from_value::<Launch>(json!({"gameId": "game_0001", "peer": 1})).is_err());
+        assert!(serde_json::from_value::<Launch>(json!({"gameId": "game_0001", "peer": 1,
+            "direct": {"host": "host.lan", "gamePort": 1, "transferPort": 2}}))
         .is_err());
     }
 

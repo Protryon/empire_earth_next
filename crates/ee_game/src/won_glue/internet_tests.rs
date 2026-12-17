@@ -49,6 +49,31 @@ fn settings_map_as_the_lans_room_options() {
 }
 
 #[test]
+fn a_scenario_or_saved_game_names_its_file() {
+    let file = "a".repeat(64);
+    let named = |mode: &str, file: Option<&str>| {
+        options(
+            &serde_json::from_value(json!({"mode": mode, "file": file, "fileName": "Island.scn", "mapType": 4}))
+                .unwrap(),
+        )
+    };
+    let scenario = named("scenario", Some(&file));
+    assert_eq!((scenario.load_type, scenario.file_name.as_deref()), (1, Some("Island.scn")));
+    assert_eq!(named("saved_game", Some(&file)).file_name.as_deref(), Some("Island.scn"));
+    assert_eq!(named("random_map", Some(&file)).file_name, None, "a random map has no file");
+    assert_eq!(named("scenario", None).file_name, None, "no file shared yet");
+    assert_eq!((file_folder(1), file_folder(2), file_folder(0)), (Some("Scenarios"), Some("Saved Games"), None));
+}
+
+#[test]
+fn only_plain_file_names_are_written() {
+    assert_eq!(safe_file_name("Island Wars.scn"), Some("Island Wars.scn"));
+    for bad in ["", "../x.scn", "a/b.scn", "a\\b.sav", "C:x.sav", ".hidden", " padded.scn", "nul\0.scn"] {
+        assert_eq!(safe_file_name(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
 fn players_host_first_by_name() {
     let s = staging(
         json!([
@@ -66,15 +91,60 @@ fn players_host_first_by_name() {
     let plan = plan(&s, &id("user_join")).unwrap();
     assert_eq!(plan.players.len(), GAME_PLAYERS);
     assert_eq!(plan.name, "Joiner");
-    assert_eq!(plan.humans, 2);
+    assert_eq!(plan.humans, 3, "the two humans and the observer connect");
     let kinds: Vec<_> = plan.players.iter().map(|p| p.kind).take(5).collect();
-    assert_eq!(kinds, [1, 0, 1, 4, 4], "the host swapped to player 0, the observer not seated");
+    assert_eq!(kinds, [1, 0, 1, 4, 4], "the host swapped to player 0, the observer not among the seats");
     assert_eq!((plan.players[0].name.as_str(), plan.players[0].is_local), ("Host", false));
     assert_eq!(plan.players[0].color, Some(2), "a slot without a colour has its index's");
     let joiner = &plan.players[2];
     assert_eq!((joiner.name.as_str(), joiner.is_local, joiner.color, joiner.team), ("Joiner", true, Some(4), Some(2)));
     assert_eq!(plan.players[1].team, Some(1));
-    assert!(plan.players[3..].iter().all(|p| p.kind == 4));
+    assert!(plan.players[3..ROOM_PLAYERS].iter().all(|p| p.kind == 4));
+    let looker = &plan.players[ROOM_PLAYERS];
+    assert_eq!((looker.kind, looker.name.as_str(), looker.is_local), (2, "Looker", false), "the observer at 8");
+    assert_eq!((looker.color, looker.team), (None, None), "an observer has no colour or team of the room's");
+    assert!(plan.players[ROOM_PLAYERS + 1..].iter().all(|p| p.kind == 4));
 
     assert!(super::plan(&s, &id("user_none")).is_none(), "not seated: no session");
+}
+
+#[test]
+fn observers_follow_the_seats_and_connect() {
+    let s = staging(
+        json!([
+            {"index": 0, "kind": "human", "user": user("user_host", "Host"), "team": 0, "ready": true,
+             "hasFiles": true},
+            {"index": 1, "kind": "open", "team": 0, "ready": false, "hasFiles": true},
+            {"index": 9, "kind": "observer", "user": user("user_two", "Second"), "team": 0, "ready": false,
+             "hasFiles": true},
+            {"index": 8, "kind": "observer", "user": user("user_one", "First"), "team": 3, "ready": false,
+             "hasFiles": true},
+            {"index": 10, "kind": "observer", "team": 0, "ready": false, "hasFiles": true}
+        ]),
+        json!({}),
+    );
+    let plan = plan(&s, &id("user_two")).unwrap();
+    assert_eq!(plan.name, "Second", "an observer is seated by name too");
+    assert_eq!(plan.humans, 3);
+    let observers: Vec<_> = plan.players[ROOM_PLAYERS..ROOM_PLAYERS + 3].iter().map(|p| (p.kind, &*p.name)).collect();
+    assert_eq!(observers, [(2, "First"), (2, "Second"), (4, "")], "slot order; an open observer slot is none");
+    assert!(plan.players[ROOM_PLAYERS + 1].is_local);
+    assert_eq!(plan.players[ROOM_PLAYERS].team, None, "an observer slot's team is not carried");
+}
+
+#[test]
+fn per_slot_difficulty_and_civilization_are_not_carried() {
+    let s = staging(
+        json!([
+            {"index": 0, "kind": "human", "user": user("user_host", "Host"), "team": 1, "civilization": "Rome",
+             "ready": true, "hasFiles": true},
+            {"index": 1, "kind": "computer", "computerDifficulty": 3, "team": 2, "civilization": "Greece",
+             "ready": true, "hasFiles": true}
+        ]),
+        json!({"difficulty": 1}),
+    );
+    let plan = plan(&s, &id("user_host")).unwrap();
+    assert_eq!(plan.options.difficulty, 1, "the game's one difficulty is the room's");
+    let computer = &plan.players[1];
+    assert_eq!((computer.kind, computer.team, computer.color), (0, Some(2), None));
 }

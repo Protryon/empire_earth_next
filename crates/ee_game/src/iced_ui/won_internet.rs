@@ -1,40 +1,31 @@
 //! The WON Internet / Online Multiplayer Lobby & Account screens (Phase 2.4b) in iced:
 //! - **Multiplayer Root / Mode Shell (`WonRootScreen`)**: mode navigation tabs (Internet, LAN, Direct Connect),
-//!   Options, Credits, Back to Main Menu, MOTD / Server News panel, and connection status indicator.
-//! - **WON Account / Login & Create Account View (`WonLoginView`)**: username, masked password, Remember Password
-//!   toggle, Login button, Create Account sub-view with email/password/TOU validation, scrollable Terms of Use
-//!   (`TOUDialog`) with Accept/Decline, and rolling Credits (`CreditsDialog`).
+//!   Options, Back to Main Menu, MOTD / Server News panel, and connection status indicator.
+//! - **Account / Login & Create Account View (`WonLoginView`)**: username, masked password, Remember Password
+//!   toggle, Login button, Create Account sub-view with email/password/TOU validation and scrollable Terms of Use
+//!   (`TOUDialog`) with Accept/Decline.
 //! - **Internet Lobby Browser & Chat Rooms (`WonInternetLobbyView`)**: Room List sidebar with Create Room modal
 //!   (validated via [`check_name_and_password`]), Game List table with Open/All filtering and Join/Host/Refresh,
-//!   Player List sidebar with Friend/Muted/Ignored/Mod badges + Whisper/Add Friend/Ignore/Admin Action modal +
-//!   Bad User list viewer, and Multi-channel Chat (Room, Whispers, System/MOTD) with `/w` whisper parsing.
+//!   Player List sidebar with Friend/Muted/Ignored/Mod badges + Whisper/Add Friend/Ignore, and Multi-channel Chat
+//!   (Room, Whispers, System/MOTD) with `/w` whisper parsing.
 //!
-//! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
+//! The lobby service's controller (`won::protocol`) fills the snapshot and takes the actions. Pure-Rust, 0-`unsafe`
+//! state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
 mod backdrop;
-mod credits;
 pub mod friends;
-pub mod options;
-mod quick_play;
 mod rooms;
 mod splitter;
 pub use splitter::Split;
 pub mod users;
 
-mod documents;
-mod usernames;
-use super::won::browser;
 use super::won::chat::{parse_chat_commands, with_history, ChatInput, Recall};
 pub use super::won::chat::{parse_chat_input, whisper_commands, ParsedChat};
-pub use documents::Page;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-pub use ee_won_lobby::lanview::QuickPlaySkill;
-use ee_won_lobby::lanview::{InternetDocuments, InternetTab, LoginNames, WhisperTarget};
 use ee_won_lobby::lanview::{InternetFriend, InternetFriendAction};
+use ee_won_lobby::lanview::{InternetTab, WhisperTarget};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
-use std::sync::Arc;
-pub use usernames::NameField;
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
@@ -60,27 +51,15 @@ pub const MAX_PROBED_PLAYERS: usize = 16;
 /// `resource.name`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
-    pub browser: browser::Labels,
-    pub settings: options::Labels,
     pub friend_labels: friends::Labels,
     pub user_labels: users::Labels,
-    pub password_help: String,
-    pub username_help: String,
-    pub retrieve_password: String,
-    pub retrieve_username: String,
-    /// `LobbyGlobal.QuickPlay`, `.Lobby`, `.Game`, `.Lan`, `.DirectConnect`: the mode tabs
-    pub quick_play: String,
-    pub welcome: String,
-    pub user_welcome: String,
-    pub select_skill: String,
-    pub play_now: String,
+    /// `LobbyGlobal.Lobby`, `.Game`, `.Lan`, `.DirectConnect`: the mode tabs
     pub lobby: String,
     pub game: String,
     pub lan: String,
     pub direct_connect: String,
-    /// `LobbyGlobal.Options`, `CreditsDialog.Credits`, `LobbyGlobal.Back`
+    /// `LobbyGlobal.Options`, `.Back`
     pub options: String,
-    pub credits: String,
     pub back: String,
     /// `LoginStatusCtrl.Status`
     pub status: String,
@@ -104,11 +83,8 @@ pub struct Texts {
     pub init_failed_status: String,
     pub retry: String,
     pub ignore_warning: String,
-    /// `GettingStartedCtrl.DescText`, `.LostPassword`, `.LostUsername`, `LobbyGlobal.Help`
+    /// `GettingStartedCtrl.DescText`
     pub getting_started_desc: String,
-    pub lost_password: String,
-    pub lost_username: String,
-    pub help: String,
     /// `MOTDCtrl.Title`, `LobbyGlobal.News`
     pub announcements: String,
     pub news: String,
@@ -119,7 +95,6 @@ pub struct Texts {
     pub email: String,
     pub birthdate: String,
     pub birthdate_desc: String,
-    pub login_help_title: String,
     pub birth_month: String,
     pub birth_day: String,
     pub birth_year: String,
@@ -136,8 +111,7 @@ pub struct Texts {
     pub tou_check: String,
     pub accept: String,
     pub reject: String,
-    /// `CreditsDialog.Title`, `.Close`
-    pub credits_title: String,
+    /// `CreditsDialog.Close`
     pub close: String,
     /// `RootScreen.Logout`
     pub logout: String,
@@ -203,24 +177,10 @@ pub struct Texts {
     pub emote: String,
     pub you_whisper: String,
     pub whispers_to_you: String,
-    /// `AdminActionDialog.Warn`, `.Mute`, `.UnMute`, `.Kick`, `.Ban`
-    pub warn: String,
+    /// `AdminActionDialog.Mute`: a muted player's mark
     pub mute: String,
-    pub apply_to_server: String,
-    pub unmute: String,
-    pub kick: String,
-    pub ban: String,
-    /// `AdminActionDialog.Duration`, `.Minutes`, `.Explanation`
-    pub duration: String,
-    pub minutes: String,
-    pub explanation: String,
-    /// `LobbyGlobal.OK`, `.Cancel`, `.Remove`
-    pub ok: String,
+    /// `LobbyGlobal.Cancel`
     pub cancel: String,
-    pub remove: String,
-    /// `BadUserDialog.Title`, `.XMinutes` ("<s1> minutes")
-    pub bad_users_title: String,
-    pub x_minutes: String,
     /// `RoutingLogic.RequireName`, `LobbyGameStatus.InvalidPassword`, `WONStatus.InvalidUserName`
     pub require_name: String,
     pub invalid_password: String,
@@ -232,21 +192,13 @@ impl Texts {
     pub fn read(lookup: impl Fn(&str, &str) -> Option<String>) -> Texts {
         let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
         Texts {
-            browser: browser::Labels::read(get),
-            settings: options::Labels::read(get),
             friend_labels: friends::Labels::read(get),
             user_labels: users::Labels::read(get),
-            quick_play: get("LobbyGlobal", "QuickPlay"),
-            welcome: get("InternetQuickPlay", "Welcome"),
-            user_welcome: get("InternetQuickPlay", "UserWelcome"),
-            select_skill: get("InternetQuickPlay", "SelectSkill"),
-            play_now: get("InternetQuickPlay", "PlayNow"),
             lobby: get("LobbyGlobal", "Lobby"),
             game: get("LobbyGlobal", "Game"),
             lan: get("LobbyGlobal", "Lan"),
             direct_connect: get("LobbyGlobal", "DirectConnect"),
             options: get("LobbyGlobal", "Options"),
-            credits: get("CreditsDialog", "Credits"),
             back: get("LobbyGlobal", "Back"),
             status: get("LoginStatusCtrl", "Status"),
             disconnected: get("RoomLabelCtrl", "LabelDisconnected"),
@@ -264,13 +216,6 @@ impl Texts {
             retry: get("InitFailedCtrl", "Retry"),
             ignore_warning: get("InitFailedCtrl", "Ignore"),
             getting_started_desc: get("GettingStartedCtrl", "DescText"),
-            lost_password: get("GettingStartedCtrl", "LostPassword"),
-            password_help: get("LostPasswordCtrl", "DescText"),
-            username_help: get("LostUserNameCtrl", "DescText"),
-            retrieve_password: get("LostPasswordCtrl", "RetrievePassword"),
-            retrieve_username: get("LostUserNameCtrl", "RetrieveUsername"),
-            lost_username: get("GettingStartedCtrl", "LostUsername"),
-            help: get("LobbyGlobal", "Help"),
             announcements: get("MOTDCtrl", "Title"),
             news: get("LobbyGlobal", "News"),
             create_title: get("CreateAccountCtrl", "Title"),
@@ -278,7 +223,6 @@ impl Texts {
             email: get("CreateAccountCtrl", "Email"),
             birthdate: get("CreateAccountCtrl", "Birthdate"),
             birthdate_desc: get("CreateAccountCtrl", "BirthdateDesc"),
-            login_help_title: get("LoginHelpCtrl", "LoginHelp"),
             birth_month: get("CreateAccountCtrl", "Month"),
             birth_day: get("CreateAccountCtrl", "Day"),
             birth_year: get("CreateAccountCtrl", "Year"),
@@ -293,7 +237,6 @@ impl Texts {
             tou_check: get("TOUDialog", "CheckText"),
             accept: get("TOUDialog", "Accept"),
             reject: get("TOUDialog", "Reject"),
-            credits_title: get("CreditsDialog", "Title"),
             close: get("CreditsDialog", "Close"),
             logout: get("RootScreen", "Logout"),
             default_name: get("LobbyOptions", "DefaultName"),
@@ -346,20 +289,8 @@ impl Texts {
             emote: get("ChatCtrl", "Emote"),
             you_whisper: get("ChatCtrl", "YouWhisper"),
             whispers_to_you: get("ChatCtrl", "SomeoneWhispersToYou"),
-            warn: get("AdminActionDialog", "Warn"),
             mute: get("AdminActionDialog", "Mute"),
-            apply_to_server: get("AdminActionDialog", "ApplyToServer"),
-            unmute: get("AdminActionDialog", "UnMute"),
-            kick: get("AdminActionDialog", "Kick"),
-            ban: get("AdminActionDialog", "Ban"),
-            duration: get("AdminActionDialog", "Duration"),
-            minutes: get("AdminActionDialog", "Minutes"),
-            explanation: get("AdminActionDialog", "Explanation"),
-            ok: get("LobbyGlobal", "OK"),
             cancel: get("LobbyGlobal", "Cancel"),
-            remove: get("LobbyGlobal", "Remove"),
-            bad_users_title: get("BadUserDialog", "Title"),
-            x_minutes: get("BadUserDialog", "XMinutes"),
             require_name: get("RoutingLogic", "RequireName"),
             invalid_password: get("LobbyGameStatus", "InvalidPassword"),
             invalid_user_name: get("WONStatus", "InvalidUserName"),
@@ -408,17 +339,6 @@ impl Texts {
         match level {
             1..=4 => &self.skill_levels[level as usize - 1],
             _ => "",
-        }
-    }
-
-    /// A moderator's action.
-    pub fn admin_kind(&self, kind: AdminActionKind) -> &str {
-        match kind {
-            AdminActionKind::Warn => &self.warn,
-            AdminActionKind::Mute => &self.mute,
-            AdminActionKind::Unmute => &self.unmute,
-            AdminActionKind::Kick => &self.kick,
-            AdminActionKind::Ban => &self.ban,
         }
     }
 
@@ -596,11 +516,8 @@ pub enum WonSubView {
     Root,
     #[default]
     Login,
-    AccountHelp(AccountHelp),
-    LoginHelp,
     CreateAccount,
     TermsOfUse,
-    Credits,
     InternetLobby,
 }
 
@@ -611,10 +528,6 @@ pub enum LobbyModal {
     None,
     ChooseRoom,
     CreateRoom,
-    AdminAction {
-        target: users::Target,
-    },
-    BadUserList,
 }
 
 /// Filter applied to the Internet Lobby game list.
@@ -664,27 +577,6 @@ impl ChatChannel {
             ChatChannel::Motd => MOTD_COLOR,
         }
     }
-}
-
-/// Moderator admin action kinds (`AdminActionDialog`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AdminActionKind {
-    #[default]
-    Warn,
-    Mute,
-    Unmute,
-    Kick,
-    Ban,
-}
-
-impl AdminActionKind {
-    pub const ALL: [AdminActionKind; 5] = [
-        AdminActionKind::Warn,
-        AdminActionKind::Mute,
-        AdminActionKind::Unmute,
-        AdminActionKind::Kick,
-        AdminActionKind::Ban,
-    ];
 }
 
 /// One chat room in the Room List sidebar.
@@ -776,8 +668,6 @@ impl WonPlayerRow {
     }
 }
 
-pub use ee_won_lobby::lanview::{InternetRestriction as BadUserEntry, RestrictionKey};
-
 /// One line in the multi-channel lobby chat log.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WonChatEntry {
@@ -795,6 +685,13 @@ pub struct LoginForm {
     pub password: String,
     pub remember_password: bool,
     pub error: Option<FormError>,
+}
+
+impl LoginForm {
+    /// The form for a session: the remembered user's name.
+    fn for_session(snapshot: &WonInternetSnapshot) -> Self {
+        Self { username: snapshot.username.clone(), ..Default::default() }
+    }
 }
 
 /// Form state for WON Account Creation (`CreateAccountCtrl.cfg`).
@@ -832,20 +729,6 @@ pub struct CreateRoomForm {
     pub password_protected: bool,
     pub password: String,
     pub error: Option<FormError>,
-}
-
-/// Form state for Admin Action modal.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdminActionForm {
-    pub kind: AdminActionKind,
-    pub duration_mins: u32,
-    pub comment: String,
-}
-
-impl Default for AdminActionForm {
-    fn default() -> Self {
-        AdminActionForm { kind: AdminActionKind::Warn, duration_mins: 10, comment: String::new() }
-    }
 }
 
 /// Creating a room requires a non-empty room name, and a non-empty password when password protection is enabled.
@@ -966,26 +849,9 @@ pub trait WonInternetHost {
     }
     fn motd(&mut self) -> String;
     fn server_news(&mut self) -> String;
-    fn login_help(&mut self) -> Arc<str> {
-        Default::default()
-    }
     fn username(&mut self) -> String;
-    fn login_names(&mut self) -> LoginNames {
-        LoginNames::default()
-    }
     fn is_logged_in(&mut self) -> bool;
-    fn documents(&mut self) -> Arc<InternetDocuments> {
-        Default::default()
-    }
-    fn settings(&mut self) -> options::Settings {
-        Default::default()
-    }
-    fn prefers_quick_play(&mut self) -> bool {
-        false
-    }
-    fn is_moderator(&mut self) -> bool;
     fn tou_text(&mut self) -> String;
-    fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine>;
     fn rooms(&mut self) -> Vec<WonRoomRow>;
     fn current_room(&mut self) -> Option<ee_won_lobby::lanview::RoomId> {
         None
@@ -998,7 +864,6 @@ pub trait WonInternetHost {
     fn friends(&mut self) -> Vec<InternetFriend> {
         Vec::new()
     }
-    fn bad_users(&mut self) -> Vec<BadUserEntry>;
     fn chat_log(&mut self) -> Vec<WonChatEntry>;
     fn reply_target(&mut self) -> Option<WhisperTarget> {
         None
@@ -1019,9 +884,6 @@ pub struct WonInternetSnapshot {
     pub texts: Texts,
     pub active_tab: RootTab,
     pub staging_tab: Option<InternetTab>,
-    pub documents: Arc<InternetDocuments>,
-    pub quick_play_selected: bool,
-    pub settings: options::Settings,
     pub sub_view: WonSubView,
     pub host_sub_view: Option<WonSubView>,
     pub routing_prompt: Option<(u64, ee_won_lobby::lanview::InternetPrompt)>,
@@ -1029,15 +891,11 @@ pub struct WonInternetSnapshot {
     pub init_warning: Option<ee_won_lobby::lanview::InitWarning>,
     pub motd: String,
     pub server_news: String,
-    pub login_help: Arc<str>,
-    pub login_names: LoginNames,
     pub username: String,
     pub is_logged_in: bool,
-    pub is_moderator: bool,
     pub tou_text: String,
     /// the create account form's rules
     pub account_rules: AccountRules,
-    pub credits: Vec<ee_won_lobby::lanview::CreditLine>,
     pub rooms: Vec<WonRoomRow>,
     pub current_room: Option<ee_won_lobby::lanview::RoomId>,
     pub selected_room: Option<usize>,
@@ -1049,7 +907,6 @@ pub struct WonInternetSnapshot {
     pub players: Vec<WonPlayerRow>,
     pub friends: Vec<InternetFriend>,
     pub selected_player: Option<usize>,
-    pub bad_users: Vec<BadUserEntry>,
     pub chat: Vec<WonChatEntry>,
     pub reply_target: Option<WhisperTarget>,
     pub chat_filter: Option<ChatChannel>,
@@ -1062,10 +919,7 @@ impl Default for WonInternetSnapshot {
     fn default() -> Self {
         WonInternetSnapshot {
             texts: Texts::default(),
-            documents: Default::default(),
-            quick_play_selected: false,
             staging_tab: None,
-            settings: Default::default(),
             active_tab: RootTab::Internet,
             sub_view: WonSubView::Login,
             host_sub_view: None,
@@ -1074,14 +928,10 @@ impl Default for WonInternetSnapshot {
             init_warning: None,
             motd: String::new(),
             server_news: String::new(),
-            login_help: Default::default(),
-            login_names: Default::default(),
             username: String::new(),
             is_logged_in: false,
-            is_moderator: false,
             tou_text: String::new(),
             account_rules: AccountRules::Won,
-            credits: Vec::new(),
             rooms: Vec::new(),
             current_room: None,
             selected_room: None,
@@ -1093,7 +943,6 @@ impl Default for WonInternetSnapshot {
             players: Vec::new(),
             friends: Vec::new(),
             selected_player: None,
-            bad_users: Vec::new(),
             chat: Vec::new(),
             reply_target: None,
             chat_filter: None,
@@ -1121,9 +970,6 @@ impl WonInternetSnapshot {
         let host_sub_view = host.active_sub_view();
         WonInternetSnapshot {
             texts: host.texts(),
-            settings: if is_logged_in { host.settings() } else { Default::default() },
-            documents: if is_logged_in { host.documents() } else { Default::default() },
-            quick_play_selected: is_logged_in && host.prefers_quick_play(),
             staging_tab: host.staging_tab(),
             active_tab: RootTab::Internet,
             sub_view: host_sub_view.unwrap_or(if is_logged_in { WonSubView::InternetLobby } else { WonSubView::Login }),
@@ -1133,14 +979,10 @@ impl WonInternetSnapshot {
             init_warning: host.init_warning(),
             motd: host.motd(),
             server_news: host.server_news(),
-            login_help: host.login_help(),
-            login_names: if is_logged_in { Default::default() } else { host.login_names() },
             username: host.username(),
             is_logged_in,
-            is_moderator: host.is_moderator(),
             tou_text: host.tou_text(),
             account_rules: AccountRules::Won,
-            credits: host.credits(),
             rooms,
             current_room,
             selected_room,
@@ -1152,7 +994,6 @@ impl WonInternetSnapshot {
             players,
             friends: if is_logged_in { host.friends() } else { Vec::new() },
             selected_player,
-            bad_users: host.bad_users(),
             chat: host.chat_log(),
             reply_target: host.reply_target(),
             chat_filter: None,
@@ -1173,8 +1014,7 @@ impl WonInternetSnapshot {
     }
 
     fn game_allowed(&self, g: &WonGameRow) -> bool {
-        (self.settings.common.show_games_in_progress || g.status != GameStatus::InProgress)
-            && (self.game_filter == GameFilter::All || g.is_joinable())
+        self.game_filter == GameFilter::All || g.is_joinable()
     }
 
     /// Returns chat lines matching the active channel filter (`None` = all channels).
@@ -1190,8 +1030,6 @@ impl WonInternetSnapshot {
     }
 }
 
-use ee_won_lobby::lanview::AccountHelp;
-
 /// MaxSplitterButton targets in MainInternetTab.cfg.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyPane {
@@ -1202,27 +1040,13 @@ pub enum LobbyPane {
 /// Messages produced by WON Internet widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    OpenBrowser(Page),
-    Browse(browser::Event),
-    OpenQuickPlay,
-    Settings(options::Edit),
-    SelectSkill(QuickPlaySkill),
-    PlayNow,
     // Root navigation shell
     SelectRootTab(RootTab),
     OpenRootOverview,
-    OpenAccountHelp(AccountHelp),
-    HelpInputChanged(AccountHelp, String),
-    SubmitHelp(AccountHelp),
     OpenOptions,
-    OpenCredits,
-    CloseCredits,
     BackToMainMenu,
     EnterInternetMode,
     // Login view
-    OpenLoginNames(NameField),
-    DismissLoginNames,
-    ChooseLoginName(NameField, String),
     LoginUsernameChanged(String),
     LoginPasswordChanged(String),
     ToggleRememberPassword,
@@ -1240,7 +1064,6 @@ pub enum Message {
     CreateBirthYearChanged(String),
     ToggleNewsletter,
     ToggleTouAgreeCheck,
-    OpenLoginHelp,
     AcceptTou,
     DeclineTou,
     SubmitCreateAccount,
@@ -1276,13 +1099,6 @@ pub enum Message {
     PrepareWhisperSelected,
     AddSelectedFriend,
     ToggleIgnoreSelected,
-    OpenAdminActionModal,
-    SelectAdminActionKind(AdminActionKind),
-    AdminDurationChanged(String),
-    AdminCommentChanged(String),
-    ConfirmAdminAction,
-    OpenBadUserList,
-    RemoveBadUser(RestrictionKey),
     // Internet Lobby: chat
     SetChatFilter(Option<ChatChannel>),
     ChatInputChanged(String),
@@ -1296,16 +1112,9 @@ pub enum Message {
 pub enum WonInternetAction {
     Inspect(info::Target, info::Request),
     Preset(server_list::PresetChange),
-    OpenAccountHelp(AccountHelp),
-    RequestHelp(AccountHelp, String),
-    ReloadDocuments,
-    QuickPlay(QuickPlaySkill),
-    Settings(options::Change),
     SelectRootTab(RootTab),
     OpenOptions,
     OpenCreateAccount,
-    OpenLoginHelp,
-    OpenCredits,
     BackToMainMenu,
     RetryInit,
     IgnoreInit(ee_won_lobby::lanview::InitWarning),
@@ -1313,7 +1122,6 @@ pub enum WonInternetAction {
     CreateAccount { username: String, password: String, email: String, month: u8, day: u8, year: u16, newsletter: bool },
     AcceptTou,
     DeclineTou,
-    CloseCredits,
     RefreshRooms,
     PreviewServer { id: ee_won_lobby::lanview::RoomId, name: String },
     JoinRoom { room_id: ee_won_lobby::lanview::RoomId, room_name: String },
@@ -1332,9 +1140,6 @@ pub enum WonInternetAction {
     PlayerMenu { target: users::Target, command: ee_won_lobby::lanview::PlayerCommand },
     AddFriend(users::Target),
     ToggleIgnore { target: users::Target, ignored: bool },
-    AdminAction { kind: AdminActionKind, target: users::Target, duration_mins: u32, comment: String },
-    RefreshBadUsers,
-    RemoveBadUser(RestrictionKey),
     Logout,
 }
 
@@ -1366,22 +1171,14 @@ pub struct WonRootScreen {
     assets: Assets,
     snapshot: WonInternetSnapshot,
     login_form: LoginForm,
-    login_names_open: Option<NameField>,
-    help_input: String,
-    quick_play_skill: QuickPlaySkill,
-    reader: documents::Reader,
-    options: options::Form,
     create_account_form: CreateAccountForm,
     create_room_form: CreateRoomForm,
-    admin_form: AdminActionForm,
     friends: friends::Panel,
     split: Split,
     user_menu: Option<users::Target>,
     lobby_modal: LobbyModal,
     chat_input: ChatInput,
     tou_return_view: WonSubView,
-    credits_return_view: WonSubView,
-    credits_started: std::time::Instant,
     /// the toolkit fonts the lobby's texts are laid out and drawn with (`won::fonts::lobby_text`)
     fonts: FontCache,
 }
@@ -1500,24 +1297,16 @@ impl WonRootScreen {
             game_menu: Default::default(),
             fonts: FontCache::default(),
             assets,
-            reader: documents::Reader::for_session(&snapshot),
-            options: options::Form::for_session(&snapshot),
             snapshot,
             login_form,
-            login_names_open: None,
-            help_input: String::new(),
-            quick_play_skill: QuickPlaySkill::default(),
             create_account_form: CreateAccountForm { rules, ..Default::default() },
             create_room_form: CreateRoomForm::default(),
-            admin_form: AdminActionForm::default(),
             friends: friends::Panel::default(),
             split: Split::default(),
             user_menu: None,
             lobby_modal: LobbyModal::None,
             chat_input: ChatInput::default(),
             tou_return_view: WonSubView::Login,
-            credits_return_view: WonSubView::Login,
-            credits_started: std::time::Instant::now(),
         };
         screen.open_staging_tab();
         screen.apply_routing_prompt();
@@ -1526,17 +1315,11 @@ impl WonRootScreen {
 
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: WonInternetSnapshot) {
-        self.credits_started = std::time::Instant::now();
         self.split = Split::default();
         self.create_room_form = CreateRoomForm::default();
         self.friends = friends::Panel::default();
         self.user_menu = None;
-        self.help_input.clear();
         self.login_form = LoginForm::for_session(&snapshot);
-        self.login_names_open = None;
-        self.quick_play_skill = QuickPlaySkill::default();
-        self.reader = documents::Reader::for_session(&snapshot);
-        self.options = options::Form::for_session(&snapshot);
         self.game_menu.close();
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
@@ -1553,20 +1336,9 @@ impl WonRootScreen {
         } else {
             snapshot.sub_view = self.snapshot.sub_view;
         }
-        if snapshot.sub_view != self.snapshot.sub_view
-            || snapshot.is_logged_in
-            || snapshot.connection_status == ConnectionStatus::Disconnected
-            || snapshot.login_names.names.is_empty()
-        {
-            self.login_names_open = None;
-        }
-        if snapshot.sub_view != self.snapshot.sub_view {
-            self.credits_started = std::time::Instant::now();
-            if snapshot.sub_view == WonSubView::TermsOfUse {
-                self.tou_return_view = self.snapshot.sub_view;
-                self.create_account_form.tou_accepted = false;
-            }
-            self.help_input.clear();
+        if snapshot.sub_view != self.snapshot.sub_view && snapshot.sub_view == WonSubView::TermsOfUse {
+            self.tou_return_view = self.snapshot.sub_view;
+            self.create_account_form.tou_accepted = false;
         }
         let same_session =
             snapshot.is_logged_in && self.snapshot.is_logged_in && self.snapshot.username == snapshot.username;
@@ -1574,21 +1346,14 @@ impl WonRootScreen {
             self.chat_input = ChatInput::default();
         }
         if !same_session {
-            self.reader = documents::Reader::for_session(&snapshot);
             self.split = Split::default();
             self.lobby_modal = LobbyModal::None;
             self.create_room_form = CreateRoomForm::default();
             self.friends = friends::Panel::default();
             self.user_menu = None;
-            self.options = options::Form::for_session(&snapshot);
-        } else if self.options.open && snapshot.settings.account.revision != self.snapshot.settings.account.revision {
-            self.options.receive(&snapshot.settings.account);
         }
         if same_session {
-            snapshot.quick_play_selected = self.snapshot.quick_play_selected;
             snapshot.server_list = std::mem::take(&mut self.snapshot.server_list);
-        } else {
-            self.quick_play_skill = QuickPlaySkill::default();
         }
         self.game_menu.retain(|target| {
             same_session
@@ -1639,32 +1404,24 @@ impl WonRootScreen {
         if changed {
             self.apply_routing_prompt();
         }
-        match &self.lobby_modal {
-            LobbyModal::AdminAction { target } if !self.can_moderate(target) => self.lobby_modal = LobbyModal::None,
-            LobbyModal::BadUserList if !self.snapshot.is_moderator => self.lobby_modal = LobbyModal::None,
-            _ => {}
+    }
+
+    /// Only the initial page is selected by staging. Refreshes preserve subsequent clicks. The lobby is the one
+    /// Internet tab left.
+    fn open_staging_tab(&mut self) {
+        if self.snapshot.staging_tab == Some(InternetTab::Lobby) {
+            self.update(Message::SelectRootTab(RootTab::Internet));
         }
     }
 
-    fn can_moderate(&self, target: &users::Target) -> bool {
-        self.snapshot.is_moderator && self.snapshot.players.iter().any(|p| !p.is_local && target.matches(p))
-    }
-
-    /// Only the initial page is selected by staging. Refreshes preserve subsequent clicks.
-    fn open_staging_tab(&mut self) {
-        let Some(tab) = self.snapshot.staging_tab else { return };
-        let msg = match tab {
-            InternetTab::Lobby => Message::SelectRootTab(RootTab::Internet),
-            InternetTab::QuickPlay => Message::OpenQuickPlay,
-            InternetTab::Options => Message::OpenOptions,
-            InternetTab::News => Message::OpenBrowser(Page::News),
-            InternetTab::Help => Message::OpenBrowser(Page::Help),
-        };
-        self.update(msg);
+    fn can_select_tab(&self) -> bool {
+        self.snapshot.is_logged_in
+            && self.snapshot.sub_view == WonSubView::InternetLobby
+            && self.lobby_modal == LobbyModal::None
     }
 
     fn apply_routing_prompt(&mut self) {
-        use ee_won_lobby::lanview::{InternetPrompt, ModerationKind};
+        use ee_won_lobby::lanview::InternetPrompt;
         let Some((_, prompt)) = &self.snapshot.routing_prompt else {
             return;
         };
@@ -1674,24 +1431,6 @@ impl WonRootScreen {
                 self.create_room_form = CreateRoomForm::default();
                 self.lobby_modal = LobbyModal::CreateRoom;
             }
-            InternetPrompt::Moderate { id, name, kind } if self.snapshot.is_moderator => {
-                let Some(player) =
-                    self.snapshot.players.iter().find(|p| p.id == id.0 && p.name == *name && !p.is_local)
-                else {
-                    return;
-                };
-                let kind = match kind {
-                    ModerationKind::Warn => AdminActionKind::Warn,
-                    ModerationKind::Mute => AdminActionKind::Mute,
-                    ModerationKind::Unmute => AdminActionKind::Unmute,
-                    ModerationKind::Kick => AdminActionKind::Kick,
-                    ModerationKind::Ban => AdminActionKind::Ban,
-                };
-                self.admin_form = AdminActionForm { kind, ..Default::default() };
-                self.lobby_modal = LobbyModal::AdminAction { target: player.into() };
-            }
-            InternetPrompt::Restrictions if self.snapshot.is_moderator => self.lobby_modal = LobbyModal::BadUserList,
-            _ => {}
         }
     }
 
@@ -1740,62 +1479,13 @@ impl WonRootScreen {
         if !matches!(msg, Message::GameInfo(_)) {
             self.game_menu.close();
         }
-        let open = self.login_names_open.take();
         match msg {
-            Message::OpenLoginNames(field) => {
-                self.login_names_open = self.can_pick_login_name(field).then_some(field);
-                Vec::new()
-            }
-            Message::DismissLoginNames => Vec::new(),
-            Message::ChooseLoginName(field, name) => {
-                if open == Some(field)
-                    && self.can_pick_login_name(field)
-                    && self.snapshot.login_names.names.contains(&name)
-                {
-                    match field {
-                        NameField::Recovery => self.help_input = name,
-                        NameField::Login if name != self.login_form.username => {
-                            self.login_form = LoginForm { username: name, ..Default::default() };
-                        }
-                        NameField::Login => {}
-                    }
-                }
-                Vec::new()
-            }
-            Message::SubmitLogin | Message::SubmitHelp(_) if open.is_some() => Vec::new(),
-            Message::Settings(edit) => self.edit_options(edit),
-            Message::OpenBrowser(page) => {
-                self.open_document(page);
-                Vec::new()
-            }
-            Message::Browse(event) => self.browse(event),
-            Message::OpenQuickPlay => {
-                if self.can_select_tab() {
-                    self.reader = Default::default();
-                    self.options = Default::default();
-                    self.snapshot.quick_play_selected = true;
-                }
-                Vec::new()
-            }
-            Message::SelectSkill(skill) => {
-                if self.quick_play_active() {
-                    self.quick_play_skill = skill;
-                }
-                Vec::new()
-            }
             Message::ReturnToGame => (self.snapshot.staging_tab.is_some() && self.can_select_tab())
                 .then_some(WonInternetAction::ReturnToGame)
                 .into_iter()
                 .collect(),
-            Message::PlayNow | Message::JoinSelectedGame | Message::HostGame if self.snapshot.staging_tab.is_some() => {
-                Vec::new()
-            }
-            Message::PlayNow if self.quick_play_active() => vec![WonInternetAction::QuickPlay(self.quick_play_skill)],
-            Message::PlayNow => Vec::new(),
+            Message::JoinSelectedGame | Message::HostGame if self.snapshot.staging_tab.is_some() => Vec::new(),
             Message::SelectRootTab(tab) => {
-                self.options = Default::default();
-                self.reader = Default::default();
-                self.snapshot.quick_play_selected = false;
                 self.snapshot.active_tab = tab;
                 if tab == RootTab::Internet {
                     self.snapshot.sub_view =
@@ -1806,57 +1496,10 @@ impl WonRootScreen {
                 vec![WonInternetAction::SelectRootTab(tab)]
             }
             Message::OpenRootOverview => {
-                self.help_input.clear();
                 self.snapshot.sub_view = WonSubView::Login;
                 vec![WonInternetAction::SelectRootTab(RootTab::Internet)]
             }
-            Message::OpenAccountHelp(kind) => {
-                if self.snapshot.is_logged_in || self.snapshot.connection_status == ConnectionStatus::Disconnected {
-                    return Vec::new();
-                }
-                self.help_input.clear();
-                self.snapshot.sub_view = WonSubView::AccountHelp(kind);
-                vec![WonInternetAction::OpenAccountHelp(kind)]
-            }
-            Message::HelpInputChanged(kind, input) => {
-                if self.snapshot.sub_view == WonSubView::AccountHelp(kind) {
-                    self.help_input = input;
-                }
-                Vec::new()
-            }
-            Message::SubmitHelp(kind) => {
-                if self.snapshot.sub_view != WonSubView::AccountHelp(kind)
-                    || self.snapshot.connection_status == ConnectionStatus::Disconnected
-                    || !kind.valid(&self.help_input)
-                {
-                    return Vec::new();
-                }
-                vec![WonInternetAction::RequestHelp(kind, std::mem::take(&mut self.help_input))]
-            }
-            Message::OpenOptions if self.snapshot.is_logged_in => {
-                if self.snapshot.sub_view == WonSubView::InternetLobby && self.lobby_modal == LobbyModal::None {
-                    self.reader = Default::default();
-                    self.snapshot.quick_play_selected = false;
-                    if !self.options.open {
-                        self.options.receive(&self.snapshot.settings.account);
-                        self.options.open = true;
-                    }
-                }
-                vec![]
-            }
             Message::OpenOptions => vec![WonInternetAction::OpenOptions],
-            Message::OpenCredits => {
-                if self.snapshot.sub_view != WonSubView::Credits {
-                    self.credits_started = std::time::Instant::now();
-                    self.credits_return_view = self.snapshot.sub_view;
-                    self.snapshot.sub_view = WonSubView::Credits;
-                }
-                vec![WonInternetAction::OpenCredits]
-            }
-            Message::CloseCredits => {
-                self.snapshot.sub_view = self.credits_return_view;
-                vec![WonInternetAction::CloseCredits]
-            }
             Message::BackToMainMenu => vec![WonInternetAction::BackToMainMenu],
             Message::EnterInternetMode => {
                 self.snapshot.active_tab = RootTab::Internet;
@@ -1952,14 +1595,6 @@ impl WonRootScreen {
             Message::ToggleNewsletter => {
                 self.create_account_form.newsletter = !self.create_account_form.newsletter;
                 Vec::new()
-            }
-            Message::OpenLoginHelp => {
-                if self.snapshot.is_logged_in {
-                    return vec![];
-                }
-                self.help_input.clear();
-                self.snapshot.sub_view = WonSubView::LoginHelp;
-                vec![WonInternetAction::OpenLoginHelp]
             }
             Message::ToggleTouAgreeCheck => {
                 if self.snapshot.sub_view == WonSubView::TermsOfUse {
@@ -2101,9 +1736,6 @@ impl WonRootScreen {
             Message::GameInfo(event) => {
                 if !self.snapshot.is_logged_in
                     || self.snapshot.sub_view != WonSubView::InternetLobby
-                    || self.active_page().is_some()
-                    || self.quick_play_active()
-                    || self.options_active()
                     || self.lobby_modal != LobbyModal::None
                 {
                     return vec![];
@@ -2196,62 +1828,6 @@ impl WonRootScreen {
                 }
                 p.is_ignored = !p.is_ignored;
                 vec![WonInternetAction::ToggleIgnore { target: users::Target::from(&*p), ignored: p.is_ignored }]
-            }
-            Message::OpenAdminActionModal => {
-                if !self.snapshot.is_moderator {
-                    return Vec::new();
-                }
-                let Some(target) = self.selected_player().filter(|p| !p.is_local).map(users::Target::from) else {
-                    return Vec::new();
-                };
-                self.admin_form = AdminActionForm::default();
-                self.lobby_modal = LobbyModal::AdminAction { target };
-                Vec::new()
-            }
-            Message::SelectAdminActionKind(kind) => {
-                self.admin_form.kind = kind;
-                Vec::new()
-            }
-            Message::AdminDurationChanged(val) => {
-                let digits: String = val.chars().filter(char::is_ascii_digit).take(4).collect();
-                self.admin_form.duration_mins = digits.parse().unwrap_or(0);
-                Vec::new()
-            }
-            Message::AdminCommentChanged(val) => {
-                self.admin_form.comment = val.chars().take(120).collect();
-                Vec::new()
-            }
-            Message::ConfirmAdminAction => {
-                let LobbyModal::AdminAction { target } = self.lobby_modal.clone() else {
-                    return Vec::new();
-                };
-                if !self.can_moderate(&target) {
-                    self.lobby_modal = LobbyModal::None;
-                    return Vec::new();
-                }
-                let kind = self.admin_form.kind;
-                let duration_mins = self.admin_form.duration_mins;
-                let comment = self.admin_form.comment.trim().to_owned();
-
-                // A routing request can fail. Only its server snapshot changes the roster or lists.
-                self.lobby_modal = LobbyModal::None;
-                vec![WonInternetAction::AdminAction { kind, target, duration_mins, comment }]
-            }
-            Message::OpenBadUserList => {
-                if !self.snapshot.is_moderator {
-                    return Vec::new();
-                }
-                self.lobby_modal = LobbyModal::BadUserList;
-                vec![WonInternetAction::RefreshBadUsers]
-            }
-            Message::RemoveBadUser(key) => {
-                if !self.snapshot.is_moderator
-                    || self.lobby_modal != LobbyModal::BadUserList
-                    || !self.snapshot.bad_users.iter().any(|row| row.key == key)
-                {
-                    return Vec::new();
-                }
-                vec![WonInternetAction::RemoveBadUser(key)]
             }
             Message::SetChatFilter(filter) => {
                 self.snapshot.chat_filter = filter;
@@ -2356,32 +1932,17 @@ impl WonRootScreen {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
         let won = &self.assets.won;
 
-        if matches!(
-            self.snapshot.sub_view,
-            WonSubView::Login
-                | WonSubView::LoginHelp
-                | WonSubView::AccountHelp(_)
-                | WonSubView::CreateAccount
-                | WonSubView::TermsOfUse
-                | WonSubView::Credits
-        ) {
+        if matches!(self.snapshot.sub_view, WonSubView::Login | WonSubView::CreateAccount | WonSubView::TermsOfUse) {
             let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(won.main_bg.clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .content_fit(iced_core::ContentFit::Fill)
                 .into()];
             match self.snapshot.sub_view {
-                WonSubView::Login | WonSubView::LoginHelp => {
-                    self.login_view().push_login_layers(&mut layers, size, sx, sy, true)
-                }
-                WonSubView::AccountHelp(kind) => self.login_view().push_help_layers(&mut layers, size, sx, sy, kind),
+                WonSubView::Login => self.login_view().push_login_layers(&mut layers, size, sx, sy, true),
                 WonSubView::CreateAccount => self.login_view().push_create_account_layers(&mut layers, size, sx, sy),
                 WonSubView::TermsOfUse => self.login_view().push_tou_layers(&mut layers, size, sx, sy),
-                WonSubView::Credits => self.login_view().push_credits_layers(&mut layers, size, sx, sy),
                 WonSubView::Root | WonSubView::InternetLobby => {}
-            }
-            if let Some(field) = self.login_names_open.filter(|&f| self.can_pick_login_name(f)) {
-                self.push_login_names(&mut layers, size, sx, sy, field);
             }
             return Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into();
         }
@@ -2389,44 +1950,18 @@ impl WonRootScreen {
         let t = &self.snapshot.texts;
         let mut content_layers: Vec<Element<'_, Message, R>> = Vec::new();
         if self.snapshot.sub_view == WonSubView::InternetLobby {
-            let quick = self.quick_play_active();
-            if let Some(page) = self.active_page() {
-                self.push_document(&mut content_layers, page, size, sx, sy);
-            } else if self.options_active() {
-                self.push_options(&mut content_layers, size, sx, sy);
-            } else if quick {
-                self.push_quick_play(&mut content_layers, size, sx, sy);
-            } else {
-                self.lobby_view().push_lobby_layers(&mut content_layers, size, sx, sy);
-            }
+            self.lobby_view().push_lobby_layers(&mut content_layers, size, sx, sy);
             return skin::won_internet_chrome_tabs(
                 won,
                 size,
-                [&t.quick_play, &t.lobby, &t.game, &t.news, &t.options, &t.help],
-                [
-                    Some("won_tab_quick_play"),
-                    Some("won_tab_internet"),
-                    Some("won_tab_game"),
-                    Some("won_tab_news"),
-                    Some("won_nav_options"),
-                    Some("won_tab_help"),
-                ],
-                [
-                    Some(Message::OpenQuickPlay),
+                &[&t.lobby, &t.game],
+                &[Some("won_tab_internet"), Some("won_tab_game")],
+                &[
                     Some(Message::SelectRootTab(RootTab::Internet)),
                     self.snapshot.staging_tab.map(|_| Message::ReturnToGame),
-                    Some(Message::OpenBrowser(Page::News)),
-                    Some(Message::OpenOptions),
-                    Some(Message::OpenBrowser(Page::Help)),
                 ],
-                if let Some(page) = self.active_page() {
-                    page.index()
-                } else if self.options_active() {
-                    4
-                } else {
-                    usize::from(!quick)
-                },
-                self.snapshot.staging_tab.is_some(),
+                0,
+                self.snapshot.staging_tab.is_none().then_some(1),
                 t.logout.as_str(),
                 "won_lobby_logout",
                 Some(Message::Logout),
@@ -2443,32 +1978,21 @@ impl WonRootScreen {
                 };
                 (tab_idx, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu))
             }
-            WonSubView::InternetLobby
-            | WonSubView::Login
-            | WonSubView::LoginHelp
-            | WonSubView::AccountHelp(_)
-            | WonSubView::CreateAccount
-            | WonSubView::TermsOfUse
-            | WonSubView::Credits => (0, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu)),
+            WonSubView::InternetLobby | WonSubView::Login | WonSubView::CreateAccount | WonSubView::TermsOfUse => {
+                (0, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu))
+            }
         };
 
         skin::won_root_chrome_tabs(
             won,
             size,
-            [&t.lobby, &t.lan, &t.direct_connect, &t.options, &t.credits],
-            [
-                Some("won_tab_internet"),
-                Some("won_tab_lan"),
-                Some("won_tab_direct"),
-                Some("won_nav_options"),
-                Some("won_nav_credits"),
-            ],
-            [
+            &[&t.lobby, &t.lan, &t.direct_connect, &t.options],
+            &[Some("won_tab_internet"), Some("won_tab_lan"), Some("won_tab_direct"), Some("won_nav_options")],
+            &[
                 Some(Message::SelectRootTab(RootTab::Internet)),
                 Some(Message::SelectRootTab(RootTab::Lan)),
                 Some(Message::SelectRootTab(RootTab::DirectConnect)),
                 Some(Message::OpenOptions),
-                Some(Message::OpenCredits),
             ],
             active_tab,
             true,
@@ -2580,9 +2104,7 @@ impl<'a> WonLoginView<'a> {
 
         self.push_login_top_left_and_options(layers, size, sx, sy, probed);
 
-        // LoginHelpCtrl reuses the announcements frame and divider for a local document.
-        let help = s.snapshot.sub_view == WonSubView::LoginHelp;
-        let title = if help { &t.login_help_title } else { &t.announcements };
+        let title = &t.announcements;
         layers.push(place_design(ly.right_panel, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
         layers.push(place_design(
             [ly.right_panel[0] + 5.0, ly.right_panel[1] + 5.0, ly.right_panel[2] - 5.0, ly.right_divider[1]],
@@ -2597,24 +2119,7 @@ impl<'a> WonLoginView<'a> {
                 .height(Length::Fill)
                 .style(|_| container::Style { background: Some(MOTD_LINE_COLOR.into()), ..Default::default() }),
         ));
-        if help {
-            let text = self.screen.paragraph(
-                &s.snapshot.login_help,
-                LobbyFontId::Default,
-                sy,
-                Color::WHITE,
-                (ly.right_panel[2] - ly.right_panel[0] - 28.0) * sx,
-                false,
-            );
-            let body = scrollable(text).width(Length::Fill).height(Length::Fill);
-            let rect =
-                [ly.right_panel[0] + 10., ly.right_divider[3] + 8., ly.right_panel[2] - 10., ly.right_panel[3] - 8.];
-            if probed {
-                layers.push(place_design(rect, size, ProbeWrap::new("won_login_help_body", title.clone(), body)));
-            } else {
-                layers.push(place_design(rect, size, body));
-            }
-        } else if !s.snapshot.motd.is_empty() || !s.snapshot.server_news.is_empty() {
+        if !s.snapshot.motd.is_empty() || !s.snapshot.server_news.is_empty() {
             let motd_col = column![
                 self.screen.label(&s.snapshot.motd, LobbyFontId::Bold, sy, MOTD_COLOR),
                 Space::new().height(8.0 * sy),
@@ -2650,8 +2155,6 @@ impl<'a> WonLoginView<'a> {
         sy: f32,
         probed: bool,
     ) {
-        // The open list owns the input region, including the controls it covers.
-        let probed = probed && self.screen.login_names_open.is_none();
         let maybe_probe =
             |key: &'static str, label: String, inner: Element<'a, Message, R>| -> Element<'a, Message, R> {
                 if probed {
@@ -2800,8 +2303,6 @@ impl<'a> WonLoginView<'a> {
                 SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) },
             ));
             layers.push(place_design([252.0, 228.0, 461.0, 247.0], size, user_probed));
-            let arrow = s.login_names_arrow(NameField::Login);
-            layers.push(place_design([463.0, 227.0, 481.0, 248.0], size, arrow));
             layers.push(place_design(
                 [167.0, 259.0, 248.0, 281.0],
                 size,
@@ -2855,40 +2356,7 @@ impl<'a> WonLoginView<'a> {
             ),
         ));
 
-        let lost_pw_btn: Element<'a, Message, R> = self
-            .screen
-            .option_button(t.lost_password.as_str(), sx, sy)
-            .translucent(true)
-            .disabled(init_failed)
-            .on_press(Message::OpenAccountHelp(AccountHelp::Password))
-            .into();
-        layers.push(place_design(
-            ly.btn_lost_password,
-            size,
-            maybe_probe("won_login_lost_password", t.lost_password.clone(), lost_pw_btn),
-        ));
-
-        let help_btn: Element<'a, Message, R> = self
-            .screen
-            .option_button(t.help.as_str(), sx, sy)
-            .translucent(true)
-            .on_press(Message::OpenLoginHelp)
-            .into();
-        layers.push(place_design(ly.btn_help, size, maybe_probe("won_login_help", t.help.clone(), help_btn)));
-
-        let lost_user_btn: Element<'a, Message, R> = self
-            .screen
-            .option_button(t.lost_username.as_str(), sx, sy)
-            .translucent(true)
-            .disabled(init_failed)
-            .on_press(Message::OpenAccountHelp(AccountHelp::Username))
-            .into();
-        layers.push(place_design(
-            ly.btn_lost_username,
-            size,
-            maybe_probe("won_login_lost_username", t.lost_username.clone(), lost_user_btn),
-        ));
-
+        // the announcements again (from the new account's form: the way back to the login)
         let motd_btn: Element<'a, Message, R> = self
             .screen
             .option_button(t.announcements.as_str(), sx, sy)
@@ -2955,71 +2423,6 @@ impl<'a> WonLoginView<'a> {
         let back_el: Element<'a, Message, R> =
             if probed { ProbeWrap::new("won_bottom_back", t.back.clone(), back_btn).into() } else { back_btn };
         layers.push(place_design(ly.btn_back, size, back_el));
-    }
-
-    fn push_help_layers<R: UiRenderer + 'static>(
-        &self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-        kind: AccountHelp,
-    ) {
-        let s = self.screen;
-        let t = &s.snapshot.texts;
-        let ly = &s.assets.won.layout.login;
-        let (title, desc, field, submit) = match kind {
-            AccountHelp::Username => (&t.lost_username, &t.username_help, &t.email, &t.retrieve_username),
-            AccountHelp::Password => (&t.lost_password, &t.password_help, &t.username, &t.retrieve_password),
-        };
-        self.push_login_top_left_and_options(layers, size, sx, sy, true);
-        layers.push(place_design(ly.right_panel, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
-        layers.push(place_design(
-            [527., 199., 862., 218.],
-            size,
-            s.label(title, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
-        ));
-        layers.push(place_design(
-            [542., 236., 847., 355.],
-            size,
-            s.paragraph(desc, LobbyFontId::Default, sy, Color::WHITE, 305. * sx, false),
-        ));
-        layers.push(place_design(
-            [542., 365., 847., 390.],
-            size,
-            s.label(field, LobbyFontId::Default, sy, Color::WHITE),
-        ));
-        let input = text_input("", &s.help_input)
-            .on_input(move |v| Message::HelpInputChanged(kind, v))
-            .on_submit(Message::SubmitHelp(kind))
-            .size(s.assets.fonts.get(LobbyFontId::Default).px(sy) as f32)
-            .font(theme::sans(iced_core::font::Weight::Normal))
-            .padding([2.0 * sy, 5.0 * sx])
-            .style(transparent_input_style);
-        let picker = kind == AccountHelp::Password && s.can_pick_login_name(NameField::Recovery);
-        let end = if picker { 829. } else { 847. };
-        let rect = [542., 392., end, 419.];
-        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
-        layers.push(place_design(
-            [544., 394., end - 2., 417.],
-            size,
-            ProbeWrap::new("won_account_help_input", String::new(), input),
-        ));
-        if picker {
-            layers.push(place_design([829., 395., 847., 416.], size, s.login_names_arrow(NameField::Recovery)));
-        }
-        let button = s
-            .option_button(submit.as_str(), sx, sy)
-            .translucent(true)
-            .disabled(!kind.valid(&s.help_input) || s.snapshot.connection_status == ConnectionStatus::Disconnected)
-            .on_press(Message::SubmitHelp(kind));
-        let submit: Element<'a, Message, R> = if s.login_names_open.is_none() {
-            ProbeWrap::new("won_account_help_submit", submit.clone(), button).into()
-        } else {
-            button.into()
-        };
-        layers.push(place_design([567., 445., 822., 475.], size, submit));
-        self.push_login_status_bar(layers, size, sx, sy, true);
     }
 
     fn push_create_account_layers<R: UiRenderer + 'static>(
@@ -3299,55 +2702,6 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design([432.0, 565.0, 507.0, 594.0], size, accept_btn));
         layers.push(place_design([517.0, 565.0, 592.0, 594.0], size, decline_btn));
     }
-
-    fn push_credits_layers<R: UiRenderer + 'static>(
-        &self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        let s = self.screen;
-        let won = &s.assets.won;
-        let dlg_rect = won.layout.internet.credits_dialog;
-        let t = &s.snapshot.texts;
-
-        // Authentic `CreditsDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame) over live `LoginScreen`
-        self.push_login_layers(layers, size, sx, sy, false);
-        layers.push(place_design(dlg_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
-
-        let close_x: Element<'a, Message, R> = ProbeWrap::new(
-            "won_credits_close_x",
-            t.close.clone(),
-            WonSpriteButton::new(won.close_button.clone(), Some(Message::CloseCredits)),
-        )
-        .into();
-
-        let credits_box: Element<'a, Message, R> = Stack::with_children(vec![
-            Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(Color::WHITE) }),
-            s.credits_body(sx, sy, s.credits_started.elapsed()),
-        ])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into();
-
-        let close_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_credits_close",
-            t.close.clone(),
-            self.screen.option_button(t.close.as_str(), sx, sy).translucent(true).on_press(Message::CloseCredits),
-        )
-        .into();
-
-        layers.push(place_design(
-            [367.0, 231.0, 634.0, 249.0],
-            size,
-            self.screen.label(&t.credits_title, LobbyFontId::Title, sy, Color::WHITE),
-        ));
-        layers.push(place_design([636.0, 231.0, 654.0, 249.0], size, close_x));
-        layers.push(place_design([367.0, 251.0, 657.0, 253.0], size, EtchedSeparator));
-        layers.push(place_design([372.0, 263.0, 653.0, 485.0], size, credits_box));
-        layers.push(place_design([583.0, 494.0, 656.0, 523.0], size, close_btn));
-    }
 }
 
 impl<'a> WonInternetLobbyView<'a> {
@@ -3470,10 +2824,6 @@ impl<'a> WonInternetLobbyView<'a> {
             LobbyModal::None => {}
             LobbyModal::ChooseRoom => self.push_room_picker(layers, size, sx, sy),
             LobbyModal::CreateRoom => self.push_create_room_modal(layers, size, sx, sy),
-            LobbyModal::AdminAction { target } => {
-                self.push_admin_action_modal(layers, size, sx, sy, &target.name);
-            }
-            LobbyModal::BadUserList => self.push_bad_user_modal(layers, size, sx, sy),
         }
     }
 
@@ -4280,13 +3630,8 @@ impl<'a> WonInternetLobbyView<'a> {
             ignore_label.as_str(),
             has_remote_target.then_some(Message::ToggleIgnoreSelected),
         );
-        let bad_users_btn = opt_btn(
-            "won_player_bad_users",
-            t.bad_users_title.as_str(),
-            s.snapshot.is_moderator.then_some(Message::OpenBadUserList),
-        );
 
-        let mut action_rows = column![
+        let action_rows = column![
             row![
                 container(whisper_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
                 Space::new().width(4.0 * sx),
@@ -4296,20 +3641,9 @@ impl<'a> WonInternetLobbyView<'a> {
             row![
                 container(ignore_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
                 Space::new().width(4.0 * sx),
-                container(bad_users_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
+                Space::new().width(Length::Fill),
             ],
         ];
-
-        if s.snapshot.is_moderator {
-            let admin_btn = opt_btn(
-                "won_player_admin",
-                t.options.as_str(),
-                has_remote_target.then_some(Message::OpenAdminActionModal),
-            );
-            action_rows = action_rows
-                .push(Space::new().height(3.0 * sy))
-                .push(container(admin_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)));
-        }
 
         column![
             tabs,
@@ -4506,209 +3840,6 @@ impl<'a> WonInternetLobbyView<'a> {
                 container(confirm_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
                 Space::new().width(14.0 * sx),
                 container(cancel_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
-                Space::new().width(Length::Fill),
-            ],
-        ]
-        .padding([16.0 * sy, 28.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_design(modal_rect, size, body));
-    }
-
-    fn push_admin_action_modal<R: UiRenderer + 'static>(
-        &self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-        target_name: &str,
-    ) {
-        let s = self.screen;
-        let won = &s.assets.won;
-        let modal_rect = won.layout.internet.lobby_modal;
-        let f = &s.admin_form;
-        let t = &s.snapshot.texts;
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-
-        layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
-
-        let close_x: Element<'a, Message, R> =
-            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelLobbyModal)).into();
-
-        let mut kind_row = row![].spacing(4.0 * sx);
-        for (i, kind) in AdminActionKind::ALL.into_iter().enumerate() {
-            let active = f.kind == kind;
-            let key = match i {
-                0 => "won_admin_warn",
-                1 => "won_admin_mute",
-                2 => "won_admin_unmute",
-                3 => "won_admin_kick",
-                _ => "won_admin_ban",
-            };
-            let label = t.admin_kind(kind);
-            kind_row = kind_row.push(
-                container(ProbeWrap::new(
-                    key,
-                    label,
-                    self.screen
-                        .option_button(label, sx, sy)
-                        .translucent(true)
-                        .active(active)
-                        .on_press(Message::SelectAdminActionKind(kind)),
-                ))
-                .width(Length::Fill)
-                .height(Length::Fixed(26.0 * sy)),
-            );
-        }
-
-        let dur_str = f.duration_mins.to_string();
-        let dur_in = text_input("", &dur_str)
-            .on_input(Message::AdminDurationChanged)
-            .size((12.0 * sy).max(9.0))
-            .font(font_norm)
-            .padding([4.0 * sy, 6.0 * sx])
-            .style(input_style);
-        let comment_in = text_input("", &f.comment)
-            .on_input(Message::AdminCommentChanged)
-            .size((12.0 * sy).max(9.0))
-            .font(font_norm)
-            .padding([4.0 * sy, 6.0 * sx])
-            .style(input_style);
-
-        let ok_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_admin_confirm",
-            t.ok.clone(),
-            self.screen.option_button(t.ok.as_str(), sx, sy).translucent(true).on_press(Message::ConfirmAdminAction),
-        )
-        .into();
-        let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_admin_cancel",
-            t.cancel.clone(),
-            self.screen.option_button(t.cancel.as_str(), sx, sy).translucent(true).on_press(Message::CancelLobbyModal),
-        )
-        .into();
-
-        let body = column![
-            row![
-                container(self.screen.label(
-                    &format!("{}: {target_name}", t.admin_kind(f.kind)),
-                    LobbyFontId::Bold,
-                    sy,
-                    LOGIN_TITLE_COLOR
-                ))
-                .width(Length::Fill),
-                container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
-            ]
-            .align_y(alignment::Vertical::Center),
-            Space::new().height(4.0 * sy),
-            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
-            Space::new().height(10.0 * sy),
-            kind_row,
-            Space::new().height(10.0 * sy),
-            self.screen.label(&format!("{} ({})", t.duration, t.minutes), LobbyFontId::Bold, sy, Color::WHITE),
-            Space::new().height(4.0 * sy),
-            container(dur_in).width(Length::Fixed(120.0 * sx)).height(Length::Fixed(26.0 * sy)),
-            Space::new().height(10.0 * sy),
-            self.screen.label(&t.explanation, LobbyFontId::Bold, sy, Color::WHITE),
-            Space::new().height(4.0 * sy),
-            container(comment_in).width(Length::Fill).height(Length::Fixed(26.0 * sy)),
-            Space::new().height(Length::Fill),
-            row![
-                Space::new().width(Length::Fill),
-                container(ok_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
-                Space::new().width(14.0 * sx),
-                container(cancel_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
-                Space::new().width(Length::Fill),
-            ],
-        ]
-        .padding([16.0 * sy, 28.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_design(modal_rect, size, body));
-    }
-
-    fn push_bad_user_modal<R: UiRenderer + 'static>(
-        &self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        let s = self.screen;
-        let won = &s.assets.won;
-        let modal_rect = won.layout.internet.lobby_modal;
-
-        layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
-
-        let close_x: Element<'a, Message, R> =
-            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelLobbyModal)).into();
-
-        let t = &s.snapshot.texts;
-        let mut list = column![].spacing(4.0 * sy).width(Length::Fill);
-        for b in &s.snapshot.bad_users {
-            let kind = if b.key.muted { &t.mute } else { &t.ban };
-            let scope = if b.key.server_wide { format!(" · {}", t.apply_to_server) } else { String::new() };
-            let time = ee_won_lobby::lobbystrings::fill(&t.x_minutes, &[&b.remaining_mins.to_string()]);
-            let remove_btn: Element<'a, Message, R> = ProbeWrap::new(
-                "won_bad_user_remove",
-                t.remove.clone(),
-                self.screen
-                    .option_button(t.remove.as_str(), sx, sy)
-                    .translucent(true)
-                    .on_press(Message::RemoveBadUser(b.key)),
-            )
-            .into();
-            list = list.push(
-                row![
-                    container(self.screen.label(
-                        &format!("{} ({kind}{scope}, {time}) - {}", b.name, b.reason),
-                        LobbyFontId::Default,
-                        sy,
-                        Color::WHITE
-                    ))
-                    .width(Length::Fill),
-                    container(remove_btn).width(Length::Fixed(76.0 * sx)).height(Length::Fixed(22.0 * sy)),
-                ]
-                .align_y(alignment::Vertical::Center),
-            );
-        }
-
-        let close_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_bad_users_close",
-            t.close.clone(),
-            self.screen.option_button(t.close.as_str(), sx, sy).translucent(true).on_press(Message::CancelLobbyModal),
-        )
-        .into();
-
-        let list_box: Element<'a, Message, R> = Stack::with_children(vec![
-            Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(INPUT_BG) }),
-            container(scrollable(list).width(Length::Fill).height(Length::Fill))
-                .padding([6.0 * sy, 8.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into(),
-        ])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into();
-
-        let body = column![
-            row![
-                container(self.screen.label(&t.bad_users_title, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR))
-                    .width(Length::Fill),
-                container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
-            ]
-            .align_y(alignment::Vertical::Center),
-            Space::new().height(4.0 * sy),
-            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
-            Space::new().height(10.0 * sy),
-            list_box,
-            Space::new().height(12.0 * sy),
-            row![
-                Space::new().width(Length::Fill),
-                container(close_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
                 Space::new().width(Length::Fill),
             ],
         ]

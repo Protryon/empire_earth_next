@@ -6753,67 +6753,6 @@
      "ui_holes": null,
      "ui_regions": null
     },
-    "host-internet-credits": {
-     "a_base": "host-internet-create-account",
-     "files": {
-      "a": {
-       "bytes": 220891,
-       "path": "won/host-internet-credits.a.png",
-       "sha256": "cea8564103a94bbf325b3531482e5ddbe7c7e709c8dc7f3326fd5e98c9543dc6"
-      },
-      "a_ink": {
-       "bytes": 4421,
-       "path": "won/host-internet-credits.a-ink.png",
-       "sha256": "00956801e18ceee1c47d5c74fb0540da5d39ff1d100d5912dceb503befb66f18"
-      },
-      "b_delta": {
-       "bytes": 59465,
-       "path": "won/host-internet-credits.b-delta.png",
-       "sha256": "886285efc3a23c830ccb12b14fd29d68a03eeff0a27d5c4ccf4f9b6cfa153816"
-      },
-      "b_ink": {
-       "bytes": 4079,
-       "path": "won/host-internet-credits.b-ink.png",
-       "sha256": "f490a5a4e981605190977e8be944441e9dad83b54dab436735ad399802f9e8f6"
-      }
-     },
-     "gameplay": false,
-     "measured": {
-      "non_text_pct": 0.5118,
-      "text_pct": 0.344,
-      "total_pct": 0.8558,
-      "world_pct": 0.0
-     },
-     "runs": {
-      "a": "20261210-151514-s2",
-      "a_blank": "20261210-152424-s0",
-      "b": "20261210-151939-s2",
-      "b_blank": "20261210-152749-s0"
-     },
-     "state_a": {
-      "editor_players_page": null,
-      "editor_tab": null,
-      "editor_trigger_sub": null,
-      "editor_ui_hidden": null,
-      "form": 12,
-      "iced_editor_tab": null,
-      "iced_players_page": null,
-      "iced_top_form": null,
-      "iced_trigger_sub": null,
-      "iced_ui_hidden": null,
-      "pt": 0,
-      "selection": null,
-      "stack": [
-       12
-      ],
-      "view": null,
-      "won_dialog": "credits",
-      "won_subview": "login"
-     },
-     "text_exception": false,
-     "ui_holes": null,
-     "ui_regions": null
-    },
     "host-internet-lobby": {
      "a_base": "host-create-dialog",
      "files": {
