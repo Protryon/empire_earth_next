@@ -1072,6 +1072,11 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
 
 pub(super) fn death_series(world: &crate::World, unit: u64) -> i32 {
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return 0 };
+    // A release callback can leave only the RTS base while the arena
+    // still resolves the handle. Its class and upgrade are no longer live.
+    if !u.is_unit() {
+        return 0;
+    }
     let Some(c) = u.class_in(world) else { return 0 };
     let velocity = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
     dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)

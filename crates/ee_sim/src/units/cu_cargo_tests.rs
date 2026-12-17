@@ -180,6 +180,9 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (first, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (second, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for id in [key, first, second] {
+        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    }
     world.units_mut().get_mut(first).unwrap().rts.mPlayer = Some(slot);
     world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(first));
     let start = CargoLoss::Passengers { killed: None };
