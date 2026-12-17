@@ -356,13 +356,13 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
     for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
         store.update(|world| active_set_list_in(world, StepList::Update, ids));
         trace.set_unit(42);
-        let mut updates = tick.update_units(None);
+        let mut updates = tick.update_units(None, &shared.recording);
         let mut phases = 0;
         while let Some(phase) = updates.run(&store) {
             store.update(|world| phase.prepare(world));
             phases += 1;
         }
-        updates.finish().unwrap();
+        updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
         assert_eq!(phases, ids.len().max(1));
         assert_eq!(store.inspect(World::tick_count), expected_ticks);
         assert_eq!(trace.unit(), 42);
@@ -747,8 +747,8 @@ fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
     let store = driver.store.as_ref();
     let unit = AMBIENT[0];
     store.update(|world| active_set_list_in(world, StepList::Update, &[unit]));
-    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None);
     let shared = store.shared();
+    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None, &shared.recording);
     shared.trace_draws(Default::default(), i32::MAX);
     let trace = shared.random.trace_units().unwrap();
     let mut entered = false;
@@ -764,7 +764,19 @@ fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
             entered = true;
         }
     }
-    updates.finish().unwrap();
+    updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
     assert!(entered);
     assert_eq!(trace.unit(), 0);
+}
+
+#[test]
+#[should_panic(expected = "foreign unit recording")]
+fn a_sweep_cannot_record_a_second_session_with_the_same_unit_ids() {
+    use ee_sim::units::player_tick::PlayerTick;
+    let first = Driver::new(123);
+    let second = Driver::new(123);
+    let shared = first.store.shared();
+    let mut updates = PlayerTick { game_time: 0, elapsed: 0., tick_ms: 16 }.update_units(None, &shared.recording);
+    let phase = updates.run(second.store.as_ref()).unwrap();
+    second.store.update(|world| phase.prepare(world));
 }

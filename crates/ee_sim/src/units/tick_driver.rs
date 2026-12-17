@@ -260,11 +260,12 @@ impl<'a> PlayerUpdate<'a> {
     /// capture result separately so delivery finishes before error handling.
     pub fn update_units(self, roster: Option<WorldView<'_>>) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;
-        let mut updates = self.tick.session.clock.saved().player_tick().update_units(roster);
+        let session = &self.tick.session;
+        let mut updates = session.clock.saved().player_tick().update_units(roster, &session.recording);
         while let Some(phase) = updates.run(owner) {
             owner.update(|world| phase.prepare(world));
         }
-        let result = updates.finish();
+        let result = updates.finish(session.clock.saved().mNumTicksDone);
         (AfterUnits(self.tick), result)
     }
 }

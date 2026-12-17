@@ -458,6 +458,7 @@ pub use sweep::{UnitPhase, UnitUpdates};
 #[cfg(not(test))]
 mod sweep {
     use super::{PlayerAction, PlayerResume, PlayerSweep, PlayerTick};
+    use crate::app::capture::Recording;
     use crate::units::{
         ai, notes,
         tick::{UnitSweep, UnitTurn},
@@ -465,18 +466,21 @@ mod sweep {
         update::Read,
         update_steps::{ClassAction, Sequence},
     };
-    use crate::world::game_hooks::{GameWorld, SharedWorld};
+    use crate::world::game_hooks::GameWorld;
     use std::ops::ControlFlow;
-    use std::sync::Arc;
 
     impl PlayerTick {
         /// Only the player count is fixed at entry. Unit count freezes when
         /// the last player callback finishes, before the first unit is resolved.
-        pub fn update_units(self, roster: Option<crate::world::WorldView<'_>>) -> UnitUpdates<'_> {
+        pub fn update_units<'a>(
+            self,
+            roster: Option<crate::world::WorldView<'a>>,
+            recording: &'a Recording,
+        ) -> UnitUpdates<'a> {
             UnitUpdates {
                 players: PlayerSweep::new(self, roster),
                 units: UnitSweep::default(),
-                session: None,
+                recording,
                 trace: None,
                 work: Some(Work::Begin),
             }
@@ -517,7 +521,7 @@ mod sweep {
     pub struct UnitUpdates<'a> {
         players: PlayerSweep<'a>,
         units: UnitSweep,
-        session: Option<Arc<SharedWorld>>,
+        recording: &'a Recording,
         trace: Option<ee_base::random::UnitTrace>,
         work: Option<Work>,
     }
@@ -533,9 +537,9 @@ mod sweep {
     impl UnitPhase<'_, '_> {
         pub fn prepare(self, world: &mut crate::World) {
             let sweep = self.sweep;
-            if sweep.session.is_none() {
+            assert!(std::ptr::eq(sweep.recording, world.shared.recording.as_ref()), "foreign unit recording");
+            if matches!(self.resume, Resume::Player(PlayerResume::Start)) {
                 sweep.trace = world.shared.random.trace_units();
-                sweep.session = Some(world.shared.clone());
             }
             match self.resume {
                 Resume::Player(state) => {
@@ -573,10 +577,6 @@ mod sweep {
     }
 
     impl<'a> UnitUpdates<'a> {
-        fn shared(&self) -> &SharedWorld {
-            self.session.as_deref().expect("unit sweep started")
-        }
-
         /// Release the arena before every callback, including between a
         /// condition and the next evaluation of the live script.
         pub fn run(&mut self, owner: &dyn GameWorld) -> Option<UnitPhase<'_, 'a>> {
@@ -613,14 +613,15 @@ mod sweep {
         }
 
         fn commit_unit(&self, id: u32) -> Option<Resume> {
-            notes::ee_units_note_update_commit(id, &self.shared().recording);
+            notes::ee_units_note_update_commit(id, self.recording);
             (!self.units.finished()).then_some(Resume::NextUnit)
         }
 
-        pub fn finish(mut self) -> Result<(), crate::app::capture::Divergence> {
+        /// Sample the admitted tick after the final unit callback. A staged
+        /// session may have saved ticks even before publishing its clock.
+        pub fn finish(mut self, ticks: u32) -> Result<(), crate::app::capture::Divergence> {
             drop(self.trace.take());
-            let shared = self.shared();
-            notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
+            notes::ee_units_note_step_commit(ticks, self.recording)
         }
     }
 }
