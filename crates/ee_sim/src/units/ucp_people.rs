@@ -177,7 +177,7 @@ impl CitizenAction {
 fn due_work(world: &mut crate::World, unit: u64) -> Option<(u64, i32)> {
     let id = world.units().id_of_handle(unit)?;
     let timer = world.units().get(id)?.complex.mWorkTimer;
-    let tick = if timer > 0 { world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
+    let tick = if timer > 0 { world.shared.clock.simulation_snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
     let fields = &mut world.units_mut().get_mut(id)?.complex;
     let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
     let goal = fields.mGoalState?.to_raw();
@@ -245,7 +245,7 @@ fn take_due_research(world: &mut crate::World, unit: u64) -> Option<(i64, bool)>
     if i64::from(fields.mCurrentResearch) == TECH_NONE {
         return None;
     }
-    let frame = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+    let frame = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mTickTimeMs);
     if !research_due(fields.mProductionTime, frame, source.owner().is_some_and(|p| p.fields.mInstantBuild)) {
         return None;
     }
@@ -507,7 +507,7 @@ impl ConversionStep {
             return None;
         }
         let priest = source.unit()?;
-        let tick = world.shared.clock.snapshot();
+        let tick = world.shared.clock.simulation_snapshot();
         let now = tick.as_ref().map_or(0, |p| p.mGameTime as u32);
         let min = source.dispatch().map_or(0, |d| d.class.fields.mMinConversionTime as u32);
         if now.wrapping_sub(priest.complex.mConversionStartTime) < min {
@@ -866,7 +866,7 @@ impl TimerStep {
         let frame = crate::units::step::UnitStep::for_tick(world, handle);
         // The session clock is published even when no game records are attached.
         let (ms, seconds) =
-            frame.world.shared.clock.snapshot().map(|p| (p.mTickTimeMs, p.mTickTime)).unwrap_or_default();
+            frame.world.shared.clock.simulation_snapshot().map(|p| (p.mTickTimeMs, p.mTickTime)).unwrap_or_default();
         step(ms, seconds).advance(frame).unwrap_or(0)
     }
 }

@@ -319,7 +319,7 @@ impl Drop for Note<'_> {
             Output::Owned(owned) => owned.as_ref(),
             Output::Borrowed(borrowed) => *borrowed,
         };
-        let tick = owner.clock.snapshot().map_or(0, |clock| clock.mNumTicksDone);
+        let tick = owner.clock.simulation_snapshot().map_or(0, |clock| clock.mNumTicksDone);
         let output = scope.finish(tick, &[]);
         if let Some((previous, calls, digest)) = output.record {
             #[cfg(test)]
