@@ -118,6 +118,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 22 then
+                    local status, why, count = ai.farm({0x01000001}, 0x01000002, {queue=true})
+                    memory.farm = status == "ok" and why == "none" and count == 1
+                end
                 if memory.width == 20 then
                     local _, why = ai.dropoff({0x01000001}, 0x01000002)
                     memory.unload_order = why
@@ -1358,6 +1362,105 @@ fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
     });
     with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, granary, true));
     granary
+}
+
+fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
+        units::{
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player::{refs_of, with_ref},
+        },
+        world::{Unit, UnitClass, UnitClassUpgrade},
+    };
+    let farm = store.update(|world| {
+        let class = ClassId::new(42);
+        if world.class(class).is_none() {
+            let mut row = UnitClass::new();
+            row.fields.mUnitType = 42;
+            row.fields.mTileSize = 2;
+            row.fields.mIsComplex = 1;
+            world.unit_classes_mut().insert(class, row);
+        }
+        let mut upgrade = UnitClassUpgrade::new(Some(class));
+        upgrade.fields.mMaxHitPoints = 50;
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = PlayerId::new(1);
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = id;
+        unit.rts.mIsValid = true;
+        unit.rts.mTile = Some(TilePos::new(x, y));
+        unit.rts.mTileX = i32::from(x);
+        unit.rts.mTileY = i32::from(y);
+        unit.unit.mHitPoints = 50;
+        unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(upgrade));
+        unit.unit.mUnitClass = Some(class);
+        unit.complex.mIsBuilt = built;
+        let (key, farm) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        farm
+    });
+    with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, farm, true));
+    store.update(|world| {
+        let key = world.units().id_of_handle(farm).unwrap();
+        world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(farm);
+    });
+    farm
+}
+
+#[test]
+fn installed_smart_farmers_order_fields_or_return_carried_food() {
+    use ee_sim::{units::gather, world::GoalKind};
+    enum Plan {
+        Field,
+        Finish,
+        Deliver,
+        Approach,
+    }
+    for plan in [Plan::Field, Plan::Finish, Plan::Deliver, Plan::Approach] {
+        let (store, player, worker) = citizen_session(22, false);
+        let granary = add_granary(&store, player, true);
+        let mut preferred = 0;
+        match plan {
+            Plan::Field => {
+                // The first slot is farther from the citizen than the second.
+                add_field(&store, player, 0x0100_0003, [6, 10], true);
+                preferred = add_field(&store, player, 0x0100_0004, [6, 8], true);
+                add_field(&store, player, 0x0100_0005, [6, 6], false);
+            }
+            Plan::Finish => {
+                add_field(&store, player, 0x0100_0003, [6, 8], false);
+            }
+            Plan::Deliver => store.update(|world| {
+                world.units_mut().get_by_handle_mut(granary).unwrap().unit.mResourceType = 2;
+                let u = world.units_mut().get_by_handle_mut(worker).unwrap();
+                u.unit.mResourceType = 2;
+                u.unit.mResourceAmount = 5;
+            }),
+            Plan::Approach => {}
+        }
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(501);
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(values.contains(&(OwnedKey::Str(b"farm".to_vec()), Value::Bool(true))), "{values:?}");
+        store.inspect(|world| {
+            let actor = world.units().get_by_handle(worker).unwrap();
+            let goal = actor.complex.mActiveGoal.expect("smart farmer worker goal").to_raw();
+            let kind = world.goals().kind_state(goal).unwrap();
+            match plan {
+                Plan::Field => assert_eq!(gather::gather_units_in(world, goal), (preferred, 0)),
+                Plan::Finish => assert!(matches!(kind, GoalKind::Build(_)), "{kind:?}"),
+                Plan::Deliver => assert_eq!(gather::gather_units_in(world, goal), (0, granary)),
+                Plan::Approach => assert!(matches!(kind, GoalKind::Location(_)), "{kind:?}"),
+            }
+        });
+        retire(&store, player);
+    }
 }
 
 #[test]

@@ -2595,11 +2595,6 @@ fn lua_lock(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.dropoff(ids, building)` and `ai.farm(ids, granary or farm, {queue})`
 fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
     let verb = if farm { "farm" } else { "dropoff" };
-    // Smart farming still resolves its free fields through the game.
-    if farm && input.world.is_none() {
-        StateRef::of(l, input.player);
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
     let (g, s) = match begin_selection(l, input, Test::Citizen, verb) {
         Ok(pair) => pair,
         Err(n) => return n,
@@ -2608,7 +2603,12 @@ fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
     let Some(id) = s.read(|world, state| {
         let id = raw.map_or(0, |id| state.forward_id(id));
         let target = g.own_in(world, state, id)?;
-        (farm || (target.is_built() && (input.world.is_some() || harvest_target(world, id, target)))).then_some(id)
+        // Farmers can help finish an unbuilt target. Dropoff requires
+        // finished storage. Both issue orders against the same registry.
+        if !farm && !target.is_built() {
+            return None;
+        }
+        (input.world.is_some() || harvest_target(world, id, target)).then_some(id)
     }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
