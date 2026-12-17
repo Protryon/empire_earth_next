@@ -387,7 +387,9 @@ pub fn find_path(
             b[0] = last;
         }
     }
-    host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] }));
+    if !host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] })) {
+        return;
+    }
     {
         let (path, visited) = host.bounded_path(out_visited.is_some());
         out_path.extend(path);
@@ -420,7 +422,9 @@ pub fn find_bounded_path(
         EePathBounds { top: low(raw_from.1), left: low(raw_from.0), right: high(raw_from.0), bottom: high(raw_from.1) };
     let window = super::path_search::MarginWindow { bounds, limit: margin, tiles: [from, to] };
     host.bind_bounded(unit, kind, None, Some(window));
-    host.run_bounded(None);
+    if !host.run_bounded(None) {
+        return (false, Vec::new());
+    }
     let (path, tile) = host.finish_bounded(machine);
     let reached = tile == to;
     let out: Vec<EePathPoint> = if reached { path.iter().rev().copied().collect() } else { Vec::new() };
