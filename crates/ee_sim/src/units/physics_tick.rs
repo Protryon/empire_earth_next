@@ -16,7 +16,19 @@ pub struct TickStart {
 
 impl SessionClock {
     pub fn set_rate(&self, ticks_per_second: u32, speed: f32) {
-        self.update(|s| {
+        self.configure_rate(ticks_per_second, speed, false);
+    }
+
+    /// Configure a session without a published game header. Storm movement
+    /// then uses the installed simulation map. Call again on restore with
+    /// the original speed. Further set_rate calls update the same clock.
+    /// This does not install a roster or a path manager for new storm routes.
+    pub fn set_standalone_rate(&self, ticks_per_second: u32, speed: f32) {
+        self.configure_rate(ticks_per_second, speed, true);
+    }
+
+    fn configure_rate(&self, ticks_per_second: u32, speed: f32, standalone: bool) {
+        self.update_rate(speed, standalone, |s| {
             s.mTicksPerGameSecond = ticks_per_second as f32 / speed;
             s.mTickSeconds = 1.0 / s.mTicksPerGameSecond;
             s.mTickTime = s.mTickSeconds * 1000.0;
@@ -277,6 +289,17 @@ fn civilization_thresholds_are_strict_and_expiry_is_final() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_normal_rate_change_does_not_opt_in_to_standalone_weather() {
+        let clock = SessionClock::default();
+        clock.set_rate(2, 1.);
+        assert_eq!(clock.standalone_speed(), None);
+        clock.set_standalone_rate(3, 1.5);
+        assert_eq!(clock.standalone_speed(), Some(1.5));
+        clock.set_rate(2, 1.);
+        assert_eq!(clock.standalone_speed(), Some(1.));
+    }
 
     #[test]
     fn scheduling_uses_only_the_borrowed_session_and_preserves_interval_debt() {

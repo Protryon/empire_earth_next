@@ -479,7 +479,7 @@ fn persistent_io(
         }
         PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination")),
         PS_TAG_MULTIPLAYER if save => pmh_save(major, minor, Pf(file)),
-        PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file)),
+        PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file), destination.expect("load destination")),
         PS_TAG_CALAMITIES if save => pch_save(p as P, major, minor, Pf(file)),
         PS_TAG_CALAMITIES => pch_load(
             destination.expect("load destination").owner,

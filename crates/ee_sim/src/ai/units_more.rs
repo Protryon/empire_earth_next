@@ -1376,8 +1376,8 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
         out_y: 0,
         out_gap: 0,
     };
-    let Some((out_x, out_y, out_gap)) = world_ops::place(crate::ai::lua_host::binding_owner(l), me_ptr, &mut p)
-        .then_some((p.out_x, p.out_y, p.out_gap))
+    let Some((out_x, out_y, out_gap)) =
+        world_ops::place(l.owner(), me_ptr, &mut p).then_some((p.out_x, p.out_y, p.out_gap))
     else {
         return 0;
     };

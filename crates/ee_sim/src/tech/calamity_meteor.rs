@@ -69,20 +69,16 @@ fn spawn(
     goal_at: Ge3DPoint,
 ) {
     use crate::{
-        units::{cu_body::game::Game, goal_calls, goals, rec, step::StepUnit, u12a_small, uck_dispatch, uu_body},
+        units::{cu_body::game::Game, goal_calls, goals, step::StepUnit, u12a_small, uck_dispatch, uu_body},
         world::effects::{EffectPlace, EffectRequest},
     };
     use ee_base::math::um::floor;
 
-    let Some((class, gaia)) = owner.inspect(|world| {
-        let class = rec::ClassRef::at(usize::try_from(index).ok()?)?.resolve(world)?;
-        let player = world.player(crate::ids::PlayerId::from_index(0)?)?;
-        Some((class.as_handle(), player.raw_id() as i32))
-    }) else {
+    let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, [floor(start.x), floor(start.y)])
+    else {
         return;
     };
-    let part =
-        uck_dispatch::game::create_unit(owner, class, caster, [floor(start.x), floor(start.y)], gaia, false) as u64;
+    let (class, part) = (created.class, created.unit);
     let Some(id) = UnitStep::for_owner(owner, StepUnit::ComplexOf(part), |step| {
         let id = step.key?;
         let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;

@@ -258,7 +258,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
-        let (graphic, table) = G::load_graphic(index)?;
+        let (graphic, table) = G::load_graphic(self.scene.session().shared.environment.graphic_effects(), index)?;
         Some((graphic, crate::scenario::world_views::graphic_kind(&table, graphic)))
     }
     fn unload_graphic(&mut self, graphic: usize) {

@@ -19,7 +19,7 @@
 
 use ee_lobby_api::{GameMode, Id, SlotKind, Staging};
 
-use crate::iced_ui::won_staging::GameSettings as ScreenSettings;
+use crate::iced_ui::lobby_staging::GameSettings as ScreenSettings;
 
 /// The game's player slots (`EEGameOptions::mPlayers`) and the staging room's player slots.
 pub const GAME_PLAYERS: usize = 16;

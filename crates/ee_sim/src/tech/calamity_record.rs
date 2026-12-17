@@ -7,6 +7,10 @@
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+#[path = "calamity_checkpoint.rs"]
+mod checkpoint;
+pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
+
 /// An active calamity's plain members (`EECalamity` derives from it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityFields {
@@ -95,8 +99,8 @@ impl CalamityHead {
         }
     }
 
-    /// Hand off a stable address to the active list or a save-file reader.
-    /// The game bridge recovers this allocation exactly once on deletion.
+    /// Hand off a stable record to the legacy save-file reader. Repair
+    /// transfers the box into the simulation or frees it on failure.
     pub fn publish(self) -> usize {
         Box::into_raw(Box::new(self)).expose_provenance()
     }
@@ -608,7 +612,7 @@ type Classes = Vec<Option<ClassSnapshot>>;
 /// A lease on numeric descriptors prevents unloading the corresponding game
 /// resources before Start returns. It carries no callbacks or resource owners.
 #[derive(Debug)]
-pub struct CalamityStart {
+struct CalamityStart {
     order: CastOrder,
     classes: Arc<Classes>,
     cast: Option<ResolvedCast>,
@@ -643,7 +647,7 @@ impl CalamityStart {
 /// The caster is held before loading media. A media load can touch unit
 /// records, so bind the target and sample its tile only after it returns.
 #[must_use]
-pub struct CastMedia<'a> {
+struct CastMedia<'a> {
     start: &'a CalamityStart,
     destination: Destination,
     pub row: u32,
@@ -655,7 +659,7 @@ pub struct CastMedia<'a> {
 /// Plain state for the new instance, including the units it now owns.
 /// A contagion helper is constructed before assigning the casting player.
 #[must_use]
-pub struct PreparedCast<'a> {
+struct PreparedCast<'a> {
     start: &'a CalamityStart,
     class: &'a ClassSnapshot,
     head: Box<CalamityHead>,
@@ -942,23 +946,31 @@ impl ClassSnapshot {
     }
 }
 
-impl Calamities {
-    /// The compatibility save and capture readers need a stable address.
-    /// They never own this record, including when restoring a saved order.
-    pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
-        assert!(class.is_simulation_order());
-        debug_assert!(class.owns_media() || class.assets().next().is_none());
-        assert_eq!(head.links.mClass as u64, class.handle);
+impl ActiveRecord {
+    fn new(mut head: Box<CalamityHead>, class: &ClassSnapshot, _media_loaded: bool) -> Self {
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
-        let mut active = self.active.write().unwrap();
-        let slot = active.len() as u32;
-        active.push(ActiveRecord {
+        Self {
             handle,
             kind: class.kind,
             owned: head,
             #[cfg(not(test))]
-            media: class.owns_media(),
-        });
+            media: _media_loaded && class.owns_media(),
+        }
+    }
+}
+
+impl Calamities {
+    /// The compatibility save and capture readers need a stable address.
+    /// They never own this record, including when restoring a saved order.
+    pub fn activate_order(&self, head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
+        assert!(class.is_simulation_order());
+        debug_assert!(class.owns_media() || class.assets().next().is_none());
+        assert_eq!(head.links.mClass as u64, class.handle);
+        let record = ActiveRecord::new(head, class, true);
+        let handle = record.handle;
+        let mut active = self.active.write().unwrap();
+        let slot = active.len() as u32;
+        active.push(record);
         (handle, slot)
     }
 
@@ -1170,14 +1182,14 @@ pub struct CalamityTick {
     elapsed: f32,
 }
 
-pub struct ActiveCast<'a> {
+struct ActiveCast<'a> {
     tick: &'a mut CalamityTick,
     kind: i32,
     pub handle: usize,
 }
 
 #[must_use]
-pub struct Retirement<'a> {
+struct Retirement<'a> {
     tick: &'a mut CalamityTick,
 }
 
@@ -1309,10 +1321,9 @@ impl CalamityTick {
         false
     }
 
-    /// Run simulation orders until the next legacy callback, or the end
-    /// of the live list. An order appended during execution runs this tick.
+    /// Consume the entire list, including casts appended during this tick.
     #[cfg(not(test))]
-    pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<ActiveCast<'_>> {
+    pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use super::calamity_orders::{Observation, OrderPhase};
         use super::calamity_update::kind;
         while let Some((handle, kind, mut fields, links)) = self.db.order(self.slot) {
@@ -1419,22 +1430,22 @@ impl CalamityTick {
             assert!(db.release_order(owner, slot));
             retire.finish();
         }
-        self.current()
     }
 
-    pub(crate) fn current(&mut self) -> Option<ActiveCast<'_>> {
+    fn current(&mut self) -> Option<ActiveCast<'_>> {
         let (handle, kind) = self.db.active.read().unwrap().get(self.slot).map(|r| (r.handle, r.kind))?;
         Some(ActiveCast { tick: self, kind, handle })
     }
 }
 
 impl<'a> ActiveCast<'a> {
-    pub fn slot(&self) -> u32 {
+    #[cfg(test)]
+    fn slot(&self) -> u32 {
         self.tick.slot as u32
     }
 
     /// Record the same post-update fields used by save capture. The stop
-    /// callback must still see the active entry until destruction finishes.
+    /// phase must still see the active entry until destruction finishes.
     pub fn updated(self, before: f32, fields: &EeCalamityFields, lifetime: f32, status: i32) -> Option<Retirement<'a>> {
         let recording = &self.tick.db.recording;
         if recording.active() {
@@ -1458,7 +1469,8 @@ impl<'a> ActiveCast<'a> {
 }
 
 impl Retirement<'_> {
-    pub fn handle(&self) -> usize {
+    #[cfg(test)]
+    fn handle(&self) -> usize {
         self.tick.db.active_handle(self.tick.slot).expect("active calamity")
     }
 

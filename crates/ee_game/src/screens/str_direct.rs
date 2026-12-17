@@ -376,10 +376,6 @@ pub(crate) fn pdcs_name_at() -> usize {
     scratch_handle(S::kScratchPdcsName) as usize
 }
 
-/// `gResource->GetString((long)id, ctx->mName)`.
-pub(crate) fn civf_name_string(ctx: &mut crate::screens::civ_file_calls::CivFileContext, id: i64) {
-    wstr::resource(ctx.name.0, id);
-}
 /// `*(UWideString*)name = EEShimText(text)`.
 pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
     assign_wide_text(name, t);

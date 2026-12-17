@@ -1,6 +1,6 @@
 //! Live screen adapters split by domain, each with its domain's executor (`actions/` holds the actions):
 //! `menus` (the front end, P3-1), `setup` (P3-2), `hud` (in game, P3-3), `post_game` (P3-4),
-//! `editor` and `campaign_editor` (P3-5); the lobby's run in `won` (P3-6). [`run_action`] hands each action to its
+//! `editor` and `campaign_editor` (P3-5); the lobby's run in `lobby_screens` (P3-6). [`run_action`] hands each action to its
 //! domain.
 
 pub(super) mod campaign_editor;
@@ -15,7 +15,7 @@ use super::actions::{EditorAction, LobbyAction};
 #[cfg(not(test))]
 use super::mailbox::{mailbox, ScreenAction};
 #[cfg(not(test))]
-use super::{debug_out, won, ScreenId};
+use super::{debug_out, lobby_screens, ScreenId};
 
 /// An action that replaces the top screen ends the batch. Check the complete sender identity,
 /// including the world form when present, so that a new instance never receives queued actions.
@@ -77,10 +77,10 @@ pub(super) fn run_action(action: ScreenAction) {
 #[cfg(not(test))]
 fn run_lobby_action(action: LobbyAction) {
     match action {
-        LobbyAction::LanLobby(act) => won::dispatch_lan_lobby_action(act),
-        LobbyAction::WonInternet(act) => won::dispatch_won_internet_action(act),
-        LobbyAction::WonDialogs(act) => won::dispatch_won_dialogs_action(act),
-        LobbyAction::WonStaging(act) => won::dispatch_won_staging_action(act),
+        LobbyAction::LanLobby(act) => lobby_screens::dispatch_lan_lobby_action(act),
+        LobbyAction::LobbyInternet(act) => lobby_screens::dispatch_lobby_internet_action(act),
+        LobbyAction::LobbyDialogs(act) => lobby_screens::dispatch_lobby_dialogs_action(act),
+        LobbyAction::LobbyStaging(act) => lobby_screens::dispatch_lobby_staging_action(act),
     }
 }
 
