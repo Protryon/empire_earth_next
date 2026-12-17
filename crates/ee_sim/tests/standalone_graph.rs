@@ -317,3 +317,43 @@ fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
         assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
     }
 }
+
+#[test]
+fn region_deadline_requires_the_matching_pending_tiles() {
+    use ee_sim::{astar::hull::EeHullPoint, world::game_hooks::WorldStore};
+    let installed = |tile| {
+        let (mut world, mut record) = path_map(true);
+        if let Some((x, y)) = tile {
+            record.tables_mut().add_sector_tile(1, EeHullPoint::new(x, y));
+        }
+        pm::install_standalone(&mut world, record);
+        world.shared.clock.set_standalone_rate(1, 1.);
+        world
+    };
+    let source = WorldStore::new(installed(Some((1, 1))));
+    source.shared().clock.update(|c| c.mGameTime = 120);
+    pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: false });
+    let land = source.inspect(pm::land::checkpoint).unwrap();
+    assert!(land.starts_with(b"LR02"));
+    let mut target = World::new();
+    target.shared.clock.set_standalone_rate(1, 1.);
+    let terrain = source.inspect(TerrainArchive::save).unwrap();
+    TerrainArchive::decode(&terrain).unwrap().install(&mut target).unwrap();
+    pm::land::restore(&mut target, &land).unwrap();
+    assert_eq!(pm::land::checkpoint(&target).unwrap(), land);
+    assert!(pm::land::restore(&mut target, &land).is_err());
+    let target = WorldStore::new(target);
+    target.shared().clock.update(|c| c.mGameTime = 10_119);
+    assert!(pm::PathUpdate::begin(&target).unwrap().run().is_none());
+    assert_eq!(target.inspect(pm::land::checkpoint).unwrap(), land);
+
+    for tile in [None, Some((0, 0))] {
+        let mut wrong = installed(tile);
+        let prior = pm::land::checkpoint(&wrong).unwrap();
+        assert!(prior.starts_with(b"LR01"));
+        assert!(pm::land::restore(&mut wrong, &land).is_err());
+        assert_eq!(pm::land::checkpoint(&wrong).unwrap(), prior);
+    }
+    let missing = installed(Some((0, 2)));
+    assert!(TerrainArchive::save(&missing).is_err());
+}

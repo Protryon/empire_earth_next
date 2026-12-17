@@ -121,10 +121,40 @@ fn walker(world: &World, id: u32) -> Option<(UnitId, u64)> {
     Some((key, hash.0))
 }
 
+/// The graph archive owns the ordered batches. A restored timer must run
+/// against these same sectors, including every pending tile within a batch.
+pub(crate) fn valid_sector_queue(world: &World, cm: &crate::astar::cm::EeAStarCmRecord) -> bool {
+    let Some(map) = world.map() else { return false };
+    let mut previous = 0;
+    for batch in &cm.tables().sector_tiles {
+        if batch.id <= previous || batch.tiles.is_empty() || cm.sector_size <= 0 || cm.clearing {
+            return false;
+        }
+        let handle = cm.table_at(crate::astar::cm::EeAStarCmTable::PathSectors, usize::from(batch.id));
+        if world.areas().sector(handle).is_none_or(|s| s.id != batch.id)
+            || batch
+                .tiles
+                .iter()
+                .any(|p| map.tile(i64::from(p.x), i64::from(p.y)).is_none() || cm.sector_at(p.x, p.y) != handle)
+        {
+            return false;
+        }
+        previous = batch.id;
+    }
+    true
+}
+
+fn repair_hash(world: &World) -> Option<u64> {
+    let cm = world.path_manager.as_ref()?.terrain.as_deref()?;
+    if cm.tables().sector_tiles.is_empty() || !valid_sector_queue(world, cm) {
+        return None;
+    }
+    Some(fnv(FNV_BASIS, &crate::astar::cm_io::write_regions_in(world, cm)))
+}
+
 fn supported(manager: &PathManager, graphs: bool) -> bool {
     manager.active.is_empty()
         && manager.pending.is_empty()
-        && !manager.updating_regions
         && manager.loaded_running.is_none()
         && manager.loaded_graphs.is_empty()
         && manager.loaded_searches.is_empty()
@@ -150,11 +180,16 @@ pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
             return Err(Error::Failed);
         }
     }
-    if graphs && roster.is_empty() && m.paths.is_empty() && m.record == PathRecord::default() {
+    if graphs && !m.updating_regions && roster.is_empty() && m.paths.is_empty() && m.record == PathRecord::default() {
         return Ok(None);
     }
-    let mut bytes = Bytes(b"LR01".to_vec());
+    let magic = if m.updating_regions { b"LR02" } else { b"LR01" };
+    let mut bytes = Bytes(magic.to_vec());
     bytes.0.extend(terrain(world).ok_or(Error::Failed)?.to_le_bytes());
+    if m.updating_regions {
+        bytes.put(Item::U32(m.next_region_time));
+        bytes.0.extend(repair_hash(world).ok_or(Error::Failed)?.to_le_bytes());
+    }
     for word in m.record.save_words() {
         bytes.put(Item::U32(word));
     }
@@ -206,6 +241,7 @@ struct Route {
 }
 
 pub(crate) struct Prepared {
+    repair: Option<u32>,
     routes: BTreeMap<u32, Route>,
     record: PathRecord,
     searches: Vec<(Node, PathSearch)>,
@@ -215,7 +251,7 @@ impl Prepared {
     pub(crate) fn read(world: &World, bytes: &[u8], graphs: bool) -> Result<Self> {
         let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
         let m = installed.queues().ok_or(Error::AlreadyExists)?;
-        if !supported(m, graphs) || !m.paths.is_empty() || m.record != PathRecord::default() {
+        if m.updating_regions || !supported(m, graphs) || !m.paths.is_empty() || m.record != PathRecord::default() {
             return Err(Error::AlreadyExists);
         }
         let (data, check) = bytes.split_last_chunk::<8>().ok_or(Error::Failed)?;
@@ -226,9 +262,23 @@ impl Prepared {
     }
 
     fn decode(world: &World, file: &mut Reader<'_>) -> std::result::Result<Self, i32> {
-        if file.take()? != *b"LR01" || Some(u64::from_le_bytes(file.take()?)) != terrain(world) {
+        let scheduled = match &file.take::<4>()? {
+            b"LR01" => false,
+            b"LR02" => true,
+            _ => return Err(-1),
+        };
+        if Some(u64::from_le_bytes(file.take()?)) != terrain(world) {
             return Err(-1);
         }
+        let repair = if scheduled {
+            let deadline = file.u32()?;
+            if Some(u64::from_le_bytes(file.take()?)) != repair_hash(world) {
+                return Err(-1);
+            }
+            Some(deadline)
+        } else {
+            None
+        };
         let record = PathRecord::load_words(|| file.u32().ok()).ok_or(-1)?;
         let mut routes = BTreeMap::new();
         for _ in 0..file.u32()? {
@@ -278,13 +328,17 @@ impl Prepared {
         if !file.0.is_empty() {
             return Err(-1);
         }
-        Ok(Self { routes, record, searches })
+        Ok(Self { repair, routes, record, searches })
     }
 
     pub(crate) fn install(self, world: &mut World) {
         let (units, searches, installed) = world.land_restore_parts();
         let m = installed.queues_mut().unwrap();
         m.record = self.record;
+        if let Some(deadline) = self.repair {
+            m.next_region_time = deadline;
+            m.updating_regions = true;
+        }
         for (mut node, machine) in self.searches {
             let key = self.routes[&node.unit].key;
             // Both the queue node and its machine own the walker.
