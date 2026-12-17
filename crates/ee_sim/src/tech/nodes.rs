@@ -279,6 +279,11 @@ pub trait TreeRecords {
     fn epoch(&mut self, index: i32) -> TechNodeId {
         self.tree_fields(|t| t.epoch(index.into()).expect("an epoch on the list"))
     }
+    #[cfg(test)]
+    fn node(&mut self, id: i32) -> Option<TechNodeId> {
+        let tree = self.tree().0;
+        self.read_store(|s, _| s.tree_get(tree, id))
+    }
 }
 
 /// Keep the event gate closed through the capture write, including nested
