@@ -230,6 +230,7 @@ pub fn unit_order(
         AddPatrolPoint { x, y } => group::add_patrol_point(h, p, g, x, y),
         AttackGround { x, y } => group::attack_ground(h, p, g, x, y),
         AttackUnit { target, queued, convert } => group::attack_unit(h, p, g, target, queued, convert),
+        BuildGate(gate) => gate.apply(owner),
         BuildUnit { technology, x, y, queued } => commands::build_unit(h, p, g, technology, x, y, queued),
         BuildWall { technology, start, end } => group::build_wall(h, p, g, technology, start, end),
         CastCalamity { caster, target, x, y, technology } => {

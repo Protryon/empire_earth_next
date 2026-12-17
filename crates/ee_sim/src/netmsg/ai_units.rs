@@ -2,8 +2,8 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, AcceptedImprovement, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders,
-    Research, SelectedAction, SelectedOrders, UnitCommand, View,
+    decode_order, AcceptedImprovement, DeleteRefund, Footprint, Improvement, Order, Record, ReplantOrders, Research,
+    SelectedAction, SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
@@ -41,7 +41,6 @@ pub(crate) enum Action {
         group: u64,
         order: Order,
     },
-    Gate(GateOrder),
     Improve(Improvement),
     Delete(u64, Option<DeleteRefund>),
     Replace(Replacement, bool),
@@ -67,6 +66,7 @@ impl Orders {
     ) -> Option<Action> {
         if let Some(order) = decode_order(record, kind as u8) {
             let actor = match order {
+                Order::BuildGate(_) => None,
                 Order::BuildWall { .. } => roster.player(record.i32(4) as usize),
                 _ => sender,
             };
@@ -77,12 +77,8 @@ impl Orders {
             };
             return Some(Action::Unit { player, group, order });
         }
-        match kind {
-            EEMessageID::kMessageBuildGate => return Some(Action::Gate(record.gate_order())),
-            EEMessageID::kMessageImproveUnit => {
-                return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve)
-            }
-            _ => {}
+        if kind == EEMessageID::kMessageImproveUnit {
+            return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve);
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
         if kind == EEMessageID::kMessageReplantFarms {
@@ -175,7 +171,6 @@ impl Orders {
                 // No network message survives to receive created classes or path results.
                 crate::units::ffi::unit_order(owner, player, group, order);
             }
-            Action::Gate(order) => order.apply(owner),
             Action::Improve(order) => {
                 if let Some(reason) = order.purchase(owner) {
                     self.resume = Resume::Rejected(reason);

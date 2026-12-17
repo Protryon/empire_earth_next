@@ -635,7 +635,6 @@ pub fn msg_world_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
 ) {
     match command {
-        WorldCommand::BuildGate(order) => order.apply(owner),
         WorldCommand::Edict { edict } => {
             md::voting_propose(edict as u16);
             super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|s| s.mF84 = 0.0);

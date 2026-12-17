@@ -147,9 +147,6 @@ impl MsgHost for Network<'_> {
             )
         })
     }
-    fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(self.owner, player, group, order)
-    }
 }
 
 pub(super) struct Frame<'a> {

@@ -73,7 +73,6 @@ impl GateOrder {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
-    BuildGate(GateOrder),
     Edict { edict: i64 },
     EndCinematic,
     GameSpeed { speed: f32 },
@@ -236,6 +235,7 @@ pub enum Order {
     AttackGround { x: f32, y: f32 },
     AttackUnit { target: u32, queued: bool, convert: bool },
     BuildUnit { technology: i32, x: i64, y: i64, queued: bool },
+    BuildGate(GateOrder),
     BuildWall { technology: i32, start: (f32, f32), end: (f32, f32) },
     CastCalamity { caster: u32, target: i32, x: i32, y: i32, technology: i32 },
     ClearAirportCommands,
@@ -331,6 +331,7 @@ pub trait MsgHost {
     fn world_command(&mut self, message: u64, command: WorldCommand);
     fn option(&mut self, message: u64, key: i64, value: i64);
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
+    #[cfg(test)]
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
 }
 
@@ -470,11 +471,15 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn body(&mut self, body: GameMessage) {
         self.h.game_message(self.message, body);
     }
-    /// The sender's order on its selection.
-    fn order(&mut self, order: Order) -> OrderResult {
-        let player = self.sender();
-        let group = self.group(player);
-        self.h.order(player, group, order)
+    fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
+        #[cfg(not(test))]
+        {
+            crate::units::ffi::unit_order(self.owner, player, group, order)
+        }
+        #[cfg(test)]
+        {
+            self.h.order(player, group, order)
+        }
     }
 
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
@@ -598,6 +603,7 @@ pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
         t::SMART_FARMERS => Order::SmartFarmers { target: m.i32(1) as u32 },
         t::STOP_ACTIVE_GROUP => Order::StopActiveGroup,
         t::UNLOAD_TRANSPORT => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
+        t::BUILD_GATE => Order::BuildGate(m.gate_order()),
         t::BUILD_WALL => Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) },
         t::SET_RALLY_GOAL => {
             let (x, y) = m.point(1);
@@ -615,24 +621,29 @@ pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
 fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
     let Some(order) = decode_order(&b.m, message_type) else { return false };
     match order {
+        Order::BuildGate(_) => {
+            b.order(0, 0, order);
+        }
         Order::BuildWall { .. } => {
             // A wall uses the selection of the player named in the message.
             let player = b.player(b.m.i32(4) as i64);
             let group = b.group(player);
-            b.h.order(player, group, order);
+            b.order(player, group, order);
         }
         Order::SetRallyGoal { .. } => {
             let sender = b.sender();
-            b.h.order(sender, 0, order);
+            b.order(sender, 0, order);
         }
         Order::HackNewUnit { .. } => {
             let sender = b.sender();
-            if let OrderResult::Created(class) = b.h.order(sender, 0, order) {
+            if let OrderResult::Created(class) = b.order(sender, 0, order) {
                 b.m.set_i32(1, class);
             }
         }
         _ => {
-            if let OrderResult::Moved { x, y } = b.order(order) {
+            let player = b.sender();
+            let group = b.group(player);
+            if let OrderResult::Moved { x, y } = b.order(player, group, order) {
                 b.m.set_f32(2, x);
                 b.m.set_f32(3, y);
             }
@@ -1518,7 +1529,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
         }
         // the world's one-call bodies
-        t::BUILD_GATE => b.h.world_command(b.message, WorldCommand::BuildGate(b.m.gate_order())),
         t::EDICT_PROPOSAL => b.h.world_command(b.message, WorldCommand::Edict { edict: b.m.u16(1) as i64 }),
         t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
         t::GAME_SPEED => b.h.world_command(b.message, WorldCommand::GameSpeed { speed: b.m.f32(1) }),
@@ -1552,9 +1562,6 @@ fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool)
     h.decision(DecisionKind::TributeOrder, &v);
     order
 }
-
-#[cfg(not(test))]
-pub use crate::units::ffi::unit_order;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DeleteRefund {
@@ -2135,9 +2142,10 @@ mod tests {
             &[(1, &point), (2, &91_i32.to_le_bytes()), (3, &4_i32.to_le_bytes()), (4, &2_i32.to_le_bytes())],
         );
         run(&mut h, t::BUILD_GATE, &mut r, &[]);
+        assert!(h.reads.is_empty());
         assert_eq!(
-            h.world,
-            [WorldCommand::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: 2 })]
+            h.orders,
+            [(0, 0, Order::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: 2 }))]
         );
     }
 
