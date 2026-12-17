@@ -444,8 +444,8 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
         r.drop_slot(k);
     }
     r.remove_root();
-    free(std::mem::replace(&mut r.volume, crate::ustring::UString::unallocated()));
-    free(std::mem::replace(&mut r.directory, crate::ustring::UString::unallocated()));
+    free(std::mem::replace(&mut r.volume, UString::unallocated()));
+    free(std::mem::replace(&mut r.directory, UString::unallocated()));
     Ok(sequences)
 }
 
