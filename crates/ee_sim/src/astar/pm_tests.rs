@@ -1,8 +1,9 @@
 //! The path manager over a fake host: the queues, the pools, the budgets, the cancels, the saved game's layouts.
 
 use super::*;
-use crate::world::game_hooks::{GameWorld, TestOwner};
+use crate::world::game_hooks::TestOwner;
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// A machine of the fake host: it runs `runs` more times before it is done, `steps` per run.
 #[derive(Clone, Debug, Default)]
@@ -399,14 +400,15 @@ fn stranded_report_uses_the_controller_installed_after_cancellation() {
     let mut obj = Box::new(crate::world::Unit::new(true));
     obj.rts.mUnitID = 56;
     let (id, unit) = w.units_mut().insert(obj, false);
-    let mut manager = PathManager::default();
+    install(&mut w, unexpected_tile);
+    let running = w.path_manager.as_mut().unwrap().reserve().unwrap();
+    let owner = &TestOwner::default();
     let mut pending = None;
-    let slot = Mutex::new(None);
     let report = PathMutation::Schedule(PathBatch {
-        slot: &slot,
         report: Some(unit),
         schedule: PathSchedule {
-            manager: &mut manager,
+            running: &running,
+            owner,
             work: &mut pending,
             scope: None,
             resume: Some(Resume::AfterStranded(vec![76].into_iter())),
@@ -450,16 +452,22 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
         keys
     });
     let mut tick = PathUpdate::begin(owner).unwrap();
-    let manager = &mut tick.running.manager;
+
     // A queued machine can release or reassign this unit on cancellation.
     // The same scheduling logic must pause before notifying its controller.
-    manager.nodes.push(Node { unit: ids[0], ..Default::default() });
-    manager.paths.push_back(0);
+    owner
+        .update(|world| {
+            tick.running.edit(world, |_, manager| {
+                manager.nodes.push(Node { unit: ids[0], ..Default::default() });
+                manager.paths.push_back(0);
+            })
+        })
+        .unwrap();
     let mut pending = None;
     let edit = PathMutation::Schedule(PathBatch {
-        slot: &tick.running.slot,
         schedule: PathSchedule {
-            manager,
+            running: &tick.running,
+            owner,
             work: &mut pending,
             scope: None,
             resume: Some(Resume::AfterStranded(vec![ids[0] as i32].into_iter())),
@@ -471,13 +479,19 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
         assert_eq!(world.units().holders(keys[0]), Some(1));
     });
     assert!(matches!(pending, Some(Work::Stranded { .. })));
-    manager.paths.clear();
-    manager.nodes.clear();
-    manager.updating_regions = true;
-    manager.next_region_time = 0;
-    for id in ids {
-        manager.record.regions.entry(id as i32).or_default().insert(TileKey::new(1, 4), 8);
-    }
+    owner
+        .update(|world| {
+            tick.running.edit(world, |_, manager| {
+                manager.paths.clear();
+                manager.nodes.clear();
+                manager.updating_regions = true;
+                manager.next_region_time = 0;
+                for id in ids {
+                    manager.record.regions.entry(id as i32).or_default().insert(TileKey::new(1, 4), 8);
+                }
+            })
+        })
+        .unwrap();
     // A queue with no entries left after its search normally resumes here.
     // Both notices and the first repair must fit in this one World borrow.
     tick.work = Some(Work::Tiles(0));
@@ -498,8 +512,8 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
     .expect("published while the writer can reenter");
     assert!(output.commit().is_none());
     assert!(tick.run().is_none());
-    assert_eq!(tick.running.manager.next_region_time, 88);
-    assert!(!tick.running.manager.updating_regions);
+    drop(tick);
+    assert_eq!(with_manager(owner, |m, _| (m.next_region_time, m.updating_regions)), Some((88, false)));
 }
 
 #[test]
@@ -512,6 +526,23 @@ fn an_idle_tick_keeps_its_own_queues_until_the_guard_returns_them() {
     assert!(tick.run().is_none());
     drop(tick);
     assert!(PathUpdate::begin(first.as_ref()).is_some());
+}
+
+#[test]
+fn abandoning_a_reservation_inside_an_edit_keeps_the_queues() {
+    let fixture = install_for_test();
+    let owner: &dyn GameWorld = fixture.as_ref();
+    let tick = PathUpdate::begin(owner).unwrap();
+    owner.update(|world| {
+        assert!(world.path_manager.as_ref().unwrap().queues().is_none());
+        drop(tick);
+        let m = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
+        m.next_request_id = 919;
+        let restore = SavedSearches::take(world).unwrap();
+        assert!(world.path_manager.as_ref().unwrap().queues().is_none());
+        drop(restore);
+        assert_eq!(world.path_manager.as_ref().unwrap().queues().unwrap().next_request_id, 919);
+    });
 }
 
 #[test]
@@ -533,8 +564,11 @@ fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
     .expect("nested manager during repair");
     assert!(output.commit().is_none());
     assert!(with_manager(owner, |_, _| ()).is_none());
-    assert!(!tick.running.manager.updating_regions);
-    assert_eq!(tick.running.manager.next_region_time, 777);
+    owner.inspect(|world| {
+        let m = world.path_manager.as_ref().unwrap().manager.as_ref().unwrap();
+        assert!(!m.updating_regions);
+        assert_eq!(m.next_region_time, 777);
+    });
     assert!(tick.run().is_none());
     drop(tick);
     assert_eq!(with_manager(owner, |m, _| m.next_region_time), Some(777));
@@ -786,9 +820,9 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
 fn nested_manager_calls_restore_the_queues_on_unwind() {
     let owner = install_for_test();
     let result = std::panic::catch_unwind(|| {
-        with_manager(owner.as_ref(), |m, _| {
+        with_manager(owner.as_ref(), |m, host| {
             m.lcc = 7;
-            m.during_callback(|| {
+            m.during_callback(host, |_| {
                 with_manager(owner.as_ref(), |inner, _| {
                     assert_eq!(inner.lcc, 7);
                     inner.lcc = 13;
@@ -884,16 +918,16 @@ fn reset_during_expansion_does_not_apply_or_release_the_replacement() {
 fn reinstall_during_graph_run_abandons_old_handle_even_when_reused() {
     let owner = install_for_test();
     let mut host = Fake { owner: owner.clone(), ..Fake::new(2, 1) };
-    let old = with_manager(owner.as_ref(), |m, _| {
+    let mut old = 0;
+    let result = with_manager(owner.as_ref(), |m, _| {
         m.request_unit_path(&mut host, unit(7), (0, 0), (3, 4), true, -1, true, None, false);
-        let old = m.queued()[0].machine;
+        old = m.queued()[0].machine;
         host.reset_on = Some((Event::GraphRun, true));
         host.update(m);
         assert!(m.retired());
         assert!(m.active.is_empty());
-        old
-    })
-    .unwrap();
+    });
+    assert!(result.is_none());
     with_manager(owner.as_ref(), |m, _| {
         assert!(!m.retired());
         assert_eq!(m.queued()[0].machine, old);
@@ -939,13 +973,13 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
     install(&mut first, unexpected_tile);
-    let slot = first.path_manager.as_ref().unwrap().slot.clone();
+    first.path_manager.as_mut().unwrap().queues_mut().unwrap().lcc = 751;
     install(&mut first, unexpected_tile);
     install(&mut second, unexpected_tile);
     let a = first.path_manager.as_ref().unwrap();
     let b = second.path_manager.as_ref().unwrap();
-    assert!(Arc::ptr_eq(&slot, &a.slot));
-    assert!(!Arc::ptr_eq(&slot, &b.slot));
+    assert_eq!(a.queues().unwrap().lcc, 751);
+    assert_eq!(b.queues().unwrap().lcc, 0);
     assert!(Arc::ptr_eq(&a.recording, &first.shared.recording));
     assert!(Arc::ptr_eq(&b.recording, &second.shared.recording));
 }
@@ -1187,7 +1221,7 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             let cell = self.cell.upgrade().unwrap();
             let world = cell.0.try_lock().expect("PMRQ must release the world");
-            assert!(world.path_manager.as_ref().unwrap().slot.try_lock().unwrap().is_none());
+            assert!(world.path_manager.as_ref().unwrap().queues().is_none());
             let refs = request::get_in(&world, self.request).unwrap().references();
             self.counts.lock().unwrap().push(refs);
             Ok(bytes.len())
@@ -1213,7 +1247,7 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
         |world| (PathCall::PathGoal { unit: 0 }, request::get_in(world, handle).unwrap().references()),
         |world, result| {
             assert_eq!(request::get_in(world, handle).unwrap().references(), 2);
-            assert!(world.path_manager.as_ref().unwrap().slot.lock().unwrap().is_some());
+            assert!(world.path_manager.as_ref().unwrap().queues().is_some());
             result.unwrap()
         },
     );
@@ -1269,7 +1303,7 @@ fn stationary_order_commits_edits_and_returns_the_queues_before_cleanup() {
             None
         },
         |world| {
-            assert!(world.path_manager.as_ref().unwrap().slot.lock().unwrap().is_some());
+            assert!(world.path_manager.as_ref().unwrap().queues().is_some());
             assert_eq!(world.goals().get(goal).unwrap().path_attempts, 1);
         },
     );
