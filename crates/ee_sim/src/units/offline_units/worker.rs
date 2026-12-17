@@ -1,4 +1,4 @@
-//! Land citizen, transport and aircraft movement. The installed class owns the
+//! Land, surface ship and aircraft movement. The installed class owns the
 //! physics model and linked script. Orders and group links are validated
 //! separately against the unit roster.
 use crate::{
@@ -18,6 +18,7 @@ use ee_base::{
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
 
 const TRANSPORT: u32 = EEUnitCategory::kUnitCategoryLandTransport as u32;
+const SHIP: u32 = EEUnitCategory::kUnitCategoryNaval as u32;
 const LAND: u32 = EEUnitCategory::kUnitCategoryLand as u32;
 const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
 
@@ -55,6 +56,13 @@ pub(super) struct Worker {
     pub(super) path_requests: i32,
     ai_state: i32,
     variables: Vec<i32>,
+    ship: Option<ShipMotion>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ShipMotion {
+    water_state: i32,
+    bob_phase: f32,
 }
 
 // Path requests latch the initial heading and position. Arrival and sidestep
@@ -88,6 +96,10 @@ fn unscripted(class: &UnitClass) -> bool {
 
 fn supports(class: &UnitClass) -> bool {
     super::flight::supports(class)
+        || class.fields.mCategory == SHIP
+            && class.fields.mIsComplex == 1
+            && class.fields.mDomains == crate::units::group::EE_MOVEMENT_SEA
+            && pm::model_kind_of_raw(class.links.mPhysicsModel.raw()) == Some(pm::Kind::Naval as i32)
         || matches!(class.fields.mCategory, CITIZEN | TRANSPORT | LAND)
             && class.fields.mIsComplex == 1
             && class.fields.mDomains & EE_MOVEMENT_LAND != 0
@@ -95,6 +107,10 @@ fn supports(class: &UnitClass) -> bool {
 }
 
 impl Worker {
+    pub(super) fn bob_phase(&self) -> Option<f32> {
+        self.ship.as_ref().map(|s| s.bob_phase)
+    }
+
     pub(super) fn hidden_flags(&self) -> u8 {
         if self.moved {
             EE_UNITS_HIDDEN_MOVED
@@ -129,7 +145,7 @@ impl Worker {
             tile: cx.mCollisionTile,
             state: cx.mCollisionState,
         };
-        let value = Self {
+        let mut value = Self {
             contact: contact.present().then_some(contact),
             command,
             action: cx.mCurrentPhysicsAction,
@@ -160,33 +176,40 @@ impl Worker {
             path_requests: cx.mNumPathRequests,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
+            ship: None,
         };
-        if value == Self::default() {
+        let ship = class.fields.mCategory == SHIP;
+        // An untouched ship already fits the legacy idle row.
+        if value == Self::default()
+            && (!ship || (cx.mWaterState == 0 && cx.mF220.to_bits() == 0 && cx.mExitingUnitID != -1))
+        {
             return Ok(None);
+        }
+        if ship {
+            value.ship = Some(ShipMotion { water_state: cx.mWaterState, bob_phase: cx.mF220 });
         }
         value.validate().map_err(|_| "invalid worker movement")?;
         Ok(Some(Box::new(value)))
     }
 
     pub(super) fn accepts_class(&self, unit_type: u32, category: u32) -> bool {
+        if self.ship.is_some() != (category == SHIP) {
+            return false;
+        }
         if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
-            return !self.citizen && self.command.is_none();
+            return self.ship.is_none() && !self.citizen && self.command.is_none();
         }
         use EEUnitActionID::*;
         match category {
             CITIZEN => self.command.is_none_or(|(kind, _)| kind != kActionUnloadTransport as u32),
-            LAND | TRANSPORT => {
+            LAND | TRANSPORT | SHIP => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
-                        [
-                            kActionIdle,
-                            kActionAdvance,
-                            kActionPrepareToMove,
-                            kActionGetNextMoveWaypoint,
-                            if category == LAND { kActionGetNextPatrolPoint } else { kActionUnloadTransport },
-                        ]
-                        .into_iter()
-                        .any(|id| id as u32 == kind)
+                        [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
+                            .into_iter()
+                            .any(|id| id as u32 == kind)
+                            || (category == LAND && kind == kActionGetNextPatrolPoint as u32)
+                            || (category == TRANSPORT && kind == kActionUnloadTransport as u32)
                     })
             }
             kind if super::flight::domain(kind).is_some() => {
@@ -295,6 +318,11 @@ impl Worker {
         if self.command.is_some_and(|(kind, _)| !actions.contains(&kind) && !Self::gather_action(kind))
             || self.contact.as_ref().is_some_and(|c| !c.valid())
             || self.action > 6
+            || self.ship.as_ref().is_some_and(|s| {
+                !(0..=3).contains(&s.water_state)
+                    || !s.bob_phase.is_finite()
+                    || s.bob_phase.abs() > std::f32::consts::TAU
+            })
             || self.variables.len() > 3
             || ![
                 self.velocity,
@@ -344,6 +372,10 @@ impl Worker {
     }
 
     pub(super) fn apply(&self, cx: &mut Fields) {
+        if let Some(ship) = &self.ship {
+            cx.mWaterState = ship.water_state;
+            cx.mF220 = ship.bob_phase;
+        }
         cx.mCurrentPhysicsAction = self.action;
         cx.mCurrentPhysicsOrder = self.order;
         cx.mVelocity = self.velocity;
@@ -433,9 +465,15 @@ impl Worker {
         f.write_f32(self.animation_fraction)?;
         f.write_i32(self.next_frame)?;
         f.write_i32(self.ai_state)?;
-        f.write_u8(self.variables.len() as u8)?;
+        // Variable counts were limited to 0..=3. Reserve the high bit for
+        // a surface ship tail without changing any existing movement row.
+        f.write_u8(self.variables.len() as u8 | (u8::from(self.ship.is_some()) << 7))?;
         for &v in &self.variables {
             f.write_i32(v)?;
+        }
+        if let Some(ship) = &self.ship {
+            f.write_u8(ship.water_state as u8)?;
+            f.write_f32(ship.bob_phase)?;
         }
         Ok(())
     }
@@ -468,7 +506,7 @@ impl Worker {
         } else {
             None
         };
-        let worker = Self {
+        let mut worker = Self {
             path_requests,
             contact,
             command,
@@ -498,8 +536,18 @@ impl Worker {
             heal_cleared: flags & 32 != 0,
             conversion_cleared: flags & 64 != 0,
             ai_state: f.read_i32()?,
-            variables: (0..f.read_u8()?).map(|_| f.read_i32()).collect::<Result<_>>()?,
+            variables: Vec::new(),
+            ship: None,
         };
+        let flags = f.read_u8()?;
+        let count = flags & 0x7f;
+        if count > 3 {
+            return Err(Error::Failed);
+        }
+        worker.variables = (0..count).map(|_| f.read_i32()).collect::<Result<_>>()?;
+        if flags & 0x80 != 0 {
+            worker.ship = Some(ShipMotion { water_state: i32::from(f.read_u8()?), bob_phase: f.read_f32()? });
+        }
         if worker == Self::default() {
             return Err(Error::Failed);
         }
@@ -519,4 +567,17 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     assert!(!worker.accepts_goal(None));
     assert!(!worker.accepts_goal(Some(crate::units::rust_goal::GOAL_EXPLORE)));
     assert!(worker.accepts_goal(Some(crate::units::rust_goal::GOAL_PATROL)));
+}
+
+#[test]
+fn ship_extension_rejects_incompatible_classes_and_invalid_motion() {
+    let mut ship = Worker { ship: Some(ShipMotion { water_state: 2, bob_phase: 0.25 }), ..Default::default() };
+    assert!(ship.accepts_class(123, SHIP));
+    assert!(!ship.accepts_class(123, LAND));
+    assert!(!Worker::default().accepts_class(123, SHIP));
+    ship.ship.as_mut().unwrap().bob_phase = f32::INFINITY;
+    assert!(ship.validate().is_err());
+    ship.ship.as_mut().unwrap().bob_phase = 0.;
+    ship.ship.as_mut().unwrap().water_state = 4;
+    assert!(ship.validate().is_err());
 }

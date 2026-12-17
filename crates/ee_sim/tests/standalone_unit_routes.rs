@@ -1558,3 +1558,61 @@ fn nested_transport_rejects_cycles_and_broken_links_before_any_restore() {
     archive.restore(&mut world).unwrap();
     assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
 }
+
+#[test]
+fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
+    use ee_sim::{
+        ids::ActionHandle,
+        unit_ids::EEUnitCategory,
+        units::{group::EE_MOVEMENT_SEA, pm, script},
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    let configure = |world: &mut World| {
+        worker_content(world, true);
+        let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.fields.mTerrainTypes[1] = true;
+        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Naval as i32).cast());
+    };
+    for initialized in [false, true] {
+        let (mut source, key) = issued_route();
+        configure(&mut source);
+        let action = script::action_id(b"Advance");
+        let command = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mCommand = ActionHandle::from_u64(command);
+        cx.mCurrentPhysicsAction = 3;
+        cx.mVelocity = 0.75;
+        cx.mUnitVariables = vec![7, -3, 1];
+        cx.mWaterState = 2;
+        cx.mF220 = -0.625;
+        if initialized {
+            cx.mGrowth = 1.;
+            cx.mExitingUnitID = -1;
+            cx.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+        }
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = prepared();
+        configure(&mut target);
+        archive.install(&mut target).unwrap();
+        let ship = target.units().get_by_saved(saved()).unwrap();
+        assert_eq!(ship.complex.mF220, -0.625);
+        assert_eq!(ship.complex.mWaterState, 2);
+        assert_eq!(ship.complex.mExitingUnitID == -1, initialized);
+        assert_eq!(ship.complex.mVelocity, 0.75);
+        assert_eq!(ship.complex.mUnitVariables, [7, -3, 1]);
+        assert_eq!(script::registered_command(&target, ship.complex.mCommand), Some(action as u32));
+        assert_ne!(ship.complex.mCommand, ActionHandle::from_u64(command));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        source.units_mut().get_mut(key).unwrap().complex.mWaterState = 7;
+        assert!(UnitArchive::capture(&source).is_err());
+        let mut wrong = prepared();
+        configure(&mut wrong);
+        wrong.unit_classes_mut().get_mut(ClassId::new(18)).unwrap().links.mPhysicsModel =
+            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        assert!(archive.install(&mut wrong).is_err());
+        assert!(wrong.units().get_by_saved(saved()).is_none());
+    }
+}
