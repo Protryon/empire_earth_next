@@ -26,7 +26,7 @@ DIRECT = (HOOKS, "impl dyn GameWorld + '_ {", "", ("inspect", "update"))
 BOUNDARIES = (
     ("units/tick_driver.rs", "impl<'a> TickDriver<'a> {", "tick", ("timer",)),
     ("units/physics_save.rs", "impl SessionClock {", "clock",
-     ("saved", "snapshot", "standalone_speed", "standalone_time_and_speed")),
+     ("saved", "snapshot", "standalone_daylight")),
     (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_at")),
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
     ("units/step.rs", None, "step", ("for_owner",)),
