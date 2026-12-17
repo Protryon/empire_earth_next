@@ -32,6 +32,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
         fields.mUnitClass = -1;
         fields.mBuildTime = 1200;
         fields.mCosts[3] = price;
+        world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(52);
         world.tech_mut().fields_mut(node).mIsAvailable = true;
         world.tech_mut().fields_mut(node).mIsAllowed = true;
         world.tech_mut().index_database_node(epoch, 0, node);
