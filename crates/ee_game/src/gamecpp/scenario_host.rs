@@ -314,12 +314,6 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
 }
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn chat_log(text: &[u8], color: u32) {
-        wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
-    }
-    fn display(text: &[u8]) {
-        super::server_direct::display_message(text, false, true);
-    }
     fn load_graphic(
         _: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
         index: u32,

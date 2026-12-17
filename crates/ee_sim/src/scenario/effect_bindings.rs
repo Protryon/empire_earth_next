@@ -29,8 +29,6 @@ pub trait ScenarioServices {
 }
 
 pub trait EffectBindings {
-    fn chat_log(text: &[u8], color: u32);
-    fn display(text: &[u8]);
     fn load_graphic(
         table: &std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
         index: u32,

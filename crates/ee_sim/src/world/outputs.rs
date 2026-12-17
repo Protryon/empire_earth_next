@@ -101,6 +101,12 @@ pub enum Output {
     ScenarioSound(std::num::NonZeroUsize),
     /// One-shot file request. No sample or device instance is returned.
     ScenarioSoundFile(Vec<u8>),
+    /// Display immediately, including the empty line sent to non-speakers.
+    ScenarioDisplay(Vec<u8>),
+    ScenarioChatLog {
+        text: Vec<u8>,
+        duration_ms: u32,
+    },
     #[cfg(test)]
     UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
@@ -144,6 +150,15 @@ impl MediaRequest {
     #[cfg(test)]
     pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
         Self(Output::UpgradeMedia(request))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_display(text: &[u8]) -> Self {
+        Self(Output::ScenarioDisplay(text.to_vec()))
+    }
+
+    pub(crate) fn scenario_log(text: &[u8], duration_ms: u32) -> Self {
+        Self(Output::ScenarioChatLog { text: text.to_vec(), duration_ms })
     }
 
     pub(crate) fn scenario_sound_file(prefix: &[u8], filename: &[u8]) -> Self {

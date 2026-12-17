@@ -694,6 +694,16 @@ impl WorldCell {
                     // for the failed reference until the matching release.
                     let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
                 }
+                Output::ScenarioDisplay(text) => crate::gamecpp::server_direct::display_message(&text, false, true),
+                Output::ScenarioChatLog { text, duration_ms } => {
+                    crate::gamecpp::wstr::add_chat_line(
+                        [0.0, 0.0, 0.0],
+                        b"",
+                        &text,
+                        crate::screens::chat_log_ffi::ChatDuration::Fixed(duration_ms),
+                        1,
+                    );
+                }
                 Output::ScenarioSoundFile(path) => {
                     crate::gamecpp::startup::load_sound(&path, true);
                 }
