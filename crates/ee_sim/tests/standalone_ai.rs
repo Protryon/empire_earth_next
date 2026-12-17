@@ -1775,8 +1775,10 @@ fn installed_citizen_walks_after_a_scripted_move() {
                 changes.push(command);
             }
             if command == script::action_id(b"Idle") as u32 {
-                let first = *idle.get_or_insert(now);
-                assert_eq!(unit.complex.mNextTriggerTime, first as u32 + 350);
+                idle.get_or_insert(now);
+                // At this tick rate the idle script is evaluated again
+                // before its deadline and schedules its next 350 ms window.
+                assert_eq!(unit.complex.mNextTriggerTime, now as u32 + 350);
             }
         });
     }
