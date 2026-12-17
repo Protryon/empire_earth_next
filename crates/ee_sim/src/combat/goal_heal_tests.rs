@@ -25,7 +25,6 @@ struct World {
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
     next_goal: u64,
-    allocated: Option<(u8, bool)>,
     units: BTreeMap<u64, Unit>,
     actors: [u64; 2],
     file: File<7>,
@@ -82,10 +81,6 @@ impl GoalHost for World {
         1
     }
 
-    fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
-        self.allocated = Some((kind, arg));
-        0x5_0000 + u64::from(kind)
-    }
     fn dereference(&mut self, u: u64) {
         self.log.push(Event::Dereference);
         self.session().update(|w| assert!(FinalRelease::take(w, u).is_none()));
@@ -411,7 +406,10 @@ fn the_heal_goal_through_the_dispatch() {
     // the clone: a new goal of the kind for the same target at its position now
     w.place(first, [1.0, 2.0, 3.0]);
     let copy = run(GoalAction::Clone, goal, 0, 1, &mut w, &mut p).0 as u64;
-    assert_eq!(w.allocated, Some((15, true)));
+    w.session().inspect(|world| {
+        let record = world.goals().get_raw(copy).unwrap();
+        assert_eq!((record.kind, record.b1c), (GOAL_HEAL_UNIT, true));
+    });
     assert_eq!(
         heal_of_for(&w.session, copy),
         EeCombatHealGoal { location: bits([1.0, 2.0, 3.0]), target: first, elapsed: 0 }

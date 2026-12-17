@@ -40,8 +40,10 @@ pub struct EeCombatHealGoal {
     pub elapsed: u32,
 }
 
-pub(crate) fn heal_target_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    heal_of_for(owner, goal).target
+/// A copy transfers the patient and samples its current position, resetting the timer.
+pub(super) fn clone_in(world: &mut crate::World, goal: u64, target: u64) {
+    let result = (goal, Patient::New(target)).prepare_in(world);
+    debug_assert!(matches!(result, Ok(0)));
 }
 
 #[cfg(not(test))]
@@ -157,7 +159,7 @@ pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
     Patient::Replacement { old, new }.bind(h, goal);
 }
 
-fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32; 3] {
+pub(crate) fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32; 3] {
     let target = record.heal().target;
     if target == 0 {
         inout
@@ -186,16 +188,22 @@ pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]
 }
 
 fn saved_patient(h: &impl GoalHost, goal: u64) -> (EeCombatHealGoal, u32) {
-    read_goal(h.session(), goal, |record| {
-        let state = record.heal();
-        let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.mUnitID);
-        (state, id)
-    })
+    read_goal(h.session(), goal, patient_in)
+}
+
+fn patient_in(record: GoalRecord<'_>) -> (EeCombatHealGoal, u32) {
+    let state = record.heal();
+    let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.mUnitID);
+    (state, id)
 }
 
 /// The patient's ID plus elapsed milliseconds, wrapping as a signed long.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let (x, id) = saved_patient(h, goal);
+    read_goal(h.session(), goal, checksum_in)
+}
+
+pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
+    let (x, id) = patient_in(record);
     (id as i32).wrapping_add(x.elapsed as i32)
 }
 

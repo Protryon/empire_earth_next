@@ -137,7 +137,7 @@ pub fn rc_music_stop() {
 
 /// `gMouse->SetSensitivity(value)` (its RTSMouse record's member).
 pub fn rc_mouse_sensitivity(value: f32) {
-    ee_render::gfx::input_views::set_mouse_sensitivity(value);
+    crate::rts::mouse::with(|m| m.set_sensitivity(value));
 }
 
 /// `EECreateScreenEvent(event)` (EEScreens.cpp's event maker, shared with the toolkit's).

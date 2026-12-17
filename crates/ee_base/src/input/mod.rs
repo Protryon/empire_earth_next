@@ -252,7 +252,8 @@ impl Device {
     }
 }
 
-/// `PlatInputEventType` values `handle_event` reads (`include/platform/PlatWindow.h`).
+/// The recorded replays' event type numbers (`include/platform/PlatWindow.h`'s `PlatInputEventType`).
+#[cfg(test)]
 pub(crate) mod event {
     pub(crate) const FOCUS_LOST: u32 = 5;
     pub(crate) const KEY_DOWN: u32 = 9;
@@ -292,9 +293,25 @@ pub enum DeviceEvent {
 }
 
 impl DeviceEvent {
-    /// The device event of a platform event's type and fields (`None` for a type the devices ignore). Only the
-    /// fields of the event's type are read.
-    pub fn from_platform(kind: u32, scan_code: u32, dx: i32, dy: i32, button: u32, wheel: f32) -> Option<Self> {
+    /// The device event of a window event (`None` for an event the devices ignore).
+    pub fn from_window_event(event: &crate::plat_ui::event::Event) -> Option<Self> {
+        use crate::plat_ui::event::Event;
+        Some(match event {
+            Event::KeyDown(key) => DeviceEvent::Key { scan_code: key.scan_code, down: true },
+            Event::KeyUp(key) => DeviceEvent::Key { scan_code: key.scan_code, down: false },
+            Event::MouseMove { dx, dy, .. } => DeviceEvent::MouseMove { dx: *dx, dy: *dy },
+            Event::MouseDown(mouse) => DeviceEvent::MouseButton { button: mouse.button.number(), down: true },
+            Event::MouseUp(mouse) => DeviceEvent::MouseButton { button: mouse.button.number(), down: false },
+            Event::MouseWheel { notches, .. } => DeviceEvent::MouseWheel(*notches),
+            Event::FocusLost => DeviceEvent::FocusLost,
+            _ => return None,
+        })
+    }
+
+    /// The device event of a recorded event's type number and fields (`None` for a type the devices ignore). Only
+    /// the fields of the event's type are read.
+    #[cfg(test)]
+    pub(crate) fn from_platform(kind: u32, scan_code: u32, dx: i32, dy: i32, button: u32, wheel: f32) -> Option<Self> {
         Some(match kind {
             event::KEY_DOWN | event::KEY_UP => DeviceEvent::Key { scan_code, down: kind == event::KEY_DOWN },
             event::MOUSE_MOVE => DeviceEvent::MouseMove { dx, dy },
@@ -389,6 +406,27 @@ mod tests {
         assert_eq!(d.key_state(), Err(NotAcquired));
         assert_eq!(d.mouse_state(), Err(NotAcquired));
         assert_eq!(d.read_records(None, 5), Err(NotAcquired));
+    }
+
+    #[test]
+    fn window_events_become_device_events() {
+        use crate::plat_ui::event::{Event, KeyEvent, Modifiers, MouseButton, MouseButtonEvent};
+        let modifiers = Modifiers::empty();
+        let key = KeyEvent { scan_code: 0x1e, virtual_key: 0x41, modifiers, repeat: false };
+        let right = MouseButtonEvent { x: 1, y: 2, button: MouseButton::Right, clicks: 1, modifiers };
+        for (event, expected) in [
+            (Event::KeyDown(key), Some(DeviceEvent::Key { scan_code: 0x1e, down: true })),
+            (Event::KeyUp(key), Some(DeviceEvent::Key { scan_code: 0x1e, down: false })),
+            (Event::MouseMove { x: 5, y: 6, dx: -3, dy: 4, modifiers }, Some(DeviceEvent::MouseMove { dx: -3, dy: 4 })),
+            (Event::MouseDown(right), Some(DeviceEvent::MouseButton { button: 3, down: true })),
+            (Event::MouseUp(right), Some(DeviceEvent::MouseButton { button: 3, down: false })),
+            (Event::MouseWheel { x: 0, y: 0, notches: -1.5, modifiers }, Some(DeviceEvent::MouseWheel(-1.5))),
+            (Event::FocusLost, Some(DeviceEvent::FocusLost)),
+            (Event::FocusGained, None),
+            (Event::Text("a".into()), None),
+        ] {
+            assert_eq!(DeviceEvent::from_window_event(&event), expected, "{event:?}");
+        }
     }
 
     #[test]

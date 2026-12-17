@@ -33,16 +33,12 @@ pub trait PatrolGroupHost {
     fn kill_unit(&mut self, unit: u64, kill: bool);
     /// `EESaveHasLiveState(major, minor)`
     fn live_state(&mut self, major: u32, minor: u32) -> bool;
-    /// the file's typed calls (`unsigned long`, `bool`): the result code; a read gives back what the file left in
-    /// the value it was handed
-    fn write_u32(&mut self, value: u32) -> i32;
-    fn write_bool(&mut self, value: bool) -> i32;
-    fn read_u32(&mut self, value: &mut u32) -> i32;
-    fn read_bool(&mut self, value: &mut bool) -> i32;
+    /// the file's typed calls (`unsigned long`, `bool`)
+    fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()>;
+    fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()>;
+    fn read_u32(&mut self) -> ee_base::fs::Result<u32>;
+    fn read_bool(&mut self) -> ee_base::fs::Result<bool>;
 }
-
-/// `kErrorOK`
-const OK: i32 = 0;
 
 fn detach_points(points: Vec<u64>, host: &mut dyn PatrolGroupHost) {
     for unit in points {
@@ -110,51 +106,37 @@ pub struct RestoredRoute {
     points: Option<Vec<u64>>,
     floor: u32,
     id_read: bool,
-    result: i32,
+    result: ee_base::fs::Result<()>,
 }
 
 impl RestoredRoute {
-    fn read(mut fields: GroupFields, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> Self {
-        let mut points = None;
-        let mut floor = 0;
-        let mut count = 0u32;
-        let mut result = host.read_u32(&mut fields.id);
-        let id_read = result == OK;
-        if result == OK {
-            result = host.read_u32(&mut count);
+    fn read(fields: GroupFields, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> Self {
+        let mut route = Self { fields, points: None, floor: 0, id_read: false, result: Ok(()) };
+        route.result = route.read_fields(major, minor, host);
+        route
+    }
+
+    /// The fields in file order, each kept as it is read; the first failed read.
+    fn read_fields(&mut self, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> ee_base::fs::Result<()> {
+        self.fields.id = host.read_u32()?;
+        self.id_read = true;
+        let count = host.read_u32()?;
+        let ids = self.points.insert(Vec::new());
+        for _ in 0..count {
+            ids.push(u64::from(host.read_u32()?));
         }
-        if result == OK {
-            let mut ids = Vec::new();
-            for _ in 0..count {
-                let mut id = u32::MAX;
-                result = host.read_u32(&mut id);
-                if result != OK {
-                    break;
-                }
-                ids.push(u64::from(id));
-            }
-            points = Some(ids);
-            if result == OK {
-                result = host.read_bool(&mut fields.is_loop);
-            }
-            if result == OK && host.live_state(major, minor) {
-                result = host.read_bool(&mut fields.is_town_patrol);
-                if result == OK {
-                    let mut next = 0;
-                    result = host.read_u32(&mut next);
-                    if result == OK {
-                        floor = next;
-                    }
-                }
-            }
+        self.fields.is_loop = host.read_bool()?;
+        if host.live_state(major, minor) {
+            self.fields.is_town_patrol = host.read_bool()?;
+            self.floor = host.read_u32()?;
         }
-        Self { fields, points, floor, id_read, result }
+        Ok(())
     }
 
     /// A newly loaded route consumes a provisional number even on a failed
     /// read. The archive still holds the only reference until it publishes
     /// the route or releases the partially restored points.
-    fn install(self, groups: &mut PatrolGroups) -> (u64, i32) {
+    fn install(self, groups: &mut PatrolGroups) -> (u64, ee_base::fs::Result<()>) {
         let provisional = groups.take_id();
         let mut fields = self.fields;
         if !self.id_read {
@@ -169,10 +151,10 @@ impl RestoredRoute {
 impl RestoredRoute {
     /// Publication transfers the loader's reference to the player list. A
     /// partial route still belongs to the loader until its callbacks finish.
-    pub(super) fn publish(self, world: &mut crate::World, player: u64) -> Result<(), (u64, i32)> {
+    pub(super) fn publish(self, world: &mut crate::World, player: u64) -> Result<(), (u64, ee_base::fs::Error)> {
         let (group, status) = self.install(world.patrol_groups_mut());
-        if status != OK {
-            return Err((group, status));
+        if let Err(e) = status {
+            return Err((group, e));
         }
         let lists = world
             .player_by_handle_mut(player)
@@ -228,32 +210,19 @@ impl Repair {
 
 /// `Save` (0x160ce4): the id, the point unit ids, the loop flag; from save 0.254 the town flag and the id counter.
 /// The first write error.
-pub fn save(record: PatrolSave, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
+pub fn save(record: PatrolSave, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> ee_base::fs::Result<()> {
     let PatrolSave { fields: f, ids, next_id } = record;
-    let mut result = host.write_u32(f.id);
-    if result != OK {
-        return result;
-    }
-    result = host.write_u32(ids.len() as u32);
-    if result != OK {
-        return result;
-    }
+    host.write_u32(f.id)?;
+    host.write_u32(ids.len() as u32)?;
     for id in ids {
-        if result != OK {
-            break;
-        }
-        result = host.write_u32(id);
+        host.write_u32(id)?;
     }
-    if result == OK {
-        result = host.write_bool(f.is_loop);
+    host.write_bool(f.is_loop)?;
+    if host.live_state(major, minor) {
+        host.write_bool(f.is_town_patrol)?;
+        host.write_u32(next_id)?;
     }
-    if result == OK && host.live_state(major, minor) {
-        result = host.write_bool(f.is_town_patrol);
-        if result == OK {
-            result = host.write_u32(next_id);
-        }
-    }
-    result
+    Ok(())
 }
 
 // ---- the group's state (stored in an Arena<PatrolGroupId, EeUnitsPatrolGroup>)
@@ -642,16 +611,16 @@ impl<'a> TownEdit<'a> {
 #[cfg(not(test))]
 struct Ffi<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    file: u64,
+    file: ee_base::fs::FileHandle,
 }
 
 #[cfg(not(test))]
 impl<'a> Ffi<'a> {
     fn new(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-        Self { owner, file: 0 }
+        Self { owner, file: ee_base::fs::FileHandle::NULL }
     }
     fn file(&self) -> ee_base::fs::FileHandle {
-        ee_base::fs::FileHandle::from_raw(self.file as usize)
+        self.file
     }
     fn create_point(&mut self, tile: [i32; 2], player: u32) -> u64 {
         let owner = self.owner;
@@ -686,17 +655,17 @@ impl PatrolGroupHost for Ffi<'_> {
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
         crate::save_versions::EESaveHasLiveState(major, minor)
     }
-    fn write_u32(&mut self, value: u32) -> i32 {
+    fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()> {
         ee_base::fs::FsWrite::write_u32(&mut self.file(), value)
     }
-    fn write_bool(&mut self, value: bool) -> i32 {
+    fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
         ee_base::fs::FsWrite::write_bool(&mut self.file(), value)
     }
-    fn read_u32(&mut self, value: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(&mut self.file(), value)
+    fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
+        ee_base::fs::FsFile::read_u32(&mut self.file())
     }
-    fn read_bool(&mut self, value: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(&mut self.file(), value)
+    fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
+        ee_base::fs::FsFile::read_bool(&mut self.file())
     }
 }
 
@@ -891,7 +860,7 @@ pub(super) fn take_last_or_retain(world: &mut crate::World, group: u64) -> Optio
 /// Invalidation drops the point and its reference together. Both forms
 /// of release keep the original list readable until the last callback.
 #[derive(Debug, PartialEq)]
-enum Release {
+pub(super) enum Release {
     Group(PatrolGroupId),
     Point(u64),
     Relink { unit: u64, next: u64 },
@@ -942,6 +911,11 @@ impl GoalMutation for Release {
     }
 }
 
+#[cfg(not(test))]
+pub(super) fn detach_route_points(owner: &dyn crate::world::game_hooks::GameWorld, points: Vec<u64>) {
+    detach_points(points, &mut Ffi::new(owner));
+}
+
 impl Release {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, host: &mut dyn PatrolGroupHost) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
@@ -969,7 +943,12 @@ pub(super) fn invalidate_point(owner: &dyn crate::world::game_hooks::GameWorld, 
 
 /// Read the route outside the archive borrow, including partial records.
 #[cfg(not(test))]
-pub fn read_route(owner: &dyn crate::world::game_hooks::GameWorld, major: u32, minor: u32, file: u64) -> RestoredRoute {
+pub fn read_route(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    major: u32,
+    minor: u32,
+    file: ee_base::fs::FileHandle,
+) -> RestoredRoute {
     RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file })
 }
 
@@ -980,8 +959,8 @@ pub fn game_save(
     record: PatrolSave,
     major: u32,
     minor: u32,
-    file: u64,
-) -> i32 {
+    file: ee_base::fs::FileHandle,
+) -> ee_base::fs::Result<()> {
     save(record, major, minor, &mut Ffi { owner, file })
 }
 

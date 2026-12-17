@@ -2,7 +2,7 @@
 
 use super::ui_objects::EeScreensUserInterfaceFields;
 
-use crate::screens::ui_thread::{handle_event, handle_message, EventState, UiHost};
+use crate::screens::ui_thread::{event_kind, handle_event, handle_message, EventState, UiHost};
 
 /// cbindgen:ignore
 mod sys {
@@ -75,6 +75,6 @@ static SCREENS_UI_EVENT_STATE: EventState = EventState::new();
 
 /// Iced receives characters and preedit text in the window pump. Only window
 /// state changes need the game thread handler.
-pub fn ee_screens_ui_event(kind: u32) {
-    handle_event(&mut EventHost, &SCREENS_UI_EVENT_STATE, kind);
+pub fn ee_screens_ui_event(event: &ee_base::plat_ui::event::Event) {
+    handle_event(&mut EventHost, &SCREENS_UI_EVENT_STATE, event_kind(event));
 }

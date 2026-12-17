@@ -20,7 +20,6 @@ const MOVEMENT_LAND: u8 = 2;
 const UNIT_TYPE_SIEGE04_TOWER: i64 = 0x67;
 const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = 0x134;
 const UNIT_TYPE_TELEPORTER: i64 = 0x313;
-const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 
 pub(super) enum Boarding {
     Adjacent,
@@ -240,12 +239,12 @@ pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
 /// `EEHelicopterTransportPathToGoal(class, unit)`: the path to the goal's destination (an explore goal's at the
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let position = h.physical_position(unit);
-    let goal = h.current_goal(unit);
+    #[cfg(not(test))]
+    let (position, goal, _) = h.map_records(|world| super::uc_rest::flight_origin(world, unit));
+    #[cfg(test)]
+    let (position, goal) = (h.physical_position(unit), h.current_goal(unit));
     let mut target = h.destination(unit, goal);
-    if h.goal_type(goal) == GOAL_EXPLORE {
-        target[2] = h.class_profile(class).cruise;
-    }
+    super::uc_rest::explore_altitude(h, class, goal, &mut target);
     h.landing_point(unit, &mut target);
     h.path_toward(unit, position, target, false);
 }

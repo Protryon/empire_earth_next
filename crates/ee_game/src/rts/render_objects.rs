@@ -69,8 +69,8 @@ pub fn pass(
         }
         (GROUND_SHADOWS, 2) => ro_views::ground_shadows_render_scene(),
         (UNITS, 0) => render_object::fill_render_lists(owner, session),
-        (UNITS, 2) => ro_units::ee_gamecpp_ru_draw(&session.camera, false),
-        (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(&session.camera),
+        (UNITS, 2) => ro_units::ee_gamecpp_ru_draw(session, false),
+        (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(session),
         (WATER, 0) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`)
             crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(ee_base::time::current_time())

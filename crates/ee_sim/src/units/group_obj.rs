@@ -87,13 +87,9 @@ pub fn formation_of_in(w: &World, g: u64) -> u64 {
     w.groups().get_raw(g).map_or(0, |gr| gr.formation)
 }
 
-/// Command markers use the formation and effects table of the same world.
-pub fn marker_assets(
-    world: &World,
-    group: u64,
-) -> (i32, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>) {
+pub(super) fn marker_formation(world: &World, group: u64) -> i32 {
     let gr = world.groups().get_raw(group).expect("live group handle");
-    (formations::formation_fields_in(world, gr.formation).mType, world.shared.graphic_effects.clone())
+    formations::formation_fields_in(world, gr.formation).mType
 }
 
 struct SelectedFormation;
@@ -567,7 +563,7 @@ pub trait GroupHost {
             }
         }
     }
-    fn plan_removal(&mut self, group: G, source: RemovalSource) -> Option<(usize, Removal)> {
+    fn plan_removal(&mut self, group: G, source: RemovalSource<'_>) -> Option<(usize, Removal)> {
         self.update_world(|world| {
             let plan = source.prepare(world, world, group)?;
             if let Some(unit) = plan.1.hold() {
@@ -640,13 +636,6 @@ pub trait GroupHost {
     fn post_selection(&mut self, owner: &SharedWorld);
     fn post_saved_group(&mut self, owner: &SharedWorld, index: i32);
 
-    /// Resolve the interface only after releasing the records that established
-    /// who owns the selection. The local-player check also applies to player 0.
-    fn selection_owner(&self, player: u64) -> Option<std::sync::Arc<SharedWorld>> {
-        self.inspect(|world, records| {
-            (player == records.current_selection().map_or(0, |(player, _)| player)).then(|| world.shared.clone())
-        })
-    }
     fn resolve_group(&self, world: &World, source: GroupSource) -> G {
         source.resolve(world)
     }
@@ -679,8 +668,7 @@ pub trait GroupHost {
             super::group_host::refresh_outlines_in(world, group, update.changed());
             update.stamp(world, group);
             if let SelectionRefresh::Removed { player, .. } = update {
-                return (player == GroupRecords::current_selection(world).map_or(0, |(player, _)| player))
-                    .then(|| world.shared.clone());
+                return selection_owner(world, world, player);
             }
             None
         })
@@ -1248,7 +1236,72 @@ impl RemoveMember {
     }
 }
 
-pub enum RemovalSource {
+pub(super) fn selection_owner(
+    world: &World,
+    records: &impl GroupRecords,
+    player: u64,
+) -> Option<std::sync::Arc<SharedWorld>> {
+    (player == records.current_selection().map_or(0, |(local, _)| local)).then(|| world.shared.clone())
+}
+
+/// The active selection is fixed before replacing complex units. Hot keys
+/// remain live until all previous membership callbacks have returned.
+pub struct GroupSwap {
+    player: u64,
+    old: u64,
+    new: u64,
+    replace: Option<bool>,
+    hotkeys: std::ops::Range<i64>,
+    current: (G, bool),
+    notice: Option<std::sync::Arc<SharedWorld>>,
+}
+
+impl GroupSwap {
+    fn next(&mut self, world: &World, records: &impl GroupRecords, active: G) -> Option<G> {
+        if self.replace.is_none() {
+            self.replace = Some(records.snapshot(self.old).player == records.snapshot(self.new).player);
+            if contains(world, active, self.old) {
+                self.current = (active, true);
+                return Some(active);
+            }
+        }
+        for index in self.hotkeys.by_ref() {
+            let saved = records.saved_group_at(self.player, index) as G;
+            if contains(world, saved, self.old) {
+                self.current = (saved, false);
+                return Some(saved);
+            }
+        }
+        self.notice = selection_owner(world, records, self.player);
+        None
+    }
+}
+
+pub(super) fn swap_selection(
+    h: &mut impl super::selection::SelectionHost,
+    player: u64,
+    active: G,
+    (old, new): (u64, u64),
+) {
+    let mut swap = GroupSwap { player, old, new, replace: None, hotkeys: 0..20, current: (active, true), notice: None };
+    while let Some((_, removal)) = h.plan_removal(active, RemovalSource::Swap(&mut swap)) {
+        let (group, selected) = swap.current;
+        removal.finish(h, group);
+        if swap.replace == Some(true) {
+            add(h, group, new);
+        }
+        if selected {
+            copy_player_selection(h, player);
+        }
+    }
+    if let Some(owner) = swap.notice {
+        h.post_selection(&owner);
+    }
+}
+
+pub enum RemovalSource<'a> {
+    Swap(&'a mut GroupSwap),
+    Notified(u64),
     Unit(u64),
     Filter { test: u32, start: usize },
 }
@@ -1258,13 +1311,20 @@ pub enum Removal {
     Member { removal: RemoveMember, selection: Option<u64> },
 }
 
-impl RemovalSource {
+impl RemovalSource<'_> {
     pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, group: G) -> Option<(usize, Removal)> {
-        let (index, unit) = match self {
-            Self::Unit(unit) => (0, unit),
+        let (index, unit, group) = match self {
+            Self::Swap(swap) => (0, swap.old, swap.next(world, records, group)?),
+            Self::Notified(unit) => {
+                let removal = RemoveMember::prepare(world, records, group, unit, false);
+                return Some((0, Removal::Member { removal, selection: None }));
+            }
+            Self::Unit(unit) => (0, unit, group),
             Self::Filter { test, start } => {
                 let members = &world.groups().get_raw(raw_of(group))?.units;
-                members.iter().copied().enumerate().skip(start).find(|&(_, unit)| !records.keeps(test, unit))?
+                let (index, unit) =
+                    members.iter().copied().enumerate().skip(start).find(|&(_, unit)| !records.keeps(test, unit))?;
+                (index, unit, group)
             }
         };
         let gr = group_in(world, group);
@@ -1293,7 +1353,8 @@ impl Removal {
             Self::Notify { owner, index, unit } => {
                 h.post_saved_group(&owner, index);
                 // The button callback may have changed the slot.
-                h.inspect(|world, records| RemoveMember::prepare(world, records, g, unit, false)).finish(h);
+                let (_, removal) = h.plan_removal(g, RemovalSource::Notified(unit)).expect("explicit member");
+                removal.finish(h, g);
             }
             Self::Member { removal, selection } => {
                 let unit = removal.unit;

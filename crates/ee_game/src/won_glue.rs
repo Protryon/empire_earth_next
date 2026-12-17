@@ -45,7 +45,7 @@ static START_TYPE: AtomicUsize = AtomicUsize::new(0);
 /// `gMouse->mPointer = (long)a`.
 #[cfg(not(test))]
 fn mouse_set_pointer(a: isize) {
-    ee_render::gfx::input_views::set_mouse_pointer(a as i32);
+    crate::rts::mouse::with(|m| m.set_pointer(a as i32));
 }
 #[cfg(test)]
 fn mouse_set_pointer(_: isize) {}
@@ -237,11 +237,11 @@ pub fn ee_app_won_glue_init() {
                 })
             },
             position: || {
-                let point = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+                let point = crate::rts::mouse::position();
                 [point.x, point.y]
             },
             set_position: |[x, y]| {
-                ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
+                crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
             },
             client_size: |_| {
                 ee_base::plat_winit::GameWindow::current()
@@ -324,6 +324,8 @@ thread_local! {
     static ADDRESSES: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
     static ADDRESS_LISTS: std::cell::RefCell<Handles<Vec<isize>>> = const { std::cell::RefCell::new(Handles::new()) };
     static MESSAGES: std::cell::RefCell<Handles<std::cell::RefCell<Vec<u8>>>> = const { std::cell::RefCell::new(Handles::new()) };
+    /// The Sierra update's file specs, by the number the lobby's ops carry.
+    static SIERRA_FILES: std::cell::RefCell<Handles<ee_base::fs::FileHandle>> = const { std::cell::RefCell::new(Handles::new()) };
 }
 
 /// `EEIsLobbyOpen()` (`which` 0) or `EELobbyIsShown()` (1).
@@ -547,14 +549,14 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::CommIsServer => net().is_server() as isize,
         Op::ServerStartThreads => {
             if let Some(s) = net().server {
-                s.start_threads();
+                s.start_threads().ok();
             }
             0
         }
         Op::ServerPublished => (net().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameWasPublished) != 0) as isize,
         Op::ServerAllowNewPlayersOff => {
             if let Some(s) = net().server {
-                s.allow_new_players(false);
+                s.allow_new_players(false).ok();
             }
             0
         }
@@ -567,13 +569,10 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::ServerResetXfer => {
-            let server = net().server;
-            ee_net::net::ffi_protocol::pr_reset(
-                server.map_or(0, |s| s.protocol()),
-                server.map_or(0, |s| s.server()),
-                true,
-                0,
-            );
+            if let Some(s) = net().server {
+                // (a freed server has no transfer to reset)
+                s.reset_xfer().ok();
+            }
             0
         }
         // SAFETY (the two): gCommunications is the live EEServer
@@ -587,7 +586,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::ClientStartThreads | Op::ClientStartThreadsDynamic => {
             if let Some(c) = net().client {
-                c.start_threads();
+                c.start_threads().ok();
             }
             0
         }
@@ -668,34 +667,32 @@ static JOIN_REQUEST: std::sync::Mutex<Option<JoinRequest>> = std::sync::Mutex::n
 /// Drop the file before its header, matching the lobby's previous release order.
 #[cfg(not(test))]
 struct SavedGame {
-    spec: crate::gamecpp::OwnedPtr,
+    spec: crate::gamecpp::OwnedSpec,
     header: crate::gamecpp::OwnedPtr,
     file: ee_won_net::wonfile::EeWonFile,
 }
 
 #[cfg(not(test))]
 fn saved_game(path: &[u8]) -> Box<dyn ee_won_lobby::eeglue::LobbySave> {
-    use crate::gamecpp::{file_spec_delete, file_spec_new, persist_parts, OwnedPtr};
+    use crate::gamecpp::{persist_parts, OwnedPtr, OwnedSpec};
     let header = OwnedPtr::new(persist_parts::hdr_new_usize(), persist_parts::hdr_delete_usize);
-    let spec = OwnedPtr::new(file_spec_new(), file_spec_delete);
-    crate::gamecpp::server_direct::file_set_file(spec.0, path);
+    let spec = OwnedSpec::new();
+    crate::gamecpp::server_direct::file_set_file(spec.handle(), path);
     Box::new(SavedGame { spec, header, file: ee_won_net::wonfile::EeWonFile::new(path) })
 }
 
 #[cfg(not(test))]
 impl ee_won_lobby::eeglue::LobbySave for SavedGame {
     fn open(&mut self) -> bool {
-        crate::gamecpp::server_direct::file_open(self.spec.0, 1)
+        crate::gamecpp::server_direct::file_open(self.spec.handle(), 1)
     }
 
     fn length(&mut self) -> u32 {
-        let mut length = 0;
-        ee_base::fs::FileHandle::from_raw(self.spec.0).length(&mut length);
-        length
+        self.spec.handle().length().unwrap_or(0)
     }
 
     fn close(&mut self) {
-        crate::gamecpp::server_direct::file_close(self.spec.0);
+        crate::gamecpp::server_direct::file_close(self.spec.handle());
     }
 
     fn load_header(&mut self) -> bool {
@@ -703,7 +700,7 @@ impl ee_won_lobby::eeglue::LobbySave for SavedGame {
         let header = persist_parts::hdr_mut(self.header.0);
         header.mMajorVersion = gobj::kSaveGameMajorVersion;
         header.mMinorVersion = gobj::kSaveGameMinorVersion;
-        persist_parts::ee_gamecpp_hdr_load_from_file(self.header.0 as _, self.spec.0 as _) == 0
+        persist_parts::ee_gamecpp_hdr_load_from_file(self.header.0 as _, self.spec.handle()) == 0
     }
 
     fn checksum(&self) -> u32 {
@@ -730,19 +727,23 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
     use crate::screens::game_cpp::{Cpp, EeScreensShimText as Text, Ffi};
     use ee_won_lobby::gluesplit::game as lobby_game;
     let message = |id| MESSAGES.with_borrow(|messages| messages.get(id)).expect("live lobby message");
+    // the ops carry the file spec by its number in SIERRA_FILES
+    let spec = |a: isize| *SIERRA_FILES.with_borrow(|files| files.get(a)).expect("live Sierra update file");
     Some(match op {
         // EELobbyRunSierraUpdate's file and message
-        Op::SierraFileNew => crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]) as isize,
+        Op::SierraFileNew => SIERRA_FILES.with_borrow_mut(|files| files.insert(crate::gamecpp::file_spec_new())),
         Op::SierraFileFree => {
-            files::file_free(a as usize);
+            if let Some(file) = SIERRA_FILES.with_borrow_mut(|files| files.remove(a)) {
+                files::file_free(*file);
+            }
             0
         }
         Op::SierraSetVolume => {
-            files::file_set_volume_startup(a as usize);
+            files::file_set_volume_startup(spec(a));
             0
         }
         Op::SierraSetDirectory => {
-            ee_base::fs::FileHandle::from_raw(a as usize).with(|file| {
+            spec(a).with(|file| {
                 let dir = &mut file.spec_mut().directory;
                 dir.assign(&ee_base::ustring::startup_path(true));
                 dir.append_str("Sierra Update\\");
@@ -750,19 +751,19 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SierraSetFile => {
-            files::file_set_file(a as usize, b"SierraUp.exe");
+            files::file_set_file(spec(a), b"SierraUp.exe");
             0
         }
         #[cfg(windows)]
-        Op::SierraOpen => files::file_open(a as usize, 1) as isize,
+        Op::SierraOpen => files::file_open(spec(a), 1) as isize,
         #[cfg(windows)]
         Op::SierraClose => {
-            files::file_close(a as usize);
+            files::file_close(spec(a));
             0
         }
         #[cfg(windows)]
         Op::SierraLaunch => {
-            let file = ee_base::fs::FileHandle::from_raw(a as usize);
+            let file = spec(a);
             let (path, directory) = file.with(|file| {
                 let s = file.spec();
                 let directory = [s.volume.bytes(), s.directory.bytes()].concat();
@@ -811,7 +812,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::HostRequest => {
             let me = gobj::opt_player_name(lobby_host_me() as usize);
             let m = crate::gamecpp::server_direct::connection_request(a != 0, &crate::gamecpp::wstr::bytes(me));
-            crate::gamecpp::net::global().local_input(m, 0xff);
+            crate::gamecpp::net::global().local_input(m, 0xff).ok();
             0
         }
         Op::JoinSetService | Op::JoinSetGameName | Op::JoinSetAddress | Op::JoinSetName => {
@@ -834,8 +835,11 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             *join_load() = JoinLoad::Connecting;
             let j = JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let client = crate::gamecpp::net::global().client;
-            let r = client.map_or(0, |c| c.connect_text(&j.address, &j.service, &j.game_name));
-            (r == 0) as isize
+            // No live client: no connection made.
+            let r = client
+                .ok_or(ee_net::net::NetError::Gone)
+                .and_then(|c| c.connect_text(&j.address, &j.service, &j.game_name));
+            r.is_ok() as isize
         }
         Op::JoinRequestNew => {
             let name = JOIN.lock().unwrap_or_else(|e| e.into_inner()).name.clone();
@@ -848,7 +852,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             let request = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(request) = request {
                 if let Some(c) = crate::gamecpp::net::global().client {
-                    c.send_start_connect_message(request.0);
+                    c.send_start_connect_message(request.0).ok();
                 }
             }
             0
@@ -858,7 +862,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             if let Some(request) = request {
                 let net = crate::gamecpp::net::global();
                 if net.is_client() {
-                    net.local_input(request.into_message(), 0xff);
+                    net.local_input(request.into_message(), 0xff).ok();
                 }
             }
             0

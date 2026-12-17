@@ -116,26 +116,24 @@ fn load(
     use super::dop_records::{queue_loaded_image, NewImage, RecordUpdate};
     let (major, minor) = version;
     if major == 0 && minor < 0xbd {
-        let mut value = 0;
-        let mut coordinate = 0;
-        file.read_u32(&mut value);
+        // The legacy record's fields are read past and dropped, whatever each read returns.
+        let _ = file.read_u32();
         for _ in 0..3 {
-            file.read_i32(&mut coordinate);
+            let _ = file.read_i32();
         }
-        file.read_u32(&mut value);
+        let _ = file.read_u32();
         if minor <= 0x64 {
-            file.read_u8(&mut 0);
+            let _ = file.read_u8();
         }
         if minor >= 0x27 {
-            file.read_u32(&mut value);
-            file.read_u32(&mut value);
+            let _ = file.read_u32();
+            let _ = file.read_u32();
         }
         return None;
     }
-    let mut flag = 0;
-    if file.read_u8(&mut flag) != 0 {
+    let Ok(flag) = file.read_u8() else {
         return None;
-    }
+    };
     let image = NewImage::Saved(flag != 0).apply(world, 0).id;
     super::dop_file::load(world, image, file, version);
     queue_loaded_image(world, image, tile)

@@ -129,14 +129,6 @@ mod stubs {
         unreachable!("CxSetOrientation: no C++ in the tests")
     }
 
-    pub(crate) fn cx_play_effect(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxPlayEffect: no C++ in the tests")
-    }
-
-    pub(crate) fn play_unit_effect(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlayUnitEffect: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_sight(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetSight: no C++ in the tests")
     }
@@ -168,10 +160,6 @@ mod stubs {
 
     pub(crate) fn new_cast_calamity(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewCastCalamity: no C++ in the tests")
-    }
-
-    pub(crate) fn new_location(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("NewLocation: no C++ in the tests")
     }
 
     pub(crate) fn uc_action_changed(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -266,11 +254,11 @@ mod stubs {
         unreachable!("SoPlayNode: no C++ in the tests")
     }
 
-    pub(crate) fn so_play(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn so_play(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
         unreachable!("SoPlay: no C++ in the tests")
     }
 
-    pub(crate) fn so_play_once(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn so_play_once(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
         unreachable!("SoPlayOnce: no C++ in the tests")
     }
 
@@ -308,18 +296,6 @@ mod stubs {
 
     pub(crate) fn cx_set_color(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetColor: no C++ in the tests")
-    }
-
-    pub(crate) fn file_open_read(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileOpenRead: no C++ in the tests")
-    }
-
-    pub(crate) fn file_close(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileClose: no C++ in the tests")
-    }
-
-    pub(crate) fn file_read_u_long(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileReadULong: no C++ in the tests")
     }
 
     pub(crate) fn cx_max_velocity_f(_: P, _: &[i64], _: &[f32]) -> f64 {
@@ -375,9 +351,6 @@ mod imp {
     use ee_sim::units::uu_ffi::compute_sound_in;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
-
-    /// `kFileAccessRead` (rust/base/lle_enums.h)
-    const FILE_ACCESS_READ: u32 = 1;
 
     fn v(p: P) -> *mut c_void {
         p as *mut c_void
@@ -750,36 +723,6 @@ mod imp {
         }
     }
 
-    /// `CxPlayEffect`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_play_effect(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_misc::play_effect(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                    p as u64,
-                    l(a[0]) as i64,
-                );
-                0
-            }
-        }
-    }
-
-    /// `PlayUnitEffect`.
-    #[allow(unused_variables)]
-    pub(crate) fn play_unit_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::ucp_people::game::play_effect(crate::sim_world::cell(), p as u64, l(a[0]) as i32);
-                0
-            }
-        }
-    }
-
     /// `CxSetSight`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_sight(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -869,30 +812,6 @@ mod imp {
         {
             ee_sim::units::goal_calls::calamity_in(owner, b(a[4]), (p as u64, a[0] as u64), [l(a[1]), l(a[2])], l(a[3]))
                 as i64
-        }
-    }
-
-    /// `NewLocation`.
-    #[allow(unused_variables)]
-    pub(crate) fn new_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let t = *at::<Ge3DPoint>(a[0]);
-                ee_sim::units::goal_calls::goal_new_location_in(
-                    owner,
-                    b(a[1]),
-                    ee_sim::units::location::EeUnitsLocationGoal {
-                        location: [t.x, t.y, t.z],
-                        forced_move: b(a[2]),
-                        should_face: b(a[3]),
-                        yaw: f[0],
-                        auto_waypoint: b(a[4]),
-                        group_path_state: a[5] as u8,
-                        group_movement: false,
-                    },
-                ) as i64
-            }
         }
     }
 
@@ -1011,21 +930,21 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_valid_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rast::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
+        crate::gamecpp::map::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
     }
 
     /// `MeshIsSpaceMap`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rast::world_terrain().is_space_map() as i64
+        crate::gamecpp::map::world_terrain().is_space_map() as i64
     }
 
     /// `ViewportInverseApply`.
     #[allow(unused_variables)]
     pub(crate) fn viewport_inverse_apply(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let inverse = rast::game_viewport_ref().camera_inverse;
+        let inverse = rast::game_viewport().camera_inverse;
         *at::<Ge3DPoint>(a[1]) = inverse.apply_point(*at::<Ge3DPoint>(a[0]));
         0
     }
@@ -1154,19 +1073,19 @@ mod imp {
             .map_or(0, |n| n.0 as i64)
     }
 
-    fn play_sample(p: P, f: &[f32], once: bool) -> i64 {
-        let Some(row) = crate::preload_media::sound_obj(p) else { return i64::from(u32::MAX) };
+    /// The playing instance's id (`None`: no such sound object, no sound manager or no instance).
+    fn play_sample(p: P, f: &[f32], once: bool) -> Option<u32> {
+        let row = crate::preload_media::sound_obj(p)?;
         let (_, f) = pad(&[], f);
-        // (none: u32::MAX, as the C++ answered)
         let looping = !once && row.fields().mLooping;
-        i64::from(sound_manager().and_then(|m| m.play(row.sample(), f[0], f[1], f[2], looping)).unwrap_or(u32::MAX))
+        sound_manager()?.play(row.sample(), f[0], f[1], f[2], looping)
     }
 
-    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
         play_sample(p, f, false)
     }
 
-    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
         play_sample(p, f, true)
     }
 
@@ -1255,33 +1174,6 @@ mod imp {
         }
     }
 
-    /// `FileOpenRead`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_base::fs::FileHandle::from_raw(p as usize).open(FILE_ACCESS_READ);
-        0
-    }
-
-    /// `FileClose`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_base::fs::FileHandle::from_raw(p as usize).close();
-        0
-    }
-
-    /// `FileReadULong`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live out value the caller passed
-        ee_base::fs::FsFile::read_u32(
-            &mut ee_base::fs::FileHandle::from_raw(p as usize),
-            super::super::records::at_head_mut::<u32>(a[0] as usize, 0),
-        ) as i64
-    }
-
     /// `CxMaxVelocity`.
     #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
@@ -1309,14 +1201,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rast::world_terrain().mesh_z(f[0], f[1]))
+        f64::from(crate::gamecpp::map::world_terrain().mesh_z(f[0], f[1]))
     }
 
     /// `MeshGetZ`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rast::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
+        f64::from(crate::gamecpp::map::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
     }
 
     /// `AeRadius`.

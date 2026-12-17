@@ -55,6 +55,7 @@ pub enum Output {
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
+    ObserveCalamity(crate::tech::calamity_record::CastObservation),
     Replant {
         unit_id: u32,
     },
@@ -201,6 +202,10 @@ impl crate::World {
         if crate::units::player_units::Roster::Current.resolve(self) == player {
             self.outputs.push(event);
         }
+    }
+
+    pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
+        self.outputs.push(Output::ObserveCalamity(cast));
     }
 
     pub(crate) fn start_calamity(&mut self, start: crate::tech::calamity_record::CalamityStart) {
@@ -382,7 +387,11 @@ mod tests {
     fn outputs_are_ordered_and_isolated_and_do_not_cross_reset() {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
-        let marker = GroupMarker { group: 3, target: 4, player_id: 1, command: 5, queue: 0 };
+        let marker = GroupMarker {
+            player_id: 1,
+            queue: 0,
+            placement: crate::units::ag::MarkerPlacement::AttackGround([3., 4., 0.]),
+        };
         first.request_replant(17);
         second.refresh_group();
         first.show_group_marker(marker);

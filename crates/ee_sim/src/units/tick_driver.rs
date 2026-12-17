@@ -1,0 +1,216 @@
+//! Shared sequencing for admitted physics ticks. The game and standalone
+//! runner supply the same explicit owner. Only the outer driver needs it.
+//! Gameplay phases take fresh World borrows around reentrant operations.
+
+use super::physics_tick::{CivTimer, PhysicsTick, Weather};
+use crate::app::{active, capture::Divergence};
+use crate::astar::pm::{PathPhase, PathUpdate};
+use crate::tech::calamity_record::{ActiveCast, CalamityTick};
+use crate::world::environment::Environment;
+use crate::world::game_hooks::GameWorld;
+use crate::world::{Player, WorldView};
+use ee_data::tables::SimulationData;
+use ee_data::world_constants::EEWorldConstant;
+use std::sync::Arc;
+
+#[cfg(not(test))]
+#[path = "tick_ai.rs"]
+pub mod ai;
+
+/// An admitted tick with the active lists ready for civilization, resource
+/// and weather work. Idle and terminal clocks do not admit the active lists.
+#[must_use]
+pub struct TickDriver<'a> {
+    owner: &'a dyn GameWorld,
+    timing: PhysicsTick,
+    data: Arc<SimulationData>,
+    environment: Arc<Environment>,
+}
+
+/// Only the active civilization timer needs role and local slot information.
+/// A spectator may still be the authority for warning and expiry messages.
+#[derive(Default)]
+pub struct CivilizationInputs<'a> {
+    pub server: bool,
+    pub scenario_editor: bool,
+    pub scenario_game: bool,
+    pub local: Option<&'a Player>,
+}
+
+/// A notice can change the clock before the resource timer runs.
+#[must_use]
+pub struct ResourceCheck<'a>(TickDriver<'a>);
+
+/// A resource notification precedes sampling the current weather.
+#[must_use]
+pub struct WeatherStep<'a> {
+    tick: TickDriver<'a>,
+    pub resources_due: bool,
+}
+
+/// Publish daylight and wind, then advance due storms before pathfinding.
+#[must_use]
+pub struct PathStep<'a>(TickDriver<'a>);
+
+/// Run the due area operation before resuming. It can change the shift clock.
+#[must_use]
+pub struct AreaCheck<'a> {
+    tick: TickDriver<'a>,
+    pub area_due: bool,
+}
+
+/// Run any due shift check before entering the deferred player output scope.
+#[must_use]
+pub struct PlayerUpdate<'a> {
+    tick: TickDriver<'a>,
+    pub shift_due: bool,
+}
+
+/// Delivery of queued unit outputs and presentation work can reenter
+/// before the active cast list and its elapsed time are sampled.
+#[must_use]
+pub struct AfterUnits<'a>(TickDriver<'a>);
+
+#[must_use]
+pub struct CalamityPhase<'a> {
+    tick: TickDriver<'a>,
+    casts: CalamityTick,
+    elapsed: f32,
+}
+
+/// Use one game time for the log and subsequent AI work, even if advancing
+/// the log changes the published clock.
+#[must_use]
+pub struct TickLog<'a> {
+    tick: TickDriver<'a>,
+    time: u32,
+}
+
+/// Commit the tick after AI, scenario and result work.
+#[must_use]
+pub struct TickCompletion<'a>(TickDriver<'a>);
+
+impl<'a> TickDriver<'a> {
+    pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
+        // Draw after releasing the arena. The trace sink may reenter the world.
+        let (session, data) = owner.inspect(|world| (world.shared.clone(), world.data().clone()));
+        let timing = PhysicsTick::begin(&session, start_ms)?;
+        active::update_active_units(owner);
+        Some(Self { owner, timing, data, environment: session.environment.clone() })
+    }
+
+    pub fn clock_ms(&self) -> f32 {
+        self.timing.clock_ms
+    }
+
+    pub fn civilization_pending(&self) -> bool {
+        self.timing.civilization_pending()
+    }
+
+    pub fn civilization(self, inputs: CivilizationInputs<'_>) -> (ResourceCheck<'a>, CivTimer) {
+        let can_buy = !inputs.scenario_editor && !inputs.scenario_game;
+        let needs_choice =
+            can_buy && inputs.local.is_some_and(|p| !p.saved.mCivilizationChosen && !p.rts.mObserverMode);
+        let timer = self.timing.civilization(inputs.server, can_buy, needs_choice);
+        (ResourceCheck(self), timer)
+    }
+}
+
+impl<'a> ResourceCheck<'a> {
+    pub fn after_civilization(self) -> WeatherStep<'a> {
+        let delay =
+            self.0.data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default();
+        let resources_due = self.0.timing.resource_timer_due(delay.mLongValue);
+        WeatherStep { tick: self.0, resources_due }
+    }
+}
+
+impl<'a> WeatherStep<'a> {
+    pub fn manufacturing_notice(&self, resources: u32, local: Option<&Player>) -> bool {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
+        self.resources_due
+            && resources == 4
+            && local.is_some_and(|p| super::player_civ::has_power(&self.tick.data, p, power))
+    }
+
+    pub fn weather(self, time_of_day: f32, yaw: f32, environment_due: Option<u32>) -> (PathStep<'a>, Weather) {
+        let weather = self.tick.timing.advance_weather(time_of_day, yaw, environment_due);
+        (PathStep(self.tick), weather)
+    }
+}
+
+impl<'a> PathStep<'a> {
+    pub fn after_weather(self) -> AreaCheck<'a> {
+        let tick = self.0;
+        let owner = tick.owner;
+        if let Some(mut paths) = PathUpdate::begin(owner) {
+            while let Some(phase) = paths.run() {
+                match phase {
+                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
+                    PathPhase::Stranded(report) => owner.update(|world| report.prepare(world)),
+                    PathPhase::Repair(mut repair) => {
+                        // Capture delivery can use the published path queues.
+                        while let Some(next) = owner.update(|world| repair.advance(world)).commit() {
+                            repair = next;
+                        }
+                    }
+                }
+            }
+        }
+        // Drop the path guard and publish its queues before the area callback.
+        AreaCheck { area_due: tick.timing.area_check_due(), tick }
+    }
+}
+
+impl<'a> AreaCheck<'a> {
+    pub fn after_area(self) -> PlayerUpdate<'a> {
+        PlayerUpdate { shift_due: self.tick.timing.shift_check_due(), tick: self.tick }
+    }
+}
+
+impl<'a> PlayerUpdate<'a> {
+    /// Sample the sweep clock inside the caller's output scope. Return the
+    /// capture result separately so delivery finishes before error handling.
+    pub fn update_units(self, roster: Option<WorldView<'_>>) -> (AfterUnits<'a>, Result<(), Divergence>) {
+        let owner = self.tick.owner;
+        let mut updates = self.tick.timing.player_tick().update_units(roster);
+        while let Some(phase) = updates.run(owner) {
+            owner.update(|world| phase.prepare(world));
+        }
+        let result = updates.finish();
+        (AfterUnits(self.tick), result)
+    }
+}
+
+impl<'a> AfterUnits<'a> {
+    pub fn after_effects(self) -> CalamityPhase<'a> {
+        let elapsed = self.0.timing.elapsed();
+        let casts = CalamityTick::begin(&self.0.environment.calamities, elapsed);
+        CalamityPhase { tick: self.0, casts, elapsed }
+    }
+}
+
+impl<'a> CalamityPhase<'a> {
+    /// Each class callback can append a cast or retire the current slot.
+    pub fn current(&mut self) -> Option<(ActiveCast<'_>, &Environment, f32)> {
+        Some((self.casts.current()?, &self.tick.environment, self.elapsed))
+    }
+
+    pub fn after_calamities(mut self) -> TickLog<'a> {
+        assert!(self.casts.current().is_none(), "calamity sweep incomplete");
+        TickLog { time: self.tick.timing.game_time(), tick: self.tick }
+    }
+}
+
+impl TickLog<'_> {
+    pub fn time(&self) -> u32 {
+        self.time
+    }
+}
+
+impl TickCompletion<'_> {
+    pub fn finish(self, end_ms: u32) {
+        active::flush_world(self.0.owner);
+        self.0.timing.finish(end_ms);
+    }
+}

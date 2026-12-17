@@ -13,7 +13,10 @@
 //! Changed on paths where the original crashed: `PlaybackComplete`, `SetSlowPlayback` and `SetNormalPlayback`
 //! without the playback thread's events (a network playback, or no playback) answer false / do nothing.
 
-use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
+use std::sync::{Mutex, PoisonError};
+
+use ee_base::fs;
 
 use crate::net::qhost::*;
 
@@ -32,8 +35,8 @@ pub struct RecPlay<H: QHost> {
     exiting: EventSlot<H::Event>,
     slow_toggle: EventSlot<H::Event>,
     normal_toggle: EventSlot<H::Event>,
-    record_file: AtomicUsize,
-    playback_file: AtomicUsize,
+    record_file: Mutex<Option<H::File>>,
+    playback_file: Mutex<Option<H::File>>,
     start_time: AtomicU32,
     mode: AtomicU8,
     record_target: AtomicU8,
@@ -50,8 +53,8 @@ impl<H: QHost> RecPlay<H> {
             exiting: EventSlot::new(),
             slow_toggle: EventSlot::new(),
             normal_toggle: EventSlot::new(),
-            record_file: AtomicUsize::new(0),
-            playback_file: AtomicUsize::new(0),
+            record_file: Mutex::new(None),
+            playback_file: Mutex::new(None),
             start_time: AtomicU32::new(0),
             mode: AtomicU8::new(MODE_PASSING),
             record_target: AtomicU8::new(TARGET_FILE),
@@ -68,10 +71,14 @@ impl<H: QHost> RecPlay<H> {
     /// The destructor's work: back to passing (the playback stopped, the files closed).
     pub fn release(&self) {
         self.switch_modes(MODE_PASSING);
-        let f = self.record_file.load(SeqCst);
-        if f != 0 {
+        if let Some(f) = file(&self.record_file) {
             self.host.file_close(f);
         }
+    }
+
+    /// A read of the playback file (none: not open).
+    fn read_u32(&self, f: Option<H::File>, value: &mut u32) -> fs::Result<()> {
+        f.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read_u32(f, value))
     }
 
     pub fn mode(&self) -> u8 {
@@ -99,12 +106,12 @@ impl<H: QHost> RecPlay<H> {
         let mut size = 0u32;
         let mut message_time = 0u32;
         let mut keep_going = true;
-        let file = self.playback_file.load(SeqCst);
+        let file = file(&self.playback_file);
         self.host.fpu_start();
         let start = self.host.time();
         match self.playback_target.load(SeqCst) {
             TARGET_FILE => {
-                let r = self.host.file_read_u32(file, &mut record_start);
+                let r = self.read_u32(file, &mut record_start);
                 self.verify(r.is_ok(), 142);
             }
             TARGET_NETWORK => self.host.verify(UNIT, 146),
@@ -115,14 +122,14 @@ impl<H: QHost> RecPlay<H> {
             let mut payload: Option<Vec<u8>> = None;
             match self.playback_target.load(SeqCst) {
                 TARGET_FILE => {
-                    if self.host.file_read_u32(file, &mut message_time).is_err() {
+                    if self.read_u32(file, &mut message_time).is_err() {
                         self.exiting.set(&self.host);
                         return 0;
                     }
-                    let r = self.host.file_read_u32(file, &mut size);
+                    let r = self.read_u32(file, &mut size);
                     self.verify(r.is_ok(), 180);
                     let mut buf = vec![0u8; size as usize];
-                    let r = self.host.file_read(file, &mut buf);
+                    let r = file.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read(f, &mut buf));
                     self.verify(r.is_ok(), 185);
                     payload = Some(buf);
                 }
@@ -176,7 +183,9 @@ impl<H: QHost> RecPlay<H> {
                 let data = export_timestamped(&self.host, m, time);
                 match self.record_target.load(SeqCst) {
                     TARGET_FILE => {
-                        let _ = self.host.file_write(self.record_file.load(SeqCst), &data);
+                        if let Some(f) = file(&self.record_file) {
+                            let _ = self.host.file_write(f, &data);
+                        }
                     }
                     TARGET_NETWORK => self.host.verify(UNIT, 308),
                     _ => self.host.verify(UNIT, 312),
@@ -196,9 +205,9 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// `RecordMode(FSFileSpec*)`: the file made anew and opened, the start time its first word; the write's result.
-    pub fn record_mode_file(&self, f: FileH) -> Result<(), FileError> {
+    pub fn record_mode_file(&self, f: H::File) -> fs::Result<()> {
         self.switch_modes(MODE_RECORDING);
-        if self.host.file_create(f) == Err(FileError::ALREADY_EXISTS) {
+        if self.host.file_create(f) == Err(fs::Error::AlreadyExists) {
             let r = self.host.file_delete(f);
             self.verify(r.is_ok(), 368);
             let r = self.host.file_create(f);
@@ -206,7 +215,7 @@ impl<H: QHost> RecPlay<H> {
         }
         let r = self.host.file_open(f, FileAccess::Write);
         self.verify(r.is_ok(), 371);
-        self.record_file.store(f, SeqCst);
+        *lock(&self.record_file) = Some(f);
         self.record_target.store(TARGET_FILE, SeqCst);
         let t = self.host.time();
         self.start_time.store(t, SeqCst);
@@ -224,11 +233,11 @@ impl<H: QHost> RecPlay<H> {
 
     /// `PlaybackMode(FSFileSpec*)`: the file opened, four events made and the playback thread started (`me` is this
     /// object as its argument) and named; whether the thread started.
-    pub fn playback_mode_file(&self, me: usize, f: FileH) -> bool {
+    pub fn playback_mode_file(&self, me: usize, f: H::File) -> bool {
         self.switch_modes(MODE_PLAYING);
         let r = self.host.file_open(f, FileAccess::Read);
         self.verify(r.is_ok(), 428);
-        self.playback_file.store(f, SeqCst);
+        *lock(&self.playback_file) = Some(f);
         self.playback_target.store(TARGET_FILE, SeqCst);
         for slot in [&self.quit, &self.exiting, &self.slow_toggle, &self.normal_toggle] {
             slot.put(self.host.event_new());
@@ -265,14 +274,14 @@ impl<H: QHost> RecPlay<H> {
                         e.free(&self.host);
                     }
                 }
-                let f = self.playback_file.swap(0, SeqCst);
-                if f != 0 {
+                let f = lock(&self.playback_file).take();
+                if let Some(f) = f {
                     self.host.file_close(f);
                 }
             }
             MODE_RECORDING => {
-                let f = self.record_file.swap(0, SeqCst);
-                if f != 0 {
+                let f = lock(&self.record_file).take();
+                if let Some(f) = f {
                     self.host.file_close(f);
                 }
             }
@@ -280,4 +289,13 @@ impl<H: QHost> RecPlay<H> {
         }
         self.mode.store(mode, SeqCst);
     }
+}
+
+fn lock<F>(slot: &Mutex<Option<F>>) -> std::sync::MutexGuard<'_, Option<F>> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The file in a slot (copied out: the lock is never held across a host call).
+fn file<F: Copy>(slot: &Mutex<Option<F>>) -> Option<F> {
+    *lock(slot)
 }

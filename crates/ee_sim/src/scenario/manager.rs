@@ -46,7 +46,9 @@ pub struct EeScenarioManagerFields {
     pub mIsMovingCamera: bool,
     pub mShowDebugIDs: bool,
     pub mIsShowingDialog: bool,
-    pub mIsEndingCinematic: bool,
+    /// Deadline on mTime in milliseconds. Like the former ending flag and
+    /// mCinematicStartTime, this is transient and cleared on reset before load.
+    pub mCinematicExitTime: Option<f32>,
 }
 
 /// The manager's element lists (once its six `std::vector`s of C++ objects): by `ScenarioElementKind`
@@ -171,7 +173,7 @@ pub fn reset(f: &mut EeScenarioManagerFields, q: &mut EeScenarioTimedQueue) {
     q.entries.clear();
     f.mShowDebugIDs = false;
     f.mIsShowingDialog = false;
-    f.mIsEndingCinematic = false;
+    f.mCinematicExitTime = None;
     f.mB234 = true;
 }
 
@@ -427,6 +429,7 @@ mod tests {
             mSavedCameraMode: 4,
             mNextAreaID: 8,
             mIsShowingDialog: true,
+            mCinematicExitTime: Some(3009.),
             ..Default::default()
         };
         let mut q = EeScenarioTimedQueue { entries: vec![entry(1, 1, false, false)] };
@@ -467,6 +470,16 @@ mod tests {
         let mut b = Bytes::default();
         b.elements = [vec![], vec![0], vec![0], vec![0], vec![0, 1], vec![]];
         b
+    }
+
+    #[test]
+    fn pending_cinematic_exit_keeps_the_legacy_manager_stream() {
+        let (mut f, timed, mut baseline) = sample();
+        let (_, _, mut pending) = sample();
+        assert_eq!(save(&mut baseline, &f, &timed, 0x14), 0);
+        f.mCinematicExitTime = Some(f.mTime + 3000.);
+        assert_eq!(save(&mut pending, &f, &timed, 0x14), 0);
+        assert_eq!(baseline.data, pending.data);
     }
 
     #[test]

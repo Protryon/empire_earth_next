@@ -109,12 +109,12 @@ pub(crate) fn game_ui_show_commands(group: P) {
 
 /// `gMouse->mPosition`.
 pub(crate) fn mouse_position() -> Ge2DPoint {
-    ee_render::gfx::input_views::mouse_position().unwrap_or_default()
+    crate::rts::mouse::position()
 }
 
 /// `gMouse->SetPosition(position)`: stored, then clamped to the bounds.
 pub(crate) fn mouse_set_position(position: Ge2DPoint) {
-    ee_render::gfx::input_views::set_mouse_position(position);
+    crate::rts::mouse::with(|m| m.set_position(position));
 }
 
 /// `gMouse->Update()`.
@@ -222,32 +222,6 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
 /// `pl->mGroups[i]` (a hot-key group).
 pub(crate) fn saved_group(pl: P, i: i64) -> P {
     super::pobj(pl).mGroups[i as usize].raw()
-}
-
-/// The game samples its own clock and editor state for message and end-game writes.
-/// The player can still be staged, so use the statistics record it owns.
-pub(crate) fn with_statistics(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    write: impl FnOnce(&mut ee_sim::units::player_stats::EeUnitsPlayerStats, u32, u32),
-) {
-    use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
-    let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as u32 };
-    let w = records::g_fields();
-    let flags = if ee_base::util::system::shutdown_in_progress() {
-        EE_UNITS_STATS_SHUTDOWN
-    } else if w.mLoadingSavedGame {
-        EE_UNITS_STATS_LOADING
-    } else if crate::screens::ui_objects::in_scenario_editor() && !w.mGameScreenActive {
-        EE_UNITS_STATS_EDITOR
-    } else {
-        0
-    };
-    owner.update(|world| {
-        ee_sim::units::player::with_player_mut_in(world, pl as u64, |player| {
-            write(&mut player.stats_store, time, flags);
-        })
-    });
 }
 
 /// Message replay tests run without a live simulation player.

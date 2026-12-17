@@ -80,7 +80,7 @@ pub fn save_digest(out: &mut Vec<String>) {
     for persistent in chunk_list() {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
-        let result = chunk.write_persistent(persistent, file.0);
+        let result = chunk.write_persistent(persistent, file.handle());
         out.push(format!(
             "  chunk {}",
             chunk_text(gc::persistent::tag_of(persistent) as i64, result, &file.contents())
@@ -91,21 +91,21 @@ pub fn save_digest(out: &mut Vec<String>) {
 
 /// A saved file's chunks: the file read whole, its header loaded, then each chunk as written (tags in the order of
 /// the save's list).
-pub fn file_digest(owner: &crate::sim_world::WorldCell, name: &str, out: &mut Vec<String>) {
-    let spec = x::scenario_spec(owner, name);
-    if crate::gamecpp::db_text::file_open_read(spec) != 0 {
+pub fn file_digest(name: &str, out: &mut Vec<String>) {
+    let spec = x::scenario_spec(name);
+    if crate::gamecpp::db_text::file_open_read(spec).is_err() {
         out.push("  missing".into());
-        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+        gc::file_spec_delete(spec);
         return;
     }
     let mut file = gc::persistent::MemFile::new(1000, 1);
-    let memory = file.0;
+    let memory = file.handle();
     let header = gc::persist_parts::Header::new();
     let result = file.load(spec);
-    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+    let _ = spec.close();
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
-        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+        gc::file_spec_delete(spec);
     };
     if result != 0 || gc::persist_parts::load_save_header(header.0, &mut file) != 0 {
         done(out, "  unreadable");
@@ -551,34 +551,38 @@ pub fn scenario_text_step(owner: &crate::sim_world::WorldCell, w: &[String], out
     }
     if op == "export" {
         // sm export: ExportText's result and the file's lines
-        let spec = x::text_spec(owner, 9);
-        let result =
-            if x::hs(owner, O::SpecFOpen, spec, "w") == 0 { h(owner, O::SmExportText, m, &[spec as i64]) } else { -1 };
-        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+        let spec = x::text_spec(9);
+        let result = if x::spec_fopen(spec, "w").is_ok() {
+            x::transfer_text(owner, m, spec, ee_sim::scenario::text_file::Action::Export)
+        } else {
+            -1
+        };
+        let _ = spec.close();
         out.push(format!("  export {result}"));
-        if x::hs(owner, O::SpecFOpen, spec, "r") == 0 {
+        if x::spec_fopen(spec, "r").is_ok() {
             append_export_lines(out, &x::spec_text(spec));
-            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+            let _ = spec.close();
         }
-        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+        gc::file_spec_delete(spec);
         return;
     }
     // sm import FILE KIND VALIDATE: ImportTriggerText over file FILE; its result, the errors, the texts
     let index = super::options::c_atol(&w[2]) as u32;
-    let spec = x::text_spec(owner, index as i64);
-    if x::hs(owner, O::SpecFOpen, spec, "w") == 0 {
+    let spec = x::text_spec(index as i64);
+    if x::spec_fopen(spec, "w").is_ok() {
         x::spec_puts(spec, &text_file_content(index as u64));
-        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+        let _ = spec.close();
     }
     h(owner, O::SmClearImportErrors, m, &[]);
     let mut result = -1;
-    if x::hs(owner, O::SpecFOpen, spec, "r") == 0 {
+    if x::spec_fopen(spec, "r").is_ok() {
         let kind = super::options::c_atol(&w[3]) as u32;
         let validate = super::options::c_atol(&w[4]) != 0;
-        result = h(owner, O::SmImportText, m, &[spec as i64, kind as i64, validate as i64]);
+        let action = ee_sim::scenario::text_file::Action::Import { kind, validate };
+        result = x::transfer_text(owner, m, spec, action);
     }
-    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
-    gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+    let _ = spec.close();
+    gc::file_spec_delete(spec);
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
     for k in 0..h(owner, O::SmImportErrorCount, m, &[]) {
         out.push(format!("  error {}", ht(owner, O::SmImportError, m, k)));

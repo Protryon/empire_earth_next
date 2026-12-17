@@ -680,6 +680,7 @@ impl WorldCell {
                 #[cfg(test)]
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
+                Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast),
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
                 Output::UpgradeMedia(request) => self.apply_upgrade(request),
                 Output::GraphicMedia(request) => {
@@ -717,7 +718,7 @@ impl WorldCell {
                 Output::UpdateJit => crate::gamecpp::msg_direct::ui_update_jit(),
                 Output::SwapCamera(pair) => crate::physics::swap_camera(self, pair),
                 Output::SwapEffects(pair) => crate::physics::swap_effects(self, pair),
-                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(marker),
+                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(self, marker),
                 Output::ImprovementRejected(bytes) => crate::gamecpp::message::improvement_feedback(&bytes),
             }
         }

@@ -127,6 +127,8 @@ pub struct World {
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
+    /// Debug collision commands affect only this simulation session.
+    pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
     pub(crate) collision_period: u32,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
@@ -249,6 +251,7 @@ impl World {
             formations: crate::formations::units::FormationStore::new(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
+            collision_settings: Default::default(),
             collision_period: 1,
             path_requests: Arena::new(),
             path_waits: Default::default(),
@@ -322,6 +325,7 @@ impl World {
         *self.shared.recording.unit_notes() = Default::default();
         self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.tick_count = 0;
+        self.collision_settings = Default::default();
         self.collision_period = 1;
     }
 

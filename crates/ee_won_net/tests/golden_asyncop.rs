@@ -656,7 +656,7 @@ unsafe fn thread_run(p: *mut c_void) {
     let th = t.thread.as_deref().unwrap();
     t.in_this.store(th.in_this_thread(), Ordering::Release);
     while !th.is_stopped() {
-        th.wait_signal(1000);
+        th.wait_signal(Some(std::time::Duration::from_secs(1)));
     }
 }
 unsafe fn thread_delete(p: *mut c_void) {

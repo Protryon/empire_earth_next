@@ -7,7 +7,7 @@
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::UnitQueries;
-use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
 use crate::app::capture_record;
 use crate::combat::flight::EeCombatFlightIn;
@@ -121,10 +121,6 @@ fn with_unit<R: Default>(owner: &dyn GameWorld, obj: u64, f: impl FnOnce(&UnitVi
 /// The unit's `mUnitClass` (0: none).
 fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
     with_unit_class(owner, obj, |_, class| class.as_handle()).unwrap_or(0)
-}
-
-fn point(p: [f32; 3]) -> Ge3DPoint {
-    Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
 
 /// The game's host: the C++ functions.
@@ -313,39 +309,28 @@ impl PmHost for Game<'_> {
         with_unit_and_class(self.owner, obj, |w, u, cls| pm_flight::speed_input_in(w, u, cls, helicopter))
             .unwrap_or_default()
     }
-    // the waypoints: Rust's list (waypoints.rs); `obj` is the model's live complex unit
-    fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
-        read_unit(self.owner, obj, |u| {
-            let next = u.waypoints.as_deref()?.front()?;
-            Some((u.physical_model.location, point(next.location)))
-        })
-        .flatten()
-    }
-    fn waypoint_count(&mut self, obj: u64) -> i32 {
-        read_unit(self.owner, obj, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as i32)).unwrap_or(0)
-    }
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
-        read_unit(self.owner, obj, |u| u.waypoints.as_deref()?.front().map(|wp| point(wp.location))).flatten()
-    }
-    fn first_waypoint_z(&mut self, obj: u64) -> f32 {
-        read_unit(self.owner, obj, |u| u.waypoints.as_deref().and_then(|w| w.front()).map_or(0.0, |wp| wp.location[2]))
-            .unwrap_or(0.0)
-    }
-    fn path_length(&mut self, obj: u64, io: &mut f32) {
-        if let Some((_, l)) =
-            read_unit(self.owner, obj, |u| u.waypoints.as_deref().and_then(|w| w.path_start())).flatten()
-        {
-            *io = l;
-        }
+    fn waypoint_leg(&mut self, obj: u64) -> Option<super::pm::RouteLeg> {
+        read_unit(self.owner, obj, super::pm::RouteLeg::read).flatten()
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(self.owner, obj, |u| u.command_type())
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| step.finish_push(started_shuffle, elapsed));
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
+        super::step::UnitStep::for_owner(self.owner, obj, |mut step| {
+            let at = step.finish_push(started_shuffle, elapsed, on_ground)?;
+            (!is_swimming_in(step.world, obj)).then_some(at)
+        })
     }
-    fn tile_of(&mut self, obj: u64) -> u64 {
-        rec::TileSource::Unit(obj).sample(self.owner).map_or(0, |t| t.handle)
+    fn fall_tile(&mut self, fall: super::pm::AircraftFall, at: &mut Ge3DPoint) -> u64 {
+        rec::MapSource::Active(0)
+            .read(self.owner, |w, map| {
+                fall.resolve(
+                    at,
+                    |x, y| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle),
+                    |unit| rec::TileSource::Unit(unit).in_world(w).map_or(0, crate::world::Tile::as_handle),
+                )
+            })
+            .unwrap_or_else(|| fall.resolve(at, |_, _| 0, |_| 0))
     }
     fn motion_goal(&mut self, unit: u64) -> MotionGoal {
         UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, MotionGoal::read)
@@ -366,9 +351,6 @@ impl PmHost for Game<'_> {
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate> {
         with_unit_and_class(self.owner, unit, CollisionCandidate::read).flatten()
-    }
-    fn is_swimming(&mut self, obj: u64) -> bool {
-        crate::units::unit_queries::ActionQueries { owner: self.owner, unit: obj, class: 0 }.swimming()
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
         crate::units::cu_more::place_on_ground(
@@ -491,11 +473,6 @@ impl PmHost for Game<'_> {
         }
         1
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
-        rec::MapSource::Active(0)
-            .read(self.owner, |_, map| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle))
-            .unwrap_or_default()
-    }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
         rec::MapSource::Active(0)
             .read(self.owner, |_, map| {
@@ -520,26 +497,37 @@ impl PmHost for Game<'_> {
         })
         .unwrap_or(false)
     }
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
+    fn ground_point(&mut self, p: Ge3DPoint, surface: super::pm::GroundSurface) -> Ge3DPoint {
         crate::units::rec::MapSource::terrain(0)
-            .read(self.owner, |_, m| crate::terrain::ground::ground_point(&m.terrain, &p))
+            .read(self.owner, |w, m| {
+                let mut ground = crate::terrain::ground::ground_point(&m.terrain, &p);
+                if let super::pm::GroundSurface::Land { unit, cruise_altitude } = surface {
+                    if is_swimming_in(w, unit) {
+                        ground.z = cruise_altitude;
+                    }
+                }
+                ground
+            })
             .expect("terrain map")
     }
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
         crate::terrain::ground::published_slopes(self.owner, t, pitch, roll)
     }
-    fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
-        // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
-        crate::units::rec::MapSource::terrain(0)
-            .read(self.owner, |_, m| {
-                let [front, back, left, right] = *m.terrain.planes();
-                [left, right, front, back]
+    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+        rec::MapSource::Active(0)
+            .read(self.owner, |w, map| {
+                super::pm::clip_to_map(
+                    mv,
+                    io,
+                    |x, y| map.tile(i64::from(x), i64::from(y)).is_some(),
+                    || {
+                        let published = rec::MapSource::Published.select(w).expect("terrain map");
+                        let [front, back, left, right] = *published.terrain.planes();
+                        [left, right, front, back]
+                    },
+                )
             })
-            .expect("terrain map")
-    }
-    fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
-        // the descending plane's floor: the mesh's height at the point, 0 off its tiles
-        self.ground_point(Ge3DPoint::new(x, y, 0.0)).z
+            .unwrap_or_else(|| super::pm::undo_step(mv, io))
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];

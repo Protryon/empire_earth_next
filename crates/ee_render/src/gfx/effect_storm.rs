@@ -1,12 +1,6 @@
-//! The weather storms on the effects' records (`EEE3DStorm`, `EEE3DRain`, `EEE3DSnow`,
-//! `src/Empire Earth/Graphics Thread/EEE3DStorm.cpp`, `EEE3DRain.cpp`, `EEE3DSnow.cpp`): the storm's tiles, centre,
-//! move and bounds, the set-up's centre and radius, the drops and flakes (spawned over random tiles, falling, the
-//! flakes spinning and drifting), the rain's thunder timer, the respawn after a load, Load and Save. The tiles and the
-//! drops are a Rust value the record owns (`EeGfxEffectStorm::lists`, made on first use, freed with the record).
-//! The C++ keeps the sounds, the shared drop and flake models, the draws and every call into the world.
-//!
-//! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, the effects' random draws in the original's
-//! order and count, `lrintf` for `UMFloatToLong`.
+//! Rain and snow presentation. The simulation supplies the moving tiles.
+//! The legacy effect archive stores their positions alongside the drops,
+//! flakes, thunder timer and presentation parameters.
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
@@ -135,14 +129,10 @@ pub struct EeGfxStormDraws {
 
 /// The world a storm reads and calls into.
 pub trait StormHost {
-    /// the map has the tile (`GetTile`)
-    fn on_map(&mut self, x: i32, y: i32) -> bool;
     /// the tile is deep or shallow water (false off the map)
     fn is_water(&mut self, x: i32, y: i32) -> bool;
     /// the terrain mesh's `GetZ(x, y)`
     fn ground_z(&mut self, x: i32, y: i32) -> f32;
-    /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)`: the tile one step from `from` towards `to`
-    fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2];
 }
 
 pub trait RainHost: StormHost {
@@ -152,7 +142,8 @@ pub trait RainHost: StormHost {
 
 /// The storm's tiles over the given ones (the constructor; the record holds the other defaults).
 pub fn storm_new(lists: &mut EeGfxStormLists, tiles: &[[i32; 2]]) {
-    lists.tiles = tiles.to_vec();
+    lists.tiles.clear();
+    lists.tiles.extend_from_slice(tiles);
 }
 
 /// The rain's constructor: the first thunder within 2.25 s.
@@ -182,63 +173,6 @@ pub fn storm_center<H: StormHost>(r: &mut EeGfxEffectRecord, l: &EeGfxStormLists
     s.center_x = mean(sx, l.tiles.len());
     let z = host.ground_z(s.center_x, s.center_y);
     Some(Ge3DPoint { x: s.center_x as f32, y: s.center_y as f32, z })
-}
-
-/// Extends `b` (left, top, right, bottom) by a tile (`U2DRectangle::Extend`).
-fn extend(b: &mut [i32; 4], t: [i32; 2]) {
-    b[0] = b[0].min(t[0]);
-    b[2] = b[2].max(t[0]);
-    b[1] = b[1].min(t[1]);
-    b[3] = b[3].max(t[1]);
-}
-
-/// `EEE3DStorm::Move`: every tile one step towards its place around the new centre (one that would leave the map
-/// stays), the new centre, the tiles' bounds in `bounds` (left, top, right, bottom; from the old centre), the radius
-/// half the longer side; the point on the terrain at the centre for the C++'s `SetTransformation` (none and nothing
-/// changed without tiles).
-pub fn storm_move<H: StormHost>(
-    r: &mut EeGfxEffectRecord,
-    l: &mut EeGfxStormLists,
-    to: [i32; 2],
-    bounds: &mut [i32; 4],
-    host: &mut H,
-) -> Option<Ge3DPoint> {
-    if l.tiles.is_empty() {
-        return None;
-    }
-    let (cx, cy) = (r.storm.center_x, r.storm.center_y);
-    *bounds = [cx, cy, cx, cy];
-    let mut sx = 0i32;
-    let mut sy = 0i32;
-    for i in (0..l.tiles.len()).rev() {
-        let t = l.tiles[i];
-        let target = [to[0].wrapping_add(t[0].wrapping_sub(cx)), to[1].wrapping_add(t[1].wrapping_sub(cy))];
-        let next = host.step_toward(t, target);
-        if host.on_map(next[0], next[1]) {
-            l.tiles[i] = next;
-        }
-        sx = sx.wrapping_add(l.tiles[i][0]);
-        sy = sy.wrapping_add(l.tiles[i][1]);
-        extend(bounds, l.tiles[i]);
-    }
-    r.storm.center_y = mean(sy, l.tiles.len());
-    r.storm.center_x = mean(sx, l.tiles.len());
-    let z = host.ground_z(r.storm.center_x, r.storm.center_y);
-    let radius = (bounds[2].wrapping_sub(bounds[0]) / 2).max(bounds[3].wrapping_sub(bounds[1]) / 2);
-    r.bounding_radius = radius as f32;
-    Some(Ge3DPoint { x: r.storm.center_x as f32, y: r.storm.center_y as f32, z })
-}
-
-/// `EEE3DStorm::GetBounds`: the tiles' bounding box (false and `bounds` unchanged without tiles).
-pub fn storm_bounds(l: &EeGfxStormLists, bounds: &mut [i32; 4]) -> bool {
-    let Some(&last) = l.tiles.last() else {
-        return false;
-    };
-    *bounds = [last[0], last[1], last[0], last[1]];
-    for t in l.tiles[..l.tiles.len() - 1].iter().rev() {
-        extend(bounds, *t);
-    }
-    true
 }
 
 /// `SetUp` (the rain's and the snow's, one body): the tiles' mean as floats, the radius reaching the farthest tile
@@ -556,6 +490,48 @@ pub fn storm_draws(l: &EeGfxStormLists, out: &mut [EeGfxStormDraw]) {
     }
 }
 
+/// A weather effect can be omitted by graphics detail or retire before
+/// its storm. The legacy save still needs its geometry at the same handle.
+pub struct ArchivedStorm {
+    pub handle: u32,
+    pub graphic_id: i32,
+    pub rain: bool,
+    pub tiles: Vec<[i32; 2]>,
+    pub center: [i32; 2],
+    pub intensity: f32,
+    pub radius: f32,
+}
+
+impl ArchivedStorm {
+    pub(super) fn save<F: EffectFile>(self, file: &mut F) -> i32 {
+        use crate::gfx::effect_state::{save_3d, save_base};
+        let kind = if self.rain { EE_GFX_EFFECT_KIND_RAIN } else { EE_GFX_EFFECT_KIND_SNOW };
+        let mut record = EeGfxEffectRecord::new(kind);
+        record.handle = self.handle;
+        let [x, y] = self.center;
+        record.tile_x = x;
+        record.tile_y = y;
+        record.transformation.m[0][3] = x as f32;
+        record.transformation.m[1][3] = y as f32;
+        record.bounding_radius = self.radius;
+        record.storm.center_x = x;
+        record.storm.center_y = y;
+        record.storm.intensity = self.intensity;
+        record.storm.sustained = true;
+        let mut result = file.write_u32(kind as u32);
+        if result == OK {
+            result = save_base(&record, file, self.graphic_id, u32::MAX);
+        }
+        if result == OK {
+            result = save_3d(&record, file);
+        }
+        if result == OK {
+            result = save_storm(&record, &EeGfxStormLists { tiles: self.tiles, drops: Vec::new() }, file);
+        }
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,10 +546,6 @@ mod tests {
     }
 
     impl StormHost for World {
-        fn on_map(&mut self, x: i32, y: i32) -> bool {
-            self.calls.push('m');
-            (0..20).contains(&x) && (0..20).contains(&y)
-        }
         fn is_water(&mut self, x: i32, _y: i32) -> bool {
             self.calls.push('w');
             x == 7
@@ -581,10 +553,6 @@ mod tests {
         fn ground_z(&mut self, x: i32, y: i32) -> f32 {
             self.calls.push('z');
             (x + y) as f32
-        }
-        fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-            self.calls.push('s');
-            [from[0] + (to[0] - from[0]).signum(), from[1] + (to[1] - from[1]).signum()]
         }
     }
     impl RainHost for World {
@@ -664,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_center_and_bounds() {
+    fn defaults_and_center() {
         let (mut r, l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[4, 5], [6, 9], [2, 7]]);
         assert_eq!(r.storm.intensity, 1.0);
         assert_eq!(r.storm.duration, 5000);
@@ -672,33 +640,9 @@ mod tests {
         let p = storm_center(&mut r, &l, &mut w).unwrap();
         assert_eq!((r.storm.center_x, r.storm.center_y), (4, 7));
         assert_eq!(p, Ge3DPoint { x: 4.0, y: 7.0, z: 11.0 });
-        let mut b = [99; 4];
-        assert!(storm_bounds(&l, &mut b));
-        assert_eq!(b, [2, 5, 6, 9]);
         let empty = EeGfxStormLists::default();
-        assert!(!storm_bounds(&empty, &mut b));
-        assert_eq!(b, [2, 5, 6, 9]);
         assert!(storm_center(&mut r, &empty, &mut w).is_none());
         assert_eq!((r.storm.center_x, r.storm.center_y), (4, 7));
-    }
-
-    #[test]
-    fn move_steps_each_tile_once_and_keeps_tiles_on_the_map() {
-        let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_SNOW, &[[0, 0], [2, 0], [1, 2]]);
-        let mut w = World::default();
-        storm_center(&mut r, &l, &mut w);
-        assert_eq!((r.storm.center_x, r.storm.center_y), (1, 0));
-        let mut b = [0; 4];
-        // towards (-5, 3): x would leave the map for the first tile, which stays
-        let p = storm_move(&mut r, &mut l, [-5, 3], &mut b, &mut w).unwrap();
-        assert_eq!(l.tiles, vec![[0, 0], [1, 1], [0, 3]]);
-        // the bounds start at the old centre
-        assert_eq!(b, [0, 0, 1, 3]);
-        assert_eq!((r.storm.center_x, r.storm.center_y), (0, 1));
-        assert_eq!(r.bounding_radius, 1.0);
-        assert_eq!(p, Ge3DPoint { x: 0.0, y: 1.0, z: 1.0 });
-        let mut e = EeGfxStormLists::default();
-        assert!(storm_move(&mut r, &mut e, [3, 3], &mut b, &mut w).is_none());
     }
 
     #[test]

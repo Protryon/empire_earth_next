@@ -129,10 +129,10 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         }
     }
     fn letterbox_out() {
-        graphics_post(0x509, 3000);
+        graphics_post(0x509, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
     fn letterbox_in() {
-        graphics_post(0x508, 3000);
+        graphics_post(0x508, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
     fn fade_in() {
         graphics_post(0x506, 0);
@@ -155,13 +155,13 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = locked);
     }
     fn mouse_pointer(index: i32) {
-        ee_render::gfx::input_views::set_mouse_pointer(index);
+        crate::rts::mouse::with(|m| m.set_pointer(index));
     }
     fn center_mouse() {
         let win = g::get!(gGameWindow) as usize;
         let x = (window_size(win, false) / 2) as f32;
         let y = (window_size(win, true) / 2) as f32;
-        ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
+        crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
     }
 }
 
@@ -251,32 +251,23 @@ pub(crate) fn update_manager(
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
-    use ee_sim::scenario::{
-        entry,
-        round::{Schedule, Work},
-    };
-    let mut host = entry::begin_round::<Game>(manager, difficulty, view, owner, shared);
-    let mut schedule = Schedule::new(view.game_speed(), g_physics_saved().mTickSeconds);
-    loop {
-        let (work, capture) =
-            owner.update(std::panic::Location::caller(), |world| host.advance_round(world, &mut schedule));
-        capture.publish(&shared.recording);
-        match work {
-            Work::Dialog => present_dialog(owner, shared, view, manager),
-            Work::Camera => move_camera_to_start(owner, shared, manager),
-            Work::Trigger(trigger) => host.evaluate_trigger(&mut schedule, trigger),
-            Work::Timed(effect, cinematic) => host.execute_timed(effect, cinematic),
-            Work::Idle | Work::CompletedRound => break,
+    use ee_sim::scenario::{entry, round::RoundAction::*};
+    let mut round = entry::begin_round::<Game>(
+        manager,
+        difficulty,
+        view,
+        owner,
+        shared,
+        view.game_speed(),
+        g_physics_saved().mTickSeconds,
+    );
+    while let Some(action) = round.run() {
+        match action {
+            Advance => owner.update(std::panic::Location::caller(), |world| round.advance(world)),
+            Dialog => present_dialog(owner, shared, view, manager),
+            Camera => move_camera_to_start(owner, shared, manager),
+            CheckEnding(check) => owner.update(std::panic::Location::caller(), |world| check.apply(world)),
         }
-    }
-    let ending = owner.inspect(std::panic::Location::caller(), |world| {
-        world.scenario().manager(manager).expect("live manager").fields.mIsEndingCinematic
-    });
-    if ending && g::get!(gF4BE374) == 1. {
-        owner.update(std::panic::Location::caller(), |world| {
-            world.scenario_mut().manager_mut(manager).expect("live manager").fields.mIsEndingCinematic = false
-        });
-        ee_sim::scenario::cinematic::exit_cinematic(&mut host);
     }
 }
 
@@ -360,7 +351,8 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         sme_sound_path()
     }
     fn load_sound(path: &[u8]) -> (u32, u32) {
-        super::startup::load_sound(path, false)
+        // (the simulation's binding keeps the C++ out parameters: none is u32::MAX)
+        super::startup::load_sound(path, false).unwrap_or(super::startup::NO_SOUND)
     }
     fn chat_log(text: &[u8], color: u32) {
         wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);

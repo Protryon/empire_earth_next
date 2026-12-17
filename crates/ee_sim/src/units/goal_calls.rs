@@ -111,13 +111,7 @@ pub fn heal_in(
     )
 }
 pub fn patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, group: u64, target: u64) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::rust_goal::GOAL_PATROL, arg),
-        GoalAction::NewPatrol,
-        (group, target),
-        &mut EeUnitsGoalIo::default(),
-    )
+    GoalSeed::PatrolRoute { group, target }.allocate_for(owner, arg).expect("a patrol accepts absent targets")
 }
 pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> u64 {
     GoalSeed::Patrol.insert_in(world, arg).expect("an empty patrol needs no targets")
@@ -229,8 +223,28 @@ pub fn set_path_attempts_in(world: &mut crate::World, goal: u64, value: i32) {
     crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_in(world.goals_mut(), goal);
 }
 
-pub fn unload_transport_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadFields, (0, 0)) as u64
+/// The read-only GetGoalLocation used by command markers and displayed paths.
+/// Destination is a different operation and may tell the active group.
+pub fn visual_location_in(world: &crate::World, goal: u64) -> [f32; 3] {
+    use crate::world::GoalKind;
+    let tile = |(x, y)| world.map().and_then(|map| map.tile_location(x, y)).unwrap_or_default();
+    let record = super::goal_obj::GoalRecord::in_world(world, goal);
+    match record.kind {
+        Some(GoalKind::Location(value)) => value.location,
+        Some(GoalKind::Heal(_)) => crate::combat::goal_heal::current_location(record, [0; 3]).map(f32::from_bits),
+        Some(GoalKind::AttackGround(value)) => value.target.map(f32::from_bits),
+        Some(GoalKind::AttackUnit(value)) => value.location.map(f32::from_bits),
+        Some(GoalKind::Build(value)) => value.location,
+        Some(GoalKind::Gather(value)) => super::gather::location(*value),
+        Some(GoalKind::Load(value)) => value.destination,
+        Some(GoalKind::Unload(value)) => tile(value.destination()),
+        Some(GoalKind::Explore(value)) => tile(value.tile()),
+        Some(GoalKind::Calamity(value)) => value.goal_location_in(world),
+        Some(GoalKind::Patrol(value)) if value.target_handle() != 0 => {
+            super::unit_geom::position_of_in(world, value.target_handle())
+        }
+        _ => [0.; 3],
+    }
 }
 
 pub fn location_goal_of_in(world: &crate::World, goal: u64) -> EeUnitsLocationGoal {

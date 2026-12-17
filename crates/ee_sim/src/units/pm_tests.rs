@@ -110,6 +110,17 @@ impl World {
         self.units.len() as u64
     }
 
+    fn tile_of(&self, obj: u64) -> u64 {
+        let u = &self.units[obj as usize - 1];
+        tile_key(u.rts.mTileX as i32, u.rts.mTileY as i32)
+    }
+    fn tile(&self, x: i32, y: i32) -> u64 {
+        if self.tiles.contains_key(&(x, y)) {
+            tile_key(x, y)
+        } else {
+            0
+        }
+    }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
         let (x, y) = key_tile(tile);
         EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
@@ -234,32 +245,24 @@ impl PmHost for World {
             slope_penalty: u.class.slope_penalty,
         }
     }
-    fn waypoint_count(&mut self, obj: u64) -> i32 {
-        self.u(obj).waypoints.len() as i32
-    }
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
-        self.u(obj).waypoints.first().copied()
-    }
-    fn first_waypoint_z(&mut self, obj: u64) -> f32 {
-        self.u(obj).waypoints.first().map(|p| p.z).unwrap_or(0.0)
-    }
-    fn path_length(&mut self, obj: u64, io: &mut f32) {
+    fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg> {
         let u = self.u(obj);
         let l = Ge3DPoint { x: u.location.x(), y: u.location.y(), z: 0.0 };
-        if let Some(p) = u.waypoints.last() {
-            *io = l.distance_to(*p);
-        }
+        Some(RouteLeg {
+            location: u.location,
+            target: *u.waypoints.first()?,
+            count: u.waypoints.len() as i32,
+            remaining: l.distance_to(*u.waypoints.last()?),
+        })
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
         finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
+        on_ground.then(|| position(&self.u(obj).location))
     }
-    fn tile_of(&mut self, obj: u64) -> u64 {
-        let u = self.u(obj);
-        tile_key(u.rts.mTileX as i32, u.rts.mTileY as i32)
-    }
+
     fn motion_goal(&mut self, obj: u64) -> MotionGoal {
         let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
@@ -292,9 +295,6 @@ impl PmHost for World {
             radius: u.class.inner_collision_sphere,
         })
     }
-    fn is_swimming(&mut self, _obj: u64) -> bool {
-        false
-    }
     fn place_on_ground(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn height_at(&mut self, _obj: u64, p: Ge3DPoint) -> f32 {
         p.z
@@ -320,7 +320,7 @@ impl PmHost for World {
     fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
         PushInputs {
             motion: self.collision_motion(obj),
-            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.u(obj).waypoints[0]),
+            final_waypoint: self.waypoint_leg(obj).filter(|l| l.count == 1).map(|l| l.target),
             friendly: self.u(obj).player == self.u(other).player,
         }
     }
@@ -385,13 +385,7 @@ impl PmHost for World {
         }
         0
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
-        if self.tiles.contains_key(&(x, y)) {
-            tile_key(x, y)
-        } else {
-            0
-        }
-    }
+
     fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
         if tile == 0 {
@@ -413,17 +407,17 @@ impl PmHost for World {
     fn unbuilt_land_building(&mut self, _unit: u64) -> bool {
         false
     }
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
+    fn ground_point(&mut self, p: Ge3DPoint, _surface: GroundSurface) -> Ge3DPoint {
         Ge3DPoint { z: 0.0, ..p }
     }
     fn terrain_slopes(&mut self, _t: &GeTransformation, _pitch: bool, _roll: bool) -> (f32, f32) {
         (0.0, 0.0)
     }
-    fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
-        [Ge3DPlane::default(); 4]
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64 {
+        fall.resolve(at, |x, y| self.tile(x, y), |obj| self.tile_of(obj))
     }
-    fn mesh_ground(&mut self, _x: f32, _y: f32) -> f32 {
-        0.0
+    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+        clip_to_map(mv, io, |x, y| self.tile(x, y) != 0, || [Ge3DPlane::default(); 4])
     }
     fn adjust_dive_depth(&mut self, _obj: u64, _io: &mut Ge3DPoint) {}
     fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
@@ -553,6 +547,7 @@ fn only_step_zero_captures_flight_contact_before_dispatch() {
     let step = UnitStep::new(&mut world, handle, false);
     let StepStart::Movement(tick) = StepStart::prepare(step, Kind::Missile, 2) else { panic!("unexpected launch") };
     assert_eq!(tick.collision_period, 7);
+    assert_eq!(tick.detection_flags, 15);
     assert_eq!(tick.trample_min, 0.5);
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 0.);
     let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
@@ -1232,10 +1227,10 @@ fn collision_time_uses_post_animation_state_only_when_shuffle_started() {
     unit.complex.mAnimationTime = 91;
     unit.complex.mIsAnimationPaused = true;
     let (id, handle) = world.units_mut().insert(unit, true);
-    UnitStep::new(&mut world, handle, false).finish_push(false, 0.5);
+    assert!(UnitStep::new(&mut world, handle, false).finish_push(false, 0.5, false).is_none());
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (true, 91, 2.75));
-    UnitStep::new(&mut world, handle, false).finish_push(true, 0.25);
+    assert!(UnitStep::new(&mut world, handle, false).finish_push(true, 0.25, true).is_some());
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (false, 0, 3.0));
 }
@@ -1285,4 +1280,30 @@ fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll
     cx.mIsCollidable = 0;
     assert_eq!(UnitStep::new(&mut world, handle, false).after_motion(None), AfterMotion::Done);
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
+}
+
+#[test]
+fn waypoint_leg_keeps_the_height_and_length_from_the_same_route() {
+    let mut unit = crate::world::Unit::new(true);
+    assert!(RouteLeg::read(&unit).is_none());
+    unit.waypoints = Some(Box::default());
+    assert!(RouteLeg::read(&unit).is_none());
+    let route = unit.waypoints.as_mut().unwrap();
+    route.add([3., 4., 0.], [0.; 3]);
+    route.add([3., 4., 2.], [0.; 3]);
+    let leg = RouteLeg::read(&unit).unwrap();
+    unit.waypoints = None;
+    assert_eq!((leg.count, leg.target.z, leg.remaining), (2, 0., 7.));
+    assert!(RouteLeg::read(&unit).is_none());
+}
+
+#[test]
+fn falling_aircraft_keep_their_own_fallback_tile_and_descent_off_map() {
+    for (plane, expected) in [(Some(9), 9), (None, 7)] {
+        let mut at = Ge3DPoint::new(-0.5, 0.25, -0.2);
+        let fall = AircraftFall { plane, from: Ge3DPoint::new(0.25, 0.5, 0.1), moved: true };
+        let tile = fall.resolve(&mut at, |x, y| if (x, y) == (0, 0) { 7 } else { 0 }, |obj| obj);
+        assert_eq!(tile, expected);
+        assert_eq!((at.x, at.y, at.z), (0.25, 0.5, -0.2));
+    }
 }

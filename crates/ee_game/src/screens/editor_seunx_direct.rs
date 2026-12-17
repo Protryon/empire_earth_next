@@ -248,7 +248,7 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
             FILES.with(|l| {
                 let mut names = l.borrow_mut();
                 names.clear();
-                path.list_into(c"*.civ", &mut names);
+                let _ = path.list_into(c"*.civ", &mut names);
             });
         }
         EE_SCREENS_SEPX_FILES_COUNT => return Some(FILES.with(|l| l.borrow().names().len()) as i32),

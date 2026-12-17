@@ -156,7 +156,8 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
 
 #[test]
 fn the_helicopter_paths_to_its_landing_point() {
-    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_EXPLORE).cruise(3.0);
+    let mut h =
+        Mock::default().with_goal(5).with_goal_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8).cruise(3.0);
     helicopter_path(&mut h, 1, 2);
     assert_eq!(h.transport.landing, Some((2, [1.0, 2.0, 3.0])));
     assert_eq!(h.ground.path, Some((2, false)));

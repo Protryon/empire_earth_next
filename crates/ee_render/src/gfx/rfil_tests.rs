@@ -105,6 +105,7 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
         picked_ids: &ids,
         ghosts: &[],
         lines: &[],
+        graphics: None,
     };
     let data = record(&ClassNames::default(), &frame);
     assert!(std::ptr::eq(frame.shadow_at(selected[0]).unwrap(), &shadows[0]));
@@ -125,7 +126,7 @@ fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
     w.f32(0.25);
     w.f32(0.75);
     let mut expect = Writer::default();
-    let digest = shadow_digest(&mut expect, &shadow);
+    let digest = shadow_digest(None, &mut expect, &shadow);
     w.u64(digest);
     for _ in 0..5 {
         w.u32(0);

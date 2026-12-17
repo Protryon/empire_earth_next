@@ -7,6 +7,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
 use ee_base::random::RandomStream;
+use std::sync::Arc;
 
 pub struct TickStart {
     pub clock_ms: f32,
@@ -149,22 +150,27 @@ pub struct Weather {
 /// Timing for one playable tick. Only the clock and physics draws are
 /// available here. The driver runs reentrant gameplay between clock phases.
 #[must_use]
-pub struct PhysicsTick<'a> {
-    clock: &'a SessionClock,
-    random: &'a RandomStream,
+pub struct PhysicsTick {
+    clock: Arc<SessionClock>,
+    random: Arc<RandomStream>,
     pub clock_ms: f32,
 }
 
-impl<'a> PhysicsTick<'a> {
+impl PhysicsTick {
     pub const AREA_PERIOD_MS: f32 = 2000.0;
 
     /// Consume an owed tick before the driver processes active units.
-    pub fn begin(session: &'a crate::world::game_hooks::SharedWorld, start_ms: u32) -> Option<Self> {
+    pub fn begin(session: &crate::world::game_hooks::SharedWorld, start_ms: u32) -> Option<Self> {
         let start = session.clock.begin_tick(&session.random, start_ms)?;
         if start.game_over {
             return None;
         }
-        Some(Self { clock: &session.clock, random: &session.random, clock_ms: start.clock_ms })
+        Some(Self { clock: session.clock.clone(), random: session.random.clone(), clock_ms: start.clock_ms })
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn civilization_pending(&self) -> bool {
+        self.clock.saved().mCivTimerRuns
     }
 
     pub fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
@@ -190,7 +196,7 @@ impl<'a> PhysicsTick<'a> {
         if clock.mTimeOfDayRuns {
             self.clock.update(|s| s.mTimeOfDayStep = clock.mTimeOfDayStep);
         }
-        let (yaw, wind) = clock.advance_wind(yaw, self.random);
+        let (yaw, wind) = clock.advance_wind(yaw, &self.random);
         let time = clock.mGameTime as u32;
         let environment_ms = environment_due.is_some_and(|deadline| deadline <= time).then_some(time);
         Weather { daylight, yaw, wind, environment_ms }
@@ -220,6 +226,16 @@ impl<'a> PhysicsTick<'a> {
             }
         });
         due
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn elapsed(&self) -> f32 {
+        self.clock.saved().mTickTime
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn game_time(&self) -> u32 {
+        self.clock.saved().mGameTime as u32
     }
 
     /// Freeze the player sweep time only when that phase starts.

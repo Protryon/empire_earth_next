@@ -87,11 +87,11 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             0
         }
         Op::FxMouseX => {
-            c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().x;
+            c.f[0] = crate::rts::mouse::position().x;
             0
         }
         Op::FxMouseY => {
-            c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().y;
+            c.f[0] = crate::rts::mouse::position().y;
             0
         }
         Op::FxModifierState => (ee_base::input::system::keyboard_modifiers() & (1 | 2)) as i64,
@@ -485,6 +485,9 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
 pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use gc::records as rec;
     use EeSimDriverSed as O;
+    // (the text is the quick save's name, a call the unit tests do not make)
+    #[cfg(test)]
+    let _ = s;
 
     let r = match op {
         O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
@@ -503,13 +506,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             });
             0
         }
-        O::SpecFOpen => {
-            if p == 0 {
-                return Some(0);
-            }
-            let mode = std::ffi::CString::new(s.unwrap_or(&[])).unwrap_or_default();
-            ee_base::fs::FileHandle::from_raw(p).with(|f| f.as_file_mut().fopen(&mode)) as i64
-        }
         #[cfg(not(test))]
         O::PostAction => {
             crate::screens::actions_ffi::ee_screens_actions_post(p);
@@ -517,36 +513,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         }
         #[cfg(test)]
         O::PostAction => 0,
-        O::SpecNew => ee_base::fs::path_obj::spec_object_new().raw() as i64,
-        O::SpecSetDirectoryStartup => {
-            if p == 0 {
-                return Some(0);
-            }
-            let sub = s.unwrap_or(&[]);
-            ee_base::fs::FileHandle::from_raw(p).with(|file| {
-                if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-                    spec.directory.assign(&ee_base::ustring::startup_path(true));
-                    spec.directory.append_bytes(sub);
-                }
-            });
-            0
-        }
-        O::SpecSetFile => {
-            if p != 0 {
-                gc::server_direct::file_set_file(p, s.unwrap_or(&[]));
-            }
-            0
-        }
-        O::SpecOpenWrite => {
-            if p == 0 {
-                0
-            } else {
-                ee_base::fs::FileHandle::from_raw(p).open(2) as i64
-            }
-        }
         O::MouseSetPosition => {
             if !gc::globals::get!(gMouse).is_null() {
-                ee_render::gfx::input_views::restore_mouse_position(Ge2DPoint { x: f[0], y: f[1] });
+                crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
             }
             0
         }

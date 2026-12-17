@@ -129,6 +129,24 @@ fn points(tiles: Vec<(i64, i64)>) -> Vec<TilePoint> {
     tiles.into_iter().map(|(x, y)| TilePoint { x: x as i32, y: y as i32 }).collect()
 }
 
+/// The new goal reference and its traversal facts share the same unit
+/// generation. The previous goal can only be released outside this edit.
+pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, bool)> {
+    let id = world.units().id_of_handle(unit)?;
+    #[cfg(not(test))]
+    world.units_mut().add_holder(id);
+    let w = &*world;
+    let u = UnitView::from_world_id(w, id)?;
+    let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
+    let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
+    let (x, y) = u.tile_xy();
+    let continent = RegisteredManager::in_world(w)
+        .record()
+        .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
+        .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
+    Some((continent, !computer || transport))
+}
+
 impl TileWorld for PathServices<'_> {
     fn map_info(&self) -> (u64, i32) {
         rec::MapSource::Active(0).read(self.owner, |_, m| (m.as_handle(), m.size() as i32)).unwrap_or_default()
@@ -143,27 +161,6 @@ impl TileWorld for PathServices<'_> {
     }
     fn release_goal_unit(&mut self, unit: u64) {
         reference(self.owner, unit, false)
-    }
-    fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool) {
-        UnitStep::for_owner(self.owner, unit, |step| {
-            #[cfg(not(test))]
-            let step = {
-                let mut step = step;
-                step.retain();
-                step
-            };
-            let w = &*step.world;
-            let u = UnitView::from_world_id(w, step.key?)?;
-            let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
-            let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
-            let (x, y) = u.tile_xy();
-            let continent = RegisteredManager::in_world(w)
-                .record()
-                .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
-                .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
-            Some((continent, !computer || transport))
-        })
-        .unwrap_or_default()
     }
     fn unit_tiles(&self, unit: u64) -> Vec<TilePoint> {
         points(unit_tiles(self.owner, unit, 0.0, Some(MOVEMENT_SEA)))

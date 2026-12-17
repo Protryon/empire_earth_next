@@ -88,7 +88,7 @@ pub struct EeGeRastScreen {
 impl EeGeRastScreen {
     /// `GERScreenState(inScreen)`: a default viewport and fog, no surfaces, zero statistics, waiting for the vertical
     /// sync. The render states and the alpha reference the original left unset are 0.
-    fn new(screen: *mut c_void) -> EeGeRastScreen {
+    pub(crate) fn new(screen: *mut c_void) -> EeGeRastScreen {
         EeGeRastScreen {
             viewport: GeViewport::default(),
             fog: EeGeRastFog { color: WHITE, kind: 0, density: 1.0, start: 0.0, end: 1.0, scale: 1.0 },
@@ -143,13 +143,30 @@ pub trait RasterizerHost: Sync {
     fn lock_create(&self) -> usize;
     /// `TSScheduler::DestroyCriticalSection(lock)`.
     fn lock_destroy(&self, lock: usize);
-    /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status.
-    fn activate(&self, owner: usize) -> isize;
+    /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status and the screens it found valid
+    /// (`AddValidScreen`'s), in their order, as fresh screen records.
+    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>);
     /// `surface->Dereference()`.
     fn surface_release(&self, surface: usize);
     /// `texture->Dereference()` (GETexture's own).
     fn texture_dereference(&self, texture: usize);
 }
+
+/// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
+/// (`startup::tnl_rasterizer`) and finds it again by its address (`startup::game_rasterizer`).
+#[derive(Debug)]
+pub struct RasterizerRecord {
+    /// `mRust`.
+    pub rust: *mut EeGeRasterizer,
+    /// `mDX7`.
+    pub dx7: *mut RecordDx7,
+}
+
+/// The record's plug-in (the DX7 plug-in is not in the unit tests' build).
+#[cfg(not(test))]
+pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
+#[cfg(test)]
+pub type RecordDx7 = c_void;
 
 /// The game's objects: the name a `UString`, the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
 #[cfg(not(test))]
@@ -174,47 +191,24 @@ impl RasterizerHost for GameRasterizerHost {
             drop(unsafe { Box::from_raw(lock as *mut ee_base::ts::ReentrantMutex) });
         }
     }
-    fn activate(&self, owner: usize) -> isize {
-        // SAFETY: `owner` is a `GERasterizer` record: the Rust rasterizer, then the DX7 one (lle/GERasterizer.h)
-        unsafe {
-            let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
-            if dx7.is_null() {
-                0
-            } else {
-                crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
-            }
-        }
+    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
+        let Some(game) = crate::ge::startup::game_rasterizer(owner).filter(|g| !g.dx7.is_null()) else {
+            return (0, Vec::new());
+        };
+        // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
+        let (status, screens) = unsafe { crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(game.dx7) };
+        (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
     fn surface_release(&self, surface: usize) {
         // SAFETY: a surface a screen record holds referenced
-        unsafe { crate::ge::cppobj::release(surface) }
+        let shared = unsafe { crate::ge::cppobj::Shared::from_handle(surface) };
+        shared.expect("a surface").release();
     }
     fn texture_dereference(&self, texture: usize) {
         // SAFETY: the texture a screen record holds referenced
-        unsafe { crate::ge::texobj_tex::EeGeTexture::dereference(crate::ge::cppobj::counted(texture)) }
+        let shell = unsafe { crate::ge::cppobj::TextureShell::from_handle(texture) };
+        shell.expect("a texture").dereference();
     }
-}
-
-/// A field of the rasterizer (`ee_ge_rast_get`/`ee_ge_rast_set`). Floats cross as their bits.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeRastVal {
-    /// `mAmbientIntensity` (bits; read only: `SetAmbientIntensity` sets it).
-    AmbientIntensity = 1,
-    /// `mCulling` (read only: `SetCulling` sets it).
-    Culling,
-    /// `mIsPolyAreaProfiling`.
-    IsPolyAreaProfiling,
-    /// `mIsActivated` (read only).
-    IsActivated,
-    /// `mName`: the C++ `UString*` (read only).
-    Name,
-    /// `mScreenStates.size()` (read only).
-    ScreenCount,
-    /// `mScreenID`.
-    ScreenId,
-    /// `mDrawingAccess` (read only).
-    DrawingAccess,
 }
 
 /// A render state of one screen (`EeGeRastScreen::set_state`): the base's setters.
@@ -371,16 +365,14 @@ impl EeGeRasterizer {
         })
     }
 
-    /// `Activate()`: the plug-in's `ActivateRasterizer`, then activated (and the active rasterizer) on success.
-    ///
-    /// # Safety
-    /// `p` is live and not borrowed: the plug-in's activation reaches the rasterizer again.
-    pub unsafe fn activate(p: *mut Self) -> isize {
-        let (host, owner) = ((*p).host, (*p).owner);
-        let result = host.activate(owner);
+    /// `Activate()`: the plug-in's `ActivateRasterizer`, its valid screens added, then activated (and the active
+    /// rasterizer) on success.
+    pub fn activate(&mut self) -> isize {
+        let (result, screens) = self.host.activate(self.owner);
+        self.screens.extend(screens.into_iter().map(Box::new));
         let activated = result == ERROR_OK;
-        (*p).is_activated = activated;
-        ACTIVE.store(if activated { owner } else { 0 }, Ordering::SeqCst);
+        self.is_activated = activated;
+        ACTIVE.store(if activated { self.owner } else { 0 }, Ordering::SeqCst);
         result
     }
 
@@ -464,10 +456,6 @@ impl EeGeRasterizer {
     pub fn screen_mut(&mut self, screen: u32) -> &mut EeGeRastScreen {
         &mut self.screens[screen as usize]
     }
-
-    pub(crate) fn add_screen(&mut self, screen: *mut c_void) {
-        self.screens.push(Box::new(EeGeRastScreen::new(screen)));
-    }
 }
 
 impl Drop for EeGeRasterizer {
@@ -476,38 +464,6 @@ impl Drop for EeGeRasterizer {
     fn drop(&mut self) {
         self.host.lock_destroy(self.drawing_access);
         self.host.name_delete(self.name);
-    }
-}
-
-/// A field read (the header's accessors).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastVal) -> isize {
-    let r = &*p;
-    match field {
-        EeGeRastVal::AmbientIntensity => r.ambient_intensity.to_bits() as isize,
-        EeGeRastVal::Culling => r.culling as isize,
-        EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling as isize,
-        EeGeRastVal::IsActivated => r.is_activated as isize,
-        EeGeRastVal::Name => r.name as isize,
-        EeGeRastVal::ScreenCount => r.screens.len() as isize,
-        EeGeRastVal::ScreenId => r.screen_id as isize,
-        EeGeRastVal::DrawingAccess => r.drawing_access as isize,
-    }
-}
-
-/// A field write (`SetPolyAreaProfiling`, `SetScreenID`, the base's `SetCulling`); the read-only fields are ignored.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: isize) {
-    let r = &mut *p;
-    match field {
-        EeGeRastVal::Culling => r.culling = value as u32,
-        EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling = value != 0,
-        EeGeRastVal::ScreenId => r.screen_id = value as u32,
-        _ => {}
     }
 }
 
@@ -556,7 +512,7 @@ pub fn active() -> *mut c_void {
 }
 
 /// `GERasterizer::SetActiveRasterizer(inRasterizer)` (the plug-in's activation).
-pub fn ee_ge_rast_set_active(rasterizer: *mut c_void) {
+pub fn set_active(rasterizer: *mut c_void) {
     ACTIVE.store(rasterizer as usize, Ordering::SeqCst);
 }
 

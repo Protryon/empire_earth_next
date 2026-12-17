@@ -18,7 +18,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use crate::net::msgmgr::{File, Host as ManagerCalls, MsgMgr, BLOCK};
+use ee_base::fs;
+
+use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, BLOCK};
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
 use crate::net::rlock::RLock;
@@ -100,7 +102,7 @@ pub trait ServerHost: QHost {
     fn wait_any_real(&self, events: &[&Self::Event], timeout: u32) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(PLAT_PRIORITY_TIME_CRITICAL)`
+    /// `SetPriority(TimeCritical)`
     fn thread_priority(&self, t: &Self::Thread);
     /// `PlatSleep(ms)`
     fn sleep(&self, ms: u32);
@@ -111,7 +113,7 @@ pub trait ServerHost: QHost {
     /// `SIM_MODE` (TEST ONLY: the headless simulation's physics thread sends the ticks)
     fn sim_mode(&self) -> bool;
     /// The message manager's calls out that leave the server (NESynchronousServer::MessageManagerHost's)
-    fn manager(&self) -> &dyn ManagerHost;
+    fn manager(&self) -> &dyn ManagerHost<File = Self::File>;
 
     /// `NEProtocol::GetCount()`
     fn protocol_count(&self) -> u32;
@@ -178,6 +180,8 @@ pub trait ServerHost: QHost {
 /// The message manager's calls out that leave the server (`msgmgr::Host` but the server's own fields, which
 /// [`Back`] answers): the messages, the protocol server, the game and the transfer files.
 pub trait ManagerHost {
+    /// A transfer's file (`FSFileSpec*`): the spec queued and the manager's own copy of it.
+    type File;
     fn msg_reference(&self, m: Msg);
     fn msg_dereference(&self, m: Msg);
     fn msg_type(&self, m: Msg) -> u8;
@@ -200,17 +204,17 @@ pub trait ManagerHost {
     /// An `NEMXferMessage` sent to `slot`: whether it went
     fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool;
     /// A copy of the transfer's `FSFileSpec`
-    fn file_clone(&self, spec: usize) -> File;
-    fn file_free(&self, f: File);
-    fn file_is_open(&self, f: File) -> bool;
+    fn file_clone(&self, spec: Self::File) -> Self::File;
+    fn file_free(&self, f: Self::File);
+    fn file_is_open(&self, f: Self::File) -> bool;
     /// `Open(kFileAccessRead) == kErrorOK`
-    fn file_open(&self, f: File) -> bool;
-    fn file_close(&self, f: File);
-    fn file_length(&self, f: File) -> u32;
+    fn file_open(&self, f: Self::File) -> bool;
+    fn file_close(&self, f: Self::File);
+    fn file_length(&self, f: Self::File) -> u32;
     /// One block read: its size, `None` when the read failed
-    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32>;
+    fn file_read(&self, f: Self::File, buf: &mut [u8; BLOCK]) -> Option<u32>;
     /// The file's name (at most 512 bytes)
-    fn file_name(&self, f: File) -> Vec<u8>;
+    fn file_name(&self, f: Self::File) -> Vec<u8>;
 }
 
 /// A weak pointer back to the server for the objects it owns (it frees them first)
@@ -226,6 +230,7 @@ impl<H: ServerHost> Back<H> {
 
 /// The message manager's calls out: the server's fields here, the rest the host's [`ManagerHost`]
 impl<H: ServerHost> ManagerCalls for Back<H> {
+    type File = H::File;
     fn msg_reference(&self, m: Msg) {
         self.s().host.manager().msg_reference(m)
     }
@@ -293,28 +298,28 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
         self.s().host.manager().xfer_send(slot, status, data)
     }
-    fn file_clone(&self, spec: usize) -> File {
+    fn file_clone(&self, spec: H::File) -> H::File {
         self.s().host.manager().file_clone(spec)
     }
-    fn file_free(&self, f: File) {
+    fn file_free(&self, f: H::File) {
         self.s().host.manager().file_free(f)
     }
-    fn file_is_open(&self, f: File) -> bool {
+    fn file_is_open(&self, f: H::File) -> bool {
         self.s().host.manager().file_is_open(f)
     }
-    fn file_open(&self, f: File) -> bool {
+    fn file_open(&self, f: H::File) -> bool {
         self.s().host.manager().file_open(f)
     }
-    fn file_close(&self, f: File) {
+    fn file_close(&self, f: H::File) {
         self.s().host.manager().file_close(f)
     }
-    fn file_length(&self, f: File) -> u32 {
+    fn file_length(&self, f: H::File) -> u32 {
         self.s().host.manager().file_length(f)
     }
-    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32> {
+    fn file_read(&self, f: H::File, buf: &mut [u8; BLOCK]) -> Option<u32> {
         self.s().host.manager().file_read(f, buf)
     }
-    fn file_name(&self, f: File) -> Vec<u8> {
+    fn file_name(&self, f: H::File) -> Vec<u8> {
         self.s().host.manager().file_name(f)
     }
 }
@@ -415,6 +420,7 @@ impl<H: ServerHost> TuneHost for Back<H> {
 impl<H: ServerHost> QHost for Back<H> {
     type Event = H::Event;
     type Thread = H::Thread;
+    type File = H::File;
     fn time(&self) -> u32 {
         self.s().host.time()
     }
@@ -472,28 +478,28 @@ impl<H: ServerHost> QHost for Back<H> {
         self.s().record_playback_callback(m);
         0
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+    fn file_create(&self, f: H::File) -> fs::Result<()> {
         self.s().host.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+    fn file_delete(&self, f: H::File) -> fs::Result<()> {
         self.s().host.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+    fn file_open(&self, f: H::File, access: FileAccess) -> fs::Result<()> {
         self.s().host.file_open(f, access)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: H::File) {
         self.s().host.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
+    fn file_write(&self, f: H::File, data: &[u8]) -> fs::Result<()> {
         self.s().host.file_write(f, data)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+    fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
         self.s().host.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
+    fn file_read_u32(&self, f: H::File, value: &mut u32) -> fs::Result<()> {
         self.s().host.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
+    fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<()> {
         self.s().host.file_read(f, buf)
     }
 }
@@ -1488,16 +1494,12 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    /// XferFileToClient: a file transfer queued to a client's slot, the transfer thread woken
-    pub fn xfer_file_to_client(&self, spec: usize, user_data: u32, slot: u8, id: &mut u32) -> bool {
-        match self.mm().add_xfer(spec, user_data, slot) {
-            Some(x) => {
-                *id = x;
-                self.signal(EV_XFER_STUFF_WAITING);
-                true
-            }
-            None => false,
-        }
+    /// XferFileToClient: a file transfer queued to a client's slot, the transfer thread woken; the transfer's id
+    /// (None: the slot takes no transfer)
+    pub fn xfer_file_to_client(&self, spec: H::File, user_data: u32, slot: u8) -> Option<u32> {
+        let id = self.mm().add_xfer(spec, user_data, slot)?;
+        self.signal(EV_XFER_STUFF_WAITING);
+        Some(id)
     }
 
     /// The main thread ("CommMain"): the game started, paused, unpaused and stopped; the clients' packets read; a
@@ -1824,7 +1826,8 @@ mod owned_message_tests {
             })
         };
         let closed = crate::net::ffi_server::ServerId::from_raw(usize::MAX).unwrap();
-        closed.enqueue_owned(message(), 15000, 12);
+        // the closed server refuses it, and the refused message is released
+        assert_eq!(closed.enqueue_owned(message(), 15000, 12), Err(crate::net::NetError::Gone));
         assert_eq!(RELEASES.load(SeqCst), 1);
         drop(QueuedMessage::Owned(message()));
         assert_eq!(RELEASES.load(SeqCst), 2);

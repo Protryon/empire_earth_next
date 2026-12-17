@@ -1,7 +1,7 @@
 //! One active calamity's numbers and their saved form (`src/Empire Earth/Calamities/EECalamity.cpp`).
 //!
 //! [`EeCalamityFields`] is the record `EECalamity` derives from: its plain members with their C++ names and types.
-//! The linked members stay with the game and are streamed by CalamityFile. Scalar fields keep
+//! The simulation owns construction and release order. CalamityFile streams the links. Scalar fields keep
 //! their original widths, and the first file error terminates either direction of transfer.
 
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
@@ -68,18 +68,124 @@ pub struct EeCalamityTile {
 
 /// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
 /// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
-/// `FSLoadVector` did) and the remembered tile. The calamity itself is Rust-made (ee_game gamecpp calamity_objects.rs
-/// `calamity_new`, `calamity_delete`).
+/// `FSLoadVector` did) and the remembered tile. See [`CalamityHead::empty`].
 #[derive(Debug)]
 pub struct EeCalamityTail {
     pub mEffectGeneration: Vec<i32>,
     pub mTilePlaceHolder1: EeCalamityTile,
 }
 
+use crate::world::heads::CalamityHead;
+
+impl CalamityHead {
+    /// Before repair a saved calamity owns only its records, with no live
+    /// references to units, sounds or loaded class media.
+    pub fn empty() -> Self {
+        use core::ptr::null_mut as null;
+        let mut fields = EeCalamityFields::default();
+        reset(&mut fields);
+        Self {
+            fields,
+            links: EeCalamityLinks {
+                mTargetUnit: null(),
+                mCasterUnit: null(),
+                mClass: null(),
+                mSound: null(),
+                mSecondarySound: null(),
+                mEffectHandle: Default::default(),
+                mRectangle: Default::default(),
+                mTargetLocation: Default::default(),
+                mShakeLocation: Default::default(),
+            },
+            tail: EeCalamityTail { mEffectGeneration: vec![0; 6], mTilePlaceHolder1: EeCalamityTile::default() },
+        }
+    }
+
+    /// Hand off a stable address to the active list or a save-file reader.
+    /// The game bridge recovers this allocation exactly once on deletion.
+    pub fn publish(self) -> usize {
+        Box::into_raw(Box::new(self)).expose_provenance()
+    }
+}
+
 use super::calamity_class as cc;
 use super::calamity_class::{ClassKey, ClassSnapshot};
 use ee_base::math::types::Ge3DPoint;
 use std::sync::{Arc, RwLock};
+
+/// Sound and class media can be released by the game. Releasing a unit can
+/// run its final class action, so read the next link only after it returns.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Destruction {
+    #[default]
+    Sounds,
+    Media,
+    Target,
+    Caster,
+    Finish,
+    Done,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Release {
+    StopSounds,
+    Media { class: usize, caster: u64 },
+    Unit(u64),
+    ReleaseSounds,
+}
+
+impl Destruction {
+    pub fn advance(&mut self, fields: &EeCalamityFields, links: &mut EeCalamityLinks) -> Option<Release> {
+        loop {
+            match *self {
+                Self::Sounds => {
+                    *self = Self::Media;
+                    return Some(Release::StopSounds);
+                }
+                Self::Media => {
+                    *self = Self::Target;
+                    // A loaded copy with a caster ID but no live caster did
+                    // not acquire any class assets.
+                    if fields.mOriginatingUnitID == u32::MAX || !links.mCasterUnit.is_null() {
+                        return Some(Release::Media {
+                            class: links.mClass.addr(),
+                            caster: links.mCasterUnit.addr() as u64,
+                        });
+                    }
+                }
+                Self::Target => {
+                    *self = Self::Caster;
+                    links.mClass = core::ptr::null_mut();
+                    if !links.mTargetUnit.is_null() {
+                        return Some(Release::Unit(links.mTargetUnit.addr() as u64));
+                    }
+                }
+                Self::Caster => {
+                    *self = Self::Finish;
+                    links.mTargetUnit = core::ptr::null_mut();
+                    if !links.mCasterUnit.is_null() {
+                        return Some(Release::Unit(links.mCasterUnit.addr() as u64));
+                    }
+                }
+                Self::Finish => {
+                    *self = Self::Done;
+                    links.mCasterUnit = core::ptr::null_mut();
+                    return Some(Release::ReleaseSounds);
+                }
+                Self::Done => return None,
+            }
+        }
+    }
+}
+
+pub fn media_player(world: &crate::World, caster: u64) -> u64 {
+    let player = if caster == 0 {
+        crate::ids::PlayerId::new(0)
+    } else {
+        world.units().get_by_handle(caster).and_then(|unit| unit.rts.mPlayer)
+    };
+    player.map_or(0, |id| world.player_handle(id))
+}
 
 /// Database and unit IDs as received from a goal or scenario command.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,8 +251,51 @@ impl CastOrder {
             return false;
         };
         let cast = classes.get(self.class as usize).copied().flatten().and_then(|class| self.resolve(world, class));
-        world.start_calamity(CalamityStart { order: self, classes, cast });
+        let start = CalamityStart { order: self, classes, cast };
+        let db = world.shared.environment.calamities.clone();
+        use super::calamity_update::kind;
+        // Special orders have no startup assets, helpers or effects. Their
+        // first gameplay action occurs on Update. The observer only writes
+        // CALT/CALS/CALK/CALC, after the caller finishes paying for the cast.
+        if let Some((row, _, _)) = start.request(&db) {
+            let class = start.classes[row as usize].unwrap();
+            if matches!(class.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
+                debug_assert!(class.assets().next().is_none());
+                let prepared = start.begin(world).expect("resolved special order").bind_target(world);
+                let active = prepared.activate_special(&db);
+                if db.recording.active() {
+                    world.observe_calamity(CastObservation { start, active: Some(active) });
+                }
+            } else {
+                world.start_calamity(start);
+            }
+        } else if db.recording.active() {
+            world.observe_calamity(CastObservation { start, active: None });
+        }
         cast.is_some()
+    }
+}
+
+/// An already committed special order or a rejected cast. The observer
+/// cannot register or remove a cast.
+#[derive(Debug, PartialEq)]
+pub struct CastObservation {
+    start: CalamityStart,
+    active: Option<(usize, u32)>,
+}
+
+impl CastObservation {
+    pub fn active(&self, db: &Calamities) -> Option<(usize, u32)> {
+        self.start.request(db)?;
+        self.active
+    }
+    pub fn record_start(&self, db: &Calamities, fields: &EeCalamityFields) {
+        if let Some((row, _, _)) = self.start.request(db) {
+            db.record_start(self.start.classes[row as usize].as_ref().unwrap(), fields, true);
+        }
+    }
+    pub fn finish(self, db: &Calamities) {
+        self.start.finish(db);
     }
 }
 
@@ -187,6 +336,154 @@ impl CalamityStart {
     }
 }
 
+/// The caster is held before loading media. A media load can touch unit
+/// records, so bind the target and sample its tile only after it returns.
+#[must_use]
+pub struct CastMedia<'a> {
+    start: &'a CalamityStart,
+    destination: Destination,
+    pub row: u32,
+    pub class: u64,
+    pub player: u64,
+    head: Box<CalamityHead>,
+}
+
+/// Plain state for the new instance, including the units it now owns.
+/// A contagion helper is constructed before assigning the casting player.
+#[must_use]
+pub struct PreparedCast<'a> {
+    start: &'a CalamityStart,
+    class: &'a ClassSnapshot,
+    head: Box<CalamityHead>,
+    pub create_helper: bool,
+}
+
+impl CalamityStart {
+    pub fn begin(&self, world: &mut crate::World) -> Option<CastMedia<'_>> {
+        let (row, class, request) = self.request(&world.shared.environment.calamities)?;
+        // Validate both generations before taking ownership of either.
+        if let Destination::Unit(id) = request.target {
+            world.units().get(id).expect("synchronous calamity target");
+        }
+        let mut head = Box::new(CalamityHead::empty());
+        let caster = if let Some(id) = request.caster {
+            world.units_mut().add_holder(id).expect("synchronous calamity caster");
+            let u = world.units().get(id).unwrap();
+            head.fields.mOriginatingUnitID = u.rts.mUnitID;
+            u.as_handle()
+        } else {
+            0
+        };
+        let player = media_player(world, caster);
+        head.links.mClass = std::ptr::with_exposed_provenance_mut(class as usize);
+        head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(caster as usize);
+        Some(CastMedia { start: self, destination: request.target, row, class, player, head })
+    }
+}
+
+impl<'a> CastMedia<'a> {
+    pub fn bind_target(self, world: &mut crate::World) -> PreparedCast<'a> {
+        let (row, _, _) =
+            self.start.request(&world.shared.environment.calamities).expect("cast resumed in its issuing session");
+        let class = self.start.classes[row as usize].as_ref().unwrap();
+        let mut head = self.head;
+        let fields = &mut head.fields;
+        let mut state = cc::EeCalamityReset::default();
+        let (target, at) = match self.destination {
+            Destination::Global => (0, Ge3DPoint::default()),
+            Destination::Location(at) => (0, at),
+            Destination::Unit(id) => {
+                world.units_mut().add_holder(id).expect("synchronous calamity target");
+                let u = world.units().get(id).unwrap();
+                fields.mHasTargetUnit = true;
+                fields.mTargetUnitID = u.rts.mUnitID;
+                state.has_target = true;
+                if let Some(parent) = u.unit.mComplexUnit.and_then(|key| world.units().get(key)) {
+                    state.target_tile_x = parent.rts.mTileX;
+                    state.target_tile_y = parent.rts.mTileY;
+                    state.target_hit_points = parent.unit.mHitPoints;
+                }
+                (u.as_handle(), Ge3DPoint::new(u.rts.mTileX as f32, u.rts.mTileY as f32, 0.))
+            }
+        };
+        cc::reset(class.kind, &mut state);
+        fields.mBoolPlaceHolder1 = state.bool1;
+        fields.mBoolPlaceHolder2 = state.bool2;
+        fields.mFloatPlaceHolder1 = state.float1;
+        fields.mIntPlaceHolder1 = state.int1;
+        fields.mIntPlaceHolder2 = state.int2;
+        head.links.mTargetUnit = std::ptr::with_exposed_provenance_mut(target as usize);
+        head.links.mTargetLocation = at;
+        head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: state.tile_x as u32, mY: state.tile_y as u32 };
+        PreparedCast { start: self.start, class, head, create_helper: state.create_helper }
+    }
+}
+
+/// A helper, if requested, must see the new object before the player is
+/// installed. Publishing the address does not register it as active.
+#[must_use]
+pub struct PublishedCast<'a> {
+    start: &'a CalamityStart,
+    class: &'a ClassSnapshot,
+    handle: usize,
+    helper_target: Option<usize>,
+}
+
+impl<'a> PreparedCast<'a> {
+    pub fn publish(self) -> PublishedCast<'a> {
+        let helper_target = self.create_helper.then_some(self.head.links.mTargetUnit.addr());
+        let handle = Box::into_raw(self.head).expose_provenance();
+        PublishedCast { start: self.start, class: self.class, handle, helper_target }
+    }
+
+    fn activate_special(mut self, db: &Calamities) -> (usize, u32) {
+        debug_assert!(!self.create_helper);
+        self.head.fields.mPlayerNumber = self.start.order.player;
+        let handle = Box::into_raw(self.head).expose_provenance();
+        let slot = db.activate(handle, self.class);
+        (handle, slot)
+    }
+}
+
+impl PublishedCast<'_> {
+    pub fn handle(&self) -> usize {
+        self.handle
+    }
+    pub fn helper_target(&self) -> Option<usize> {
+        self.helper_target
+    }
+    pub fn initialize(&self, fields: &mut EeCalamityFields, helper: Option<i32>) {
+        assert_eq!(self.helper_target.is_some(), helper.is_some());
+        if let Some(id) = helper {
+            fields.mIntPlaceHolder1 = id;
+        }
+        fields.mPlayerNumber = self.start.order.player;
+    }
+    /// CALT precedes CALS. Only a successful start becomes visible to the
+    /// active list and receives a CALK save slot. CALC follows either cleanup.
+    pub fn register(self, db: &Calamities, fields: &EeCalamityFields, started: bool) -> Option<u32> {
+        self.start.request(db).expect("cast completed in its issuing session");
+        db.record_start(self.class, fields, started);
+        started.then(|| db.activate(self.handle, self.class))
+    }
+}
+
+impl Calamities {
+    fn record_start(&self, class: &ClassSnapshot, fields: &EeCalamityFields, started: bool) {
+        if self.recording.active() {
+            let mut r = super::capture_rec::Bytes::default();
+            r.i32(class.kind.into()).u32(fields.mPlayerNumber).f32(fields.mTimeAlive).u32(u32::from(started));
+            self.recording.commit(super::capture_rec::tag(b"CALS"), &r.0);
+        }
+    }
+    fn activate(&self, handle: usize, class: &ClassSnapshot) -> u32 {
+        let mut active = self.active.write().unwrap();
+        let slot = active.len();
+        active.push((handle, class.kind));
+        slot as u32
+    }
+}
+
 /// World-owned class database and active instances. No game code runs under either lock.
 #[derive(Debug, Default)]
 pub struct Calamities {
@@ -197,7 +494,84 @@ pub struct Calamities {
     active: RwLock<Vec<(usize, i32)>>,
 }
 
+/// Walk the live list in insertion order. A class update can add another
+/// instance and retiring one shifts the next instance into the same slot.
+pub struct CalamityTick {
+    db: Arc<Calamities>,
+    slot: usize,
+    elapsed: f32,
+}
+
+pub struct ActiveCast<'a> {
+    tick: &'a mut CalamityTick,
+    kind: i32,
+    pub handle: usize,
+}
+
+#[must_use]
+pub struct Retirement<'a> {
+    tick: &'a mut CalamityTick,
+}
+
+impl CalamityTick {
+    pub fn begin(db: &Arc<Calamities>, elapsed: f32) -> Self {
+        Self { db: db.clone(), slot: 0, elapsed }
+    }
+
+    pub fn current(&mut self) -> Option<ActiveCast<'_>> {
+        let (handle, kind) = self.db.active.read().unwrap().get(self.slot).copied()?;
+        Some(ActiveCast { tick: self, kind, handle })
+    }
+}
+
+impl<'a> ActiveCast<'a> {
+    pub fn slot(&self) -> u32 {
+        self.tick.slot as u32
+    }
+
+    /// Record the same post-update fields used by save capture. The stop
+    /// callback must still see the active entry until destruction finishes.
+    pub fn updated(self, before: f32, fields: &EeCalamityFields, lifetime: f32, status: i32) -> Option<Retirement<'a>> {
+        let recording = &self.tick.db.recording;
+        if recording.active() {
+            let mut r = super::capture_rec::Bytes::default();
+            r.i32(self.kind.into())
+                .u32(fields.mPlayerNumber)
+                .f32(before)
+                .f32(self.tick.elapsed)
+                .f32(fields.mTimeAlive)
+                .f32(lifetime)
+                .i32(status.into());
+            recording.commit(super::capture_rec::tag(b"CALU"), &r.0);
+        }
+        if status == 7 {
+            Some(Retirement { tick: self.tick })
+        } else {
+            self.tick.slot += 1;
+            None
+        }
+    }
+}
+
+impl Retirement<'_> {
+    pub fn handle(&self) -> usize {
+        self.tick.db.active_handle(self.tick.slot).expect("active calamity")
+    }
+
+    pub fn finish(self) {
+        self.tick.db.remove_active(self.tick.slot);
+    }
+}
+
 impl Calamities {
+    /// Save formats before 0.30 did not restore contagion helpers.
+    pub fn restore(&self, handle: usize, kind: i32, version: (u32, u32)) {
+        use super::calamity_update::kind::{FIRE, LEPROSY, PLAGUE};
+        if version >= (0, 30) || !matches!(kind, PLAGUE | LEPROSY | FIRE) {
+            self.add_active(handle, kind);
+        }
+    }
+
     pub fn loaded(&self) -> bool {
         self.classes.read().unwrap().is_some()
     }

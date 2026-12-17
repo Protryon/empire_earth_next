@@ -1,0 +1,188 @@
+# One authoritative simulation tick
+
+Decision on 2026-12-17, following the [borrowed World pivot](ee-sim-ownership-pivot.md).
+This broadens the work after round 125. Keep the borrowed phases. Prioritize
+complete gameplay decisions and proof that a standalone runner can execute them.
+See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
+for existing contracts. This document describes the target and migration order.
+
+## Why the boundary matters
+
+At rust revision `59593393fe`, the dependency direction is correct. The
+`ee_sim` library depends on base and data, and has no game or rendering crate
+dependency. The current [ee-sim executable](../../crates/ee_game/src/bin/ee_sim.rs)
+calls `ee_game::run_sim`. [Game physics](../../crates/ee_game/src/physics.rs)
+orders the gameplay phases. The [replay fixture](../../crates/ee_sim/tests/physics_replay.rs)
+drives a subset and introduces synthetic income and fire. Existing captures
+exercise the integrated game. None of these alone proves independent execution.
+
+Given the same initial state, versioned content and ordered inputs, two sessions
+must produce identical authoritative state and ordered gameplay events after
+each tick. Rendering, audio, logging, wall time and the order in which other
+sessions run must have no influence. A value that affects tomorrow's tick
+belongs to simulation state or to the recorded input contract.
+
+The interface below is a sketch. The existing session and adapters remain
+during migration.
+
+```rust
+impl Simulation {
+    pub fn new(config: SimulationConfig) -> Self;
+    pub fn tick(&mut self, inputs: &TickInputs, outputs: &mut TickOutputs);
+    pub fn checksum(&self) -> Checksum;
+    pub fn save(&self) -> SimulationSave;
+    pub fn restore(save: SimulationSave) -> Self;
+    pub fn snapshot(&self) -> RenderSnapshot;
+}
+```
+
+The game owns the session. The simulation exclusively borrows its world,
+clock, gameplay RNG, pending work and environment. It may share immutable
+content. Use narrower borrows within each phase. A component that can acquire
+the store or invoke arbitrary host code permits hidden state changes. Keep
+those capabilities outside gameplay. Do not put a tick-wide lock around the
+existing call graph. Retain nested-access checks and release borrows at real
+reentry points until the dependent decisions have moved inside.
+
+## Migration order and responsibilities
+
+| Priority | Current code | Move into ee_sim | Keep outside |
+|---|---|---|---|
+| P0 | ee_game physics.rs, physics_replay.rs | One sequence for admission, clocks, fixups, active queues, timers, paths, areas, players, effects, AI, scenarios, results and flush | Network pacing, wall-clock sampling, profiling, HUD and autosave policy |
+| P0 | gamecpp/weather.rs, ee_sim app/storm.rs | Storm creation, town and terrain selection, route requests, movement, intensity, lifetime, wind and RNG order | Drawing storms and playing sounds |
+| P0 | gamecpp/calamity_objects.rs and sim_world.rs | Cast admission, object creation, updates, contagion, damage and retirement | Visual instances, sound and capture destinations |
+| P0 | gamecpp/game_over.rs and ee_sim units/game_over.rs | Standings, recovery affordability, defeat, team removal and result transitions | Victory UI, campaign persistence and network notification |
+| P1 | gamecpp/scenario_host.rs | Trigger and timed-effect progression, difficulty, cinematic and result state | Camera presentation, dialog display and recording external acknowledgments |
+| P1 | physics.rs and ai/next_game | AI scheduling, script decisions, civilization application and reply consumption | Loading approved content, credentials, HTTP, logging and profiling |
+| P1 | gamecpp/message.rs, msg_host.rs and mrecord.rs | Typed command application, player changes, authoritative selections and collision settings | Transport, packet framing, connection state, local selection display |
+| P1 | physics.rs checksum | Stable authoritative state digest and subsystem contributions | Exchange, mismatch files, diagnostics and disconnect policy |
+| P2 | gamecpp/world_stats.rs and save/load drivers | Deterministic scoring, state encoding, fixup phases, RNG and pending work restoration | File discovery, filesystem errors, UI and statistics presentation |
+
+Start with a shared driver for a complete phase. Use it in the real game
+and standalone tests before expanding it. A typed continuation is appropriate
+where a callback still changes subsequent reads. Keep actual state changes
+inside the simulator. Avoid a new general host trait, command interpreter or
+global registry. Remove obsolete wrappers when their last callers migrate.
+
+### Ordering constraints to preserve
+
+* Restore the saved seed and run first-tick fixups before processing commands.
+  Preserve packet order, seat identity, speed changes and check boundaries.
+  Keep idle, paused and terminal tick behavior, including the terminal draw.
+* Admit the active lists before player updates. Weather precedes path updates.
+  Sample area and shift timers in their existing positions. Preserve deferred
+  output delivery around player and AI work.
+* Advance gameplay effects and calamities before AI and scenarios. Preserve
+  ordering between RNG draws, entity creation, damage, callbacks and retirement.
+  Re-resolve live IDs after a callback. A final release can make the previous
+  link observable during destruction.
+* Apply defeat and team changes before checking the remaining teams. Flush
+  pending unit transfers before publishing completion. Preserve save and
+  capture ordering, including failed reads and partial loads.
+
+### Explicit inputs and output audit
+
+Pin rules, map, scripts, civilizations, relevant model data and initial seeds
+at setup. Record each tick's simulation time, ordered commands, authoritative
+role changes and external responses. Record AI replies, cancellations and
+delivery ticks by request ID. Keep secrets and HTTP out of traces. A local UI
+seed, a global difficulty field, a collision setting or a cinematic completion
+signal that affects gameplay must become configuration, state or ordered input.
+For example, the game currently reads gCollisionDetectionUnit while the replay
+fixture supplies a constant. Replay the actual collision setting and changes.
+
+For every [output](../../crates/ee_sim/src/world/outputs.rs), ask whether
+discarding delivery changes the next gameplay decision. At review time,
+StartCalamity invokes game code to create and register a live cast. Move
+that operation inside simulation and report its consequences afterward.
+Replant can cause a network command. Preserve authority and deliver the
+accepted command exactly once through the input stream. Keep presentation
+failures from changing gameplay unless the outcome is an explicit input.
+Separate observation from delivery that can reenter the world.
+
+Storm selection uses the same stream as gameplay. Preserve its draw order
+through migration. Audit scoring and all effect paths for the same issue.
+The separate EffectRandom stream is useful, but separate streams alone do
+not make simulation independent of effect lifetime or visibility.
+
+## Session services and rendering
+
+[SharedWorld](../../crates/ee_sim/src/world/game_hooks.rs) currently mixes
+session state with UI, camera, audio and resource services. Session-local
+locks are distinct from mutable globals. They still allow mutation behind
+shared references. Move mutable gameplay state toward exclusive ownership.
+Keep collision geometry, animation timings, projectile origins and any other
+rule-relevant asset facts available without a GPU, device or loading callback.
+Move UI/editor registration, minimap drawing, camera, media preload, playback,
+transport and capture file writing to consumers.
+
+Defer the full snapshot conversion. Establish one-way ownership now. Measure
+reader contention and publish only the immutable fields required by each pass
+at a completed tick, using stable IDs. Keep arena pointers and mutable service
+handles out of snapshots. Interpolate and pace frames outside simulation.
+
+## Completion criteria
+
+1. A small executable depending on ee_sim and allowed dependencies loads
+   a representative match, advances thousands of ticks, saves, restores and
+   reproduces expected checksums without ee_game, renderer or process services.
+2. Game, replay and headless execution use the same authoritative tick.
+   No required gameplay callbacks, internal store reacquisitions or gameplay
+   locks remain. The production mutable-global and implicit-access scans stay zero.
+3. Compare state and ordered gameplay events at each tick for two independent
+   interleaved sessions, continuous versus restored runs, and presentation
+   disabled, delayed or sampled at different frame rates. Include storm,
+   calamity, combat, scenario, AI, victory, path and command cases. Diagnose
+   the first differing tick, subsystem and RNG state.
+4. Keep existing captures and save/load expectations. Run the [port checks](../PORTING.md#the-checks),
+   Linux gameplay, editor, AI and LAN gates and Windows x64 checks. Distinguish
+   cross-compilation from native execution. Do not refresh goldens to hide drift.
+
+Track direct compiler-resolved inspect/update calls, callers of each shared
+helper, owner references, required output callbacks and independently runnable
+phases separately. Nested counts overlap. At local round 125 (26066cf32a)
+there were 13 direct reads, 15 writes, 994 owner references and 247 calls
+to UnitStep::for_owner. These measurements precede integration with the
+parallel base changes. A helper still counts once until its final caller goes.
+Do not move calls behind another alias to improve these numbers.
+
+Suggested parallel allocation for ten workers is two on the shared tick and
+standalone runner, two on weather and calamities, one each on victory,
+AI/scenarios and commands, two on borrowed gameplay workflows and one on
+determinism tests and dependency checks. The coordinator integrates, reviews
+cross-phase ordering and verifies each shared checkpoint.
+
+## Integration notes after round 127
+
+See the [output audit](ee-sim-output-audit.md) for the 23 production outputs
+at the audited revision. The audit records the consequences of suppressing
+each handler, including cases where a callback reenters simulation. Recheck
+the consumer at the working revision before removing a delivery barrier.
+
+Use `cargo run -p ee_sim --example standalone_physics` for the interleaved
+session fixture. At `6701309170` it exercised admission, path and player
+scheduling, and final queue flush. It used scripted income and fire. It did
+not load a campaign or run an entire network match. The integrated game
+remains necessary to check those paths. For a new phase, test both the
+phase in isolation and the same ordering in this fixture.
+
+In round 128 the shared driver reads session services and pinned rules from
+the same world. It sequences civilization work, weather and AI decisions.
+StormState owns movement and lifetime, but gamecpp/weather.rs still stores
+that state and restores geometry from a legacy visual record. Deleting the
+StormHost methods alone does not establish independence at load time.
+Check missing visual effects as well as ordinary save repair.
+
+Keep three acceptance checks separate.
+
+* Verify the legacy checksum for compatibility with network peers. It is
+  deliberately partial. Commands in different orders can produce the same
+  value while changing future collision scheduling.
+* Compare the complete ordered event trace and state needed by future ticks,
+  including pending work, clock deadlines and RNG positions. Include a
+  save before the transition and a restore during it.
+* Vary presentation independently. A renderer-dependent cinematic deadline,
+  a HUD completion or a delayed AI reply can feed back into future decisions.
+  A logical deadline belongs to session state. A genuine external choice
+  needs an ordered, replayable input. Changing historical timing needs a
+  specific compatibility check against existing captures before integration.

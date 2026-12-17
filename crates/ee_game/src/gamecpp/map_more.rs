@@ -6,11 +6,12 @@
 use std::ffi::c_void;
 
 use ee_base::fs::field_io::FileFieldIo;
+use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::terrain::raise::{raise_terrain, terrain_location_on_line, terrain_tile_on_line, MapTiles};
 use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
 
-use super::rast::{terrain_of, terrain_of_mut};
+use crate::rts::map::{terrain as terrain_of, terrain_mut as terrain_of_mut};
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::map::{
@@ -368,7 +369,7 @@ pub fn ee_gamecpp_mx_location_at(
 #[repr(C)]
 pub struct EeGamecppMxSaveContext {
     map: P,
-    file: P,
+    file: FileHandle,
     major: u32,
     minor: u32,
     default: P,
@@ -380,7 +381,13 @@ struct MapTransfer {
     ctx: EeGamecppMxSaveContext,
 }
 
-fn context(owner: &'static crate::sim_world::WorldCell, map: P, file: P, major: u32, minor: u32) -> MapTransfer {
+fn context(
+    owner: &'static crate::sim_world::WorldCell,
+    map: P,
+    file: FileHandle,
+    major: u32,
+    minor: u32,
+) -> MapTransfer {
     MapTransfer { owner, ctx: EeGamecppMxSaveContext { map, file, major, minor, default: 0, terrain: 0 } }
 }
 
@@ -388,12 +395,12 @@ fn context(owner: &'static crate::sim_world::WorldCell, map: P, file: P, major: 
 pub fn ee_gamecpp_mx_load(
     owner: &'static crate::sim_world::WorldCell,
     map: *mut c_void,
-    file: *mut c_void,
+    file: FileHandle,
     major: u32,
     minor: u32,
 ) -> i32 {
     let m = map as P;
-    let mut c = context(owner, m, file as P, major, minor);
+    let mut c = context(owner, m, file, major, minor);
     ee_units_map_load(&mut c, major, minor)
 }
 
@@ -401,18 +408,18 @@ pub fn ee_gamecpp_mx_load(
 pub fn ee_gamecpp_mx_save(
     owner: &'static crate::sim_world::WorldCell,
     map: *mut c_void,
-    file: *mut c_void,
+    file: FileHandle,
     major: u32,
     minor: u32,
 ) -> i32 {
     let m = map as P;
-    let mut c = context(owner, m, file as P, major, minor);
+    let mut c = context(owner, m, file, major, minor);
     ee_units_map_save(&mut c)
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer {
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
-        ee_sim::units::player_save::SaveCtx(self.ctx.file).transfer(field)
+        ee_sim::units::player_save::SaveCtx::of(self.ctx.file).transfer(field)
     }
 }
 impl MapIo for MapTransfer {
@@ -451,13 +458,12 @@ impl MapIo for MapTransfer {
     fn save_tile(&mut self, [x, y]: [i32; 2]) -> i32 {
         map_save_tile(self.owner, self.ctx.map, self.ctx.file, x, y)
     }
-    fn load_mesh(&mut self) -> i32 {
+    fn load_mesh(&mut self) -> ee_base::fs::Result<()> {
         let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();
-        terrain_of_mut(self.ctx.map)
-            .load(&mut FileFieldIo(ee_base::fs::FileHandle::from_raw(self.ctx.file as usize)), &valid)
+        terrain_of_mut(self.ctx.map).load(&mut FileFieldIo(self.ctx.file), &valid)
     }
-    fn save_mesh(&mut self) -> i32 {
-        terrain_of(self.ctx.map).save(&mut FileFieldIo(ee_base::fs::FileHandle::from_raw(self.ctx.file as usize)))
+    fn save_mesh(&mut self) -> ee_base::fs::Result<()> {
+        terrain_of(self.ctx.map).save(&mut FileFieldIo(self.ctx.file))
     }
     fn choose_default(&mut self, saved: bool) {
         self.ctx.default = super::map::pick_default_terrain(self.ctx.map, saved);

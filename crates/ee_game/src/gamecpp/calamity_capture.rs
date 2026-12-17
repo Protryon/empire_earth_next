@@ -17,6 +17,8 @@
 
 use std::ffi::c_void;
 
+use ee_base::fs::FileHandle;
+
 use crate::gamecpp::calamity_io::contagion;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields};
 use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
@@ -307,9 +309,8 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 }
 
 /// The file's bytes so far: their length and the bytes.
-fn file_bytes(r: &mut Record, file: P) {
-    let mut length: i32 = 0; // GetPosition's out value
-    ee_base::fs::FileHandle::from_raw(file as usize).position(&mut length);
+fn file_bytes(r: &mut Record, file: FileHandle) {
+    let length = file.position().unwrap_or(0);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
         r.u32(end as u32);
@@ -384,7 +385,8 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(index as u32);
     r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
-    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
+    let memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.handle();
     // SAFETY: the live calamity and memory file
     r.i32(super::calamity_io_call(db, k, file, false));
     file_bytes(&mut r, file);
@@ -398,7 +400,6 @@ pub fn ee_gamecpp_capture_calamity_save(
     crate::gamecpp::records::cal_mut(copy).mOriginatingUnitID = 0; // (no caster unit and an id: the destructor leaves the class's media alone)
     super::calamity_objects::calamity_delete(owner, copy);
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
-    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
@@ -419,12 +420,13 @@ pub fn ee_gamecpp_capture_contagion_save(
     for helper in m.helpers() {
         r.u32(helper.checksum(&mut io) as u32);
     }
-    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-    r.i32(m.save(&mut io, file as u64, true, &db.active_handles()) as i32);
+    let memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.handle();
+    r.i32(m.save(&mut io, file, true, &db.active_handles()) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut contagion(owner), file as u64, 0, minor, true) as i32);
+    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true) as i32);
     r.i32(copy.next_id as i32);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
@@ -441,20 +443,19 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers().next() {
-        let helper_file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-        r.i32(first.save(&mut io, helper_file as u64) as i32);
+        let helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
+        let helper_file = helper_memory.handle();
+        r.i32(first.save(&mut io, helper_file) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
-        r.i32(old.load(&mut contagion(owner), helper_file as u64, 0, 0xe6) as i32);
+        r.i32(old.load(&mut contagion(owner), helper_file, 0, 0xe6) as i32);
         r.i32(old.fields.mHelperID as i32);
         r.f32(old.fields.mTimeSinceLastSpread);
         r.f32(old.fields.mTimeSinceLastUpdate);
         r.u32(old.unit_ids.len() as u32);
-        super::persistent::MemFile::free_handle(helper_file);
     }
     copy.delete_helpers(&mut contagion(owner));
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
-    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
@@ -696,6 +697,59 @@ pub fn ee_gamecpp_capture_start_point(which: i32, x: f32, y: f32, z: f32) {
     e.push(1, which, z.to_bits() as i32 as i32, x, y);
 }
 
+fn begin_start(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    kl: P,
+    k: P,
+    stop: bool,
+) -> Option<Record> {
+    if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {
+        return None;
+    }
+    let mut r = Record::default();
+    r.i32(stop as i32);
+    r.i32(klass(kl).mClassEnum as i32);
+    start_state(owner, &mut r, k);
+    {
+        let mut e = events(&START_EVENTS);
+        e.clear();
+        e.collecting += 1;
+    }
+    Some(r)
+}
+
+fn finish_start(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    k: P,
+    record: Option<Record>,
+    result: bool,
+) {
+    let Some(mut r) = record else { return };
+    events(&START_EVENTS).collecting -= 1;
+    start_state(owner, &mut r, k);
+    r.i32(result as i32);
+    events(&START_EVENTS).drain_into(&mut r);
+    r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
+}
+
+/// Special orders have identical before/after state at Start. No gameplay
+/// runs during this observation, even when invoked inside another CALT.
+pub(crate) fn observe_cast(owner: &crate::sim_world::WorldCell, cast: ee_sim::tech::calamity_record::CastObservation) {
+    let shared = owner.shared();
+    let env = &shared.environment;
+    let db = &env.calamities;
+    if let Some((k, slot)) = cast.active(db) {
+        let class = super::records::cal_links(k).mClass as P;
+        let record = begin_start(owner, env, class, k, false);
+        finish_start(owner, env, k, record, true);
+        cast.record_start(db, super::calamity_objects::cal(k));
+        ee_gamecpp_capture_calamity_save(owner, db, k as *mut c_void, slot);
+    }
+    cast.finish(db);
+}
+
 /// EECalamityCaptureStart (`stop` false) and EECalamityCaptureStop: the class's Start or Stop and, capturing (and
 /// not inside another one's record), its CALT record.
 pub fn ee_gamecpp_capture_calamity_start(
@@ -714,24 +768,9 @@ pub fn ee_gamecpp_capture_calamity_start(
             super::calamity_objects::run_class(owner, env, kl, k, cc::Phase::Start) != 0
         }
     };
-    if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {
-        return run(kl, k);
-    }
-    let mut r = Record::default();
-    r.i32(stop as i32);
-    r.i32(klass(kl).mClassEnum as i32);
-    start_state(owner, &mut r, k);
-    {
-        let mut e = events(&START_EVENTS);
-        e.clear();
-        e.collecting += 1;
-    }
+    let record = begin_start(owner, env, kl, k, stop);
     let result = run(kl, k);
-    events(&START_EVENTS).collecting -= 1;
-    start_state(owner, &mut r, k);
-    r.i32(result as i32);
-    events(&START_EVENTS).drain_into(&mut r);
-    r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
+    finish_start(owner, env, k, record, result);
     result
 }
 

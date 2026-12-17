@@ -77,8 +77,8 @@ impl MsgHost for Network<'_> {
     fn is_playback(&mut self) -> bool {
         let comms = super::net::global();
         let playing = 3;
-        comms.client.is_some_and(|c| c.record_playback_mode() == playing)
-            || comms.server.is_some_and(|s| s.record_playback_mode() == playing)
+        comms.client.is_some_and(|c| c.record_playback_mode() == Some(playing))
+            || comms.server.is_some_and(|s| s.record_playback_mode() == Some(playing))
     }
     fn collision_mode(&mut self) -> i32 {
         super::globals::get!(gCollisionSphereMode)

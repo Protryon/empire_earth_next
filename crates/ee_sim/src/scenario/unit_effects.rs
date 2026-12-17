@@ -120,11 +120,11 @@ pub(super) struct MemberScan {
 }
 
 impl MemberScan {
-    fn finished(&self) -> bool {
+    pub(super) fn finished(&self) -> bool {
         self.limit == Some(self.next)
     }
 
-    fn remaining<'a>(&'a mut self, ids: &'a [u32]) -> impl Iterator<Item = u32> + 'a {
+    pub(super) fn remaining<'a>(&'a mut self, ids: &'a [u32]) -> impl Iterator<Item = u32> + 'a {
         let limit = *self.limit.get_or_insert(ids.len());
         std::iter::from_fn(move || {
             if self.next >= limit {

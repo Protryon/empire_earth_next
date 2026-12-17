@@ -13,6 +13,10 @@ use std::time::Duration;
 
 use crate::net::client::*;
 use crate::net::qhost::*;
+use ee_base::fs;
+
+/// A file: the record's number.
+type File = usize;
 
 const GOLDEN: &str = include_str!("golden_client.txt");
 
@@ -115,6 +119,7 @@ impl Replay {
 impl QHost for Replay {
     type Event = usize;
     type Thread = usize;
+    type File = File;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -196,28 +201,28 @@ impl QHost for Replay {
     fn deliver(&self, _kind: u32, _m: Msg) -> i32 {
         self.fail("the client's queues deliver to the client".into())
     }
-    fn file_create(&self, _f: FileH) -> Result<(), FileError> {
+    fn file_create(&self, _f: File) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_delete(&self, _f: FileH) -> Result<(), FileError> {
+    fn file_delete(&self, _f: File) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_open(&self, _f: FileH, _access: FileAccess) -> Result<(), FileError> {
+    fn file_open(&self, _f: File, _access: FileAccess) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_close(&self, _f: FileH) {
+    fn file_close(&self, _f: File) {
         self.fail("no record file".into())
     }
-    fn file_write(&self, _f: FileH, _data: &[u8]) -> Result<(), FileError> {
+    fn file_write(&self, _f: File, _data: &[u8]) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_write_u32(&self, _f: FileH, _value: u32) -> Result<(), FileError> {
+    fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> Result<(), FileError> {
+    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> Result<(), FileError> {
+    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<()> {
         self.fail("no record file".into())
     }
 }
@@ -340,24 +345,24 @@ impl ClientHost for Replay {
         let block = self.op(format!("c20 m{m} 2"));
         unhex(block.strip_prefix('x').expect("transfer data field"))
     }
-    fn fsfile_write(&self, f: FileH, data: &[u8], written: &mut u32) -> i32 {
+    fn fsfile_write(&self, f: File, data: &[u8], written: &mut u32) -> fs::Result<()> {
         let a = self.op(format!("c25 f{f} {} {written}", hex(data)));
         let (r, w) = a.split_once(' ').unwrap();
         *written = w.parse().unwrap();
-        r.parse().unwrap()
+        fs::Error::check(r.parse().unwrap())
     }
-    fn fsfile_close(&self, f: FileH) {
+    fn fsfile_close(&self, f: File) {
         self.num(format!("c26 f{f}"));
     }
-    fn fsfile_delete(&self, f: FileH) {
+    fn fsfile_delete(&self, f: File) {
         self.num(format!("c27 f{f}"));
     }
-    fn fsfile_free(&self, f: FileH) {
+    fn fsfile_free(&self, f: File) {
         self.num(format!("c28 f{f}"));
     }
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> FileH {
+    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<File> {
         let name = String::from_utf8_lossy(name);
-        id(&self.op(format!("c29 {name} {size}")))
+        Some(id(&self.op(format!("c29 {name} {size}")))).filter(|&f| f != 0)
     }
     fn is_playback_recording_session(&self) -> bool {
         self.num("c30".into()) != 0

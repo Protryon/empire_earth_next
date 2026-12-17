@@ -174,8 +174,16 @@ pub(super) struct ClassUpdate {
 }
 
 impl ClassUpdate {
-    pub(super) fn for_unit(world: &crate::World, unit: &crate::world::Unit) -> Option<Self> {
-        Some(Self::read(world, unit, world.class(unit.unit.mUnitClass?)?))
+    pub(super) fn for_unit(world: &mut crate::World, handle: u64) -> Option<Self> {
+        let unit = world.units().get_by_handle(handle)?;
+        let class = world.class(unit.unit.mUnitClass?)?;
+        let step = Self::read(world, unit, class);
+        if step.update == Update::Bomb {
+            if let Some(blink) = super::ucs_shots::BombBlink::read(world, unit, class) {
+                blink.apply(world);
+            }
+        }
+        Some(step)
     }
 
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
@@ -325,10 +333,15 @@ impl Room {
     }
 
     /// Keep the population capture ahead of the limit calculation.
-    pub(super) fn fits(self, population: impl FnOnce(u64) -> i32, limit: impl FnOnce() -> i32) -> bool {
+    pub(super) fn fits(
+        self,
+        world: &mut crate::World,
+        population: impl FnOnce(&crate::World, u64) -> i32,
+        limit: impl FnOnce(&mut crate::World, u64) -> i32,
+    ) -> bool {
         match self {
             Self::Decided(result) => result,
-            Self::Fortress { player, weight } => population(player).wrapping_add(weight) <= limit(),
+            Self::Fortress { player, weight } => population(world, player).wrapping_add(weight) <= limit(world, player),
         }
     }
 }
@@ -427,10 +440,11 @@ pub mod game {
                     crate::units::ucp_people::game::convert_due(owner, class, unit);
                 }
             }
-            Update::Bomb => ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
             Update::Torpedo => shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
             Update::Missile => shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
-            Update::Projectile => shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Bomb | Update::Projectile => {
+                shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit)
+            }
             Update::Citizen => crate::units::ucp_people::game::citizen(owner, unit),
             Update::None => {}
         }
@@ -439,47 +453,57 @@ pub mod game {
 
     pub(crate) fn update_effects(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         use crate::units::uc_view::ClassEffect;
+        enum Emission {
+            Trail(ClassEffect),
+            Ripples(ClassEffect),
+            Projectile(ucs_shots::ProjectileEffects),
+        }
         // Release the arena before consulting detail settings or emitting anything.
-        let effect = (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for(owner, |target| {
-                let ctx = target.dispatch()?;
-                let cls = &ctx.class.fields;
-                let effect = effect_for(class_kinds_of(cls.mCategory));
-                let links = &ctx.class.links;
-                match effect {
-                    Effect::None => return None,
-                    Effect::Projectile => return Some((effect, None)),
-                    Effect::Trail => {
-                        let trail = links.mTrailEffect;
-                        if trail.is_null() {
-                            return None;
-                        }
-                        let u = ctx.unit?;
-                        return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
-                            .then(|| (effect, Some(ClassEffect::new(ctx.world, trail.raw() as u64))));
+        let effect = (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target_for(owner, |target| {
+            let ctx = target.dispatch()?;
+            let cls = &ctx.class.fields;
+            let effect = effect_for(class_kinds_of(cls.mCategory));
+            let links = &ctx.class.links;
+            match effect {
+                Effect::None => return None,
+                Effect::Projectile => {
+                    return ucs_shots::ProjectileEffects::read(ctx.world, ctx.unit?, ctx.class)
+                        .map(Emission::Projectile)
+                }
+                Effect::Trail => {
+                    let trail = links.mTrailEffect;
+                    if trail.is_null() {
+                        return None;
                     }
-                    Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
-                    _ => {}
+                    let u = ctx.unit?;
+                    return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
+                        .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail.raw() as u64)));
                 }
-                let ripple = links.mRippleEffect;
-                if ripple.is_null() {
-                    return None;
-                }
-                let u = ctx.unit?;
-                let hp = u.unit.mHitPoints;
-                let due = match effect {
-                    Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
-                    Effect::Land => hp > 0,
-                    _ => hp != 0,
-                };
-                due.then(|| (effect, Some(ClassEffect::new(ctx.world, ripple.raw() as u64))))
-            })
-            .and_then(|(kind, link)| link.is_none_or(|fx| fx.detailed()).then_some(kind));
+                Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
+                _ => {}
+            }
+            let ripple = links.mRippleEffect;
+            if ripple.is_null() {
+                return None;
+            }
+            let u = ctx.unit?;
+            let hp = u.unit.mHitPoints;
+            let due = match effect {
+                Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
+                Effect::Land => hp > 0,
+                _ => hp != 0,
+            };
+            due.then(|| Emission::Ripples(ClassEffect::new(ctx.world, ripple.raw() as u64)))
+        });
         match effect {
-            Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::for_owner(owner), class, unit),
-            Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit),
-            Some(_) => crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, unit),
-            None => {}
+            Some(Emission::Projectile(step)) => step.emit(&mut Game::for_owner(owner), class, unit),
+            Some(Emission::Trail(link)) if link.detailed() => {
+                crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit)
+            }
+            Some(Emission::Ripples(link)) if link.detailed() => {
+                crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, unit)
+            }
+            _ => {}
         }
     }
 

@@ -155,14 +155,6 @@ const VK_OEM_7: u32 = 0xDE;
 const SCAN_KP_1: i32 = 89;
 const SCAN_KP_0: i32 = 98;
 
-// Modifier bits shared by keyboard, pointer and lobby events.
-pub const PLAT_MOD_SHIFT: u32 = 0x1;
-pub const PLAT_MOD_CONTROL: u32 = 0x2;
-pub const PLAT_MOD_ALT: u32 = 0x4;
-pub const PLAT_MOD_GUI: u32 = 0x8;
-pub const PLAT_MOD_CAPS: u32 = 0x10;
-pub const PLAT_MOD_NUM: u32 = 0x20;
-
 /// The first row for a physical usage ID.
 pub fn find_scan_code(scan: i32) -> Option<&'static KeyMap> {
     KEYS.iter().find(|k| k.scan == scan)
@@ -197,6 +189,7 @@ pub fn virtual_key_of(scan: i32, key: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plat_ui::event::Modifiers;
 
     // The original platform state sweeps use recorded button and modifier bit masks.
     const VK_LBUTTON: u32 = 0x01;
@@ -230,26 +223,26 @@ mod tests {
 
     /// Convert the recorded modifier mask into the game event flags.
     fn modifiers_of(modifiers: u16) -> u32 {
-        let mut m = 0;
+        let mut m = Modifiers::empty();
         if modifiers & KMOD_SHIFT != 0 {
-            m |= PLAT_MOD_SHIFT;
+            m |= Modifiers::SHIFT;
         }
         if modifiers & KMOD_CTRL != 0 {
-            m |= PLAT_MOD_CONTROL;
+            m |= Modifiers::CONTROL;
         }
         if modifiers & KMOD_ALT != 0 {
-            m |= PLAT_MOD_ALT;
+            m |= Modifiers::ALT;
         }
         if modifiers & KMOD_GUI != 0 {
-            m |= PLAT_MOD_GUI;
+            m |= Modifiers::GUI;
         }
         if modifiers & KMOD_CAPS != 0 {
-            m |= PLAT_MOD_CAPS;
+            m |= Modifiers::CAPS_LOCK;
         }
         if modifiers & KMOD_NUM != 0 {
-            m |= PLAT_MOD_NUM;
+            m |= Modifiers::NUM_LOCK;
         }
-        m
+        u32::from(m.bits())
     }
 
     /// `PlatScanCodeIsDown`: any table row with the DIK whose scancode is held.
