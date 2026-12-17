@@ -110,9 +110,32 @@ impl SaveIo for crate::units::player_save::SaveCtx {
 
 /// Byte runs used by improvement levels and town areas.
 pub trait FilePrims {
+    /// In-memory readers can reject oversized runs before allocating them.
+    fn remaining_bytes(&self) -> Option<usize> {
+        None
+    }
+
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32;
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32;
 }
+impl FilePrims for NativeFields<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+
+    fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
+        let Some((bytes, rest)) = self.0.split_at_checked(data.len()) else { return 1 };
+        data.copy_from_slice(bytes);
+        self.0 = rest;
+        *read = bytes.len() as u32;
+        0
+    }
+
+    fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {
+        1
+    }
+}
+
 impl FilePrims for crate::units::player_save::SaveCtx {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
         match self.file().read_text(data) {

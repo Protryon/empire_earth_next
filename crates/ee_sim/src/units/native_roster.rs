@@ -1,0 +1,225 @@
+//! Native saved IDs and owner order, before the player records have been
+//! bound to a class catalog. No destination units or handles are created.
+use super::{read_ghosts, EeUnitsWorldGhost, OrderSection, Pending};
+use crate::{
+    cp::{
+        file::SaveFile,
+        lists::EeCpDangerZone,
+        timers::{self, Timers},
+    },
+    ids::{PlayerId, SavedUnitId},
+    save_versions,
+    tech::area_effect_save::EeAreaEffectRunning,
+    units::{
+        save_prim::{NativeFields, SaveIo},
+        town_save::{self, PendingTowns},
+    },
+};
+use std::collections::BTreeSet;
+
+fn word(input: &mut NativeFields<'_>) -> Result<u32, &'static str> {
+    input.take().map(u32::from_le_bytes).ok_or("truncated native roster")
+}
+
+/// The three words before the first player in the native players chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeSeats {
+    pub count: usize,
+    pub maximum: usize,
+    pub local: PlayerId,
+}
+
+impl NativeSeats {
+    pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
+        let mut file = NativeFields(*bytes);
+        let count = word(&mut file)? as usize;
+        let maximum = word(&mut file)? as usize;
+        let local = PlayerId::from_index(word(&mut file)? as usize).ok_or("invalid local player")?;
+        if maximum > PlayerId::MAX_SLOTS || count > maximum || local.index() >= count {
+            return Err("invalid native player slots");
+        }
+        *bytes = file.0;
+        Ok(Self { count, maximum, local })
+    }
+}
+
+/// Staged native world sections from AreaEffects through PlayerUnitOrder.
+/// The placement orders and effects refer to saved unit IDs. They can only
+/// be applied after the matching player and unit bodies have been loaded.
+pub struct NativeRoster {
+    pub areas: EeAreaEffectRunning,
+    pub tiles: Pending,
+    pub regions: Pending,
+    pub timers: Timers,
+    pub towns: PendingTowns,
+    pub ghosts: Vec<EeUnitsWorldGhost>,
+    pub continents: Vec<u8>,
+    pub zones: Vec<Vec<EeCpDangerZone>>,
+    pub players: Vec<Vec<SavedUnitId>>,
+}
+
+impl NativeRoster {
+    /// Continue at the end of [super::NativeStart]. On success the next
+    /// block is PathSearches. Leave the input untouched on every error.
+    pub fn read(bytes: &mut &[u8], version: (u32, u32), seats: NativeSeats) -> Result<Self, &'static str> {
+        if !((0, 283)..=save_versions::CURRENT).contains(&version) {
+            return Err("unsupported native roster version");
+        }
+        let mut input = NativeFields(*bytes);
+        let areas = EeAreaEffectRunning::load_from(&mut input).map_err(|_| "invalid area effect lists")?;
+        let tiles = OrderSection::Tiles.read(&mut input).map_err(|_| "invalid tile order")?;
+        let regions = OrderSection::Regions.read(&mut input).map_err(|_| "invalid region order")?;
+        let mut timers = timers::load_timers(&mut SaveFile::new(&mut input)).1.ok_or("invalid AI timers")?;
+        let towns = town_save::load(&mut input, true).1.ok_or("invalid saved towns")?;
+        let scale = save_versions::EESaveHasGhostScale(version.0, version.1);
+        let ghosts = read_ghosts(&mut input, true, true, scale).map_err(|_| "invalid ghost list")?;
+        let length = word(&mut input)? as usize;
+        let (continents, tail) = input.0.split_at_checked(length).ok_or("truncated continent regions")?;
+        if !continents.is_empty() && !continents.starts_with(b"CMRG") {
+            return Err("invalid continent regions");
+        }
+        input.0 = tail;
+        let mut zones = Vec::new();
+        (timers.claim_steps, timers.claim_last) =
+            timers::load_resource_state(&mut SaveFile::new(&mut input), &mut zones)
+                .1
+                .ok_or("invalid AI resource state")?;
+        let Pending::PlayerUnitOrder(order) =
+            OrderSection::Players.read(&mut input).map_err(|_| "invalid player order")?
+        else {
+            unreachable!()
+        };
+        if order.len() != seats.count {
+            return Err("native player count mismatch");
+        }
+        let mut players = Vec::new();
+        for (index, ids) in order.into_iter().enumerate() {
+            let row: Vec<_> = ids.into_iter().map(SavedUnitId::new).collect();
+            let mut seen = BTreeSet::new();
+            if row.iter().any(|id| id.player().map(PlayerId::index) != Some(index) || !seen.insert(*id)) {
+                return Err("invalid native unit ownership");
+            }
+            players.push(row);
+        }
+        *bytes = input.0;
+        Ok(Self { areas, tiles, regions, timers, towns, ghosts, continents: continents.to_vec(), zones, players })
+    }
+}
+
+impl crate::tech::calamity_record::CalamityIo for NativeFields<'_> {
+    fn read_ulong(&mut self, out: &mut u32) -> i32 {
+        SaveIo::read_ulong(self, out)
+    }
+    fn read_long(&mut self, out: &mut i32) -> i32 {
+        SaveIo::read_long(self, out)
+    }
+    fn read_f32(&mut self, out: &mut f32) -> i32 {
+        SaveIo::read_float(self, out)
+    }
+    fn read_bool(&mut self, out: &mut bool) -> i32 {
+        SaveIo::read_bool(self, out)
+    }
+    fn write_ulong(&mut self, _: u32) -> i32 {
+        1
+    }
+    fn write_long(&mut self, _: i32) -> i32 {
+        1
+    }
+    fn write_f32(&mut self, _: f32) -> i32 {
+        1
+    }
+    fn write_bool(&mut self, _: bool) -> i32 {
+        1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+
+    fn seats() -> NativeSeats {
+        let mut players = Vec::new();
+        words(&mut players, &[2, 2, 1, 123]);
+        let mut input = players.as_slice();
+        let seats = NativeSeats::read(&mut input).unwrap();
+        assert_eq!(input, &123u32.to_le_bytes());
+        seats
+    }
+
+    fn sample(version: u32) -> Vec<u8> {
+        let mut data = vec![];
+        // One area owner and no active refs, one tile and one region.
+        words(&mut data, &[1, 9, 0, 0, 0, 1, 22, 1, 9, 1, 3, 1, 9]);
+        // Ten experiment arrays, one value in the first.
+        words(&mut data, &[1, 77]);
+        words(&mut data, &[0; 9]);
+        // Two players with one town, containing an embedded CMRG marker.
+        words(&mut data, &[123, 2, 0, 1, 10, 0]);
+        words(&mut data, &[0; 8]);
+        data.extend([0, 1]);
+        words(&mut data, &[1, 4]);
+        data.extend(b"CMRG");
+        // One dead complex unit, including its resource and type fields.
+        words(&mut data, &[1, 12, 4, 0, 0, 1, 2]);
+        data.push(1);
+        words(&mut data, &[0; 18]);
+        data.push(1);
+        if version >= 285 {
+            words(&mut data, &[2f32.to_bits()]);
+        }
+        words(&mut data, &[5]);
+        data.extend(b"CMRG!");
+        // Claims, one danger zone, two players with stable unit order.
+        words(&mut data, &[1, 4, 1, 250, 2, 0, 1, 10, 11, 12, 2, 1, 9, 2, 0x1000004, 0x1000001]);
+        data
+    }
+
+    #[test]
+    fn native_roster_stages_saved_ids_in_order_through_player_unit_order() {
+        for version in [283, 285] {
+            let mut data = sample(version);
+            data.extend(b"paths");
+            let mut input = data.as_slice();
+            let roster = NativeRoster::read(&mut input, (0, version), seats()).unwrap();
+            assert_eq!(input, b"paths");
+            assert_eq!(roster.areas.units[0].id, 9);
+            assert_eq!(roster.tiles, Pending::TileOrder(vec![(22, vec![9])]));
+            assert_eq!(roster.regions, Pending::RegionOrder(vec![(3, vec![9])]));
+            assert_eq!(roster.timers.boats[0], 77);
+            assert_eq!(roster.towns.players[&1][0].area, b"CMRG");
+            assert_eq!(roster.ghosts[0].model_scale, (version == 285).then_some(2.));
+            assert_eq!(roster.continents, b"CMRG!");
+            assert_eq!(roster.timers.claim_last[0], 250);
+            assert_eq!(roster.zones[1][0].time, 12);
+            assert_eq!(roster.players[1], [SavedUnitId::new(0x1000004), SavedUnitId::new(0x1000001)]);
+        }
+    }
+
+    #[test]
+    fn bad_ownership_truncation_and_oversized_town_areas_leave_the_cursor_unchanged() {
+        let mut data = sample(285);
+        let reject = |bytes: &[u8]| {
+            let mut input = bytes;
+            assert!(NativeRoster::read(&mut input, (0, 285), seats()).is_err());
+            assert_eq!(input, bytes);
+        };
+        for len in 0..data.len() {
+            reject(&data[..len]);
+        }
+        let last = data.len() - 4;
+        for id in [9u32, 0x1000004] {
+            data[last..].copy_from_slice(&id.to_le_bytes());
+            reject(&data);
+        }
+        let mut short = Vec::new();
+        words(&mut short, &[0, 1, 1, 4, 0]);
+        words(&mut short, &[0; 8]);
+        short.extend([0, 0]);
+        words(&mut short, &[1, u32::MAX]);
+        assert!(town_save::load(&mut NativeFields(&short), true).1.is_none());
+    }
+}
