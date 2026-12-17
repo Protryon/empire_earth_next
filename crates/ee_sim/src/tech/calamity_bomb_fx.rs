@@ -34,8 +34,8 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
     Some(world.shared.models.info(part).and_then(|info| info.radius(0)).unwrap_or_default())
 }
 
-/// The launch handle is discarded, but its reservation precedes those
-/// of the mark and disable effects. The sound uses the adjusted point.
+/// Launch and mark never retain a handle. Let the effect manager assign it
+/// after setup so a child created during setup still precedes its parent.
 pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Ge3DPoint {
     let graphic_effect = class.effects[0];
     let unit = links.mCasterUnit as u64;
@@ -52,14 +52,14 @@ pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &Cla
         if step.capture {
             (at, Some(request))
         } else {
-            step.world.create_effect(request);
+            step.world.emit_effect(request);
             (at, None)
         }
     });
     // The capture is synchronous and must be visible before effect creation.
     if let Some(request) = capture {
         OrderObservation::StartPoint(at).emit(owner);
-        UnitStep::for_owner(owner, unit, |step| step.world.create_effect(request));
+        UnitStep::for_owner(owner, unit, |step| step.world.emit_effect(request));
     }
     at
 }
@@ -76,7 +76,7 @@ pub(super) fn mark(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &Class
         // the published RTS map can differ from the last installed one.
         let Some(map) = rec::MapSource::Published.select(world).or_else(|| world.map()) else { return };
         at.z = map.terrain.mesh_z(at.x, at.y) + 0.05;
-        world.create_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+        world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
     });
 }
 
@@ -112,7 +112,7 @@ mod tests {
     };
 
     #[test]
-    fn launch_mark_and_disable_reserve_in_order_and_only_disable_follows_the_complex_part() {
+    fn only_disable_reserves_a_handle_and_follows_the_complex_part() {
         let mut world = World::new();
         let mut map = Box::new(Map::new(1.));
         map.terrain.create_flat_mesh(8, 8);
@@ -128,7 +128,7 @@ mod tests {
                 .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
                 as u64
         };
-        let class = ClassSnapshot { effects: [graphic(0x14), graphic(2), graphic(2), 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), 0], ..Default::default() };
         let (id, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let complex = world.units_mut().get_mut(id).unwrap();
         complex.unit.mComplexUnit = Some(id);
@@ -151,10 +151,10 @@ mod tests {
             m[1][3] = 3.;
             m[2][3] = 1.5;
         });
-        assert_eq!(disable_effect(owner, &links, &class), Some(3));
+        assert_eq!(disable_effect(owner, &links, &class), Some(1));
         let output = |index: usize, place| Output::Effect {
             request: EffectRequest { graphic_effect: class.effects[index], place },
-            reserved: Some(EffectHandle(index as u32 + 1)),
+            reserved: (index == 2).then_some(EffectHandle(1)),
         };
         assert_eq!(
             owner.update(World::take_outputs).unwrap(),

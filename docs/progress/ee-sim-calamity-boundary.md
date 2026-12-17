@@ -50,8 +50,11 @@ legacy save and capture readers. They are session-local and cannot serve as
 portable replay identities. `ObserveOrder` delivers synchronous capture
 points between edits. `OrderMedia` synchronously loads and releases assets
 and manages audio nodes. Neither output queues live handles for standalone
-delivery. Simulation reserves graphic effect handles in creation order.
-The game can consume a request after the issuing borrow ends.
+delivery. Reserve a handle for a disable visual that the cast must later
+destroy. Launch and mark discard their handles. The game assigns those
+after setup, so the mark's explosion and smoke get IDs before their parent.
+The shared sequence still makes visual IDs sensitive to delivery timing.
+Do not use those IDs as portable gameplay identities.
 [Standalone tests](../../crates/ee_sim/tests/standalone_cast.rs) exercise
 payment, holder counts, repaired links, reset, visibility and expiry.
 

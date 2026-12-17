@@ -29,6 +29,34 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
+### Remaining feature work in the live tick
+
+Follow [advance_tick, finish_tick and drain_input](../../crates/ee_game/src/physics.rs).
+Several calls already delegate calculations to simulation. The missing
+piece is the ability to complete the same work from saved state and inputs.
+
+* **Spells and area effects.** Alongside the fourteen remaining casts, move
+  the periodic [area manager passes](../../crates/ee_game/src/screens/area_effect_obj.rs)
+  and template initialization. Simulation already owns lifetimes and unit
+  lists. Exercise cloak membership changes and removal across a save.
+* **Weather.** Simulation computes daylight, yaw and storm routes. The
+  [game manager](../../crates/ee_game/src/gamecpp/weather.rs) still owns
+  storm objects, the schedule, wind updates and storm save repair. Test
+  movement and expiry without creating any visual effects.
+* **AI and civilizations.** Supply the same script data, seed and accepted
+  replies offline. The [civilization adapter](../../crates/ee_game/src/screens/civ_whole_ffi.rs)
+  still uses game services to apply an AI request. Keep file discovery
+  outside and apply the approved content through the same simulation path.
+* **Scenarios and results.** The [scenario host](../../crates/ee_game/src/gamecpp/scenario_host.rs)
+  drives the round, ending checks and replay of pending effects after
+  media preparation. Supply difficulty and advance those steps offline.
+  VictoryCheck already evaluates standings. Complete departures and final
+  state without a UI handler driving the next step.
+* **Orders and replay.** Convert incoming packets into ordered tick inputs,
+  including selection, speed and player removal. Move first-tick repairs
+  and pending work behind a portable save and restore interface. Compare
+  an entire restored match with uninterrupted play at each tick.
+
 ## Why the boundary matters
 
 At rust revision `59593393fe`, the dependency direction is correct. The
