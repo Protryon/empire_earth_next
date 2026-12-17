@@ -598,6 +598,7 @@ mod tests {
     fn dead_and_off_map_targets_do_not_need_a_live_caster_for_the_death_trigger() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         unit.unit.mHitPoints = 0;
         unit.rts.mTileX = 1;
         let (id, target) = world.units_mut().insert(unit, false);
