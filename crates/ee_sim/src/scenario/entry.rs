@@ -709,6 +709,8 @@ pub mod game {
     /// Advance one unpaused physics tick without a renderer. Dialogs
     /// receive normal logical IDs and wait for explicit completion. Camera
     /// requests leave the presentation state alone and never gate gameplay.
+    /// Return the visible match result after scenario effects, or zero
+    /// when play continues or a cinematic hides the outcome.
     pub fn run_offline_round<'w>(
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
@@ -717,7 +719,9 @@ pub mod game {
         shared: &'w crate::world::game_hooks::SharedWorld,
         speed: f32,
         tick_seconds: f32,
-    ) {
+    ) -> i64 {
+        use crate::units::game_over::BeforeScenario;
+        let before = owner.inspect(|world| BeforeScenario::read(world, manager, view.in_cinematic()));
         let scene = v::ScenarioContext::live(view, owner, shared);
         let mut round = Round {
             host: EeScenarioRoundHost::<crate::scenario::entry::Offline>::new(manager, Some(difficulty), scene),
@@ -731,6 +735,10 @@ pub mod game {
                 round::RoundAction::Dialog => unreachable!("offline dialog already committed"),
             }
         }
+        // Effects can replace the manager or end a cinematic. Read the
+        // published state again, just as the interactive tick does.
+        let check = before.after(scene.manager().unwrap_or(manager), view.into());
+        owner.update(|world| check.resolve_offline(world))
     }
 
     /// Install the built-in entries before the new manager handle escapes.

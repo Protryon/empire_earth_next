@@ -29,6 +29,7 @@ impl Default for Environment {
 #[derive(Debug, Default)]
 struct Storms {
     current: usize,
+    enabled: bool,
     managers: BTreeMap<usize, Vec<StormEntry>>,
 }
 
@@ -63,13 +64,57 @@ impl StormArea {
     }
 }
 
+/// Presentation work remaining after a session weather transition.
+/// Removed visuals are listed newest first, matching storm retirement.
+#[derive(Debug)]
+pub struct WeatherProjection {
+    pub manager: usize,
+    pub enabled: bool,
+    pub removed: Vec<usize>,
+}
+
 impl Environment {
     pub fn graphic_effects(&self) -> &Arc<super::graphic_effects::GraphicEffects> {
         &self.areas.graphic_effects
     }
 
     pub fn install_manager(&self, manager: usize) {
-        self.storms.write().unwrap().current = manager;
+        self.install_manager_with_weather(manager, true);
+    }
+
+    pub fn install_manager_with_weather(&self, manager: usize, enabled: bool) {
+        let mut storms = self.storms.write().unwrap();
+        storms.current = manager;
+        storms.enabled = enabled;
+    }
+
+    pub fn enabled_manager(&self) -> Option<usize> {
+        let storms = self.storms.read().unwrap();
+        (storms.current != 0 && storms.enabled).then_some(storms.current)
+    }
+
+    /// A staged load may share this environment. Retire only the installed
+    /// storms and release the lock before cancelling their path requests.
+    pub fn set_weather(&self, owner: &dyn GameWorld, enabled: bool) -> Option<WeatherProjection> {
+        let (manager, retired) = {
+            let mut storms = self.storms.write().unwrap();
+            let manager = storms.current;
+            if manager == 0 || storms.enabled == enabled {
+                return None;
+            }
+            storms.enabled = enabled;
+            let retired = if enabled { Vec::new() } else { storms.managers.remove(&manager).unwrap_or_default() };
+            (manager, retired)
+        };
+        let removed = retired
+            .into_iter()
+            .rev()
+            .map(|mut storm| {
+                storm.state.cancel(owner);
+                storm.handle
+            })
+            .collect();
+        Some(WeatherProjection { manager, enabled, removed })
     }
 
     /// Deleting a staged save or an old manager after replacement must
@@ -176,6 +221,9 @@ impl Environment {
         recording: &Recording,
         schedule: &mut StormSchedule,
     ) -> Vec<StormProjection> {
+        if self.enabled_manager() != Some(manager) {
+            return Vec::new();
+        }
         let storms = self.step_storms(owner, manager, time, recording);
         let remaining = storms.iter().filter(|s| !s.expired).count();
         schedule.advance(owner, self, time, remaining);

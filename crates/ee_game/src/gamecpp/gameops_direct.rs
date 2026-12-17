@@ -45,10 +45,6 @@ mod stubs {
         unreachable!("UnKill: no C++ in the tests")
     }
 
-    pub(crate) fn un_cast_complex(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UnCastComplex: no C++ in the tests")
-    }
-
     pub(crate) fn cx_location(_: P) -> ee_base::math::types::GeTransformation {
         unreachable!("CxLocation: no C++ in the tests")
     }
@@ -347,13 +343,6 @@ mod imp {
             ee_sim::units::unit_calls::game::kill_for(crate::sim_world::cell(), p as u64, b(a[0]), b(a[1]), b(a[2]));
             0
         }
-    }
-
-    /// `UnCastComplex`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_cast_complex(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        complex_cast(p) as i64
     }
 
     /// `CxLocation`.

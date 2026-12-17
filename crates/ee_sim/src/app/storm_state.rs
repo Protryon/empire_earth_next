@@ -40,7 +40,10 @@ fn near([x, y]: [i32; 2], target: [i32; 2]) -> bool {
 
 pub(super) fn later(owner: &dyn GameWorld, time: u32, delay: f32) -> u32 {
     // A draw observer can change game speed before the deadline is set.
-    let speed = owner.inspect(|w| WorldView::from_world(w).expect("published storm clock").game_speed());
+    let speed = owner.inspect(|world| match WorldView::from_world(world) {
+        Some(view) => view.game_speed(),
+        None => world.shared.clock.standalone_speed().expect("published or standalone storm clock"),
+    });
     time.wrapping_add(ee_base::math::um::lrintf(speed * delay) as u32)
 }
 
@@ -149,7 +152,13 @@ impl StormState {
         while let Some(tile) = tiles.next() {
             let candidate = step(*tile);
             owner.inspect(|world| {
-                let map = published_map(world);
+                // The editor may stage another map before publishing it.
+                // An empty published slot must never select that staged map.
+                let map = if WorldView::from_world(world).is_none() && world.shared.clock.standalone_speed().is_some() {
+                    Some(world.map().expect("standalone storm movement requires an installed map"))
+                } else {
+                    published_map(world)
+                };
                 let clip = |tile: &mut [i32; 2], at: [i32; 2]| {
                     if map.is_some_and(|m| m.tile(i64::from(at[0] as u32), i64::from(at[1] as u32)).is_some()) {
                         *tile = at;

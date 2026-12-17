@@ -54,6 +54,14 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         fields.mDaylightHour = hour;
         store.manager_mut(id).unwrap().lists.list_mut(list).push(effect);
     }
+    // This published world has no legacy environment pointer. The pending
+    // action targets the simulation manager installed below.
+    let weather = store.new_element(Pending);
+    let fields = &mut store.element_mut(weather).unwrap().as_effect_mut().unwrap().mFields;
+    fields.mType = 5;
+    fields.mGameAction = 6;
+    fields.mIsOn = false;
+    store.manager_mut(id).unwrap().lists.list_mut(Pending).push(weather);
     let manager = store.manager_mut(id).unwrap();
     manager.fields.mB234 = true;
     manager.fields.mIsMovingCamera = true;
@@ -75,7 +83,9 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let view = read.view().unwrap();
     let shared = owner.shared();
 
+    shared.environment.install_manager(1);
     Startup::new(view, &owner, &shared).apply_pending::<Offline>();
+    assert_eq!(shared.environment.enabled_manager(), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
     owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();
@@ -107,4 +117,80 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         assert_ne!(manager.fields.mShowingDialog.unwrap(), first);
         assert_eq!((manager.fields.mTime, manager.fields.mTriggerTimer), (300., 200.));
     });
+}
+
+#[test]
+fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
+    use ee_sim::app::teams_ffi;
+
+    for scripted in [false, true] {
+        let mut header = Box::<Header>::default();
+        let mut world = World::new();
+        header.rts.mNumPlayers = 3;
+        header.fields.mCurrentPlayer = 1;
+        header.fields.mVictoryEnabled = true;
+        header.options.mIsScenarioGame = true;
+        let id = world.scenario_mut().new_manager();
+        header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+        let publication = PublishedWorld {
+            records: WorldRecords {
+                object: address(header.as_ref()),
+                rts: address(&header.rts),
+                fields: address(&header.fields),
+                game_options: address(&header.options),
+                lobby_options: address(&header.lobby),
+            },
+            clock: world.shared.clock.clone(),
+        };
+        GameSession::publish(&mut world, publication.clone());
+        publication.clock.update(|clock| clock.mGameTime = 200);
+        publication.clock.publish();
+        for slot in 1..=2 {
+            let mut player = Box::<Player>::default();
+            player.rts.mPlayerID = slot;
+            player.rts.mObserverMode = false;
+            player.kind.mKind = EeUnitsPlayerKindTag::Human;
+            player.saved.mEndOfGameCount = 1;
+            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(player.as_mut()).cast();
+            world.set_player(PlayerId::new(slot as u8).unwrap(), player);
+            teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
+        }
+        let owner = WorldStore::new(world);
+        let read = WorldRead::from_store(&owner, &publication);
+        let view = read.view().unwrap();
+        let shared = owner.shared();
+        let tick = || run_offline_round(id, 1, view, &owner, &shared, 1., 0.1);
+        assert_eq!(tick(), 0);
+        assert!(!shared.clock.saved().mGameOver);
+        owner.update(|world| {
+            assert_eq!(teams_ffi::count_in(world), 2);
+            if scripted {
+                let store = world.scenario_mut();
+                let win = store.new_element(Effects);
+                let fields = &mut store.element_mut(win).unwrap().as_effect_mut().unwrap().mFields;
+                fields.mType = 2;
+                fields.mPlayer = 7; // specific player 1
+                fields.mPlayerAction = 0;
+                let manager = store.manager_mut(id).unwrap();
+                manager.lists.list_mut(Effects).push(win);
+                manager.fields.mTriggerTimer = TRIGGER_INTERVAL;
+                manager.timed.entries.push(EeScenarioTimedEntry { mTime: 200, ..Default::default() });
+            } else {
+                world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mEndOfGameCount = 0;
+            }
+        });
+        assert_eq!(tick(), 2);
+        owner.inspect(|world| {
+            assert_eq!(world.scenario().manager(id).unwrap().fields.mGameResult, 2);
+            assert_eq!(teams_ffi::count_in(world), 0);
+            for slot in [1, 2] {
+                let p = world.player(PlayerId::new(slot).unwrap()).unwrap();
+                assert_eq!(p.saved.mGameResult, u32::from(slot));
+                assert!(p.rts.mObserverMode);
+                assert_eq!(p.statistics.mEndTime, 200);
+                assert_eq!(p.rts.mSeesAll, slot == 1);
+            }
+        });
+        assert!(shared.clock.saved().mGameOver);
+    }
 }

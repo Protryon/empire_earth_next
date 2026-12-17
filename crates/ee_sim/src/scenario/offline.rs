@@ -7,7 +7,7 @@ use crate::ids::ScenarioManagerId;
 use crate::scenario::effect_bindings::{EffectBindings, ScenarioServices};
 use crate::scenario::store::ScenarioCameraKey;
 use crate::units::physics_save::SessionClock;
-use crate::world::{game_hooks::GameWorld, graphic_effects::GraphicEffects, WorldView};
+use crate::world::graphic_effects::GraphicEffects;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use std::sync::Arc;
 
@@ -15,26 +15,8 @@ use std::sync::Arc;
 pub struct Offline;
 
 impl ScenarioServices for Offline {
-    fn remove_player(owner: &dyn GameWorld, view: WorldView<'_>, won: bool, player: u32) {
-        use crate::units::player_diplomacy::Departure;
-        let Some(shared) = owner.update(|world| {
-            if !won
-                && view.current_player_index() == i64::from(player)
-                && world.shared.defeat_guard.prevent_local_defeat()
-            {
-                return None;
-            }
-            let handle = view.player(player as usize)?.handle();
-            world.player_by_handle_mut(handle)?.rts.mObserverMode = true;
-            let reveal = !view.game_options().get().mIsScenarioGame || won;
-            Departure::Finished { reveal, time: view.game_time() as u32 }.record(world, handle, player);
-            Some(world.shared.clone())
-        }) else {
-            return;
-        };
-        let mut round = super::current_round::<Self>(owner, &shared, view);
-        crate::scenario::cinematic::end_cinematic(&mut round);
-    }
+    fn mark_options_out(_: u32) {}
+    fn local_player_out() {}
 
     fn tick_rate(clock: &SessionClock, previous_speed: f32) -> u32 {
         // set_rate stores base ticks per second divided by speed. Recover
@@ -43,7 +25,7 @@ impl ScenarioServices for Offline {
     }
 
     fn redraw_minimap() {}
-    fn enable_environment(_: bool) {}
+    fn project_weather(_: crate::world::environment::WeatherProjection) {}
     fn start_camera_path() {}
     fn move_camera(_: [usize; 2], _: [Ge3DPoint; 2], _: [bool; 2], _: f32, _: f32) {}
     fn camera_offset() -> Ge3DPoint {
