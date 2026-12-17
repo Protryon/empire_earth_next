@@ -34,7 +34,6 @@ fn setup(base: u64) -> World {
 fn source() -> WorldStore {
     let mut world = setup(100);
     let [storm, infection] = classes(100);
-    let db = world.shared.environment.calamities.clone();
     let (caster_key, caster) = insert(&mut world, 71);
     let (target_key, target) = insert(&mut world, u32::MAX);
     let mut head = Box::new(CalamityHead::empty());
@@ -50,7 +49,7 @@ fn source() -> WorldStore {
     head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 7, mY: 11 };
     head.tail.mEffectGeneration.push(49);
     world.units_mut().add_holder(target_key).unwrap();
-    db.activate_order(head, &storm);
+    world.active_casts.activate_order(head, &storm);
     assert_eq!(CalamityCheckpoint::capture(&world), Err(Error::UnregisteredUnit));
     world.units_mut().get_mut(target_key).unwrap().rts.mUnitID = 82;
     let mut head = Box::new(CalamityHead::empty());
@@ -59,7 +58,7 @@ fn source() -> WorldStore {
     head.links.mCasterUnit = caster as usize;
     head.fields.mOriginatingUnitID = 71;
     world.units_mut().add_holder(caster_key).unwrap();
-    let (cast, _) = db.activate_order(head, &infection);
+    let (cast, _) = world.active_casts.activate_order(head, &infection);
     world.contagions.next_id = 17;
     let fields = EeContagionHelperFields { mHelperID: 12, mTimeSinceLastSpread: 18., mTimeSinceLastUpdate: 67. };
     for key in [target_key, caster_key, target_key] {
@@ -86,10 +85,9 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
     let dst = WorldStore::new(dest);
     dst.update(|world| checkpoint.restore(world)).unwrap();
     assert_eq!(dst.inspect(CalamityCheckpoint::capture).unwrap(), checkpoint);
-    let source_db = src.shared().environment.calamities.clone();
-    let (source_handle, _, before, old_links) = source_db.order(0).unwrap();
+    let (source_handle, _, before, old_links) = src.inspect(|w| w.active_casts.order(0).unwrap());
     dst.inspect(|world| {
-        let db = &world.shared.environment.calamities;
+        let db = &world.active_casts;
         let (handle, _, fields, links) = db.order(0).unwrap();
         assert_ne!(handle, source_handle);
         assert_eq!(links.mClass, 500);
@@ -133,7 +131,7 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
     assert_eq!(checkpoint.restore(&mut world), Err(Error::MissingClass));
     assert_eq!(world.contagions.next_id, 9);
     assert_eq!(world.contagions.helpers().len(), 0);
-    assert_eq!(world.shared.environment.calamities.active_count(), 0);
+    assert_eq!(world.active_casts.active_count(), 0);
     for key in [target, caster] {
         assert_eq!(world.units().holders(key), Some(1));
         assert_eq!(world.units().get(key).unwrap().complex.mCalamityFlags, 0);
@@ -144,7 +142,7 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
 fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
     let class = ClassSnapshot { handle: 101, kind: kind::EARTHQUAKE, ..Default::default() };
     let session = |factor, at| {
-        let world = World::new();
+        let mut world = World::new();
         let db = &world.shared.environment.calamities;
         db.replace_classes(vec![Some(class)]);
         let mut head = Box::new(CalamityHead::empty());
@@ -152,7 +150,7 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
         head.fields.mEpicenterFactor = factor;
         head.links.mShakeLocation = at;
         head.links.mTargetLocation = Ge3DPoint::new(2., 3., 0.);
-        db.activate_order(head, &class);
+        world.active_casts.activate_order(head, &class);
         world
     };
     let camera = Ge3DPoint::new(100., -14., 3.);
@@ -160,13 +158,13 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
     let offline = session(1., Ge3DPoint::default());
     let saved = CalamityCheckpoint::capture(&live).unwrap();
     assert_eq!(saved, CalamityCheckpoint::capture(&offline).unwrap());
-    let (_, _, fields, links) = live.shared.environment.calamities.order(0).unwrap();
+    let (_, _, fields, links) = live.active_casts.order(0).unwrap();
     assert_eq!(fields.mEpicenterFactor, 0.2);
     assert_eq!(links.mShakeLocation, camera);
     let mut restored = World::new();
     restored.shared.environment.calamities.replace_classes(vec![Some(class)]);
     saved.restore(&mut restored).unwrap();
-    let (_, _, fields, links) = restored.shared.environment.calamities.order(0).unwrap();
+    let (_, _, fields, links) = restored.active_casts.order(0).unwrap();
     assert_eq!(fields.mEpicenterFactor, 1.);
     assert_eq!(links.mShakeLocation, Ge3DPoint::default());
     assert_eq!(links.mTargetLocation, Ge3DPoint::new(2., 3., 0.));
