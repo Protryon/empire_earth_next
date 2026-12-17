@@ -1265,6 +1265,10 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     }
     assert!(!probe.owner.0.lock().unwrap().reported_missing_path_unit);
 
+    // The queued entry additionally resolves its saved walker.
+    assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 3);
+
     // Only opening/closing edits when command work or a replay inspection
     // requires the manager but has no nested unit or machine actions.
     assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
