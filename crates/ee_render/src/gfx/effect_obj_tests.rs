@@ -136,7 +136,6 @@ fn world_once() {
             in_view,
             tick,
             screen,
-            weapon_point: unused(),
             height,
             terrain,
             // a raster table of answers never called (the tests draw nothing)
