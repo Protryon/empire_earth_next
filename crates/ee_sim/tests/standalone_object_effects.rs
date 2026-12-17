@@ -1273,6 +1273,57 @@ fn stored_land_copies_keep_their_selection_and_skip_expired_and_dead_members() {
 }
 
 #[test]
+fn loaded_creation_distinguishes_none_off_map_and_an_empty_placement_search() {
+    use ee_sim::unit_ids::EEUnitCategory::*;
+    let slot = PlayerId::new(1).unwrap();
+    for (id, category, off_map) in [(602, kUnitCategoryLand, true), (477, kUnitCategoryBuilding, false)] {
+        let mut s = assert_created_unit(id, category);
+        s.round.victory.manager = s.owner.update(|world| {
+            let store = world.scenario_mut();
+            let manager = ee_sim::scenario::stream::new_offline_manager(store);
+            let object = store.new_element(Objects);
+            store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
+            let f = &mut store.element_mut(object).unwrap().as_object_mut().unwrap().mFields;
+            f.mIsSelectOnMap = false;
+            f.mClass = u32::from(id);
+            f.mOwner = 7;
+            f.mMinCount = if off_map { 5 } else { 1 };
+            f.mMaxCount = f.mMinCount;
+            f.mInAreaCheck = u32::from(off_map);
+            manager
+        });
+        let seed = s.owner.shared().random.seed();
+        let apply = |s: &mut Session, object| {
+            let effect = s.schedule(EeScenarioEffectFields {
+                mType: 1,
+                mObjectAction: 0,
+                mObject: object,
+                ..Default::default()
+            });
+            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.)
+        };
+        assert_eq!(apply(&mut s, 2), Err(EffectError::MissingObject(2)));
+        apply(&mut s, 0).unwrap();
+        assert_eq!(s.owner.shared().random.seed(), seed);
+        apply(&mut s, 1).unwrap();
+        s.owner.inspect(|world| {
+            let store = world.scenario();
+            let objects = store.manager(s.round.victory.manager).unwrap().lists.list(Objects);
+            let created = &store.element(objects[1]).unwrap().as_object().unwrap().mUnits.items;
+            let player = world.player(slot).unwrap();
+            let count = if off_map { 5 } else { 0 };
+            assert_eq!(player.rts.mNextUniqueID, 7 + count);
+            assert_eq!(created.len(), count as usize);
+            for &saved in created {
+                let u = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+                assert_eq!((u.rts.mTileX, u.rts.mTileY), (-10000, -10000));
+                assert!(u.rts.mTile.is_none() && u.rts.mTileNode.is_none());
+            }
+        });
+    }
+}
+
+#[test]
 fn near_creation_reuses_stored_sight_or_rebuilds_an_adjacent_selection() {
     let slot = PlayerId::new(1).unwrap();
     let source = SavedUnitId::from_parts(slot, 6).raw();

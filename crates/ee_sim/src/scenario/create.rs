@@ -343,7 +343,19 @@ pub(super) fn installed_creation(
         ]
         .iter()
         .any(|category| *category as u32 == c.mCategory);
+    // Area zero is the built-in Off Map sentinel on loaded campaigns.
+    // Require its actual coordinates, since an installed manager may have
+    // an ordinary rectangle at index zero instead. Without an area filter
+    // the live search still runs but has no placement candidates.
+    let off_map = area.is_some_and(|a| {
+        let anchor = &a.mFields.mAnchor;
+        f.mArea == 0
+            && anchor.mX == super::area_fields::EE_SCENARIO_AREA_NONE
+            && anchor.mY == super::area_fields::EE_SCENARIO_AREA_NONE
+    });
     let supported = match (f.mInAreaCheck, f.mNearCheck, area) {
+        (1, 0, _) if off_map => land,
+        (0, 0, _) if off_map => marker,
         (1, 0, Some(a)) if a.mFields.mSelectMode == 1 => land && installed_continent(world, map, a, continents),
         (1, 0, Some(a)) => installed_rectangle(map, a),
         (0, 1, _) => land && installed_near(world, map, &records, f),
