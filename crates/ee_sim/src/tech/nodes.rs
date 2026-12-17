@@ -2023,6 +2023,12 @@ impl EpochAdvance {
 }
 
 impl BoundTree {
+    pub(crate) fn initialize_range(&self, world: &mut crate::World, start: i32, end: i32) {
+        if !world.tech().tree_fields(self.id).mIsLoaded {
+            TreeMutation::new(world, self.id).progress(EpochProgress::Reset { start, end });
+        }
+    }
+
     pub(crate) fn prepare_advance(self, world: &crate::World) -> EpochAdvance {
         let view = TreeView::of(world.tech().tree_fields(self.id));
         EpochAdvance { tree: self, view }

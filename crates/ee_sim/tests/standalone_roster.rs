@@ -145,3 +145,37 @@ fn malformed_or_truncated_rosters_are_rejected() {
     trailing.push(0);
     assert!(Roster::decode(&trailing).is_err());
 }
+
+#[test]
+fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
+    use ee_sim::tech::nodes::BoundTree;
+    use ee_sim::units::{
+        player_body::{InstallPlayer, TreeBinding},
+        player_units::PlayerStartup,
+    };
+
+    for (loaded, epochs, expected, stat) in
+        [(false, Some((3, 9)), (3, 3, 9), 3), (true, Some((3, 9)), (1, 5, 8), 0), (false, None, (1, 5, 8), 0)]
+    {
+        let mut world = World::new();
+        let tree = world.tech_mut().new_tree();
+        let fields = world.tech_mut().tree_fields_mut(tree);
+        fields.mIsLoaded = loaded;
+        fields.mStartEpoch = 1;
+        fields.mCurrentEpoch = 5;
+        fields.mEndEpoch = 8;
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.lists = Some(Box::default());
+        player.objects.mTechnologies = Some(tree);
+        let handle = world.register_unplaced_player(player);
+        let (_, installed) =
+            InstallPlayer { slot: Some(id(1)), handle, binding: TreeBinding::Bind }.install(&mut world);
+        let bound = BoundTree::resolve(&world, installed.unwrap()).unwrap();
+        let mut startup = PlayerStartup::new(handle, bound, epochs);
+        assert_eq!(startup.resume_in(&mut world, 0, true), None);
+        let fields = world.tech().tree_fields(tree);
+        assert_eq!((fields.mStartEpoch, fields.mCurrentEpoch, fields.mEndEpoch), expected);
+        assert_eq!(world.player(id(1)).unwrap().stats_store.last(0xc), stat);
+    }
+}
