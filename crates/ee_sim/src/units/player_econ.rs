@@ -412,6 +412,15 @@ pub mod game {
 
     use crate::units::player::ImprovementOrder;
 
+    /// ResearchAll needs the same traced CanImprove decision as the live
+    /// economy, but the class walk already holds the player's world.
+    pub(crate) fn can_improve_in(world: &crate::World, player: u64, order: ImprovementOrder) -> bool {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host);
+        let allowed = order.read(world, player).is_some_and(|offer| offer.can_improve());
+        decision.finish(Trace::Improve, &[order.unit_type as i32, order.index, 0], allowed)
+    }
+
     pub(in crate::units) fn record_waiting(world: &crate::World, player: u64, order: ImprovementOrder, count: i32) {
         let mut host = borrowed_host(world, player);
         Decision::new(&mut host).finish(Trace::CountQueued, &[order.unit_type as i32, order.index], count);

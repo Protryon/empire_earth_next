@@ -82,7 +82,7 @@ impl<'a> PartModels<&'a ModelInfo> for Definition {
 /// Mounts for braking, aiming and angle storage. No renderer handle or
 /// reference to the source model survives installation.
 #[derive(Clone, Default)]
-pub struct TurretLayout(Box<[TurretPart]>);
+pub struct TurretLayout(pub(super) Box<[TurretPart]>);
 
 impl TurretLayout {
     pub fn from_model(root: &ModelInfo) -> Self {
