@@ -212,3 +212,18 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         assert!(UnitArchive::capture(&source).is_err());
     }
 }
+
+#[test]
+fn cleared_research_is_distinct_from_zero_and_excludes_active_research() {
+    use ee_sim::tech_tree_ids::EETechTreeTechID;
+    let (mut source, key) = actor();
+    for value in [0, EETechTreeTechID::kTechNone as i32] {
+        source.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = value;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut target = prepared();
+        UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        assert_eq!(target.units().get_by_saved(saved()).unwrap().complex.mCurrentResearch, value);
+    }
+    source.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 17;
+    assert!(UnitArchive::capture(&source).is_err());
+}

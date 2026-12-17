@@ -6,6 +6,10 @@ use crate::ids::ActionHandle;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
+// Both a zero-initialized record and the explicitly cleared research slot
+// occur in running sessions. Preserve the distinction without admitting a job.
+const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
     pub(super) orders: Orders,
@@ -26,6 +30,7 @@ pub(super) struct Idle {
     commandable: bool,
     deletable: bool,
     paid: bool,
+    research_cleared: bool,
 }
 
 impl Idle {
@@ -51,6 +56,7 @@ impl Idle {
             commandable: cx.mIsCommandable,
             deletable: cx.mIsDeletable,
             paid: cx.mIsPaidFor,
+            research_cleared: cx.mCurrentResearch == TECH_NONE,
         };
         // Reconstruct before accepting. New fields, outstanding paths, goals,
         // cargo and links all have to be in their pristine state.
@@ -81,6 +87,7 @@ impl Idle {
             mIsCommandable: self.commandable,
             mIsDeletable: self.deletable,
             mIsPaidFor: self.paid,
+            mCurrentResearch: if self.research_cleared { TECH_NONE } else { 0 },
             ..Default::default()
         };
         if let Some(worker) = &self.worker {
@@ -109,7 +116,8 @@ impl Idle {
                 | u8::from(self.paid) << 3
                 | u8::from(has_orders) << 4
                 | u8::from(self.ambient.is_some()) << 5
-                | u8::from(self.worker.is_some()) << 6,
+                | u8::from(self.worker.is_some()) << 6
+                | u8::from(self.research_cleared) << 7,
         )?;
         if has_orders {
             self.orders.write(file)?;
@@ -136,7 +144,7 @@ impl Idle {
         let next_trigger = file.read_u32()?;
         let updates = file.read_u32()?;
         let flags = file.read_u8()?;
-        if flags > 127 || flags & 0x60 == 0x60 || !heal_search.is_finite() {
+        if flags & 0x60 == 0x60 || !heal_search.is_finite() {
             return Err(Error::Failed);
         }
         Ok(Self {
@@ -158,6 +166,7 @@ impl Idle {
             commandable: flags & 2 != 0,
             deletable: flags & 4 != 0,
             paid: flags & 8 != 0,
+            research_cleared: flags & 128 != 0,
         })
     }
 }
