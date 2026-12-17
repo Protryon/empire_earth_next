@@ -423,7 +423,19 @@ pub(super) fn obsolete_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i
 
 /// `EETechTreeNode::SetPrerequisite`'s body.
 pub fn node_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id: i32) {
+    apply_prerequisite(h, n, id, None);
+}
+
+pub(super) fn apply_prerequisite<H: TechHost + ?Sized>(
+    h: &mut H,
+    n: TechNodeId,
+    id: i32,
+    trace: Option<&mut cap::NodeTrace>,
+) {
     let available = h.commit_node(|s| {
+        if let Some(trace) = trace {
+            trace.prerequisite(s, n, id);
+        }
         let node = view(s, n);
         let outcome = tree::set_prerequisite(&node, id, s.epoch_count());
         let fields = s.fields_mut(n);
@@ -619,8 +631,17 @@ fn counter(f: &EeTechNodeFields) -> EeTechEpochCounter {
 
 /// Commit the counter and availability together, then release the store before
 /// firing the event. An availability refresh also propagates the epoch prerequisite.
-fn update_counter<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, add: bool) {
+pub(super) fn update_counter<H: TechHost + ?Sized>(
+    h: &mut H,
+    t: Tree,
+    e: TechNodeId,
+    add: bool,
+    trace: Option<&mut cap::NodeTrace>,
+) {
     let update = h.commit_node(|s| {
+        if let Some(trace) = trace {
+            trace.counter(s, e, add);
+        }
         let id = s.node_data(e).expect("a loaded epoch's data").fields.mID;
         let before = counter(s.fields(e));
         let tree = state(s, t, s.epoch_count());
@@ -652,11 +673,11 @@ fn update_counter<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, add: 
 
 /// One more technology counts toward the next epoch.
 pub fn epoch_add_sol<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
-    update_counter(h, t, e, true);
+    update_counter(h, t, e, true, None);
 }
 
 pub fn epoch_update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
-    update_counter(h, t, e, false);
+    update_counter(h, t, e, false, None);
 }
 
 impl store::TechStore {
