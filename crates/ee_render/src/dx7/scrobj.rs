@@ -13,13 +13,13 @@ use crate::dx7::api::*;
 #[cfg(not(test))]
 use crate::dx7::screen::WindowParams;
 use crate::dx7::screen::{self, CaptureState, ScreenHost, SurfaceHost, VideoMode};
-use crate::dx7::surfobj::DxObjects;
+use crate::dx7::surfobj::{DxObjects, GameObjects};
 
 /// The screen.
-pub struct EeDx7Screen {
-    objects: &'static dyn DxObjects,
-    /// The C++ screen (`this`): the parent its surfaces record.
-    owner: H,
+pub struct EeDx7Screen<D: DxObjects = GameObjects> {
+    objects: &'static D,
+    /// The screen's `GEScreen` (`this`): the parent its surfaces record.
+    owner: D::Screen,
     /// `mModes`.
     pub modes: Vec<VideoMode>,
     /// `mDesktopRectangle` (a `GERectangle`: bottom, left, right, top).
@@ -40,9 +40,20 @@ pub struct EeDx7Screen {
 }
 
 /// `sScreens`: the screens (their owners) in creation order. Nothing in the game reads the list: only the tests and
-/// the replays check it.
+/// the replays keep it ([`DxObjects::list_screen`]).
 #[cfg(test)]
 static SCREENS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// A screen joins (`listed`) or leaves `sScreens` (the tests' and the replays' [`DxObjects::list_screen`]).
+#[cfg(test)]
+pub(crate) fn list_screen(owner: usize, listed: bool) {
+    let mut screens = SCREENS.lock().unwrap();
+    if listed {
+        screens.push(owner);
+    } else if let Some(i) = screens.iter().position(|s| *s == owner) {
+        screens.remove(i);
+    }
+}
 /// The fakes' display's capture count (the game's is the display's: [`Gx::capture_state`]).
 #[cfg(test)]
 static TEST_CAPTURE: Mutex<CaptureState> = Mutex::new(CaptureState { captured: 0, first_attached: false });
@@ -77,44 +88,43 @@ pub(crate) fn reset_capture_state() {
 }
 
 /// The surface calls of a screen's `CreateSurface`: they reach the objects only, never the screen's state.
-struct Surfaces {
-    objects: &'static dyn DxObjects,
-    owner: H,
+struct Surfaces<D: DxObjects> {
+    objects: &'static D,
+    owner: D::Screen,
 }
 
-impl SurfaceHost for Surfaces {
-    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H {
-        // SAFETY: `gx_surface` is the GX surface just made; the parent is this live screen
-        unsafe { self.objects.surface_new(surface_h(gx_surface), desc, self.owner) }
+impl<D: DxObjects> SurfaceHost for Surfaces<D> {
+    type Surface = D::Surface;
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> D::Surface {
+        self.objects.surface_new(gx_surface, desc, self.owner)
     }
-    fn push_attached(&mut self, parent: H, child: H) {
-        // SAFETY: both are surfaces this screen just made and holds; neither is borrowed here
-        unsafe { self.objects.push_attached(parent, child) };
+    fn push_attached(&mut self, parent: D::Surface, child: D::Surface) {
+        // both are surfaces this screen just made and holds; neither is borrowed here
+        self.objects.push_attached(parent, child);
     }
 }
 
 /// The constructor's probe over the screen being made.
-struct Probe<'a> {
-    screen: &'a mut EeDx7Screen,
+struct Probe<'a, D: DxObjects> {
+    screen: &'a mut EeDx7Screen<D>,
 }
 
-impl SurfaceHost for Probe<'_> {
-    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H {
+impl<D: DxObjects> SurfaceHost for Probe<'_, D> {
+    type Surface = D::Surface;
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> D::Surface {
         self.screen.surfaces().new_surface(gx_surface, desc)
     }
-    fn push_attached(&mut self, parent: H, child: H) {
+    fn push_attached(&mut self, parent: D::Surface, child: D::Surface) {
         self.screen.surfaces().push_attached(parent, child);
     }
 }
 
-impl ScreenHost for Probe<'_> {
-    fn surface_gx(&mut self, surface: H) -> Option<GxSurface> {
-        // SAFETY: a surface the probe made and holds, not borrowed here
-        unsafe { self.screen.objects.surface_gx(surface) }
+impl<D: DxObjects> ScreenHost for Probe<'_, D> {
+    fn surface_gx(&mut self, surface: D::Surface) -> Option<GxSurface> {
+        self.screen.objects.surface_gx(surface)
     }
-    fn surface_dereference(&mut self, surface: H) {
-        // SAFETY: the surface is live and the probe holds its reference
-        unsafe { self.screen.objects.surface_dereference(surface) };
+    fn surface_dereference(&mut self, surface: D::Surface) {
+        self.screen.objects.surface_dereference(surface);
     }
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool) {
         self.screen.can_min_filter = min_filter;
@@ -157,13 +167,13 @@ impl ScreenHost for Probe<'_> {
     }
 }
 
-impl EeDx7Screen {
+impl<D: DxObjects> EeDx7Screen<D> {
     /// The screen's display (`mDirectDraw`).
     pub fn display(&self) -> GxDisplay {
         self.display
     }
 
-    fn surfaces(&self) -> Surfaces {
+    fn surfaces(&self) -> Surfaces<D> {
         Surfaces { objects: self.objects, owner: self.owner }
     }
 
@@ -171,8 +181,8 @@ impl EeDx7Screen {
     /// queries follow in [`Self::start`] (once the screen is in place). `owner` is the screen's handle among
     /// `objects`' (its surfaces' parent).
     pub fn create(
-        objects: &'static dyn DxObjects,
-        owner: H,
+        objects: &'static D,
+        owner: D::Screen,
         display: GxDisplay,
         name: &str,
         attached_to_desktop: bool,
@@ -208,22 +218,12 @@ impl EeDx7Screen {
         } else {
             screen::test_32bit_support(gx, host, &mut probe, dd);
         }
-        #[cfg(test)]
-        SCREENS.lock().unwrap().push(owner.addr());
-        #[cfg(not(test))]
-        let _ = owner;
+        probe.screen.objects.list_screen(owner, true);
     }
 
     /// `~DX7Screen`: leaves the screen list and releases the device.
     pub fn destroy<G: Gx>(self, gx: &mut G) {
-        #[cfg(test)]
-        {
-            let owner = self.owner.addr();
-            let mut screens = SCREENS.lock().unwrap();
-            if let Some(i) = screens.iter().position(|s| *s == owner) {
-                screens.remove(i);
-            }
-        }
+        self.objects.list_screen(self.owner, false);
         gx.release_display(self.display());
     }
 
@@ -259,7 +259,7 @@ impl EeDx7Screen {
         gx: &mut G,
         host: &mut O,
         description: &mut SurfaceDescription,
-        out: &mut H,
+        out: &mut Option<D::Surface>,
     ) -> i32 {
         let mut surfaces = self.surfaces();
         screen::create_surface(gx, host, &mut surfaces, self.display(), description, out)

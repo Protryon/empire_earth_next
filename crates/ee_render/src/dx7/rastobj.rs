@@ -53,12 +53,6 @@ mod objects {
         screen.get().dx7.as_deref_mut().expect("screen initialized")
     }
 
-    /// The shell of a surface the screen just made or a surface's attachment (null: none).
-    fn made(s: H) -> Option<SurfaceShell> {
-        // SAFETY: `s` is null or a `GESurface` a screen made (`CreateSurface`, or an attachment it holds referenced)
-        unsafe { SurfaceShell::from_handle(s.expose_provenance()) }
-    }
-
     /// `new DX7Screen(NULL, dd, name, attached, shares_primary)`, as its `GEScreen`.
     pub(super) fn screen_new(dd: GxDisplay, name: &CStr, attached: bool, shares_primary: bool) -> ScreenShell {
         cppobj::made::screen_make(dd, &name.to_string_lossy(), attached, shares_primary)
@@ -102,9 +96,9 @@ mod objects {
         screen: ScreenShell,
         description: &mut SurfaceDescription,
     ) -> (i32, Option<SurfaceShell>) {
-        let mut surface = core::ptr::null_mut();
+        let mut surface = None;
         let result = display(screen).create_surface(&mut RawGx, &mut RawHost, description, &mut surface);
-        (result as i32, made(surface))
+        (result as i32, surface)
     }
 
     /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
@@ -118,7 +112,7 @@ mod objects {
 
     /// `surface->GetAttachedSurface(0)`.
     pub(super) fn surface_attached(s: SurfaceShell) -> Option<SurfaceShell> {
-        made(s.surface().first_attached())
+        s.surface().first_attached()
     }
 
     /// `surface->AttachSurface(attached)`.

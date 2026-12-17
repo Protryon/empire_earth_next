@@ -8,9 +8,13 @@ use std::collections::BTreeMap;
 use crate::dx7::api::test_recorder::*;
 use crate::dx7::api::*;
 use crate::dx7::screen::VideoMode;
-use crate::dx7::scrobj::{self, EeDx7Screen};
+use crate::dx7::scrobj;
 use crate::dx7::surface::LogicalMetrics;
-use crate::dx7::surfobj::{DxObjects, EeDx7Surface};
+use crate::dx7::surfobj::DxObjects;
+
+/// The objects over this file's shells.
+type EeDx7Surface = crate::dx7::surfobj::EeDx7Surface<TestObjects>;
+type EeDx7Screen = scrobj::EeDx7Screen<TestObjects>;
 
 /// A test `GESurface`: its object (out of the map while a call runs on it), the reference count, the base's logical
 /// members.
@@ -71,7 +75,10 @@ fn refs(h: H) -> u32 {
 struct TestObjects;
 
 impl DxObjects for TestObjects {
-    unsafe fn surface_new(&self, gx: H, desc: &SurfaceDescription, parent: H) -> H {
+    type Surface = H;
+    type Screen = H;
+    fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: H) -> H {
+        let gx = surface_h(gx);
         let id = NEXT.with(|n| {
             *n.borrow_mut() += 1;
             *n.borrow()
@@ -82,10 +89,10 @@ impl DxObjects for TestObjects {
         event(format!("new surface gx {}", gx as usize));
         h
     }
-    unsafe fn surface_reference(&self, surface: H) {
+    fn surface_reference(&self, surface: H) {
         record(surface, |s| s.refs += 1);
     }
-    unsafe fn surface_dereference(&self, surface: H) {
+    fn surface_dereference(&self, surface: H) {
         let last = record(surface, |s| {
             s.refs -= 1;
             s.refs == 0
@@ -97,17 +104,17 @@ impl DxObjects for TestObjects {
             event(format!("delete {}", surface.addr()));
         }
     }
-    unsafe fn surface_gx(&self, surface: H) -> Option<GxSurface> {
+    fn surface_gx(&self, surface: H) -> Option<GxSurface> {
         with(surface, |o| GxSurface::of(o.gx))
     }
-    unsafe fn surface_allocated_size(&self, surface: H) -> u32 {
+    fn surface_allocated_size(&self, surface: H) -> u32 {
         with(surface, |o| o.size_in_bytes())
     }
-    unsafe fn surface_logical(&self, surface: H) -> LogicalMetrics {
+    fn surface_logical(&self, surface: H) -> LogicalMetrics {
         let l = record(surface, |s| s.logical);
         LogicalMetrics { logical_width: l.0, logical_height: l.1, pixel_width: 0, pixel_height: 0, logical_shift: l.2 }
     }
-    unsafe fn push_attached(&self, parent: H, child: H) {
+    fn push_attached(&self, parent: H, child: H) {
         with(parent, |o| o.attached.push(child));
     }
     fn probe_window(&self) -> (i32, H) {
@@ -126,12 +133,14 @@ impl DxObjects for TestObjects {
     fn dispatch_events(&self) {
         event("dispatch".into());
     }
+    fn list_screen(&self, screen: H, listed: bool) {
+        scrobj::list_screen(screen.addr(), listed);
+    }
 }
 
 /// Drops the test's reference to `h`.
 fn dereference(h: H) {
-    // SAFETY: a test surface the test holds a reference to
-    unsafe { TestObjects.surface_dereference(h) };
+    TestObjects.surface_dereference(h);
 }
 
 fn desc(kind: u32, format: u32, depth: u32, w: u32, h: u32) -> SurfaceDescription {
@@ -153,8 +162,7 @@ fn desc(kind: u32, format: u32, depth: u32, w: u32, h: u32) -> SurfaceDescriptio
 /// A test surface over GX surface `gx` with a 16-bit 8 x 4 description (`kind` its type).
 fn new_surface(gx: usize, kind: u32) -> H {
     let d = desc(kind, 7, 16, 8, 4);
-    // SAFETY: the test's surfaces take any GX number and no parent
-    unsafe { TestObjects.surface_new(gx as H, &d, NULL) }
+    TestObjects.surface_new(GxSurface::new(gx), &d, NULL)
 }
 
 #[test]
@@ -391,8 +399,9 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
     let before = (state.mode_count(), state.current_mode, state.full_screen);
     let mut d = desc(2, 7, 16, 0, 0);
     d.m14 = 2;
-    let mut out = NULL;
+    let mut out = None;
     assert_eq!(state.create_surface(&mut gx, &mut h, &mut d, &mut out), K_OK);
+    let out = out.expect("a surface");
     assert_eq!((state.mode_count(), state.current_mode, state.full_screen), before);
     // the primary, then two back buffers, each attached to the one before
     assert_eq!(events().len(), 3);

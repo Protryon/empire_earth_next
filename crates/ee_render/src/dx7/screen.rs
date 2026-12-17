@@ -208,14 +208,16 @@ pub fn surface_desc_for(d: &SurfaceDescription) -> SurfaceDesc {
 /// Creating a surface needs only the allocator and attachment operations.
 /// It never changes screen modes or needs mutable access to a live screen.
 pub trait SurfaceHost {
-    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H; // new DX7Surface
-    fn push_attached(&mut self, parent: H, child: H); // mAttachedSurfaces.push_back
+    /// A `GESurface` (holding one is holding a reference).
+    type Surface: Copy;
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> Self::Surface; // new DX7Surface
+    fn push_attached(&mut self, parent: Self::Surface, child: Self::Surface); // mAttachedSurfaces.push_back
 }
 
 /// Screen initialization and device probing.
 pub trait ScreenHost: SurfaceHost {
-    fn surface_gx(&mut self, surface: H) -> Option<GxSurface>; // the DX7Surface's GXSurface*
-    fn surface_dereference(&mut self, surface: H);
+    fn surface_gx(&mut self, surface: Self::Surface) -> Option<GxSurface>; // the DX7Surface's GXSurface*
+    fn surface_dereference(&mut self, surface: Self::Surface);
 
     // the constructor
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool);
@@ -392,10 +394,10 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
     screen: &mut S,
     dd: GxDisplay,
     description: &mut SurfaceDescription,
-    out: &mut H,
+    out: &mut Option<S::Surface>,
 ) -> i32 {
     let mut local = *description; // the C++ copy taken before the preference rewrites
-    *out = NULL;
+    *out = None;
     let mut result = K_OK;
     if description.mType as u32 == SURFACE_Z_BUFFER {
         let format = description.mPixelFormat as u32;
@@ -420,14 +422,14 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
             }
         }
     }
-    if !out.is_null() {
+    if out.is_some() {
         return result;
     }
     let desc = surface_desc_for(description);
     let created = gx.create_surface(dd, &desc);
     if let Ok(surface) = created {
         let surface_handle = screen.new_surface(surface, description);
-        *out = surface_handle;
+        *out = Some(surface_handle);
         if description.mType as u32 == SURFACE_FLIPPING_PRIMARY {
             description.mType = SURFACE_BACK_BUFFER as u32;
             let mut parent_gx = surface;
@@ -493,8 +495,10 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                 mIsTransparencyEnabled: false,
                 mNoAlpha: false,
             };
-            let mut surface = NULL;
-            if create_surface(gx, host, screen, dd, &mut description, &mut surface) == K_OK && !surface.is_null() {
+            let mut surface = None;
+            if let (K_OK, Some(surface)) =
+                (create_surface(gx, host, screen, dd, &mut description, &mut surface), surface)
+            {
                 let target = screen.surface_gx(surface);
                 if let Ok(direct3d) = gx.direct3d(dd) {
                     let created = match target {
@@ -525,10 +529,9 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                                 mIsTransparencyEnabled: false,
                                 mNoAlpha: false,
                             };
-                            let mut texture = NULL;
-                            if create_surface(gx, host, screen, dd, &mut texture_desc, &mut texture) == K_OK
-                                && !texture.is_null()
-                            {
+                            let mut texture = None;
+                            let result = create_surface(gx, host, screen, dd, &mut texture_desc, &mut texture);
+                            if let (K_OK, Some(texture)) = (result, texture) {
                                 screen.surface_dereference(texture);
                             } else {
                                 texture32 = false;
@@ -642,6 +645,7 @@ mod tests {
     }
 
     impl SurfaceHost for Fake {
+        type Surface = H;
         fn new_surface(&mut self, gx: Option<GxSurface>, _d: &SurfaceDescription) -> H {
             surface_h(gx)
         }
@@ -954,7 +958,7 @@ mod tests {
                 let (mut d, results) = cs_case(&section.name).unwrap();
                 let mut fake = Fake::new(&gx);
                 gx.queue("create_surface", &results);
-                let mut out = NULL;
+                let mut out = None;
                 let r = create_surface(&mut gx, &mut host, &mut fake, DD, &mut d, &mut out);
                 assert_eq!(r, section.result, "{}", section.name);
                 got_extra = vec![format!(
@@ -962,7 +966,7 @@ mod tests {
                     d.mType,
                     d.mPixelFormat,
                     d.mPixelDepth,
-                    if out.is_null() { "0000000000000000" } else { "0000000000000001" }
+                    if out.is_none_or(|s| s.is_null()) { "0000000000000000" } else { "0000000000000001" }
                 )];
             } else if let Some((clip, coop, captured, first, attached, full)) = cap_case(&section.name) {
                 gx.queue("coop", &coop);

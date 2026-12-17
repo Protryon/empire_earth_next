@@ -581,20 +581,21 @@ pub mod made {
     /// `new GESurface(gx_surface, desc, parent)`.
     #[cfg(not(test))]
     pub fn surface_make(
-        gx_surface: *mut c_void,
+        gx_surface: Option<crate::dx7::api::GxSurface>,
         desc: &crate::dx7::api::SurfaceDescription,
-        parent: *mut c_void,
-    ) -> *mut c_void {
+        parent: ScreenShell,
+    ) -> SurfaceShell {
         let b = std::ptr::with_exposed_provenance_mut::<CppSurface>(into_handle(CppSurface {
             counted: CppCounted::new(CountedKind::Surface),
             logical_shift: Cell::new(0),
             logical_width: 0,
             logical_height: 0,
         }));
-        let surface = crate::dx7::surfobj::ee_dx7sf_new(b.cast(), gx_surface, desc, parent);
+        let shell = SurfaceShell(NonNull::new(b).expect("a box"));
+        let surface = crate::dx7::surfobj::ee_dx7sf_new(shell, gx_surface, desc, parent);
         // SAFETY: the shell was just made and its Rust object not yet set
         unsafe { (*b).counted.rust.set(surface.cast()) };
-        b.cast()
+        shell
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
@@ -613,11 +614,12 @@ pub mod made {
             rasterizer_index: 0,
             dx7: None,
         }));
-        let dx7 = EeDx7Screen::create(&GameObjects, s.cast(), dd, name, attached, shares_primary);
+        let owner = ScreenShell(NonNull::new(s).expect("a box"));
+        let dx7 = EeDx7Screen::create(&GameObjects, owner, dd, name, attached, shares_primary);
         // SAFETY: the screen was just made; its record is borrowed for the constructor only
         let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
         dx7.start(&mut RawGx, &mut RawHost);
-        ScreenShell(NonNull::new(s).expect("a box"))
+        owner
     }
 
     /// `delete (GEScreen*)p`.
