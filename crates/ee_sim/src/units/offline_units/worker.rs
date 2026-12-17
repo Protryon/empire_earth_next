@@ -82,8 +82,8 @@ impl Contact {
 
 // Units created by a scenario have motion fields before starting a
 // movement command. Path points have no movement script at all.
-fn unscripted(kind: u32, category: u32) -> bool {
-    kind == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || category == LAND
+fn unscripted(class: &UnitClass) -> bool {
+    class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || class.fields.mCategory == LAND
 }
 
 fn supports(class: &UnitClass) -> bool {
@@ -104,9 +104,12 @@ impl Worker {
     }
 
     pub(super) fn capture(world: &World, u: &Unit) -> std::result::Result<Option<Box<Self>>, &'static str> {
-        let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
-            supports(c) || (u.complex.mCommand.is_none() && unscripted(c.fields.mUnitType, c.fields.mCategory))
-        }) else {
+        let Some(class) = u
+            .unit
+            .mUnitClass
+            .and_then(|id| world.class(id))
+            .filter(|c| supports(c) || (u.complex.mCommand.is_none() && unscripted(c)))
+        else {
             return Ok(None);
         };
         let cx = &u.complex;
@@ -326,7 +329,7 @@ impl Worker {
         world: &World,
         class: &UnitClass,
     ) -> std::result::Result<Option<ActionHandle>, &'static str> {
-        if self.command.is_none() && unscripted(class.fields.mUnitType, class.fields.mCategory) {
+        if self.command.is_none() && unscripted(class) {
             return Ok(None);
         }
         if !supports(class) {

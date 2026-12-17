@@ -1324,16 +1324,11 @@ struct Product {
 }
 
 impl Product {
-    fn citizen(world: &crate::World, unit: u64, kind: i32) -> bool {
-        let class = Query::LookupClass(kind).get(world, unit) as u64;
-        Query::SelectedClass(class, ClassField::UnsignedType).get(world, unit) == UNIT_TYPE_CITIZEN
-    }
-
     fn admit(t: super::unit_queries::Target<'_>, node: u64) -> Option<Self> {
         use super::rec::ClassRef;
         let world = t.world;
         let unit = t.handle;
-        let Some((kind, class, scale)) = super::tech_cases::ProductStats(node).resolve(world, unit) else {
+        let Some((_, class, scale)) = super::tech_cases::ProductStats(node).resolve(world, unit) else {
             return Some(Self { scale: 1., citizen: false });
         };
         let selected = if class != 0 {
@@ -1341,13 +1336,17 @@ impl Product {
         } else {
             t.unit().and_then(|u| u.unit.mUnitClass).map(ClassRef::Slot)
         };
-        if selected.and_then(|id| id.resolve(world)).is_some_and(crate::units::cls_dispatch::is_aircraft) {
-            let weight = Query::SelectedClass(class, ClassField::Weight).get(world, unit) as i32;
-            if weight > Query::AtcCargoRoom(class).get(world, unit) as i32 {
-                return None;
-            }
+        let selected = selected.and_then(|id| id.resolve(world));
+        if selected.is_some_and(|aircraft| {
+            crate::units::cls_dispatch::is_aircraft(aircraft)
+                && aircraft.fields.mWeight > Query::AtcCargoRoom(class).get(world, unit) as i32
+        }) {
+            return None;
         }
-        Some(Self { scale, citizen: Self::citizen(world, unit, kind) })
+        Some(Self {
+            scale,
+            citizen: selected.is_some_and(|unit| i64::from(unit.fields.mUnitType) == UNIT_TYPE_CITIZEN),
+        })
     }
 
     #[cfg(not(test))]

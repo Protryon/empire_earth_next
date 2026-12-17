@@ -176,8 +176,12 @@ pub struct UnitArchive {
 
 // Creation always allocates path points as complex units, even if the
 // content describes their class as ambient. Match uc_create on both legs.
-fn requires_complex_class(idle: Option<&Idle>, kind: u32) -> bool {
-    kind != crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 && idle.is_some_and(|cx| cx.ambient.is_none())
+fn requires_complex_class(
+    idle: Option<&Idle>,
+    class: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
+) -> bool {
+    class.mUnitType != crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+        && idle.is_some_and(|cx| cx.ambient.is_none())
 }
 
 impl UnitArchive {
@@ -339,7 +343,7 @@ impl UnitArchive {
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
-                    if requires_complex_class(idle.as_ref(), data.mUnitType) && data.mIsComplex == 0 {
+                    if requires_complex_class(idle.as_ref(), data) && data.mIsComplex == 0 {
                         return Err("wrong class for complex unit");
                     }
                     let max_hp = if let Some(stats) = u.unit.mStats {

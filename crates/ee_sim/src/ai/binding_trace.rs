@@ -207,6 +207,7 @@ mod tests {
         assert!(hashes.starts_with("EE-AIB step p2 "));
         assert_eq!(full, format!("{hashes} view -> orders"));
         assert!(trace(&second).is_none());
+        trace_step(&second, 2, "step", b"view", b"orders");
         assert!(trace(&session("")).is_none());
         assert!(trace(&super::super::Session::default()).is_none());
         assert_eq!(trace(&first).unwrap(), full);

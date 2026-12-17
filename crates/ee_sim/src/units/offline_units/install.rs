@@ -201,7 +201,7 @@ impl Row {
         let fields = &world.class(class.id).ok_or("missing unit class")?.fields;
         if fields.mUnitType != class.kind
             || fields.mCategory != class.category
-            || (super::requires_complex_class(self.idle.as_ref(), fields.mUnitType) && fields.mIsComplex == 0)
+            || (super::requires_complex_class(self.idle.as_ref(), fields) && fields.mIsComplex == 0)
         {
             return Err("unit class mismatch");
         }
