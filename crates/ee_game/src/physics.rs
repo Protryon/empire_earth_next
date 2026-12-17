@@ -20,6 +20,7 @@
 use std::ffi::c_void;
 use std::sync::Mutex;
 
+use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
 use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
@@ -918,6 +919,26 @@ fn format_game_clock(time: f32, speed: f32) -> String {
     }
 }
 
+const TOGGLE_DAY_NIGHT: u32 = 0x502;
+const SNAP_TO_DAYLIGHT: u32 = 0x503;
+
+/// Keep the original queue boundary. In particular, toggles are evaluated
+/// in dispatch order against the physics clock at delivery time.
+pub(crate) fn post_daylight(command: DaylightCommand) {
+    gc::msg_direct::physics_post(match command {
+        DaylightCommand::Toggle => TOGGLE_DAY_NIGHT,
+        DaylightCommand::Snap => SNAP_TO_DAYLIGHT,
+    });
+}
+
+fn apply_daylight(p: P, command: DaylightCommand) {
+    if let Some(hour) = command.apply(&object(p).shared.clock) {
+        gc::world_write_lock(true);
+        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, hour);
+        gc::world_write_lock(false);
+    }
+}
+
 /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog, re-init,
 /// autosave, a load/save request (queued with no lock), 0x50c; the rest to the base.
 fn handle_message(p: P, message: u32, parameter1: usize) {
@@ -929,13 +950,8 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
             set!(r, mPreviousTickStartTime, now);
             rts_handle_message(p, 0x404);
         }
-        0x502 => set!(r, mTimeOfDayRuns, !get!(r, mTimeOfDayRuns)),
-        0x503 => {
-            set!(r, mTimeOfDayRuns, false);
-            gc::world_write_lock(true);
-            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, 0.35);
-            gc::world_write_lock(false);
-        }
+        TOGGLE_DAY_NIGHT => apply_daylight(p, DaylightCommand::Toggle),
+        SNAP_TO_DAYLIGHT => apply_daylight(p, DaylightCommand::Snap),
         0x508 => WorldScope::with_current(|scope| {
             if let Some(view) = scope.view().filter(|view| {
                 !view.fields().get().mScenarioManager.is_null() && !gc::globals::get!(gScenarioSimDialogs)

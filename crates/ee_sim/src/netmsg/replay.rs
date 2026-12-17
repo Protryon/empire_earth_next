@@ -1,12 +1,23 @@
 //! Authoritative remote inputs after packet validation. There is no local
 //! preview or competing queue writer. Run pending restore work before play.
 //! Keep the cursor with the save and start each new session with its own.
+use super::DaylightCommand;
 use super::{accepted_edit, command_sender, AcceptedCommand, AcceptedEdit, Record};
 use crate::netmsg::{
     batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
 };
+use crate::units::game_over::OfflineVictory;
 use crate::world::game_hooks::WorldStore;
+
+/// Replay never submits local output back to the transport. Include any
+/// accepted response (such as a visibility change) in the recorded stream.
+#[derive(Clone, Copy)]
+pub struct Rules {
+    pub ticks_per_second: u32,
+    pub cheats_enabled: bool,
+    pub victory: Option<OfflineVictory>,
+}
 
 #[derive(Clone, Copy)]
 pub struct Message<'a> {
@@ -22,6 +33,8 @@ pub struct Message<'a> {
 pub struct Cursor {
     pub processed: i32,
     pub selection: [u8; 16],
+    /// Deliver in order at the recorded physics queue boundary.
+    pub pending_daylight: Vec<DaylightCommand>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -38,7 +51,7 @@ impl Cursor {
     pub fn play(
         &mut self,
         store: &WorldStore,
-        ticks_per_second: u32,
+        rules: Rules,
         header: TickHeader,
         messages: &[Message<'_>],
     ) -> Result<(), Error> {
@@ -48,13 +61,13 @@ impl Cursor {
         let clock = &store.shared().clock;
         let batch = header.begin(clock.saved().mCurrentTick);
         clock.update(|p| batch.install(p));
-        clock.set_standalone_rate(ticks_per_second, batch.speed);
+        clock.set_standalone_rate(rules.ticks_per_second, batch.speed);
         for (input, &message) in batch.zip(messages) {
             input.record(message.target, &mut self.processed);
             for step in input.steps(message.kind) {
                 match step {
                     Step::Log(_) => {} // Packet logging belongs to the transport.
-                    Step::Execute(frame) => self.execute(store, ticks_per_second, input.index, frame, message)?,
+                    Step::Execute(frame) => self.execute(store, rules, input.index, frame, message)?,
                     Step::RemovePlayer => {
                         let removal = Removal::from(*message.fields.first_chunk::<4>().unwrap());
                         store.update(|world| removal.apply_in(world));
@@ -68,7 +81,7 @@ impl Cursor {
     pub fn execute(
         &mut self,
         store: &WorldStore,
-        ticks_per_second: u32,
+        rules: Rules,
         index: u32,
         frame: Framing,
         message: Message<'_>,
@@ -76,7 +89,10 @@ impl Cursor {
         use SelectionStep::*;
         let Message { slot, kind, fast, .. } = message;
         if frame == Framing::Raw {
-            return message.apply(store, ticks_per_second).then_some(()).ok_or(Error::Unsupported { index, kind });
+            return message
+                .apply(store, rules, &mut self.pending_daylight)
+                .then_some(())
+                .ok_or(Error::Unsupported { index, kind });
         }
         // Match the live queue. Departed slots no longer execute a command.
         let Some((sender, id)) =
@@ -94,7 +110,7 @@ impl Cursor {
                 Decision(d) => d.record(&store.shared().recording),
                 Run { mark_local } => {
                     debug_assert!(!mark_local);
-                    if !message.apply(store, ticks_per_second) {
+                    if !message.apply(store, rules, &mut self.pending_daylight) {
                         return Err(Error::Unsupported { index, kind });
                     }
                 }
@@ -111,11 +127,11 @@ impl Cursor {
 }
 
 impl Message<'_> {
-    fn apply(mut self, store: &WorldStore, ticks_per_second: u32) -> bool {
+    fn apply(mut self, store: &WorldStore, rules: Rules, pending: &mut Vec<DaylightCommand>) -> bool {
         let slot = self.slot;
         let record = Record::new(self.kind, &mut self.fields);
         match accepted_edit(slot, &record, self.list, || false) {
-            Some(AcceptedEdit::Speed(speed)) => speed.apply(&store.shared().clock, ticks_per_second, None),
+            Some(AcceptedEdit::Speed(speed)) => speed.apply(&store.shared().clock, rules.ticks_per_second, None),
             Some(AcceptedEdit::Epoch(order)) => order.apply(store),
             Some(AcceptedEdit::Stance(order)) => order.apply(store),
             Some(AcceptedEdit::Replant(order)) => order.apply(store),
@@ -125,7 +141,16 @@ impl Message<'_> {
             Some(AcceptedEdit::Player(order)) => {
                 let _ = store.update(|world| order.apply_in(world));
             }
-            Some(AcceptedEdit::Cheat(_) | AcceptedEdit::Resign(_)) => return false, // requires explicit match rules
+            Some(AcceptedEdit::Daylight(command)) => pending.push(command),
+            Some(AcceptedEdit::Cheat(order)) => {
+                if let Some(mut plan) = store.inspect(|world| order.resolve(world, rules.cheats_enabled)) {
+                    while plan.advance(store).is_some() {}
+                }
+            }
+            Some(AcceptedEdit::Resign(order)) => {
+                let Some(victory) = rules.victory else { return false };
+                store.update(|world| order.apply_offline(world, victory.input(world)));
+            }
             None => {
                 let Some(input) = AcceptedCommand::from_record(slot, &record) else { return false };
                 store.update(|world| input.apply_in(world));

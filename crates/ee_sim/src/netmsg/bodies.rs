@@ -64,13 +64,57 @@ impl GateOrder {
     }
 }
 
+/// A daylight message carries no payload. The game posts it to physics,
+/// while offline replay applies it at the corresponding input boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DaylightCommand {
+    Toggle,
+    Snap,
+}
+
+impl DaylightCommand {
+    pub fn decode(kind: u8) -> Option<Self> {
+        match kind {
+            t::TOGGLE_DAY_NIGHT => Some(Self::Toggle),
+            t::SNAP_TO_DAYLIGHT => Some(Self::Snap),
+            _ => None,
+        }
+    }
+
+    /// A snap stops the clock and sets the world hour. Neither command
+    /// clears the accumulated daylight step saved with the physics clock.
+    #[must_use]
+    pub fn apply(self, clock: &crate::units::physics_save::SessionClock) -> Option<f32> {
+        match self {
+            Self::Toggle => {
+                clock.update(|s| s.mTimeOfDayRuns = !s.mTimeOfDayRuns);
+                None
+            }
+            Self::Snap => {
+                clock.update(|s| s.mTimeOfDayRuns = false);
+                Some(0.35)
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    pub fn apply_offline(
+        self,
+        clock: &crate::units::physics_save::SessionClock,
+        input: &mut crate::units::tick_driver::offline::Inputs<'_>,
+    ) {
+        if let Some(hour) = self.apply(clock) {
+            input.time_of_day = hour;
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
     EndCinematic,
     MigratingOff,
     Lag { status: i64, detail: i64 },
     LoadPercent { player: i64, percent: i64 },
-    PostPhysics { event: i64 },
     Zoom { zoom: f32 },
     RecordFrames { slow: bool },
     OptionsLock { lock: bool },
@@ -534,6 +578,9 @@ fn accepted_edit<'r>(
     }
     if message_type == t::RESIGN {
         return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
+    }
+    if let Some(command) = DaylightCommand::decode(message_type) {
+        return Some(AcceptedEdit::Daylight(command));
     }
     if let Some(speed) = GameSpeed::decode(record) {
         return Some(AcceptedEdit::Speed(speed));
@@ -1311,6 +1358,7 @@ pub enum AcceptedEdit<'r> {
     Improve(AcceptedImprovement),
     Epoch(AcceptedEpoch),
     Speed(GameSpeed),
+    Daylight(DaylightCommand),
     Resign(AcceptedResignation),
     Cheat(AcceptedCheat),
 }
@@ -1629,8 +1677,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::LAG_STATUS => {
             b.h.world_command(b.message, WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 })
         }
-        t::SNAP_TO_DAYLIGHT => b.h.world_command(b.message, WorldCommand::PostPhysics { event: 0x503 }),
-        t::TOGGLE_DAY_NIGHT => b.h.world_command(b.message, WorldCommand::PostPhysics { event: 0x502 }),
         // the bodies the C++ keeps
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested),
@@ -2174,6 +2220,27 @@ mod tests {
         replay.clear();
         assert_eq!(replay.voting, Default::default());
         assert_ne!(live.simulation_owner().inspect(|world| world.voting), replay.voting);
+    }
+
+    #[test]
+    fn daylight_messages_wait_for_physics_without_dispatching_a_world_command() {
+        let mut host = Script::default();
+        let clock = host.simulation_owner().inspect(|world| world.shared.clock.clone());
+        for (kind, expected, running, hour) in [
+            (t::TOGGLE_DAY_NIGHT, DaylightCommand::Toggle, true, None),
+            (t::SNAP_TO_DAYLIGHT, DaylightCommand::Snap, false, Some(0.35)),
+        ] {
+            let prior = clock.saved();
+            let mut bytes = record(kind, &[]);
+            let Some(AcceptedEdit::Daylight(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[]) else {
+                panic!("expected a queued daylight change")
+            };
+            assert_eq!(input, expected);
+            assert_eq!(clock.saved(), prior);
+            assert_eq!(input.apply(&clock), hour);
+            assert_eq!(clock.saved().mTimeOfDayRuns, running);
+        }
+        assert!(host.world.is_empty());
     }
 
     #[test]
