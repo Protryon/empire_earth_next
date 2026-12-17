@@ -238,11 +238,12 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let (graphics, random, (model, anim)) = self.host.step(|step| {
-                (step.world.shared.graphics.clone(), step.world.shared.random.clone(), step.animation_source())
-            });
+            // A live store keeps one session through both the stance and
+            // hold draws. Resolve the animation again after the stance callback.
+            let (graphics, (model, anim)) =
+                self.host.step(|step| (step.world.shared.graphics.clone(), step.animation_source()));
             let hold = graphics.fields(model).map_or(0, |g| g.mHoldTimes[anim] as i32);
-            random.generate_int(0, hold) as u32
+            self.random.generate_int(0, hold) as u32
         }
     }
     pub(super) fn begin_space_fade(&mut self) {
