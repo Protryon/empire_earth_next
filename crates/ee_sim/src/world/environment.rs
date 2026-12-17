@@ -32,7 +32,7 @@ struct Storms {
     managers: BTreeMap<usize, Vec<StormEntry>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct StormEntry {
     handle: usize,
     state: StormState,
@@ -129,11 +129,11 @@ impl Environment {
         storms.managers.get(&storms.current).into_iter().flatten().map(|s| (s.handle, s.state.clone())).collect()
     }
 
-    fn publish(&self, manager: usize, index: usize, handle: usize, state: &StormState) {
+    fn publish(&self, manager: usize, index: usize, snapshot: &StormEntry) {
         let mut storms = self.storms.write().unwrap();
         let entry = &mut storms.managers.get_mut(&manager).expect("live environment")[index];
-        assert_eq!(entry.handle, handle);
-        entry.state.clone_from(state);
+        assert_eq!(entry.handle, snapshot.handle);
+        entry.state.clone_from(&snapshot.state);
     }
 
     /// Step newest first. Publish geometry before a stay/pause random draw,
@@ -149,17 +149,14 @@ impl Environment {
         let count = self.storms.read().unwrap().managers.get(&manager).map_or(0, Vec::len);
         let mut projections = Vec::with_capacity(count);
         for index in (0..count).rev() {
-            let (handle, mut state) = {
-                let storms = self.storms.read().unwrap();
-                let entry = &storms.managers[&manager][index];
-                (entry.handle, entry.state.clone())
-            };
-            let moved = state.move_due(owner, time, recording);
+            let mut snapshot = self.storms.read().unwrap().managers[&manager][index].clone();
+            let moved = snapshot.state.move_due(owner, time, recording);
             if moved {
-                self.publish(manager, index, handle, &state);
+                self.publish(manager, index, &snapshot);
             }
-            let output = state.finish(owner, time, &self.random);
-            self.publish(manager, index, handle, &state);
+            let output = snapshot.state.finish(owner, time, &self.random);
+            self.publish(manager, index, &snapshot);
+            let StormEntry { handle, mut state } = snapshot;
             state.capture(recording, Some(time));
             let expired = state.is_over();
             if expired {
