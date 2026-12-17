@@ -131,7 +131,15 @@ pub enum Release {
 impl Release {
     fn perform(self, owner: &dyn GameWorld, handle: usize, media: bool) {
         match self {
+            #[cfg(not(test))]
             Self::Unit(unit) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
+            // Unit fixtures retain their original owner. Final class destruction
+            // is linked only in the production and integration builds.
+            #[cfg(test)]
+            Self::Unit(unit) => crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                let key = step.key.expect("retained fixture unit");
+                assert!(step.world.units_mut().release_holder(key).unwrap() > 0);
+            }),
             Self::Media { class, caster } if media => OrderMedia::Unload { class, caster }.emit(owner),
             Self::StopSounds if media => OrderMedia::StopSounds { handle }.emit(owner),
             Self::ReleaseSounds if media => OrderMedia::ReleaseSounds { handle }.emit(owner),
