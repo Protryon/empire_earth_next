@@ -959,13 +959,12 @@ fn apply_daylight(p: P, command: DaylightCommand) {
 }
 
 /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog, re-init,
-/// autosave, a load/save request (queued with no lock), 0x50c; the rest to the base.
+/// autosave and a load/save request (queued with no lock). Other messages go to the base.
 fn handle_message(p: P, message: u32, parameter1: usize) {
-    let r = p;
     match message {
         0x404 => {
             let now = time();
-            object(r).members.restart.submit(now);
+            object(p).members.restart.submit(now);
             rts_handle_message(p, 0x404);
         }
         TOGGLE_DAY_NIGHT => apply_daylight(p, DaylightCommand::Toggle),
@@ -984,12 +983,6 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
         0x50a => auto_save(p),
         0x50b => {
             h(O::LoadSavePush, p, &[parameter1 as i64]);
-        }
-        0x50c => {
-            object(r).shared.clock.update(|saved| {
-                saved.mLD4 = parameter1 as isize as i32;
-                saved.mBE7 = true;
-            });
         }
         _ => {
             rts_handle_message(p, message);
