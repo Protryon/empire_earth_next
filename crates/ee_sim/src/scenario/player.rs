@@ -42,11 +42,14 @@ impl SetAttribute {
     pub(super) fn plan(self, view: Option<crate::world::WorldView<'_>>, slot: i32) -> Plan {
         let Some(view) = view else { return Plan::Skip };
         let Some(player) = view.player(slot as usize) else { return Plan::Skip };
-        let p = player.player();
+        self.for_player(player.player(), view.player_population_limit() as i32)
+    }
+
+    pub(super) fn for_player(self, p: &crate::world::Player, population: i32) -> Plan {
         self.decide(Current {
             saved: &p.saved,
             id: p.rts.mPlayerID,
-            population: view.player_population_limit() as i32,
+            population,
             share: p.fields.mShareBonus,
             difficulty: p.computer.as_deref().map(|cp| cp.fields.mDifficulty),
             mining: p.fields.mMiningLimit,

@@ -21,7 +21,7 @@ pub trait PlayerEffects {
     fn set_ambient_weather(&mut self, enabled: bool);
 }
 
-fn change_trigger_in(
+pub(super) fn change_trigger_in(
     store: &mut super::store::ScenarioStore,
     manager: crate::ids::ScenarioManagerId,
     index: u32,
@@ -48,6 +48,13 @@ fn finish_player(player: i32, won: bool, commit: impl FnOnce(i32) -> Option<u64>
     }
 }
 
+pub(super) fn add_points(player: &mut crate::world::Player, points: u32) {
+    let civ = &mut player.civilization;
+    civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(points);
+    civ.mMaxPoints = civ.mMaxPoints.wrapping_add(points);
+    civ.mNoPointsAdded = false;
+}
+
 fn award_points(
     player: i32,
     points: u32,
@@ -72,7 +79,7 @@ fn is_current(view: WorldView<'_>, player: i32) -> bool {
 
 /// Rotate the original light vectors in order, retaining the game's
 /// single-precision constants at each step.
-fn daylight(hour: f32) -> (ee_base::math::types::GeVector, ee_base::math::types::GeVector) {
+pub fn daylight(hour: f32) -> (ee_base::math::types::GeVector, ee_base::math::types::GeVector) {
     use ee_base::math::{
         transform::RotationOrder,
         types::{GeTransformation, GeVector},
@@ -188,10 +195,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             |slot, amount| {
                 self.scene.edit(|mut edit| {
                     if let Some(player) = edit.player(slot.into()) {
-                        let civ = &mut player.civilization;
-                        civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount as u32);
-                        civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount as u32);
-                        civ.mNoPointsAdded = false;
+                        add_points(player, amount as u32);
                     }
                 })
             },

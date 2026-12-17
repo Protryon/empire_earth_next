@@ -458,6 +458,20 @@ mod tests {
         assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors), 1.75);
         assert_eq!(variant_factor(world.unit_classes(), 13, &sets, &factors), 0.0);
         assert_eq!(variant_factor(world.unit_classes(), 14, &sets, &factors), 9.0);
+
+        use crate::units::player_civ;
+        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        let mut data = ee_data::tables::SimulationData::default();
+        data.variants.push(Default::default());
+        data.variants.push(ee_data::tables::EeDataGameVariantFields {
+            mSets: sets,
+            mFactors: factors,
+            ..Default::default()
+        });
+        world.install_data(data.into());
+        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        world.set_game_variant(1);
+        assert_eq!(player_civ::variant_factor(&world, 12), 1.75);
     }
 
     #[test]

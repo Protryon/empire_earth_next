@@ -15,12 +15,9 @@ use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
 use ee_sim::ai::next_game::schedule;
-use ee_sim::app::active::StepList;
-use ee_sim::app::active_ffi;
 use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
-use ee_sim::combat::regions::regions_order_in;
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
@@ -342,7 +339,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
     }
 }
 
-/// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: screens civ_whole_ffi.rs); None for
+/// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: ee_sim area_effect_save.rs); None for
 /// another part. A save's result is 0.
 fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: WorldPart) -> Option<i64> {
     if which != WorldPart::AreaEffects {
@@ -350,11 +347,16 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
     }
     #[cfg(not(test))]
     {
+        let mut io = ee_base::fs::field_io::FileFieldIo(file);
         if load {
-            return Some(crate::screens::civ_whole_ffi::ee_screens_aes_load(file, ctx.fixups()) as i64);
+            return Some(i64::from(ee_sim::tech::area_effect_save::EeAreaEffectRunning::load_queued(
+                &mut io,
+                ctx.fixups(),
+            )));
         }
         let areas = ctx.areas.as_ref().expect("live save owner");
-        crate::screens::civ_whole_ffi::ee_screens_aes_save(ctx.owner(), areas, file);
+        let saved = ctx.owner().inspect(std::panic::Location::caller(), |world| areas.running(world));
+        saved.save_to(&mut io);
     }
     #[cfg(test)]
     let _ = (ctx.areas.as_ref(), file, load);
@@ -497,31 +499,14 @@ impl WorldHost for PwCtx<'_> {
     fn after_load(&mut self, pending: Pending) {
         self.fixups().restore_world(pending);
     }
-    fn chain_ids(&self) -> Vec<u32> {
-        self.owner().inspect(std::panic::Location::caller(), chain_ids)
-    }
-    fn step_ids(&self, list: StepList) -> Vec<u32> {
-        self.owner().inspect(std::panic::Location::caller(), |world| {
-            active_ffi::active_handles_in(world, list)
-                .into_iter()
-                .map(|handle| world.units().get_by_handle(handle).expect("saved unit").rts.mUnitID)
-                .collect()
-        })
+    fn order(&self, section: OrderSection) -> SavedOrder {
+        self.owner().inspect(std::panic::Location::caller(), |world| section.capture(world))
     }
     fn timers(&self) -> SavedTimers {
         self.owner().inspect(std::panic::Location::caller(), cm_io::saved_timers)
     }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         schedule::queue_restore(saved, self.fixups());
-    }
-    fn tile_order(&self) -> Vec<(u32, Vec<u32>)> {
-        let map = map() as u64;
-        self.owner().inspect(std::panic::Location::caller(), |world| TileLists::save(world, map))
-    }
-    fn region_order(&self) -> Vec<u32> {
-        let m = map();
-        let table = (m != 0).then(|| crate::rts::map::map(m)).and_then(|m| m.unit_regions_ref());
-        self.owner().inspect(std::panic::Location::caller(), |world| regions_order_in(world, table))
     }
     fn ghosts(&self) -> (Vec<u64>, usize) {
         let (dead, simple) = gather_ghosts(self.owner());
@@ -558,13 +543,6 @@ impl WorldHost for PwCtx<'_> {
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
         WorldBlock::Ghosts(records).transfer(self);
         self.fixups().release_ghosts();
-    }
-    fn player_count(&self) -> u32 {
-        num_players()
-    }
-    fn player_unit_ids(&self, index: u32) -> Vec<u32> {
-        self.owner()
-            .inspect(std::panic::Location::caller(), |world| ee_sim::units::player_roster::unit_ids(world, index))
     }
 }
 fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {

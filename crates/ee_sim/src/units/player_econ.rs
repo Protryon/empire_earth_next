@@ -17,10 +17,30 @@ use ee_base::ustring::UWideString;
 /// The base limit is independent of the computer player's difficulty cap.
 /// Apply both bonuses with the same wrapping arithmetic as the saved fields.
 pub(crate) fn base_population_limit(world: &crate::World, player: &crate::world::Player) -> i32 {
+    let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
+    with_population_bonuses(player, limit as i32)
+}
+
+fn with_population_bonuses(player: &crate::world::Player, limit: i32) -> i32 {
     let fields = &player.fields;
     let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
-    let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
-    bonus.wrapping_add(limit as i32)
+    bonus.wrapping_add(limit)
+}
+
+/// Session inputs otherwise read from the running match's headers.
+/// The base is the per-player limit before civilization and team bonuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PopulationRules {
+    pub player_limit: i32,
+    pub deathmatch: bool,
+    pub lobby_difficulty: u32,
+    pub wonders_to_win: u32,
+}
+
+impl PopulationRules {
+    pub fn limit_for(self, player: &crate::world::Player) -> i32 {
+        with_population_bonuses(player, self.player_limit)
+    }
 }
 
 #[test]
@@ -391,6 +411,15 @@ pub mod game {
     }
 
     use crate::units::player::ImprovementOrder;
+
+    /// ResearchAll needs the same traced CanImprove decision as the live
+    /// economy, but the class walk already holds the player's world.
+    pub(crate) fn can_improve_in(world: &crate::World, player: u64, order: ImprovementOrder) -> bool {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host);
+        let allowed = order.read(world, player).is_some_and(|offer| offer.can_improve());
+        decision.finish(Trace::Improve, &[order.unit_type as i32, order.index, 0], allowed)
+    }
 
     pub(in crate::units) fn record_waiting(world: &crate::World, player: u64, order: ImprovementOrder, count: i32) {
         let mut host = borrowed_host(world, player);

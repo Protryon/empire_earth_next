@@ -203,13 +203,8 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     bob.backend_mut().join(asked.0, &asked.1, "pw");
     wait(&mut [&mut host, &mut bob], &mut launches, "Bob in the game", |l, _| l[1].in_staging());
 
-    // the host maps the saved game's seats from the room it sees: Bob seated there
-    wait(&mut [&mut host, &mut bob], &mut launches, "Bob at the host", |l, _| {
-        l[0].state()
-            .staging
-            .as_ref()
-            .is_some_and(|s| s.slots.iter().any(|s| s.user.as_ref().is_some_and(|u| u.name == "Bob")))
-    });
+    // shared at once: the host's view may not show Bob yet, but the service seats the room as the pocket lobby has
+    // it (a plan from the stale view would make Bob's slot a reserved seat, refused)
 
     // the host's saved game: shared, named in the settings, its players seated, fetched by Bob
     use crate::lobby::game_files::SavedPlayer;

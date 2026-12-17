@@ -45,19 +45,19 @@ pub fn rc_show_single_player() {
     crate::gamecpp::startup::ee_gamecpp_startup_data_paths();
 }
 
-/// `ee_gamecpp_exit_game()`.
+/// `exit_game()`.
 pub fn rc_go_exit() {
-    crate::gamecpp::utilities::ee_gamecpp_exit_game();
+    crate::gamecpp::utilities::exit_game();
 }
 
-/// `ee_gamecpp_prefs_is_not_korean()`.
+/// `is_not_korean()`.
 pub fn gv_not_korean() -> bool {
-    crate::gamecpp::preferences::ee_gamecpp_prefs_is_not_korean()
+    crate::gamecpp::preferences::is_not_korean()
 }
 
 /// The texture resolution preference set.
 pub fn rc_texture_resolution(value: i32) {
-    crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value);
+    crate::gamecpp::preferences::apply_texture_resolution(value);
 }
 
 /// The grab scroll released (`ee_screens_camera_grab_reset(0)`).

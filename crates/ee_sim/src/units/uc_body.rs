@@ -272,7 +272,7 @@ fn emit_trail_if_due(world: &mut crate::World, class: u64, unit: u64) -> bool {
     if let Some(id) = world.units().id_of_handle(unit) {
         let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
         if time > 0 {
-            let step = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+            let step = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mTickTimeMs);
             world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
             return false;
         }
@@ -289,7 +289,9 @@ impl UnitEdit {
     pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> Option<()> {
         let id = world.units().id_of_handle(handle)?;
         let tick_seconds = match self {
-            Self::AdvanceWheels | Self::AdvanceOrbitals => world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds),
+            Self::AdvanceWheels | Self::AdvanceOrbitals => {
+                world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds)
+            }
             _ => 0.,
         };
         let u = world.units_mut().get_mut(id)?;
@@ -835,7 +837,7 @@ pub trait UcHost {
                         input.scale = stats.mScale;
                         input.turn_rate = stats.mTurretMaxAngularVelocity;
                     }
-                    input.tick_seconds = target.world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds);
+                    input.tick_seconds = target.world.shared.clock.simulation_snapshot().map_or(0., |p| p.mTickSeconds);
                     input.location = u.physical_model.location.m;
                     Some(super::host_fwd::UnitModel::linked(target.world, Some(u)))
                 });
@@ -1298,7 +1300,7 @@ pub trait UcHost {
             u.complex.mSound?;
             let audio = crate::units::audio::UnitAudio::read(target.world, unit);
             audio.sample()?;
-            let tick = target.world.shared.clock.snapshot().map_or(0, |p| p.mNumTicksDone);
+            let tick = target.world.shared.clock.simulation_snapshot().map_or(0, |p| p.mNumTicksDone);
             let id = u.rts.mUnitID;
             if id % 3 != tick % 3 {
                 return None;

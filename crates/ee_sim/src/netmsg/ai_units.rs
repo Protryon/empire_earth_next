@@ -49,7 +49,7 @@ impl Orders {
     pub(crate) fn start_in(
         &mut self,
         world: &mut crate::World,
-        roster: WorldView<'_>,
+        roster: Option<WorldView<'_>>,
         sender: Option<PlayerView<'_>>,
         kind: EEMessageID,
         record: &Record<'_>,
@@ -57,7 +57,7 @@ impl Orders {
         if let Some(order) = decode_order(record, kind as u8) {
             let actor = match order {
                 Order::BuildGate(_) => None,
-                Order::BuildWall { .. } => roster.player(record.i32(4) as usize),
+                Order::BuildWall { .. } => roster?.player(record.i32(4) as usize),
                 _ => sender,
             };
             let player = actor.map_or(0, |p| p.handle());

@@ -1,7 +1,8 @@
 //! Storm creation, route planning, intensity, movement and wind.
-//! Rendering, effect lifetimes, and archive I/O remain with the game.
+//! Rendering and effect lifetimes remain with the game.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+pub mod archive;
 #[path = "storm_creation.rs"]
 mod creation;
 mod schedule;

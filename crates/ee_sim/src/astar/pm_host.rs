@@ -177,7 +177,7 @@ fn blocked_tiles(
 ) -> Option<Vec<(i64, i64)>> {
     let (mut blocked, contacts) = rec::with_world_unit_in(owner, handle, |world, id, _| {
         let walker = UnitView::from_world_id(world, id)?;
-        let game_time = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+        let game_time = PathClock::read(world).time;
         let wc = walker.class_in(world);
         let mut contacts = Vec::new();
         if let Some(class) = wc.filter(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0) {
@@ -365,7 +365,7 @@ impl TileRequest {
             }
         });
         let history = unit.and_then(|id| Self::count_request(w, id)).map(|id| {
-            let time = crate::world::WorldView::from_world(w).map_or(0, |v| v.game_time() as u32);
+            let time = PathClock::read(w).time;
             (id, time)
         });
         Some(Self { to, kind, history })

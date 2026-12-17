@@ -1,11 +1,11 @@
 //! Cross-process proof for the fixed physics fixture. Only the saved words
 //! and ordered collision inputs cross stdin. The reference stays in the
 //! parent. A fresh child never receives expected frames or the starting seed.
-use super::{frame_words, inputs, Archive, CollisionCommand, Driver};
+use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver};
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x01";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x02";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -18,11 +18,13 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid physics fixture stream")
 }
 
-fn encode(archive: Archive, start: u32, end: u32) -> Vec<u8> {
+fn encode(archive: Archive, start: u32, end: u32, scenario: &[u8]) -> Vec<u8> {
     let mut bytes = HEADER.to_vec();
     for value in [start, end, archive.words.len() as u32].into_iter().chain(archive.words) {
         bytes.extend(value.to_le_bytes());
     }
+    bytes.extend((scenario.len() as u32).to_le_bytes());
+    bytes.extend(scenario);
     for tick in start + 1..=end {
         let commands = inputs(tick);
         bytes.extend((commands.len() as u32).to_le_bytes());
@@ -48,6 +50,13 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     if driver.store.shared().clock.saved().mNumTicksDone != start {
         return Err(invalid());
     }
+    let size = read_word(&mut source)? as usize;
+    if size > 1 << 20 {
+        return Err(invalid());
+    }
+    let mut snapshot = vec![0; size];
+    source.read_exact(&mut snapshot)?;
+    let mut round = if size == 0 { None } else { Some(match_replay::setup(&driver, Some(&snapshot))?) };
     let mut bytes = Vec::new();
     let mut commands = Vec::new();
     for _ in start + 1..=end {
@@ -60,9 +69,12 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             commands
                 .push(CollisionCommand { unit: read_word(&mut source)? as i32, mode: read_word(&mut source)? as i32 });
         }
-        let frame = driver.step_with_commands(false, &commands);
+        let frame = driver.step_round(false, &commands, round.as_mut().map(match_replay::Match::inputs));
         bytes.clear();
         frame_words(&frame, |word| bytes.extend(word.to_le_bytes()));
+        if let Some(r) = &round {
+            match_replay::observe(&driver, r, |word| bytes.extend(word.to_le_bytes()));
+        }
         output.write_all(&bytes)?;
     }
     if source.read(&mut [0])? != 0 {
@@ -79,24 +91,33 @@ pub(super) fn resume() -> io::Result<()> {
     io::stdout().lock().write_all(&output)
 }
 
-pub(super) fn verify(ticks: u32, checkpoints: &[u32]) -> io::Result<()> {
+pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Result<()> {
     let mut reference = Driver::with_ticks(123, ticks);
+    let mut round = if scenario { Some(match_replay::setup(&reference, None)?) } else { None };
     let mut stream;
     let mut remaining: &[u8] = &[];
     for tick in 1..=ticks {
-        let frame = reference.step_with_commands(false, inputs(tick));
+        let frame = reference.step_round(false, inputs(tick), round.as_mut().map(match_replay::Match::inputs));
+        if let Some(state) = &round {
+            match_replay::check_tick(&reference, tick, state);
+        }
         if tick > checkpoints[0] {
             let mut index = 0;
-            frame_words(&frame, |word| {
+            let mut check = |word| {
                 let got = read_word(&mut remaining).expect("missing restored frame");
                 assert_eq!(got, word, "fresh process tick {tick}, word {index}, seed {:08x}", frame.seed);
                 index += 1;
-            });
+            };
+            frame_words(&frame, &mut check);
+            if let Some(r) = &round {
+                match_replay::observe(&reference, r, check);
+            }
         }
         if let Some(index) = checkpoints.iter().position(|&point| point == tick) {
             assert!(remaining.is_empty(), "trailing frame data at tick {tick}");
             let end = checkpoints.get(index + 1).copied().unwrap_or(ticks);
-            let request = encode(reference.checkpoint(&frame), tick, end);
+            let snapshot = round.as_ref().map(|r| match_replay::save(&reference, r)).transpose()?.unwrap_or_default();
+            let request = encode(reference.checkpoint(&frame), tick, end, &snapshot);
             let mut child = Command::new(std::env::current_exe()?)
                 .arg("--resume-fixture")
                 .stdin(Stdio::piped())
@@ -117,7 +138,7 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32]) -> io::Result<()> {
 fn truncated_input_and_unknown_version_are_rejected() {
     let mut driver = Driver::new(51);
     let frame = driver.step(false);
-    let mut bytes = encode(driver.checkpoint(&frame), 1, 3);
+    let mut bytes = encode(driver.checkpoint(&frame), 1, 3, &[]);
     assert!(run(&bytes[..bytes.len() - 1], io::sink()).is_err());
     bytes[7] += 1;
     assert!(run(bytes.as_slice(), io::sink()).is_err());

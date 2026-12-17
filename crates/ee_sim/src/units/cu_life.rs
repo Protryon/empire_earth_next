@@ -1225,7 +1225,7 @@ impl PulseTint {
 
 impl PulseSample {
     pub(super) fn live(step: crate::units::step::UnitStep<'_>) -> Option<Self> {
-        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
+        let now = step.world.game_time_ms();
         Self::begin(step, now)
     }
 

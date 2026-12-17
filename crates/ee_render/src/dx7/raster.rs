@@ -16,7 +16,7 @@ use ee_base::math::types::GeTransformation;
 use crate::dx7::api::*;
 use crate::dx7::screen::VideoMode;
 use crate::dx7::state::ScreenState;
-use crate::dx7::vertex::float_to_long;
+use crate::dx7::vertex::round_to_int;
 
 pub(crate) const GXSCAPS_VIDEOMEMORY: u32 = 0x0000_4000;
 pub(crate) const GXDEVCAPS_HWTRANSFORMANDLIGHT: u32 = 0x0001_0000;
@@ -139,7 +139,7 @@ pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: GxDisplay, f
 
 /// `UMFloor`: `lrintf`, then down when the rounded value is above the input (`(long)` compared as float).
 fn um_floor(value: f32) -> i32 {
-    let mut result = float_to_long(value);
+    let mut result = round_to_int(value);
     if (result as f32) > value {
         result = result.wrapping_sub(1);
     }
@@ -148,7 +148,7 @@ fn um_floor(value: f32) -> i32 {
 
 /// `UMFloorUnsigned`.
 fn um_floor_unsigned(value: f32) -> u32 {
-    let mut result = float_to_long(value) as u32;
+    let mut result = round_to_int(value) as u32;
     if (result as f32) > value {
         result = result.wrapping_sub(1);
     }
@@ -344,8 +344,8 @@ pub fn show_scene<G: Gx>(
         return flip();
     }
     let source = IRect { left: 0, top: 0, right: secondary_width as i32, bottom: secondary_height as i32 };
-    let left = float_to_long(origin[0]);
-    let top = float_to_long(origin[1]);
+    let left = round_to_int(origin[0]);
+    let top = round_to_int(origin[1]);
     let destination =
         IRect { left, top, right: left.wrapping_add(source.right), bottom: top.wrapping_add(source.bottom) };
     let back = secondary.expect("a windowed screen's secondary surface");
@@ -365,17 +365,21 @@ pub fn show_scene<G: Gx>(
 
 /// The engine calls the activation needs, on the rasterizer (its `GEScreen`, surfaces and reference counts).
 pub trait RasterHost {
+    /// A surface the screen makes (a `GESurface`).
+    type Surface: Copy;
     fn is_full_screen(&mut self) -> bool;
     fn current_mode(&mut self) -> VideoMode;
     fn mode_count(&mut self) -> u32;
     fn mode(&mut self, index: u32) -> VideoMode;
-    fn create_surface(&mut self, description: &mut SurfaceDescription) -> (i32, H);
-    fn attached_surface(&mut self, surface: H) -> H; // GetAttachedSurface(0)
-    fn attach_surface(&mut self, surface: H, attached: H) -> i32;
-    fn dereference(&mut self, surface: H);
-    fn activate_the_screen(&mut self, primary: H, secondary: H) -> i32; // the virtual, HAL or T&L
+    /// `CreateSurface`: the result and the surface (none when it was not made).
+    fn create_surface(&mut self, description: &mut SurfaceDescription) -> (i32, Option<Self::Surface>);
+    fn attached_surface(&mut self, surface: Self::Surface) -> Option<Self::Surface>; // GetAttachedSurface(0)
+    fn attach_surface(&mut self, surface: Self::Surface, attached: Self::Surface) -> i32;
+    fn dereference(&mut self, surface: Self::Surface);
+    /// The virtual, HAL or T&L (`secondary` none: windowed without a back buffer).
+    fn activate_the_screen(&mut self, primary: Self::Surface, secondary: Option<Self::Surface>) -> i32;
     /// `SetTextureManager`, `SetScreen`, the `GERScreenState` fields, `SetRenderTarget(secondary)` and its reference.
-    fn commit_activation(&mut self, primary: H, secondary: H);
+    fn commit_activation(&mut self, primary: Self::Surface, secondary: Option<Self::Surface>);
     fn verify(&mut self, ok: bool, line: u32); // ESVERIFY_AT
 }
 
@@ -397,29 +401,16 @@ fn offscreen_3d(mode: &VideoMode, width: u32, height: u32) -> SurfaceDescription
 
 /// `DX7Rasterizer::ActivateRenderingSurface`: an offscreen render target of the given size at the desktop depth,
 /// retrying with a 16-bit mode if that fails.
-pub fn activate_rendering_surface(host: &mut impl RasterHost, width: u32, height: u32) -> i32 {
+pub fn activate_rendering_surface<R: RasterHost>(host: &mut R, width: u32, height: u32) -> i32 {
     let bits = host.current_mode().mBitCount;
-    let mut activated = false;
-    let result = {
-        let index = find_mode(host, bits);
-        let count = host.mode_count();
-        host.verify(index < count, 390);
-        let mode = host.mode(index);
-        let mut description = offscreen_3d(&mode, width as u32, height as u32);
-        let (mut result, surface) = host.create_surface(&mut description);
-        if result == K_OK {
-            result = host.activate_the_screen(surface, surface);
-            if result == K_OK {
-                host.commit_activation(surface, surface);
-                activated = true;
-            } else {
-                host.dereference(surface);
-            }
-        }
-        result
-    };
-    if activated {
-        return result;
+    let index = find_mode(host, bits);
+    let count = host.mode_count();
+    host.verify(index < count, 390);
+    let mode = host.mode(index);
+    let mut description = offscreen_3d(&mode, width as u32, height as u32);
+    let (result, surface) = host.create_surface(&mut description);
+    if activate_target(host, result, surface) == K_OK {
+        return K_OK;
     }
     // the desktop depth failed: retry with a 16-bit mode
     let index = find_mode(host, 16);
@@ -427,14 +418,37 @@ pub fn activate_rendering_surface(host: &mut impl RasterHost, width: u32, height
     host.verify(index < count, 459);
     let mode = host.mode(index);
     let mut description = offscreen_3d(&mode, width as u32, height as u32);
-    let (mut result, surface) = host.create_surface(&mut description);
+    let (result, surface) = host.create_surface(&mut description);
+    activate_target(host, result, surface)
+}
+
+/// An offscreen target made with `result`: activated and committed as both surfaces, or dereferenced when its
+/// activation fails. A target reported made but missing fails (the original passed its null on).
+fn activate_target<R: RasterHost>(host: &mut R, result: i32, surface: Option<R::Surface>) -> i32 {
+    if result != K_OK {
+        return result;
+    }
+    let Some(surface) = surface else {
+        return K_FAILED;
+    };
+    let result = host.activate_the_screen(surface, Some(surface));
     if result == K_OK {
-        result = host.activate_the_screen(surface, surface);
-        if result == K_OK {
-            host.commit_activation(surface, surface);
-        } else {
-            host.dereference(surface);
-        }
+        host.commit_activation(surface, Some(surface));
+    } else {
+        host.dereference(surface);
+    }
+    result
+}
+
+/// The Z-buffer attached to `target`, then the creation's reference dropped; a missing target or Z-buffer fails
+/// (the original attached through a null surface).
+fn attach_z_buffer<R: RasterHost>(host: &mut R, target: Option<R::Surface>, z_buffer: Option<R::Surface>) -> i32 {
+    let result = match (target, z_buffer) {
+        (Some(target), Some(z_buffer)) => host.attach_surface(target, z_buffer),
+        _ => K_FAILED,
+    };
+    if let Some(z_buffer) = z_buffer {
+        host.dereference(z_buffer);
     }
     result
 }
@@ -447,8 +461,8 @@ fn find_mode(host: &mut impl RasterHost, bits: u32) -> u32 {
 /// `DX7Rasterizer::ActivateScreen`: the primary, back buffer and optional Z-buffer for full screen or windowed, then
 /// `ActivateTheScreen`. The GX results of the intermediate CreateSurface calls are not checked
 /// (the original did not); `result` is the last assignment before the check.
-pub fn activate_screen(
-    host: &mut impl RasterHost,
+pub fn activate_screen<R: RasterHost>(
+    host: &mut R,
     window_width: u32,
     window_height: u32,
     back_buffers: u32,
@@ -471,7 +485,7 @@ pub fn activate_screen(
         mIsTransparencyEnabled: false,
         mNoAlpha: false,
     };
-    let mut secondary: H = NULL;
+    let mut secondary: Option<R::Surface> = None;
     let mut created_secondary = false;
     let primary;
     let mut result;
@@ -483,17 +497,13 @@ pub fn activate_screen(
         result = r;
         primary = p;
         if back_buffers > 0 {
-            secondary = host.attached_surface(primary);
+            // the flip chain's back buffer (none without a primary: the original read through its null)
+            secondary = primary.and_then(|p| host.attached_surface(p));
         }
         if z_buffer {
             let mut z = z_description(mode.mWidth, mode.mHeight);
             let (_, zbuffer) = host.create_surface(&mut z);
-            result = if !secondary.is_null() {
-                host.attach_surface(secondary, zbuffer)
-            } else {
-                host.attach_surface(primary, zbuffer)
-            };
-            host.dereference(zbuffer);
+            result = attach_z_buffer(host, secondary.or(primary), zbuffer);
         }
     } else {
         let mut d = offscreen_3d(&mode, mode.mWidth, mode.mHeight);
@@ -510,24 +520,28 @@ pub fn activate_screen(
             created_secondary = true;
         }
         if z_buffer {
-            let (w, h, target) = if !secondary.is_null() {
+            let (w, h, target) = if secondary.is_some() {
                 (window_width as u32, window_height as u32, secondary)
             } else {
                 (mode.mWidth, mode.mHeight, primary)
             };
             let mut z = z_description(w, h);
             let (_, zbuffer) = host.create_surface(&mut z);
-            result = host.attach_surface(target, zbuffer);
-            host.dereference(zbuffer);
+            result = attach_z_buffer(host, target, zbuffer);
         }
     }
+    if result != K_OK {
+        return result;
+    }
+    // a primary reported made but missing fails (the original activated its null)
+    let Some(primary) = primary else {
+        return K_FAILED;
+    };
+    result = host.activate_the_screen(primary, secondary);
     if result == K_OK {
-        result = host.activate_the_screen(primary, secondary);
-        if result == K_OK {
-            host.commit_activation(primary, secondary);
-            if created_secondary {
-                host.dereference(secondary);
-            }
+        host.commit_activation(primary, secondary);
+        if let Some(secondary) = secondary.filter(|_| created_secondary) {
+            host.dereference(secondary);
         }
     }
     result
@@ -1000,6 +1014,8 @@ mod tests {
         create_results: std::collections::VecDeque<i32>,
         activate_result: i32,
         next: usize,
+        /// The creations (counted from 1) that report their result but make no surface.
+        missing: Vec<usize>,
     }
 
     impl ActFake {
@@ -1013,6 +1029,7 @@ mod tests {
                 create_results: Default::default(),
                 activate_result: 0,
                 next: 0,
+                missing: Vec::new(),
             }
         }
     }
@@ -1027,7 +1044,13 @@ mod tests {
         }
     }
 
+    /// A surface as the log prints it (0: none).
+    fn n(s: Option<usize>) -> usize {
+        s.unwrap_or(0)
+    }
+
     impl RasterHost for ActFake {
+        type Surface = usize;
         fn is_full_screen(&mut self) -> bool {
             self.full
         }
@@ -1040,7 +1063,7 @@ mod tests {
         fn mode(&mut self, index: u32) -> VideoMode {
             self.modes[index as usize]
         }
-        fn create_surface(&mut self, d: &mut SurfaceDescription) -> (i32, H) {
+        fn create_surface(&mut self, d: &mut SurfaceDescription) -> (i32, Option<usize>) {
             self.next += 1;
             self.log.push(format!(
                 "create type={} {}x{} fmt={} depth={} m14={} 3d={}",
@@ -1053,24 +1076,24 @@ mod tests {
                 d.mIs3DRenderable as u32
             ));
             let r = self.create_results.pop_front().unwrap_or(K_OK);
-            (r, (self.next * 100) as H)
+            (r, (!self.missing.contains(&self.next)).then_some(self.next * 100))
         }
-        fn attached_surface(&mut self, s: H) -> H {
-            (s as usize + 1) as H
+        fn attached_surface(&mut self, s: usize) -> Option<usize> {
+            Some(s + 1)
         }
-        fn attach_surface(&mut self, s: H, a: H) -> i32 {
-            self.log.push(format!("attach {} {}", s as usize, a as usize));
+        fn attach_surface(&mut self, s: usize, a: usize) -> i32 {
+            self.log.push(format!("attach {s} {a}"));
             K_OK
         }
-        fn dereference(&mut self, s: H) {
-            self.log.push(format!("deref {}", s as usize));
+        fn dereference(&mut self, s: usize) {
+            self.log.push(format!("deref {s}"));
         }
-        fn activate_the_screen(&mut self, p: H, s: H) -> i32 {
-            self.log.push(format!("activate {} {}", p as usize, s as usize));
+        fn activate_the_screen(&mut self, p: usize, s: Option<usize>) -> i32 {
+            self.log.push(format!("activate {p} {}", n(s)));
             self.activate_result
         }
-        fn commit_activation(&mut self, p: H, s: H) {
-            self.log.push(format!("commit {} {}", p as usize, s as usize));
+        fn commit_activation(&mut self, p: usize, s: Option<usize>) {
+            self.log.push(format!("commit {p} {}", n(s)));
         }
         fn verify(&mut self, ok: bool, line: u32) {
             if !ok {
@@ -1137,6 +1160,30 @@ mod tests {
         let r = activate_screen(&mut host, 640, 480, 0, false, 9);
         assert_eq!(r, K_NATIVE);
         assert_eq!(host.log, vec!["create type=0 1024x768 fmt=1 depth=32 m14=0 3d=1".to_string()]);
+    }
+
+    #[test]
+    fn activate_screen_fails_on_a_surface_that_was_not_made() {
+        // no Z-buffer: nothing attached, the creation's result overwritten by the failure
+        let mut host = ActFake::new(true);
+        host.missing = vec![2];
+        assert_eq!(activate_screen(&mut host, 640, 480, 2, true, 9), K_FAILED);
+        assert!(!host.log.iter().any(|l| l.starts_with("attach") || l.starts_with("activate")));
+        // no primary: its back buffer is not asked for, the Z-buffer is dropped, nothing activated
+        let mut host = ActFake::new(true);
+        host.missing = vec![1];
+        assert_eq!(activate_screen(&mut host, 640, 480, 2, true, 9), K_FAILED);
+        assert_eq!(host.log.last().map(String::as_str), Some("deref 200"));
+        // a windowed primary reported made but missing
+        let mut host = ActFake::new(false);
+        host.missing = vec![1];
+        assert_eq!(activate_screen(&mut host, 640, 480, 0, false, 9), K_FAILED);
+        assert_eq!(host.log.len(), 1);
+        // an offscreen target reported made but missing, then its 16-bit retry the same
+        let mut host = ActFake::new(false);
+        host.missing = vec![1, 2];
+        assert_eq!(activate_rendering_surface(&mut host, 320, 200), K_FAILED);
+        assert!(!host.log.iter().any(|l| l.starts_with("activate")));
     }
 
     #[test]

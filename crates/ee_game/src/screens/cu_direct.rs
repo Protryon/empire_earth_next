@@ -144,7 +144,7 @@ pub(crate) fn cu_point_at(x: f32, y: f32) -> bool {
     let screen = Ge2DPoint { x, y };
     let mut tile: *mut c_void = core::ptr::null_mut();
     let mut target = state(|s| s.target);
-    let hit = crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+    let hit = crate::gamecpp::utilities::point_unit_or_tile(
         core::ptr::from_ref(&screen).cast(),
         &mut tile,
         core::ptr::from_mut(&mut target).cast(),

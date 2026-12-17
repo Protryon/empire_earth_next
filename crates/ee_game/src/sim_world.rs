@@ -705,7 +705,7 @@ impl WorldCell {
                 }
                 Output::SoundMedia { handle, load, upgrade } => {
                     let status = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
-                    if let Some(source) = upgrade.filter(|_| status != 0) {
+                    if let Some(source) = upgrade.filter(|_| status.is_err()) {
                         self.update(Location::caller(), |world| source.failed(world));
                     }
                 }
@@ -713,8 +713,8 @@ impl WorldCell {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::TechMedia { player, kind, id, load } => {
-                    crate::tech_tree::host::media(self, &self.shared().areas, player, kind, id, load);
+                Output::TechMedia { kind, id, load } => {
+                    crate::tech_tree::host::media(self, kind, id, load);
                 }
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {

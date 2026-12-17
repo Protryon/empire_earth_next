@@ -519,18 +519,20 @@ fn stage_index(setting: StageSetting) -> (usize, u32) {
 }
 
 impl ManagerHost for Mock {
+    type Lock = usize;
+
     fn lock_create(&self) -> usize {
         id(&replay().expect_answer(b"LockCreate")[0])
     }
-    fn lock_destroy(&self, lock: usize) {
+    fn lock_destroy(&self, &lock: &usize) {
         let r = replay();
         let d = r.world.depth.get(&lock).copied().unwrap_or(0).to_string();
         r.expect(&cat(&[b"LockDestroy ", &tok(lock), b" depth ", d.as_bytes()]));
     }
-    fn lock_enter(&self, lock: usize) {
+    fn lock_enter(&self, &lock: &usize) {
         replay().expect(&cat(&[b"LockEnter ", &tok(lock)]));
     }
-    fn lock_leave(&self, lock: usize) {
+    fn lock_leave(&self, &lock: &usize) {
         replay().expect(&cat(&[b"LockLeave ", &tok(lock)]));
     }
     type Path = MockPath;

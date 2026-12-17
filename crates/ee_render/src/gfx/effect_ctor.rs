@@ -19,7 +19,7 @@ use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
 use crate::gfx::manager_obj::EeGfxEffectArgs;
-use ee_sim::world::effect_store::EffectEntry;
+use ee_sim::world::effect_store::{tracer::ProjectileLaunch, EffectEntry};
 
 const SMOKE: i32 = 0x1e;
 const PARTICLE_2D: i32 = 0x2e;
@@ -31,10 +31,9 @@ const PARTICLE_3D: i32 = 0x39;
 const VELOCITY_PARTICLE: i32 = 0xc;
 const SMOKE_MUZZLE_BLAST: i32 = 0x14;
 const PROJECTILE_2D: i32 = 0x30;
+#[cfg(test)]
 const TRACER_BEAM: i32 = 0x40;
 const CITIZEN_BEAM: i32 = 0x33;
-const TRACERS: i32 = 0x21;
-const SHELLS: i32 = 0x26;
 const WINTER_BREATH: i32 = 0x16;
 const MARCHING_LINE: i32 = 0x2d;
 const DECAL: i32 = 0x32;
@@ -65,8 +64,7 @@ pub(crate) enum Geometry {
     Direct,
     Smoke { at: Ge3DPoint, radius: f32 },
     Particle { at: Option<Ge3DPoint>, tile: (i64, i64), half: f32 },
-    Beam { tag: i32 },
-    Shot { target: effect_reads::Physical, color: [f32; 3] },
+    Launch(ProjectileLaunch),
     Breath { physical: effect_reads::Physical, animation: usize, unit_type: u64, moving: bool },
     Projectile { target: effect_reads::Physical, high_arc: bool },
 }
@@ -78,8 +76,13 @@ pub(crate) fn geometry(
     from: Option<&UnitView<'_>>,
     to: Option<&UnitView<'_>>,
 ) -> Geometry {
-    use EffectEntry::{BetweenUnits, Unit, UnitToPoint};
+    use EffectEntry::{BetweenUnits, Unit};
     let kind = graphic.mKind as i32;
+    if let Some(launch) =
+        ProjectileLaunch::prepare(world, entry, ee_sim::world::graphic_effects::GraphicKind(kind), from, to)
+    {
+        return Geometry::Launch(launch);
+    }
     let source = || from.expect("the entry's unit");
     let class = || &source().class_in(world).expect("the unit's class").unit_class().fields;
     let shooter = || source().complex_unit_in(world).expect("the shooter's complex unit");
@@ -94,12 +97,6 @@ pub(crate) fn geometry(
             tile: source().tile_xy(),
             half: class().mTileSize as f32 * 0.5,
         },
-        (UnitToPoint | BetweenUnits, TRACER_BEAM) => {
-            Geometry::Beam { tag: shooter().complex_fields().mWeaponTagPoint as i32 }
-        }
-        (BetweenUnits, TRACERS | SHELLS) => {
-            Geometry::Shot { target: target(), color: source().player_in(world).map_or([0.0; 3], |p| p.color()) }
-        }
         (BetweenUnits, WINTER_BREATH) => {
             let c = shooter();
             Geometry::Breath {
@@ -248,7 +245,7 @@ fn unit_to_point(
         call(token, e, EeGfxEffect3DOp::CreateAt, EffectArg::None);
         return;
     }
-    if let Geometry::Beam { tag } = geometry {
+    if let Geometry::Launch(ProjectileLaunch::Beam { tag }) = geometry {
         edit(e, |r| r.tracer.target_point = target);
         edit(e, |r| r.tracer.weapon_tag_point = tag);
     } else if kind == CITIZEN_BEAM {
@@ -287,7 +284,7 @@ fn between_units(
 ) {
     let kind = fields.mKind as i32;
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
-    if let Geometry::Beam { tag } = geometry {
+    if let Geometry::Launch(ProjectileLaunch::Beam { tag }) = geometry {
         attach(token, e, from, g, kind, false);
         let units = obj::effect_units(e);
         let target_id = if to == 0 { None } else { units.retain_effect_unit(to) };
@@ -300,15 +297,11 @@ fn between_units(
         call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
         return;
     }
-    if let Geometry::Shot { target, color: c } = geometry {
+    if let Geometry::Launch(ProjectileLaunch::Shot { target, color: c }) = geometry {
         attach(token, e, to, g, kind, false);
-        let mut t = target.location;
         let (start, tagged) = weapon_point(e, from, 7, true);
         edit(e, |r| r.shot.path.start = start);
-        if tagged {
-            crate::gfx::tags::scale(&mut t, target.scale);
-        }
-        let end = t.apply_point(pick_point(e, to));
+        let end = target.endpoint(tagged, pick_point(e, to));
         edit(e, |r| r.shot.location = end);
         edit(e, |r| r.shot.color = crate::gfx::effects::EeGfxColor { red: c[0], green: c[1], blue: c[2] });
         call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
@@ -455,7 +448,7 @@ mod tests {
                 to.as_ref(),
             )
         };
-        assert!(matches!(prepare(UnitToPoint, TRACER_BEAM), Geometry::Beam { tag: 11 }));
+        assert!(matches!(prepare(UnitToPoint, TRACER_BEAM), Geometry::Launch(ProjectileLaunch::Beam { tag: 11 })));
         assert!(
             matches!(prepare(BetweenUnits, WINTER_BREATH), Geometry::Breath { physical, .. } if physical.frame == 1)
         );
