@@ -235,6 +235,7 @@ mod live {
     use ee_render::gx::ffi::with_renderer;
     use ee_render::model_cache::cache;
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
+    use ee_render::renderer::system::{with_system, System};
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::texture_files::{self, TextureRequest};
     use ee_render::renderer::textures::{AnimatedTextureId, TextureId, TextureLoad, TextureStage, Textures};
@@ -252,78 +253,72 @@ mod live {
         }
     }
 
-    pub(super) fn scene_shadows(on: bool) {
-        if on {
-            let viewport = rast::frame_viewport();
-            let orthographic = render_object::orthographic();
-            let sampler = current_sampler();
-            with_renderer(|r| {
-                r.set_recording(RecordTarget::Shadows);
-                if r.recording() != RecordTarget::Shadows {
-                    return;
-                }
-                let r_ = viewport.view_rectangle;
-                let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-                if let (_, _, Some(f)) = r.models_parts() {
-                    (f.shadows.draws.camera_inverse, f.shadows.draws.camera_to_clip) =
-                        scene_matrices(&viewport, orthographic);
+    /// A scene block's recording begins: `target` from now, its camera, viewport and sampler set from the frame's
+    /// view.
+    fn begin_block(target: RecordTarget) {
+        let viewport = rast::frame_viewport();
+        let orthographic = render_object::orthographic();
+        let sampler = current_sampler();
+        with_renderer(|r| {
+            r.set_recording(target);
+            if r.recording() != target {
+                return;
+            }
+            let r_ = viewport.view_rectangle;
+            let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
+            let (camera_inverse, camera_to_clip) = scene_matrices(&viewport, orthographic);
+            let (_, _, Some(f)) = r.models_parts() else { return };
+            match target {
+                RecordTarget::Shadows => {
+                    (f.shadows.draws.camera_inverse, f.shadows.draws.camera_to_clip) = (camera_inverse, camera_to_clip);
                     f.shadows.draws.viewport = pixels;
                     f.shadows.sampler = sampler;
                 }
-            });
-        } else if with_renderer(|r| r.recording() == RecordTarget::Shadows) {
-            with_renderer(|r| r.set_recording(RecordTarget::None));
-            crate::rts::frame::run_pass(Pass::Shadows);
-        }
-    }
-
-    pub(super) fn scene_models(on: bool) {
-        if on {
-            let viewport = rast::frame_viewport();
-            let orthographic = render_object::orthographic();
-            let sampler = current_sampler();
-            with_renderer(|r| {
-                r.set_recording(RecordTarget::Models);
-                if r.recording() != RecordTarget::Models {
-                    return;
-                }
-                let r_ = viewport.view_rectangle;
-                let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-                if let (_, _, Some(f)) = r.models_parts() {
-                    (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, orthographic);
+                RecordTarget::Models => {
+                    (f.models.camera_inverse, f.models.camera_to_clip) = (camera_inverse, camera_to_clip);
                     f.models.viewport = pixels;
                     f.model_sampler = sampler;
                 }
-            });
-        } else if with_renderer(|r| r.recording() == RecordTarget::Models) {
-            with_renderer(|r| r.set_recording(RecordTarget::None));
-            crate::rts::frame::run_pass(Pass::Models);
-        }
-    }
-
-    pub(super) fn scene_effects(on: bool) {
-        if on {
-            let viewport = rast::frame_viewport();
-            let orthographic = render_object::orthographic();
-            let sampler = current_sampler();
-            with_renderer(|r| {
-                r.set_recording(RecordTarget::Effects);
-                if r.recording() != RecordTarget::Effects {
-                    return;
-                }
-                let r_ = viewport.view_rectangle;
-                let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-                if let (_, _, Some(f)) = r.models_parts() {
+                RecordTarget::Effects => {
                     (f.effects.models.camera_inverse, f.effects.models.camera_to_clip) =
-                        scene_matrices(&viewport, orthographic);
+                        (camera_inverse, camera_to_clip);
                     f.effects.models.viewport = pixels;
                     f.effects.sampler = sampler;
                 }
-            });
-        } else if with_renderer(|r| r.recording() == RecordTarget::Effects) {
-            with_renderer(|r| r.set_recording(RecordTarget::None));
-            crate::rts::frame::run_pass(Pass::Effects);
+                RecordTarget::None => {}
+            }
+        });
+    }
+
+    /// A scene block ends: what `target` recorded is drawn now, by `pass`.
+    fn end_block(target: RecordTarget, pass: Pass) {
+        with_system(|g| {
+            let r = g.renderer();
+            if r.recording() == target {
+                r.set_recording(RecordTarget::None);
+                crate::rts::frame::run_pass(g, pass);
+            }
+        });
+    }
+
+    fn block(on: bool, target: RecordTarget, pass: Pass) {
+        if on {
+            begin_block(target);
+        } else {
+            end_block(target, pass);
         }
+    }
+
+    pub(super) fn scene_shadows(on: bool) {
+        block(on, RecordTarget::Shadows, Pass::Shadows);
+    }
+
+    pub(super) fn scene_models(on: bool) {
+        block(on, RecordTarget::Models, Pass::Models);
+    }
+
+    pub(super) fn scene_effects(on: bool) {
+        block(on, RecordTarget::Effects, Pass::Effects);
     }
 
     pub(super) fn record_batch(
@@ -331,10 +326,13 @@ mod live {
         verts: &[ee_render::renderer::effects::EffectVertex],
         texture: EeGfxTexture,
     ) {
-        if with_renderer(|r| r.recording()) != RecordTarget::Effects || verts.len() < 4 {
+        if verts.len() < 4 {
             return;
         }
         with_renderer(|r| {
+            if r.recording() != RecordTarget::Effects {
+                return;
+            }
             let state = r.model_state();
             let (tex_id, stage) = texture
                 .material()
@@ -503,8 +501,13 @@ mod live {
             r.built_models_mut().set_draw_state(id, draw);
             r.record_built_for(RecordTarget::Models, id, &view, detail, state);
         });
-        if with_renderer(|r| r.frame_mut().is_some_and(|f| !f.models.pieces.is_empty())) {
-            crate::rts::frame::run_pass(Pass::Models);
+        with_system(draw_recorded_models);
+    }
+
+    /// The models recorded outside a scene block drawn now (`Pass::Models`).
+    fn draw_recorded_models(g: &mut System) {
+        if g.renderer().frame_mut().is_some_and(|f| !f.models.pieces.is_empty()) {
+            crate::rts::frame::run_pass(g, Pass::Models);
         }
     }
 
@@ -532,9 +535,7 @@ mod live {
             }
         });
         record_for(model, detail, orthographic, RecordTarget::Models);
-        if with_renderer(|r| r.frame_mut().is_some_and(|f| !f.models.pieces.is_empty())) {
-            crate::rts::frame::run_pass(Pass::Models);
-        }
+        with_system(draw_recorded_models);
     }
 
     pub(super) fn bar_set(
@@ -563,36 +564,39 @@ mod live {
         let r_ = rast::frame_viewport().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-        with_renderer(|r| {
-            let (_, textures, frame) = r.models_parts();
-            let Some(frame) = frame else { return };
-            frame.world2d.viewport = Some(pixels);
-            let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
-            for l in lines {
-                let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
-                frame.world2d.push_placement_line(
-                    [l.start.x, l.start.y],
-                    [l.end.x, l.end.y],
-                    color,
-                    start_u,
-                    end_u,
-                    tex,
-                );
+        with_system(|g| {
+            let (_, textures, frame) = g.renderer().models_parts();
+            if let Some(frame) = frame {
+                frame.world2d.viewport = Some(pixels);
+                let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
+                for l in lines {
+                    let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
+                    frame.world2d.push_placement_line(
+                        [l.start.x, l.start.y],
+                        [l.end.x, l.end.y],
+                        color,
+                        start_u,
+                        end_u,
+                        tex,
+                    );
+                }
             }
+            crate::rts::frame::flush_world2d(g);
         });
-        crate::rts::frame::flush_world2d();
     }
 
     pub(super) fn record_effect_line(start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
-        with_renderer(|r| {
+        with_system(|g| {
+            let r = g.renderer();
             // drawn in the scene's states as the effect left them: its graphic object's alpha test
             let alpha_test = r.scene_state_mut().alpha_test();
-            let Some(frame) = r.frame_mut() else { return };
-            // the effects' scene viewport (`scene_effects`, this frame's main view): the line is an effect's
-            frame.world2d.viewport = Some(frame.effects.models.viewport);
-            frame.world2d.push_effect_line(start, end, opacity, alpha_test);
+            if let Some(frame) = r.frame_mut() {
+                // the effects' scene viewport (`scene_effects`, this frame's main view): the line is an effect's
+                frame.world2d.viewport = Some(frame.effects.models.viewport);
+                frame.world2d.push_effect_line(start, end, opacity, alpha_test);
+            }
+            crate::rts::frame::flush_world2d(g);
         });
-        crate::rts::frame::flush_world2d();
     }
 
     pub(super) fn record_label(
@@ -635,12 +639,12 @@ mod live {
     }
 
     pub(crate) fn record_selection_box(segments: &[[f32; 4]; 8]) {
-        with_renderer(|r| {
-            if let Some(f) = r.frame_mut() {
+        with_system(|g| {
+            if let Some(f) = g.renderer().frame_mut() {
                 f.world2d.push_selection_box(segments);
             }
+            crate::rts::frame::flush_world2d(g);
         });
-        crate::rts::frame::flush_world2d();
     }
 }
 

@@ -55,7 +55,7 @@ pub fn pass(
         {
             ro_views::te_place_sky();
             ro_views::te_place_terrain();
-            super::frame::run_pass(ee_render::renderer::Pass::Sky);
+            ee_render::renderer::system::with_system(|g| super::frame::run_pass(g, ee_render::renderer::Pass::Sky));
         }
     }
     match (kind, which) {

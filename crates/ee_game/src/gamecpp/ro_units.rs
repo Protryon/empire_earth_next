@@ -73,7 +73,7 @@ pub(super) fn unit_opacity(
 fn ru_units_effects() {
     // Flush any R3.7 unit/object bars recorded right before effects pass 5.
     #[cfg(not(test))]
-    crate::rts::frame::flush_world2d();
+    ee_render::renderer::system::with_system(crate::rts::frame::flush_world2d);
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(5);
 }
@@ -126,7 +126,7 @@ pub fn ee_gamecpp_ru_frame_done(session: &ee_sim::world::game_hooks::SharedWorld
     super::effect_queues_draw(3);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
     #[cfg(not(test))]
-    crate::rts::frame::flush_world2d();
+    ee_render::renderer::system::with_system(crate::rts::frame::flush_world2d);
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).

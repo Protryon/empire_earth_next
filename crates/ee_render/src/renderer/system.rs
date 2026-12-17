@@ -22,8 +22,9 @@ use crate::gx::plat::gx_log;
 use crate::renderer::present::{Present, Presenter};
 use crate::renderer::{FrameTargets, Renderer};
 
-/// The renderer, the display and the presenter: a call borrows the ones it needs (a pass gets the first two).
-pub(crate) struct System {
+/// The renderer, the display and the presenter: a call borrows the ones it needs (a pass gets the first two). The
+/// game's frame hands it down (`&mut System`) to what draws.
+pub struct System {
     pub(crate) renderer: Renderer,
     pub(crate) display: Display,
     pub(crate) presenter: Presenter,
@@ -78,6 +79,32 @@ fn lock_made() -> Option<SystemGuard> {
     SYSTEM.get().map(guard)
 }
 
+impl System {
+    /// The renderer.
+    pub fn renderer(&mut self) -> &mut Renderer {
+        &mut self.renderer
+    }
+
+    /// One of the renderer's passes at its place in the frame: the display's work so far submitted, then `draw` gets
+    /// the renderer and the scene's targets. False when there is no scene yet.
+    pub fn draw_into_frame(&mut self, draw: &mut dyn FnMut(&mut Renderer, &FrameTargets<'_>)) -> bool {
+        let System { renderer, display, .. } = self;
+        display.gx.draw_into_frame(&mut |targets| draw(renderer, targets))
+    }
+
+    /// The UI overlay (iced): `draw` gets the back buffer of the frame being built; false when there is none yet.
+    pub fn draw_overlay(&mut self, draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
+        self.display.gx.draw_overlay(draw)
+    }
+}
+
+/// `f` on the graphics system, locked: a top-level caller's way in until the frame driver owns the system and hands
+/// it down (design note "the graphics system without a global", step (c); deleted in (d)). Nothing `f` calls may lock
+/// it again.
+pub fn with_system<R>(f: impl FnOnce(&mut System) -> R) -> R {
+    f(&mut lock())
+}
+
 /// The renderer, on the graphics thread. `f` must not call the display's entry points except through
 /// [`draw_into_frame`].
 pub fn with_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> R {
@@ -103,15 +130,13 @@ pub fn with_initialized_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> Optio
 /// One of the renderer's passes at its place in the frame: the display's work so far submitted, then `draw` gets
 /// the renderer and the scene's targets. False when there is no scene yet.
 pub fn draw_into_frame(draw: &mut dyn FnMut(&mut Renderer, &FrameTargets<'_>)) -> bool {
-    let mut system = lock();
-    let System { renderer, display, .. } = &mut *system;
-    display.gx.draw_into_frame(&mut |targets| draw(renderer, targets))
+    lock().draw_into_frame(draw)
 }
 
 /// The UI overlay (iced): `draw` gets the back buffer of the frame being built; false when there is none yet.
 /// `draw` must not call the display.
 pub fn draw_overlay(draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
-    lock().display.gx.draw_overlay(draw)
+    lock().draw_overlay(draw)
 }
 
 /// A frame for its window: the capture hook sees it first (it may read the frame back), then the display makes it
