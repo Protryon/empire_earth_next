@@ -243,7 +243,8 @@ fn set_points_key(
     selected_owner_in(world, unit, true)
 }
 
-pub(super) enum DeathStart {
+pub(super) enum DepartureStart {
+    Exhausted,
     OffMap { tile: u64, player: u64 },
     Sight { tile: u64, at: [u32; 2] },
     Marked(DeathPhase),
@@ -257,7 +258,7 @@ fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
 impl super::step::UnitStep<'_> {
     /// Only off-map removal and sight updates can intervene before marking
     /// the unit. Keep a simple on-map death in the same edit as its HP check.
-    pub(super) fn start_death(&mut self, killed: bool) -> Option<DeathStart> {
+    pub(super) fn start_death(&mut self, killed: bool) -> Option<DepartureStart> {
         let u = super::rec::unit_in(self.world, self.handle)?;
         if u.unit.mHitPoints == 0 {
             return None;
@@ -265,12 +266,12 @@ impl super::step::UnitStep<'_> {
         let tile = u.rts.mTile.and_then(|t| self.world.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64);
         if i64::from(u.rts.mTileX) == OFF_MAP {
             let player = super::rec::player_handle_in(self.world, u.rts.mPlayer);
-            return Some(DeathStart::OffMap { tile, player });
+            return Some(DepartureStart::OffMap { tile, player });
         }
         if let Some((x, y)) = sight_origin(u) {
-            return Some(DeathStart::Sight { tile, at: [x, y] });
+            return Some(DepartureStart::Sight { tile, at: [x, y] });
         }
-        Some(DeathStart::Marked(self.mark_dead(killed)))
+        Some(DepartureStart::Marked(self.mark_dead(killed)))
     }
 }
 
@@ -356,13 +357,29 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Departure {
+    Death { killed: bool },
+    Gather { amount: i32 },
+}
+
+impl Departure {
+    /// Gathering hides an exhausted resource without touching camera targets.
+    /// A death always releases the camera, even when the unit has no dot.
+    pub(super) fn begin(self, step: &mut super::step::UnitStep<'_>) -> Option<DepartureStart> {
+        match self {
+            Self::Death { killed } => step.start_death(killed),
+            Self::Gather { amount } => {
+                take_resource(step.world, step.handle, amount).then_some(DepartureStart::Exhausted)
+            }
+        }
+    }
+}
+
 pub(super) trait UnitLife {
-    /// Return None for a repeated death, otherwise restore sight and report whether the unit is complex.
-    fn mark_dead(&mut self, killed: bool) -> Option<bool>;
-    /// Remove an exhausted resource dot and report whether the unit must be removed.
-    fn take_and_hide(&mut self, amount: i32) -> bool;
-    fn leave_minimap(&mut self);
-    fn release_camera(&mut self);
+    /// Hide the departing unit and finish camera releases. Returns true
+    /// when the owner still needs a UnitTaken notification.
+    fn depart(&mut self, cause: Departure) -> bool;
     fn taken(&mut self, keep: bool);
     fn remove(&mut self);
 }
@@ -372,10 +389,7 @@ pub(super) fn loses_resource(category: i64, unit_type: u32) -> bool {
 }
 
 fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
-    let Some(complex) = h.mark_dead(killed) else { return };
-    h.leave_minimap();
-    h.release_camera();
-    if !complex {
+    if h.depart(Departure::Death { killed }) {
         h.taken(keep_research || other)
     }
 }
@@ -543,7 +557,7 @@ pub(super) fn take_resource(world: &mut crate::World, unit: u64, amount: i32) ->
 }
 
 fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
-    if h.take_and_hide(amount as i32) {
+    if h.depart(Departure::Gather { amount: amount as i32 }) {
         h.taken(false);
         h.remove();
     }

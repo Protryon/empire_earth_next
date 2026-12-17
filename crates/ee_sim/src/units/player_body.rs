@@ -78,8 +78,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
-    fn kill_stranded(&mut self, unit: u64);
-    fn kill_unit(&mut self, player: u64, unit: u64);
     fn apply_camouflage(&mut self, player: u64, on: bool);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
@@ -361,17 +359,17 @@ pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
 
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
 /// emptied.
-pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let mut walk = ListWalk::Backward(None);
-    while let Some(unit) = h.next_entry(p, PlayerList::Stranded, &mut walk) {
-        if unit == 0 {
-            continue;
+#[cfg(not(test))]
+pub fn kill_stranded_units(h: &mut super::group_host::GameGroups<'_>, p: u64) {
+    use super::group_host::GroupWorld;
+    use super::player_units::{StrandedAction, StrandedCleanup};
+    let mut cleanup = StrandedCleanup::new(p);
+    while let Some(next) = h.update_world(|world| cleanup.advance(world)) {
+        match next {
+            StrandedAction::Kill(unit) => unit.kill(h.world_owner(), false, false, false),
+            StrandedAction::Release(last) => last.finish(h.world_owner()),
         }
-        h.kill_stranded(unit);
-        h.kill_unit(p, unit);
-        h.release_held_unit(unit);
     }
-    h.list_clear(p, PlayerList::Stranded, false);
 }
 
 /// The point can have its own patrol, distinct from the town's route.
@@ -1663,8 +1661,7 @@ pub mod game {
     use crate::units::player_native::PlayerMutation;
     use crate::units::{
         player::{self, PlayerQuery},
-        player_events, player_lists, player_native as native, player_rest, player_units, unit_calls as vc,
-        upgrade_media,
+        player_events, player_lists, player_native as native, player_rest, player_units, upgrade_media,
     };
 
     use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
@@ -2102,12 +2099,6 @@ pub mod game {
                 fn plan_patrol(&mut self, group: u64) {
                     // Restoring a patrol enqueues patrol goals, never local order markers.
                     crate::units::ag::plan(&mut crate::units::ag_host::AgGame{owner:self.world_owner(),markers:false}, group);
-                }
-                fn kill_stranded(&mut self, unit: u64) {
-                    vc::game::kill_for(self.world_owner(),unit, false, false, false);
-                }
-                fn kill_unit(&mut self, player: u64, unit: u64) {
-                    player_units::kill_unit(self.world_owner(), player, unit, false);
                 }
                 fn apply_camouflage(&mut self,player:u64,on:bool) {
                     self.update_world(|world| {
