@@ -186,3 +186,74 @@ fn reverse_sweep_releases_snow_before_the_rain_probe_and_wind_draw() {
     assert_eq!((schedule.state, schedule.next_step), (0, 200));
     assert!(session.store.update(World::take_outputs).is_none());
 }
+
+#[test]
+fn enabled_manager_advances_before_paths_without_consuming_visuals() {
+    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
+
+    let session = Session::new();
+    let shared = session.store.shared();
+    let env = &shared.environment;
+    env.install_manager(3);
+    let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    snow.fields.mState = 7;
+    snow.fields.mNextMoveTime = 1000;
+    snow.area.set(StormRect::at([2, 2]));
+    env.add_state(3, 22, snow);
+
+    shared.clock.set_rate(2, 1.);
+    shared.clock.update(|clock| {
+        clock.mGameClock = 0.;
+        clock.mTicksToProcess = 5;
+    });
+    shared.random.set_seed(17);
+    let mut draws = URandom::new(17);
+    let mut schedule = StormSchedule { next_step: 1000, interval: 1000, max_storms: 0, ..Default::default() };
+    let mut yaw = 0.;
+    for time in [500, 1000, 1500, 2000, 2500] {
+        let tick = TickDriver::begin(&session.store, time).unwrap();
+        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let manager = WeatherManager::Enabled { manager: 3, schedule };
+        let (storms, weather) = resources.after_civilization().weather(0., yaw, Some(manager));
+        yaw = weather.yaw;
+        draws.generate(); // Tick random.
+        draws.generate(); // Wind direction.
+        assert_eq!(shared.random.seed(), draws.seed);
+        let due = matches!(time, 1000 | 2500);
+        assert_eq!(weather.environment_ms, due.then_some(time));
+        assert!(env.in_snow([2, 2]));
+        let (paths, update) = storms.advance_storms();
+        assert_eq!(update.is_some(), due);
+        if let Some(update) = update {
+            assert_eq!(update.manager, 3);
+            assert_eq!(update.changes.len(), 1);
+            schedule = update.schedule;
+            // Speed is 1.5. Publishing this deadline keeps the two intermediate
+            // ticks from advancing the storm's final state prematurely.
+            assert_eq!(schedule.next_step, time + 1500);
+            if time == 1000 {
+                assert_eq!(schedule.target, draws.generate_range(1.25e-6, 1.4285714e-6));
+            }
+            // Drop the projection without applying any visual effects.
+        }
+        assert_eq!(shared.random.seed(), draws.seed);
+        assert_eq!(env.in_snow([2, 2]), time < 2500);
+        let state = env.storm_state(3, 22).map(|snow| snow.fields.mState);
+        assert_eq!(
+            state,
+            match time {
+                500 => Some(7),
+                2500 => None,
+                _ => Some(5),
+            }
+        );
+
+        let (units, capture) = paths.after_weather().after_area().update_units(None);
+        capture.unwrap();
+        let (completion, ai) = units.after_effects().after_calamities().after_log(false, &0);
+        assert!(ai.is_none());
+        completion.finish(time + 1);
+    }
+    assert_eq!(shared.clock.saved().mNumTicksDone, 5);
+    assert!(session.store.update(World::take_outputs).is_none());
+}
