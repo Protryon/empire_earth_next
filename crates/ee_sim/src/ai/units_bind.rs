@@ -199,6 +199,21 @@ impl<'t> BindingWorld<'t> {
         self.world.and_then(|w| w.map())
     }
 
+    /// Keep slot numbers stable across gaps in an installed roster. Published
+    /// players may still be staged while a live game is being installed.
+    fn players_in(self, world: &crate::World) -> [Option<PlayerView<'t>>; crate::world::view::EE_WORLD_PLAYER_SLOTS] {
+        let count = self.world.map_or(crate::world::view::EE_WORLD_PLAYER_SLOTS, |view| view.num_players() as usize);
+        std::array::from_fn(|slot| {
+            if !(1..count).contains(&slot) {
+                return None;
+            }
+            match self.world {
+                Some(view) => view.player(slot),
+                None => PlayerView::of(self.token, installed_player(world, slot)?.handle()),
+            }
+        })
+    }
+
     fn time(self, l: LuaCtx<'_>) -> i32 {
         match self.world {
             Some(view) => view.game_time() as i32,
@@ -932,18 +947,8 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.new_table();
     let mut n: i64 = 0;
     use crate::app::teams_ffi::Allies;
-    const N: usize = crate::world::view::EE_WORLD_PLAYER_SLOTS;
     let (players, present, allies, alive) = s.read(|world, _| {
-        let count = input.world.map_or(N, |view| view.num_players().min(N as u64) as usize);
-        let players: [_; N] = std::array::from_fn(|slot| {
-            if !(1..count).contains(&slot) {
-                return None;
-            }
-            match input.world {
-                Some(view) => view.player(slot),
-                None => PlayerView::of(input.token, installed_player(world, slot)?.handle()),
-            }
-        });
+        let players = input.players_in(world);
         let present = players.map(|p| p.is_some());
         let allies = players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(world, p.id(), &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));

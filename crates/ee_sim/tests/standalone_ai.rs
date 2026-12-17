@@ -71,6 +71,15 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     ai.tribute(3, {food=11})
                     ai.diplomacy(3, "enemy")
                 end
+                if seats[2] and seats[2].id == 4 then
+                    local report = ai.wonders()
+                    memory.victory = report.victory
+                    memory.goal = report.to_win
+                    memory.holder = report.players[1].player
+                    memory.count = report.players[1].count
+                    memory.built = report.list[1].built
+                    memory.wx = report.list[1].x or -1
+                end
                 local ids = ai.units({})
                 memory.units = #ids
                 if #ids == 1 then
@@ -895,5 +904,128 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     let mut restored = Opponent::install(&resumed, Some(&bytes)).unwrap();
     for tick in 25..=275 {
         assert_eq!(step(&live, &mut original, tick), step(&resumed, &mut restored, tick), "opponent on tick {tick}");
+    }
+}
+
+#[test]
+fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        scenario::round::OfflineRound,
+        units::{
+            game_over::OfflineVictory,
+            kinds::EE_OBJECT_COMPLEX_UNIT,
+            player_lists::PlayerList,
+            player_objects::UnitPtrHandle,
+            tick_driver::offline::{advance, Inputs as TickInputs, Scripts},
+        },
+        world::{Map, Unit, UnitClass},
+    };
+    for published in [true, false] {
+        let mut header = Box::<Header>::default();
+        header.fields.mVictoryEnabled = true;
+        header.fields.mNumberOfWondersToWin = 5;
+        let (store, player, _) = session(published.then_some(header.as_mut()));
+        let manager = store.update(|world| {
+            world.standalone_options =
+                Some(EeAppOptionsFields { mVictory: true, mWondersForVictory: 4, ..Default::default() });
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 2;
+            map.reserve_tiles(1);
+            map.reset_grid(4);
+            let (tile, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(1, 0, Some(tile));
+            world.install_map(map);
+            let slot = PlayerId::new(4).unwrap();
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[4] = 1;
+            let tech = world.tech_mut();
+            let tree = tech.new_tree();
+            let epoch = tech.prepare_epoch(tree, 0);
+            let node = tech.prepare_node(epoch);
+            let fields = &mut tech.node_data_mut(node).unwrap().fields;
+            fields.mID = 120;
+            fields.mKind = 4;
+            tech.index_database_node(epoch, 0, node);
+            tech.finish_database(tree, 1);
+            let class = ClassId::new(2);
+            let mut kind = UnitClass::new();
+            kind.fields.mUnitType = 2;
+            kind.fields.mCategory = 2;
+            kind.fields.mTechnology = 120;
+            world.unit_classes_mut().insert(class, kind);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mUnitID = 0x0400_0001;
+            unit.rts.mIsValid = true;
+            unit.rts.mTile = Some(TilePos::new(1, 0));
+            unit.rts.mTileX = 1;
+            unit.rts.mTileY = 0;
+            unit.unit.mHitPoints = 10;
+            unit.unit.mUnitClass = Some(class);
+            unit.complex.mIsBuilt = true;
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let mut owner = Box::new(Player::new());
+            owner.rts.mPlayerID = 4;
+            owner.lists = Some(Box::default());
+            owner.lists.as_deref_mut().unwrap()[PlayerList::Wonders].push(handle);
+            owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            owner.objects.mLastUnit = owner.objects.mFirstUnit;
+            owner.objects.mTechnologies = Some(tree);
+            if published {
+                header.rts.mNumPlayers = 5;
+                header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).cast();
+            }
+            world.set_player(slot, owner);
+            world.initialize_player_groups(slot);
+            world.scenario_mut().new_manager()
+        });
+        let victory =
+            OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: None, wonders: 3 };
+        let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        let scripts =
+            Scripts { catalog: &catalog, civilizations: &Default::default(), replies: &mut ReplyReplay::default() };
+        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        let input = TickInputs { scripts: Some(scripts), round: Some(&mut round), ..Default::default() };
+        advance(&store, input).unwrap().unwrap();
+        for explored in [false, true] {
+            if explored {
+                store.update(|world| {
+                    let tile = world.map_mut().unwrap().tile_mut(1, 0).unwrap();
+                    tile.resize_visibility(1);
+                    tile.set_visibility_word(0, 1 << 16);
+                });
+                play(&store, 2, &mut ReplyReplay::default());
+            }
+            let saved = script_save(&store, player);
+            let state = next_save::decode(&saved.strategy, 0).unwrap();
+            let mut at = 13;
+            let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
+                panic!("missing memory")
+            };
+            let goal = if published {
+                5
+            } else if explored {
+                4
+            } else {
+                3
+            };
+            for (name, value) in [
+                ("goal", Value::Int(goal)),
+                ("victory", Value::Bool(published || explored)),
+                ("holder", Value::Int(4)),
+                ("count", Value::Int(1)),
+                ("built", Value::Bool(true)),
+                ("wx", Value::Int(if explored { 1 } else { -1 })),
+            ] {
+                assert!(
+                    values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), value)),
+                    "{name} published={published} explored={explored} values={values:?}"
+                );
+            }
+        }
+        retire(&store, player);
     }
 }

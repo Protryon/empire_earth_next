@@ -21,12 +21,16 @@ pub(crate) struct Schedule {
     // Restored VMs resolve permissions once on open. A later seat must
     // see the same manifest, even if the caller replaced its input slice.
     pub(in crate::ai) replay_catalog: Option<Box<[Entry]>>,
+    // Supplied afresh with each admitted round. A script-only turn falls
+    // back to the installed match options, never the preceding round.
+    pub(in crate::ai) round_victory: Option<(bool, u32)>,
 }
 
 impl Schedule {
     pub(crate) const fn new() -> Self {
         Self {
             replay_catalog: None,
+            round_victory: None,
             players: Vec::new(),
             installed: false,
             interval: 1000,
@@ -207,6 +211,7 @@ impl Tick {
         store: &Arc<WorldStore>,
         catalog: &[Entry],
         replies: &mut ReplyReplay,
+        victory: Option<crate::units::game_over::OfflineVictory>,
     ) -> Result<Option<Delivery>, &'static str> {
         if !Arc::ptr_eq(&self.session, world.ai_session()) {
             return Err("AI replay session replaced");
@@ -258,6 +263,7 @@ impl Tick {
         }
         let reply = replies.take(self.input_tick)?;
         world.ai_schedule.replay_catalog.get_or_insert_with(|| catalog.into());
+        world.ai_schedule.round_victory = victory.map(|v| (v.enabled, v.wonders));
         Ok(reply)
     }
 

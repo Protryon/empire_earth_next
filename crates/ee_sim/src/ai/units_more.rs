@@ -257,34 +257,46 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
-    let Some(g) = input.game() else { return 0 };
-    let all = crate::ai::next_game::capabilities_in(input.owner, me_ptr).is_some_and(|e| e.sees_all);
-    l.create_table(0, 4);
-    set_bool(l, c"victory", g.world.victory_enabled());
-    set_int(l, c"to_win", g.world.wonders_to_win() as i32);
-    l.create_table(0, 0);
-    l.create_table(0, 0);
-    let mut count: i64 = 0;
-    let mut listed: i64 = 0;
-    for i in 1..g.world.num_players() as usize {
-        let Some(p) = g.world.player(i) else { continue };
-        let Some(tree) = p.tech_tree_id().filter(|_| !p.observer()) else { continue };
-        let (team, wonders) = s.read(|world, _| {
+    let Some(g) = input.command_seat(l) else { return 0 };
+    // Resolve the roster and its victory target together. The fixed-size
+    // snapshot is safe across Lua budget checks and leaves unit scans lazy.
+    let Some((enabled, target, all, players)) = s.read(|world, _| {
+        let (enabled, target) = match input.world {
+            Some(view) => (view.victory_enabled(), view.wonders_to_win() as u32),
+            None => world.ai_schedule.round_victory.or_else(|| {
+                let options = world.standalone_options.as_ref()?;
+                Some((options.mVictory, options.mWondersForVictory))
+            })?,
+        };
+        let all = crate::ai::next_game::capabilities_of(g.me.player()).is_some_and(|e| e.sees_all);
+        let players = input.players_in(world).map(|player| {
+            let p = player.filter(|p| !p.observer())?;
+            let tree = p.tech_tree_id()?;
             let team = crate::units::player_body::team_index(world, p.handle()) as i32;
             let count = world
                 .player_by_handle(p.handle())
                 .and_then(|pl| pl.lists.as_deref())
                 .map_or(0, |lists| lists[crate::units::player_lists::PlayerList::Wonders].len() as i32);
-            (team, count)
+            Some((p, tree, team, count))
         });
+        Some((enabled, target, all, players))
+    }) else {
+        return 0;
+    };
+    l.create_table(0, 4);
+    set_bool(l, c"victory", enabled);
+    set_int(l, c"to_win", target as i32);
+    l.create_table(0, 0);
+    l.create_table(0, 0);
+    let mut listed: i64 = 0;
+    for (index, (p, tree, team, wonders)) in players.into_iter().flatten().enumerate() {
         l.create_table(0, 3);
         set_int(l, c"player", p.id() as i32);
         set_int(l, c"team", team);
         set_int(l, c"count", wonders);
-        count += 1;
-        l.raw_seti(-3, count);
+        l.raw_seti(-3, index as i64 + 1);
         let mut cursor = crate::ai::next_scan::Scan::new(g.t, &p);
-        while let Some((c, class)) = cursor.next_matching(s.owner, |world, u| {
+        while let Some((c, class, show_tile)) = cursor.next_matching(s.owner, |world, u| {
             let c = u.complex_unit_in(world)?;
             let class = c.class_in(world)?;
             if c.hit_points() <= 0 || !host_ops::land_building(&class) {
@@ -292,7 +304,13 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             let store = world.tech();
             let node = store.tree_get(tree, class.technology() as i32)?;
-            (store.node_data(node)?.fields.mKind == 4).then_some((c, class))
+            if store.node_data(node)?.fields.mKind != 4 {
+                return None;
+            }
+            let show_tile = p.handle() == g.me.handle()
+                || all
+                || (c.tile_xy().0 != NO_TILE && c.tile_in(world).is_some_and(|tile| g.tile_explored(&tile)));
+            Some((c, class, show_tile))
         }) {
             charge(l, s, COST_ID);
             l.create_table(0, 7);
@@ -301,7 +319,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             set_int(l, c"team", team);
             set_type_str(l, s, c"type", class.unit_type() as i32);
             set_bool(l, c"built", c.is_built());
-            if p.handle() == g.me.handle() || all || g.explored(&c) {
+            if show_tile {
                 let (x, y) = c.tile_xy();
                 set_int(l, c"x", x as i32);
                 set_int(l, c"y", y as i32);

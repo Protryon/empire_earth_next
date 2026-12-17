@@ -57,11 +57,22 @@ impl<'w> AiTick<'w> {
         civilizations: &BTreeMap<Vec<u8>, Civilization>,
         replies: &mut ReplyReplay,
     ) -> Result<(), &'static str> {
+        self.replay_round(store, catalog, civilizations, replies, None)
+    }
+
+    pub(super) fn replay_round(
+        self,
+        store: &Arc<WorldStore>,
+        catalog: &[Entry],
+        civilizations: &BTreeMap<Vec<u8>, Civilization>,
+        replies: &mut ReplyReplay,
+        victory: Option<crate::units::game_over::OfflineVictory>,
+    ) -> Result<(), &'static str> {
         if !matches!(self.owner.access(std::panic::Location::caller()), Access::Standalone(actual) if std::ptr::eq(actual, store.as_ref()))
         {
             return Err("AI replay belongs to another store");
         }
-        let reply = store.update(|world| self.tick.admit_replay(world, store, catalog, replies))?;
+        let reply = store.update(|world| self.tick.admit_replay(world, store, catalog, replies, victory))?;
         let world = self.tick.publication.clone().read_for(store.as_ref());
         let scripts = ScriptInputs::standalone(store, &world, catalog);
         let Some(mut decisions) = self.start(scripts, reply) else { return Ok(()) };
