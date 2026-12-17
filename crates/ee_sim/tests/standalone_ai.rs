@@ -407,6 +407,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             world.tech_mut().finish_database(tree, 3);
             world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 1;
             let mut unit = Box::new(Unit::new(false));
+            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_UNIT;
             unit.rts.mPlayer = Some(slot);
             unit.unit.mHitPoints = 10;
             let (_, head) = world.units_mut().insert(unit, false);
