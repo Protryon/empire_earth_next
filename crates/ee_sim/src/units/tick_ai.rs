@@ -3,7 +3,7 @@
 //! selection happens after the preceding arena edit has released its borrow.
 
 use super::{GameWorld, TickCompletion};
-use crate::ai::llm::LlmResponse;
+use crate::ai::llm::{Delivery, ReplySlot};
 pub use crate::ai::next_game::schedule::Request;
 use crate::ai::next_game::{
     schedule::{Run, Tick},
@@ -31,9 +31,13 @@ impl<'w> AiTick<'w> {
         self.tick.trace_line()
     }
 
+    pub fn input_tick(&self) -> ReplySlot {
+        self.tick.input_tick
+    }
+
     /// Consume this tick's reply exactly once before looking for due work.
     /// An idle scan or skipped seat completes without needing a script VM.
-    pub fn start<'s>(self, reply: Option<LlmResponse>) -> Option<Decisions<'w, 's>> {
+    pub fn start<'s>(self, reply: Option<Delivery>) -> Option<Decisions<'w, 's>> {
         let mut decisions = Decisions { owner: self.owner, run: self.tick.start(reply) };
         decisions.advance().then_some(decisions)
     }
