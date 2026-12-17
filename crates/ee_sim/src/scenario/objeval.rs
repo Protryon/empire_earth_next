@@ -49,7 +49,9 @@ impl ObjectEdit<'_> {
                 let object = super::store::ScenarioLists::current(world).object_by_id(id).expect("live object");
                 super::world_views::matching_parent_units(world, view, object, owners)
             }
-            Self::Rebuild(players, filter) => super::world_views::matching_player_units(world, view, players, filter),
+            Self::Rebuild(players, filter) => {
+                super::world_views::matching_player_units(world, view, manager, players, filter)
+            }
             _ => Vec::new(),
         };
         let Some(obj) = world.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()) else {
