@@ -363,7 +363,7 @@ mod tests {
         let receiver = Box::new(Player::new_computer());
         let cp = CpHandle(receiver.as_handle());
         world.set_player(PlayerId::new(1).unwrap(), receiver);
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         let mut sender = Box::new(Player::new());
         sender.rts.mPlayerID = 3;
         let from = sender.as_handle();
@@ -415,8 +415,10 @@ mod tests {
             seats.push(cp);
         }
         attack_players(&mut w, 1, true); // Staged players cannot receive orders.
-        w.shared.clock.update(|c| c.mGameTime = 153);
-        w.shared.clock.set_standalone_rate(1, 1.);
+        let mut saved = w.physics_snapshot(None);
+        saved.mGameTime = 153;
+        w.install_legacy_physics(saved);
+        w.set_standalone_rate(1, 1.);
         if published {
             crate::world::game_hooks::GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
         }
@@ -481,9 +483,11 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
 
         Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, 0, 10);
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         let notify = |world: &mut World, time, event: Notification<'_>| {
-            world.shared.clock.update(|c| c.mGameTime = time);
+            let mut saved = world.physics_snapshot(None);
+            saved.mGameTime = time;
+            world.install_legacy_physics(saved);
             event.notify(world);
         };
         let hit = Notice::Damage { attacker_player: 2, amount: 3, lost: 0 };

@@ -115,7 +115,7 @@ fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs
     let mut world = crate::World::new();
     let clock = world.shared.clock.clone();
     let mut header = crate::records::EeRtsWorldFields { mGameSpeed: 1.5, ..Default::default() };
-    clock.set_rate(16, 1.5);
+    world.set_physics_rate(16, 1.5);
     world.set_scenario_speed(&mut header, None, 0.5);
     assert_eq!((header.mGameSpeed, clock.saved().mTicksPerGameSecond), (0.5, 32.));
     world.set_scenario_speed(&mut header, Some(20), 1.25);

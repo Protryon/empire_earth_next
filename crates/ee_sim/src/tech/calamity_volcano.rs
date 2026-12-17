@@ -144,7 +144,7 @@ mod tests {
         map.terrain.create_flat_mesh(32, 32);
         map.terrain.set_z(29, 36, 4.);
         world.install_map(map);
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         let class = ClassSnapshot { start_size: 2., effects: [91, 0, 0, 0], ..Default::default() };
         assert_eq!(launch(&mut world, &class, Ge3DPoint::new(33., 34., 1.)), 6.);
         assert_eq!(

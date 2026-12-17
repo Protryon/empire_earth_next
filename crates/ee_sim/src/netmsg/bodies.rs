@@ -2136,8 +2136,14 @@ mod tests {
         let mut replay = crate::World::new();
         let kind = t::EDICT_PROPOSAL;
         for edict in [0x8003u16, 42] {
-            live.simulation_owner().update(|world| world.shared.clock.update(|s| s.mF84 = 3.5));
-            replay.shared.clock.update(|s| s.mF84 = 5.0);
+            live.simulation_owner().update(|world| {
+                let mut saved = world.physics_snapshot(None);
+                saved.mF84 = 3.5;
+                world.install_legacy_physics(saved);
+            });
+            let mut saved = replay.physics_snapshot(None);
+            saved.mF84 = 5.0;
+            replay.install_legacy_physics(saved);
             let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
             run(&mut live, kind, &mut bytes, &[]);
             AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
@@ -2192,10 +2198,10 @@ mod tests {
         let mut world = crate::World::new();
         let clock = world.shared.clock.clone();
         clock.publish();
-        clock.update(|saved| {
-            saved.mTimeOfDayStep = 0.007;
-            saved.mTimeOfDayRuns = true;
-        });
+        let mut saved = world.physics_snapshot(None);
+        saved.mTimeOfDayStep = 0.007;
+        saved.mTimeOfDayRuns = true;
+        world.install_legacy_physics(saved);
         let hour = clock.deliver_daylight(Snap);
         assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
         // Scenario startup can run while the worker waits to project the hour.
@@ -2883,7 +2889,9 @@ mod tests {
         let kind = t::INCREMENT_RALLY_TIMER;
         for now in [17, 27] {
             h.simulation_owner().update(|world| {
-                world.shared.clock.update(|clock| clock.mGameTime = now);
+                let mut saved = world.physics_snapshot(None);
+                saved.mGameTime = now;
+                world.install_legacy_physics(saved);
                 world.shared.clock.publish();
             });
             run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[]);

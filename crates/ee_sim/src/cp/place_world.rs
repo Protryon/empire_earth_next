@@ -556,7 +556,7 @@ mod tests {
         })
         .unwrap();
         let open = |world: &crate::World| open_choke_tiles_in(world, &player, 33, 4, &mut Vec::new());
-        w.shared.clock.set_standalone_rate(2, 1.);
+        w.set_standalone_rate(2, 1.);
         assert_eq!(open(&w), [[2, 2]]);
         w.units_mut().get_mut(key).unwrap().rts.mTileX = 2;
         assert!(open(&w).is_empty());

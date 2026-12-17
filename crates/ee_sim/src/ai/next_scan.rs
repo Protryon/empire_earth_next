@@ -141,7 +141,7 @@ fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
     player.buckets[7].count = 1;
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     assert!(roster_unit(&world, saved as i32).is_none());
-    world.shared.clock.set_standalone_rate(1, 1.);
+    world.set_standalone_rate(1, 1.);
     assert_eq!(roster_unit(&world, saved as i32).unwrap().unit_id(), Some(live));
 }
 

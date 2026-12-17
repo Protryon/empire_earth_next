@@ -473,7 +473,7 @@ mod tests {
         unit.unit.mUnitClass = Some(class);
         let (_, handle) = w.units_mut().insert(unit, false);
         let counts = |world: &crate::World| crate::cp::read_unit_in(world, handle, is_town_unit).unwrap();
-        w.shared.clock.set_standalone_rate(2, 1.);
+        w.set_standalone_rate(2, 1.);
         assert!(!counts(&w));
         let mut cm = EeAStarCmRecord::new();
         cm.width = 1;
