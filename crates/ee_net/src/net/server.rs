@@ -1824,7 +1824,8 @@ mod owned_message_tests {
             })
         };
         let closed = crate::net::ffi_server::ServerId::from_raw(usize::MAX).unwrap();
-        closed.enqueue_owned(message(), 15000, 12);
+        // the closed server refuses it, and the refused message is released
+        assert_eq!(closed.enqueue_owned(message(), 15000, 12), Err(crate::net::NetError::Gone));
         assert_eq!(RELEASES.load(SeqCst), 1);
         drop(QueuedMessage::Owned(message()));
         assert_eq!(RELEASES.load(SeqCst), 2);

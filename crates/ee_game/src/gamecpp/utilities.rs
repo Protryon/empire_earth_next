@@ -434,7 +434,7 @@ pub fn ee_gamecpp_point_unit_or_tile(
 /// every player when the game is open, running or paused.
 pub fn ee_gamecpp_exit_game() {
     if super::net::global().is_client() {
-        if super::net::global().client.is_some_and(|c| c.connection() != 0) {
+        if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
             if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
                 let me = crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true);

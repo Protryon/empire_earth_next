@@ -1,10 +1,37 @@
 //! The tables behind the communications, server and client handles ([`CommsId`](crate::net::ffi_comms::CommsId),
 //! [`ServerId`](crate::net::ffi_server::ServerId), [`ClientId`](crate::net::ffi_client::ClientId)): a handle is its
 //! entry's 1-based position and is never given out again, so a stale handle finds nothing rather than a later
-//! object.
+//! object. Value reads on a missing object answer `None`, operations [`NetError::Gone`].
 
+use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Why a call on a communications, server or client handle failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetError {
+    /// The handle names no live object: never made, or freed. Nothing was done.
+    Gone,
+}
+
+impl NetError {
+    /// The engine's code for a caller that passes the status on: `kErrorNotFound` for a missing object.
+    pub const fn code(self) -> i32 {
+        match self {
+            NetError::Gone => ee_base::lle_enums::ErrorCode::NotFound as i32,
+        }
+    }
+}
+
+impl fmt::Display for NetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NetError::Gone => f.write_str("no such network object"),
+        }
+    }
+}
+
+impl std::error::Error for NetError {}
 
 /// Live objects by handle; a freed entry stays `None`.
 pub(crate) struct Table<T>(Mutex<Vec<Option<Arc<T>>>>);

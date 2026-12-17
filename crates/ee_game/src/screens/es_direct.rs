@@ -378,14 +378,14 @@ pub fn server_paused(server: usize) -> bool {
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
     if let Some(s) = net::net(server as *const c_void).server {
-        s.pause_game(true);
+        s.pause_game(true).ok();
     }
 }
 
 /// `static_cast<EEServer*>(gCommunications)->StartThreads()`.
 pub fn server_start_threads() {
     if let Some(s) = server() {
-        s.start_threads();
+        s.start_threads().ok();
     }
 }
 
@@ -397,7 +397,7 @@ pub fn server_stop_ping() {
 /// `->AllowNewPlayers(allow)`.
 pub fn server_allow_new_players(allow: bool) {
     if let Some(s) = server() {
-        s.allow_new_players(allow);
+        s.allow_new_players(allow).ok();
     }
 }
 
@@ -409,7 +409,7 @@ pub fn server_set_game_state(state: u32) {
 /// `->AbortXfer(id)`.
 pub fn server_abort_xfer(id: u32) {
     if let Some(s) = server() {
-        s.abort_xfer(id);
+        s.abort_xfer(id).ok();
     }
 }
 
@@ -1422,7 +1422,7 @@ fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::Owned
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
 pub(crate) fn save_send_wait(message: ee_net::net::server::OwnedMessage) {
     if let Some(s) = net::global().server {
-        s.enqueue_owned(message, 15000, 12);
+        s.enqueue_owned(message, 15000, 12).ok();
     }
 }
 

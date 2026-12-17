@@ -1203,14 +1203,14 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     let net = crate::gamecpp::net::global();
     if !pause {
         if let Some(s) = net.server {
-            s.pause_game(false);
+            s.pause_game(false).ok();
         }
         ui_post_pause_information(false);
         return 0;
     }
     if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
         if let Some(s) = net.server {
-            s.pause_game(true);
+            s.pause_game(true).ok();
         }
         ui_post_pause_information(true);
         0

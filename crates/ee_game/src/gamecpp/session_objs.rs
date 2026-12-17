@@ -317,7 +317,7 @@ fn server_init(s: P) {
 /// EEServer's destructor body: the threads stopped, the three locks released.
 fn server_drop(s: P) {
     if let Some(server) = handles(s).server {
-        server.stop_threads();
+        server.stop_threads().ok();
     }
     remove_locks(s);
     send_to_clear();
@@ -336,7 +336,7 @@ fn client_init(c: P) {
 /// EEClient's destructor body.
 fn client_drop(c: P) {
     if let Some(client) = handles(c).client {
-        client.stop_threads();
+        client.stop_threads().ok();
     }
     remove_locks(c);
 }
@@ -506,7 +506,7 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
     }
     crate::lle::nemsg::release(response);
     if let (true, Some(engine)) = (unregister, engine) {
-        engine.unregister_slot(slot as u8);
+        engine.unregister_slot(slot as u8).ok();
     }
 }
 

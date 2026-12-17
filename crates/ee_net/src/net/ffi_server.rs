@@ -8,7 +8,7 @@ use std::sync::{Arc, Weak};
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
-use crate::net::handles::Table;
+use crate::net::handles::{NetError, Table};
 use crate::net::msgmgr::{File, BLOCK};
 use crate::net::native;
 use crate::net::qhost::*;
@@ -462,7 +462,7 @@ impl ManagerHost for SvFfiHost {
 }
 
 /// A handle to the lock-step server (`NESynchronousServer`): never null, never reused. A freed server's calls do
-/// nothing and answer zeros.
+/// nothing: its reads answer `None` and its operations [`NetError::Gone`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ServerId(NonZeroUsize);
 
@@ -565,6 +565,11 @@ impl ServerId {
         SERVERS.get(self.0)
     }
 
+    /// An operation on the live server: [`NetError::Gone`] (nothing done) when there is none.
+    fn op(self, f: impl FnOnce(&Server<SvFfiHost>)) -> Result<(), NetError> {
+        self.live().map(|srv| f(&srv)).ok_or(NetError::Gone)
+    }
+
     /// Bind to this exact transport: a later server never receives local input meant for this one.
     pub fn downgrade(self) -> Weak<Server<SvFfiHost>> {
         self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
@@ -577,163 +582,135 @@ impl ServerId {
         }
     }
 
-    pub fn main_thread(self) -> u32 {
-        self.live().map_or(0, |srv| srv.main_thread())
+    pub fn main_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.main_thread())
     }
-    pub fn send_thread(self) -> u32 {
-        self.live().map_or(0, |srv| srv.send_thread())
+    pub fn send_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.send_thread())
     }
-    pub fn xfer_thread(self) -> u32 {
-        self.live().map_or(0, |srv| srv.xfer_thread())
+    pub fn xfer_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.xfer_thread())
     }
-    pub fn playback_thread(self) -> u32 {
-        self.live().map_or(0, |srv| srv.playback_thread())
+    pub fn playback_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.playback_thread())
     }
-    pub fn start_threads(self) {
-        if let Some(srv) = self.live() {
-            srv.start_threads(self.raw());
-        }
+    pub fn start_threads(self) -> Result<(), NetError> {
+        self.op(|srv| srv.start_threads(self.raw()))
     }
-    pub fn stop_threads(self) {
-        if let Some(srv) = self.live() {
-            srv.stop_threads();
-        }
+    pub fn stop_threads(self) -> Result<(), NetError> {
+        self.op(|srv| srv.stop_threads())
     }
-    pub fn get(self, field: EeNetSvGet) -> u32 {
-        self.live().map_or(0, |srv| srv.field(field))
+    pub fn get(self, field: EeNetSvGet) -> Option<u32> {
+        self.live().map(|srv| srv.field(field))
     }
-    pub fn set(self, field: EeNetSvSet, value: u32) {
-        if let Some(srv) = self.live() {
-            srv.set_field(field, value);
-        }
+    pub fn set(self, field: EeNetSvSet, value: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.set_field(field, value))
     }
-    pub fn protocol(self) -> usize {
-        self.live().map_or(0, |srv| srv.protocol())
+    pub fn protocol(self) -> Option<usize> {
+        self.live().map(|srv| srv.protocol())
     }
-    pub fn server(self) -> usize {
-        self.live().map_or(0, |srv| srv.server())
+    pub fn server(self) -> Option<usize> {
+        self.live().map(|srv| srv.server())
     }
-    pub fn set_event(self, which: EeNetSvEvent) {
-        if let Some(srv) = self.live() {
-            srv.set_event(which);
-        }
+    pub fn set_event(self, which: EeNetSvEvent) -> Result<(), NetError> {
+        self.op(|srv| srv.set_event(which))
     }
-    pub fn allow_new_players(self, allow: bool) {
-        if let Some(srv) = self.live() {
-            srv.allow_new_players(allow);
-        }
+    pub fn allow_new_players(self, allow: bool) -> Result<(), NetError> {
+        self.op(|srv| srv.allow_new_players(allow))
     }
-    pub fn clear_send_to_slot_array(self) {
-        if let Some(srv) = self.live() {
-            srv.clear_send_to_slot_array();
-        }
+    pub fn clear_send_to_slot_array(self) -> Result<(), NetError> {
+        self.op(|srv| srv.clear_send_to_slot_array())
     }
-    pub fn set_send_to_slot_for_player(self, player: u8, slot: u8) {
-        if let Some(srv) = self.live() {
-            srv.set_send_to_slot_for_player(player, slot);
-        }
+    pub fn set_send_to_slot_for_player(self, player: u8, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.set_send_to_slot_for_player(player, slot))
     }
-    pub fn send_to_slot_for_player(self, player: u8) -> u8 {
-        self.live().map_or(0, |srv| srv.send_to_slot_for_player(player))
+    pub fn send_to_slot_for_player(self, player: u8) -> Option<u8> {
+        self.live().map(|srv| srv.send_to_slot_for_player(player))
     }
-    pub fn set_send_interval(self, interval: u32) {
-        if let Some(srv) = self.live() {
-            srv.set_send_interval(interval);
-        }
+    pub fn set_send_interval(self, interval: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.set_send_interval(interval))
     }
-    pub fn start_waiting_for_reconnects(self, time: u32) {
-        if let Some(srv) = self.live() {
-            srv.start_waiting_for_reconnects(time);
-        }
+    pub fn start_waiting_for_reconnects(self, time: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.start_waiting_for_reconnects(time))
     }
-    pub fn lock_send_communications_tick(self) {
-        if let Some(srv) = self.live() {
-            srv.lock_send_communications_tick();
-        }
+    pub fn lock_send_communications_tick(self) -> Result<(), NetError> {
+        self.op(|srv| srv.lock_send_communications_tick())
     }
-    pub fn unlock_send_communications_tick(self) {
-        if let Some(srv) = self.live() {
-            srv.unlock_send_communications_tick();
-        }
+    pub fn unlock_send_communications_tick(self) -> Result<(), NetError> {
+        self.op(|srv| srv.unlock_send_communications_tick())
     }
-    pub fn sim_communications_tick(self) {
-        if let Some(srv) = self.live() {
-            srv.sim_communications_tick();
-        }
+    pub fn sim_communications_tick(self) -> Result<(), NetError> {
+        self.op(|srv| srv.sim_communications_tick())
     }
-    pub fn record_playback_mode(self) -> u8 {
-        self.live().map_or(1, |srv| srv.record_playback_mode())
+    pub fn record_playback_mode(self) -> Option<u8> {
+        self.live().map(|srv| srv.record_playback_mode())
     }
-    pub fn abort_xfer(self, id: u32) {
-        if let Some(srv) = self.live() {
-            srv.abort_xfer(id);
-        }
+    pub fn abort_xfer(self, id: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.abort_xfer(id))
     }
-    pub fn broadcast_message(self, msg: usize) -> i32 {
-        self.live().map_or(0, |srv| srv.broadcast_message(msg))
+    pub fn broadcast_message(self, msg: usize) -> Option<i32> {
+        self.live().map(|srv| srv.broadcast_message(msg))
     }
-    pub fn message_manager_current_number(self) -> u32 {
-        self.live().map_or(0, |srv| srv.mm().current_number())
+    pub fn message_manager_current_number(self) -> Option<u32> {
+        self.live().map(|srv| srv.mm().current_number())
     }
-    pub fn set_message_manager_lowest_cts(self, ct: u32) {
-        if let Some(srv) = self.live() {
-            srv.mm().set_lowest_cts(ct);
-        }
+    pub fn set_message_manager_lowest_cts(self, ct: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.mm().set_lowest_cts(ct))
     }
-    pub fn log_checksum_response(self, tick: u32, checksum: u32, slot: u8) {
-        if let Some(srv) = self.live() {
-            srv.log_checksum_response(tick, checksum, slot);
-        }
+    pub fn log_checksum_response(self, tick: u32, checksum: u32, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.log_checksum_response(tick, checksum, slot))
     }
-    pub fn log_response(self, msg: usize) -> i32 {
-        if let Some(srv) = self.live() {
-            srv.log_response(msg);
-        }
-        0
+    pub fn log_response(self, msg: usize) -> Result<(), NetError> {
+        self.op(|srv| srv.log_response(msg))
     }
-    pub fn pause_game(self, pause: bool) {
-        if let Some(srv) = self.live() {
-            srv.pause_game(pause);
-        }
+    pub fn pause_game(self, pause: bool) -> Result<(), NetError> {
+        self.op(|srv| srv.pause_game(pause))
     }
-    pub fn process_local_user_input(self, msg: usize, player: u8) -> i32 {
-        self.live().map_or(0, |srv| srv.process_local_user_input(msg, player))
+    pub fn process_local_user_input(self, msg: usize, player: u8) -> Option<i32> {
+        self.live().map(|srv| srv.process_local_user_input(msg, player))
     }
-    pub fn register_slot(self, slot: u8) {
-        if let Some(srv) = self.live() {
-            srv.register_slot(slot);
-        }
+    pub fn register_slot(self, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.register_slot(slot))
     }
-    pub fn unregister_slot(self, slot: u8) {
-        if let Some(srv) = self.live() {
-            srv.unregister_slot(slot);
-        }
+    pub fn unregister_slot(self, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.unregister_slot(slot))
     }
-    pub fn remove_player_from_game_in_progress(self, slot: u8, was_booted: bool, is_oos: bool, game_is_exiting: bool) {
-        if let Some(srv) = self.live() {
-            srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting);
-        }
+    pub fn remove_player_from_game_in_progress(
+        self,
+        slot: u8,
+        was_booted: bool,
+        is_oos: bool,
+        game_is_exiting: bool,
+    ) -> Result<(), NetError> {
+        self.op(|srv| srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting))
     }
-    pub fn search_for_game(self, start: bool) -> i32 {
-        self.live().map_or(0, |srv| srv.search_for_game(start))
+    pub fn search_for_game(self, start: bool) -> Option<i32> {
+        self.live().map(|srv| srv.search_for_game(start))
     }
-    pub fn send_message_to(self, slot: u8, msg: usize, guaranteed: bool) -> u32 {
-        self.live().map_or(0, |srv| srv.send_message_to(slot, msg, guaranteed))
+    pub fn send_message_to(self, slot: u8, msg: usize, guaranteed: bool) -> Option<u32> {
+        self.live().map(|srv| srv.send_message_to(slot, msg, guaranteed))
     }
-    pub fn send_message_to_all(self, msg: usize, guaranteed: bool) -> u32 {
-        self.live().map_or(0, |srv| srv.send_message_to_all(msg, guaranteed))
+    pub fn send_message_to_all(self, msg: usize, guaranteed: bool) -> Option<u32> {
+        self.live().map(|srv| srv.send_message_to_all(msg, guaranteed))
     }
-    pub fn send_to_all_and_wait(self, msg: usize, timeout: u32, retries: u32) -> i32 {
-        self.live().map_or(0, |srv| srv.send_to_all_and_wait(msg, timeout, retries))
+    pub fn send_to_all_and_wait(self, msg: usize, timeout: u32, retries: u32) -> Option<i32> {
+        self.live().map(|srv| srv.send_to_all_and_wait(msg, timeout, retries))
     }
     /// Queue the producer's reference, or drop it if the server has already closed.
-    pub fn enqueue_owned(self, message: crate::net::server::OwnedMessage, timeout: u32, retries: u32) {
-        if let Some(server) = self.live() {
-            server.enqueue_owned(message, timeout, retries);
-        }
+    pub fn enqueue_owned(
+        self,
+        message: crate::net::server::OwnedMessage,
+        timeout: u32,
+        retries: u32,
+    ) -> Result<(), NetError> {
+        self.op(|server| server.enqueue_owned(message, timeout, retries))
     }
-    pub fn tune_server(self) -> bool {
-        self.live().is_some_and(|srv| srv.tune_server())
+    /// `ResetXfer`: protocol 0's reset of the published server's file transfer.
+    pub fn reset_xfer(self) -> Result<(), NetError> {
+        self.op(|srv| pr_reset(srv.protocol(), srv.server(), true, 0))
+    }
+    pub fn tune_server(self) -> Option<bool> {
+        self.live().map(|srv| srv.tune_server())
     }
     pub fn xfer_file_to_client(self, spec: usize, user_data: u32, slot: u8, id: &mut u32) -> i32 {
         let Some(srv) = self.live() else {
@@ -746,8 +723,8 @@ impl ServerId {
         *id = x;
         ErrorCode::Ok as i32
     }
-    pub fn queue_lengths(self) -> (u32, u32) {
-        self.live().map_or((0, 0), |srv| {
+    pub fn queue_lengths(self) -> Option<(u32, u32)> {
+        self.live().map(|srv| {
             let (i, w) = srv.queue_lengths();
             (i as u32, w as u32)
         })
@@ -923,20 +900,42 @@ mod tests {
         (h, log, queue)
     }
 
-    /// A handle that names no server (never made, or freed) does nothing and answers the defaults.
-    #[test]
-    fn a_missing_server_answers_the_defaults() {
-        let gone = ServerId::from_raw(usize::MAX).unwrap();
-        assert_eq!(gone.get(EeNetSvGet::GameWasPublished), 0);
-        assert_eq!(gone.record_playback_mode(), 1);
-        assert_eq!(gone.process_local_user_input(5, 0), 0);
+    /// Every call on a handle that names no server: reads `None`, operations [`NetError::Gone`], nothing done.
+    fn assert_gone(gone: ServerId) {
+        assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
+        assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
+        assert_eq!(gone.record_playback_mode(), None);
+        assert_eq!(gone.protocol(), None);
+        assert_eq!(gone.server(), None);
+        assert_eq!(gone.send_to_slot_for_player(1), None);
+        assert_eq!(gone.message_manager_current_number(), None);
+        assert_eq!(gone.queue_lengths(), None);
+        assert_eq!(gone.tune_server(), None);
+        assert_eq!(gone.main_thread(), None);
+        assert_eq!(gone.process_local_user_input(5, 0), None);
+        assert_eq!(gone.broadcast_message(5), None);
+        assert_eq!(gone.search_for_game(true), None);
+        assert_eq!(gone.send_message_to(1, 5, true), None);
+        assert_eq!(gone.send_message_to_all(5, true), None);
+        assert_eq!(gone.send_to_all_and_wait(5, 1, 1), None);
         let mut id = 7;
         assert_eq!(gone.xfer_file_to_client(1, 2, 3, &mut id), ErrorCode::NotFound as i32);
         assert_eq!(id, 7);
-        assert!(!gone.tune_server());
         assert!(gone.downgrade().upgrade().is_none());
-        gone.pause_game(true);
+        assert_eq!(gone.pause_game(true), Err(NetError::Gone));
+        assert_eq!(gone.start_threads(), Err(NetError::Gone));
+        assert_eq!(gone.register_slot(1), Err(NetError::Gone));
+        assert_eq!(gone.log_response(5), Err(NetError::Gone));
+        assert_eq!(gone.reset_xfer(), Err(NetError::Gone));
+        assert_eq!(gone.sim_communications_tick(), Err(NetError::Gone));
         gone.free();
+    }
+
+    /// A freed server's entry reads as never made (`handles.rs` tests the table); a real one needs a registered
+    /// protocol, which the protocol tests' stand-in plug-in owns.
+    #[test]
+    fn a_never_made_server_is_gone() {
+        assert_gone(ServerId::from_raw(usize::MAX).unwrap());
         assert!(ServerId::from_raw(0).is_none());
     }
 

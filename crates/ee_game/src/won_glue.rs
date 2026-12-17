@@ -547,14 +547,14 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::CommIsServer => net().is_server() as isize,
         Op::ServerStartThreads => {
             if let Some(s) = net().server {
-                s.start_threads();
+                s.start_threads().ok();
             }
             0
         }
         Op::ServerPublished => (net().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameWasPublished) != 0) as isize,
         Op::ServerAllowNewPlayersOff => {
             if let Some(s) = net().server {
-                s.allow_new_players(false);
+                s.allow_new_players(false).ok();
             }
             0
         }
@@ -567,13 +567,10 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::ServerResetXfer => {
-            let server = net().server;
-            ee_net::net::ffi_protocol::pr_reset(
-                server.map_or(0, |s| s.protocol()),
-                server.map_or(0, |s| s.server()),
-                true,
-                0,
-            );
+            if let Some(s) = net().server {
+                // (a freed server has no transfer to reset)
+                s.reset_xfer().ok();
+            }
             0
         }
         // SAFETY (the two): gCommunications is the live EEServer
@@ -587,7 +584,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::ClientStartThreads | Op::ClientStartThreadsDynamic => {
             if let Some(c) = net().client {
-                c.start_threads();
+                c.start_threads().ok();
             }
             0
         }
@@ -834,8 +831,9 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             *join_load() = JoinLoad::Connecting;
             let j = JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let client = crate::gamecpp::net::global().client;
-            let r = client.map_or(0, |c| c.connect_text(&j.address, &j.service, &j.game_name));
-            (r == 0) as isize
+            // No live client: no connection made.
+            let r = client.and_then(|c| c.connect_text(&j.address, &j.service, &j.game_name));
+            (r == Some(0)) as isize
         }
         Op::JoinRequestNew => {
             let name = JOIN.lock().unwrap_or_else(|e| e.into_inner()).name.clone();
@@ -848,7 +846,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             let request = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(request) = request {
                 if let Some(c) = crate::gamecpp::net::global().client {
-                    c.send_start_connect_message(request.0);
+                    c.send_start_connect_message(request.0).ok();
                 }
             }
             0

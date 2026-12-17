@@ -174,9 +174,9 @@ impl SessHost for session_objs::Frame {
             Lock::CommunicationsTick => {
                 if let Some(server) = n(self).server {
                     if on {
-                        server.lock_send_communications_tick();
+                        server.lock_send_communications_tick().ok();
                     } else {
-                        server.unlock_send_communications_tick();
+                        server.unlock_send_communications_tick().ok();
                     }
                 }
                 return;
@@ -247,10 +247,12 @@ impl SessHost for session_objs::Frame {
         n(self).get(EeNetCommsField::PlayerNumber)
     }
     fn current_pt(&self) -> u32 {
-        n(self).client.map_or(0, |c| c.current_physics_tick())
+        // (no live client: the tick a game starts at)
+        n(self).client.and_then(|c| c.current_physics_tick()).unwrap_or(0)
     }
     fn my_send_to_slot(&self) -> u8 {
-        n(self).client.map_or(0, |c| c.my_send_to_slot())
+        // (no live client: slot 0; nothing reaches a slot without one)
+        n(self).client.and_then(|c| c.my_send_to_slot()).unwrap_or(0)
     }
     fn num_players(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::NumberOfPlayers) as u8
@@ -405,7 +407,7 @@ impl SessHost for session_objs::Frame {
     }
     fn log_response(&mut self, m: u64) {
         if let Some(s) = n(self).server {
-            s.log_response(m as usize);
+            s.log_response(m as usize).ok();
         }
     }
     fn broadcast(&mut self, m: u64) {
@@ -508,17 +510,17 @@ impl SessHost for session_objs::Frame {
     }
     fn set_pt(&mut self, tick: u32) {
         if let Some(c) = n(self).client {
-            c.set_current_physics_tick(tick);
+            c.set_current_physics_tick(tick).ok();
         }
     }
     fn register(&mut self, slot: u8) {
         if let Some(s) = n(self).server {
-            s.register_slot(slot);
+            s.register_slot(slot).ok();
         }
     }
     fn unregister(&mut self, slot: u8) {
         if let Some(s) = n(self).server {
-            s.unregister_slot(slot);
+            s.unregister_slot(slot).ok();
         }
     }
     fn clear_slots(&mut self) {
@@ -532,12 +534,12 @@ impl SessHost for session_objs::Frame {
     }
     fn abort_transfer(&mut self, id: u32) {
         if let Some(s) = n(self).server {
-            s.abort_xfer(id);
+            s.abort_xfer(id).ok();
         }
     }
     fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool) {
         if let Some(s) = n(self).server {
-            s.remove_player_from_game_in_progress(slot, booted, false, exiting);
+            s.remove_player_from_game_in_progress(slot, booted, false, exiting).ok();
         }
     }
     fn transfer_game_file(&mut self, load_type: u32, slot: i64) {
@@ -545,12 +547,12 @@ impl SessHost for session_objs::Frame {
     }
     fn start_game(&mut self) {
         if let Some(s) = n(self).server {
-            s.set_event(sv::EeNetSvEvent::StartGame);
+            s.set_event(sv::EeNetSvEvent::StartGame).ok();
         }
     }
     fn pause_game(&mut self) {
         if let Some(s) = n(self).server {
-            s.pause_game(true);
+            s.pause_game(true).ok();
         }
     }
     fn become_client(&mut self) {
@@ -558,23 +560,25 @@ impl SessHost for session_objs::Frame {
         let host = net::global();
         host.sv_set(EeNetSvSet::Ping, 0);
         // ResetXfer: protocol 0's reset of the published server's transfer
-        let (protocol, published) = (host.server.map_or(0, |s| s.protocol()), host.server.map_or(0, |s| s.server()));
-        ee_net::net::ffi_protocol::pr_reset(protocol, published, true, 0);
+        if let Some(s) = host.server {
+            // (a freed server has no transfer to reset)
+            s.reset_xfer().ok();
+        }
         if let Some(s) = n(self).server {
-            s.unregister_slot(SS_SLOT_SERVER as u8);
-            s.register_slot(SS_SLOT_SERVER as u8);
+            s.unregister_slot(SS_SLOT_SERVER as u8).ok();
+            s.register_slot(SS_SLOT_SERVER as u8).ok();
         }
         if net::present() {
             super::comm_delete(false);
             super::entry_new_client();
             if let Some(c) = net::global().client {
-                c.start_threads();
+                c.start_threads().ok();
             }
         }
     }
     fn set_lowest_cts(&mut self, tick: u32) {
         if let Some(s) = net::global().server {
-            s.set_message_manager_lowest_cts(tick);
+            s.set_message_manager_lowest_cts(tick).ok();
         }
     }
     fn disconnect(&mut self) {
@@ -676,7 +680,8 @@ impl SessHost for session_objs::Frame {
         // the connecting box with the retries ("%s Retry: %ld times")
         let format = WStr::new();
         wstr::resource(format.0, text);
-        let tries = n(self).client.map_or(0, |c| c.num_connection_trys());
+        // (no live client: no tries made)
+        let tries = n(self).client.and_then(|c| c.num_connection_trys()).unwrap_or(0);
         let mut line = wstr::bytes(format.0);
         line.extend_from_slice(format!(" Retry: {} times", tries as i32).as_bytes());
         sd::display_message(&line, false, false);

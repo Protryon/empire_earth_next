@@ -518,7 +518,7 @@ fn load_or_save_game(m: P) {
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         if let Some(s) = super::net::global().server {
-            s.log_response(response);
+            s.log_response(response).ok();
         }
     } else {
         crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
@@ -828,9 +828,9 @@ pub fn msg_world_act(
             md::physics_set_slow_playback(slow);
             if let Some(client) = super::net::global().client {
                 if slow {
-                    client.set_slow_playback();
+                    client.set_slow_playback().ok();
                 } else {
-                    client.set_normal_playback();
+                    client.set_normal_playback().ok();
                 }
             }
         }
@@ -887,7 +887,7 @@ pub fn msg_world_act(
         }
         WorldCommand::ClearSendToSlots => {
             if let Some(s) = super::net::global().server {
-                s.clear_send_to_slot_array();
+                s.clear_send_to_slot_array().ok();
             }
         }
         WorldCommand::LoadResponses { count } => {
@@ -896,7 +896,7 @@ pub fn msg_world_act(
         WorldCommand::SendToSlot { player, index } => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
             if let Some(server) = super::net::global().server {
-                server.set_send_to_slot_for_player(player as u8, to as u8);
+                server.set_send_to_slot_for_player(player as u8, to as u8).ok();
             }
         }
         WorldCommand::AllLoaded => {

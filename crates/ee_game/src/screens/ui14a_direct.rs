@@ -967,7 +967,7 @@ fn comms() -> crate::gamecpp::net::Net {
 /// `server->UnpauseGame()`.
 pub(crate) fn server_unpause(server: usize) {
     if let Some(s) = crate::gamecpp::net::net(server as *const c_void).server {
-        s.pause_game(false);
+        s.pause_game(false).ok();
     }
 }
 pub(crate) fn server_set_humans(humans: u32) {
@@ -983,7 +983,7 @@ pub(crate) fn client_disconnect() {
 }
 pub(crate) fn client_start_threads() {
     if let Some(c) = comms().client {
-        c.start_threads();
+        c.start_threads().ok();
     }
 }
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.

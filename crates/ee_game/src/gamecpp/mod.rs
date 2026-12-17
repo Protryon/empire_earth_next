@@ -709,7 +709,7 @@ pub(crate) fn options_player_delete(p: P) {
 /// Starts the network client threads.
 pub(crate) fn entry_client_start_threads() {
     if let Some(c) = net::global().client {
-        c.start_threads();
+        c.start_threads().ok();
     }
 }
 
