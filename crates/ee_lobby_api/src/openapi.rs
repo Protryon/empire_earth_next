@@ -16,8 +16,16 @@ use utoipa::{Modify, OpenApi, PartialSchema, ToSchema};
 pub const VERSION: &str = "0.1.0-draft";
 
 /// The operations that need no bearer token (`security: []`).
-pub const PUBLIC_OPERATIONS: [&str; 7] =
-    ["getInfo", "createAccount", "signIn", "verifyEmail", "requestPasswordReset", "resetPassword", "openRelay"];
+pub const PUBLIC_OPERATIONS: [&str; 8] = [
+    "getInfo",
+    "createAccount",
+    "signIn",
+    "verifyEmail",
+    "requestPasswordReset",
+    "resetPassword",
+    "openRelay",
+    "lanJoin",
+];
 
 const DESCRIPTION: &str = "\
 Accounts, rooms, chat, the game list, staging, files and the game relay, all over HTTPS.
@@ -32,7 +40,12 @@ through the relay (`GET /v1/games/{gameId}/relay`, a WebSocket upgrade); its bin
 Errors are RFC 9457 problem details with a stable `code` (see the Problem schema). Besides the responses listed
 for each operation, any request may be refused 429 (`rate_limited`, with `Retry-After`: the per-address ceiling) and
 any request body over the server's limit 413 (`too_large`); an operation that needs the bearer token answers 401
-(`unauthorized`) without a valid one.";
+(`unauthorized`) without a valid one.
+
+A LAN host serves its one game with the same game, staging, file and event routes from a pocket lobby in its own
+process, over plain HTTP on the LAN. It has no accounts (`GET /v1/info` has `lan`): a player joins by name
+(`POST /v1/lan/join`), the launch carries the host's address (`direct`) instead of a relay ticket, and the routes it
+does not serve (accounts, rooms, users, the relay) answer 404 `not_found`.";
 
 /// The OpenAPI document of the lobby service.
 pub fn document() -> utoipa::openapi::OpenApi {
@@ -149,6 +162,7 @@ impl Modify for Finish {
         operations::upload_file,
         operations::download_file,
         operations::events,
+        operations::lan_join,
     ),
     components(schemas(crate::Problem, crate::Event, crate::relay::Control), responses(crate::Problem)),
     tags(
@@ -162,6 +176,7 @@ impl Modify for Finish {
         (name = "files"),
         (name = "events"),
         (name = "relay"),
+        (name = "lan"),
     ),
     modifiers(&Finish),
 )]
@@ -181,6 +196,7 @@ mod operations {
         Staging,
     };
     use crate::info::ServerInfo;
+    use crate::lan::{LanJoin, LanSession};
     use crate::lobby::{ChatText, CreateRoom, JoinRoom, Report, Room, UserQuery, UserSummary};
     use crate::{Id, Problem, Sha256};
 
@@ -564,4 +580,18 @@ Event's `type`) and `data` (the Event as JSON). A keep-alive comment is sent eve
             (status = 200, description = "The stream.", content_type = "text/event-stream", item_schema = Event),
             (status = 401, response = Problem)))]
     fn events() {}
+
+    #[utoipa::path(post, path = "/v1/lan/join", tag = "lan", operation_id = "lanJoin",
+        summary = "A LAN pocket lobby only: join its game's lobby by name; the session is valid for that game only.",
+        description = "Answers a session token for the bearer scheme (no refresh token). Then join the game itself \
+(`POST /v1/games/{gameId}/players`, with the same password). The session ends when the player leaves the game, is \
+kicked, or the lobby ends.",
+        request_body = LanJoin,
+        responses(
+            (status = 200, description = "Joined.", body = LanSession),
+            (status = 403, response = Problem),
+            (status = 404, response = Problem),
+            (status = 409, response = Problem),
+            (status = 422, response = Problem)))]
+    fn lan_join() {}
 }

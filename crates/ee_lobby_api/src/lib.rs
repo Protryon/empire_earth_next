@@ -14,6 +14,7 @@ pub mod event;
 pub mod game;
 pub mod id;
 pub mod info;
+pub mod lan;
 pub mod lobby;
 pub mod openapi;
 pub mod patch;
@@ -34,6 +35,7 @@ pub use game::{
 };
 pub use id::{Id, Sha256};
 pub use info::{NewsItem, ServerInfo};
+pub use lan::{LanJoin, LanServer, LanSession};
 pub use lobby::{
     ChatLine, ChatScope, ChatText, CreateRoom, JoinRoom, Presence, Report, ReportReason, Room, UserSummary,
 };
