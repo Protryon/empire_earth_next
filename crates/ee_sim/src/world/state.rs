@@ -379,6 +379,10 @@ impl World {
             self.queued_endpoints.clear();
             self.offline_projectiles = None;
         }
+        // A wholesale reset discards all area holders together with the unit
+        // arena. Normal retirement delivers callbacks before this point.
+        self.active_area_effects.clear();
+        self.area_effects = Default::default();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually

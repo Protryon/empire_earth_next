@@ -81,6 +81,43 @@ fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle
     (store, key, effects)
 }
 
+#[test]
+fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
+    use ee_sim::tech::area_records::AreaCheckpoint;
+    use std::sync::Arc;
+
+    let (store, key, [morale, heal]) = session(None);
+    let (checkpoint, template) = store.update(|world| {
+        for effect in [morale, heal, heal] {
+            world.area_effects.effects.retain(effect.raw());
+        }
+        world.active_area_effects.items.extend([heal, morale]);
+        world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.push(heal);
+        (AreaCheckpoint::capture(world).unwrap(), Arc::downgrade(world.area_template(1).unwrap()))
+    });
+    assert_eq!(template.strong_count(), 2);
+    store.update(World::clear);
+    let (key, handle) = store.update(|world| {
+        assert!(world.active_area_effects.is_empty());
+        assert_eq!(template.strong_count(), 1);
+        assert!(Arc::ptr_eq(world.area_template(1).unwrap(), &template.upgrade().unwrap()));
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = ID;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        assert_eq!(world.units().holders(key), Some(1));
+        (key, handle)
+    });
+    store.update(|world| checkpoint.restore(world)).unwrap().deliver(&store);
+    store.inspect(|world| {
+        assert_eq!(world.units().holders(key), Some(3));
+        assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
+        for effect in world.active_area_effects.items() {
+            assert_eq!(world.area_effects.fields(effect.raw()).mUnit.unwrap().raw_u64(), handle);
+        }
+    });
+}
+
 fn encode(store: &WorldStore) -> MemoryFile {
     let state = store.inspect(|world| world.shared.areas.running(world));
     let mut file = MemoryFile::new(MemoryBuffer::new(64, true, 1));
