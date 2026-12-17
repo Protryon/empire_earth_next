@@ -82,26 +82,26 @@ pub fn map_state(state: &service::LobbyState, local: &Local) -> LobbyState {
     let game_id = state.game_id();
     let mut chat = Vec::new();
     let mut staging_chat = Vec::new();
-    for entry in &state.chat {
+    for (seq, entry) in (state.chat_dropped..).zip(&state.chat) {
         match entry {
             service::ChatEntry::Line { place, line } => match place {
                 service::ChatPlace::Room(room) if Some(room) == room_id => {
-                    chat.push(Chat { line: line.clone(), to: None })
+                    chat.push(Chat { line: line.clone(), to: None, seq })
                 }
                 service::ChatPlace::Room(_) => {}
                 service::ChatPlace::Game(game) if Some(game) == game_id => {
-                    staging_chat.push(Chat { line: line.clone(), to: None })
+                    staging_chat.push(Chat { line: line.clone(), to: None, seq })
                 }
                 service::ChatPlace::Game(_) => {}
-                service::ChatPlace::Whisper => chat.push(Chat { line: line.clone(), to: None }),
+                service::ChatPlace::Whisper => chat.push(Chat { line: line.clone(), to: None, seq }),
                 service::ChatPlace::WhisperTo(to) => {
-                    chat.push(Chat { line: line.clone(), to: Some(known_user(state, to)) })
+                    chat.push(Chat { line: line.clone(), to: Some(known_user(state, to)), seq })
                 }
             },
             service::ChatEntry::Announcement(text) => {
                 let at = OffsetDateTime::now_utc();
                 let line = ChatLine { from: server_user(), text: text.clone(), at, scope: ChatScope::Announcement };
-                chat.push(Chat { line, to: None });
+                chat.push(Chat { line, to: None, seq });
             }
         }
     }

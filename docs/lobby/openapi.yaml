@@ -15,7 +15,10 @@ info:
     through the relay (`GET /v1/games/{gameId}/relay`, a WebSocket upgrade); its binary frames are
     `[u8 channel][u16 peer, big-endian][payload]`, channel 0 = game stream, 1 = transfer stream, 2 = control.
 
-    Errors are RFC 9457 problem details with a stable `code` (see the Problem schema).
+    Errors are RFC 9457 problem details with a stable `code` (see the Problem schema). Besides the responses listed
+    for each operation, any request may be refused 429 (`rate_limited`, with `Retry-After`: the per-address ceiling) and
+    any request body over the server's limit 413 (`too_large`); an operation that needs the bearer token answers 401
+    (`unauthorized`) without a valid one.
   license:
     name: Same as the repository
 servers:
@@ -103,6 +106,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [accounts]
       operationId: deleteMe
@@ -116,6 +120,7 @@ paths:
         "204": { description: Deleted. }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/accounts/me/verification-mail:
     post:
@@ -141,6 +146,7 @@ paths:
       responses:
         "204": { description: Verified. }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         "501": { $ref: "#/components/responses/Problem" }
 
   /v1/password-resets:
@@ -158,6 +164,7 @@ paths:
       responses:
         "202": { description: Accepted. }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         "501": { $ref: "#/components/responses/Problem" }
 
   /v1/password-resets/confirmations:
@@ -174,6 +181,7 @@ paths:
       responses:
         "204": { description: Reset. }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         "501": { $ref: "#/components/responses/Problem" }
 
   /v1/session:
@@ -194,6 +202,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Session" }
         "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "426": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
     delete:
@@ -231,6 +240,7 @@ paths:
               schema: { $ref: "#/components/schemas/Room" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
 
   /v1/rooms/{roomId}/members:
     get:
@@ -246,6 +256,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UserSummary" }
+        "404": { $ref: "#/components/responses/Problem" }
     post:
       tags: [rooms]
       operationId: joinRoom
@@ -263,6 +274,7 @@ paths:
         "204": { description: Joined. }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/rooms/{roomId}/members/me:
     delete:
@@ -287,6 +299,8 @@ paths:
       responses:
         "202": { description: Sent; delivered as a chat event. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
 
   /v1/users/{userId}/messages:
@@ -304,6 +318,7 @@ paths:
         "202": { description: Sent. }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
 
   /v1/users:
@@ -324,6 +339,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UserSummary" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/friends:
     get:
@@ -347,6 +363,7 @@ paths:
       responses:
         "204": { description: Added. }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [users]
       operationId: removeFriend
@@ -363,6 +380,8 @@ paths:
         - { name: userId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
       responses:
         "204": { description: Ignored (no chat or invites from them). }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [users]
       operationId: unignoreUser
@@ -382,6 +401,9 @@ paths:
             schema: { $ref: "#/components/schemas/Report" }
       responses:
         "202": { description: Recorded. }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
 
   /v1/games:
     get:
@@ -403,6 +425,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/GameSummary" }
+        "422": { $ref: "#/components/responses/Problem" }
     post:
       tags: [games]
       operationId: hostGame
@@ -418,7 +441,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Staging" }
-        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}:
@@ -445,6 +467,7 @@ paths:
       responses:
         "204": { description: Dissolved. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/players:
     post:
@@ -467,6 +490,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/players/me:
     delete:
@@ -476,6 +500,7 @@ paths:
         - { name: gameId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
       responses:
         "204": { description: Left. }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/players/{userId}:
     delete:
@@ -489,6 +514,8 @@ paths:
       responses:
         "204": { description: Removed. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/settings:
     patch:
@@ -509,6 +536,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Staging" }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/slots/{slot}:
@@ -534,7 +563,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Staging" }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/ready:
     put:
@@ -549,6 +580,10 @@ paths:
             schema: { $ref: "#/components/schemas/SetReady" }
       responses:
         "204": { description: Set. }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/messages:
     post:
@@ -564,6 +599,9 @@ paths:
             schema: { $ref: "#/components/schemas/GameChatText" }
       responses:
         "202": { description: Sent. }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/launch:
@@ -576,6 +614,7 @@ paths:
       responses:
         "202": { description: Launching. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/relay:
@@ -599,6 +638,7 @@ paths:
           schema: { type: string, enum: [websocket], description: The WebSocket upgrade. }
       responses:
         "101": { description: Switching protocols (WebSocket). }
+        "400": { description: Not a WebSocket upgrade (the ticket stays unused). }
         "401": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
 
@@ -611,6 +651,7 @@ paths:
       responses:
         "200": { description: The server has it. }
         "404": { description: Not stored. }
+        "422": { description: Not a SHA-256. }
     put:
       tags: [files]
       operationId: uploadFile
@@ -629,8 +670,11 @@ paths:
             schema: { type: string, contentMediaType: application/octet-stream }
       responses:
         "201": { description: Stored. }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
     get:
       tags: [files]
       operationId: downloadFile
@@ -642,7 +686,14 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, contentMediaType: application/octet-stream }
+        "206":
+          description: The requested range.
+          content:
+            application/octet-stream:
+              schema: { type: string, contentMediaType: application/octet-stream }
         "404": { $ref: "#/components/responses/Problem" }
+        "416": { description: The range is outside the file. }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/events:
     get:

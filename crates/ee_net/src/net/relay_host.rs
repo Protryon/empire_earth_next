@@ -532,8 +532,13 @@ impl Drop for RelayHost {
 }
 
 /// Opens the relay of `launch` and makes it the socket layer of the next network session (the game's lockstep
-/// server or client, created after this). The LAN's `TokioHost` is back for the session after.
-pub fn install(handle: &NetHandle, launch: &Launch, options: RelayOptions) -> Result<(), RelayError> {
+/// server or client, created after this). The LAN's `TokioHost` is back for the session after. Without
+/// `options.tls`, the relay trusts `config.yaml`'s `lobby.ca_file` besides the webpki roots, as the lobby's REST
+/// client does ([`RelayOptions::for_settings`]).
+pub fn install(handle: &NetHandle, launch: &Launch, mut options: RelayOptions) -> Result<(), RelayError> {
+    if options.tls.is_none() {
+        options.tls = RelayOptions::for_settings(&crate::lobby::settings::read())?.tls;
+    }
     let host = RelayHost::open(handle, launch, options)?;
     crate::net::tokio_host::select_next_host(Box::new(host));
     Ok(())
