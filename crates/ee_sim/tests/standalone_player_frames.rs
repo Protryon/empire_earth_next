@@ -5,8 +5,8 @@ use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::units::game_over::OfflineVictory;
-use ee_sim::units::player_objects::{SelectedGroupHandle, UnitPtrHandle};
-use ee_sim::world::{game_hooks::WorldStore, Group, Player, Unit, UnitClass};
+use ee_sim::units::player_objects::{GroupHandle, SelectedGroupHandle, UnitPtrHandle};
+use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
 const RULES: Rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
 
@@ -66,19 +66,40 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
         world.unit_classes_mut().insert(class, row);
         [1, 2].map(|seat| {
             let mut unit = Box::new(Unit::new(true));
+            unit.rts.mPlayer = Some(player(seat));
+            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mUnitClass = Some(class);
             let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-            let group = world.groups_mut().alloc(Group { units: vec![handle], ..Default::default() });
+            // A rejected selection ID clears the sender's active group.
+            // The group's reference must be distinct from the arena holder.
+            assert_eq!(world.units_mut().add_holder(id), Some(2));
+            let owner = world.player(player(seat)).unwrap().as_handle();
+            let mut alloc = |kind, units| {
+                world
+                    .groups_mut()
+                    .alloc(Group { player: owner, kind, references: 1, units, ..Default::default() })
+                    .to_raw() as usize
+            };
+            let active = SelectedGroupHandle::from_raw(alloc(GroupKind::Selected, vec![handle]));
+            let selected = SelectedGroupHandle::from_raw(alloc(GroupKind::Selected, vec![]));
+            let saved = std::array::from_fn(|_| GroupHandle::from_raw(alloc(GroupKind::Saved, vec![])));
             let p = world.player_mut(player(seat)).unwrap();
             p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-            p.objects.mActiveGroup = SelectedGroupHandle::from_raw(group.to_raw() as usize);
+            p.objects.mActiveGroup = active;
+            p.objects.mSelectedGroup = selected;
+            p.objects.mGroups = saved;
+            p.group_lists = Some(Default::default());
+            p.lists = Some(Box::default());
             id
         })
     });
     let mut grow = frame(EEMessageID::kMessageChangeSelectedUnitCollisionSphere);
     grow.fields[record_member(grow.kind, 1).offset as usize] = 1;
     let mut skipped = grow;
+    // The peer loses its selection, but its unit remains in the roster
+    // and still receives the sender's radius through the shared type.
+    skipped.slot = 6;
     skipped.fast = 4;
     let mut cursor = Cursor::default();
     assert_eq!(
@@ -89,6 +110,8 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
     let local = LocalInputs { fields: &fields, ..Default::default() };
     cursor.play_with_local(&store, RULES, header(3), &mut [skipped, grow, grow], local).unwrap();
     store.inspect(|world| {
+        assert_eq!(world.units().holders(units[0]), Some(2));
+        assert_eq!(world.units().holders(units[1]), Some(1));
         let row = &world.class(class).unwrap().fields;
         assert_eq!((row.mInnerCollisionSphere, row.mOuterCollisionSphere), (1.05, 2.05));
         for id in units {
