@@ -314,7 +314,6 @@ fn manager_world() -> EeGfxManagerWorld {
 /// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
 /// Called once from `ee_gamecpp_world_init` right after `EEWorldLayoutRegister`.
 pub(crate) fn register_gfx_layout() {
-    use crate::preload_media::EeGameGraphicObject as Go;
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
     use ee_sim::world::unit::Unit;
     use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
@@ -323,20 +322,8 @@ pub(crate) fn register_gfx_layout() {
 
     let layout = EeGfxObjectLayout {
         size: size_of::<EeGfxObjectLayout>() as u64,
-        gobj_fields: offset_of!(Go, fields) as u64,
-        gobj_models: offset_of!(Go, mModels) as u64,
-        gobj_textures: offset_of!(Go, mTextures) as u64,
-        gobj_tags: offset_of!(Go, mTags) as u64,
-        gobj_model: offset_of!(Go, mModel) as u64,
-        gobj_default_point: offset_of!(Go, mDefaultPoint) as u64,
-        gobj_top_point: offset_of!(Go, mTopPoint) as u64,
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
-        gobj_file_name_hash: offset_of!(Go, file_name_hash) as u64,
-        gobj_texture: offset_of!(Go, mTexture) as u64,
-        gobj_shadow_model: offset_of!(Go, mShadowModel) as u64,
-        gobj_shadow_texture: offset_of!(Go, mShadowTexture) as u64,
-        gobj_bar: offset_of!(Go, mBar) as u64,
     };
     exec_fw(FwCmd::Init(&layout));
 }

@@ -4,8 +4,8 @@
 //! units' `mPhysicalModel` (location, scale, frame) and turret angles. The FFI hosts (effect_rising.rs,
 //! effect_2d.rs) answer them here; the tests' hosts answer their own.
 //!
-//! The C++ objects are read in place at the offsets this build's compiler gave them ([`EeGfxObjectLayout`],
-//! registered by `EEGraphicObject::LoadTable`), the units through `ee_sim::world`'s views. One call stays the C++'s:
+//! A graphic object is read as its record ([`Gobj::record`]); a complex unit's turret angles and a class upgrade's
+//! model at the offsets [`EeGfxObjectLayout`] registers, the units through `ee_sim::world`'s views. One call stays the C++'s:
 //! a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic), asked through
 //! the host before the views are opened.
 
@@ -35,33 +35,19 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CacheModels, EeGfxGraphicTags, EeGfxTagList};
 use crate::model_cache::cache;
 use crate::renderer::textures::AnimatedTextureId;
+use ee_sim::geom::graphic_store::EeGameGraphicObject;
 use ee_sim::geom::model_handle::ModelHandle;
 
-/// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
-/// `EEGraphicEffect*`, `EETurretPart*`, `EEOrbital*` or `EEComplexUnit*`).
+/// Where the members read here lie (offsets from a complex unit's and a class upgrade's records). The graphic objects
+/// are read as their records (`Gobj::record`), not at offsets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxObjectLayout {
     /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
     pub size: u64,
-    /// `EEGraphicObject`: its record base (`EeDataGraphicObjectFields`), `mModels[14]`, `mTextures[14]`,
-    /// `mTags`, `mModel`, `mDefaultPoint`, `mTopPoint`
-    pub gobj_fields: u64,
-    pub gobj_models: u64,
-    pub gobj_textures: u64,
-    pub gobj_tags: u64,
-    pub gobj_model: u64,
-    pub gobj_default_point: u64,
-    pub gobj_top_point: u64,
     /// `EEComplexUnit`: `mTurretAngles`
     pub complex_turret_angles: u64,
     /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
     pub stats_model: u64,
-    /// File digest computed once from the decoded graphic object name.
-    pub gobj_file_name_hash: u64,
-    pub gobj_texture: u64,
-    pub gobj_shadow_model: u64,
-    pub gobj_shadow_texture: u64,
-    pub gobj_bar: u64,
 }
 
 static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();
@@ -80,22 +66,13 @@ pub(crate) fn set_test_layout(l: EeGfxObjectLayout) {
     let _ = LAYOUT.set(l);
 }
 
-/// The registered layout (gobj_media.rs' reads and writes).
+/// The registered layout.
 pub fn layout() -> &'static EeGfxObjectLayout {
     l()
 }
 
 fn l() -> &'static EeGfxObjectLayout {
     LAYOUT.get().expect("ee_gfx: the object layout is registered (EEGraphicObject::LoadTable)")
-}
-
-/// A member of `T` at `base + off`.
-///
-/// # Safety
-/// The member is live and of type `T`.
-unsafe fn rd<T: Copy>(base: usize, off: u64) -> T {
-    // SAFETY: the caller's contract
-    unsafe { std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<T>(base + off as usize)) }
 }
 
 // ---- the models
@@ -136,44 +113,50 @@ impl Gobj {
     pub fn of(h: usize) -> Option<Gobj> {
         (h != 0).then_some(Gobj(h))
     }
-    fn at<T: Copy>(self, off: u64) -> T {
-        // SAFETY: a live graphic object's member (the readers' contract)
-        unsafe { rd(self.0, off) }
+    /// The object's record: a handle is the exposed address of its row's record in the graphics library
+    /// (`GraphicTable::push`).
+    pub fn record(self) -> &'static EeGameGraphicObject {
+        // SAFETY: a live graphic object's handle (the readers' contract): its row, and the record in it, live while
+        // the object is loaded
+        unsafe { &*std::ptr::with_exposed_provenance::<EeGameGraphicObject>(self.0) }
     }
     /// `mModels[i]`
     pub fn model(self, i: usize) -> Option<ModelHandle> {
-        self.at(l().gobj_models + (i * std::mem::size_of::<Option<ModelHandle>>()) as u64)
+        self.record().mModels.get(i).copied().flatten()
     }
     /// `mTextures[i]`: the renderer's texture (none while unloaded or not found)
     pub fn texture(self, i: usize) -> Option<AnimatedTextureId> {
-        self.at(l().gobj_textures + (i * std::mem::size_of::<Option<AnimatedTextureId>>()) as u64)
+        self.record().mTextures.get(i).copied().flatten()
     }
     /// `mTexture`: the renderer's texture
     pub fn shared_texture(self) -> Option<AnimatedTextureId> {
-        self.at(l().gobj_texture)
+        self.record().mTexture
     }
     /// `mModel`
     pub fn shared_model(self) -> Option<ModelHandle> {
-        self.at(l().gobj_model)
+        self.record().mModel
     }
     /// `mShadowModel`
     pub fn shadow_model(self) -> Option<ModelHandle> {
-        self.at(l().gobj_shadow_model)
+        self.record().mShadowModel
     }
     /// `mShadowTexture`: the renderer's texture
     pub fn shadow_texture(self) -> Option<AnimatedTextureId> {
-        self.at(l().gobj_shadow_texture)
+        self.record().mShadowTexture
     }
     pub fn default_point(self) -> Ge3DPoint {
-        self.at(l().gobj_default_point)
+        self.record().mDefaultPoint
     }
     pub fn top_point(self) -> Ge3DPoint {
-        self.at(l().gobj_top_point)
+        self.record().mTopPoint
     }
     /// The record (frames, loops)
     pub fn fields(self) -> &'static EeDataGraphicObjectFields {
-        // SAFETY: a live object's record base
-        unsafe { &*std::ptr::with_exposed_provenance::<EeDataGraphicObjectFields>(self.0 + l().gobj_fields as usize) }
+        &self.record().fields
+    }
+    /// The object's tag store (none before its load)
+    pub fn tags(self) -> Option<&'static EeGfxGraphicTags> {
+        self.record().mTags.as_deref()
     }
     /// Animation `i`'s start, frame time, count and last frame
     pub fn frames(self, i: usize) -> EeGfxFrames {
@@ -187,21 +170,15 @@ impl Gobj {
     }
     /// `PickPoint()`'s attack point at game time `time` (None: the default point then)
     pub fn pick(self, time: i32) -> Option<Ge3DPoint> {
-        let store: *const EeGfxGraphicTags = self.at(l().gobj_tags);
-        // SAFETY: the object's store, live while the object is loaded
-        unsafe { store.as_ref() }.and_then(|s| s.pick(time).copied())
+        self.tags().and_then(|s| s.pick(time).copied())
     }
     /// `mTagPoints[part]` (the weapon mounts)
     pub fn weapon_tags(self, part: usize) -> Option<&'static EeGfxTagList> {
-        let store: *const EeGfxGraphicTags = self.at(l().gobj_tags);
-        // SAFETY: as for tag_points, the store owns each weapon list while the object is loaded.
-        unsafe { store.as_ref() }.and_then(|s| s.weapon(part))
+        self.tags().and_then(|s| s.weapon(part))
     }
     /// `GetTagPoints(part, kind)`
     pub fn tag_points(self, part: usize, kind: i32) -> Option<&'static EeGfxTagList> {
-        let store: *const EeGfxGraphicTags = self.at(l().gobj_tags);
-        // SAFETY: the object's store, live while the object is loaded
-        unsafe { store.as_ref() }.and_then(|s| s.find(self.model(part)?, kind))
+        self.tags().and_then(|s| s.find(self.model(part)?, kind))
     }
     pub fn with_parts<T>(
         self,

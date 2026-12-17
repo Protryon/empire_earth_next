@@ -18,7 +18,7 @@ use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
 use crate::gfx::ro_media::RoMedia;
-use crate::gfx::tags::{CacheModels, EeGfxGraphicTags};
+use crate::gfx::tags::CacheModels;
 use crate::model_cache::cache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
@@ -543,14 +543,8 @@ impl RasterTables<'_> {
 
 /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
 pub(crate) fn group_color(object: Gobj, c: EeGfxColor, part: u32) {
-    // SAFETY: a live graphic object's `mTags` (the registered layout's)
-    unsafe {
-        let tags = std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<*const EeGfxGraphicTags>(
-            object.0 + crate::gfx::effect_reads::layout().gobj_tags as usize,
-        ));
-        if let Some(tags) = tags.as_ref() {
-            tags.set_color(&CacheModels(cache()), part as usize, [c.red, c.green, c.blue]);
-        }
+    if let Some(tags) = object.tags() {
+        tags.set_color(&CacheModels(cache()), part as usize, [c.red, c.green, c.blue]);
     }
 }
 
