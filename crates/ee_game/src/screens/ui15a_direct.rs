@@ -1774,9 +1774,11 @@ pub(crate) fn uim_verify(line: u32) {
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(main: usize, info: usize) {
+    let Some(message) = super::ui_objects::ui().and_then(|ui| ui.dialog(info)) else { return };
+    crate::iced_ui::hud_model::dialog::select(info);
     super::ui14a_direct::with_form_args(
         ptr::<c_void>(main as usize),
-        |fc| fc.mMessage = super::ui_objects::ui().and_then(|ui| ui.dialog(info)),
+        |fc| fc.mMessage = Some(message),
         crate::screens::main_form_ffi::ee_screens_main_form_show_information,
     );
 }

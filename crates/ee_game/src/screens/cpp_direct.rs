@@ -22,7 +22,7 @@ pub fn physics_init() {
 
 /// `ee_physics_post(gPhysics, 0x508)` (the dialog shown).
 pub fn sc_mg_show_dialog() -> u32 {
-    crate::physics::ee_physics_post(get!(gPhysics), 0x508) as u32
+    crate::iced_ui::hud_model::dialog::dismiss()
 }
 
 /// `ee_preload_wait_for_queue(gDataPreLoading)`.

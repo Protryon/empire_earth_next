@@ -45,7 +45,8 @@ pub struct EeScenarioManagerFields {
     pub mB234: bool,
     pub mIsMovingCamera: bool,
     pub mShowDebugIDs: bool,
-    pub mIsShowingDialog: bool,
+    /// In-flight presentation, transient like the original showing flag.
+    pub mShowingDialog: Option<super::round::DialogId>,
     /// Deadline on mTime in milliseconds. Like the former ending flag and
     /// mCinematicStartTime, this is transient and cleared on reset before load.
     pub mCinematicExitTime: Option<f32>,
@@ -172,7 +173,7 @@ pub fn reset(f: &mut EeScenarioManagerFields, q: &mut EeScenarioTimedQueue) {
     f.mStartY = 0.0;
     q.entries.clear();
     f.mShowDebugIDs = false;
-    f.mIsShowingDialog = false;
+    f.mShowingDialog = None;
     f.mCinematicExitTime = None;
     f.mB234 = true;
 }
@@ -428,7 +429,7 @@ mod tests {
             mTime: 9.0,
             mSavedCameraMode: 4,
             mNextAreaID: 8,
-            mIsShowingDialog: true,
+            mShowingDialog: Some(super::super::round::DialogId(1)),
             mCinematicExitTime: Some(3009.),
             ..Default::default()
         };

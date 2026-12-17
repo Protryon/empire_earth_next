@@ -178,7 +178,7 @@ impl Update {
     ) -> Work {
         if matches!(self, Self::Start) {
             let manager = world.scenario().manager(id).expect("live manager");
-            if !manager.messages.items.is_empty() && !manager.fields.mIsShowingDialog {
+            if !manager.messages.items.is_empty() && manager.fields.mShowingDialog.is_none() {
                 *self = Self::AfterDialog;
                 return Work::Dialog;
             }
@@ -265,9 +265,27 @@ pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usiz
     Some((i, !msg.mSound.bytes().is_empty()))
 }
 
-pub(super) fn finish_dialog(manager: &mut ScenarioManager, index: usize) {
+/// Logical presentation order in this simulation. The UI's queue key never
+/// enters the world, so replay can submit the same ID without a display.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DialogId(pub(super) u64);
+
+impl DialogId {
+    /// Accept once, before the pause check. A paused game leaves the next
+    /// message queued until a later round can present it.
+    pub fn complete(self, world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> bool {
+        let Some(m) = world.scenario_mut().manager_mut(manager) else { return false };
+        if m.fields.mShowingDialog != Some(self) {
+            return false;
+        }
+        m.fields.mShowingDialog = None;
+        true
+    }
+}
+
+fn finish_dialog(manager: &mut ScenarioManager, index: usize, id: DialogId) {
     manager.messages.erase(index);
-    manager.fields.mIsShowingDialog = true;
+    manager.fields.mShowingDialog = Some(id);
 }
 
 /// A posted message may replace its own queue slot. Keep only the index
@@ -300,7 +318,10 @@ impl Dialog {
         let Some(m) = world.scenario().manager(manager) else { return DialogAction::Hide };
         let action = self.next(m, cinematic, |id| crate::units::uu_cases::world_unit_in(world, id));
         if let DialogAction::Finish(index) = action {
-            finish_dialog(world.scenario_mut().manager_mut(manager).expect("live manager"), index);
+            let store = world.scenario_mut();
+            store.dialog_serial = store.dialog_serial.checked_add(1).expect("dialog serial exhausted");
+            let id = DialogId(store.dialog_serial);
+            finish_dialog(store.manager_mut(manager).expect("live manager"), index, id);
         }
         action
     }
@@ -738,6 +759,41 @@ mod tests {
     }
 
     #[test]
+    fn acknowledgments_are_ordered_across_pauses_resets_and_replacements() {
+        fn present(world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> DialogId {
+            let mut dialog = Dialog::Choose;
+            assert!(matches!(dialog.resume(world, manager, false), DialogAction::Post(_)));
+            assert!(world.scenario().manager(manager).unwrap().fields.mShowingDialog.is_none());
+            assert!(matches!(dialog.resume(world, manager, false), DialogAction::Finish(0)));
+            world.scenario().manager(manager).unwrap().fields.mShowingDialog.unwrap()
+        }
+        let mut world = crate::World::new();
+        let mid = world.scenario_mut().new_manager();
+        world.scenario_mut().manager_mut(mid).unwrap().messages.resize(3);
+        let first = present(&mut world, mid);
+        assert!(first.complete(&mut world, mid));
+        // The game pauses before presenting again. No second dismissal or
+        // queue mutation can occur as a side effect of a repeated input.
+        assert!(!first.complete(&mut world, mid));
+        assert_eq!(world.scenario().manager(mid).unwrap().messages.items.len(), 2);
+        let second = present(&mut world, mid);
+        assert!(!first.complete(&mut world, mid));
+        assert_eq!(world.scenario().manager(mid).unwrap().fields.mShowingDialog, Some(second));
+        let m = world.scenario_mut().manager_mut(mid).unwrap();
+        crate::scenario::manager::reset(&mut m.fields, &mut m.timed);
+        let third = present(&mut world, mid);
+        assert!(!second.complete(&mut world, mid));
+        world.scenario_mut().remove_manager(mid);
+        let other = world.scenario_mut().new_manager();
+        world.scenario_mut().manager_mut(other).unwrap().messages.resize(1);
+        let fourth = present(&mut world, other);
+        assert!(!third.complete(&mut world, mid));
+        assert!(!third.complete(&mut world, other));
+        assert!(fourth.complete(&mut world, other));
+        assert!(!fourth.complete(&mut world, other));
+    }
+
+    #[test]
     fn a_voice_stop_and_camera_clear_each_refresh_the_live_slot() {
         use DialogAction::*;
         let mut m = manager();
@@ -762,8 +818,8 @@ mod tests {
         m.messages.items[1].mFields.mScrollSpeed = 4;
         assert!(matches!(dialog.next(&m, true, u64::from), Move { unit: 13, speed: 4, facing: true }));
         assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Finish(1)));
-        finish_dialog(&mut m, 1);
-        assert!(m.fields.mIsShowingDialog);
+        finish_dialog(&mut m, 1, DialogId(1));
+        assert_eq!(m.fields.mShowingDialog, Some(DialogId(1)));
         assert_eq!(m.messages.items.len(), 1);
     }
 
@@ -791,9 +847,9 @@ mod tests {
         assert_eq!((i, voiced), (1, true));
         // Simulate a callback inserting a different trailing record.
         m.messages.items[2].mFields.mUnitID = 42;
-        finish_dialog(&mut m, i);
+        finish_dialog(&mut m, i, DialogId(1));
         assert_eq!(m.messages.items.len(), 2);
         assert_eq!(m.messages.items[1].mFields.mUnitID, 42);
-        assert!(m.fields.mIsShowingDialog);
+        assert_eq!(m.fields.mShowingDialog, Some(DialogId(1)));
     }
 }
