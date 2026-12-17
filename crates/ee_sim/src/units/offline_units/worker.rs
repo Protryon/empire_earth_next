@@ -50,6 +50,7 @@ pub(super) struct Worker {
     // path on their next order, so preserve these two states separately.
     heal_cleared: bool,
     conversion_cleared: bool,
+    pub(super) path_requests: i32,
     ai_state: i32,
     variables: Vec<i32>,
 }
@@ -142,6 +143,7 @@ impl Worker {
             heal_cleared: cx.mHealEffect.mValue == u32::MAX,
             conversion_cleared: cx.mConversionEffect.mValue == u32::MAX,
             moved: u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0,
+            path_requests: cx.mNumPathRequests,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
         };
@@ -238,6 +240,7 @@ impl Worker {
         if self.conversion_cleared {
             cx.mConversionEffect.mValue = u32::MAX;
         }
+        cx.mNumPathRequests = self.path_requests;
         cx.mAIState = self.ai_state;
         cx.mUnitVariables.clone_from(&self.variables);
     }
@@ -250,8 +253,12 @@ impl Worker {
                 | (u8::from(self.moved) << 3)
                 | (u8::from(self.contact.is_some()) << 4)
                 | (u8::from(self.heal_cleared) << 5)
-                | (u8::from(self.conversion_cleared) << 6),
+                | (u8::from(self.conversion_cleared) << 6)
+                | (u8::from(self.path_requests != 0) << 7),
         )?;
+        if self.path_requests != 0 {
+            f.write_i32(self.path_requests)?;
+        }
         if let Some((kind, hash)) = self.command {
             f.write_u32(kind)?;
             f.write_u32(hash as u32)?;
@@ -297,9 +304,15 @@ impl Worker {
 
     pub(super) fn read(f: &mut MemoryBuffer) -> Result<Self> {
         let flags = f.read_u8()?;
-        if flags > 127 {
-            return Err(Error::Failed);
-        }
+        let path_requests = if flags & 128 != 0 {
+            let count = f.read_i32()?;
+            if count == 0 {
+                return Err(Error::Failed);
+            }
+            count
+        } else {
+            0
+        };
         let command = if flags & 1 != 0 {
             let kind = f.read_u32()?;
             let hash = u64::from(f.read_u32()?) | (u64::from(f.read_u32()?) << 32);
@@ -318,6 +331,7 @@ impl Worker {
             None
         };
         let worker = Self {
+            path_requests,
             contact,
             command,
             action: f.read_u32()?,
