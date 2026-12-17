@@ -1617,13 +1617,13 @@ impl CalamityTick {
         if self.db.recording.active() {
             OrderObservation::Morale.emit(owner);
         }
-        let effect = super::calamity_orders::apply_morale(
-            owner,
-            links.mTargetUnit as u64,
-            class.positive,
-            links.mEffectHandle.mValue,
-        );
         owner.update(|world| {
+            let effect = super::calamity_orders::apply_morale(
+                world,
+                links.mTargetUnit as u64,
+                class.positive,
+                links.mEffectHandle.mValue,
+            );
             world.active_casts.edit_order(self.slot, handle, |head| head.links.mEffectHandle.mValue = effect)
         });
         if class.sounds[1] != 0 {
@@ -1710,7 +1710,7 @@ impl CalamityTick {
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
             let result = if disaster {
-                let mut step = self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot);
+                let mut step = self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot);
                 let result = match kind {
                     kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed),
                     kind::HURRICANE => super::calamity_hurricane::update(&mut step, elapsed),
@@ -1747,19 +1747,21 @@ impl CalamityTick {
                 assert_eq!(kind, kind::CONSCRIPTION);
                 7
             };
-            self.finish_order(owner, unit_tick::Completed { handle, before, capture, fields, lifetime, result });
+            self.finish_order(owner, unit_tick::Completed { handle, kind, before, capture, fields, lifetime, result });
         }
     }
 
     #[cfg(not(test))]
     fn finish_order(&mut self, owner: &dyn GameWorld, completed: unit_tick::Completed) {
-        let unit_tick::Completed { handle, before, capture, fields, lifetime, result } = completed;
+        let unit_tick::Completed { handle, kind, before, capture, fields, lifetime, result } = completed;
         let slot = self.slot;
         if capture {
             OrderObservation::Updated { handle, result }.emit(owner);
         }
-        let active = owner.inspect(|world| self.current(&world.active_casts)).expect("active order");
-        assert_eq!(active.handle, handle);
+        // Updating an order can append casts, but only retirement removes
+        // one. The completed snapshot carries the kind even after a run
+        // of quiet unit spells advanced the cursor within a single edit.
+        let active = ActiveCast { tick: self, handle, kind };
         let retire = active.updated(before, &fields, lifetime, result);
         if capture {
             OrderObservation::Aged { handle, slot: slot as u32, before }.emit(owner);
@@ -1767,8 +1769,7 @@ impl CalamityTick {
         let Some(retire) = retire else { return };
         let db = &retire.tick.db;
         assert!(db.stop_order(owner, slot));
-        assert!(db.release_order(owner, slot));
-        retire.finish(owner);
+        retire.release(owner);
     }
 
     fn current(&mut self, casts: &ActiveCasts) -> Option<ActiveCast<'_>> {
@@ -1813,6 +1814,7 @@ impl Retirement<'_> {
         self.handle
     }
 
+    #[cfg(test)]
     pub fn finish(self, owner: &dyn GameWorld) {
         owner.update(|world| {
             let slot = self.tick.slot;

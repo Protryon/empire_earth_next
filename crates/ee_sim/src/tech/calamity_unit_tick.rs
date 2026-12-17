@@ -49,6 +49,7 @@ enum Event {
 
 struct Update<'a> {
     step: UnitSpell<'a>,
+    kind: i32,
     before: f32,
     capture: bool,
     expired: bool,
@@ -57,6 +58,7 @@ struct Update<'a> {
 
 pub(super) struct Completed {
     pub(super) handle: usize,
+    pub(super) kind: i32,
     pub(super) before: f32,
     pub(super) capture: bool,
     pub(super) fields: EeCalamityFields,
@@ -183,7 +185,7 @@ impl<'a> Update<'a> {
             UnitOrder::Bomb => step.mark(!borrowed && db.recording.active(), world),
             UnitOrder::Special(phase) => Phase::Special(phase),
         };
-        Some(Self { step, before, capture, expired, phase })
+        Some(Self { step, kind, before, capture, expired, phase })
     }
 
     fn advance(&mut self, world: &mut crate::World, elapsed: f32) -> Event {
@@ -317,6 +319,7 @@ impl CalamityTick {
             if let Some(result) = current.deliver(event, elapsed) {
                 return Some(Completed {
                     handle: current.step.handle,
+                    kind: current.kind,
                     before: current.before,
                     capture: current.capture,
                     fields: current.step.fields,
