@@ -32,13 +32,9 @@ pub fn calamity_in(
     tile: [i32; 2],
     technology: i32,
 ) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::rust_goal::GOAL_CAST_CALAMITY, arg),
-        GoalAction::NewCalamity,
-        targets,
-        &mut io3([tile[0].into(), tile[1].into(), technology.into()]),
-    )
+    GoalSeed::Cast(super::calamity::Cast::new(targets, tile, technology))
+        .allocate_for(owner, arg)
+        .expect("cast accepts absent targets")
 }
 pub fn unload_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -57,40 +53,14 @@ pub fn unload_in(
 pub fn gather_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, resource: u64, storage: u64) -> u64 {
     GoalSeed::Gather { resource, storage }.allocate_for(owner, arg).expect("a gather goal accepts absent targets")
 }
-struct BuildByWorker(u64);
-impl GoalMutation for BuildByWorker {
-    type Pending = (u64, u64);
-    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        let player =
-            super::rec::player_handle_in(world, super::rec::unit_in(world, self.0).and_then(|u| u.rts.mPlayer));
-        let goal =
-            GoalSeed::Bare(super::build::GOAL_BUILD_REPAIR).insert_in(world, true).expect("build goal allocation");
-        (goal, player)
-    }
-}
 
 #[cfg(not(test))]
 pub(super) fn build_by_worker(owner: &dyn crate::world::game_hooks::GameWorld, worker: u64, site: u64) -> u64 {
-    let (goal, player) = BuildByWorker(worker).commit_for(owner);
-    super::goal_obj::initialize_for_owner(
-        owner,
-        goal,
-        super::build::GOAL_BUILD_REPAIR,
-        GoalAction::NewBuild,
-        (player, site),
-        &mut EeUnitsGoalIo::default(),
-    );
-    goal
+    GoalSeed::BuildByWorker { worker, target: site }.allocate_for(owner, true).expect("a build accepts absent targets")
 }
 
 pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, player: u64, building: u64) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::build::GOAL_BUILD_REPAIR, arg),
-        GoalAction::NewBuild,
-        (player, building),
-        &mut EeUnitsGoalIo::default(),
-    )
+    GoalSeed::Build { player, target: building }.allocate_for(owner, arg).expect("a build accepts absent targets")
 }
 pub fn heal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -408,21 +378,6 @@ pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32)
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn build_goal_records_the_workers_current_owner_during_allocation() {
-        let mut world = crate::World::new();
-        let id = crate::ids::PlayerId::new(1).unwrap();
-        world.set_player(id, Box::new(crate::world::Player::new()));
-        let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let (_, missing) = BuildByWorker(worker).prepare_in(&mut world);
-        assert_eq!(missing, 0);
-        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(id);
-        let (goal, owner) = BuildByWorker(worker).prepare_in(&mut world);
-        assert_eq!(owner, world.player_handle(id));
-        assert_ne!(owner, 0);
-        assert_eq!(world.goals().kind_id(goal).0, crate::units::build::GOAL_BUILD_REPAIR);
-    }
 
     #[test]
     fn loading_a_goal_preserves_the_next_id_across_wraparound() {

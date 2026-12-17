@@ -334,11 +334,13 @@ impl BuilderChange {
 pub trait BuildHost: GoalHost {
     /// a unit's fields the goals read (zeros for 0)
     fn build_unit(&mut self, unit: u64) -> EeUnitsBuildUnit;
-    /// only its class's, player's, tile's and complex unit's (`RepairPointers`: the unit's other pointers are
-    /// still saved ids)
-    fn build_unit_basic(&mut self, unit: u64) -> EeUnitsBuildUnit;
-    /// Read the building and its technology in the indicated player's tree together.
-    fn building_technology(&mut self, unit: u64, player: u64) -> (EeUnitsBuildUnit, u64);
+    fn create_build(&mut self, goal: u64, player: u64, target: u64) {
+        super::goal_obj::GoalLinks::Build { player, target }.run(self.world_owner(), goal);
+    }
+    fn restore_build(&mut self, goal: u64, version: (u32, u32)) -> i32 {
+        let (major, minor) = version;
+        super::goal_obj::GoalLinks::SavedBuild { major, minor }.run(self.world_owner(), goal)
+    }
     fn compute_amount(&mut self, work: BuildAmount) -> i32;
     fn schedule(&mut self, worker: u64, schedule: BuildSchedule);
     fn identity(&mut self, goal: u64) -> BuildIdentity;
@@ -427,45 +429,99 @@ fn outermost(target: u64, host: &mut dyn BuildHost) -> u64 {
     }
 }
 
-/// A unit's position: its complex unit's, else its tile's centre.
-fn position(target: u64, host: &mut dyn BuildHost) -> [f32; 3] {
-    let u = host.build_unit_basic(target);
-    if u.complex != 0 {
-        host.unit_position(u.complex)
-    } else {
-        [u.tile_x as f32 + 0.5, u.tile_y as f32 + 0.5, 0.0]
+/// Construction may walk linked parts. Repair uses only the target's
+/// already resolved class, player, tile and complex unit, since its other
+/// links can still contain saved IDs.
+trait BuildingLinks {
+    fn site_fields(&mut self, target: u64, basic: bool) -> EeUnitsBuildUnit;
+    fn retain_site(&mut self, target: u64);
+    fn saved_site(&mut self, id: u32) -> u64;
+    fn node(&self, player: u64, technology: i32) -> u64;
+    fn location(&mut self, complex: u64) -> [f32; 3];
+}
+
+impl BuildingLinks for crate::World {
+    fn site_fields(&mut self, target: u64, basic: bool) -> EeUnitsBuildUnit {
+        let view = crate::world::UnitView::from_world_handle(self, target).expect("a building handle");
+        super::rust_goal::build_unit_in(self, &view, basic)
+    }
+    fn retain_site(&mut self, target: u64) {
+        super::step::UnitStep::for_tick(self, target).retain();
+    }
+    fn saved_site(&mut self, id: u32) -> u64 {
+        super::goal_obj::retain_saved(self, id, super::ffi::UnitLookup::Held)
+    }
+    fn node(&self, player: u64, technology: i32) -> u64 {
+        super::rust_goal::building_node_in(self, player, technology).map_or(0, crate::ids::TechNodeId::to_raw)
+    }
+    fn location(&mut self, complex: u64) -> [f32; 3] {
+        super::unit_geom::position_of_in(self, complex)
     }
 }
 
-/// The building's class, type, technology, node and size taken (the constructor and `RepairPointers`).
-fn take_target(b: &mut Build, target: u64, host: &mut dyn BuildHost) {
-    let (u, node) = host.building_technology(target, b.player);
-    b.class = u.unit_class;
-    b.target_type = u.unit_type;
-    b.technology = u.table_technology;
-    b.node = node;
-    b.scale = u.tile_size;
+impl Build {
+    fn bind(&mut self, links: &mut impl BuildingLinks, u: EeUnitsBuildUnit, locate: bool) {
+        self.class = u.unit_class;
+        self.target_type = u.unit_type;
+        self.technology = u.table_technology;
+        self.node = links.node(self.player, self.technology);
+        self.scale = u.tile_size;
+        if locate {
+            if u.complex != 0 {
+                let [x, y, _] = links.location(u.complex);
+                self.set_location(x, y);
+            } else {
+                self.set_location(u.tile_x as f32 + 0.5, u.tile_y as f32 + 0.5);
+            }
+        }
+    }
+    fn at_site(links: &mut impl BuildingLinks, player: u64, target: u64) -> Self {
+        let mut b = Self { player, ..Self::empty() };
+        if target != 0 {
+            let first = links.site_fields(target, false).first;
+            let first = if first != 0 { first } else { target };
+            b.target = Held::Object(first);
+            links.retain_site(first);
+            let u = links.site_fields(first, false);
+            b.bind(links, u, true);
+            let built = u.complex != 0 && links.site_fields(u.complex, false).built;
+            b.repair = u.tile_node && built && u.unit_type != UNIT_TYPE_FARM;
+        }
+        b
+    }
+    fn repair_links(&mut self, links: &mut impl BuildingLinks, (major, minor): (u32, u32)) -> i32 {
+        let id = self.target.saved_id();
+        let target = if id == u32::MAX { 0 } else { links.saved_site(id) };
+        self.target = Held::of(target);
+        if target != 0 {
+            let u = links.site_fields(target, true);
+            self.player = u.player;
+            self.bind(links, u, !save_has_live_state(major, minor));
+        }
+        if minor <= VERSION_WORKER_COUNT {
+            self.worker_counted = false;
+        }
+        if target != 0 && self.technology != TECH_NONE {
+            0
+        } else {
+            3
+        }
+    }
 }
 
-/// `EEUGBuildRepair(inPlayer, inTarget, inArg)`: the building's first part, referenced; its class data and site;
-/// a repair when it is already built (never a farm).
+pub(super) fn install(world: &mut crate::World, goal: u64, player: u64, target: u64) {
+    let build = Build::at_site(world, player, target);
+    GoalUpdate::Build(build).apply_in(world.goals_mut(), goal);
+}
+pub(super) fn restore(world: &mut crate::World, goal: u64, version: (u32, u32)) -> i32 {
+    let mut b = state_in(world, goal);
+    let result = b.repair_links(world, version);
+    GoalUpdate::Build(b).apply_in(world.goals_mut(), goal);
+    result
+}
+
 pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
-    let mut b = Build::empty();
-    b.player = player;
-    if target == 0 {
-        put_for(host, goal, b);
-        return;
-    }
-    let first = outermost(target, host);
-    b.target = Held::Object(first);
-    host.reference(first);
-    take_target(&mut b, first, host);
-    let p = position(first, host);
-    b.set_location(p[0], p[1]);
-    let u = host.build_unit(first);
-    let built = u.complex != 0 && host.build_unit(u.complex).built;
-    b.repair = u.tile_node && built && u.unit_type != UNIT_TYPE_FARM;
-    put_for(host, goal, b);
+    host.create_build(goal, player, target);
 }
 
 /// The destructor: the builder uncounted, the building released.
@@ -1269,28 +1325,7 @@ pub(super) fn load_state(mut b: Build, goal: u64, (major, minor): (u32, u32), ho
 /// `RepairPointers`: the building from its id (referenced) and its player, class, technology, node, size and (before
 /// 0.254) site; 3 when the building or its technology is missing. Saves up to 0.76 clear the builder-counted flag.
 pub fn repair(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 {
-    let mut b = state(host, goal);
-    let mut result = 3;
-    if b.target.saved_id() != u32::MAX {
-        let t = host.retain_saved_unit(b.target.saved_id(), super::ffi::UnitLookup::Held);
-        b.target = Held::of(t);
-        if t != 0 {
-            b.player = host.build_unit_basic(t).player;
-            take_target(&mut b, t, host);
-            result = if b.technology != TECH_NONE { 0 } else { 3 };
-            let p = position(t, host);
-            if !save_has_live_state(major, minor) {
-                b.set_location(p[0], p[1]);
-            }
-        }
-    } else {
-        b.target = Held::None;
-    }
-    if minor <= VERSION_WORKER_COUNT {
-        b.worker_counted = false;
-    }
-    put_for(host, goal, b);
-    result
+    host.restore_build(goal, (major, minor))
 }
 
 /// `Suits`: citizens only
@@ -1464,13 +1499,6 @@ pub(crate) mod tests {
     }
 
     impl GoalHost for World {
-        fn retain_saved_unit(&mut self, id: u32, lookup: crate::units::ffi::UnitLookup) -> u64 {
-            let unit = self.find_unit(id, matches!(lookup, crate::units::ffi::UnitLookup::Live));
-            if unit != 0 {
-                self.reference(unit);
-            }
-            unit
-        }
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
@@ -1577,6 +1605,32 @@ pub(crate) mod tests {
         }
     }
 
+    impl BuildingLinks for World {
+        fn site_fields(&mut self, target: u64, _basic: bool) -> EeUnitsBuildUnit {
+            self.build_unit(target)
+        }
+        fn retain_site(&mut self, target: u64) {
+            self.reference(target);
+        }
+        fn saved_site(&mut self, id: u32) -> u64 {
+            let unit = self.find_unit(id, false);
+            if unit != 0 {
+                self.reference(unit);
+            }
+            unit
+        }
+        fn node(&self, _player: u64, technology: i32) -> u64 {
+            if technology == TECH_NONE {
+                0
+            } else {
+                NODE
+            }
+        }
+        fn location(&mut self, complex: u64) -> [f32; 3] {
+            self.unit_position(complex)
+        }
+    }
+
     impl BuildHost for World {
         fn build_unit(&mut self, u: u64) -> EeUnitsBuildUnit {
             if u == 0 {
@@ -1584,12 +1638,15 @@ pub(crate) mod tests {
             }
             *self.unit(u)
         }
-        fn build_unit_basic(&mut self, u: u64) -> EeUnitsBuildUnit {
-            self.build_unit(u)
+        fn create_build(&mut self, goal: u64, player: u64, target: u64) {
+            let build = Build::at_site(self, player, target);
+            put(goal, build);
         }
-        fn building_technology(&mut self, unit: u64, _player: u64) -> (EeUnitsBuildUnit, u64) {
-            let fields = self.build_unit_basic(unit);
-            (fields, if fields.table_technology == TECH_NONE { 0 } else { NODE })
+        fn restore_build(&mut self, goal: u64, version: (u32, u32)) -> i32 {
+            let mut b = get(goal);
+            let result = b.repair_links(self, version);
+            put(goal, b);
+            result
         }
         fn compute_amount(&mut self, work: BuildAmount) -> i32 {
             let mut state = get(work.goal);
@@ -1809,6 +1866,62 @@ pub(crate) mod tests {
         let g = w.fresh_goal();
         create(g, P, B, w);
         g
+    }
+
+    #[test]
+    fn build_goal_records_the_workers_current_owner_during_allocation() {
+        use super::super::goal_obj::GoalSeed;
+        let mut world = crate::World::new();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        world.set_player(id, Box::new(crate::world::Player::new()));
+        let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.goals_mut().enable_fixture_orders();
+        let new_order =
+            |world: &mut crate::World| GoalSeed::BuildByWorker { worker, target: 0 }.insert_in(world, true).unwrap();
+        let missing = new_order(&mut world);
+        assert_eq!(state_in(&world, missing).player, 0);
+        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(id);
+        let goal = new_order(&mut world);
+        assert_eq!(state_in(&world, goal).player, world.player_handle(id));
+        assert_eq!(world.goals().kind_id(goal).0, crate::units::build::GOAL_BUILD_REPAIR);
+    }
+
+    #[test]
+    fn construction_and_legacy_repair_bind_the_site_before_returning() {
+        use crate::units::goal_obj::{GoalLinks, GoalMutation, GoalSeed};
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let class = crate::ids::ClassId::new(2);
+        let mut building = crate::world::UnitClass::new();
+        building.fields.mUnitType = 2;
+        building.fields.mTechnology = 71;
+        building.fields.mTileSize = 4;
+        world.unit_classes_mut().insert(class, building);
+        let mut site = Box::new(crate::world::Unit::new(false));
+        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        site.rts.mTileX = 3;
+        site.rts.mTileY = 6;
+        site.unit.mUnitClass = Some(class);
+        let (key, target) = world.units_mut().insert(site, false);
+        world.unit_ids.register(10, target as usize);
+        let goal = GoalSeed::Build { player: 0, target }.insert_in(&mut world, false).unwrap();
+        let b = state_in(&world, goal);
+        assert_eq!((b.target, b.technology, b.scale), (Held::Object(target), 71, 4));
+        assert_eq!(b.location, [3.5, 6.5, 0.]);
+        assert_eq!(world.units().holders(key), Some(2));
+        assert!(world.unit_ids.unregister(10, target as usize));
+        for minor in [76, 254] {
+            let goal = GoalSeed::Bare(GOAL_BUILD_REPAIR).insert_in(&mut world, false).unwrap();
+            let saved =
+                Build { target: Held::Saved(10), worker_counted: true, location: [20., 30., 1.], ..Build::empty() };
+            world.goals_mut().set_kind_state(goal, GoalKind::Build(saved));
+            assert_eq!((goal, GoalLinks::SavedBuild { major: 0, minor }).prepare_in(&mut world), 0);
+            let restored = state_in(&world, goal);
+            assert_eq!(restored.target, Held::Object(target));
+            assert_eq!(restored.worker_counted, minor > 76);
+            assert_eq!(restored.location, if minor == 76 { b.location } else { saved.location });
+        }
+        assert_eq!(world.units().holders(key), Some(4));
     }
 
     #[test]
