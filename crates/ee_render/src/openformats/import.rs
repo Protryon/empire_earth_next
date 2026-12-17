@@ -748,6 +748,26 @@ pub(super) fn root_node(d: &Data) -> Option<usize> {
     None
 }
 
+/// The importer turns each non-mesh child of a model into one tag and
+/// descends only through mesh children. Count each weapon tag separately,
+/// including duplicates. Ignore orphan nodes and other scene roots.
+pub(super) fn weapon_count(d: &Data, root: usize) -> Option<u32> {
+    let mut stack = vec![root];
+    let mut count = 0;
+    while let Some(model) = stack.pop() {
+        for &child in &d.nodes[model].children {
+            let index = child as usize - 1;
+            let node = &d.nodes[index];
+            if node.mesh != 0 {
+                stack.push(index);
+            } else if node.name.as_deref().is_some_and(ee_sim::geom::tags::is_weapon_mount) {
+                count += 1;
+            }
+        }
+    }
+    (count > 0).then_some(count)
+}
+
 /// Missing or malformed radii are computed from the vertices by import_model.
 /// Match its frame count and rounding when the asset already supplies them.
 pub(super) fn declared_radius(d: &Data, root: usize) -> Option<f32> {

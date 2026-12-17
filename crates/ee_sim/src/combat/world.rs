@@ -751,13 +751,14 @@ impl ShotEnd {
     }
 }
 
-#[cfg(not(test))]
 pub(super) fn weapon_tags(world: &crate::World, unit: u64) -> (u32, u32) {
-    let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-    let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
+    let Some(record) = world.units().get_by_handle(unit) else { return (0, 0) };
+    let class = record.unit.mUnitClass.and_then(|id| world.class(id));
+    let graphic = crate::units::uu_body::linked_graphic(world, record, class);
+    let count = world.shared.graphics.weapon_count(graphic.raw() as u64, record.complex.mAnimation as usize);
     let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
         .unwrap_or_default();
-    (part.tag_count.unwrap_or(0) as u32, tag)
+    (count.unwrap_or_default(), tag)
 }
 
 pub(crate) fn high_shot(world: &crate::World, unit: u64) -> bool {

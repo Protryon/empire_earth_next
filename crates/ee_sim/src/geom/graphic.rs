@@ -106,11 +106,23 @@ impl TurretLayout {
 pub struct GraphicGeometry {
     pub layout: TurretLayout,
     pub initial_radius: Option<f32>,
+    /// Number of weapon tags for each animation. An absent list leaves the
+    /// saved weapon index unchanged during pointer repair.
+    pub weapon_counts: [Option<u32>; ee_data::tables::EE_DATA_GRAPHIC_STATES],
 }
 
 impl GraphicGeometry {
     pub fn from_model(root: &ModelInfo) -> Self {
-        Self { layout: TurretLayout::from_model(root), initial_radius: Some(root.radius(0).unwrap_or_default()) }
+        fn count(node: &ModelInfo) -> u32 {
+            let local = node.tag_point_names.iter().filter(|name| super::tags::is_weapon_mount(name)).count() as u32;
+            local + node.sub_models.iter().flatten().map(|child| count(child)).sum::<u32>()
+        }
+        let weapons = count(root);
+        Self {
+            layout: TurretLayout::from_model(root),
+            initial_radius: Some(root.radius(0).unwrap_or_default()),
+            weapon_counts: [(weapons != 0).then_some(weapons); ee_data::tables::EE_DATA_GRAPHIC_STATES],
+        }
     }
 }
 

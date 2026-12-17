@@ -8,6 +8,7 @@ use crate::openformats::gltf_to_model;
 use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
+use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
 use ee_sim::geom::graphic::{is_turret_name, GraphicGeometry};
 use ee_sim::geom::model_info::ModelInfo;
@@ -127,7 +128,12 @@ impl ModelSource {
             doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
         if !has_mounts {
             if let Some(radius) = super::import::declared_radius(&doc, root) {
-                return Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() });
+                let count = super::import::weapon_count(&doc, root);
+                return Some(GraphicGeometry {
+                    initial_radius: Some(radius),
+                    weapon_counts: [count; EE_DATA_GRAPHIC_STATES],
+                    ..Default::default()
+                });
             }
         }
         drop(doc);
@@ -164,12 +170,20 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         model
     }
 
-    /// Part zero defaults to the shared model only when it has no name.
-    /// Turrets always come from the shared model.
-    pub fn geometry(&mut self, shared: &[u8], part_zero: &[u8]) -> GraphicGeometry {
+    /// Each animation without a named model reuses the shared model. A
+    /// missing named model contributes no tags. Turrets always belong to
+    /// the shared model, and only part zero supplies the launch radius.
+    pub fn geometry(&mut self, shared: &[u8], parts: [&[u8]; EE_DATA_GRAPHIC_STATES]) -> GraphicGeometry {
         let mut geometry = self.model(shared);
-        if !part_zero.is_empty() && part_zero != shared {
-            geometry.initial_radius = self.model(part_zero).initial_radius;
+        for (slot, name) in parts.into_iter().enumerate() {
+            if name.is_empty() || name == shared {
+                continue;
+            }
+            let model = self.model(name);
+            geometry.weapon_counts[slot] = model.weapon_counts[0];
+            if slot == 0 {
+                geometry.initial_radius = model.initial_radius;
+            }
         }
         geometry
     }
