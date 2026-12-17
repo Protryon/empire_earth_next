@@ -4,6 +4,15 @@ Static trace of `3a2b559f78` for the [deterministic engine plan](ee-sim-determin
 
 Paths below start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Line numbers in the dispatch column refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L638) at the audited revision. These are code paths, with no runtime comparison or claim of observed checksum drift.
 
+## Changes in rounds 134 and 135
+
+`OrderMedia` handles sound nodes and asset lifetimes for morale and logic
+bomb. These requests carry live addresses and require immediate delivery
+when a game is connected. A standalone session skips them. Simulation
+owns the two timers, buff counters, disable flags, effect reservations,
+and retirement. Capture still observes the before and after states. See
+the [remaining fourteen classes](ee-sim-calamity-boundary.md).
+
 ## Changes in rounds 131 and 132
 
 `ObserveOrder` carries capture points for conscription, line of sight and

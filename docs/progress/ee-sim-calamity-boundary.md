@@ -1,9 +1,9 @@
 # Moving calamity execution into ee_sim
 
-Rounds 131 and 132. The acceptance test is the same cast, tick, save
+Rounds 131–135. The acceptance test is the same cast, tick, save
 and retirement with the game output consumer disconnected.
 
-## Four simulation-owned classes
+## Six simulation-owned classes
 
 [CastOrder::issue](../../crates/ee_sim/src/tech/calamity_record.rs) returns a
 `CastAdmission`. The caller counts attempts and charges power according to
@@ -21,6 +21,21 @@ scenario, projectile, fixture and capture sweep callers all follow this rule.
 * Line of sight removes the old visible circle, edits complex sight and
   reapplies visibility. It ages through the shared lifetime rule. Stop
   subtracts the bonus only when the retained caster is alive.
+* [Morale](../../crates/ee_sim/src/tech/calamity_orders.rs) can create a
+  beam immediately. At the delay it replaces the beam if the target part
+  has a morale graphic, and increments the positive or negative counter
+  on its complex unit. The saved first flag says whether this cast owes
+  a decrement. Crossing both delay and expiry in one tick applies and
+  removes the buff in the original order.
+* [Logic bomb](../../crates/ee_sim/src/tech/calamity_bomb.rs) rejects a
+  protected target after admission. Record CALS false, release media and
+  both links, then record CALC true. No active slot or Stop is due. On a
+  successful start, use independent saved thresholds for the terrain mark
+  and disable action. Only the disable visual supplies the stored handle.
+  A gate opens in place of the usual halt. Stop re-enables the target and
+  resamples its technology after the action change to restore wonder credit.
+  [Effect placement](../../crates/ee_sim/src/tech/calamity_bomb_fx.rs)
+  uses the cast location for the mark and the live complex unit at disable.
 
 [CalamityTick::advance](../../crates/ee_sim/src/tech/calamity_record.rs) runs
 these classes until it encounters a game-owned entry or exhausts the live
@@ -33,13 +48,16 @@ The active list owns boxed records. Save repair transfers ownership in file
 order, preserving existing references. Native addresses still serve the
 legacy save and capture readers. They are session-local and cannot serve as
 portable replay identities. `ObserveOrder` delivers synchronous capture
-points between edits. Only a connected recorder needs the live address.
+points between edits. `OrderMedia` synchronously loads and releases assets
+and manages audio nodes. Neither output queues live handles for standalone
+delivery. Simulation reserves graphic effect handles in creation order.
+The game can consume a request after the issuing borrow ends.
 [Standalone tests](../../crates/ee_sim/tests/standalone_cast.rs) exercise
 payment, holder counts, repaired links, reset, visibility and expiry.
 
 ## Where gameplay still crosses the boundary
 
-The remaining **16 of 20 class kinds** emit `StartCalamity`. Game
+The remaining **14 of 20 class kinds** emit `StartCalamity`. Game
 [start_cast](../../crates/ee_game/src/gamecpp/calamity_objects.rs) loads
 media, binds the target, creates any helper and calls the CALT recorder.
 Even with capture off, that recorder runs the class. Its Boolean controls
@@ -52,7 +70,7 @@ Migrate start, update, stop, restored ownership and teardown together.
 
 | Group | Operations to move together |
 | --- | --- |
-| Morale, logic bomb, cloaking | Preserve counted buffs, protection checks, disable and wonder restoration, cloak membership and cleanup. |
+| Cloaking | Preserve the area variant, capitol group membership, cloak flag, attached effect and cleanup. |
 | Teleport, time warp, drop object | Preserve placement searches, hold and release, aircraft orders and the drop on stop. |
 | Fire, plague, leprosy, area effect, extra damage, mind control | Move contagion creation, immunity, helper ticks and teardown. Fire and plague create helpers before player assignment. Area effect can defer creation until impact. |
 | Earthquake, hurricane, volcano, meteor storm | Pin variant and asset timing inputs. Preserve tile and victim order, damage, spawning and RNG draws, including sound delays. |
