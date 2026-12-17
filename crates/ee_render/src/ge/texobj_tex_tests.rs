@@ -308,13 +308,13 @@ impl TextureHost for Fake {
         emit(format!("SetLogicalShift {} {shift}", name(surface)));
         with(|w| w.objects.get_mut(&surface).unwrap().surf.as_mut().unwrap().shift = shift);
     }
-    fn surface_lock(&self, surface: usize) -> i32 {
+    fn surface_lock(&self, _gx: &mut dyn Gx, surface: usize) -> i32 {
         let r = answer() as i32;
         emit(format!("Lock {} = {r}", name(surface)));
         with(|w| w.locked = (r == OK).then_some(surface));
         r
     }
-    fn surface_unlock(&self, surface: usize) -> i32 {
+    fn surface_unlock(&self, _gx: &mut dyn Gx, surface: usize) -> i32 {
         let r = answer() as i32;
         emit(format!("Unlock {} = {r}", name(surface)));
         r
@@ -335,15 +335,15 @@ impl TextureHost for Fake {
         let s = surf(surface);
         (s.desc.width >> s.shift, s.desc.height >> s.shift)
     }
-    fn copy_with_filter(&self, from: usize, to: usize, copy: &EeGeTexCopy) {
+    fn copy_with_filter(&self, _gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy) {
         emit(format!("CopyWithFilter {} {} {} {}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
     }
-    fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
+    fn copy_to(&self, _gx: &mut dyn Gx, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
         let r = answer() as i32;
         emit(format!("CopyTo {} {} {} {} 0 = {r}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
         r
     }
-    fn create_surface(&self, screen: usize, d: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
+    fn create_surface(&self, _gx: &mut dyn Gx, screen: usize, d: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
         if peek().ends_with("= 8") {
             emit(format!("CreateSurface W{screen} {} = 8", desc_text(d)));
             return Err(8);
@@ -572,7 +572,7 @@ fn act(line: &str) {
         }
         "Lock" => {
             emit(line.to_string());
-            let r = change(t, |x| x.lock());
+            let r = change(t, |x| x.lock(&mut crate::ge::cppobj::outer_gx()));
             let mut bpr = 0;
             if r == OK {
                 change(t, |x| x.with_locked_bytes(&mut |_, b| bpr = b));
@@ -582,7 +582,7 @@ fn act(line: &str) {
         }
         "Unlock" => {
             emit(line.to_string());
-            let r = change(t, |x| x.unlock());
+            let r = change(t, |x| x.unlock(&mut crate::ge::cppobj::outer_gx()));
             emit(format!("= {r}"));
         }
         "Recreate" => {

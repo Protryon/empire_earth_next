@@ -259,7 +259,7 @@ impl SurfaceShell {
     #[cfg(not(test))]
     pub fn copy_to(
         self,
-        gx: &mut dyn crate::dx7::api::Gx,
+        mut gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
@@ -268,21 +268,21 @@ impl SurfaceShell {
         use crate::dx7::surfobj::EeDx7Surface;
         let from: &EeDx7Surface = self.surface();
         let to: &EeDx7Surface = if target == self { from } else { target.surface() };
-        from.blit_to(gx, &mut RawHost, to, source, destination, false)
+        from.blit_to(&mut gx, &mut RawHost, to, source, destination, false)
     }
 
     /// `CopyWithFilter(target, source, destination)`, through the caller's GX.
     #[cfg(not(test))]
     pub fn copy_with_filter(
         self,
-        gx: &mut dyn crate::dx7::api::Gx,
+        mut gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
     ) {
         use crate::dx7::gx::RawHost;
         let to = (target != self).then(|| target.surface());
-        self.surface().filter_to(gx, &mut RawHost, to, source, destination);
+        self.surface().filter_to(&mut gx, &mut RawHost, to, source, destination);
     }
 }
 
@@ -475,7 +475,7 @@ pub mod made {
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`, started through the caller's GX.
     #[cfg(not(test))]
-    pub fn screen_make<G: crate::dx7::api::Gx + ?Sized>(
+    pub fn screen_make<G: crate::dx7::api::Gx>(
         gx: &mut G,
         dd: crate::dx7::api::GxDisplay,
         name: &str,

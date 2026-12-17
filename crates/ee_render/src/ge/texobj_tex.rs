@@ -304,11 +304,11 @@ mod game_host {
         fn set_surface_logical_shift(&self, s: usize, shift: u32) {
             surface(s).set_logical_shift(shift);
         }
-        fn surface_lock(&self, gx: &mut dyn Gx, s: usize) -> i32 {
-            surface(s).surface().lock(gx, &mut RawHost)
+        fn surface_lock(&self, mut gx: &mut dyn Gx, s: usize) -> i32 {
+            surface(s).surface().lock(&mut gx, &mut RawHost)
         }
-        fn surface_unlock(&self, gx: &mut dyn Gx, s: usize) -> i32 {
-            surface(s).surface().unlock(gx, &mut RawHost)
+        fn surface_unlock(&self, mut gx: &mut dyn Gx, s: usize) -> i32 {
+            surface(s).surface().unlock(&mut gx, &mut RawHost)
         }
         fn with_locked_bytes(&self, s: usize, f: &mut dyn FnMut(&mut [u8], u32)) {
             let s = surface(s).surface();
@@ -333,7 +333,7 @@ mod game_host {
         }
         fn create_surface(
             &self,
-            gx: &mut dyn Gx,
+            mut gx: &mut dyn Gx,
             screen_handle: usize,
             description: &mut EeGeSurfaceDescription,
         ) -> Result<usize, i32> {
@@ -341,7 +341,7 @@ mod game_host {
             let screen = shell.get().dx7.as_deref().expect("screen initialized");
             let mut desc = SurfaceDescription::from(*description);
             let mut out = None;
-            let result = screen.create_surface(gx, &mut RawHost, &mut desc, &mut out);
+            let result = screen.create_surface(&mut gx, &mut RawHost, &mut desc, &mut out);
             *description = desc.into();
             if result == OK {
                 Ok(out.map_or(0, SurfaceShell::handle))
