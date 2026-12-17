@@ -667,6 +667,38 @@ mod tests {
     }
 
     #[test]
+    fn remote_selection_copies_and_remembers_a_slot_in_one_membership_edit() {
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (slot, selection, expected) = owner.update(|world| {
+            let player = world.register_unplaced_player(Box::new(Player::new()));
+            let slot = group_obj::new_in(world, GroupKind::Saved, player, 4);
+            let selection = group_obj::new_in(world, GroupKind::Selected, player, 0);
+            let expected = [1, 2, 3].map(|id| {
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mIsValid = true;
+                unit.rts.mUnitID = id;
+                unit.rts.mTileX = 2;
+                unit.rts.mTileY = 3;
+                world.units_mut().insert(unit, true).1
+            });
+            world.groups_mut().get_raw_mut(slot as u64).unwrap().units.extend(expected);
+            (slot, selection, expected)
+        });
+        let mut groups = GameGroups::for_owner(owner);
+        let accesses = || cell.1.load(std::sync::atomic::Ordering::Relaxed);
+        let start = accesses();
+        group_obj::select_saved_group(&mut groups, selection, slot, true);
+        // Clear and outline cleanup precede the batch of three additions.
+        assert_eq!(accesses() - start, 3);
+        owner.inspect(|world| {
+            assert_eq!(group_obj::units(world, selection), expected);
+            assert_eq!(group_obj::saved_group_of(world, selection as u64), slot as u64);
+        });
+    }
+
+    #[test]
     fn empty_slots_release_but_whole_selection_orders_survive() {
         use super::super::host::Formation;
         let cell = IsolatedOwner::new();
