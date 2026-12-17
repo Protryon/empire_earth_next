@@ -158,7 +158,7 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
         if usize::from(sector.id) != id
             || !(0..side).contains(&sector.center.x)
             || !(0..side).contains(&sector.center.y)
-            || lists.sub_sectors.is_empty()
+            || (size == 0 && lists.sub_sectors.is_empty())
             || lists.sub_sectors.windows(2).any(|w| w[0].id >= w[1].id)
             || lists
                 .neighbors
@@ -206,19 +206,34 @@ fn reciprocal_neighbors(world: &World, handle: u64) -> bool {
 }
 
 /// Storm-only maps omit the native sector geometry and sparse tile sets.
-/// For complete path maps the sets and column-major grid must agree exactly.
-fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<()> {
+/// The final native pass drops one or both column-major lookup grids.
+/// Query the same sector lists as gameplay in their absence, without
+/// emitting hull captures or persisting a newly populated cache.
+fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()> {
     let areas = world.areas();
     let subs = terrain.table(EeAStarCmTable::PathSubSectors);
-    let continents =
-        terrain.continent_ids.as_deref().filter(|c| c.len() == grid.len()).ok_or("missing continent grid")?;
+    if terrain.continent_ids.as_ref().is_some_and(|ids| ids.len() != map.grid_len()) {
+        return Err("invalid continent grid");
+    }
     let side = terrain.width as usize;
     let mut counts = vec![0; subs.len()];
     let paths = terrain.table(EeAStarCmTable::PathAreas);
     let mut path_counts = vec![0; paths.len()];
-    for (i, &id) in grid.iter().enumerate() {
+    for i in 0..map.grid_len() {
         let point = TilePoint { x: (i / side) as i32, y: (i % side) as i32 };
-        let handle = subs[usize::from(id)];
+        let id = terrain.sub_sector_id_at_in(world, point);
+        let continent_id =
+            terrain.continent_id_with_capture(world, point, crate::astar::area_ops::GeometryCapture::Suppressed);
+        if map.tile(i64::from(point.x), i64::from(point.y)).is_none() {
+            if id != 0 || continent_id != 0 {
+                return Err("off-map path membership");
+            }
+            continue;
+        }
+        let handle = terrain.sub_sector_of_id(id);
+        if handle == 0 {
+            return Err("missing playable sub-sector");
+        }
         if objects::inspect_sub_in(world, handle, |sub, tiles| {
             let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
             let continent = terrain.continent_of_id(sub.continent_id);
@@ -229,7 +244,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<
             }
             path_counts[usize::from(sub.path_area_id)] += 1;
             sub.sector == terrain.sector_at(point.x, point.y)
-                && sub.continent_id == continents[i]
+                && sub.continent_id == continent_id
                 && tiles.set.contains(point)
         }) != Some(true)
         {
@@ -282,10 +297,10 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let side = map.rts.mSize as u32;
     let sectors = terrain.table(EeAStarCmTable::PathSectors);
     let subs = terrain.table(EeAStarCmTable::PathSubSectors);
-    let grid = terrain.sub_sector_ids.as_deref().ok_or("missing sector grid")?;
+    let grid = terrain.sub_sector_ids.as_deref();
     if (terrain.width, terrain.height) != (side, side)
-        || grid.len() != map.grid_len()
-        || grid.iter().any(|&id| terrain.sub_sector_of_id(id) == 0)
+        || grid.is_some_and(|ids| ids.len() != map.grid_len())
+        || (terrain.sector_size == 0 && grid.is_none_or(|ids| ids.iter().any(|&id| terrain.sub_sector_of_id(id) == 0)))
         || subs.first() != Some(&0)
         || sectors.first() != Some(&0)
     {
@@ -317,7 +332,7 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
         }
     }
     if terrain.sector_size > 0 {
-        path_tiles(world, terrain, grid)?;
+        path_tiles(world, terrain, map)?;
     }
     let continents = terrain.table(EeAStarCmTable::Continents);
     if continents.len() < 2

@@ -38,9 +38,10 @@ pub struct Block {
 }
 
 impl Block {
-    fn points(self) -> Vec<TilePoint> {
+    fn points(self, side: i32, grid: &[u16]) -> Vec<TilePoint> {
         (self.x..self.x + self.width)
             .flat_map(|x| (self.y..self.y + self.height).map(move |y| TilePoint { x, y }))
+            .filter(|p| grid[(p.x * side + p.y) as usize] != 0)
             .collect()
     }
 }
@@ -48,17 +49,21 @@ impl Block {
 pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, corners: Option<[i32; 2]>) -> Vec<u8> {
     let count = side * side;
     assert_eq!(grid_ids.len(), count as usize);
+    // Zero marks an absent corner. Nonzero node IDs do not determine
+    // point membership, so tests can vary those independently.
+    let continent = Block { x: 0, y: 0, width: side, height: side, kind: 1 }.points(side, grid_ids);
     let mut out = b"CMRG".to_vec();
     words(&mut out, &[1, side, side]); // version, width, height
     let last_sub = if recycled { 3 } else { 2 };
     let next_path = if recycled { 5 } else { 3 };
     words(&mut out, &[0, 3, 0, next_path, last_sub, 0]); // state, serial, spare, next path, last sub, checksum
-    words(&mut out, &[2, 1, 1, 2, 0, count, 0, 0]); // region counters, tile counts, flag width
+    words(&mut out, &[2, 1, 1, 2, 0, continent.len() as i32, 0, 0]); // region counters, tile counts, flag width
     out.push(0); // clearing
     words(&mut out, &[0; 7]);
     words(&mut out, &[side, count, 1, 1, 5]); // sector side and area, columns, rows, region size
     out.push(0); // no transient tile values
-    for grid in [&vec![1u16; count as usize][..], grid_ids] {
+    let continents: Vec<_> = grid_ids.iter().map(|&id| u16::from(id != 0)).collect();
+    for grid in [&continents[..], grid_ids] {
         out.push(1);
         words(&mut out, &[count * 2]);
         out.extend(grid.iter().copied().flat_map(u16::to_ne_bytes));
@@ -68,7 +73,7 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
 
     words(&mut out, &[2]);
     out.push(0); // continent slot zero
-    area(&mut out, Table::Continents, 1, &Block { x: 0, y: 0, width: side, height: side, kind: 1 }.points());
+    area(&mut out, Table::Continents, 1, &continent);
     words(&mut out, &[0, 0, 0, 2, 1, 2]); // shore, chokes, forests, path IDs
     words(&mut out, &[0; 6]); // remaining five ID lists and neighbors
     words(&mut out, &[0; 7]); // counts
@@ -79,7 +84,7 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
     let paths = [(1, blocks[0]), (2, blocks[1])];
     for (id, block) in paths {
         let kind = block.kind;
-        area(&mut out, Table::PathAreas, id as u32 + 1, &block.points());
+        area(&mut out, Table::PathAreas, id as u32 + 1, &block.points(side, grid_ids));
         words(&mut out, &[1, 1, 1, id, kind, -1]); // sector list, continent, ID, kind, no wall
         words(&mut out, &[1, 0, 1, 0]); // surface, water, land, space
     }
@@ -98,11 +103,15 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, 
         let kind = block.kind;
         let other = 3 - id;
         let Block { x, y, width, height, .. } = block;
-        let tiles = width * height;
+        let points = block.points(side, grid_ids);
+        let tiles = points.len() as i32;
         words(&mut out, &[1, x, tiles, width]); // parent, offset, tile and column counts
-        for _ in 0..width {
+        for column in x..x + width {
+            let mut ys = (y..y + height).filter(|&row| grid_ids[(column * side + row) as usize] != 0);
+            let first = ys.next().unwrap();
+            let last = ys.next_back().unwrap_or(first);
             out.push(1);
-            words(&mut out, &[height, 1, y, y + height - 1]);
+            words(&mut out, &[last - first + 1, 1, first, last]);
         }
         // Reciprocal neighbor
         words(&mut out, &[1, other]);
