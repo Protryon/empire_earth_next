@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::units::cls_move::k::MV_GOAL_LOCATION;
+use crate::units::cls_move::path_toward;
 use crate::units::cls_move::tests::{Mock, MockGoal};
 
 impl CarrierHost for Mock {
@@ -42,7 +43,11 @@ impl CarrierHost for Mock {
     fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
         (unit != 0).then(|| (self.location(unit), 0.))
     }
-    fn deck_goal(&mut self, _unit: u64, deck: Ge3DPoint) {
+    fn land(&mut self, unit: u64, landing: Landing) {
+        let deck = landing.deck;
+        if let Some(o) = landing.route(|edit| self.install_route(unit, edit)) {
+            self.set_orientation(unit, o);
+        }
         self.say(format!("deck goal {} {} {}", deck.x, deck.y, deck.z));
     }
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
@@ -226,4 +231,31 @@ fn deck_update_never_moves_a_reused_goal_slot() {
         crate::units::location::movement_in(&world, other.to_raw()).location,
         EeUnitsLocationGoal::default().location
     );
+}
+
+#[test]
+fn braking_installs_the_stop_and_heading_before_requesting_a_new_goal() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (id, _) = map.take_next_tile(1.).unwrap();
+    map.set_grid_slot(1, 1, Some(id));
+    world.install_map(map);
+    let (key, plane) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().waypoints = Some(Box::default());
+    let deck = at(1.25, 1.75, 3.);
+    let mut center = GeTransformation::default();
+    center.m[0][0] = 1.;
+    center.m[1][1] = 1.;
+    center.m[0][1] = -1.;
+    center.m[1][0] = 1.;
+    center.m[2][2] = 1.;
+    let landing = Landing { center, deck, descent: None };
+    assert_eq!(landing.install(UnitStep::new(&mut world, plane, false)), Some(deck));
+    let plane = world.units().get(key).unwrap();
+    assert_eq!(plane.complex.mOrientation, center.orientation());
+    assert_eq!(plane.waypoints.as_deref().unwrap().front().unwrap().location, [1.25, 1.75, 4.]);
 }

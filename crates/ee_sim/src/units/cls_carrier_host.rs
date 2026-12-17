@@ -74,10 +74,8 @@ impl CarrierHost for ClsGame<'_> {
         })
         .flatten()
     }
-    fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint) {
-        if !super::step::UnitStep::for_owner(self.owner, unit, |step| step.move_deck_goal(deck)) {
-            cls_host::set_flight_goal(self.owner, unit, deck, false);
-        }
+    fn land(&mut self, unit: u64, landing: cr::Landing) {
+        super::cls_move_host::RoutePlan::Land(landing).apply(self.owner, unit);
     }
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
         cls_host::movement_goal(self.owner, unit).map(|(_, point)| point).unwrap_or_default()

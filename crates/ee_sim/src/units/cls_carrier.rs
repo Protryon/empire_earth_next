@@ -16,7 +16,7 @@
 // The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
-use crate::units::cls_move::{add_waypoint_at, path_toward, MoveHost};
+use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
@@ -69,9 +69,8 @@ pub trait CarrierHost: MoveHost {
     fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64);
     /// Aircraft without traffic control do not start the return path.
     fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)>;
-    /// the approach's move goal: the location goal's point set to `deck`, else a new location goal there (the
-    /// queue cleared first)
-    fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint);
+    /// Publish the waypoints, braking heading and goal for the same aircraft.
+    fn land(&mut self, unit: u64, landing: Landing);
     /// `EELocationGoalPoint(unit->GetGoal())`
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// Keep the starting position before assigning the airport. The route
@@ -149,50 +148,83 @@ pub(super) fn dock_point(center: &GeTransformation, tag: Option<Ge3DPoint>) -> G
 /// becomes the move goal.
 pub fn approach_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64, steep: bool) {
     let carrier = h.home_base(unit);
-    let mut position = h.path_input(unit).position;
-    let height = position.z;
+    let position = h.path_input(unit).position;
     h.drop_path(unit);
-    if h.tag(carrier, unit, 0).is_none() {
-        return;
-    }
+    let Some(mut deck) = h.tag(carrier, unit, 0) else { return };
     let FlightCommand { cruise, command, .. } = h.flight_command(cls, unit);
-    let deck;
-    if command != ACTION_BRAKE {
-        deck = h.tag(carrier, unit, 0).expect("tags");
-        let mut t = h.location(carrier);
-        set_position(&mut t, deck);
+    let descent = if command == ACTION_BRAKE {
+        deck = h.tag(carrier, unit, 2).expect("tags");
+        None
+    } else {
         let s = stats(h, unit);
-        let length = s.mMaxVelocity / s.mMaxAngularVelocity;
+        Some(Descent { position, cruise, steep, length: s.mMaxVelocity / s.mMaxAngularVelocity })
+    };
+    let center = h.location(carrier);
+    h.land(unit, Landing { center, deck, descent });
+}
+
+/// Braking uses the stop point and heading directly. A descent first
+/// follows the turn and glide legs, then continues to the carrier center.
+pub struct Landing {
+    center: GeTransformation,
+    deck: Ge3DPoint,
+    descent: Option<Descent>,
+}
+
+struct Descent {
+    position: Ge3DPoint,
+    cruise: f32,
+    steep: bool,
+    length: f32,
+}
+
+impl Landing {
+    fn route(self, mut install: impl FnMut(RouteEdit)) -> Option<GeOrientation> {
+        let Self { center, deck, descent } = self;
+        let mut flight = |from, to| install(RouteEdit::Flight { from, to, snap: true });
+        let Some(Descent { mut position, cruise, steep, length }) = descent else {
+            flight(None, deck);
+            return Some(center.orientation());
+        };
+        let height = position.z;
+        let mut t = center;
+        set_position(&mut t, deck);
         let count = um_ceil(length);
         let run = count as f32 * 1.5;
         let far = run / um_tan(LANDABLE_ANGLE) + run;
         let dx = position.x - (deck.x - far);
         if dx * dx + (position.y - deck.y) * (position.y - deck.y) <= count as f32 * 2.5 {
             let waypoint = at(deck.x, deck.y, cruise * 0.7);
-            path_toward(h, unit, position, waypoint, true);
+            flight(Some(position), waypoint);
             position = waypoint;
         }
         if steep || cruise <= height {
             let mut waypoint = t.apply_point(at(0.0, -far, 0.0));
             waypoint.z = cruise;
-            path_toward(h, unit, position, waypoint, true);
+            flight(Some(position), waypoint);
         }
         if steep || deck.z + (cruise - deck.z) * 0.3 <= height {
             let mut waypoint = t.apply_point(at(0.0, -run, 0.0));
             waypoint.z = deck.z + (cruise - deck.z) * 0.3;
-            add_waypoint_at(h, unit, waypoint.x, waypoint.y, waypoint.z, true);
+            flight(None, waypoint);
         }
-        add_waypoint_at(h, unit, deck.x, deck.y, deck.z, true);
-        let c = h.location(carrier);
-        add_waypoint_at(h, unit, c.x(), c.y(), c.z(), true);
-    } else {
-        // braking: the deck's stop point is tag point 2, and the plane takes the carrier's own heading
-        deck = h.tag(carrier, unit, 2).expect("tags");
-        add_waypoint_at(h, unit, deck.x, deck.y, deck.z, true);
-        let o = h.location(carrier).orientation();
-        h.set_orientation(unit, o);
+        flight(None, deck);
+        flight(None, at(center.x(), center.y(), center.z()));
+        None
     }
-    h.deck_goal(unit, deck);
+
+    /// A missing or recycled movement goal requires queue callbacks after
+    /// this edit. Never clear the queue with the world borrowed.
+    pub(super) fn install(self, mut step: super::step::UnitStep<'_>) -> Option<Ge3DPoint> {
+        let deck = self.deck;
+        let orientation = self.route(|edit| edit.install(&mut step));
+        if let Some(o) = orientation {
+            if let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                plane.complex.mOrientation = o;
+            }
+        }
+        (!step.move_deck_goal(deck)).then_some(deck)
+    }
 }
 
 /// `EEUnitClass::TakeOffFromCarrier(unit)`: on take-off, sits at the deck start (tag point 0) scaled by its height
