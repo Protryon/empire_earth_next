@@ -1,6 +1,6 @@
 //! Owned orders. Each goal belongs to exactly one queue. The current and active
 //! aliases can differ when an automatic waypoint leads the main queue.
-use super::{attacks::Attack, construction::Construction, gather::GatherOrder, Row, UnitArchive};
+use super::{attacks::Attack, construction::Construction, gather::GatherOrder, manifest::Manifest, Row, UnitArchive};
 use crate::combat::{
     goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
     goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
@@ -12,6 +12,7 @@ use crate::{
         build::GOAL_BUILD_REPAIR,
         gather::GOAL_GATHER,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
+        load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
     },
     world::{unit::UnitsById, Goal, GoalKind},
@@ -20,25 +21,32 @@ use crate::{
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Body {
     Location(EeUnitsLocationGoal),
     Attack(Attack),
     Gather(GatherOrder),
     Build(Construction),
+    Boarding(Manifest),
     Ground(GroundGoal),
     Heal { target: SavedUnitId, location: [u32; 3], elapsed: u32 },
 }
 
 impl Body {
-    fn targets(&self) -> [Option<SavedUnitId>; 2] {
-        match self {
+    fn targets(&self) -> impl Iterator<Item = Option<SavedUnitId>> + '_ {
+        let mut passengers: &[SavedUnitId] = &[];
+        let links = match self {
+            Self::Boarding(order) => {
+                passengers = &order.units;
+                [Some(order.container), None]
+            }
             Self::Location(_) | Self::Ground(_) => [None, None],
             Self::Heal { target, .. } => [Some(*target), None],
             Self::Attack(attack) => [Some(attack.target), None],
             Self::Gather(order) => order.links,
             Self::Build(order) => [Some(order.target), None],
-        }
+        };
+        links.into_iter().chain(passengers.iter().copied().map(Some))
     }
 }
 
@@ -170,6 +178,9 @@ impl QueuedGoals {
                             }
                             Body::Build(order)
                         }
+                        (GoalKind::Load(g), kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)) => {
+                            Body::Boarding(Manifest::capture(world, ids, kind, g)?)
+                        }
                         (GoalKind::Gather(g), GOAL_GATHER) => Body::Gather(GatherOrder::capture(world, ids, *g)?),
                         (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
                         (GoalKind::Heal(g), GOAL_HEAL_UNIT) => Body::Heal {
@@ -230,9 +241,13 @@ impl QueuedGoals {
             }
             let mut active = false;
             for (position, entry) in entries.iter().enumerate() {
-                for target in entry.body.targets().into_iter().flatten() {
+                for target in entry.body.targets().flatten() {
                     let row = archive.rows.get(&target).ok_or("missing order target")?;
-                    if target == unit || (!matches!(entry.body, Body::Gather(_)) && row.idle.is_none()) {
+                    // Both the carrier and each passenger may own their own
+                    // copy of the manifest, including a reference to themselves.
+                    if (target == unit && !matches!(entry.body, Body::Boarding(_)))
+                        || (!matches!(entry.body, Body::Gather(_)) && row.idle.is_none())
+                    {
                         return Err("unsupported goal target");
                     }
                 }
@@ -242,6 +257,10 @@ impl QueuedGoals {
                             return Err("invalid location goal");
                         }
                         goal.auto_waypoint
+                    }
+                    Body::Boarding(ref order) => {
+                        order.validate(unit, entry.base.kind)?;
+                        false
                     }
                     Body::Build(order) => {
                         order.validate()?;
@@ -279,10 +298,12 @@ impl QueuedGoals {
     pub(super) fn accepts(&self, previous: &Self) -> bool {
         previous.queues.iter().all(|(key, entries)| {
             self.queues.get(key).is_some_and(|saved| {
-                entries
-                    .iter()
-                    .map(|e| (e.base.id, e.base.kind, e.body.targets()))
-                    .eq(saved.iter().map(|e| (e.base.id, e.base.kind, e.body.targets())))
+                entries.len() == saved.len()
+                    && entries.iter().zip(saved).all(|(current, next)| {
+                        current.base.id == next.base.id
+                            && current.base.kind == next.base.kind
+                            && current.body.targets().eq(next.body.targets())
+                    })
             })
         })
     }
@@ -310,6 +331,9 @@ impl QueuedGoals {
                 let state = match entry.body {
                     Body::Location(g) => GoalKind::Location(g),
                     Body::Ground(g) => GoalKind::AttackGround(g),
+                    Body::Boarding(ref order) => {
+                        GoalKind::Load(order.bind(world, ids, base.kind, prior.is_none()).into())
+                    }
                     Body::Build(order) => GoalKind::Build(order.bind(world, ids, owner, prior.is_none())),
                     Body::Gather(order) => GoalKind::Gather(order.bind(world, ids, prior.is_none())),
                     Body::Heal { target, location, elapsed } => {
@@ -380,6 +404,7 @@ impl QueuedGoals {
                     }
                     Body::Gather(order) => order.write(f)?,
                     Body::Build(order) => order.write(f)?,
+                    Body::Boarding(ref order) => order.write(f)?,
                     Body::Ground(g) => {
                         for v in g.target {
                             f.write_u32(v)?;
@@ -451,6 +476,10 @@ impl QueuedGoals {
                             }),
                             flags,
                         )
+                    }
+                    GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON => {
+                        let (order, flags) = Manifest::read(f)?;
+                        (Body::Boarding(order), flags)
                     }
                     GOAL_BUILD_REPAIR => {
                         let (order, flags) = Construction::read(f)?;

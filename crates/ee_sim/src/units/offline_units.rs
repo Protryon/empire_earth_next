@@ -3,7 +3,8 @@
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle or running a supported ambient or land citizen action.
 //! Completed routes and owned queue timers are portable.
-//! Full archives support movement, attack-ground, attack-unit, healing, gathering and build/repair orders.
+//! Full archives support movement, attack-ground, attack-unit, healing, gathering,
+//! build/repair and pre-boarding transport and garrison orders.
 //! Pending searches, groups and attached effects remain unsupported.
 
 #[path = "offline_units/attacks.rs"]
@@ -12,6 +13,8 @@ mod attacks;
 mod construction;
 #[path = "offline_units/gather.rs"]
 mod gather;
+#[path = "offline_units/manifest.rs"]
+mod manifest;
 #[path = "offline_units/queued.rs"]
 mod queued;
 use queued::QueuedGoals;
