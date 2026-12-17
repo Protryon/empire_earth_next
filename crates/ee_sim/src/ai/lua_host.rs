@@ -1288,6 +1288,18 @@ impl LuaHost {
 
     /// Runs a job in lua_pcall with the budget; with `result`, converts the job's result into it.
     fn call(&mut self, job: &mut Job<'_>, result: Option<&mut Value>, what: &[u8]) -> bool {
+        // A callback may release the driver's last store reference. Pin the
+        // original arena above lua_pcall, never on a binding stack that a Lua
+        // error can skip. The VM itself retains only the weak command owner.
+        let _session = match &self.alloc.world {
+            Some((_, BindingOwner::Standalone(store))) => {
+                let Some(store) = store.upgrade() else {
+                    return self.fail(Status::NoState, b"closed Lua session".to_vec());
+                };
+                Some(store)
+            }
+            _ => None,
+        };
         self.error.clear();
         {
             let mut h = self.host_mut();
@@ -1676,7 +1688,7 @@ mod tests {
     }
 
     #[test]
-    fn standalone_vm_borrows_only_its_original_store_and_never_pins_it() {
+    fn standalone_vm_releases_its_original_store_after_a_budget_error() {
         use crate::world::game_hooks::WorldStore;
         use std::sync::Arc;
 
@@ -1704,6 +1716,37 @@ mod tests {
         with_bindings(script.ctx(), |_, token| {
             assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), None);
         });
+    }
+
+    #[test]
+    fn standalone_call_pins_its_store_until_return_but_never_between_jobs() {
+        use crate::world::game_hooks::WorldStore;
+        use std::{cell::Cell, sync::Arc};
+
+        let store = Arc::new(WorldStore::default());
+        let weak = Arc::downgrade(&store);
+        let mut gameplay = config(12);
+        gameplay.session = store.inspect(|world| world.ai_session().clone());
+        gameplay.world =
+            Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Standalone(weak.clone())));
+        let driver = RefCell::new(Some(store));
+        let alive = Rc::new(Cell::new(false));
+        let during_print = alive.clone();
+        let original = weak.clone();
+        gameplay.write = Some(Rc::new(move |_| {
+            drop(driver.take());
+            during_print.set(original.upgrade().is_some());
+        }));
+        let mut script = LuaHost::new(gameplay);
+        assert_eq!(weak.strong_count(), 1);
+        assert!(script.run(b"print('release')", c"run", &mut Value::Nil));
+        assert!(alive.get());
+        assert!(weak.upgrade().is_none());
+        let rng = script.rng_state();
+        assert!(!script.run(b"return ai.random(10)", c"closed", &mut Value::Nil));
+        assert_eq!(script.status(), Status::NoState);
+        assert_eq!(script.error(), b"closed Lua session");
+        assert_eq!(script.rng_state(), rng);
     }
 
     #[test]
