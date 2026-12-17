@@ -384,9 +384,9 @@ fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
 #[test]
 fn one_tile_load_registers_both_images_on_the_supplied_world() {
     use crate::world::restore::Restorable;
-    use ee_base::fs::{spec::MemoryFile, EeFsMemFile, FileHandle};
+    use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
     let data = [0, 17, 0, 0, 0, 3, 0, 0, 0, 0, 41, 0, 0, 0, 2, 0, 0, 0];
-    let mut file = MemoryFile::new(EeFsMemFile::over(Box::new(data), 64, false));
+    let mut file = MemoryFile::new(MemoryBuffer::over(Box::new(data), 64, false));
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.reserve_tiles(1);

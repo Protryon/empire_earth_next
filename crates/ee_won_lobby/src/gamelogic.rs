@@ -531,8 +531,8 @@ pub(crate) fn game_lobbycpp_host(
             let addr = modelobj::shell_get(a, EeWonModelField::GameAddress) as *const EeWonIpAddr;
             // SAFETY: `addr` is live, `in_c` is `AuthContext*`, `in_b` is socket
             let op_ptr = unsafe {
-                let six = ee_won_ipaddr_six(addr) as *const u8;
-                let host = ee_won_hostop_peerauth(six, true);
+                let six = ee_won_ipaddr_six(addr);
+                let host = ee_won_hostop_peerauth(six.as_ptr(), true);
                 ee_won_netmade_host_op_init(
                     host,
                     EeWonHostInit::PeerAuth,

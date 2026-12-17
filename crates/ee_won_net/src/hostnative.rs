@@ -194,10 +194,7 @@ pub(crate) fn answer(file: &OpFile, code: i32, n: [i64; 2], data: &[u8]) -> Opti
         EE_WON_HOST_RESOLVE => {
             let mut a = crate::ipobj::EeWonIpAddr::default();
             let ok = a.set_with_default_port(data, n[0] as u16);
-            let mut six = [0u8; 6];
-            six[..2].copy_from_slice(&a.sa.mPort.to_ne_bytes());
-            six[2..].copy_from_slice(&a.sa.mAddress.to_ne_bytes());
-            Some(Reply { obj: Obj::none(), num: i64::from(ok), addr: six, bytes: None })
+            Some(Reply { obj: Obj::none(), num: i64::from(ok), addr: a.six(), bytes: None })
         }
         EE_WON_HOST_FILE_OPEN => num(i64::from(file.open(data))),
         EE_WON_HOST_FILE_READ => bytes(file.read(n[0])),

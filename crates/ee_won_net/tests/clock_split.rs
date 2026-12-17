@@ -30,7 +30,7 @@ fn won_clocks_and_signal_waits_ignore_time_factor() {
     // 2. WON thread signal wait ignores 100x factor: 100 real ms stays ~100 real ms (not 1 ms).
     let thread = EeWonThread::new(EeWonThreadBody { run: None, destroy: None, context: null_mut() });
     let t = Instant::now();
-    assert!(!thread.wait_signal(100));
+    assert!(!thread.wait_signal(Some(Duration::from_millis(100))));
     let elapsed = t.elapsed();
     assert!(
         elapsed >= Duration::from_millis(80) && elapsed < Duration::from_millis(1_500),
@@ -40,7 +40,7 @@ fn won_clocks_and_signal_waits_ignore_time_factor() {
     // 3. Signalled event still wakes immediately.
     thread.signal();
     let t = Instant::now();
-    assert!(thread.wait_signal(10_000));
+    assert!(thread.wait_signal(Some(Duration::from_secs(10))));
     assert!(t.elapsed() < Duration::from_millis(500));
 
     assert!(ee_base::plat_core::time::set_time_factor(1, 1));

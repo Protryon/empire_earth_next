@@ -310,18 +310,6 @@ mod stubs {
         unreachable!("CxSetColor: no C++ in the tests")
     }
 
-    pub(crate) fn file_open_read(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileOpenRead: no C++ in the tests")
-    }
-
-    pub(crate) fn file_close(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileClose: no C++ in the tests")
-    }
-
-    pub(crate) fn file_read_u_long(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileReadULong: no C++ in the tests")
-    }
-
     pub(crate) fn cx_max_velocity_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("CxMaxVelocity: no C++ in the tests")
     }
@@ -375,9 +363,6 @@ mod imp {
     use ee_sim::units::uu_ffi::compute_sound_in;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
-
-    /// `kFileAccessRead` (rust/base/lle_enums.h)
-    const FILE_ACCESS_READ: u32 = 1;
 
     fn v(p: P) -> *mut c_void {
         p as *mut c_void
@@ -1253,33 +1238,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `FileOpenRead`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_base::fs::FileHandle::from_raw(p as usize).open(FILE_ACCESS_READ);
-        0
-    }
-
-    /// `FileClose`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_base::fs::FileHandle::from_raw(p as usize).close();
-        0
-    }
-
-    /// `FileReadULong`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live out value the caller passed
-        ee_base::fs::FsFile::read_u32(
-            &mut ee_base::fs::FileHandle::from_raw(p as usize),
-            super::super::records::at_head_mut::<u32>(a[0] as usize, 0),
-        ) as i64
     }
 
     /// `CxMaxVelocity`.

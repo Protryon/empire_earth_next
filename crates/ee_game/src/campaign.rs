@@ -3,13 +3,14 @@
 //! (`Users\<player>\<campaign><checksum>.ssa`), and the civilization a campaign scenario starts with.
 
 use ee_base::fs::path_obj::FsPath;
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
+use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::ustring::UString;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 use std::sync::Mutex;
 
 use crate::gamecpp::wstr::WStr;
+use ee_base::fs::ResultCode as _;
 
 /// Campaign file and game operations. String and output arguments live only for the call.
 #[derive(Debug)]
@@ -166,7 +167,7 @@ pub struct EeCampaignProgress {
 fn get_tag(archive: P, name: &[u8], value: &mut Vec<u8>) -> i32 {
     crate::screens::file_archive::with(archive, |file| {
         let Some(text) = file.get_tag(list_name(name)) else {
-            return ee_base::fs::status::NOT_FOUND;
+            return ee_base::fs::Error::NotFound.code();
         };
         value.clear();
         value.extend_from_slice(list_name(text));
@@ -191,7 +192,7 @@ fn add_user_directory(path: &mut FsPath, user: &[u8]) {
 /// The file `name` on `path`, as a handle the caller frees (`O::SpecDelete`); the path's status when missing.
 pub(crate) fn path_find_file(path: &FsPath, name: &CStr) -> Result<P, i32> {
     let name = UString::from_bytes(name.to_bytes());
-    path.find_file(&name, &mut TempSpec::startup().0).map(|file| file.into_handle().raw())
+    path.find_file(&name, &mut TempSpec::startup().0).map(|file| file.into_handle().raw()).map_err(|e| e.code())
 }
 
 /// A found file's handle and `ERROR_OK`, or no file and the search's status.
@@ -204,14 +205,14 @@ fn split_found(found: Result<P, i32>) -> (P, i32) {
 
 /// Match FSArchive::FindFile's case conversion. The returned file owns
 /// the decompressed bytes, even after the archive is closed.
-fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::EeFsMemFile, i32> {
+fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::MemoryBuffer, i32> {
     let mut lower = UString::from_bytes(name.to_bytes());
     lower.change_case(false);
-    let (result, member) = crate::screens::file_archive::with(archive, |a| a.find_member(lower.bytes()));
-    if result != ERROR_OK {
-        return Err(result);
+    match crate::screens::file_archive::with(archive, |a| a.find_member(lower.bytes())) {
+        None => Err(ee_base::fs::Error::NotFound.code()),
+        Some((member, Ok(()))) => Ok(member),
+        Some((_, Err(e))) => Err(e.code()),
     }
-    member.ok_or(ee_base::fs::status::NOT_FOUND)
 }
 
 /// Hold each record through archive creation. Only the path up to the first
@@ -220,20 +221,19 @@ fn archive_names<'a>(names: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<UStrin
     names.into_iter().map(|s| UString::from_bytes(list_name(s))).collect()
 }
 
-fn create_archive<'a>(archive: P, directory: &EeFsSpec, names: impl IntoIterator<Item = &'a Vec<u8>>) -> i32 {
+fn create_archive<'a>(archive: P, directory: &FileSpec, names: impl IntoIterator<Item = &'a Vec<u8>>) -> i32 {
     let owners = archive_names(names);
-    crate::screens::file_archive::with(archive, |a| a.create_list(directory, &owners, 0x1000))
+    crate::screens::file_archive::with(archive, |a| a.create_list(directory, &owners, 0x1000)).code()
 }
 
 fn read_scenario_line(file: &mut dyn ee_base::fs::FsFile) -> Option<Vec<u8>> {
     let mut line = UString::from_bytes(b"");
-    let status = line.load(file);
-    (status == ERROR_OK).then(|| line.bytes().to_vec())
+    line.load(file).is_ok().then(|| line.bytes().to_vec())
 }
 
 fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> i32 {
     let line = UString::from_bytes(list_name(name));
-    line.save(file)
+    line.save(file).code()
 }
 
 fn user_file(user: &[u8], tail: &[&[u8]]) -> Vec<u8> {
@@ -297,7 +297,7 @@ impl EeCampaignProgress {
                         continue;
                     }
                     let destination = c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]));
-                    result = ee_base::fs::ffi::mem_copy_disk(&mut memory, &destination, false);
+                    result = memory.copy_to_disk(&destination, false).code();
                     if result != ERROR_OK {
                         break;
                     }
@@ -366,7 +366,7 @@ impl EeCampaignProgress {
                             Ok(mut memory) => {
                                 let destination =
                                     c_string(&user_file(user, &[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]));
-                                result = ee_base::fs::ffi::mem_copy_disk(&mut memory, &destination, false);
+                                result = memory.copy_to_disk(&destination, false).code();
                                 if result == ERROR_OK {
                                     extracted = true;
                                     result = h(O::ApplyCivilization(owner, &c_string(&key)), 0) as i32;
@@ -943,8 +943,10 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
         let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
-        let loaded =
-            crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
+        let loaded = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(
+            header as *mut c_void,
+            ee_base::fs::FileHandle::from_raw(spec),
+        );
         if loaded == ERROR_OK {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = crate::gamecpp::persist_parts::hdr_media(header, |src| {
@@ -1203,7 +1205,7 @@ mod tests {
             file.set_tag(TAG_AUTHOR_NAME, b"Author");
         });
         let mut previous = b"prior tag".to_vec();
-        assert_eq!(get_tag(archive, b"absent", &mut previous), ee_base::fs::status::NOT_FOUND);
+        assert_eq!(get_tag(archive, b"absent", &mut previous), ee_base::fs::Error::NotFound.code());
         assert_eq!(previous, b"prior tag");
         assert!(!load_tags(id, archive));
         assert!(field_text(id, Field::RequiredCiv).is_empty());
@@ -1282,7 +1284,7 @@ mod tests {
         directory.0.directory.assign_bytes(folder);
         let mut search = FsPath::default();
         search.add_directory(&directory.0, true);
-        assert_eq!(path_find_file(&search, c"missing.civ"), Err(ee_base::fs::status::NOT_FOUND));
+        assert_eq!(path_find_file(&search, c"missing.civ"), Err(ee_base::fs::Error::NotFound.code()));
         let found = path_find_file(&search, c"start.civ").expect("found");
         assert_ne!(found, 0);
         ee_base::fs::FileHandle::from_raw(found).free();
@@ -1291,8 +1293,8 @@ mod tests {
         target.0.file.assign_bytes(b"progress.ssa");
         let archive = file_archive::create(Some(&target.0));
         assert_eq!(create_archive(archive, &directory.0, &[b"start.civ".to_vec()]), ERROR_OK);
-        assert_eq!(file_archive::with(archive, |file| file.open()), ERROR_OK);
-        assert_eq!(archive_member(archive, c"missing.civ").err(), Some(ee_base::fs::status::NOT_FOUND));
+        assert_eq!(file_archive::with(archive, |file| file.open()), Ok(()));
+        assert_eq!(archive_member(archive, c"missing.civ").err(), Some(ee_base::fs::Error::NotFound.code()));
         let member = archive_member(archive, c"START.CIV").unwrap();
         file_archive::delete(archive);
         std::fs::remove_dir_all(root).unwrap();
@@ -1312,13 +1314,13 @@ mod tests {
 
     #[test]
     fn scenario_lines_round_trip_and_ignore_an_incomplete_last_record() {
-        let mut file = ee_base::fs::EeFsMemFile::new(8, true, 1);
+        let mut file = ee_base::fs::MemoryBuffer::new(8, true, 1);
         for name in ["灯台.scn", "two.scn\0tail", ""] {
             assert_eq!(write_scenario_line(&mut file, name.as_bytes()), ERROR_OK);
         }
         // Four bytes promised, only two present.
-        assert_eq!(file.write(&[4, 0, 0, 0, b'x', b'y']), (ERROR_OK, 6));
-        assert_eq!(file.set_position(0, 0), ERROR_OK);
+        assert_eq!(file.write(&[4, 0, 0, 0, b'x', b'y']), Ok(6));
+        assert_eq!(file.set_position(0, 0), Ok(()));
         for name in ["灯台.scn", "two.scn", ""] {
             assert_eq!(read_scenario_line(&mut file).as_deref(), Some(name.as_bytes()));
         }

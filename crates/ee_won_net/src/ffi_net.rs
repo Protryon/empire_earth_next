@@ -1,6 +1,6 @@
 //! The C ABI of WON's network layer for the C++ forwarders: WONStatusToString, NetStats, IPAddr, AsyncSocket's core
 //! and the socket ops' algorithms. Addresses cross as (address, port), both in network byte order (a
-//! `SockAddrIn`'s `mAddress` and `mPort`). Statuses are `long` (the C++ `WONStatus`).
+//! `sockaddr_in`'s `sin_addr` and `sin_port`). Statuses are `long` (the C++ `WONStatus`).
 
 use crate::ipaddr;
 use crate::ops;
