@@ -122,6 +122,7 @@ pub use batch::RestoredBatch;
 mod checkpoint;
 #[path = "offline_group_routes.rs"]
 mod group_routes;
+pub(crate) use group_routes::GroupRoutes;
 #[path = "offline_sections.rs"]
 mod sections;
 

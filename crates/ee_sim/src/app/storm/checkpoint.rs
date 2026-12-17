@@ -8,9 +8,25 @@ use super::archive::{load_footprint, save_footprint, StormRecord};
 use super::{is_rain, is_snow, StormSchedule, StormState};
 use crate::astar::{pm, request, world_view::search_terrain};
 use crate::records::EeEnvironmentFields;
+#[cfg(not(test))]
+use crate::units::tick_driver::offline::GroupRoutes;
 use crate::world::game_hooks::WorldStore;
 use ee_base::fs::{field_io::FileFieldIo, Error, FsFile, FsWrite, MemoryBuffer, Result};
 use requests::External;
+
+enum RequestOwners {
+    Storms,
+    External,
+    #[cfg(not(test))]
+    Groups(GroupRoutes),
+}
+
+impl RequestOwners {
+    fn needs_world(&self) -> bool {
+        !matches!(self, Self::Storms | Self::External)
+    }
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 
 impl StormSchedule {
@@ -148,7 +164,7 @@ impl StormSchedule {
     /// clock installed. The storm limit is a map setting outside the archive.
     /// Only a complete, validated list can become active.
     pub fn restore_checkpoint(store: &WorldStore, manager: usize, max_storms: i32, bytes: &[u8]) -> Result<Self> {
-        Self::restore(store, manager, max_storms, bytes, false).map(|(schedule, _)| schedule)
+        Self::restore(store, manager, max_storms, bytes, RequestOwners::Storms).map(|(schedule, _)| schedule)
     }
 
     /// Restore the shared graph queue and return one owned request handle
@@ -160,7 +176,7 @@ impl StormSchedule {
         max_storms: i32,
         bytes: &[u8],
     ) -> Result<(Self, BTreeMap<u32, u64>)> {
-        Self::restore(store, manager, max_storms, bytes, true)
+        Self::restore(store, manager, max_storms, bytes, RequestOwners::External)
     }
 
     fn restore(
@@ -168,7 +184,7 @@ impl StormSchedule {
         manager: usize,
         max_storms: i32,
         bytes: &[u8],
-        external: bool,
+        owners: RequestOwners,
     ) -> Result<(Self, BTreeMap<u32, u64>)> {
         if manager == 0 {
             return Err(Error::Failed);
@@ -221,14 +237,14 @@ impl StormSchedule {
         let continuation = if file.position() as usize == bytes.len() {
             None
         } else {
-            let block = Continuation::read(&mut file, external)?;
+            let block = Continuation::read(&mut file, !matches!(owners, RequestOwners::Storms))?;
             if file.position() as usize != bytes.len() {
                 return Err(Error::Failed);
             }
             Some(block)
         };
         let weather = WeatherRestore { schedule, manager, enabled, last };
-        let restored = restore_routes(store, Some(weather), records, continuation, land)?;
+        let restored = restore_routes(store, Some(weather), records, continuation, land, owners)?;
         Ok((schedule, restored))
     }
 }
@@ -249,6 +265,7 @@ fn restore_routes(
     mut records: Vec<StormRecord>,
     continuation: Option<Continuation>,
     land: Option<&[u8]>,
+    owners: RequestOwners,
 ) -> Result<BTreeMap<u32, u64>> {
     let shared = store.shared();
     let publish = |records: &mut Vec<StormRecord>| {
@@ -268,6 +285,9 @@ fn restore_routes(
             })
     };
     let mut restored = BTreeMap::new();
+    let needs_world = owners.needs_world();
+    #[cfg(not(test))]
+    let mut owners = Some(owners);
     let mut phase = Routes::Validate(continuation);
     let result = loop {
         let step = store.update(|world| -> Result<_> {
@@ -276,6 +296,19 @@ fn restore_routes(
                     weather.schedule.validate(world, &records)?;
                 }
                 let searches = validate_queue(world, block)?;
+                #[cfg(not(test))]
+                if let Some(RequestOwners::Groups(groups)) = &owners {
+                    let keys = searches
+                        .iter()
+                        .filter_map(|search| match search {
+                            Search::External(route) => Some(route.key),
+                            Search::Weather { .. } => None,
+                        })
+                        .collect();
+                    if !groups.accepts(world, &keys) {
+                        return Err(Error::Failed);
+                    }
+                }
                 if !searches.is_empty() || records.iter().any(|r| r.state.fields.mState == 2) {
                     // Reject invalid land data before graph requests consume
                     // IDs or emit captures. Those requests can reenter.
@@ -292,6 +325,13 @@ fn restore_routes(
             if let Some(queue) = queue {
                 queue.install(world);
             }
+            // No consumer can see a restored queue before its request
+            // owners have been attached to the same world.
+            #[cfg(not(test))]
+            if let Some(RequestOwners::Groups(groups)) = owners.take() {
+                groups.install(world, &restored).map_err(|_| Error::Failed)?;
+                restored.clear();
+            }
             Ok(None)
         });
         match step {
@@ -301,10 +341,10 @@ fn restore_routes(
                 if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored) {
                     break Err(error);
                 }
-                if land.is_none() {
+                if land.is_none() && !needs_world {
                     break publish(&mut records);
                 }
-                phase = Routes::PublishLand;
+                phase = Routes::Publish;
             }
         }
     };
@@ -317,7 +357,7 @@ fn restore_routes(
 
 enum Routes {
     Validate(Option<Continuation>),
-    PublishLand,
+    Publish,
 }
 
 fn validate_queue(world: &crate::World, continuation: Option<Continuation>) -> Result<Vec<Search>> {
@@ -545,12 +585,35 @@ impl StormSchedule {
         Ok(file.contents().to_vec())
     }
 
-    pub(crate) fn restore_group_queue(store: &WorldStore, bytes: &[u8], land: &[u8]) -> Result<BTreeMap<u32, u64>> {
+    pub(crate) fn restore_with_groups(
+        store: &WorldStore,
+        manager: usize,
+        limit: i32,
+        bytes: &[u8],
+        groups: GroupRoutes,
+    ) -> Result<Self> {
+        Self::restore(store, manager, limit, bytes, RequestOwners::Groups(groups)).map(|(schedule, _)| schedule)
+    }
+
+    pub(crate) fn restore_group_queue(
+        store: &WorldStore,
+        bytes: &[u8],
+        land: &[u8],
+        groups: GroupRoutes,
+    ) -> Result<()> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let block = Continuation::read(&mut file, true)?;
         if file.position() as usize != bytes.len() {
             return Err(Error::Failed);
         }
-        restore_routes(store, None, Vec::new(), Some(block), (!land.is_empty()).then_some(land))
+        restore_routes(
+            store,
+            None,
+            Vec::new(),
+            Some(block),
+            (!land.is_empty()).then_some(land),
+            RequestOwners::Groups(groups),
+        )
+        .map(|_| ())
     }
 }

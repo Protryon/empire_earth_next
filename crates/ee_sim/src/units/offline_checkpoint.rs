@@ -182,34 +182,22 @@ impl Server {
         if store.shared().clock.saved().mAreaEffectsClock.to_bits() != phase {
             return Err("inconsistent area clock");
         }
-        let (weather, handles) = if let Some((manager, limit)) = weather {
-            let (schedule, handles) = if groups.is_some() {
-                StormSchedule::restore_checkpoint_with_requests(store, manager, limit, routes)
+        let weather = if let Some((manager, limit)) = weather {
+            let schedule = if let Some(groups) = groups {
+                StormSchedule::restore_with_groups(store, manager, limit, routes, groups)
                     .map_err(|_| "invalid mixed group queue")?
             } else {
-                (
-                    StormSchedule::restore_checkpoint(store, manager, limit, routes)
-                        .map_err(|_| "invalid weather archive")?,
-                    Default::default(),
-                )
+                StormSchedule::restore_checkpoint(store, manager, limit, routes)
+                    .map_err(|_| "invalid weather archive")?
             };
-            (Some(WeatherManager::Installed { manager, schedule }), handles)
+            Some(WeatherManager::Installed { manager, schedule })
         } else {
-            let handles = graph
-                .map(|bytes| StormSchedule::restore_group_queue(store, bytes, routes))
-                .transpose()
-                .map_err(|_| "invalid group path queue")?
-                .unwrap_or_default();
-            (deadline.map(|deadline| WeatherManager::ClockOnly { deadline }), handles)
-        };
-        if let Some(groups) = groups {
-            if let Err(error) = store.update(|w| groups.install(w, &handles)) {
-                for h in handles.into_values() {
-                    crate::astar::request::cancel_and_release(store, h);
-                }
-                return Err(error);
+            if let Some(groups) = groups {
+                StormSchedule::restore_group_queue(store, graph.expect("group continuation"), routes, groups)
+                    .map_err(|_| "invalid group path queue")?;
             }
-        }
+            deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
+        };
         Ok(Self { cursor, time_of_day, yaw, weather })
     }
 }
