@@ -303,17 +303,11 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     if let Some((at, catalog)) = tower {
         h.play_tower(at, &catalog);
     }
-    let Some(step) = h.conversion_step(unit, class, target, warn) else { return };
-    let o = step.trace.conversion(&step.input);
-    let time = o.timer;
-    if o.due != 0 {
-        if step.random.generate() <= o.threshold && convert_target(h, class, unit, target, convert) {
-            return;
-        }
-        h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
-    } else {
-        h.edit_unit(unit, UnitEdit::WorkTimer(time as i32));
+    let Some(attempt) = h.conversion_step(unit, class, target, warn) else { return };
+    if attempt.success && convert_target(h, class, unit, target, convert) {
+        return;
     }
+    h.edit_unit(unit, UnitEdit::WorkTimer(attempt.timer));
 }
 
 /// `BasicPriestConvertTarget(unit, target)`: the target converted to the priest's player (with area conversion,
@@ -488,7 +482,6 @@ impl ConversionEffects {
 /// Everything needed to run and trace one attempt after releasing the world.
 struct ConversionStep {
     input: EeCombatConversionIn,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
     trace: FormulaTrace,
 }
 
@@ -497,7 +490,22 @@ fn has_adaptation(world: &crate::World, player: &crate::world::Player) -> bool {
     crate::tech::civ::has_power(&world.data.rules, player.civilization.mPurchasedUpgrades.as_slice(), power)
 }
 
+struct ConversionAttempt {
+    success: bool,
+    // Applied on a miss, when no draw is due, or when the target disappears after a hit.
+    timer: i32,
+}
+
 impl ConversionStep {
+    fn resolve(self, draw: impl FnOnce() -> f32) -> ConversionAttempt {
+        let o = self.trace.conversion(&self.input);
+        if o.due == 0 {
+            ConversionAttempt { success: false, timer: o.timer }
+        } else {
+            ConversionAttempt { success: draw() <= o.threshold, timer: o.miss_timer }
+        }
+    }
+
     fn prepare(source: super::unit_queries::Target<'_>, target: u64) -> Option<Self> {
         use crate::units::cu_records::{FloatField, RecordQuery};
         use crate::units::unit_queries::UnitQueries;
@@ -539,7 +547,7 @@ impl ConversionStep {
             rate: source.stats().map_or(0., |s| s.mConversionRate),
             factor: other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor),
         };
-        Some(Self { input, random: world.shared.random.clone(), trace: FormulaTrace::for_session(&world.shared) })
+        Some(Self { input, trace: FormulaTrace::for_session(&world.shared) })
     }
 }
 
@@ -563,7 +571,7 @@ trait ConversionHost: UcHost {
     fn release(&mut self, unit: u64);
     fn clear_goals(&mut self, unit: u64);
     fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64>;
-    fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep>;
+    fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionAttempt>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
     fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> ConversionProgress;
@@ -997,7 +1005,7 @@ pub mod game {
         fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64> {
             finish_conversion(&mut self.records, priest, target)
         }
-        fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep> {
+        fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionAttempt> {
             use crate::units::player_events::{EventBatch, UnitAlert};
             use std::ops::ControlFlow::{Break, Continue};
             let queries = crate::units::unit_queries::UnitQueries { unit, class };
@@ -1012,11 +1020,14 @@ pub mod game {
                             return Continue(boundary);
                         }
                     }
-                    Break(ConversionStep::prepare(queries.resolve(world), target))
+                    Break(
+                        ConversionStep::prepare(queries.resolve(world), target)
+                            .map(|step| (step, world.shared.random.clone())),
+                    )
                 });
                 match result {
                     Continue(boundary) => boundary.deliver(self.records.owner),
-                    Break(step) => return step,
+                    Break(step) => return step.map(|(step, random)| step.resolve(|| random.generate())),
                 }
             }
         }
