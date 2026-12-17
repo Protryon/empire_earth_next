@@ -48195,6 +48195,28 @@ when it answers one.
 - A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
   only a strong count, so allow it at that one function and say why.
 
+
+
+## Borrowing players and gWorld's records from their owners (p0-gamecpp, 2026-12-16)
+
+`at_head_mut<'a, T>(handle, offset)` let every caller pick the type and the lifetime. Rewriting
+its callers into closures over the owner (`with_player_mut(pl, |p| ..)`) raised three problems:
+
+- A closure argument that itself borrows the World (`p.x = other_player_value(..)`) panics on the
+  `RefCell`. Hoist every value that contains a call out of the closure first; the rewriter did this
+  for any value with `(`, `[` or a record name.
+- A method on a moved non-`Copy` field after the closure (`.len()`, `.iter()`, `.clone_from(..)`)
+  no longer compiles: move the method into the closure.
+- Presentation code (minimap, picker, render views) runs inside World borrows or draw passes where a
+  second `inspect` would panic. Give it one audited by-value read (`presented_player`), not a
+  reference.
+
+A lock with a per-thread held count (-1 writer, n readers) turns a nested access inside a writer into
+a panic instead of aliasing; one such `RecordLock` per record keeps unrelated records independent.
+
+Before counting a merge's diff against `origin/rust`, check that `origin/rust` has not moved since
+the merge: a later fetch makes the other lanes' new work look like reverts in your diff.
+
 ## R4 gfx lane round 4: effect entries by enum, effect calls as methods (r4-gfx, 2026-12-17)
 
 - The census's `crust_untyped_fns` counts any function with three or more plain-integer parameters. Swapping

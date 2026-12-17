@@ -589,7 +589,7 @@ pub(crate) fn terrain_preview_name(t: P) -> Option<String> {
     if class == 0 {
         return None;
     }
-    let button = super::records::uc_links(class).mButton.raw();
+    let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton).raw();
     if button == 0 {
         return None;
     }

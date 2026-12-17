@@ -658,7 +658,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     super::world::clear_g_world(owner);
     crate::gamecpp::sim_calls::game_state_clear(owner);
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
-    crate::gamecpp::records::g_fields().mGameScreenActive = false;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mGameScreenActive = false);
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
@@ -1082,7 +1082,7 @@ fn load_world(f: FileHandle) -> i32 {
         ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
     )
     .mFloatValue;
-    super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
+    crate::gamecpp::records::edit_state(super::global_objects::gGameState.as_mut_ptr() as P, |r| r.mGameSpeed = speed);
     res as i32
 }
 fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture::Recording, f: FileHandle) -> i32 {
@@ -1398,9 +1398,9 @@ pub fn ee_gamecpp_startup_game_objects(
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
-    super::options::set_defaults(cell, super::records::lobby_options_ptr() as *mut c_void, &generators);
+    super::options::set_defaults(cell, super::records::lobby_options_ptr(), &generators);
     let world = super::records::world_options_ptr(super::records::g_world());
-    super::options::set_defaults(cell, world as *mut c_void, &generators);
+    super::options::set_defaults(cell, world, &generators);
     super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds();

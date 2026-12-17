@@ -145,11 +145,8 @@ pub(crate) fn tile_terrain_type(t: P) -> i32 {
 /// Keep the visibility word and its player's override together when a caller
 /// needs both thresholds. A visibility of one is visible but not explored.
 pub(crate) fn player_tile_sight(tile: P, player: P) -> (u32, bool) {
-    let (id, all) = {
-        let r = super::records::pl_rts_mut(player);
-        (r.mPlayerID as usize, r.mSeesAll)
-    };
-    (tile_visibility(tile, id), all)
+    let r = super::records::presented_player(player).rts;
+    (tile_visibility(tile, r.mPlayerID as usize), r.mSeesAll)
 }
 
 /// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
@@ -161,8 +158,8 @@ pub(crate) fn tile_visible_to(t: P, player: P) -> bool {
 
 /// `player->IsAlly(other)`: the same player, or not its enemy.
 pub(crate) fn player_is_ally(player: P, other: P) -> bool {
-    other == player
-        || super::records::pl_saved_mut(player).mEnemies[super::records::pl_rts_mut(other).mPlayerID as usize] == 0
+    use super::records::presented_player;
+    other == player || presented_player(player).saved.mEnemies[presented_player(other).rts.mPlayerID as usize] == 0
 }
 
 /// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.

@@ -209,20 +209,14 @@ impl GameOptionsM {
     }
 }
 
-/// The registered `gWorld` storage is initialized as a `WorldM` at startup.
-/// Limit each access to a single local operation on the requested member.
-fn with_world_record<R>(apply: impl FnOnce(&mut WorldM) -> R) -> R {
-    apply(super::records::at_head_mut::<WorldM>(super::records::g_world(), 0))
-}
-
 /// Access one options record while its owner is live. The callback must
 /// finish the local edit before calling back into the world.
 pub(crate) fn with_world_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    with_world_record(|world| apply(&mut world.mGameOptions))
+    edit_options_record(world_member::<u8>(offset_of!(WorldM, mGameOptions)) as usize, 0, apply)
 }
 
 pub(crate) fn with_lobby_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    with_world_record(|world| apply(&mut world.mLobbyOptions))
+    edit_options_record(world_member::<u8>(offset_of!(WorldM, mLobbyOptions)) as usize, 0, apply)
 }
 
 /// `EEGameSettings` (ee/EEGamePreferences.h): the plain members' base, the options, the strings.
@@ -357,57 +351,96 @@ pub fn settings_addr() -> usize {
 
 // ---- the settings' plain members: gGamePreferences owns them; shared reads, one scoped writer
 
-/// The borrow state of gGamePreferences.mSettings' plain members (the data stays in the storage, where the
-/// string and option slots around it live). The lock keeps threads apart (tests run in parallel); the
-/// thread's count below catches re-entry, which the lock alone would turn into a deadlock.
-static SETTINGS_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-thread_local! {
-    /// This thread's live access to the settings: 0 none, n > 0 shared reads, -1 the mutable one.
-    static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+/// The borrow state of one plain record inside a process-lifetime object (the data stays in the object's storage,
+/// where the members around it live). The lock keeps threads apart; the thread's count catches re-entry, which the
+/// lock alone would turn into a deadlock: a read nested in a write, or any access nested in a write, panics.
+pub(crate) struct RecordLock {
+    name: &'static str,
+    lock: std::sync::RwLock<()>,
+    /// This thread's live access: 0 none, n > 0 shared reads, -1 the mutable one.
+    held: &'static std::thread::LocalKey<core::cell::Cell<isize>>,
 }
 
-/// One live access (a RefCell borrow that also excludes other threads): made only by [`with_settings`] and
-/// [`with_settings_mut`], released on drop (also when the closure panics).
-enum SettingsAccess {
+/// One live access (a RefCell borrow that also excludes other threads), released on drop (also on a panic).
+pub(crate) struct RecordAccess {
+    owner: &'static RecordLock,
+    hold: Hold,
+}
+
+enum Hold {
     /// A shared read inside another shared read on this thread (that one holds the lock).
     Nested,
     Shared(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>),
     Exclusive(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>),
 }
 
-impl SettingsAccess {
-    fn shared() -> Self {
-        SETTINGS_HELD.with(|held| match held.get() {
-            -1 => panic!("the settings were read while a mutable access (with_settings_mut) is live"),
+impl RecordLock {
+    const fn new(name: &'static str, held: &'static std::thread::LocalKey<core::cell::Cell<isize>>) -> Self {
+        Self { name, lock: std::sync::RwLock::new(()), held }
+    }
+
+    /// A shared access: nests in other shared ones on this thread, panics inside the mutable one.
+    pub(crate) fn shared(&'static self) -> RecordAccess {
+        let hold = self.held.with(|held| match held.get() {
+            -1 => panic!("{} was read while its mutable access is live on this thread", self.name),
             0 => {
-                let guard = SETTINGS_LOCK.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let guard = self.lock.read().unwrap_or_else(std::sync::PoisonError::into_inner);
                 held.set(1);
-                Self::Shared(guard)
+                Hold::Shared(guard)
             }
             n => {
                 held.set(n + 1);
-                Self::Nested
+                Hold::Nested
             }
-        })
+        });
+        RecordAccess { owner: self, hold }
     }
 
-    fn exclusive() -> Self {
-        SETTINGS_HELD.with(|held| {
-            assert_eq!(held.get(), 0, "with_settings_mut re-entered while another settings access is live");
-            let guard = SETTINGS_LOCK.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    /// The only access: waits out other threads, panics if this thread holds any access already.
+    pub(crate) fn exclusive(&'static self) -> RecordAccess {
+        let hold = self.held.with(|held| {
+            assert_eq!(held.get(), 0, "{} written while another access to it is live on this thread", self.name);
+            let guard = self.lock.write().unwrap_or_else(std::sync::PoisonError::into_inner);
             held.set(-1);
-            Self::Exclusive(guard)
-        })
+            Hold::Exclusive(guard)
+        });
+        RecordAccess { owner: self, hold }
     }
 }
 
-impl Drop for SettingsAccess {
+impl Drop for RecordAccess {
     fn drop(&mut self) {
-        let exclusive = matches!(self, Self::Exclusive(_));
-        SETTINGS_HELD.with(|held| held.set(if exclusive { 0 } else { held.get() - 1 }));
+        let exclusive = matches!(self.hold, Hold::Exclusive(_));
+        self.owner.held.with(|held| held.set(if exclusive { 0 } else { held.get() - 1 }));
     }
 }
+
+thread_local! {
+    static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static OPTIONS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static CALAMITIES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static STATES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static ENVIRONMENTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+}
+
+/// gGamePreferences.mSettings' plain members.
+static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
+/// gWorld's `RTSWorld` record.
+static WORLD_RTS: RecordLock = RecordLock::new("gWorld's RTSWorld record", &WORLD_RTS_HELD);
+/// gWorld's `EEWorld` record.
+static WORLD_FIELDS: RecordLock = RecordLock::new("gWorld's EEWorld record", &WORLD_FIELDS_HELD);
+/// Every `EEGameOptions` record: gWorld's game and lobby options, each game state's, the settings' last options and
+/// the screens' copies (one lock: an edit of one inside an access to another panics as well).
+static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
+/// Every calamity record (`CalamityHead`), calamity class record (`EeCalamityClassFields`) and its contagion
+/// functor (`ContagionFunctor`).
+static CALAMITIES: RecordLock = RecordLock::new("the calamity records", &CALAMITIES_HELD);
+/// Every game state's record (`EeGameStateFields`: gGameState's and the ones the loaders and the lobby make).
+static STATES: RecordLock = RecordLock::new("the game state records", &STATES_HELD);
+/// Every environment manager's record (`EeEnvironmentFields`).
+static ENVIRONMENTS: RecordLock = RecordLock::new("the environment manager records", &ENVIRONMENTS_HELD);
 
 /// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
 /// object at PREFS_SETTINGS, so as aligned as the storage).
@@ -418,11 +451,11 @@ fn settings_place() -> *mut EeAppSettingsFields {
 /// Read the live settings (`gGamePreferences.GetSettings()`). Shared reads nest; a read inside
 /// [`with_settings_mut`]'s closure panics. [`settings_snapshot`] copies them all.
 pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
-    let _access = SettingsAccess::shared();
+    let _access = SETTINGS.shared();
     // SAFETY: validity: gGamePreferences is a static, so the place lives for the program; it is aligned (above),
     // and zeroed storage or what init_game_settings and the writers leave there is a valid EeAppSettingsFields
     // (plain integers, floats, bools, char arrays; zero is valid for each). Exclusivity: only with_settings and
-    // with_settings_mut make references to the place, each under a SettingsAccess. A writer holds SETTINGS_LOCK
+    // with_settings_mut make references to the place, each under a SETTINGS access. A writer holds its lock
     // for writing (no other thread reads meanwhile) and marks its thread -1 (a nested read panics), so no &mut
     // is live while this shared reference is. The higher-ranked closure cannot let the reference escape `_access`.
     f(unsafe { &*settings_place() })
@@ -431,7 +464,7 @@ pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
 /// Change the live settings. The access is exclusive for the closure's run: any settings access inside it
 /// (a callback that reads or writes them) panics instead of aliasing, so keep the closure to the fields.
 pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
-    let _access = SettingsAccess::exclusive();
+    let _access = SETTINGS.exclusive();
     // SAFETY: as in with_settings. The write lock excludes every other thread's access and this thread held
     // none (asserted), and its mark (-1) panics any nested access, so this is the only reference while it lives.
     f(unsafe { &mut *settings_place() })
@@ -442,10 +475,221 @@ pub fn settings_snapshot() -> EeAppSettingsFields {
     with_settings(|s| *s)
 }
 
+// ---- gWorld's two records (`RTSWorld`'s and `EEWorld`'s plain members): gWorld owns them; shared reads, one
+// scoped writer each. Later: they are sim state (ee_sim reads them through its WorldView), a candidate for World.
+
+/// A member's place in gWorld's storage (the storage's provenance; `offset` is a `WorldM` field's, so aligned).
+fn world_member<T>(offset: usize) -> *mut T {
+    gWorld.as_mut_ptr().wrapping_add(offset).cast()
+}
+
+/// Read one of gWorld's records under its lock.
+fn read_member<T, R>(lock: &'static RecordLock, offset: usize, f: impl FnOnce(&T) -> R) -> R {
+    let _access = lock.shared();
+    // SAFETY: validity: gWorld is a static, so the member lives for the program, aligned as its `WorldM` field
+    // (`offset` is one, and `T` its type: the two callers below pair them); zeroed storage or what init_globals
+    // and the writers leave there is a valid record (raw pointers, integers, floats, bools, math structs: zero is
+    // valid for each). Exclusivity: in ee_game only read_member and edit_member make references to these members,
+    // each under the member's RecordLock access, and a writer holds the write lock and marks its thread, so no
+    // `&mut` is live while this `&` is. The higher-ranked closure keeps the reference inside the access. Outside the
+    // lock: ee_sim's WorldView reads the published records by address on the thread that holds the World, as the
+    // C++ did; no ee_game write runs while such a read is live there.
+    f(unsafe { &*world_member(offset) })
+}
+
+/// Change one of gWorld's records under its lock (no access to it inside `f`).
+fn edit_member<T, R>(lock: &'static RecordLock, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
+    let _access = lock.exclusive();
+    // SAFETY: as in read_member; the write lock excludes every other thread's access, and the thread's mark (-1)
+    // panics any nested access on this one, so this is the only reference to the member while it lives.
+    f(unsafe { &mut *world_member(offset) })
+}
+
+/// Read gWorld's `RTSWorld` record. [`world_rts`] copies it.
+pub fn with_world_rts<R>(f: impl FnOnce(&ee_sim::records::EeRtsWorldFields) -> R) -> R {
+    read_member(&WORLD_RTS, offset_of!(WorldM, rts), f)
+}
+
+/// Change gWorld's `RTSWorld` record (no access to it inside `f`).
+pub fn with_world_rts_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R) -> R {
+    edit_member(&WORLD_RTS, offset_of!(WorldM, rts), f)
+}
+
+/// Read gWorld's `EEWorld` record. [`world_fields`] copies it.
+pub fn with_world_fields<R>(f: impl FnOnce(&ee_sim::records::EeWorldFields) -> R) -> R {
+    read_member(&WORLD_FIELDS, offset_of!(WorldM, fields), f)
+}
+
+/// Change gWorld's `EEWorld` record (no access to it inside `f`).
+pub fn with_world_fields_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeWorldFields) -> R) -> R {
+    edit_member(&WORLD_FIELDS, offset_of!(WorldM, fields), f)
+}
+
+/// A copy of gWorld's `RTSWorld` record.
+pub fn world_rts() -> ee_sim::records::EeRtsWorldFields {
+    with_world_rts(|r| *r)
+}
+
+/// A copy of gWorld's `EEWorld` record.
+pub fn world_fields() -> ee_sim::records::EeWorldFields {
+    with_world_fields(|f| *f)
+}
+
+/// Read the calamity record at `c` (a `CalamityHead`, published by ee_sim or the game's staging).
+pub fn with_calamity<R>(c: usize, f: impl FnOnce(&ee_sim::world::heads::CalamityHead) -> R) -> R {
+    read_record(&CALAMITIES, c, 0, f)
+}
+
+/// Change the calamity record at `c`.
+pub fn edit_calamity<R>(c: usize, f: impl FnOnce(&mut ee_sim::world::heads::CalamityHead) -> R) -> R {
+    edit_record(&CALAMITIES, c, 0, f)
+}
+
+/// A copy of the calamity's plain members.
+pub fn calamity_fields(c: usize) -> ee_sim::tech::calamity_record::EeCalamityFields {
+    with_calamity(c, |h| h.fields)
+}
+
+/// A copy of the calamity's links (units, class, sounds, effect handle, places).
+pub fn calamity_links(c: usize) -> ee_sim::tech::calamity_record::EeCalamityLinks {
+    with_calamity(c, |h| h.links)
+}
+
+/// A copy of the calamity class record at `kl`.
+pub fn calamity_class(kl: usize) -> ee_sim::tech::calamity_class::EeCalamityClassFields {
+    read_record(&CALAMITIES, kl, 0, |k: &ee_sim::tech::calamity_class::EeCalamityClassFields| *k)
+}
+
+/// Change the calamity class record at `kl`.
+pub fn edit_calamity_class<R>(
+    kl: usize,
+    f: impl FnOnce(&mut ee_sim::tech::calamity_class::EeCalamityClassFields) -> R,
+) -> R {
+    edit_record(&CALAMITIES, kl, 0, f)
+}
+
+/// A copy of the contagion functor at `fu` (a class's, made by `functor_new`).
+pub fn contagion_functor(fu: usize) -> ee_sim::tech::contagion_functor::ContagionFunctor {
+    read_record(&CALAMITIES, fu, 0, |f: &ee_sim::tech::contagion_functor::ContagionFunctor| *f)
+}
+
+/// Change the contagion functor at `fu`.
+pub fn edit_contagion_functor<R>(
+    fu: usize,
+    f: impl FnOnce(&mut ee_sim::tech::contagion_functor::ContagionFunctor) -> R,
+) -> R {
+    edit_record(&CALAMITIES, fu, 0, f)
+}
+
+/// Read the plain members of the game state at `st`.
+pub fn with_state<R>(st: usize, f: impl FnOnce(&ee_sim::records::EeGameStateFields) -> R) -> R {
+    read_record(&STATES, st, offset_of!(ee_sim::world::heads::GameStateHead, fields), f)
+}
+
+/// Change the plain members of the game state at `st`.
+pub fn edit_state<R>(st: usize, f: impl FnOnce(&mut ee_sim::records::EeGameStateFields) -> R) -> R {
+    edit_record(&STATES, st, offset_of!(ee_sim::world::heads::GameStateHead, fields), f)
+}
+
+/// A copy of the plain members of the game state at `st`.
+pub fn state_record(st: usize) -> ee_sim::records::EeGameStateFields {
+    with_state(st, |r| *r)
+}
+
+/// Read the environment manager's record at `m`.
+pub fn with_environment<R>(m: usize, f: impl FnOnce(&ee_sim::records::EeEnvironmentFields) -> R) -> R {
+    read_record(&ENVIRONMENTS, m, offset_of!(ee_sim::world::heads::EnvironmentManagerHead, fields), f)
+}
+
+/// Change the environment manager's record at `m`.
+pub fn edit_environment<R>(m: usize, f: impl FnOnce(&mut ee_sim::records::EeEnvironmentFields) -> R) -> R {
+    edit_record(&ENVIRONMENTS, m, offset_of!(ee_sim::world::heads::EnvironmentManagerHead, fields), f)
+}
+
 /// The settings allocation is fixed at startup. Limit this access to the
 /// options' scalar base, leaving strings and player slots untouched.
 fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    f(super::records::at_head_mut(settings_addr(), SET_OPTIONS))
+    edit_options(settings_addr() + SET_OPTIONS, f)
+}
+
+// ---- records the game hands out by address: the `EEGameOptions` records (the plain members at an options record's
+// address, a slot's at a slot's) and the calamity and calamity class records. Their owners: gWorld (game and lobby
+// options), the game states, the settings and the screens' copies for the options; ee_sim's `Calamities` (the
+// active list's boxed records, the class rows) and the game's staged copies for the calamities; the game states
+// (gGameState, the loaders' and the lobby's) and the environment managers (boxed by weather.rs, owned by their
+// game state) for theirs. Each is live while
+// its address is handed out; one RecordLock per family separates the accesses. Later: gWorld's options and the
+// calamities are sim state (ee_sim reads them through its own views), candidates for World.
+
+/// A part of the record at `address`: `offset` into it.
+fn record_place<T>(address: usize, offset: usize) -> *mut T {
+    assert!(address != 0, "no record at address 0");
+    (address + offset) as *mut T
+}
+
+/// Read a part of a handed-out record under its family's lock.
+fn read_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f: impl FnOnce(&T) -> R) -> R {
+    let _access = lock.shared();
+    // SAFETY: validity: `address` is a live record of the lock's family, handed out by its owner (see above) and
+    // initialized when made, and `offset`/`T` name one of its parts (the family's accessors below pair them), so
+    // aligned. Exclusivity: in ee_game only read_record and edit_record make references to these parts, each under
+    // the family's lock, and a writer holds the write lock and marks its thread, so no `&mut` is live while this `&`
+    // is. The closure keeps the reference inside the access. Outside the lock: ee_sim reads gWorld's options through
+    // its WorldView and steps the active calamities under its own list lock; neither runs while an ee_game writer is
+    // live (no game code runs under ee_sim's calamity locks, and these closures call no other record access: at most
+    // pure ee_sim arithmetic or the file reads and writes of a record's own fields).
+    f(unsafe { &*record_place(address, offset) })
+}
+
+/// Change a part of a handed-out record under its family's lock (no access of the family inside `f`).
+fn edit_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
+    let _access = lock.exclusive();
+    // SAFETY: as in read_record; the write lock excludes every other thread's access, and the thread's mark (-1)
+    // panics any nested access on this one, so this is the only reference while it lives.
+    f(unsafe { &mut *record_place(address, offset) })
+}
+
+fn read_options_record<T, R>(o: usize, offset: usize, f: impl FnOnce(&T) -> R) -> R {
+    read_record(&OPTIONS, o, offset, f)
+}
+
+fn edit_options_record<T, R>(o: usize, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
+    edit_record(&OPTIONS, o, offset, f)
+}
+
+/// Read the plain members of the options record at `o`.
+pub fn with_options<R>(o: usize, f: impl FnOnce(&EeAppOptionsFields) -> R) -> R {
+    read_options_record(o, offset_of!(ee_sim::world::heads::GameOptionsHead, fields), f)
+}
+
+/// Change the plain members of the options record at `o`.
+pub fn edit_options<R>(o: usize, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options_record(o, offset_of!(ee_sim::world::heads::GameOptionsHead, fields), f)
+}
+
+/// A copy of the plain members of the options record at `o`.
+pub fn options(o: usize) -> EeAppOptionsFields {
+    with_options(o, |r| *r)
+}
+
+/// Change the plain members of the options slot at `slot`.
+pub fn edit_options_player<R>(slot: usize, f: impl FnOnce(&mut EeAppOptionsPlayerFields) -> R) -> R {
+    edit_options_record(slot, offset_of!(ee_sim::world::heads::GameOptionsPlayerHead, fields), f)
+}
+
+/// A copy of the plain members of the options slot at `slot`.
+pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
+    read_options_record(slot, offset_of!(ee_sim::world::heads::GameOptionsPlayerHead, fields), |r| *r)
+}
+
+/// The options record's own lock (`mLock`, made by its constructor; null before).
+pub fn options_lock(o: usize) -> usize {
+    read_options_record(o, OPT_LOCK, |lock: &*mut c_void| *lock as usize)
+}
+
+/// Store the options record's lock; the one it held comes back for its owner to free.
+pub fn set_options_lock(o: usize, lock: *mut ee_base::ts::ReadWriteLock) -> *mut ee_base::ts::ReadWriteLock {
+    edit_options_record(o, OPT_LOCK, |held: &mut *mut c_void| core::mem::replace(held, lock.cast()).cast())
 }
 
 /// Snapshot the scalar parts before config or string callbacks. The last
@@ -560,9 +804,9 @@ pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorl
     for slot in &mut opts.mPlayers {
         slot.base = crate::app::game_options::player_default();
     }
-    let ptr = (&mut *opts as *mut GameOptionsM).cast::<c_void>();
-    crate::gamecpp::options::ee_gamecpp_options_copy(owner, ptr, other as *const c_void);
-    Box::into_raw(opts) as usize
+    let o = Box::into_raw(opts).expose_provenance();
+    crate::gamecpp::options::copy_construct(owner, o, other);
+    o
 }
 
 /// Destroys and frees an `EEGameOptions` allocated by [`copy_lobby_options`] (was `delete options`).
@@ -599,7 +843,7 @@ fn init_game_options(epochs: i32, o: &mut GameOptionsM) {
     o.mMapType = UWideStringM::new();
     o.mMapName = UWideStringM::new();
     o.mLock = core::ptr::null_mut();
-    crate::gamecpp::options::ee_gamecpp_options_init(epochs, (o as *mut GameOptionsM).cast());
+    crate::gamecpp::options::init(epochs, core::ptr::from_mut(o).expose_provenance());
 }
 
 /// The initial rasterizer name shared by startup and Reset to Defaults.
@@ -669,7 +913,7 @@ pub(crate) unsafe fn init_globals(
     init_game_options(epochs, &mut (*w).mLobbyOptions);
     crate::gamecpp::camera_io::initialize(&mut (*w).mCameraControl, camera);
     crate::rts::world::ffi::construct_direct(w as usize);
-    crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
+    crate::gamecpp::world::ee_gamecpp_world_init();
 
     owner.update(std::panic::Location::caller(), |world| {
         ee_sim::astar::pm::install(world, crate::path_host::services());
@@ -780,10 +1024,95 @@ mod tests {
         });
         entered.1.recv().unwrap();
         // the writer is inside its closure: a read here would alias it, so it cannot start
-        assert!(SETTINGS_LOCK.try_read().is_err());
+        assert!(SETTINGS.lock.try_read().is_err());
         release.0.send(()).unwrap();
         writer.join().unwrap();
         with_settings(|_| ());
+    }
+
+    #[test]
+    fn world_records_are_borrowed_one_writer_at_a_time() {
+        let panics = |f: fn()| std::panic::catch_unwind(f).is_err();
+        // nested reads are fine; any access nested in a writer panics instead of aliasing its `&mut`
+        assert!(with_world_rts(|a| with_world_rts(|b| a.mNumPlayers == b.mNumPlayers)));
+        assert!(panics(|| with_world_rts_mut(|_| {
+            world_rts();
+        })));
+        assert!(panics(|| with_world_fields_mut(|_| with_world_fields_mut(|_| ()))));
+        assert!(panics(|| with_world_fields(|_| with_world_fields_mut(|_| ()))));
+        // the two records are disjoint members: a writer of one may read the other
+        let current = with_world_rts_mut(|_| world_fields().mCurrentPlayer);
+        assert_eq!(world_fields().mCurrentPlayer, current);
+        WORLD_RTS_HELD.with(|held| assert_eq!(held.get(), 0));
+        WORLD_FIELDS_HELD.with(|held| assert_eq!(held.get(), 0));
+    }
+
+    #[test]
+    fn options_records_are_borrowed_one_writer_at_a_time() {
+        let record = Box::new(GameOptionsM::default());
+        let o = &*record as *const GameOptionsM as usize;
+        let slot = opt_slot(o, 3);
+        edit_options(o, |r| r.mUnitLimit = 75);
+        edit_options_player(slot, |r| r.mTeam = 2);
+        assert_eq!(options(o).mUnitLimit, 75);
+        assert_eq!(options_player(slot).mTeam, 2);
+        assert!(with_options(o, |a| with_options(o, |b| a.mUnitLimit == b.mUnitLimit)));
+        // one lock for every options record: any access nested in a writer panics, a writer inside a reader too
+        assert!(std::panic::catch_unwind(|| edit_options(o, |_| options_player(slot))).is_err());
+        assert!(std::panic::catch_unwind(|| with_options(o, |_| edit_options_player(slot, |_| ()))).is_err());
+        assert!(std::panic::catch_unwind(|| options(0)).is_err());
+        OPTIONS_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(record.mPlayers[3].base.mTeam, 2);
+    }
+
+    #[test]
+    fn calamity_records_are_borrowed_one_writer_at_a_time() {
+        use ee_sim::tech::calamity_class::EeCalamityClassFields;
+        let record = Box::new(ee_sim::world::heads::CalamityHead::empty());
+        let class = Box::new(EeCalamityClassFields::default());
+        let c = &*record as *const ee_sim::world::heads::CalamityHead as usize;
+        let kl = &*class as *const EeCalamityClassFields as usize;
+        edit_calamity(c, |h| h.links.mClass = kl as _);
+        edit_calamity_class(kl, |k| k.mClassFlags = 5);
+        assert_eq!(calamity_links(c).mClass as usize, kl);
+        assert_eq!(calamity_class(kl).mClassFlags, 5);
+        assert!(with_calamity(c, |a| with_calamity(c, |b| a.links.mClass == b.links.mClass)));
+        // one lock for the calamities and their classes: any access nested in a writer panics, a writer inside a reader too
+        assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| calamity_class(kl))).is_err());
+        assert!(std::panic::catch_unwind(|| with_calamity(c, |_| edit_calamity_class(kl, |_| ()))).is_err());
+        assert!(std::panic::catch_unwind(|| calamity_fields(0)).is_err());
+        // the class's contagion functor is under the same lock
+        let functor = Box::new(ee_sim::tech::contagion_functor::ContagionFunctor::default());
+        let fu = &*functor as *const ee_sim::tech::contagion_functor::ContagionFunctor as usize;
+        edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);
+        assert_eq!(contagion_functor(fu).fields.mUpdates, 3);
+        assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| contagion_functor(fu))).is_err());
+        CALAMITIES_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(class.mClassFlags, 5);
+        assert_eq!(functor.fields.mUpdates, 3);
+    }
+
+    #[test]
+    fn state_and_environment_records_are_borrowed_one_writer_at_a_time() {
+        let state = Box::new(ee_sim::records::EeGameStateFields::default());
+        let st = &*state as *const ee_sim::records::EeGameStateFields as usize;
+        edit_state(st, |r| r.mNumPlayersMade = 4);
+        assert_eq!(state_record(st).mNumPlayersMade, 4);
+        assert!(with_state(st, |a| with_state(st, |b| a.mNumPlayersMade == b.mNumPlayersMade)));
+        assert!(std::panic::catch_unwind(|| edit_state(st, |_| state_record(st))).is_err());
+        assert!(std::panic::catch_unwind(|| with_state(st, |_| edit_state(st, |_| ()))).is_err());
+        STATES_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(state.mNumPlayersMade, 4);
+
+        let environment = Box::new(ee_sim::records::EeEnvironmentFields::default());
+        let m = &*environment as *const ee_sim::records::EeEnvironmentFields as usize;
+        edit_environment(m, |e| e.mWind = 2.5);
+        assert_eq!(with_environment(m, |e| e.mWind), 2.5);
+        assert!(std::panic::catch_unwind(|| edit_environment(m, |_| with_environment(m, |e| e.mWind))).is_err());
+        // separate families: a state edit inside an environment edit is fine
+        assert_eq!(edit_environment(m, |_| state_record(st).mNumPlayersMade), 4);
+        ENVIRONMENTS_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(environment.mWind, 2.5);
     }
 
     #[test]

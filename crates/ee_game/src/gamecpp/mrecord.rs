@@ -341,7 +341,7 @@ impl EeGamecppMrValue<'_> {
 
 /// Copy the options before allocating a message or calling any host code.
 pub(crate) fn new_full_options() -> P {
-    let o = *super::records::lobby_options();
+    let o = crate::gamecpp::records::lobby_options();
     let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
     let map_name = super::wstr::bytes(map_type);
     let i = |x: i64| EeGamecppMrValue::integer(x);

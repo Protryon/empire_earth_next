@@ -26,8 +26,8 @@ pub fn world_stats_suffix(suffix: i32) -> String {
     }
 }
 
-pub(crate) fn record_context(w: P) -> RecordContext {
-    let world = super::records::world(w);
+pub(crate) fn record_context() -> RecordContext {
+    let world = super::records::world_fields();
     RecordContext {
         shutdown: ee_base::util::system::shutdown_in_progress(),
         loading: world.mLoadingSavedGame,
@@ -56,12 +56,12 @@ fn roster(w: P, count: usize) -> Vec<u64> {
 pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
-    let fields = *super::records::opt_mut(options);
+    let fields = crate::gamecpp::records::options(options);
     let campaign = !super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
-    let world = crate::gamecpp::records::world(w);
+    let world = crate::gamecpp::records::world_fields();
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
-    let tile_count = crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts(w).mMap as P) as i32;
+    let tile_count = crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts().mMap as P) as i32;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     stats_history::with(|s| {
         s.tail.start_time = start_time;
@@ -77,14 +77,14 @@ pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks:
     let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
     let default_text = super::wstr::c_string(default_name.0);
-    let count = super::records::world_rts(w).mNumPlayers as usize;
+    let count = super::records::world_rts().mNumPlayers as usize;
     let settings = ScoreSettings {
-        current: super::records::world(w).mCurrentPlayer,
+        current: super::records::world_fields().mCurrentPlayer,
         is_scenario: scenario,
         starting_resources: ee_data::tables::starting_resources(fields.mResources as usize)
             .map_or([0; 5], |row| row.mAmounts),
         default_name: default_text.as_ref().map(|text| text.as_bytes()),
-        recording: record_context(w),
+        recording: record_context(),
     };
     let players = roster(w, count);
     let sheet = owner.inspect(|arena| ScoreSheet::capture(arena, &players, settings));
@@ -92,8 +92,10 @@ pub fn ee_gamecpp_world_record_statistics(owner: &dyn ee_sim::world::game_hooks:
     let scores = sheet.calculate();
     let players = roster(w, count);
     let archive = ArchiveSettings {
-        teams: std::array::from_fn(|i| super::records::opt_player_mut(gobj::opt_slot(options, i as u32)).mTeam),
-        recording: record_context(w),
+        teams: std::array::from_fn(|i| {
+            crate::gamecpp::records::options_player(gobj::opt_slot(options, i as u32)).mTeam
+        }),
+        recording: record_context(),
     };
     let result = owner.update(|arena| scores.publish(arena, &players, archive));
     let records = result.records.into_iter().map(record_of).collect();

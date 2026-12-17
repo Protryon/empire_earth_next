@@ -96,11 +96,11 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
     match key {
         EE_SCREENS_GA_OP_MOUSE_FROZEN => return Some(crate::rts::mouse::with(|m| m.frozen()).unwrap_or(false) as i64),
         EE_SCREENS_GAH_N_OPT_MULTI => {
-            crate::gamecpp::records::lobby_options().mIsMultiplayer = true;
+            crate::gamecpp::records::edit_lobby_options(|r| r.mIsMultiplayer = true);
             return Some(0);
         }
         EE_SCREENS_GAH_N_OPT_NO_CHEATS => {
-            crate::gamecpp::records::lobby_options().mCheatCodes = false;
+            crate::gamecpp::records::edit_lobby_options(|r| r.mCheatCodes = false);
             return Some(0);
         }
         EE_SCREENS_GAH_E_NO_OWED => {
@@ -286,20 +286,20 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         _ if key == EE_SCREENS_GAH_N_CURRENT_TICK => i64::from(world.physics()?.mCurrentTick),
         // mUserPaused = i1; a player's mSlot = i2, the current player's 0xfe (their records written in place)
         _ if key == EE_SCREENS_GAH_N_SET_USER_PAUSED => {
-            crate::gamecpp::records::world(world.handle() as usize).mUserPaused = i[1] != 0;
+            crate::gamecpp::records::with_world_fields_mut(|r| r.mUserPaused = i[1] != 0);
             0
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LAG_CLEAR) => {
-            crate::gamecpp::records::world(world.handle() as usize).mLagStatus = 0;
+            crate::gamecpp::records::with_world_fields_mut(|r| r.mLagStatus = 0);
             0
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_SET_SLOT) => {
             let player = world.player(i[1] as usize)?;
-            crate::gamecpp::records::pl_rts_mut(player.handle() as usize).mSlot = i[2] as u8;
+            crate::gamecpp::records::with_player_mut(player.handle() as usize, |p| p.rts.mSlot = i[2] as u8);
             0
         }
         _ if key == EE_SCREENS_GAH_N_SLOT_FE => {
-            crate::gamecpp::records::pl_rts_mut(current()?.handle() as usize).mSlot = 0xfe;
+            crate::gamecpp::records::with_player_mut(current()?.handle() as usize, |p| p.rts.mSlot = 0xfe);
             0
         }
         // Recorded EE1 calls have no connected service in AoC.

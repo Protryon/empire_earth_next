@@ -516,7 +516,7 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
 /// A lobby slot's player options sent to everyone (a copy of the plain members and the name; the loaded type, the
 /// local flag and the transfer id as a new player has them), then the slot's line refreshed.
 pub fn send_full_player_information(server: P, options: P) {
-    let from = *super::records::opt_player_mut(options);
+    let from = crate::gamecpp::records::options_player(options);
     let player = EeAppOptionsPlayerFields {
         mType: from.mType,
         mColor: from.mColor,
@@ -538,7 +538,7 @@ pub fn send_full_player_information(server: P, options: P) {
 /// `EENewFullPlayer(player, player.mName)`: a lobby slot player's message.
 pub fn new_player_info(player: P) -> P {
     let name = wstr::bytes(sd::player_name_of(player));
-    let fields = *super::records::opt_player_mut(player);
+    let fields = crate::gamecpp::records::options_player(player);
     super::mrecord::new_full_player(&fields, &name)
 }
 
@@ -554,7 +554,7 @@ pub(crate) fn refuse_slot(server: P, slot: u8) {
 pub fn send_ping_stat(server: P, player: i64, ping: f32) {
     super::msg_direct::lobby_read_lock();
     // SAFETY: the options' slot's plain members, read under the lock
-    let kind = super::records::opt_player_mut(sd::lobby_player(player)).mType;
+    let kind = crate::gamecpp::records::options_player(sd::lobby_player(player)).mType;
     if kind == 1 || kind == 2 {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
         let values = [
@@ -598,7 +598,7 @@ pub(super) fn send_slot_info(server: P) {
 
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8) -> bool {
-    (player as u32) < crate::gamecpp::records::g_rts().mNumPlayers
+    (player as u32) < crate::gamecpp::records::world_rts().mNumPlayers
         && crate::gamecpp::records::g_player(player as usize) != 0
 }
 
@@ -614,7 +614,7 @@ pub const SLOT_SERVER: u8 = 0xfe;
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8) -> u8 {
     if player_present(player) {
-        super::message::prts(crate::gamecpp::records::g_player(player as usize)).mSlot
+        super::records::player_rts(crate::gamecpp::records::g_player(player as usize)).mSlot
     } else {
         0xff
     }

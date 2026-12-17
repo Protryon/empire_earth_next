@@ -55,26 +55,34 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
 }
 impl CalamityFile for CalamityIoCtx<'_> {
     fn target_id(&mut self) -> u32 {
-        unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mTargetUnit)
+        unit_id_or_none(crate::gamecpp::records::calamity_links(self.calamity).mTargetUnit)
     }
     fn caster_id(&mut self) -> u32 {
-        unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mCasterUnit)
+        unit_id_or_none(crate::gamecpp::records::calamity_links(self.calamity).mCasterUnit)
     }
 
     fn rectangle(&mut self) -> i32 {
-        let r = &mut crate::gamecpp::records::cal_links(self.calamity).mRectangle;
+        let mut r = crate::gamecpp::records::calamity_links(self.calamity).mRectangle;
         let mut file = self.file.0;
         if self.loading {
-            rect_load(&mut file).map(|v| *r = v).code()
+            let code = rect_load(&mut file).map(|v| r = v).code();
+            crate::gamecpp::records::edit_calamity(self.calamity, |h| h.links.mRectangle = r);
+            code
         } else {
-            rect_save(r, &mut file).code()
+            rect_save(&r, &mut file).code()
         }
     }
     fn target_location(&mut self) -> i32 {
-        point_io(&mut crate::gamecpp::records::cal_links(self.calamity).mTargetLocation, self.file.0, self.loading)
+        let mut at = crate::gamecpp::records::calamity_links(self.calamity).mTargetLocation;
+        let code = point_io(&mut at, self.file.0, self.loading);
+        crate::gamecpp::records::edit_calamity(self.calamity, |h| h.links.mTargetLocation = at);
+        code
     }
     fn shake_location(&mut self) -> i32 {
-        point_io(&mut crate::gamecpp::records::cal_links(self.calamity).mShakeLocation, self.file.0, self.loading)
+        let mut at = crate::gamecpp::records::calamity_links(self.calamity).mShakeLocation;
+        let code = point_io(&mut at, self.file.0, self.loading);
+        crate::gamecpp::records::edit_calamity(self.calamity, |h| h.links.mShakeLocation = at);
+        code
     }
     fn effect_generation(&mut self) -> i32 {
         effect_generations(self.calamity, self.file, self.loading)
@@ -89,14 +97,13 @@ impl CalamityFile for CalamityIoCtx<'_> {
         ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0, self.loading, true)
     }
     fn effect_handle(&mut self) -> i32 {
-        let handle = &mut crate::gamecpp::records::cal_links(self.calamity).mEffectHandle;
+        let mut value = crate::gamecpp::records::calamity_links(self.calamity).mEffectHandle.mValue;
         if self.loading {
-            let mut value = handle.mValue;
             let result = self.file.read_ulong(&mut value) as i32;
-            handle.mValue = value;
+            crate::gamecpp::records::edit_calamity(self.calamity, |h| h.links.mEffectHandle.mValue = value);
             result
         } else {
-            self.file.write_ulong(handle.mValue) as i32
+            self.file.write_ulong(value) as i32
         }
     }
 }
@@ -115,7 +122,7 @@ fn unit_id_or_none(unit: P) -> u32 {
     if unit == 0 {
         u32::MAX
     } else {
-        crate::gamecpp::records::rts(unit).mUnitID
+        crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID)
     }
 }
 
@@ -128,11 +135,11 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
         let mut element: i32 = 0;
         for _ in 0..size {
             result = f.read_long(&mut element) as i32;
-            super::records::cal_tail(c).mEffectGeneration.push(element);
+            super::records::edit_calamity(c, |h| h.tail.mEffectGeneration.push(element));
         }
         return result;
     }
-    let values = super::records::cal_tail(c).mEffectGeneration.clone();
+    let values = super::records::with_calamity(c, |h| h.tail.mEffectGeneration.clone());
     let mut result = f.write_ulong(values.len() as u32) as i32;
     for v in values {
         if result != ERROR_OK {
@@ -178,18 +185,21 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
 
 impl ContagionRuntime for GameContagion {
     fn class_flags(&mut self, calamity: u64) -> u32 {
-        let class = super::records::cal_links(calamity as P).mClass;
-        super::records::kl_mut(class).mClassFlags
+        let class = crate::gamecpp::records::calamity_links(calamity as P).mClass;
+        crate::gamecpp::records::calamity_class(class).mClassFlags
     }
 
     fn functor(&self, id: u64) -> ContagionFunctor {
-        *super::calamity_objects::fobj(id as P)
+        super::records::contagion_functor(id as P)
     }
     fn cast(&self, calamity: u64) -> Cast {
         super::calamity_objects::cast(calamity as P)
     }
-    fn timers(&mut self, functor: u64, calamity: u64) -> (&mut ContagionFunctor, &mut EeCalamityFields) {
-        (super::calamity_objects::fobj(functor as P), super::calamity_objects::cal(calamity as P))
+    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32) {
+        // One lock covers both records: update a copy of the functor, then store it.
+        let mut class = super::records::contagion_functor(functor as P);
+        super::records::edit_calamity(calamity as P, |h| class.update(elapsed, &mut h.fields));
+        super::records::edit_contagion_functor(functor as P, |f| *f = class);
     }
 }
 
@@ -198,8 +208,8 @@ impl ContagionIo for GameContagion {
         super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)
     }
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
-        let class = super::records::cal_links(calamity as P).mClass;
-        super::records::kl_mut(class).mFunctor as P as u64
+        let class = crate::gamecpp::records::calamity_links(calamity as P).mClass;
+        crate::gamecpp::records::calamity_class(class).mFunctor as P as u64
     }
     fn calamity_dump(&mut self, calamity: u64, file: FileHandle) {
         super::calamity_objects::calamity_dump(calamity as P, file);

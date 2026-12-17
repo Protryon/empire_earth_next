@@ -50,7 +50,7 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn loading_saved_game() -> bool {
-    super::records::g_fields().mLoadingSavedGame
+    crate::gamecpp::records::world_fields().mLoadingSavedGame
 }
 fn regions() -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     let map = super::map::world_map();
@@ -71,14 +71,14 @@ fn tick() -> EeGfxEffectTick {
 
 pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = crate::gamecpp::records::g_fields();
+        let fields = crate::gamecpp::records::world_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
-        world_speed: super::records::g_rts().mGameSpeed,
+        world_speed: crate::gamecpp::records::world_rts().mGameSpeed,
         wind,
         ..timing
     }
@@ -232,7 +232,7 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
 
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
 pub(crate) fn current() -> Option<&'static EeGfxEffectManager> {
-    manager_in(super::records::g_fields().mEffectManager as P)
+    manager_in(super::records::world_fields().mEffectManager as P)
 }
 fn goal_current_player(owner: &dyn GameWorld) -> u32 {
     owner.inspect(|world| {

@@ -394,7 +394,7 @@ macro_rules! world_query {
 
 /// `gWorld.mGameScreenActive = active` (the world's record).
 fn set_game_screen_active(active: bool) {
-    crate::gamecpp::records::g_fields().mGameScreenActive = active;
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mGameScreenActive = active);
 }
 
 pub(crate) fn ug_screen_active(active: bool) {

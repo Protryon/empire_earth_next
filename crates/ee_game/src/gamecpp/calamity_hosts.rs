@@ -15,15 +15,14 @@ pub fn ee_gamecpp_calamity_io_class(
     loading: bool,
 ) -> i32 {
     let (c, f) = (calamity as P, file);
-    let links = crate::gamecpp::records::cal_links(c);
     if !loading {
-        // SAFETY: the calamity's live class record
-        let id = crate::gamecpp::records::kl_mut(links.mClass).mID;
+        let id = crate::gamecpp::records::calamity_class(crate::gamecpp::records::calamity_links(c).mClass).mID;
         return Pf(f).write_ulong(id as u32) as i32;
     }
     let mut id: i32 = 0;
     let result = Pf(f).read_long(&mut id) as i32;
-    links.mClass = super::calamity_objects::ee_gamecpp_calamity_class_of(manager, id as u32).expose_provenance();
+    let class = super::calamity_objects::ee_gamecpp_calamity_class_of(manager, id as u32).expose_provenance();
+    crate::gamecpp::records::edit_calamity(c, |h| h.links.mClass = class);
     result
 }
 
@@ -34,19 +33,16 @@ pub fn ee_gamecpp_calamity_io_tile(
     loading: bool,
     y: bool,
 ) -> i32 {
-    let tile = |c: P| {
-        let t = &mut crate::gamecpp::records::cal_tail(c).mTilePlaceHolder1;
-        if y {
-            &mut t.mY
-        } else {
-            &mut t.mX
-        }
-    };
+    let c = calamity as P;
     if !loading {
-        return Pf(file).write_long(*tile(calamity as P) as i32) as i32;
+        let t = crate::gamecpp::records::with_calamity(c, |h| h.tail.mTilePlaceHolder1);
+        return Pf(file).write_long(if y { t.mY } else { t.mX } as i32) as i32;
     }
     let mut value: i32 = 0;
     let result = Pf(file).read_long(&mut value) as i32;
-    *tile(calamity as P) = value as u32;
+    crate::gamecpp::records::edit_calamity(c, |h| {
+        let t = &mut h.tail.mTilePlaceHolder1;
+        *(if y { &mut t.mY } else { &mut t.mX }) = value as u32;
+    });
     result
 }

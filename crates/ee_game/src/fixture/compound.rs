@@ -249,9 +249,8 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
         // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
         Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
         Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
-        Op::FxUnitPatrolGroup => {
-            gc::records::cx(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
-        }
+        Op::FxUnitPatrolGroup => crate::gamecpp::records::with_unit(c.h as usize, |rec| rec.complex.mPatrolGroup)
+            .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxTownPatrolGroup => {
             gc::records::town(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
         }

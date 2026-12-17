@@ -161,8 +161,7 @@ pub fn sm_list(owner: &crate::sim_world::WorldCell, list: ScenarioElementKind) -
 
 /// `gWorld.mGameOptions`.
 pub fn with_game_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
-    // SAFETY: the world's options under the world's write lock (a step)
-    f(gc::records::world_options_mut(gc::records::g_world()))
+    gc::records::edit_world_options(gc::records::g_world(), f)
 }
 
 fn effect_objects(owner: &crate::sim_world::WorldCell, e: usize) -> Vec<u32> {
@@ -1556,9 +1555,9 @@ pub fn players_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>
                 h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1])
             );
         }
-        let c = gc::pobj(q).mComputerPlayer.raw();
+        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer).raw();
         if c != 0 {
-            let f = gc::cpf(c);
+            let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone());
             let flags: String = [
                 f.mActive,
                 f.mIsCheating,
@@ -1576,8 +1575,8 @@ pub fn players_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>
         }
         out.push(line);
     }
-    let w = gc::records::g_fields();
-    let rts = gc::records::g_rts();
+    let w = gc::records::world_fields();
+    let rts = gc::records::world_rts();
     with_game_options(|o| {
         out.push(format!(
             "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
@@ -1735,7 +1734,7 @@ pub fn form_state(out: &mut Vec<String>) {
         } else {
             units += &(gc::unit_id(u) as u32).to_string();
             // SAFETY: the editor's selected unit's record
-            units += if gc::records::un_rts_mut(u).mIsEditorSelected { "" } else { "!" };
+            units += if crate::gamecpp::records::with_unit(u, |rec| rec.rts.mIsEditorSelected) { "" } else { "!" };
         }
     }
     let state = x::editor_snapshot();

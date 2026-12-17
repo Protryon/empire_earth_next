@@ -48,7 +48,10 @@ pub fn ui_frame_starting(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
         && (super::message::with_selected_members(owner, player, |members| members.first().copied().unwrap_or(0) != 0)
-            || super::pobj(super::records::world_current_player(super::records::g_world())).mSelectedViewedUnit.raw()
+            || super::records::with_player(super::records::world_current_player(super::records::g_world()), |p| {
+                p.objects.mSelectedViewedUnit
+            })
+            .raw()
                 != 0);
     RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
 }
@@ -260,7 +263,7 @@ pub fn terrain_frame_starting(owner: &crate::sim_world::WorldCell, session: &ee_
     let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
         super::render_object::terrain_setup(owner, camera);
-        let all_seen = super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll || camera.free();
+        let all_seen = super::records::presented_player(current).rts.mSeesAll || camera.free();
         world_render_terrain_mut(owner).update_fog_of_war(world_terrain(), all_seen);
         crate::rts::map::map(super::map::world_map())
             .tile_runs
@@ -646,10 +649,10 @@ fn orthographic() -> bool {
 /// render phase reads them after the world's lock is released.
 pub fn take_render_snapshot() {
     // the world's camera, read under the world's lock
-    let camera = super::records::g_rts().mTransformation;
-    let yaw = super::records::g_rts().mCameraYaw;
-    let pitch = super::records::g_rts().mCameraPitch;
-    let cinematic = super::records::g_fields().mInCinematic;
+    let camera = crate::gamecpp::records::world_rts().mTransformation;
+    let yaw = crate::gamecpp::records::world_rts().mCameraYaw;
+    let pitch = crate::gamecpp::records::world_rts().mCameraPitch;
+    let cinematic = crate::gamecpp::records::world_fields().mInCinematic;
     let map = super::map::world_map();
     let mut s = snapshot();
     s.camera = camera;
@@ -700,7 +703,7 @@ pub(super) fn rc_fill(
     } else {
         0
     };
-    let world_transformation = super::records::g_rts().mTransformation;
+    let world_transformation = crate::gamecpp::records::world_rts().mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if info.ambient { 4 } else { 0 });

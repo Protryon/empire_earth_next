@@ -60,10 +60,10 @@ mod stubs {
     ) {
     }
     pub(crate) fn user_interface_delete() {}
-    pub(crate) fn w_delete_influence(_: P) {}
-    pub(crate) fn w_create_influence_table(_: P, _: P) {}
+    pub(crate) fn w_delete_influence() {}
+    pub(crate) fn w_create_influence_table(_: P) {}
     pub(crate) fn st_delete_effects(_: P) {}
-    pub(crate) fn w_set_effect_manager(_: P, _: P) {}
+    pub(crate) fn w_set_effect_manager(_: P) {}
     pub(crate) fn pref_set_rasterizer_name() {}
     pub(crate) fn rasterizer_is_preferred() -> bool {
         false
@@ -76,7 +76,7 @@ mod stubs {
     }
     pub(crate) fn screen_release_window() {}
     pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
-    pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
+    pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell) {}
     pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _: P) {}
     pub(crate) fn ge_initialize() -> i64 {
         0
@@ -153,10 +153,10 @@ mod imp {
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         PreloadDelete(&'a ee_sim::world::preload::PreloadQueue),
-        WDeleteInfluence(P),
-        WCreateInfluenceTable(P, P),
+        WDeleteInfluence,
+        WCreateInfluenceTable(P),
         StDeleteEffects(P),
-        WSetEffectManager(P, P),
+        WSetEffectManager(P),
         PrefSetRasterizerName,
         RasterizerIsPreferred,
         RastActivateScreen(bool, ee_render::gestate::PixelFormatId),
@@ -249,20 +249,20 @@ mod imp {
                     crate::preload::ee_preload_destruct(preload, ptr);
                     0
                 }
-                AppCmd::WDeleteInfluence(w) => {
-                    let tbl = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
+                AppCmd::WDeleteInfluence => {
+                    let tbl = crate::gamecpp::records::world_fields().mInfluenceTable as *mut InfluenceTableObj;
                     if !tbl.is_null() {
                         drop(Box::from_raw(tbl));
                     }
                     0
                 }
-                AppCmd::WCreateInfluenceTable(w, map_h) => {
-                    let old = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
+                AppCmd::WCreateInfluenceTable(map_h) => {
+                    let old = crate::gamecpp::records::world_fields().mInfluenceTable as *mut InfluenceTableObj;
                     if !old.is_null() {
                         drop(Box::from_raw(old));
                     }
                     let map_size = crate::rts::map::map_ref(map_h).rts.mSize;
-                    let num_players = rec::world_rts(w).mNumPlayers;
+                    let num_players = crate::gamecpp::records::world_rts().mNumPlayers;
                     let new_tbl = Box::into_raw(Box::new(InfluenceTableObj {
                         table: Box::new(ee_sim::cp::influence::EeCpInfluence::new(
                             map_size as u32,
@@ -272,7 +272,7 @@ mod imp {
                         region_size: 9,
                         num_players,
                     }));
-                    rec::world(w).mInfluenceTable = new_tbl.cast();
+                    crate::gamecpp::records::with_world_fields_mut(|r| r.mInfluenceTable = new_tbl.cast());
                     0
                 }
                 AppCmd::StDeleteEffects(p) => {
@@ -281,12 +281,12 @@ mod imp {
                     });
                     0
                 }
-                AppCmd::WSetEffectManager(w, mgr) => {
-                    let old = rec::world(w).mEffectManager as P;
+                AppCmd::WSetEffectManager(mgr) => {
+                    let old = rec::world_fields().mEffectManager as P;
                     crate::sim_world::WorldScope::with_current(|scope| {
                         crate::gamecpp::fx_world::free_slot(scope.token(), old)
                     });
-                    rec::world(w).mEffectManager = ptr(mgr);
+                    rec::with_world_fields_mut(|r| r.mEffectManager = ptr(mgr));
                     // the state transfers its unique, live manager slot here
                     if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
                         active.activate();
@@ -479,17 +479,17 @@ mod imp {
             sys::ee_screens_ui_destroy(ptr.cast());
         }
     }
-    pub(crate) fn w_delete_influence(w: P) {
-        exec(AppCmd::WDeleteInfluence(w));
+    pub(crate) fn w_delete_influence() {
+        exec(AppCmd::WDeleteInfluence);
     }
-    pub(crate) fn w_create_influence_table(w: P, map: P) {
-        exec(AppCmd::WCreateInfluenceTable(w, map));
+    pub(crate) fn w_create_influence_table(map: P) {
+        exec(AppCmd::WCreateInfluenceTable(map));
     }
     pub(crate) fn st_delete_effects(p: P) {
         exec(AppCmd::StDeleteEffects(p));
     }
-    pub(crate) fn w_set_effect_manager(w: P, mgr: P) {
-        exec(AppCmd::WSetEffectManager(w, mgr));
+    pub(crate) fn w_set_effect_manager(mgr: P) {
+        exec(AppCmd::WSetEffectManager(mgr));
     }
     pub(crate) fn pref_set_rasterizer_name() {
         exec(AppCmd::PrefSetRasterizerName);
@@ -517,8 +517,8 @@ mod imp {
             );
         }
     }
-    pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, w: P) {
-        st_delete_scenario(owner, rec::world(w).mScenarioManager.addr());
+    pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell) {
+        st_delete_scenario(owner, crate::gamecpp::records::world_fields().mScenarioManager.addr());
     }
     pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, w: P) {
         exec(AppCmd::WCreateMiniMap(minimap, w));
