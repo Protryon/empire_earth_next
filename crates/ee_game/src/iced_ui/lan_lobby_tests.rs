@@ -2,7 +2,7 @@
 //! files, its messages and the lobby actions they ask for, the widgets and their probe keys, the pixels.
 
 use super::*;
-use ee_won_lobby::lobbystrings::LobbyStrings;
+use crate::lobby::strings::LobbyStrings;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -430,7 +430,7 @@ fn direct_connect() -> Snapshot {
         details: info::Details {
             show: true,
             can_query: true,
-            options: Some(ee_won_lobby::lanview::GameOptions([0, 2, 0, 2, 2, 8, 1, 1, 1, 500, 0, 1, 0, 1, 0, 0])),
+            options: Some(crate::lobby::types::GameOptions([0, 2, 0, 2, 2, 8, 1, 1, 1, 500, 0, 1, 0, 1, 0, 0])),
             players: vec!["Augustus".into()],
             ..Default::default()
         },
@@ -819,7 +819,7 @@ fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
 
 #[test]
 fn lan_filter_menu_saves_and_removes_the_typed_value() {
-    use ee_won_lobby::server_filter::{Field, PresetChange, Presets};
+    use crate::lobby::filters::{Field, PresetChange, Presets};
     use server_list::Edit;
     theme::load_test_fonts();
     let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());

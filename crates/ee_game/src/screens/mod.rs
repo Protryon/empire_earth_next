@@ -426,7 +426,6 @@ pub(crate) mod area_effect_capture;
 #[cfg(not(test))]
 pub(crate) mod area_effect_ffi;
 pub(crate) mod area_effect_host;
-pub(crate) mod area_effect_lists;
 pub(crate) mod area_effect_obj;
 pub(crate) mod area_effect_running;
 #[cfg(test)]

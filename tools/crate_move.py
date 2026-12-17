@@ -6,6 +6,11 @@ layout (ee_base, ee_data, ee_sim, ee_render, ee_audio, ee_net, ee_ui, ee_won*, e
   python -I tools/crate_move.py headers [--markdown OUT]   the per-module header plan: units, their items, their cycles
   python -I tools/crate_move.py move [--dry-run] [--step S] the move itself (S: crates, math, all); see `move -h`
 
+A record of the 2026 move: it reads the old `rust/crates` tree (or `move`'s snapshot of the commit before the
+restructure), which this checkout no longer has. The ee_won_net / ee_won_gui / ee_won_lobby crates it made are gone
+(ee_won_gui first; the other two and ee_won_core in docs/progress/lan-on-lobby-protocol-plan.md L6): the lobby is the
+lobby protocol's crates (ee_lobby_*) and ee_game's `lobby` module.
+
 Pure and read only except `move`. Rust sources are read through a lexer that blanks comments, strings and chars
 (offsets kept), so paths in prose are never counted or rewritten; the move edits code only, then rustfmt.
 """

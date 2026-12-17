@@ -1,6 +1,6 @@
 //! The WON lobby's iced screens (`lan_lobby`, `won_internet`, `won_dialogs`, `won_staging`) in the game: which
 //! one stands in for the lobby's windows, the game pump, and the
-//! live hosts over `ee_won_lobby` (`live.rs`).
+//! live hosts over the lobby shell (`live.rs`, `crate::lobby::shell`).
 
 use super::ScreenId;
 

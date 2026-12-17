@@ -1,6 +1,6 @@
 //! User options shared by the two Internet lobby layouts.
 use super::*;
-use ee_won_lobby::lanview::PlayerCommand as Command;
+use crate::lobby::types::PlayerCommand as Command;
 use iced_widget::column;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

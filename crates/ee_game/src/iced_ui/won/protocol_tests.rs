@@ -327,9 +327,9 @@ fn games_host_join_password_and_identity_mismatch() {
     l.dialogs_action(won_dialogs::Action::DismissDialog);
     // host: the Create Game dialog
     l.internet_action(wi::Action::HostGame);
-    let form = ee_won_lobby::lanview::CreateGame {
+    let form = crate::lobby::types::CreateGame {
         name: "Mine".into(),
-        access: ee_won_lobby::lanview::GameAccess::Password,
+        access: crate::lobby::types::GameAccess::Password,
         password: "pw".into(),
         skill: 2,
     };

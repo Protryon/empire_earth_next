@@ -13,10 +13,10 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use crate::lobby::types::GameKey;
 use ee_lobby_api::{GameStatus, ProblemCode, SkillLevel};
 use ee_net::lobby::discovery::{BrowserOptions, FoundGame};
 use ee_net::lobby::lan::{found_lobby_url, lobby_url, DirectEntry};
-use ee_won_lobby::lanview::GameKey;
 
 use super::super::lan_lobby::{self, LanGameRow};
 use super::super::{won_dialogs, won_staging as ws};

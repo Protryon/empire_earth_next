@@ -12,7 +12,7 @@ struct Host;
 
 impl ActionHost for Host {
     fn lobby(&mut self, action: LobbyTransition) {
-        crate::won_glue::run_lobby_transition(action);
+        crate::lobby::shell::run_transition(action);
     }
 
     fn minimap(&mut self, action: MinimapAction, session: &SharedWorld) {

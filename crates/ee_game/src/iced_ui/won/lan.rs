@@ -1,8 +1,9 @@
-//! The LAN lobby screen's live host: the lobby's LAN state through `ee_won_lobby::lanview`, its texts through
-//! `ee_won_lobby::lobbystrings`, and its actions run on the lobby (UI thread).
+//! The LAN page's live host before the LAN lobby service has started (`lan_protocol_live` has the page's games,
+//! Host and Join): the lobby shell's tabs, Options and Help, the texts through `crate::lobby::strings`; and the
+//! page's own actions (its tabs, Options, Help, the name, Exit), run on the shell (UI thread).
 
-use ee_won_lobby::lanview::{self, GameOption};
-use ee_won_lobby::lobbystrings;
+use crate::lobby::types::{GameOption, GameOptions, HelpBrowserState, LanTab, LobbyOptionsState};
+use crate::lobby::{filters, prefs, shell, strings};
 
 use super::super::lan_lobby;
 
@@ -10,20 +11,19 @@ pub(super) struct LiveLanLobbyHost;
 
 /// A lobby string of the EE game's options (`GameOptionsCtrl`).
 fn options_string(key: &str) -> String {
-    lobbystrings::strings().get("GameOptionsCtrl", key).map(str::to_owned).unwrap_or_default()
+    strings::strings().get("GameOptionsCtrl", key).map(str::to_owned).unwrap_or_default()
 }
 
-/// The Starting Epoch column's text (the lobby's `GetEpochText(start)`: the epoch's name below 16, else empty).
-pub(super) fn starting_epoch_text(o: &lanview::GameOptions) -> String {
+/// The Starting Epoch column's text (the epoch's name below 16, else empty).
+pub(super) fn starting_epoch_text(o: &GameOptions) -> String {
     match o.get(GameOption::StartEpoch) {
         v @ 0..=15 => options_string(&format!("Epoch{}", v + 1)),
         _ => String::new(),
     }
 }
 
-/// The Map Type column's text (the lobby's `EELobbyGetMapTypeText`: a random map's generator, else the second game
-/// type's name).
-pub(super) fn map_type_text(o: &lanview::GameOptions) -> String {
+/// The Map Type column's text (a random map's generator, else the second game type's name).
+pub(super) fn map_type_text(o: &GameOptions) -> String {
     if o.get(GameOption::GameType) == 0 {
         crate::screens::ui_objects::map_generators().display_name(o.get(GameOption::MapType)).unwrap_or_default()
     } else {
@@ -33,79 +33,38 @@ pub(super) fn map_type_text(o: &lanview::GameOptions) -> String {
 
 impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
     fn texts(&mut self) -> lan_lobby::Texts {
-        let mut texts = lan_lobby::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned));
-        texts.server_labels.restore_presets(ee_won_lobby::server_filter::presets());
+        let mut texts = lan_lobby::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned));
+        texts.server_labels.restore_presets(filters::presets());
         texts
     }
 
     fn in_staging(&mut self) -> bool {
-        lanview::in_staging()
+        false
     }
-    fn active_tab(&mut self) -> lanview::LanTab {
-        lanview::active_tab()
+    fn active_tab(&mut self) -> LanTab {
+        shell::lan_tab()
     }
 
     fn player_name(&mut self) -> String {
-        lanview::player_name()
+        prefs::lan_name()
     }
 
-    fn pending_pings(&mut self) -> usize {
-        ee_won_lobby::lanview::server::pending_pings()
-    }
-
+    /// (the found games are the lobby protocol's browser's: none before the network start-up)
     fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        lanview::games()
-            .into_iter()
-            .map(|g| lan_lobby::LanGameRow {
-                key: g.key,
-                name: g.name,
-                address: g.address,
-                players: g.players,
-                max_players: g.max_players,
-                ping: g.ping,
-                has_password: g.has_password,
-                in_progress: g.in_progress,
-                joinable: g.joinable,
-                skill: g.skill,
-                details: g.details,
-                starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
-                map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
-            })
-            .collect()
+        Vec::new()
     }
 
-    fn direct_games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        lanview::direct_games()
-            .into_iter()
-            .map(|g| lan_lobby::LanGameRow {
-                key: g.key,
-                name: g.name,
-                address: g.address,
-                players: g.players,
-                max_players: g.max_players,
-                ping: g.ping,
-                has_password: g.has_password,
-                in_progress: g.in_progress,
-                joinable: g.joinable,
-                skill: g.skill,
-                details: g.details,
-                starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
-                map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
-            })
-            .collect()
+    fn lobby_options(&mut self) -> LobbyOptionsState {
+        prefs::options_state()
     }
 
-    fn lobby_options(&mut self) -> lanview::LobbyOptionsState {
-        lanview::lobby_options()
-    }
-
-    fn help_state(&mut self) -> lanview::HelpBrowserState {
-        lanview::help_state()
+    fn help_state(&mut self) -> HelpBrowserState {
+        shell::help_state()
     }
 }
 
 pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
-    // `lan.protocol: lobby`: the page's games, Host and Join are the lobby protocol's
+    // the page's games, Host and Join are the lobby protocol's
     if super::lan_protocol_live::active() {
         if let Some(snapshot) = super::lan_protocol_live::read_snapshot() {
             return snapshot;
@@ -116,39 +75,37 @@ pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
 
 pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
     if super::lan_protocol_live::active() {
-        return super::lan_protocol_live::dispatch(action);
+        super::lan_protocol_live::dispatch(action);
+    } else {
+        dispatch_page_action(action);
     }
-    dispatch_won_lan_action(action);
 }
 
-/// A LAN screen action on the WON lobby.
-pub(super) fn dispatch_won_lan_action(action: lan_lobby::Action) {
+/// A LAN page action of the shell's (its tabs, Options, Help, the LAN name, Exit).
+pub(super) fn dispatch_page_action(action: lan_lobby::Action) {
     use lan_lobby::Action as A;
     match action {
-        A::SelectTab(tab) => lanview::set_active_tab(tab),
-        A::AddDirectConnect => lanview::add_direct_connect(),
-        A::RemoveDirectConnect(key) => {
-            lanview::remove_direct_connect(key);
-        }
-        A::SetPlayerName(name) => lanview::set_player_name(&name),
+        A::SelectTab(tab) => shell::set_lan_tab(tab),
+        A::SetPlayerName(name) => prefs::set_lan_name(&name),
         A::Preset(change) => change.apply(),
-        A::Inspect(target, request) => lanview::server::request(target.server, &target.name, request),
-        A::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
-        A::RefreshGames => lanview::refresh(),
-        A::JoinGame { target, password } => {
-            lanview::join(target.server, &target.name, &password);
-        }
-        A::HostGame { name, password } => lanview::host(&name, &password),
-        A::SetOptionFlag { flag, value } => lanview::set_lobby_option_flag(flag, value),
-        A::SetDefaultTab(tab_name) => lanview::set_default_tab(&tab_name),
-        A::SetConnectionSpeed(idx) => lanview::set_connection_speed_index(idx),
-        A::AddLanUsername => lanview::add_lan_name_dialog(),
-        A::RemoveLanUsername => lanview::remove_lan_name(),
-        A::ChangeLanBroadcastPort => lanview::change_lan_broadcast_port_dialog(),
-        A::ChooseNetworkAdapter => lanview::choose_network_adapter_dialog(),
-        A::ResetFilters => lanview::reset_filters(),
-        A::RestoreDefaults => lanview::restore_defaults(),
-        A::HelpAction(act) => lanview::help_action(act),
-        A::ExitLobby => lanview::exit_lobby(),
+        A::SetOptionFlag { flag, value } => shell::set_option_flag(flag, value),
+        A::SetDefaultTab(tab_name) => prefs::set_default_tab(&tab_name),
+        A::SetConnectionSpeed(idx) => prefs::set_connection_speed_index(idx),
+        A::AddLanUsername => shell::ask_lan_name(),
+        A::RemoveLanUsername => prefs::remove_lan_name(),
+        A::ChangeLanBroadcastPort => shell::ask_lan_port(),
+        A::ChooseNetworkAdapter => shell::ask_adapter(),
+        A::ResetFilters => filters::reset(),
+        A::RestoreDefaults => prefs::restore_defaults(),
+        A::HelpAction(act) => shell::help_action(act),
+        A::ExitLobby => shell::exit(),
+        // the browser's own (the lobby protocol's LAN page)
+        A::AddDirectConnect
+        | A::RemoveDirectConnect(_)
+        | A::Inspect(..)
+        | A::StopRefresh
+        | A::RefreshGames
+        | A::JoinGame { .. }
+        | A::HostGame { .. } => {}
     }
 }

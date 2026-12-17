@@ -5,10 +5,10 @@
 //! The eight C++ subclasses (healing, morale, calamity and conversion immunity, morale from buildings, morale from
 //! military heroes, economy from units, cloaking) differed only in their slots' bodies; every slot is here, by kind:
 //! [`strength`], [`level`], [`modify`], [`is_immunity`], [`covers`], `affects_cloak`,
-//! [`mark_dirty`], `recount`, [`tick`]; the template's player and area tests ([`affects_player`],
+//! [`mark_dirty`], `recount`, healing; the template's player and area tests ([`affects_player`],
 //! [`affects_player_reversed`], [`is_within`]), its constructor and `Init` ([`template_reset`], [`template_init`]).
 //! The area records own the live effects and evaluate map searches and building counts.
-//! The screen host still supplies unit queries for coverage and tick operations.
+//! The screen host still supplies unit queries for coverage.
 
 // the records keep the C++ member names; c_long is 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
@@ -288,7 +288,7 @@ pub struct EeAreaEffectManagerFields {
     pub mEffects: EeAreaEffectList,
 }
 
-/// The host calls. "Target" is the unit the slot was given (the covered, ticked, cloaked unit), "owner" the
+/// The host calls. "Target" is the unit the slot was given (the covered, cloaked unit), "owner" the
 /// effect's own unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeAreaEffectOp {
@@ -308,14 +308,6 @@ pub enum EeAreaEffectOp {
     Continent = 6,
     /// ok when the target is a space dock or turret carried by a complex unit: value that unit's planet.
     TargetCarrierPlanet = 7,
-    /// The target's hit points: value.
-    TargetHitPoints = 8,
-    /// The target's maximum hit points: value.
-    TargetMaxHitPoints = 9,
-    /// Whether a cinematic runs (the free camera flag).
-    InCinematic = 10,
-    /// The target's `SetHitPoints(a)`.
-    TargetSetHitPoints = 11,
     /// ok when the effect has an owner unit: x its area-effect scale.
     OwnerScale = 14,
     /// The owner's hit points: value.
@@ -775,24 +767,12 @@ pub(crate) fn recount<H: AreaEffectHost>(
 
 /// `Tick` (slot +0x48; the healing 0x27ad56): a living target gains the level per second of `elapsed` (in ms; at
 /// least 1), up to its maximum; nothing during a cinematic.
-pub fn tick<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields, t: &EeAreaEffectTemplateFields, elapsed: f32) {
-    if e.mKind != EE_AREA_EFFECT_HEALING {
-        return;
+pub(super) fn healed_points((current, max): (i32, i32), cinematic: bool, level: i32, elapsed: f32) -> Option<i32> {
+    if current <= 0 || cinematic {
+        return None;
     }
-    let hit_points = ask(h, EeAreaEffectOp::TargetHitPoints).value;
-    if hit_points <= 0 || ask(h, EeAreaEffectOp::InCinematic).ok {
-        return;
-    }
-    let mut heal = lrintf(t.mLevel as f32 * (elapsed * 0.001));
-    if heal <= 1 {
-        heal = 1;
-    }
-    let mut hit_points = hit_points.wrapping_add(heal);
-    let max = ask(h, EeAreaEffectOp::TargetMaxHitPoints).value;
-    if hit_points >= max {
-        hit_points = max;
-    }
-    h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetSetHitPoints, hit_points, 0));
+    let heal = lrintf(level as f32 * (elapsed * 0.001)).max(1);
+    Some(current.wrapping_add(heal).min(max))
 }
 
 /// `Checksum` 0x27c073 (slot +0x14): the location's coordinates as their bit patterns, the player and the owner

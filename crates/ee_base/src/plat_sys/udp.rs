@@ -2,7 +2,7 @@
 //!
 //! Windows reports one (the reply to an earlier datagram sent to a port nobody listens on) as WSAECONNRESET on the
 //! UDP socket's next receive, so a stale reply reads as an error while real datagrams are still to come. POSIX never
-//! reports it on an unconnected socket. Every UDP socket the game makes (tokio's, in `ee_net` and `ee_won_net`) goes
+//! reports it on an unconnected socket. Every UDP socket the game makes (tokio's, in `ee_net`) goes
 //! through [`ignore_port_unreachable`] before it is used.
 
 use std::io;

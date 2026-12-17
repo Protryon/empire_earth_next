@@ -54,7 +54,6 @@ pub enum Output {
     DestroyEffect(EffectHandle),
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
-    StartCalamity(crate::tech::calamity_record::CalamityStart),
     OrderMedia(crate::tech::calamity_record::OrderMedia),
     ObserveOrder(crate::tech::calamity_record::OrderObservation),
     ObserveCalamity(crate::tech::calamity_record::CastObservation),
@@ -210,10 +209,6 @@ impl crate::World {
 
     pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
         self.outputs.push(Output::ObserveCalamity(cast));
-    }
-
-    pub(crate) fn start_calamity(&mut self, start: crate::tech::calamity_record::CalamityStart) {
-        self.outputs.push(Output::StartCalamity(start));
     }
 
     pub(crate) fn tech_media(&mut self, player: usize, kind: crate::tech::node_media::Media, id: i32, load: bool) {
