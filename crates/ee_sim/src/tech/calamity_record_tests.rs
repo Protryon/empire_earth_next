@@ -562,6 +562,42 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
 }
 
 #[test]
+fn restored_cloak_keeps_its_age_and_media_in_the_mixed_active_list() {
+    use crate::tech::calamity_update::kind;
+    let db = Calamities::default();
+    let class = ClassSnapshot {
+        kind: kind::CLOAKING,
+        handle: 23,
+        lifetime: 750.,
+        effects: [84, 0, 0, 0],
+        sounds: [12, 0],
+        ..Default::default()
+    };
+    db.replace_classes(vec![Some(class)]);
+    let mut saved = CalamityHead::empty();
+    saved.links.mClass = class.handle as usize;
+    saved.links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
+    saved.fields.mTimeAlive = 700.;
+    let mut repaired = db.stage_restore(saved, (0, 30)).unwrap();
+    repaired.links.mCasterUnit = 44;
+    db.add_active(17, kind::VOLCANO);
+    let (address, slot) = db.activate_order(Box::new(repaired), &class);
+    assert_eq!(slot, 1);
+    db.remove_active(0);
+    let (handle, kind, fields, links) = db.order(0).unwrap();
+    assert_eq!(address, handle);
+    assert!(order_owns_media(kind));
+    assert_eq!(links.mCasterUnit, 44);
+    assert_eq!(links.mTargetLocation, Ge3DPoint::new(3., 4., 5.));
+    assert_eq!(fields.mTimeAlive, 700.);
+    let mut destruction = Destruction::default();
+    let mut links = links;
+    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::StopSounds));
+    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::Media { class: 23, caster: 44 }));
+    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::Unit(44)));
+}
+
+#[test]
 fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
     use crate::app::capture::tests::recorded_on;
     use crate::tech::calamity_update::kind;
