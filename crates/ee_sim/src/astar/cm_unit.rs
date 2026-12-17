@@ -208,7 +208,8 @@ pub(crate) fn installed_sectors(world: &crate::World) -> bool {
 }
 
 /// Reject partial area archives before placement draws a tile or assigns
-/// an ID. Sector repair writes the entire subsector grid for each sector.
+/// an ID. Generated maps may release either lookup grid after construction.
+/// Check their sparse replacement without emitting gameplay query captures.
 pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
     use super::cm::EeAStarCmTable;
     let Some(grid) = super::world_view::search_terrain(world) else { return true };
@@ -219,14 +220,16 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
         return grid.tables().areas.is_empty() && grid.sector_size == 0;
     }
     let size = grid.width as i32;
+    let Some(map) = world.map() else { return false };
     let cells = grid.width as usize * grid.height as usize;
     if !installed_sectors(world)
         || size <= 0
         || grid.next_path_area_id == 0
         || grid.width != grid.height
-        || world.map().is_none_or(|m| m.rts.mSize != size)
-        || grid.sub_sector_ids.as_ref().is_none_or(|ids| ids.len() != cells)
-        || grid.continent_ids.as_ref().is_none_or(|ids| ids.len() != cells)
+        || map.rts.mSize != size
+        || map.grid_len() != cells
+        || grid.sub_sector_ids.as_ref().is_some_and(|ids| ids.len() != cells)
+        || grid.continent_ids.as_ref().is_some_and(|ids| ids.len() != cells)
     {
         return false;
     }
@@ -234,7 +237,7 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
     if grid.sectors_x != side || grid.sectors_y != side {
         return false;
     }
-    (0..side).all(|x| {
+    let sectors_complete = (0..side).all(|x| {
         (0..side).all(|y| {
             let id = (x * side + y + 1) as usize;
             let handle = grid.table_at(EeAStarCmTable::PathSectors, id);
@@ -244,6 +247,25 @@ pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
                     && (s.bounds.left, s.bounds.top, s.bounds.right, s.bounds.bottom)
                         == (rect.left, rect.top, rect.right, rect.bottom)
             })
+        })
+    });
+    if !sectors_complete || (grid.sub_sector_ids.is_some() && grid.continent_ids.is_some()) {
+        return sectors_complete;
+    }
+    (0..size).all(|x| {
+        (0..size).all(|y| {
+            if map.tile(x.into(), y.into()).is_none() {
+                return true;
+            }
+            let point = TilePoint { x, y };
+            let continent = grid.continent_id_with_capture(world, point, super::area_ops::GeometryCapture::Suppressed);
+            let sub = grid.sub_sector_at_in(world, point);
+            grid.continent_of_id(continent) != 0
+                && world.areas().sub(sub).is_some_and(|s| {
+                    s.sector == grid.sector_at(x, y)
+                        && s.continent_id == continent
+                        && grid.table_at(EeAStarCmTable::PathAreas, usize::from(s.path_area_id)) != 0
+                })
         })
     })
 }

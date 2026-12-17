@@ -2188,6 +2188,11 @@ mod tests {
 
     #[test]
     fn installed_sector_tracks_a_blocking_building_and_its_removal() {
+        exercise_wall_repair(false);
+        exercise_wall_repair(true);
+    }
+
+    fn exercise_wall_repair(release_grids: bool) {
         use crate::astar::{cm_unit::supports_blocking_buildings, world_view::search_terrain};
         use crate::ids::ClassId;
         use crate::world::{Map, Unit, UnitClass};
@@ -2216,6 +2221,7 @@ mod tests {
         continent.rec.category = CATEGORY_LAND;
         continent.rec.lists_mut().add_id(EeAStarContinentList::PathAreas, 1);
         let continent = objects::publish_in(&mut world, AreaPayload::Continent(continent));
+        crate::astar::cm_host::area_create_in(&mut world, continent, &points);
         let mut land = Box::<objects::EeAStarPathAreaObj>::default();
         land.rec.id = 1;
         land.rec.kind = 1;
@@ -2226,6 +2232,7 @@ mod tests {
         crate::astar::cm_host::area_create_in(&mut world, land, &points);
         let mut sector = Box::<objects::EeAStarSectorObj>::default();
         sector.rec.id = 1;
+        sector.rec.add_neighbor(continent, true);
         sector.rec.bounds.bottom = 1;
         sector.rec.bounds.right = 1;
         sector.rec.add_path_area_id(1);
@@ -2244,6 +2251,10 @@ mod tests {
         grid.sub_sector_ids = Some(vec![0; 4].into());
         let snapshot = crate::astar::pm::install_standalone(&mut world, grid);
         assert!(supports_blocking_buildings(&world));
+        // The sparse lists are not usable until the first repair populates them.
+        Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
+        assert!(!supports_blocking_buildings(&world));
+        Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = Some(vec![0; 4].into())).unwrap();
 
         let mut class = UnitClass::new();
         class.fields.mBlocksTile = true;
@@ -2281,6 +2292,14 @@ mod tests {
             assert_eq!(world.areas().sub(sub).unwrap().kind, expected);
             let area = grid.area_at_in(&world, cm_queries::CmArea::PathArea, at);
             assert_eq!(world.areas().path_area(area).unwrap().rec.kind, expected);
+            if release_grids && expected == TILE_UNIT_OBSTACLE {
+                // The native final pass releases the direct grids. Remove the
+                // building and relink its neighbors using only sector geometry.
+                Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().sub_sector_ids = None).unwrap();
+                assert!(supports_blocking_buildings(&world));
+                Cm::edit_sector(&mut world, |_, cm| cm.rec_mut().continent_ids = None).unwrap();
+            }
+            assert!(supports_blocking_buildings(&world));
         }
         assert!(snapshot.tables().sector_tiles.is_empty());
         assert_eq!(snapshot.last_sub_sector_id, 0);
