@@ -101,18 +101,24 @@ pub(super) struct ShotStart {
     pub target: AttackTarget,
 }
 
+pub(super) enum ImpactEffect {
+    Splash { graphic: u64, at: [f32; 3] },
+    Death { graphic: u64, at: [f32; 3], project: bool },
+}
+
 /// Read the impact position before effects or animations run. A parachute
 /// releases cargo at this original point even if it was projected onto land.
 fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
     let z = flight.location[2];
-    if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
+    let effect = if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
         let [x, y, _] = impact.position;
-        shot.splash(impact.splash, [x, y, 0.0]);
+        Some(ImpactEffect::Splash { graphic: impact.splash, at: [x, y, 0.] })
     } else if impact.death != 0 {
-        shot.place_for_death(impact.position, z < impact.tile_height);
-        shot.death_effect(impact.death);
-    }
-    shot.begin_impact();
+        Some(ImpactEffect::Death { graphic: impact.death, at: impact.position, project: z < impact.tile_height })
+    } else {
+        None
+    };
+    shot.begin_impact(effect);
     shot.set_animation(4);
     shot.drop_path()
 }
@@ -187,8 +193,7 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
             {
                 shot.start_action(A_DEAD);
                 shot.action_changed();
-                shot.release_population();
-                shot.hide_minimap();
+                shot.retire_missile();
             }
         }
         A_SELECT_NEW_TARGET => {
