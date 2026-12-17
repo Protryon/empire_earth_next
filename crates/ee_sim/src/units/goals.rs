@@ -257,6 +257,19 @@ impl goal_obj::GoalMutation for (u32, QueueCommand) {
     }
 }
 
+/// EEMIncrementRallyTimer only starts or extends timers on occupied queues.
+pub(crate) fn extend_rally_timer(world: &mut crate::World, airport: u64, index: usize) {
+    let now = game_time(world);
+    let queue = world
+        .units_mut()
+        .get_by_handle_mut(airport)
+        .and_then(|u| u.owned_goal_queue_mut(index))
+        .expect("live unit goal queue");
+    if !queue.is_empty() {
+        queue.add_time(60_000, now);
+    }
+}
+
 pub fn change_timer_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl UnitAddress,
@@ -447,50 +460,69 @@ impl MarkerQueue {
     }
 }
 
-/// Queue file operations and the goals' save and load methods. Zero means success.
+/// Queue load operations. Zero means success.
 pub trait GoalQueueHost {
-    fn write_u32(&mut self, value: u32) -> i32;
-    fn write_u8(&mut self, value: u8) -> i32;
-    fn write_bool(&mut self, value: bool) -> i32;
     fn read_u32(&mut self, value: &mut u32) -> i32;
     fn read_u8(&mut self, value: &mut u8) -> i32;
     fn read_bool(&mut self, value: &mut bool) -> i32;
-    type Entry;
-    fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry);
-    fn save_goal(&mut self, entry: Self::Entry) -> i32;
     /// `CreateGoal(kind)` and its `Load`: the status and the goal (deleted by the host on a failure: 0)
     fn load_goal(&mut self, kind: u8, goal: &mut u64) -> i32;
 }
 
-/// `EEGoalQueueContainer::Save` (0x6059ea): the goal count, each goal's kind (a byte) and its own record, then the
-/// timer. The first failing status ends it.
-pub fn save(q: &EeUnitsGoalQueue, host: &mut (impl GoalQueueHost + ?Sized)) -> i32 {
-    let mut result = host.write_u32(q.goals.len() as u32);
-    if result != 0 {
-        return result;
+/// Queue metadata and the next goal kind belong to the same arena visit.
+/// Transfer the goal body after releasing that borrow.
+pub(super) trait QueueWriter {
+    type Entry;
+    fn write_u32(&mut self, value: u32) -> i32;
+    fn write_u8(&mut self, value: u8) -> i32;
+    fn write_bool(&mut self, value: bool) -> i32;
+    fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry);
+}
+
+/// Hold only the current queue while its goal bodies run. A callback may
+/// replace a later queue or remove the unit entirely.
+pub(super) struct QueueSave {
+    slots: std::ops::Range<usize>,
+    goals: std::vec::IntoIter<u64>,
+    timer: Option<GoalTimer>,
+}
+
+impl QueueSave {
+    pub(super) fn new(count: usize) -> Self {
+        Self { slots: 0..count, goals: Vec::new().into_iter(), timer: None }
     }
-    for goal in &q.goals {
-        if result != 0 {
-            return result;
+    /// The first failed primitive ends this section. Its caller resumes the
+    /// unit stream with that status, including the held-unit overwrite.
+    pub(super) fn advance<W: QueueWriter>(
+        &mut self,
+        writer: &mut W,
+        mut snapshot: impl FnMut(usize) -> EeUnitsGoalQueue,
+    ) -> Result<Option<W::Entry>, i32> {
+        fn written(code: i32) -> Result<(), i32> {
+            if code == 0 {
+                Ok(())
+            } else {
+                Err(code)
+            }
         }
-        let (kind, entry) = host.prepare_entry(*goal);
-        result = host.write_u8(kind);
-        if result == 0 {
-            result = host.save_goal(entry);
+        loop {
+            if let Some(goal) = self.goals.next() {
+                let (kind, entry) = writer.prepare_entry(goal);
+                written(writer.write_u8(kind))?;
+                return Ok(Some(entry));
+            }
+            if let Some(timer) = self.timer.take() {
+                written(writer.write_u32(timer.start))?;
+                written(writer.write_u32(timer.time))?;
+                written(writer.write_bool(timer.started))?;
+            }
+            let Some(index) = self.slots.next() else { return Ok(None) };
+            let q = snapshot(index);
+            written(writer.write_u32(q.goals.len() as u32))?;
+            self.goals = q.goals.into_iter();
+            self.timer = Some(q.timer);
         }
     }
-    if result != 0 {
-        return result;
-    }
-    result = host.write_u32(q.timer.start as u32);
-    if result != 0 {
-        return result;
-    }
-    result = host.write_u32(q.timer.time as u32);
-    if result == 0 {
-        result = host.write_bool(q.timer.started);
-    }
-    result
 }
 
 /// `EEGoalQueueContainer::Load` (0x60588b): the queue cleared, the count, each goal's kind and record (a failed
@@ -585,15 +617,6 @@ impl GoalRecords for FileRecords<'_> {
 
 /// The queue header and each body share one file cursor and one owner.
 impl GoalQueueHost for FileRecords<'_> {
-    fn write_u32(&mut self, value: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(&mut self.file, value).code()
-    }
-    fn write_u8(&mut self, value: u8) -> i32 {
-        ee_base::fs::FsWrite::write_u8(&mut self.file, value).code()
-    }
-    fn write_bool(&mut self, value: bool) -> i32 {
-        ee_base::fs::FsWrite::write_u8(&mut self.file, u8::from(value)).code()
-    }
     fn read_u32(&mut self, value: &mut u32) -> i32 {
         ee_base::fs::FsFile::read_u32(&mut self.file).store_in(value)
     }
@@ -606,29 +629,12 @@ impl GoalQueueHost for FileRecords<'_> {
         *value = byte != 0;
         result
     }
-    type Entry = goal_obj::GoalCall;
-    fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry) {
-        goal_obj::GoalCall::queue_entry(self.owner, goal, GoalAction::Save)
-    }
-    fn save_goal(&mut self, entry: Self::Entry) -> i32 {
-        entry.archive_in(self.owner, self.file, self.version)
-    }
     fn load_goal(&mut self, kind: u8, goal: &mut u64) -> i32 {
         load_goal_record(self, kind, goal)
     }
 }
 
 // ---- the container's entry points (file I/O and tick)
-
-/// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the file): the status.
-pub fn save_queue_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    q: &EeUnitsGoalQueue,
-    file: ee_base::fs::FileHandle,
-    version: (u32, u32),
-) -> i32 {
-    save(q, &mut FileRecords { owner, file, version })
-}
 
 /// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the file): the status.
 pub fn load_queue_in(
@@ -1456,7 +1462,7 @@ mod tests {
         kind_status: i32,
     }
 
-    impl GoalQueueHost for File {
+    impl QueueWriter for File {
         type Entry = u64;
         fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry) {
             (goal_obj::goal_base(goal).map_or(0, |base| base.kind), goal)
@@ -1473,6 +1479,8 @@ mod tests {
             self.words.push(u32::from(value));
             0
         }
+    }
+    impl GoalQueueHost for File {
         fn read_u32(&mut self, value: &mut u32) -> i32 {
             *value = self.words[self.at];
             self.at += 1;
@@ -1486,10 +1494,6 @@ mod tests {
         fn read_bool(&mut self, value: &mut bool) -> i32 {
             *value = self.words[self.at] != 0;
             self.at += 1;
-            0
-        }
-        fn save_goal(&mut self, goal: u64) -> i32 {
-            self.words.push((goal as u32).wrapping_add(0x5000));
             0
         }
         fn load_goal(&mut self, kind: u8, goal: &mut u64) -> i32 {
@@ -1765,6 +1769,37 @@ mod tests {
         assert_eq!(load_goal_record(&mut r, 0xff, &mut goal), ee_base::fs::Error::Failed.code());
         assert_eq!(goal, 0);
         assert_eq!(r.log, ["create 4", "load 504", "create 3", "load 503", "delete 503", "create 255"]);
+    }
+
+    fn save(q: &EeUnitsGoalQueue, file: &mut File) -> i32 {
+        let mut stream = QueueSave::new(1);
+        loop {
+            match stream.advance(file, |_| q.clone()) {
+                Ok(Some(goal)) => file.words.push((goal as u32).wrapping_add(0x5000)),
+                Ok(None) => return 0,
+                Err(code) => return code,
+            }
+        }
+    }
+
+    #[test]
+    fn saving_preserves_the_open_queue_but_fetches_later_slots_after_the_callback() {
+        let first = goal_obj::goal_new(9, false);
+        let second = goal_obj::goal_new(1, false);
+        let mut slots = [queue(1, &[first, second]), queue(1, &[])];
+        slots[0].timer.time = 12;
+        let mut file = File::default();
+        let mut stream = QueueSave::new(2);
+        assert_eq!(stream.advance(&mut file, |i| slots[i].clone()), Ok(Some(first)));
+        slots[0] = queue(1, &[]);
+        slots[1] = queue(1, &[first]);
+        assert_eq!(stream.advance(&mut file, |_| panic!("first queue already loaded")), Ok(Some(second)));
+        assert_eq!(stream.advance(&mut file, |i| slots[i].clone()), Ok(Some(first)));
+        assert_eq!(file.words, [2, 9, 1, 0, 12, 0, 1, 9]);
+        assert_eq!(stream.advance(&mut file, |_| panic!("no more slots")), Ok(None));
+        assert_eq!(file.words, [2, 9, 1, 0, 12, 0, 1, 9, 0, 0, 0]);
+        goal_obj::dealloc(first);
+        goal_obj::dealloc(second);
     }
 
     #[test]

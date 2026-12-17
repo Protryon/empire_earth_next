@@ -1238,9 +1238,6 @@ pub trait UcHost {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mIsParatrooperBomber)
             .unwrap_or_default()
     }
-    fn cargo_room(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargoRoom).unwrap_or_default()
-    }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke_in(
             self.action_owner(),
@@ -1281,8 +1278,6 @@ pub trait UcHost {
         })
         .unwrap_or_default()
     }
-    #[cfg(not(test))]
-    fn goal_type(&mut self, goal: u64) -> u8;
     #[cfg(test)]
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_base(goal).map_or(0, |base| base.kind)
@@ -1352,14 +1347,14 @@ pub trait UcHost {
         unit: u64,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
-    ) -> u64;
+    ) -> Option<(u64, crate::units::audio::UnitAudio)>;
     #[cfg(test)]
     fn finish_animation(
         &mut self,
         unit: u64,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
-    ) -> u64 {
+    ) -> Option<(u64, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
             1 | 2 => self.model_sounds(unit, Some(input.state as usize))[output.sound as usize - 1],
             _ => 0,
@@ -1370,15 +1365,10 @@ pub trait UcHost {
                 UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction },
             );
         }
-        sound
+        (sound != 0).then(|| (sound, self.unit_audio(unit)))
     }
+    #[cfg(test)]
     fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            crate::units::audio::PlaybackSource.live_in(self.action_owner(), unit)
-        }
-        #[cfg(test)]
         panic!("unexpected playback source for {unit}")
     }
     fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
@@ -1389,23 +1379,6 @@ pub trait UcHost {
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.adjust_sound(params));
-    }
-    fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
-        if let Some(id) = audio.current {
-            crate::world::outputs::MediaRequest::audio(super::audio::Audio::Voice {
-                id,
-                action: super::audio::VoiceAction::Stop { unless_looping: true },
-            })
-            .submit(self.action_owner());
-        }
-        #[cfg(not(test))]
-        super::audio::VoiceChange::Clear.apply(self.action_owner(), unit);
-        #[cfg(test)]
-        panic!("unexpected sound stop on {unit}");
-    }
-    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
-        super::audio::VoiceChange::Animation { catalog, handle: sound as usize, params }
-            .apply(self.action_owner(), unit);
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
@@ -1578,14 +1551,8 @@ pub trait UnitActionHost: UcHost {
         panic!("unexpected planet assignment for unit {unit}");
     }
 
+    #[cfg(test)]
     fn attack_unit_target(&mut self, goal: u64) -> u64 {
-        #[cfg(not(test))]
-        if self.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
-            crate::combat::goal_attack::attack_of_for(self.action_owner(), goal).target
-        } else {
-            0
-        }
-        #[cfg(test)]
         panic!("unexpected attack target query for {goal}")
     }
     #[cfg(not(test))]
@@ -1668,9 +1635,20 @@ impl UnitActionHost for game::SessionGame<'_> {
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
 pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let goal = h.current_goal(unit);
-    let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
-    h.drop_unit_path(unit);
+    #[cfg(not(test))]
+    let (goal, healing) = super::step::UnitStep::for_owner(h.action_owner(), unit, |mut step| {
+        let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(step.world).current_goal();
+        let patient = (goal.handle, goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit));
+        step.drop_path();
+        patient
+    });
+    #[cfg(test)]
+    let (goal, healing) = {
+        let goal = h.current_goal(unit);
+        let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
+        h.drop_unit_path(unit);
+        (goal, healing)
+    };
     if !healing || !h.can_reach_patient(unit, goal) {
         return;
     }
@@ -1919,7 +1897,6 @@ pub(crate) mod game {
     use crate::units::eu_more::UnitRecords;
     pub(crate) struct SessionGame<'a> {
         pub(crate) records: crate::units::eu_more::OwnedGame<'a>,
-        pub(crate) capture: crate::combat::cg_query::CaptureScope,
     }
 
     pub(crate) use SessionGame as Game;
@@ -1938,7 +1915,7 @@ pub(crate) mod game {
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-            Self { records: crate::units::eu_more::Game::for_owner(owner), capture: Default::default() }
+            Self { records: crate::units::eu_more::Game::for_owner(owner) }
         }
     }
 
@@ -2200,9 +2177,9 @@ pub(crate) mod game {
             unit: u64,
             input: &crate::units::animate::EeUnitsAnimateIn,
             output: &crate::units::animate::EeUnitsAnimateOut,
-        ) -> u64 {
+        ) -> Option<(u64, crate::units::audio::UnitAudio)> {
             if input.paused && !matches!(output.sound, 1 | 2) {
-                return 0;
+                return None;
             }
             self.records.records(|world| {
                 let sound = if matches!(output.sound, 1 | 2) {
@@ -2219,11 +2196,8 @@ pub(crate) mod game {
                     UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction }
                         .apply_in(world, unit);
                 }
-                sound
+                (sound != 0).then(|| (sound, crate::units::audio::UnitAudio::read(world, unit)))
             })
-        }
-        fn goal_type(&mut self, goal: u64) -> u8 {
-            self.records.records(|world| crate::units::goal_obj::goal_kind_at_in(world, goal as usize))
         }
         fn queued_goal_at(&mut self, unit: u64, (queue, index): (usize, usize)) -> Option<u64> {
             self.records

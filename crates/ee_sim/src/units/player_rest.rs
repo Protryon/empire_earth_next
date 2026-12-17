@@ -500,6 +500,11 @@ impl GameResult {
         let pl = world.player_by_handle(player).expect("game result player");
         let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl))).read();
         let local = publication.view().and_then(|w| w.current_player()).is_some_and(|p| p.handle() == player);
+        Self::prepare_for(world, player, state, local)
+    }
+
+    pub(super) fn prepare_for(world: &mut crate::World, player: u64, state: i32, local: bool) -> Option<Self> {
+        let pl = world.player_by_handle(player).expect("game result player");
         if state == 2 && local && world.shared.defeat_guard.prevent_local_defeat() {
             return None;
         }
@@ -523,7 +528,7 @@ impl GameResult {
         Some(Self { shared: world.shared.clone(), player, state, announcement })
     }
 
-    fn store(self, world: &mut crate::World) {
+    pub(super) fn store(self, world: &mut crate::World) {
         world.player_by_handle_mut(self.player).expect("game result player").saved.mGameResult = self.state;
     }
 }
@@ -550,6 +555,12 @@ impl GameResult {
     /// String lookup and posting both run without a World borrow.
     #[cfg(not(test))]
     pub fn post(self) -> ResultChange {
+        self.post_chat();
+        ResultChange::Announced(self)
+    }
+
+    #[cfg(not(test))]
+    pub fn post_chat(&self) {
         let name = &self.announcement;
         let shared = &self.shared;
         let id = if self.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
@@ -562,7 +573,6 @@ impl GameResult {
         let line = format_s(&reason, name);
         let message = crate::world::ui_posts::ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
         shared.ui.post_chat(message);
-        ResultChange::Announced(self)
     }
 }
 
@@ -1072,6 +1082,11 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
 
 pub(super) fn death_series(world: &crate::World, unit: u64) -> i32 {
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return 0 };
+    // A release callback can leave only the RTS base while the arena
+    // still resolves the handle. Its class and upgrade are no longer live.
+    if !u.is_unit() {
+        return 0;
+    }
     let Some(c) = u.class_in(world) else { return 0 };
     let velocity = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
     dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)

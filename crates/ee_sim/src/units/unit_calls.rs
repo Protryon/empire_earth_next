@@ -114,7 +114,9 @@ pub mod game {
             Ok(Some(model)) => {
                 model.free(owner, unit, false);
             }
-            Err(key) => eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, key),
+            Err(key) => {
+                eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, key, false);
+            }
             Ok(None) => {}
         }
     }
@@ -123,13 +125,6 @@ pub mod game {
     }
     pub(crate) fn is_passable_by_in(world: &crate::World, unit: u64, other: u64) -> bool {
         rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
-    }
-    pub fn checksum(owner: &dyn GameWorld, unit: u64, flags: u32) -> i64 {
-        if is_complex(owner, unit) {
-            cu_life::get_checksum(&mut Complex::for_owner(owner), unit, flags)
-        } else {
-            0
-        }
     }
     pub fn kill_for(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
         LifecycleUnit { handle: unit, complex: is_complex(owner, unit) }.kill(owner, killed, keep_research, other);

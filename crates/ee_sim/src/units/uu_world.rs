@@ -100,6 +100,9 @@ pub trait WorldSearch: PlacementReader {
     fn line_of_sight(&mut self, complex: u64) -> f32;
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     fn placement_position(&mut self, unit: u64) -> [f32; 3];
+    /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
+    /// type that may enter it (`EEEditorCanPlace`'s first test)
+    fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool;
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64>;
 }
 
@@ -124,9 +127,6 @@ pub trait UuWorld: SearchHost {
         limit: u32,
         walls: bool,
     ) -> Option<Tile>;
-    /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
-    /// type that may enter it (`EEEditorCanPlace`'s first test)
-    fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool;
     /// `player->CanProduce(class->GetTechnology(), 0x20, 1, true, 3, NULL)`
     fn can_produce(&mut self, player: u64, class: u64) -> bool;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
@@ -290,30 +290,22 @@ pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &m
         bounds[1] = if bounds[1] < y { bounds[1] } else { y };
         bounds[3] = if bounds[3] > y { bounds[3] } else { y };
     };
-    // Only the filtered case calls a virtual terrain test between units.
-    if !(1..=3).contains(&filter) {
-        h.read_placement(|reader| {
-            include_tile(reader.record(first), true);
-            for &u in &units[1..] {
-                include_tile(reader.record(u), false);
+    h.read_placement(|reader| {
+        include_tile(reader.record(first), true);
+        for &unit in &units[1..] {
+            let v = reader.record(unit);
+            let actor = super::unit_queries::UnitQueries { unit, class: v.0.class_obj };
+            let include = match filter {
+                1 => !reader.moves_on(actor, 1),
+                2 => reader.moves_on(actor, 1),
+                3 => reader.moves_on(actor, 0xc),
+                _ => true,
+            };
+            if include {
+                include_tile(v, false);
             }
-        });
-        return;
-    }
-    include_tile(view(h, first), true);
-    for &u in &units[1..] {
-        let v = view(h, u);
-        let include = match filter {
-            1 => !h.can_move_on_terrain(v.0.class_obj, u, 1),
-            2 => h.can_move_on_terrain(v.0.class_obj, u, 1),
-            3 => h.can_move_on_terrain(v.0.class_obj, u, 0xc),
-            _ => true,
-        };
-        if !include {
-            continue;
         }
-        include_tile(v, false);
-    }
+    })
 }
 
 /// `EEGetUnitRadius` (0x248d05): the unit's collision radius seen from the other: whole ahead or behind, down to a
@@ -916,43 +908,40 @@ pub(super) fn plan_wall<H: UuWorld + ?Sized>(
 /// into the player's transport under the mouse; else on a terrain the class allows, flat unless it builds on
 /// elevation, without a blocking unit, and (a one-tile path point or complex unit) apart from the units around
 /// (`editor_spacing_clear`); a land building or the type 0x167 anywhere on the map; never next to the map's edge.
-pub(super) fn editor_can_place<H: UuWorld + ?Sized>(h: &mut H, player: u64, at: [f32; 3], site: PlacementSite) -> bool {
+pub(super) fn editor_can_place<R: WorldSearch + super::uu::SearchTerrain>(
+    reader: &mut R,
+    player: u64,
+    at: [f32; 3],
+    site: PlacementSite,
+) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
-    let class = UuClassView(c.fields, c.obj);
-    let mut result = unit_type == 0x167;
-    let mut edges = false;
-    if tile != 0 && !result {
-        if h.editor_transport_takes(player, unit_type) {
-            edges = true;
-        } else {
-            result = h.search_terrain(|reader| {
-                if !class.terrain(reader.surface(tile)) || (!class.builds_on_elevation() && !reader.flat_site([x, y])) {
-                    return false;
-                }
-                let occupants = reader.tile_occupants(tile);
-                let check = super::uu::StandingCheck { player, unit_type, ignore_owner: false };
-                !super::uu::collect_standing(reader, &check, &occupants, 2, &mut Vec::new())
-            });
-            if class.tile_size() <= 1 && result {
-                if c.land_building != 0 {
-                    edges = true;
-                } else if class.unit_type() == crate::units::uu::k::UU_TYPE_PATH_POINT || class.is_complex() == 1 {
-                    result = editor_spacing_clear(h, class, at, x, y);
-                }
+    if unit_type != 0x167 {
+        if tile == 0 {
+            return false;
+        }
+        if !reader.editor_transport_takes(player, unit_type) {
+            let class = UuClassView(c.fields, c.obj);
+            if !class.terrain(reader.surface(tile)) || (!class.builds_on_elevation() && !reader.flat_site([x, y])) {
+                return false;
+            }
+            let occupants = reader.tile_occupants(tile);
+            let check = super::uu::StandingCheck { player, unit_type, ignore_owner: false };
+            if super::uu::collect_standing(reader, &check, &occupants, 2, &mut Vec::new()) {
+                return false;
+            }
+            if class.tile_size() <= 1
+                && c.land_building == 0
+                && (class.unit_type() == super::uu::k::UU_TYPE_PATH_POINT || class.is_complex() == 1)
+                && !editor_spacing_clear(reader, class, at, x, y)
+            {
+                return false;
             }
         }
-    } else if tile != 0 || result {
-        result = true;
     }
-    if !edges && !result {
-        return false;
-    }
-    h.read_placement(|reader| {
-        reader.tile_handle(map, [x + 1, y]) != 0
-            && reader.tile_handle(map, [x - 1, y]) != 0
-            && reader.tile_handle(map, [x, y + 1]) != 0
-            && reader.tile_handle(map, [x, y - 1]) != 0
-    })
+    reader.tile_handle(map, [x + 1, y]) != 0
+        && reader.tile_handle(map, [x - 1, y]) != 0
+        && reader.tile_handle(map, [x, y + 1]) != 0
+        && reader.tile_handle(map, [x, y - 1]) != 0
 }
 
 pub(super) fn spacing_candidates(
@@ -973,22 +962,20 @@ pub(super) fn spacing_candidates(
 /// `EEIsEditorSpacingClear` (0x24f6f7): whether no unit in the nine unit regions around the tile stands closer to
 /// the point than half the two inner radii (units of a set the class may overlap excepted); the last unit asked
 /// decides, as in the C++.
-pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, at: [f32; 3], x: i32, y: i32) -> bool {
-    h.read_search(|reader| {
-        for u in reader.spacing_candidates(x, y) {
-            if u == 0 {
-                continue;
-            }
-            let p = reader.placement_position(u);
-            let (record, overlap) = reader.placed(u, Some(Overlap::Set(class.overlap_unit_set())));
-            let other = UuView(record).class();
-            let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
-            if near && !overlap {
-                return false;
-            }
+pub fn editor_spacing_clear(reader: &mut impl WorldSearch, class: UuClassView, at: [f32; 3], x: i32, y: i32) -> bool {
+    for u in reader.spacing_candidates(x, y) {
+        if u == 0 {
+            continue;
         }
-        true
-    })
+        let p = reader.placement_position(u);
+        let (record, overlap) = reader.placed(u, Some(Overlap::Set(class.overlap_unit_set())));
+        let other = UuView(record).class();
+        let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
+        if near && !overlap {
+            return false;
+        }
+    }
+    true
 }
 
 // ---- the walls on a line ----
@@ -1054,8 +1041,10 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
     x2: i32,
     y2: i32,
 ) -> (bool, Option<u64>, i32, i32) {
-    let endpoints = h.read_placement(|reader| LineEndpoints::read(reader, [x1, y1], [x2, y2]));
-    check_line(h, endpoints)
+    h.read_placement(|reader| {
+        let endpoints = LineEndpoints::read(reader, [x1, y1], [x2, y2]);
+        check_line(reader, endpoints)
+    })
 }
 
 pub(super) struct LineEndpoints {
@@ -1079,13 +1068,13 @@ impl LineEndpoints {
     }
 }
 
-pub(super) fn check_line<H: UuWorld + ?Sized>(h: &mut H, endpoints: LineEndpoints) -> (bool, Option<u64>, i32, i32) {
+pub(super) fn check_line(reader: &mut dyn PlacementReader, endpoints: LineEndpoints) -> (bool, Option<u64>, i32, i32) {
     let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
     if from == 0 || to == 0 {
         return (false, None, 0, 0);
     }
-    let line = h.tile_line(&capture, [x1, y1], [x2, y2], false, true);
-    h.read_placement(|reader| scan_line(reader, [x1, y1], [x2, y2], from, &line))
+    let line = reader.obstruction_line(&capture, [x1, y1], [x2, y2]);
+    scan_line(reader, [x1, y1], [x2, y2], from, &line)
 }
 
 fn scan_line(

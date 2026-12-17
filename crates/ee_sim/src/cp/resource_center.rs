@@ -2,9 +2,8 @@
 //! `IsInAreaEffect`, `GetMinEffectRadius`, `FindResourceUnit`, `IsWithinRadius`, `AdoptDropSite`'s test, `Contains`
 //! and the saved game's `Load`, `Save` and `Restore`.
 //!
-//! The centre stays the C++ object other files read (`mUnits`, `mUnit`, `mIsActive`, through the host as handle ids);
-//! the references and the vector's growth stay C++ (`AddUnit`, `SetUnit`, `ReleaseUnit`, the destructor). A centre is
-//! its `EECPResourceCenter*`.
+//! Loaded centres keep their boxed addresses. Restore resolves saved IDs and
+//! retains the surviving units in the same world as the placement record.
 
 use ee_base::random::float_to_long;
 
@@ -517,19 +516,67 @@ pub fn save<H: PlaceHost + ?Sized>(h: &mut H, f: &mut SaveFile, c: u64) -> i32 {
     r
 }
 
-/// `Restore`: the loaded ids turned back into units (missing and duplicate ones dropped) and the main building
-/// referenced; 3 when the main building no longer exists.
-pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> i32 {
-    let ids = h.center_units(c);
-    h.center_clear_units(c);
-    let mut added: Vec<u64> = Vec::new();
-    for id in ids {
-        let u = h.restored_member(id);
-        if u != 0 && !added.contains(&u) {
-            h.center_add_unit(c, u);
-            added.push(u);
+/// Restore each centre in order. Loading overwrites old IDs without
+/// releasing them. Members follow the published player buckets, but
+/// the main building's reference follows the live, shadow-aware registry.
+pub(super) fn restore_all(world: &mut crate::World, player: u64, version: (u32, u32)) -> i32 {
+    use super::{lists, place_capture, Selection};
+    use crate::units::{ffi::UnitLookup, player_units::UnitQuery};
+    let owner = world.player_by_handle(player).expect("registered player");
+    let recording = owner.ai_session().shared.recording.clone();
+    let count = owner.computer().expect("computer player").fields.lists().centers.len();
+    for index in 0..count {
+        let mut scope = place_capture::placement_in(world, &recording, player, lists::EE_CP_PLCE_CENTER_RESTORE);
+        let center = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers[index];
+        if let Some(note) = scope.as_mut() {
+            note.word(version.0);
+            note.word(version.1);
+            note.center_state(center);
+        }
+        let main = center.main;
+        let mut members = Vec::new();
+        if super::Owner::Slot(0).select_in(world).is_some() {
+            for &id in &center.units {
+                let handle = crate::units::uu_cases::world_unit_in(world, id);
+                if handle != 0 && !members.contains(&handle) {
+                    members.push(handle);
+                }
+            }
+        }
+        // Nested AddUnit calls only append and retain. The outer Restore
+        // scope owns the capture record for both the saved and repaired IDs.
+        let mut ids = Vec::with_capacity(members.len());
+        for handle in members {
+            if let Some(key) = world.units().id_of_handle(handle) {
+                world.units_mut().add_holder(key);
+                ids.push(world.units().get(key).unwrap().rts.mUnitID);
+            }
+        }
+        let (main, result) = if main == lists::EE_CP_LISTS_NONE {
+            (main, 0)
+        } else {
+            let id = UnitQuery::WorldComplex(main)
+                .resolve(world)
+                .and_then(|h| world.units().get_by_handle(h))
+                .map_or(lists::EE_CP_LISTS_NONE, |u| u.rts.mUnitID);
+            let handle = UnitLookup::Live.resolve_in(world, id) as u64;
+            if let Some(key) = world.units().id_of_handle(handle) {
+                world.units_mut().add_holder(key);
+            }
+            (id, if handle == 0 { 3 } else { 0 })
+        };
+        let owner = world.player_by_handle_mut(player).unwrap().computer_mut().unwrap();
+        let center = &mut owner.fields.lists_mut().centers[index];
+        center.units = ids;
+        center.main = main;
+        if let Some(mut note) = scope {
+            note.word(result as u32);
+            note.center_state(center);
+            note.finish_placement(None);
+        }
+        if result != 0 {
+            return result;
         }
     }
-    let main = h.center_unit(c);
-    h.center_restore_main(c, main)
+    0
 }

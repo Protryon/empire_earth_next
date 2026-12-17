@@ -256,11 +256,14 @@ impl SearchTerrain for Mock {
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
     }
-    fn build_continent(&mut self, [x, y]: Tile) -> u16 {
-        self.continent_id(x, y)
+    fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
+        1
+    }
+    fn build_continent(&mut self, _at: Tile) -> u16 {
+        1
     }
     fn build_region(&mut self, id: u16) -> u64 {
-        self.continent_by_id(id)
+        u64::from(id)
     }
     fn selected_region(&mut self, _player: u64) -> Option<(u64, u8)> {
         self.selection
@@ -382,15 +385,6 @@ impl UuHost for Mock {
     fn can_move_on_terrain(&mut self, _class: u64, _unit: u64, terrain: i32) -> bool {
         terrain == 0
     }
-    fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
-        1
-    }
-    fn continent_id(&mut self, _x: i32, _y: i32) -> u16 {
-        1
-    }
-    fn continent_by_id(&mut self, id: u16) -> u64 {
-        u64::from(id)
-    }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
@@ -427,12 +421,6 @@ impl UuHost for Mock {
     }
     fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
         (self.unit(obj), false)
-    }
-    fn player_units(&mut self, index: i32) -> Vec<u64> {
-        (0..self.units.len())
-            .filter(|&i| self.units[i].player == index as u64)
-            .map(|i| (i as u64 + 1) * 0x100)
-            .collect()
     }
     fn part(&mut self, complex: u64, next: bool) -> u64 {
         let Some(index) = self.parts.iter().position(|&piece| piece == complex) else {
@@ -516,7 +504,9 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
     m.units[1].unit.mHitPoints = 0;
     assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None), 0);
     let mut out = Vec::new();
-    assert_eq!(player_units_of_type(&mut m, 5, 2, &mut out), 1);
+    let roster =
+        (0..m.units.len()).filter(|&i| m.units[i].player == 2).map(|i| (i as u64 + 1) * 0x100).collect::<Vec<_>>();
+    assert_eq!(player_units_of_type_in(&mut m, roster.into_iter(), 5, &mut out), 1);
     assert_eq!(out, vec![c]);
 }
 

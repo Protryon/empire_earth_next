@@ -502,3 +502,25 @@ fn space_placement_keeps_the_projected_transform_for_the_caller() {
     assert_eq!(h.levels, [4.]);
     assert_eq!(t.m[2][3], 4.);
 }
+
+#[test]
+fn rally_tile_follows_target_health_and_retains_the_issued_goal_id() {
+    use crate::unit_ids::EEUnitGoalKind;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mTileX = 9;
+    unit.rts.mTileY = 3;
+    unit.unit.mHitPoints = 1;
+    unit.physical_model.location.m[0][3] = 4.;
+    let (id, target) = world.units_mut().insert(unit, false);
+    let kind = EEUnitGoalKind::kGoalAttackUnit as u8;
+    let goal = world.goals_mut().alloc(kind, false, 0);
+    let attack = crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() };
+    world.goals_mut().set_kind_state(goal.to_raw(), crate::world::GoalKind::AttackUnit(attack));
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+    assert_eq!(crate::units::uc_rest::flight_origin(&world, target), ([4., 0., 0.], goal.to_raw(), kind));
+    assert_eq!(attack_destination(&world, goal.to_raw(), true), None);
+    assert_eq!(attack_destination(&world, goal.to_raw(), false), Some([9, 3]));
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(attack_destination(&world, goal.to_raw(), true), Some([9, 3]));
+}

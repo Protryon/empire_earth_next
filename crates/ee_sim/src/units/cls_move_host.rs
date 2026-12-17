@@ -85,7 +85,8 @@ impl MoveHost for ClsGame<'_> {
         })
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        self.queries.passable_by(obj, by)
+        use super::uu::PlacementRead;
+        self.queries.read_placement(|view| view.passable(obj, by))
     }
     fn can_stand_on(&mut self, tile: Tile, unit: u64) -> bool {
         uu_ffi::can_stand_on_in(self.owner, tile, unit)

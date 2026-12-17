@@ -51,41 +51,34 @@ impl Combatant for Mock {
         self.events.push(Attacker(51));
         Some(51)
     }
-    fn calculate(
-        &mut self,
-        hit_points: i32,
-        damage: i32,
-        source: Option<u64>,
-    ) -> (crate::combat::EeCombatHitPointsOut, bool) {
-        (
-            crate::combat::hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points: 100 }),
-            source == Some(51),
-        )
+    fn apply_hit(&mut self, hit_points: i32, damage: i32, source: Option<u64>) -> (i32, bool) {
+        let result =
+            crate::combat::hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points: 100 });
+        if result.badly_hurt != 0 {
+            self.events.push(BadlyHurt);
+        }
+        (result.hit_points, source == Some(51))
     }
-    fn badly_hurt(&mut self) {
-        self.events.push(BadlyHurt)
-    }
-    fn attack_event(&mut self, hit: Hit, damage: i32) {
+    fn attack_event(&mut self, hit: Hit, damage: i32, points: i32, complex: bool) -> Damage {
         let Hit { player, attacker, .. } = hit;
         self.events.push(Taken(player, damage));
         if player > 0 {
             self.events.push(Dealt(player, damage));
         }
         let (x, y) = event_origin((10, 11), (attacker != 0).then_some((3, 4)));
-        self.events.push(From(x, y))
-    }
-    fn damage_effect(&mut self, _: i32) {
-        self.events.push(DamageEffect)
+        self.events.push(From(x, y));
+        if points > 0 {
+            self.events.push(DamageEffect);
+            return Damage::Survived(points);
+        }
+        let loss = super::Loss { credited_player: u64::from(player), ..self.loss };
+        if let Some((player, series)) = loss.credit(player, complex) {
+            self.events.push(Event::Loss(player as u32, series));
+        }
+        loss.outcome(points)
     }
     fn impact(&mut self, sparks: bool) {
         self.events.push(if sparks { Sparks } else { Blood })
-    }
-    fn record_loss(&mut self, attacker: u32, complex: bool) -> super::Loss {
-        let loss = super::Loss { credited_player: u64::from(attacker), ..self.loss };
-        if let Some((player, series)) = loss.credit(attacker, complex) {
-            self.events.push(Event::Loss(player as u32, series));
-        }
-        loss
     }
     fn kill(&mut self) {
         self.events.push(Kill)
@@ -148,6 +141,17 @@ fn a_ground_hit_skips_the_modifiers() {
     take_hit(&mut h, Hit { damage: 10, mode: 2, ..Default::default() });
     assert_eq!(h.events, [Taken(0, 10), From(10, 11), DamageEffect, Sparks, Points(90), Timers]);
     assert_eq!(event_origin((10, 11), Some((-1, 5))), (10, 11));
+}
+
+#[test]
+fn crossing_the_badly_hurt_threshold_unloads_before_the_survival_alert() {
+    let mut h = alive();
+    take_hit(&mut h, Hit { damage: 90, mode: 2, ..Default::default() });
+    assert_eq!(h.events, [BadlyHurt, Taken(0, 90), From(10, 11), DamageEffect, Sparks, Points(10), Timers]);
+    h.events.clear();
+    h.state.points = 10;
+    take_hit(&mut h, Hit { damage: 1, mode: 2, ..Default::default() });
+    assert_eq!(h.events, [Taken(0, 1), From(10, 11), DamageEffect, Sparks, Points(9), Timers]);
 }
 
 #[test]

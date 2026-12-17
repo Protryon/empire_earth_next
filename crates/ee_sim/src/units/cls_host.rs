@@ -6,7 +6,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::units::cls_air::{self as air, AirHost, ConditionHost, FlightHost};
+use crate::units::cls_air::{self as air, AirHost, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -31,14 +31,6 @@ pub(super) fn movement_goal(owner: &dyn crate::world::game_hooks::GameWorld, uni
         let goal = target.current_goal();
         Some((goal.handle, point(goal.movement()?.location)))
     })
-}
-pub(super) fn air_control_in(
-    world: &crate::World,
-    u: &crate::world::Unit,
-    class: Option<&crate::world::UnitClass>,
-) -> Option<crate::ids::AtcId> {
-    let index = usize::try_from(i64::from(class?.fields.mAirTrafficType) - 1).ok()?;
-    world.player(u.rts.mPlayer?)?.objects.mAirTraffic.get(index).copied().flatten()
 }
 pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -281,12 +273,6 @@ impl TrHost for ClsGame<'_> {
 }
 
 impl AirHost for ClsGame<'_> {
-    fn plain(&mut self, obj: u64) -> air::Plain {
-        rec::with_unit_and_class_in(self.owner, obj, air::Plain::read).unwrap_or_default()
-    }
-    fn location(&mut self, unit: u64) -> GeTransformation {
-        self.queries.location(unit)
-    }
     fn turn_speeds(&mut self, unit: u64) -> (f32, f32) {
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, turn_speeds_in)
     }
@@ -358,17 +344,6 @@ impl air::HeightMap for super::uu_cases::View<'_> {
 }
 
 impl FlightHost for ClsGame<'_> {
-    fn home_base(&mut self, unit: u64) -> u64 {
-        UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |w, u| {
-                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
-                Some(w.units().handle_of_opt(u.complex.mHomeBase))
-            })
-            .unwrap_or_default()
-    }
-    fn waypoints(&mut self, unit: u64) -> i32 {
-        rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len())).unwrap_or(0) as i32
-    }
     fn flight_turn(&mut self, unit: u64) -> Option<air::FlightTurn> {
         use super::uu::PlacementReader;
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
@@ -462,44 +437,6 @@ impl BuildingHost for super::uu_cases::View<'_> {
         use super::uu::PlacementReader;
         let next = self.linked_part(unit, true);
         [unit, next, self.linked_part(next, true)]
-    }
-}
-
-impl ConditionHost for ClsGame<'_> {
-    fn waypoint_state(&mut self, unit: u64, check: air::AltitudeCheck) -> air::WaypointState {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |source| air::WaypointState::read(source, check))
-    }
-    fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit)
-    }
-    fn away_from_goal(&mut self, class: u64, unit: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_away_from_goal(self.owner, class, unit)
-    }
-    fn bomb_spent(&mut self, class: u64, unit: u64) -> Option<bool> {
-        UnitQueries { unit, class }.inspect_link_for(self.owner, |w, u| air::bomb_spent(w, class, u))
-    }
-    fn attack_target_alive(&mut self, unit: u64) -> bool {
-        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |w, u| {
-            let Some(goal) = u.and_then(|u| u.complex.mGoalState).and_then(|id| w.goals().get(id)) else {
-                return false;
-            };
-            if goal.kind != K::kGoalAttackUnit as u8 {
-                return false;
-            }
-            let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return false };
-            w.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
-        })
-    }
-    fn goal_has_location(&mut self, unit: u64) -> bool {
-        movement_goal(self.owner, unit).is_some()
-    }
-    fn request_queued(&mut self, unit: u64) -> bool {
-        // the unit in its air traffic control's landing or take-off queue
-        rec::with_unit_and_class_in(self.owner, unit, |world, plane, class| {
-            air_control_in(world, plane, class)
-                .is_some_and(|control| super::atc::request_queued(world, control, super::host_fwd::p(unit)))
-        })
-        .unwrap_or(false)
     }
 }
 
@@ -644,11 +581,13 @@ impl CondHost for ClsGame<'_> {
         uai_cond::launch(self, unit, clearance)
     }
     fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32> {
-        if animal {
-            air::air_animal_condition(self, unit, event)
-        } else {
-            air::landable_condition(self, class, unit, event)
-        }
+        let decision = UnitQueries { unit, class }
+            .inspect_target_for(self.owner, |source| air::landing_condition(source, event, animal))?;
+        Some(i32::from(match decision {
+            air::Landing::Answer(value) => value,
+            air::Landing::CheckBomb => super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit),
+            air::Landing::CheckCarrier => super::ucn_noted::ee_units_ucn_away_from_goal(self.owner, class, unit),
+        }))
     }
 }
 

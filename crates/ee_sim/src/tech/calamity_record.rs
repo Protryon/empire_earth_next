@@ -187,6 +187,120 @@ impl CalamityStart {
     }
 }
 
+/// The caster is held before loading media. A media load can touch unit
+/// records, so bind the target and sample its tile only after it returns.
+#[must_use]
+pub struct CastMedia<'a> {
+    start: &'a CalamityStart,
+    destination: Destination,
+    pub row: u32,
+    pub class: u64,
+    pub caster: u64,
+    pub player: u64,
+    fields: EeCalamityFields,
+}
+
+/// Plain state for the new instance, including the units it now owns.
+/// A contagion helper is constructed before assigning the casting player.
+#[must_use]
+pub struct PreparedCast<'a> {
+    start: &'a CalamityStart,
+    kind: i32,
+    pub target: u64,
+    pub at: Ge3DPoint,
+    pub tile: EeCalamityTile,
+    pub fields: EeCalamityFields,
+    pub create_helper: bool,
+}
+
+impl CalamityStart {
+    pub fn begin(&self, world: &mut crate::World) -> Option<CastMedia<'_>> {
+        let (row, class, request) = self.request(&world.shared.environment.calamities)?;
+        // Validate both generations before taking ownership of either.
+        if let Destination::Unit(id) = request.target {
+            world.units().get(id).expect("synchronous calamity target");
+        }
+        let mut fields = EeCalamityFields::default();
+        reset(&mut fields);
+        let (caster, player) = if let Some(id) = request.caster {
+            world.units_mut().add_holder(id).expect("synchronous calamity caster");
+            let u = world.units().get(id).unwrap();
+            fields.mOriginatingUnitID = u.rts.mUnitID;
+            (u.as_handle(), u.rts.mPlayer)
+        } else {
+            (0, crate::ids::PlayerId::new(0))
+        };
+        let player = player.map_or(0, |id| world.player_handle(id));
+        Some(CastMedia { start: self, destination: request.target, row, class, caster, player, fields })
+    }
+}
+
+impl<'a> CastMedia<'a> {
+    pub fn bind_target(self, world: &mut crate::World) -> PreparedCast<'a> {
+        let (row, _, _) =
+            self.start.request(&world.shared.environment.calamities).expect("cast resumed in its issuing session");
+        let kind = self.start.classes[row as usize].unwrap().kind;
+        let mut fields = self.fields;
+        let mut state = cc::EeCalamityReset::default();
+        let (target, at) = match self.destination {
+            Destination::Global => (0, Ge3DPoint::default()),
+            Destination::Location(at) => (0, at),
+            Destination::Unit(id) => {
+                world.units_mut().add_holder(id).expect("synchronous calamity target");
+                let u = world.units().get(id).unwrap();
+                fields.mHasTargetUnit = true;
+                fields.mTargetUnitID = u.rts.mUnitID;
+                state.has_target = true;
+                if let Some(parent) = u.unit.mComplexUnit.and_then(|key| world.units().get(key)) {
+                    state.target_tile_x = parent.rts.mTileX;
+                    state.target_tile_y = parent.rts.mTileY;
+                    state.target_hit_points = parent.unit.mHitPoints;
+                }
+                (u.as_handle(), Ge3DPoint::new(u.rts.mTileX as f32, u.rts.mTileY as f32, 0.))
+            }
+        };
+        cc::reset(kind, &mut state);
+        fields.mBoolPlaceHolder1 = state.bool1;
+        fields.mBoolPlaceHolder2 = state.bool2;
+        fields.mFloatPlaceHolder1 = state.float1;
+        fields.mIntPlaceHolder1 = state.int1;
+        fields.mIntPlaceHolder2 = state.int2;
+        PreparedCast {
+            start: self.start,
+            kind,
+            target,
+            at,
+            tile: EeCalamityTile { mX: state.tile_x as u32, mY: state.tile_y as u32 },
+            fields,
+            create_helper: state.create_helper,
+        }
+    }
+}
+
+impl PreparedCast<'_> {
+    pub fn player_number(&self) -> u32 {
+        self.start.order.player
+    }
+
+    /// CALT precedes CALS. Only a successful start becomes visible to the
+    /// active list and receives a CALK save slot. CALC follows either cleanup.
+    pub fn register(self, db: &Calamities, handle: usize, fields: &EeCalamityFields, started: bool) -> Option<u32> {
+        self.start.request(db).expect("cast completed in its issuing session");
+        if db.recording.active() {
+            let mut r = super::capture_rec::Bytes::default();
+            r.i32(self.kind.into()).u32(fields.mPlayerNumber).f32(fields.mTimeAlive).u32(u32::from(started));
+            db.recording.commit(super::capture_rec::tag(b"CALS"), &r.0);
+        }
+        if !started {
+            return None;
+        }
+        let mut active = db.active.write().unwrap();
+        let slot = active.len();
+        active.push((handle, self.kind));
+        Some(slot as u32)
+    }
+}
+
 /// World-owned class database and active instances. No game code runs under either lock.
 #[derive(Debug, Default)]
 pub struct Calamities {
@@ -197,7 +311,84 @@ pub struct Calamities {
     active: RwLock<Vec<(usize, i32)>>,
 }
 
+/// Walk the live list in insertion order. A class update can add another
+/// instance and retiring one shifts the next instance into the same slot.
+pub struct CalamityTick {
+    db: Arc<Calamities>,
+    slot: usize,
+    elapsed: f32,
+}
+
+pub struct ActiveCast<'a> {
+    tick: &'a mut CalamityTick,
+    kind: i32,
+    pub handle: usize,
+}
+
+#[must_use]
+pub struct Retirement<'a> {
+    tick: &'a mut CalamityTick,
+}
+
+impl CalamityTick {
+    pub fn begin(db: &Arc<Calamities>, elapsed: f32) -> Self {
+        Self { db: db.clone(), slot: 0, elapsed }
+    }
+
+    pub fn current(&mut self) -> Option<ActiveCast<'_>> {
+        let (handle, kind) = self.db.active.read().unwrap().get(self.slot).copied()?;
+        Some(ActiveCast { tick: self, kind, handle })
+    }
+}
+
+impl<'a> ActiveCast<'a> {
+    pub fn slot(&self) -> u32 {
+        self.tick.slot as u32
+    }
+
+    /// Record the same post-update fields used by save capture. The stop
+    /// callback must still see the active entry until destruction finishes.
+    pub fn updated(self, before: f32, fields: &EeCalamityFields, lifetime: f32, status: i32) -> Option<Retirement<'a>> {
+        let recording = &self.tick.db.recording;
+        if recording.active() {
+            let mut r = super::capture_rec::Bytes::default();
+            r.i32(self.kind.into())
+                .u32(fields.mPlayerNumber)
+                .f32(before)
+                .f32(self.tick.elapsed)
+                .f32(fields.mTimeAlive)
+                .f32(lifetime)
+                .i32(status.into());
+            recording.commit(super::capture_rec::tag(b"CALU"), &r.0);
+        }
+        if status == 7 {
+            Some(Retirement { tick: self.tick })
+        } else {
+            self.tick.slot += 1;
+            None
+        }
+    }
+}
+
+impl Retirement<'_> {
+    pub fn handle(&self) -> usize {
+        self.tick.db.active_handle(self.tick.slot).expect("active calamity")
+    }
+
+    pub fn finish(self) {
+        self.tick.db.remove_active(self.tick.slot);
+    }
+}
+
 impl Calamities {
+    /// Save formats before 0.30 did not restore contagion helpers.
+    pub fn restore(&self, handle: usize, kind: i32, version: (u32, u32)) {
+        use super::calamity_update::kind::{FIRE, LEPROSY, PLAGUE};
+        if version >= (0, 30) || !matches!(kind, PLAGUE | LEPROSY | FIRE) {
+            self.add_active(handle, kind);
+        }
+    }
+
     pub fn loaded(&self) -> bool {
         self.classes.read().unwrap().is_some()
     }

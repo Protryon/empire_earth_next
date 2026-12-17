@@ -811,14 +811,6 @@ pub fn msg_world_act(
         WorldCommand::PostPhysics { event } => {
             md::physics_post(event as u32);
         }
-        WorldCommand::CollisionUnit { unit } => {
-            super::globals::set!(gCollisionDetectionUnit, unit as u32);
-        }
-        WorldCommand::CollisionFlags => {
-            // SAFETY: the world's member
-            let flags = &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags;
-            *flags = (flags.wrapping_add(1)) % 16;
-        }
         WorldCommand::Zoom { zoom } => {
             super::camera_io::CameraIoHost::new(owner, &shared.camera).set_zoom(zoom);
         }
@@ -1077,11 +1069,6 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
                 0,
             );
         }
-        UnitCommand::RallyTime { queue } => {
-            if !super::with_goal_queue(owner, u, queue as usize, |queue| queue.is_empty()) {
-                queue_add_time(owner, u, queue, 60000);
-            }
-        }
         UnitCommand::Replant { player } => {
             ee_sim::units::uc_create::game::replant(owner, u as u64, player);
         }
@@ -1159,14 +1146,12 @@ pub fn msg_player_act(
     recording: &ee_sim::app::capture::Recording,
 ) {
     match command {
-        PlayerCommand::ShiftMode { enabled } => {
-            pfields(pl).mShiftMode = enabled;
+        PlayerCommand::ShowShiftMode { enabled } => {
             if pl == current() {
                 crate::rts::mouse::with(|m| m.set_shift_mode(enabled));
             }
         }
-        PlayerCommand::SeesAll => {
-            prts(pl).mSeesAll = !prts(pl).mSeesAll;
+        PlayerCommand::RedrawMinimap => {
             if pl == current() {
                 super::minimap::ee_gamecpp_minimap_redraw();
             }
@@ -1175,11 +1160,7 @@ pub fn msg_player_act(
             // pl->mTechnologies->Walk(AdvanceEpoch)
             crate::tech_tree::host::tree(crate::tech_tree::objects::player_tree(pl)).advance_epoch();
         }
-        PlayerCommand::Jit | PlayerCommand::UpdateJit => {
-            // (JIT falls through)
-            if command == PlayerCommand::Jit {
-                pfields(pl).mJITManufacturing = !pfields(pl).mJITManufacturing;
-            }
+        PlayerCommand::UpdateJit => {
             if pl == current() {
                 md::ui_update_jit();
             }
@@ -1194,11 +1175,6 @@ pub fn msg_player_act(
                 arg as i32,
                 recording,
             );
-        }
-        PlayerCommand::ChatType { kind } => psaved(pl).mChatType = kind as u32,
-        PlayerCommand::SendChat { target, enabled } => psaved(pl).mSendChatMessage[target as usize] = enabled,
-        PlayerCommand::Report { first, second } => {
-            owner.update(|world| ee_sim::units::player_stats::report(world, pl as u64, first as i32, second as i32));
         }
         PlayerCommand::ClearSaved { index } => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)

@@ -139,14 +139,6 @@ fn projectile_input(
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
 
-/// Only the liveness check can suppress both effects. Ripple eligibility
-/// is checked again after a possible trail emission.
-pub(crate) enum ProjectileTrail<E> {
-    Dead,
-    None,
-    Moving(E),
-}
-
 pub(crate) trait ShotHost: PlacementHost {
     fn resolve_arc(
         &mut self,
@@ -158,12 +150,6 @@ pub(crate) trait ShotHost: PlacementHost {
             self.edit_unit(unit, edit);
         }
     }
-    type Emission;
-    fn trail(&mut self, class: u64, unit: u64) -> ProjectileTrail<Self::Emission>;
-    fn detailed(&mut self, effect: Self::Emission) -> bool;
-    fn is_complex(&mut self, target: u64) -> bool;
-    fn flight(&mut self, unit: u64) -> (i32, f32);
-    fn update(&mut self, class: u64, unit: u64);
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn first_cargo(&mut self, unit: u64) -> u64;
     fn unload(&mut self, unit: u64, cargo: u64);
@@ -226,44 +212,75 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
     (direction, um_arctan2(-direction.x, direction.y))
 }
 
-/// `ProjectileUpdateEffects(unit)`: a living projectile's trail (when moving) and ripples, as the effect detail
-/// allows them.
-pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    match h.trail(class, unit) {
-        ProjectileTrail::Dead => return,
-        ProjectileTrail::Moving(trail) => {
-            if h.detailed(trail) {
-                update_trail(h, class, unit);
-            }
+/// A dead projectile suppresses both effects. A stationary one can still
+/// make ripples. Check detail only after releasing the class records.
+pub(super) struct ProjectileEffects {
+    trail: Option<super::uc_view::ClassEffect>,
+}
+
+impl ProjectileEffects {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: &crate::world::UnitClass,
+    ) -> Option<Self> {
+        if unit.unit.mHitPoints <= 0 {
+            return None;
         }
-        ProjectileTrail::None => {}
+        let trail = class.links.mTrailEffect;
+        let trail = (!trail.is_null() && unit.complex.mVelocity != 0.)
+            .then(|| super::uc_view::ClassEffect::new(world, trail.raw() as u64));
+        Some(Self { trail })
     }
-    if let Some(step) = h.ripple_step(class, unit, true) {
-        step.advance(h, class, unit);
+
+    pub(super) fn emit(self, h: &mut (impl UnitActionHost + ?Sized), class: u64, unit: u64) {
+        if self.trail.is_some_and(|link| link.detailed()) {
+            update_trail(h, class, unit);
+        }
+        // A trail emission may have changed the unit or its ripple timer.
+        if let Some(step) = h.ripple_step(class, unit, true) {
+            step.advance(h, class, unit);
+        }
     }
 }
 
-/// `BombUpdate(unit)`: an SAS explosive's target blinks red every half second while it attacks; then the
-/// projectile's update.
-pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = UnitContext { h, class, unit };
-    if s.h.unit_type_id(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
-        let goal = s.h.current_goal(s.unit);
-        if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
-            let attacked = s.h.attack_unit_target(goal);
-            if attacked != 0 && s.h.is_complex(attacked) {
-                let target = attacked;
-                let time = (s.h.flight(unit).0 as u32) % 1000;
-                if time > 500 {
-                    s.h.edit_unit(target, UnitEdit::Tinted(true));
-                    s.h.edit_unit(target, UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }));
-                } else {
-                    s.h.edit_unit(target, UnitEdit::Tinted(false));
-                }
-            }
+/// The SAS bomb flashes the attacked unit before the projectile step.
+/// Resolve the goal generation and the current unit class together.
+pub(super) struct BombBlink {
+    target: u64,
+    tinted: bool,
+}
+
+impl BombBlink {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: &crate::world::UnitClass,
+    ) -> Option<Self> {
+        if class.fields.mUnitType != UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
+            return None;
+        }
+        let goal = world.goals().get(unit.complex.mGoalState?)?;
+        if goal.kind != GOAL_ATTACK_UNIT {
+            return None;
+        }
+        let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
+            return None;
+        };
+        let target = attack.target;
+        let victim = world.units().get_by_handle(target)?;
+        if victim.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        Some(Self { target, tinted: (unit.complex.mFlightTime as u32) % 1000 > 500 })
+    }
+
+    pub(super) fn apply(self, world: &mut crate::World) {
+        UnitEdit::Tinted(self.tinted).apply_in(world, self.target);
+        if self.tinted {
+            UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }).apply_in(world, self.target);
         }
     }
-    s.h.update(class, unit);
 }
 
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
@@ -340,34 +357,6 @@ mod game {
                     edit.apply_in(step.world, unit);
                 }
             });
-        }
-        type Emission = crate::units::uc_view::ClassEffect;
-        fn trail(&mut self, class: u64, unit: u64) -> ProjectileTrail<Self::Emission> {
-            let inputs = crate::units::unit_queries::UnitQueries { class, unit };
-            inputs.inspect_target_for(self.records.owner, |target| {
-                let Some(u) = target.unit().filter(|u| u.unit.mHitPoints > 0) else { return ProjectileTrail::Dead };
-                let Some(ctx) = target.dispatch() else { return ProjectileTrail::None };
-                let effect = ctx.class.links.mTrailEffect.raw() as u64;
-                if effect == 0 || u.complex.mVelocity == 0. {
-                    return ProjectileTrail::None;
-                }
-                ProjectileTrail::Moving(Self::Emission::new(ctx.world, effect))
-            })
-        }
-        fn detailed(&mut self, effect: Self::Emission) -> bool {
-            effect.detailed()
-        }
-        fn is_complex(&mut self, target: u64) -> bool {
-            crate::world::RecordRead::scope_for(self.records.owner, |t| {
-                rec::unit_view(t, target).is_some_and(|v| v.is_complex())
-            })
-        }
-        fn flight(&mut self, unit: u64) -> (i32, f32) {
-            rec::with_unit_in(self.records.owner, unit, |u| (u.complex.mFlightTime, u.complex.mProjectileStart.z))
-                .unwrap_or_default()
-        }
-        fn update(&mut self, class: u64, unit: u64) {
-            crate::combat::shots::game::projectile_update_for_owner(self.records.owner, self.capture, class, unit);
         }
         fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
             let mut at = [0.; 3];

@@ -146,41 +146,51 @@ pub(super) fn resolve_ballistic<H: LfHost + ?Sized>(
 /// `EECanHeal(unit, target)`: wounded enough, not an enemy, in the healer's set (looked up only for a set in the
 /// manager's range); CBCH records it.
 pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: impl UnitAddress, target: impl UnitAddress) -> bool {
-    let (i, recording) = h.read_line(|w| {
-        let unit = unit.handle(w);
-        let target = target.handle(w);
-        let healer = unit_in(w, unit);
-        let other = unit_in(w, target);
-        let set = stats(w, healer).map_or(0, |s| s.fields.mWonderUnitSet as usize);
-        let hit_points = other.map_or(0, |u| u.unit.mHitPoints);
-        let maximum = stats(w, other).map_or(0, |s| s.fields.mMaxHitPoints);
-        let in_set = set != 0 && set < crate::app::unit_sets::count_in(w) && {
-            let ty = other.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType);
-            crate::app::unit_sets::contains_in(w, set, ty)
-        };
-        let input = EeCombatCanHealIn {
-            has_set: i32::from(set != 0),
-            repairable: i32::from(hit_points > 0 && hit_points < maximum && other.is_some_and(|u| u.complex.mIsBuilt)),
-            hit_points,
-            maximum,
-            threshold: healer.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0., |c| c.fields.mHealThreshold),
-            same_unit: i32::from(target == unit),
-            same_player: i32::from(
-                player_handle_in(w, healer.and_then(|u| u.rts.mPlayer))
-                    == player_handle_in(w, other.and_then(|u| u.rts.mPlayer)),
-            ),
-            allied: i32::from(super::cu_records::Query::Stance(unit).get(w, target) == 0),
-            in_set: i32::from(in_set),
-        };
-        (input, h.active_capture(w))
-    });
-    let result = can_heal(&i);
-    if let Some(mut r) = recording.record(TAG_CBCH) {
-        write_can_heal_in(&mut r, &i);
-        r.i32(result);
+    let (result, record) = h.read_line(|w| can_heal_in(w, unit.handle(w), target.handle(w), h.active_capture(w)));
+    if let Some(r) = record {
         h.commit(&r);
     }
-    result != 0
+    result
+}
+
+/// Resolve the suitability decision while the caller still holds its goal.
+/// Emit CBCH only after the borrow ends, before the goal observation.
+pub(crate) fn can_heal_in(
+    w: &crate::World,
+    unit: u64,
+    target: u64,
+    recording: CombatCapture,
+) -> (bool, Option<Record>) {
+    let healer = unit_in(w, unit);
+    let other = unit_in(w, target);
+    let set = stats(w, healer).map_or(0, |s| s.fields.mWonderUnitSet as usize);
+    let hit_points = other.map_or(0, |u| u.unit.mHitPoints);
+    let maximum = stats(w, other).map_or(0, |s| s.fields.mMaxHitPoints);
+    let in_set = set != 0 && set < crate::app::unit_sets::count_in(w) && {
+        let ty = other.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType);
+        crate::app::unit_sets::contains_in(w, set, ty)
+    };
+    let input = EeCombatCanHealIn {
+        has_set: i32::from(set != 0),
+        repairable: i32::from(hit_points > 0 && hit_points < maximum && other.is_some_and(|u| u.complex.mIsBuilt)),
+        hit_points,
+        maximum,
+        threshold: healer.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0., |c| c.fields.mHealThreshold),
+        same_unit: i32::from(target == unit),
+        same_player: i32::from(
+            player_handle_in(w, healer.and_then(|u| u.rts.mPlayer))
+                == player_handle_in(w, other.and_then(|u| u.rts.mPlayer)),
+        ),
+        allied: i32::from(super::cu_records::Query::Stance(unit).get(w, target) == 0),
+        in_set: i32::from(in_set),
+    };
+    let result = can_heal(&input);
+    let record = recording.record(TAG_CBCH).map(|mut r| {
+        write_can_heal_in(&mut r, &input);
+        r.i32(result);
+        r
+    });
+    (result != 0, record)
 }
 
 /// `EEApproachAttachPoint(unit, &point)`: the world position of the unit's current tag point (its model part's

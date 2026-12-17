@@ -7,6 +7,7 @@
 use crate::scenario::effect::*;
 use crate::scenario::effect_types::{LoadKind, TaskTarget};
 use crate::scenario::fields::EeScenarioEffectFields;
+use crate::scenario::group_orders::{GroupFinish, TaskBatch, TaskDestination};
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
@@ -25,7 +26,7 @@ const TASK_CALAMITY_BASE: u32 = 6;
 const OFF: i64 = -10000;
 
 /// A unit the task effects take: living, complex, not rotting or dead, commandable or disabled.
-fn taskable(u: &EffectUnit) -> bool {
+pub(super) fn taskable(u: &EffectUnit) -> bool {
     u.alive_complex()
         && (u.disabled || u.commandable)
         && !matches!(
@@ -94,28 +95,7 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
     evaluate(h, object);
     evaluate(h, task);
     let ta = e.mTaskAction;
-    let n = count(h, object);
-    let mut sources = Vec::new();
-    for i in 0..n {
-        let id = unit_at(h, object, i);
-        let source = unit(h, id);
-        if !taskable(&source)
-            || (!source.on_tile
-                && (source.container.is_none() || i64::from(source.container_type) != EE_SCENARIO_K_TYPE_AIRPORT))
-        {
-            continue;
-        }
-        h.prepare_task_unit(id as u32);
-        sources.push(id);
-    }
-    let nt = count(h, task);
-    let mut targets = Vec::new();
-    for j in 0..nt {
-        let id = unit_at(h, task, j);
-        if exists(h, id) {
-            targets.push(id);
-        }
-    }
+    let TaskBatch { sources, targets } = h.prepare_task(object, TaskDestination::Object(task));
     if sources.is_empty() || targets.is_empty() {
         return;
     }
@@ -245,14 +225,13 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
         return Next::Done;
     }
     if ta == TASK_LOAD && target_complex {
-        if !unit(h, target).transport {
+        let prepared = h.prepare_load_goal(LoadKind::Transport, target as u32);
+        if prepared == LoadPreparation::NotTransport {
             return Next::Move;
         }
-        h.filter_loadable(target as u32);
-        let mut done = false;
-        let destination = if h.load_count() > 0 {
-            done = true;
-            if h.prepare_load_goal(LoadKind::Transport, target as u32) == LoadPreparation::Created {
+        let done = prepared != LoadPreparation::Empty;
+        let destination = if done {
+            if prepared == LoadPreparation::Created {
                 h.assign_load_goal(target as u32);
             }
             let [x, y] = h.goal_load_tile();
@@ -268,31 +247,22 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
     }
     let destination = unit(h, target);
     let target_type = i64::from(destination.unit_type);
-    if destination.land_building && destination.damaged {
+    let finish = if destination.land_building && destination.damaged {
         h.group_spread(tx as i32, ty as i32);
-        // Repair keeps the initial count even if an order moves members.
-        let first = h.group_slot(0);
-        for u in 0..first.count {
-            let id = if u == 0 { first.id } else { h.group_slot(u).id };
-            h.order_repair(id.unwrap_or(u32::MAX), target as u32);
-        }
+        GroupFinish::Repair(target as u32)
     } else if destination.drop_site
         || target_type == EE_SCENARIO_K_TYPE_DOCK
         || target_type == EE_SCENARIO_K_TYPE_NAVY_YARD
     {
         h.group_dropoff(target as u32);
-        if h.group_slot(0).count != 0 {
-            h.acknowledge_group(p);
-        }
-        return Next::Done;
+        GroupFinish::Dropoff
     } else if target_type == EE_SCENARIO_K_TYPE_PATH_POINT {
         h.group_patrol_point(target as u32);
+        GroupFinish::PatrolPoint
     } else {
         return Next::Move;
-    }
-    if h.group_slot(0).id.is_some() {
-        h.acknowledge_group(p);
-    }
+    };
+    h.finish_group(p, finish);
     Next::Done
 }
 
@@ -325,19 +295,8 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) 
             h.set_area_location(target);
         }
         evaluate(h, object);
-        let n = count(h, object);
-        let mut moving = Vec::new();
-        for i in 0..n {
-            let id = unit_at(h, object, i);
-            if !taskable(&unit(h, id)) {
-                continue;
-            }
-            h.prepare_task_unit(id as u32);
-            if h.assign_area(id as u32, unset) {
-                moving.push(id);
-            }
-        }
-        let per = by_player(h, &moving);
+        let moving = h.prepare_task(object, TaskDestination::Area { unset });
+        let per = by_player(h, &moving.sources);
         let ta = e.mTaskAction;
         let normal = ta == TASK_NORMAL;
         let (tx, ty) = target;

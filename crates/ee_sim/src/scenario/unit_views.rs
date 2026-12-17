@@ -4,7 +4,6 @@
 use crate::scenario::attribute::UnitParts;
 use crate::scenario::host::ScenarioRead;
 
-#[cfg(not(test))]
 use super::world_views as views;
 
 /// A saved scenario unit is addressed by its player bucket. Retain the
@@ -17,6 +16,15 @@ pub(super) struct SavedUnit<'a> {
 impl<'a> SavedUnit<'a> {
     pub(super) fn resolve(world: &'a crate::World, id: u32) -> Self {
         Self { world, handle: crate::units::uu_cases::world_unit_in(world, id) }
+    }
+
+    pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
+        let view = crate::world::WorldView::from_world(self.world)?;
+        views::effect_unit_in(self.world, &view, self.handle)
+    }
+
+    pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
+        super::unit_change::UnitIdentity::read(self.world, self.handle)
     }
 
     pub(super) fn selected_by(&self, player: u64) -> bool {
@@ -53,6 +61,23 @@ impl<'a> SavedUnit<'a> {
             .is_some()
     }
 
+    #[cfg(not(test))]
+    pub(super) fn filter_transport(
+        &self,
+        group: u64,
+        lists: &mut super::run_state::EeScenarioRunLists,
+    ) -> crate::units::ucbd_note::Note {
+        lists.load.clear();
+        let (class, transport) = self.prepare_transport(group, &mut lists.load);
+        crate::units::ucn_noted::filter_loadable_list(
+            self.world,
+            class,
+            &mut lists.load,
+            transport,
+            &mut lists.rejected,
+        )
+    }
+
     pub(super) fn prepare_transport(&self, group: u64, load: &mut Vec<u64>) -> (u64, u64) {
         let Self { world, handle } = *self;
         if let Some(group) = world.groups().get_raw(group) {
@@ -70,13 +95,6 @@ impl<'a> SavedUnit<'a> {
 
 #[cfg(not(test))]
 impl SavedUnit<'_> {
-    pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
-        super::unit_change::UnitIdentity::read(self.world, self.handle)
-    }
-    pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
-        let view = crate::world::WorldView::from_world(self.world)?;
-        views::effect_unit_in(self.world, &view, self.handle)
-    }
     pub(super) fn transform(&self) -> Option<ee_base::math::types::GeTransformation> {
         views::unit_transform(self.world, self.handle)
     }

@@ -224,32 +224,6 @@ pub(crate) fn saved_group(pl: P, i: i64) -> P {
     super::pobj(pl).mGroups[i as usize].raw()
 }
 
-/// The game samples its own clock and editor state for message and end-game writes.
-/// The player can still be staged, so use the statistics record it owns.
-pub(crate) fn with_statistics(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    write: impl FnOnce(&mut ee_sim::units::player_stats::EeUnitsPlayerStats, u32, u32),
-) {
-    use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
-    let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as u32 };
-    let w = records::g_fields();
-    let flags = if ee_base::util::system::shutdown_in_progress() {
-        EE_UNITS_STATS_SHUTDOWN
-    } else if w.mLoadingSavedGame {
-        EE_UNITS_STATS_LOADING
-    } else if crate::screens::ui_objects::in_scenario_editor() && !w.mGameScreenActive {
-        EE_UNITS_STATS_EDITOR
-    } else {
-        0
-    };
-    owner.update(|world| {
-        ee_sim::units::player::with_player_mut_in(world, pl as u64, |player| {
-            write(&mut player.stats_store, time, flags);
-        })
-    });
-}
-
 /// Message replay tests run without a live simulation player.
 pub(crate) fn player_refs(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,

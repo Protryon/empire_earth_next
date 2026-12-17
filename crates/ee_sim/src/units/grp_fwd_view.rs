@@ -15,6 +15,18 @@ impl Target<'_> {
     pub(super) fn target(&self, id: u32) -> u64 {
         self.world.unit_ids.resolve(id, UnitLookup::Live) as u64
     }
+    pub(super) fn load_farm(&self) -> u32 {
+        let Some(goal) = self.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| self.world.goals().get(id))
+        else {
+            return u32::MAX;
+        };
+        match &goal.state {
+            crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
+                crate::units::uh_body::farm_id(self.world, g.handles().0)
+            }
+            _ => u32::MAX,
+        }
+    }
 }
 
 impl crate::units::uh_body::game::UhGame<'_> {
@@ -39,22 +51,6 @@ impl crate::units::uh_body::game::UhGame<'_> {
             match &goal.state {
                 crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
                 _ => 0,
-            }
-        })
-    }
-
-    pub(super) fn unit_load_farm(&mut self, id: u32) -> u32 {
-        UnitQueries::order(id).inspect_target_for(self.0, |order| {
-            let Some(goal) =
-                order.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| order.world.goals().get(id))
-            else {
-                return u32::MAX;
-            };
-            match &goal.state {
-                crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
-                    crate::units::uh_body::farm_id(order.world, g.handles().0)
-                }
-                _ => u32::MAX,
             }
         })
     }

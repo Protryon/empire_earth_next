@@ -860,7 +860,7 @@ pub(super) fn take_last_or_retain(world: &mut crate::World, group: u64) -> Optio
 /// Invalidation drops the point and its reference together. Both forms
 /// of release keep the original list readable until the last callback.
 #[derive(Debug, PartialEq)]
-enum Release {
+pub(super) enum Release {
     Group(PatrolGroupId),
     Point(u64),
     Relink { unit: u64, next: u64 },
@@ -909,6 +909,11 @@ impl GoalMutation for Release {
             }
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn detach_route_points(owner: &dyn crate::world::game_hooks::GameWorld, points: Vec<u64>) {
+    detach_points(points, &mut Ffi::new(owner));
 }
 
 impl Release {

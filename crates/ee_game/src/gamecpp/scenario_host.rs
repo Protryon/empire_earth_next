@@ -251,32 +251,25 @@ pub(crate) fn update_manager(
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
-    use ee_sim::scenario::{
-        entry,
-        round::{Schedule, Work},
-    };
-    let mut host = entry::begin_round::<Game>(manager, difficulty, view, owner, shared);
-    let mut schedule = Schedule::new(view.game_speed(), g_physics_saved().mTickSeconds);
-    loop {
-        let (work, capture) =
-            owner.update(std::panic::Location::caller(), |world| host.advance_round(world, &mut schedule));
-        capture.publish(&shared.recording);
-        match work {
-            Work::Dialog => present_dialog(owner, shared, view, manager),
-            Work::Camera => move_camera_to_start(owner, shared, manager),
-            Work::Trigger(trigger) => host.evaluate_trigger(&mut schedule, trigger),
-            Work::Timed(effect, cinematic) => host.execute_timed(effect, cinematic),
-            Work::Idle | Work::CompletedRound => break,
+    use ee_sim::scenario::{entry, round::RoundAction::*};
+    let mut round = entry::begin_round::<Game>(
+        manager,
+        difficulty,
+        view,
+        owner,
+        shared,
+        view.game_speed(),
+        g_physics_saved().mTickSeconds,
+    );
+    while let Some(action) = round.run() {
+        match action {
+            Advance => owner.update(std::panic::Location::caller(), |world| round.advance(world)),
+            Dialog => present_dialog(owner, shared, view, manager),
+            Camera => move_camera_to_start(owner, shared, manager),
+            CheckEnding(check) => owner.inspect(std::panic::Location::caller(), |world| check.read(world)),
+            Letterbox(request) => request.report(g::get!(gF4BE374)),
+            ClearEnding(clear) => owner.update(std::panic::Location::caller(), |world| clear.apply(world)),
         }
-    }
-    let ending = owner.inspect(std::panic::Location::caller(), |world| {
-        world.scenario().manager(manager).expect("live manager").fields.mIsEndingCinematic
-    });
-    if ending && g::get!(gF4BE374) == 1. {
-        owner.update(std::panic::Location::caller(), |world| {
-            world.scenario_mut().manager_mut(manager).expect("live manager").fields.mIsEndingCinematic = false
-        });
-        ee_sim::scenario::cinematic::exit_cinematic(&mut host);
     }
 }
 
