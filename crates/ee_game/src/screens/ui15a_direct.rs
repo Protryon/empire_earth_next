@@ -237,12 +237,12 @@ pub(crate) fn server_reset_xfer() {
 pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let Some(sv) = net::global().server else { return };
     // (the lobby's file is still kept as a number in the screens' slots)
-    let file = ee_base::fs::FileHandle::from_raw(es_direct::lobby_file());
+    let file = es_direct::lobby_file();
     let header = es_direct::lobby_header();
     let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
     // (a slot that takes no transfer leaves the id as it was)
-    if let Ok(out_id) = sv.xfer_file_to_client(file.raw(), checksum, send_to) {
+    if let Ok(out_id) = sv.xfer_file_to_client(file, checksum, send_to) {
         *id.0 = out_id;
     }
 }
