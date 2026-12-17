@@ -21,7 +21,7 @@ pub trait PlayerEffects {
     fn set_ambient_weather(&mut self, enabled: bool);
 }
 
-fn change_trigger_in(
+pub(super) fn change_trigger_in(
     store: &mut super::store::ScenarioStore,
     manager: crate::ids::ScenarioManagerId,
     index: u32,
@@ -46,6 +46,13 @@ fn finish_player(player: i32, won: bool, commit: impl FnOnce(i32) -> Option<u64>
     if let Some(handle) = commit(if won { 1 } else { 2 }) {
         notify(handle, player as u32);
     }
+}
+
+pub(super) fn add_points(player: &mut crate::world::Player, points: u32) {
+    let civ = &mut player.civilization;
+    civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(points);
+    civ.mMaxPoints = civ.mMaxPoints.wrapping_add(points);
+    civ.mNoPointsAdded = false;
 }
 
 fn award_points(
@@ -188,10 +195,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             |slot, amount| {
                 self.scene.edit(|mut edit| {
                     if let Some(player) = edit.player(slot.into()) {
-                        let civ = &mut player.civilization;
-                        civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount as u32);
-                        civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount as u32);
-                        civ.mNoPointsAdded = false;
+                        add_points(player, amount as u32);
                     }
                 })
             },

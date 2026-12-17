@@ -78,16 +78,7 @@ impl<'a, 'view> Geography<'a, 'view> {
                 (hit, AreaResult::Tile { x, y, hit })
             }
             AreaPoint::Unit(unit) => {
-                let handle = match crate::world::WorldView::from_world(world) {
-                    Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, unit as u32),
-                    None => {
-                        let id = crate::ids::SavedUnitId::new(unit as u32);
-                        id.player()
-                            .and_then(|slot| world.player(slot))
-                            .and_then(|p| crate::units::player_units::player_unit_in(world, p.as_handle(), id.raw()))
-                            .map_or(0, crate::world::Unit::as_handle)
-                    }
-                };
+                let handle = super::unit_views::SavedUnit::resolve(world, unit as u32).handle;
                 let (id, hit) = if handle == 0 {
                     (-1, false)
                 } else {

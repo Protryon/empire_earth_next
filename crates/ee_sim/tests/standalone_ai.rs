@@ -38,7 +38,7 @@ fn address<T>(value: &T) -> usize {
     std::ptr::from_ref(value).expose_provenance()
 }
 
-fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
+fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
     world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
     let mut modules = LuaModules::default();
@@ -49,6 +49,14 @@ fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
         return {
             step = function() return {} end,
             micro = function(info, memory)
+                memory.me = ai.me()
+                memory.time = ai.time()
+                memory.roster = ai.players()[1].id
+                memory.units = #ai.units({})
+                memory.visible = #ai.seen({})
+                local enemies = ai.memory({})
+                memory.remembered = enemies[1] and enemies[1].id or 0
+                memory.width = ai.map().width
                 if memory.seq then
                     local answer, seq = ai.llm(memory.seq)
                     if seq <= memory.seq then
@@ -70,7 +78,6 @@ fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
     let mut seat = Box::new(Player::new_computer());
     let player = seat.as_handle();
     seat.computer_mut().unwrap().fields.mActive = true;
-    seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
     let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
     seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
     seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
@@ -78,25 +85,39 @@ fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
     seat.group_lists = Some(Default::default());
     seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
-    header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
-    let publication = PublishedWorld {
-        records: WorldRecords {
-            object: address(header),
-            rts: address(&header.rts),
-            fields: address(&header.fields),
-            game_options: address(&header.options),
-            lobby_options: address(&header.lobby),
-        },
-        clock: world.shared.clock.clone(),
-    };
-    GameSession::publish(&mut world, publication.clone());
+    let publication = header.map(|header| {
+        seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
+        let publication = PublishedWorld {
+            records: WorldRecords {
+                object: address(header),
+                rts: address(&header.rts),
+                fields: address(&header.fields),
+                game_options: address(&header.options),
+                lobby_options: address(&header.lobby),
+            },
+            clock: world.shared.clock.clone(),
+        };
+        GameSession::publish(&mut world, publication.clone());
+        publication
+    });
     world.set_player(PlayerId::new(1).unwrap(), seat);
     let cp = CpHandle::from(player);
-    let units = units_save::UnitsSave { memory_next: i32::MAX, micro_next: 0, ..Default::default() };
+    let units = units_save::UnitsSave {
+        // An unseen unit survives the first post-restore scan, then expires.
+        memory: vec![units_save::EeAiUnitsRemembered { id: 42, player: 2, hit_points: 10, ..Default::default() }],
+        memory_ms: 2000,
+        ..Default::default()
+    };
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&units)));
     let store = Arc::new(WorldStore::new(world));
-    store.shared().clock.set_rate(2, 1.);
+    if publication.is_some() {
+        store.shared().clock.set_rate(2, 1.);
+        store.shared().clock.publish();
+    } else {
+        store.shared().clock.set_standalone_rate(2, 1.);
+    }
     next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
@@ -150,7 +171,8 @@ fn answer(store: &WorldStore, id: LlmRequestId) -> ReplyReplay {
 #[test]
 fn restored_micro_consumes_only_the_admitted_turns_reply() {
     let mut header = Box::<Header>::default();
-    let (store, player, mut publication) = session(&mut header);
+    let (store, player, publication) = session(Some(&mut header));
+    let mut publication = publication.unwrap();
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     let files = Default::default();
     let (end, ai) = turn(&store, 1000);
@@ -252,9 +274,26 @@ fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Ll
 }
 
 #[test]
+fn headerless_micro_rejects_a_mismatched_player_before_taking_the_reply() {
+    let (store, player, _) = session(None);
+    let request = play(&store, 1, &mut ReplyReplay::default()).remove(0);
+    let (end, ai) = turn(&store, 2000);
+    let slot = ai.input_tick();
+    let mut replies = answer(&store, request.id);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let seat = PlayerId::new(1).unwrap();
+    store.update(|world| world.player_mut(seat).unwrap().rts.mPlayerID = 2);
+    assert_eq!(ai.replay(&store, &catalog, &Default::default(), &mut replies), Err("AI replay computer slot mismatch"));
+    assert!(replies.take(slot).unwrap().is_some());
+    store.update(|world| world.player_mut(seat).unwrap().rts.mPlayerID = 1);
+    end.finish(2001);
+    retire(&store, player);
+}
+
+#[test]
 fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     let mut header = Box::<Header>::default();
-    let (live, player, _) = session(&mut header);
+    let (live, player, _) = session(Some(&mut header));
     let first = play(&live, 1, &mut ReplyReplay::default());
     assert_eq!(first.len(), 1);
     let id = first[0].id;
@@ -270,8 +309,9 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
 
     // A different arena installs the content independently. Restore the
     // production player save blocks, never the original Lua interpreter.
-    let mut restored_header = Box::<Header>::default();
-    let (resumed, other, _) = session(&mut restored_header);
+    // The restored store owns only the simulation player, no RTS header.
+    let (resumed, other, _) = session(None);
+    assert!(resumed.inspect(|world| ee_sim::world::WorldView::from_world(world).is_none()));
     assert_ne!(player, other);
     resumed.shared().clock.update(|current| *current = clock);
     resumed.shared().random.set_seed(seed);
@@ -303,6 +343,20 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
         let saved = next_save::decode(&state.strategy, 0).unwrap();
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (field, expected) in [
+            ("me", 1),
+            ("time", i64::from(tick) * 500),
+            ("roster", 1),
+            ("units", 0),
+            ("visible", 0),
+            ("remembered", if tick < 5 { 42 } else { 0 }),
+            ("width", 0),
+        ] {
+            assert!(
+                values.contains(&(OwnedKey::Str(field.as_bytes().to_vec()), Value::Int(expected))),
+                "{field} on tick {tick}"
+            );
+        }
         let (key, expected) = match tick {
             3 => ("previous", "first"),
             4 => ("answer", "later"),
