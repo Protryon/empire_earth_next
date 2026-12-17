@@ -1766,14 +1766,13 @@ impl<'a> TreeMutation<'a> {
     /// Computer players must receive the epoch callback before the stat
     /// changes. Other players can finish the update in this borrow.
     #[cfg(not(test))]
-    fn research_recipient(self) -> Option<u64> {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+    fn research_recipient(self, id: i32) -> Option<crate::cp::player_game::EpochReached> {
         let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id);
         if player == 0 {
             return None;
         }
-        if kind_of(self.world, player) == EeUnitsPlayerKindTag::Computer {
-            return Some(player);
+        if let Some(event) = crate::cp::player_game::EpochReached::begin(self.world, player, id) {
+            return Some(event);
         }
         self.record_research(player);
         None
@@ -1919,9 +1918,13 @@ impl TechHost for TreeWalk<'_> {
     }
     fn on_researched(&mut self, id: i32) {
         #[cfg(not(test))]
-        if let Some(player) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).research_recipient()) {
-            crate::cp::player_game::epoch_reached_in(self.owner, player, id);
-            store::edit_in(self.owner, |edit| edit.tree(self.t.0).record_research(player));
+        if let Some(event) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).research_recipient(id)) {
+            let event = event.enter(self.owner);
+            store::edit_in(self.owner, |edit| {
+                let tree = edit.tree(self.t.0);
+                let player = event.finish(tree.world);
+                tree.record_research(player);
+            });
         }
         #[cfg(test)]
         self.owner.update(|world| world.researched(id));
