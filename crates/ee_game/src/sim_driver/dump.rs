@@ -59,7 +59,9 @@ pub fn hexf(v: f64) -> String {
 pub(super) struct Checksum {
     owner: &'static crate::sim_world::WorldCell,
     pub text: String,
-    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    game_clock: f32,
+    tick_random: i32,
+    ticks_to_process: u32,
 }
 
 /// --checksum-trace's fields (the driver writes "CT <n> " or "LOADED " before them; the physics thread, under the
@@ -106,7 +108,13 @@ pub(super) fn checksum() -> Option<Checksum> {
         x8(i64::from(owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum))),
         gc::records::physics_obj(handle as usize).members.mInputMessagesProcessed,
     );
-    Some(Checksum { owner, text, session })
+    Some(Checksum {
+        owner,
+        text,
+        game_clock: physics.mGameClock,
+        tick_random: physics.mTickRandom,
+        ticks_to_process: physics.mTicksToProcess,
+    })
 }
 
 /// Preserve the C text stream's platform line endings while writing records in order.
@@ -352,15 +360,14 @@ fn f(op: O, p: usize, a: &[i64]) -> String {
 pub fn dump_state(path: &str) {
     let Ok(file) = std::fs::File::create(path) else { return };
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
-    let Some(Checksum { owner, text, session }) = checksum() else { return };
+    let Some(Checksum { owner, text, game_clock, tick_random, ticks_to_process }) = checksum() else { return };
     o.push("STATE ");
     o.push(&text);
-    let physics = session.clock.saved();
     o.push(&format!(
         "physics clock={} tickrandom={} tickstoprocess={}\n",
-        hexf(f64::from(physics.mGameClock)),
-        ld(i64::from(physics.mTickRandom)),
-        physics.mTicksToProcess as i32
+        hexf(f64::from(game_clock)),
+        ld(i64::from(tick_random)),
+        ticks_to_process as i32
     ));
     let roster = gc::records::PublishedWorld::capture();
     let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();

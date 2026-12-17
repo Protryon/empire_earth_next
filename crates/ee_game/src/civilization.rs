@@ -96,7 +96,7 @@ pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell) -> Vec<(i64
     if needed == 0 {
         return Vec::new();
     }
-    let time_ms = crate::gamecpp::records::g_physics_saved().mGameTime as u32;
+    let time_ms = crate::gamecpp::records::PhysicsStatus::sample(&owner.shared().clock).game_ms as u32;
     owner.inspect(std::panic::Location::caller(), |world| {
         ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
             .into_iter()

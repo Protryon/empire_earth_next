@@ -178,7 +178,7 @@ pub(crate) mod rust {
         physics
     }
     pub fn ticks_to_process(physics: usize) -> u32 {
-        crate::gamecpp::records::physics_saved(physics).mTicksToProcess
+        crate::gamecpp::records::physics_obj(physics).shared.clock.saved().mTicksToProcess
     }
     /// `dynamic_cast<NESynchronousServer*>(gCommunications)`: the server's Rust object (0 for a client or none)
     pub fn sim_server() -> Option<ServerId> {
