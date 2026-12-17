@@ -1,11 +1,11 @@
 //! Cross-process proof for the fixed physics fixture. Only the saved words
-//! and ordered collision inputs cross stdin. The reference stays in the
+//! and ordered inputs cross stdin. The reference stays in the
 //! parent. A fresh child never receives expected frames or the starting seed.
 use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver};
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x02";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x03";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -27,6 +27,12 @@ fn encode(archive: Archive, start: u32, end: u32, scenario: &[u8]) -> Vec<u8> {
     bytes.extend(scenario);
     for tick in start + 1..=end {
         let commands = inputs(tick);
+        if !scenario.is_empty() {
+            let batch = super::physics::checkpoint_batch(tick, commands);
+            bytes.extend((batch.len() as u32).to_le_bytes());
+            bytes.extend(batch);
+            continue;
+        }
         bytes.extend((commands.len() as u32).to_le_bytes());
         for command in commands {
             bytes.extend(command.unit.to_le_bytes());
@@ -60,16 +66,29 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     let mut bytes = Vec::new();
     let mut commands = Vec::new();
     for _ in start + 1..=end {
-        let count = read_word(&mut source)?;
-        if count > 256 {
-            return Err(invalid());
-        }
+        let count = read_word(&mut source)? as usize;
+        let mut payload = Vec::new();
         commands.clear();
-        for _ in 0..count {
-            commands
-                .push(CollisionCommand { unit: read_word(&mut source)? as i32, mode: read_word(&mut source)? as i32 });
-        }
-        let frame = driver.step_round(false, &commands, round.as_mut().map(match_replay::Match::inputs), true);
+        let restored = if round.is_some() {
+            if count > 1 << 16 {
+                return Err(invalid());
+            }
+            payload.resize(count, 0);
+            source.read_exact(&mut payload)?;
+            Some(ee_sim::units::tick_driver::offline::RestoredBatch::restore(&payload).map_err(|_| invalid())?)
+        } else {
+            if count > 256 {
+                return Err(invalid());
+            }
+            for _ in 0..count {
+                commands.push(CollisionCommand {
+                    unit: read_word(&mut source)? as i32,
+                    mode: read_word(&mut source)? as i32,
+                });
+            }
+            None
+        };
+        let frame = driver.step_round(false, &commands, round.as_mut().map(match_replay::Match::inputs), restored);
         bytes.clear();
         frame_words(&frame, |word| bytes.extend(word.to_le_bytes()));
         if let Some(r) = &round {
@@ -97,7 +116,7 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
     let mut stream;
     let mut remaining: &[u8] = &[];
     for tick in 1..=ticks {
-        let frame = reference.step_round(false, inputs(tick), round.as_mut().map(match_replay::Match::inputs), false);
+        let frame = reference.step_round(false, inputs(tick), round.as_mut().map(match_replay::Match::inputs), None);
         if let Some(state) = &round {
             match_replay::check_tick(&reference, tick, state);
         }

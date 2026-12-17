@@ -78,6 +78,18 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
     messages
 }
 
+pub(super) fn checkpoint_batch(tick: u32, commands: &[CollisionCommand]) -> Vec<u8> {
+    let mut messages = messages_for(tick, commands);
+    let batch = offline::Batch {
+        header: tick_header(messages.len()),
+        messages: &mut messages,
+        ticks_per_second: 1,
+        cheats_enabled: false,
+    };
+    let turn = offline::Turn { local: PlayerId::new(1), scenario_game: true, ..Default::default() };
+    batch.checkpoint(&turn).expect("fixture batch")
+}
+
 fn tick_header(count: usize) -> TickHeader {
     TickHeader { inputs: count as u32, ticks: 1, speed_divisor: 1 }
 }
@@ -277,7 +289,7 @@ impl Driver {
     }
 
     pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
-        self.step_round(connected, commands, None, false)
+        self.step_round(connected, commands, None, None)
     }
 
     pub(super) fn step_round(
@@ -285,21 +297,21 @@ impl Driver {
         connected: bool,
         commands: &[CollisionCommand],
         mut round: Option<(offline::Inputs<'_>, &mut super::climate::Climate, &mut Cursor)>,
-        restored: bool,
+        restored: Option<offline::RestoredBatch<'_>>,
     ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
         let shared = self.store.shared();
         // Restore the active list before the fixture queues its own edits.
         // Otherwise the repair overwrites the tick-nine activation.
-        let server_step = restored && round.is_some();
+        assert!(restored.is_none() || round.is_some());
         assert!(shared.restore_before_input(self.store.as_ref()).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         let n = shared.clock.saved().mNumTicksDone + 1;
         if let Some((_, _, cursor)) = round.as_mut() {
             assert_eq!(cursor.processed as u32, self.processed);
-            if !server_step {
+            if restored.is_none() {
                 for command in cursor.pending_daylight.drain(..) {
                     if let Some(hour) = command.apply(&shared.clock) {
                         self.time_of_day = hour;
@@ -364,7 +376,7 @@ impl Driver {
             if let Some((mut inputs, climate, cursor)) = round {
                 assert!(!connected);
                 cursor.processed = self.processed as i32;
-                let result = if server_step {
+                let result = if let Some(mut saved) = restored {
                     // Synthetic ledger reservations and active-list restarts are
                     // independent of the collision, selection and daylight messages.
                     let mut server = offline::Server {
@@ -372,13 +384,6 @@ impl Driver {
                         time_of_day: self.time_of_day,
                         yaw: self.yaw,
                         weather: Some(climate.manager()),
-                    };
-                    let mut messages = messages_for(n, commands);
-                    let batch = offline::Batch {
-                        header: tick_header(messages.len()),
-                        messages: &mut messages,
-                        ticks_per_second: 1,
-                        cheats_enabled: false,
                     };
                     let turn = offline::Turn {
                         local: inputs.local,
@@ -388,6 +393,7 @@ impl Driver {
                         round: inputs.round,
                         message_fields: &[],
                     };
+                    let (batch, turn) = saved.resume(turn);
                     let step = server.step(&self.store, Some(batch), turn);
                     assert!(step.skipped_dumps.is_empty());
                     delivered = Some(step.outputs);
