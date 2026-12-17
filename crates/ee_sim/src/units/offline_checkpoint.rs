@@ -57,7 +57,7 @@ impl Server {
         out.extend(self.time_of_day.to_le_bytes());
         out.extend(self.yaw.to_le_bytes());
         put_bytes(&mut out, &self.cursor.checkpoint()?)?;
-        put_bytes(&mut out, &world.shared.checkpoint_clock()?)?;
+        put_bytes(&mut out, &world.checkpoint_clock()?)?;
         let shots = world.checkpoint_projectiles().map_err(|_| "unsettled projectile store")?;
         put_bytes(&mut out, &shots)?;
         let casts = CalamityCheckpoint::capture(world).and_then(|c| c.encode()).map_err(|_| "unsettled cast store")?;
@@ -165,7 +165,7 @@ impl Server {
             if let Some(archive) = saved {
                 archive.check_installed(world)?;
             }
-            world.shared.restore_clock(clock)?;
+            world.restore_clock(clock)?;
             if let Some((settings, period)) = collision {
                 world.restore_collision(settings, period);
             }

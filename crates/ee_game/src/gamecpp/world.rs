@@ -886,7 +886,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         camera.set_location(center, false, true);
     }
     camera.set_changed();
-    super::state::ee_gamecpp_state_repair_restorables(owner, &session);
+    super::state::ee_gamecpp_state_repair_restorables(owner);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true);
     if loaded {

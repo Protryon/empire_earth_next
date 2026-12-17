@@ -266,7 +266,7 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     // Clear abandons the loaded state. Reset alone hands it to the world
     // and must retain the work scheduled for the first physics tick.
-    owner.shared().abandon_load();
+    owner.update(std::panic::Location::caller(), ee_sim::World::abandon_load);
     let mut i: u32 = 0;
     while i < player_count(st) {
         super::player_alloc::delete(owner, player_at(st, i));
@@ -278,27 +278,27 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
 }
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
-pub fn ee_gamecpp_state_repair_restorables(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-) {
+pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell) {
+    let shared = owner.shared();
+    // Read one entry per iteration. Repairs can append to this same queue
+    // and must be able to borrow the receiving World before returning.
     let mut i = 0;
-    while let Some(r) = shared.restorables.at(i) {
+    while let Some(r) = owner.inspect(std::panic::Location::caller(), |world| world.restorables.at(i)) {
         match r {
             Restorable::Effects(m) => {
                 // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
                 if let Some(rust) = super::fx_world::manager_in(m as usize) {
-                    crate::sim_world::WorldScope::with_current(|scope| rust.repair(scope.token()));
+                    rust.repair(&owner.repair_token());
                 }
             }
             Restorable::Environment(m) => {
                 super::weather::ee_gamecpp_env_repair(owner, m as *mut c_void);
             }
             Restorable::Calamities(helper) => {
-                super::persist_parts::pch_repair(owner, shared, helper);
+                super::persist_parts::pch_repair(owner, &shared, helper);
             }
             Restorable::Doppelganger(r) => {
-                if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared) {
+                if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), &shared) {
                     let handle = repair.handle();
                     let frames = shared.graphics.lookup(handle).and_then(|row| {
                         let status = crate::preload_media::graphic_request(&shared.graphics, row, true);

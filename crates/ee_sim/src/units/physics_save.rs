@@ -179,11 +179,13 @@ impl crate::world::game_hooks::SharedWorld {
             self.random.set_seed(seed);
         }
     }
+}
 
+impl crate::World {
     /// A later chunk can fail after a successful physics load. Cancel the
     /// seed along with both repair phases when that staged game is abandoned.
-    pub fn abandon_load(&self) {
-        self.set_loaded_seed(None);
+    pub fn abandon_load(&mut self) {
+        self.shared.set_loaded_seed(None);
         self.restorables.clear();
         self.fixups.discard();
     }
@@ -323,21 +325,27 @@ mod tests {
     use crate::units::save_prim::Primitive;
     #[test]
     fn abandoning_a_later_chunk_drops_only_that_sessions_seed_and_repairs() {
-        use crate::world::game_hooks::SharedWorld;
-        let failed = SharedWorld::default();
-        let valid = SharedWorld::default();
-        for session in [&failed, &valid] {
-            session.fixups.restore_tick(7, 11);
-            session.set_loaded_seed(Some(77));
-            session.random.set_seed(42);
+        use crate::world::restore::Restorable;
+        let mut failed = crate::World::new();
+        let mut valid = crate::World::new();
+        for world in [&mut failed, &mut valid] {
+            world.fixups.restore_tick(7, 11);
+            world.restorables.push(Restorable::Effects(12));
+            world.shared.set_loaded_seed(Some(77));
+            world.shared.random.set_seed(42);
         }
         failed.abandon_load();
-        failed.restore_loaded_seed();
-        valid.restore_loaded_seed();
-        assert_eq!(failed.random.seed(), 42);
+        failed.shared.restore_loaded_seed();
+        valid.shared.restore_loaded_seed();
+        assert_eq!(failed.shared.random.seed(), 42);
         assert!(failed.fixups.is_empty());
-        assert_eq!(valid.random.seed(), 77);
+        assert!(failed.restorables.is_empty());
+        assert_eq!(valid.shared.random.seed(), 77);
         assert!(!valid.fixups.is_empty());
+        assert_eq!(valid.restorables.at(0), Some(Restorable::Effects(12)));
+        valid.clear();
+        assert!(valid.restorables.is_empty());
+        assert!(valid.fixups.is_empty());
     }
 
     #[derive(Clone, Copy)]
