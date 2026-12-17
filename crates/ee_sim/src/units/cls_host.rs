@@ -10,8 +10,8 @@ use crate::units::cls_air::{self as air, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use crate::units::uu::SearchHost;
 use crate::units::uu::EeUnitsUuUnit;
+use crate::units::uu::SearchHost;
 use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
@@ -429,8 +429,7 @@ impl CondHost for ClsGame<'_> {
         })
     }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
-        self.assess(|r| cond::TriggerRecords::state(r, unit, cond::Focus::AutoWaypoint).auto_waypoint_queued)
-            && crate::units::waypoints::can_advance_auto_path(self.owner, unit)
+        crate::units::waypoints::can_advance_auto_path(self.owner, unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check)

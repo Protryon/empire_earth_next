@@ -971,6 +971,39 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
 }
 
 #[test]
+fn waypoint_probes_distinguish_pending_tile_and_automatic_paths() {
+    use crate::units::step::UnitStep;
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let unit = owner.update(|world| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mUnitID = 17;
+        world.units_mut().insert(u, false).1
+    });
+    let read = || {
+        UnitStep::for_owner(owner, unit, |mut step| {
+            [WaypointProbe::Empty, WaypointProbe::Advance, WaypointProbe::Last].map(|probe| probe.check(&mut step))
+        })
+    };
+    assert_eq!(read(), [Some(false), Some(true), Some(true)]);
+    with_manager(owner, |manager, host| {
+        assert_eq!(read(), [None; 3]);
+        let graph = manager.new_node(host, 0, 0);
+        manager.node_mut(graph).unit = 17;
+        manager.auto_paths.push_back(graph);
+    })
+    .unwrap();
+    assert_eq!(read(), [Some(true), Some(false), Some(true)]);
+    with_manager(owner, |manager, host| {
+        let tile = manager.new_node(host, 0, 0);
+        manager.node_mut(tile).unit = 17;
+        manager.paths.push_back(tile);
+    })
+    .unwrap();
+    assert_eq!(read(), [Some(false); 3]);
+}
+
+#[test]
 fn synchronous_replies_leave_the_installed_queues_in_place() {
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();

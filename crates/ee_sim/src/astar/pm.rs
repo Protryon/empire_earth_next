@@ -2379,6 +2379,32 @@ impl QueueOp {
     }
 }
 
+/// The same short-circuit order as the corresponding PMRQ calls.
+pub(crate) enum WaypointProbe {
+    Last,
+    Empty,
+    Advance,
+}
+
+impl WaypointProbe {
+    /// Only use the caller's live identity. Captures and missing-unit
+    /// diagnostics must still leave the world before calling their writers.
+    pub(crate) fn check(self, step: &mut crate::units::step::UnitStep<'_>) -> Option<bool> {
+        if step.capture || step.key.is_none() || step.id == EE_PATH_NO_UNIT {
+            return None;
+        }
+        let mut queues = step.world.path_manager.as_mut()?.queues_mut();
+        let manager = queues.as_mut()?;
+        let done = QueueOp::IsPathDone(step.handle, step.id);
+        let auto = QueueOp::HasAutoPath(step.handle, step.id);
+        Some(match self {
+            Self::Last => done.apply(manager).0.flag(),
+            Self::Empty => auto.apply(manager).0.flag() && done.apply(manager).0.flag(),
+            Self::Advance => done.apply(manager).0.flag() && !auto.apply(manager).0.flag(),
+        })
+    }
+}
+
 /// A request is allocated with its queue ID and graph dimensions before
 /// starting a search. Other callbacks can replace the queues only afterwards.
 enum CallPlan {

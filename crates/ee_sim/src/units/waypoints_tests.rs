@@ -450,6 +450,35 @@ fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
 }
 
 #[test]
+fn uncaptured_waypoint_checks_only_yield_for_real_completions() {
+    use crate::units::cls_condition::WaypointCheck;
+    use WaypointResult::{Answer, Last, Wait};
+    let mut world = crate::World::new();
+    crate::astar::pm::install(&mut world, |_, _| panic!("no map lookup"));
+    let mut member = Box::new(crate::world::Unit::new(true));
+    member.rts.mUnitID = 13;
+    member.waypoints = Some(Box::default());
+    let (key, unit) = world.units_mut().insert(member, false);
+    assert_eq!(
+        UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Empty),
+        Wait(PathCall::CompletePath { unit }, AfterPath::Unit(Refresh::Empty))
+    );
+    let route = world.units_mut().get_mut(key).unwrap().waypoints.as_deref_mut().unwrap();
+    route.add([1., 2., 0.], [0.; 3]);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Last), Answer(true));
+    assert_eq!(WaypointProbe::Advance.check(&mut UnitStep::for_tick(&mut world, unit)), Some(true));
+
+    world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+    assert_eq!(UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Last), Last);
+    assert_eq!(WaypointProbe::Advance.check(&mut UnitStep::for_tick(&mut world, unit)), None);
+    UnitStep::for_tick(&mut world, unit).drop_path();
+    assert_eq!(
+        UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Empty),
+        Wait(PathCall::HasAutoPath { unit }, AfterPath::Auto)
+    );
+}
+
+#[test]
 fn group_completion_rechecks_route_length_before_unit_completion() {
     use crate::units::{cls_condition::WaypointCheck, group_obj::PathRequest};
     use WaypointResult::{Answer, Wait};
