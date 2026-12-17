@@ -518,7 +518,7 @@ impl Driver {
 /// In-memory primitive stream for the production physics codec.
 pub(super) struct Archive {
     pub(super) words: VecDeque<u32>,
-    seed: u32,
+    pub(super) seed: u32,
 }
 
 impl Archive {

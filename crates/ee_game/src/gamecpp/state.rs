@@ -276,9 +276,7 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     // Clear abandons the loaded state. Reset alone hands it to the world
     // and must retain the work scheduled for the first physics tick.
-    let session = owner.shared();
-    session.restorables.clear();
-    session.fixups.discard();
+    owner.shared().abandon_load();
     let mut i: u32 = 0;
     while i < player_count(st) {
         super::player_alloc::delete(owner, player_at(st, i));

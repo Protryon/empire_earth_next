@@ -5,7 +5,7 @@ use crate::app::{
     capture::Recording,
     capture_record::{tag, Payload},
 };
-use crate::astar::{request, world_view::published_map};
+use crate::astar::{request, world_view::storm_map};
 use crate::world::{
     environment::{StormArea, StormRect},
     game_hooks::GameWorld,
@@ -152,13 +152,7 @@ impl StormState {
         while let Some(tile) = tiles.next() {
             let candidate = step(*tile);
             owner.inspect(|world| {
-                // The editor may stage another map before publishing it.
-                // An empty published slot must never select that staged map.
-                let map = if WorldView::from_world(world).is_none() && world.shared.clock.standalone_speed().is_some() {
-                    Some(world.map().expect("standalone storm movement requires an installed map"))
-                } else {
-                    published_map(world)
-                };
+                let map = storm_map(world);
                 let clip = |tile: &mut [i32; 2], at: [i32; 2]| {
                     if map.is_some_and(|m| m.tile(i64::from(at[0] as u32), i64::from(at[1] as u32)).is_some()) {
                         *tile = at;

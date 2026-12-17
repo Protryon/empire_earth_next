@@ -128,6 +128,7 @@ pub fn map_state(state: &service::LobbyState, local: &Local) -> LobbyState {
         staging_chat,
         identity: local.identity.clone(),
         game_file: state.game_file().map(|(name, data)| (name.to_owned(), data.clone())),
+        download: state.download.clone(),
         lan_member: state.connection.lan_member().cloned(),
     }
 }
@@ -174,6 +175,9 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
         LobbyAction::SetReady(ready) => S::SetReady(ready),
         LobbyAction::Kick { user, ban } => S::Kick { user, ban },
         LobbyAction::StagingChat { text, team_only } => S::GameChat { text, team_only },
+        LobbyAction::ShareFile { mode, name, bytes, seats } => {
+            S::ShareFile { mode, name, data: service::FileData::new(bytes), seats }
+        }
         LobbyAction::Launch => S::Launch,
         LobbyAction::LeaveGame => S::LeaveGame,
     })

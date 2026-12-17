@@ -267,12 +267,17 @@ fn a_shared_file_is_fetched_by_the_joiner_before_the_launch() {
         mode: GameMode::Scenario,
         name: "Island.scn".into(),
         data: FileData::new(bytes.clone()),
+        seats: Vec::new(),
     });
     // the host holds what it shared; the joiner fetches the file the game names, and the server counts it
+    let mut fetching = false;
     wait(&mut [&mut alice, &mut bob], "the file at both ends", |s| {
+        fetching |= s[1].state().download.is_some();
         s.iter().all(|service| service.state().game_file().is_some_and(|(_, data)| data.bytes() == bytes))
             && s[0].state().staging.as_ref().is_some_and(|staging| staging.slots.iter().all(|slot| slot.has_files))
     });
+    assert!(fetching, "the joiner's fetch shows while it runs");
+    assert_eq!(bob.state().download, None, "and goes once the file is held");
     let (name, _) = bob.state().game_file().unwrap();
     assert_eq!(name, "Island.scn");
     let settings = &alice.state().staging.as_ref().unwrap().settings;

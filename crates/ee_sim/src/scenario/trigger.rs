@@ -48,7 +48,11 @@ pub struct EeScenarioTimedEffect {
 /// `EESMTConditionWrapper::Evaluate`: the entry's condition (negated if set); `next` whether the chain goes on (AND:
 /// the result, OR: its negation, end: never; another operator leaves it).
 pub fn entry<H: Host>(host: &mut H, e: &EeScenarioConditionEntry, next: &mut bool) -> bool {
-    let mut result = host.read(ScenarioRead::Condition(e.condition as i32)) == 1;
+    let result = host.read(ScenarioRead::Condition(e.condition as i32)) == 1;
+    combine(e, result, next)
+}
+
+fn combine(e: &EeScenarioConditionEntry, mut result: bool, next: &mut bool) -> bool {
     if e.is_not {
         result = !result;
     }
@@ -71,15 +75,32 @@ pub fn evaluate<H: Host>(
     time: f32,
     out: &mut Vec<EeScenarioTimedEffect>,
 ) {
+    let Ok(fired) = check(state, in_world_cinematic, conditions, time, |index| {
+        Ok::<_, std::convert::Infallible>(host.read(ScenarioRead::Condition(index as i32)) == 1)
+    });
+    if fired {
+        schedule(effects, time, out, |groups| host.read(ScenarioRead::Random(0, groups)) as i32);
+    }
+}
+
+/// Test conditions only as the AND/OR chain reaches them. An unavailable
+/// external condition leaves the duration and firing state untouched.
+pub(super) fn check<E>(
+    state: &mut EeScenarioTriggerState,
+    in_world_cinematic: bool,
+    conditions: &[EeScenarioConditionEntry],
+    time: f32,
+    mut condition: impl FnMut(u32) -> Result<bool, E>,
+) -> Result<bool, E> {
     if !state.is_on || (in_world_cinematic && !state.is_in_cinematic) {
-        return;
+        return Ok(false);
     }
     let count = conditions.len();
     let mut next = true;
     let mut result = false;
     let mut i = 0;
     while i < count && next {
-        result = entry(host, &conditions[i], &mut next);
+        result = combine(&conditions[i], condition(conditions[i].condition)?, &mut next);
         if !next && conditions[i].op == EE_SCENARIO_OPERATOR_AND {
             // a false AND: on after the next OR entry (the loop's increment skips that entry itself)
             if let Some(j) = (i + 1..count).find(|&j| conditions[j].op == EE_SCENARIO_OPERATOR_OR) {
@@ -91,15 +112,15 @@ pub fn evaluate<H: Host>(
     }
     if !result {
         state.condition_start_time = 0;
-        return;
+        return Ok(false);
     }
     if state.condition_duration != 0 {
         if state.condition_start_time == 0 {
             state.condition_start_time = ftol(time) as u32;
-            return;
+            return Ok(false);
         }
         if state.condition_duration as f32 > (time - state.condition_start_time as f32) * 0.001 {
-            return;
+            return Ok(false);
         }
     }
     state.has_fired = true;
@@ -107,8 +128,17 @@ pub fn evaluate<H: Host>(
     if !state.is_looping {
         state.is_on = false;
     }
+    Ok(true)
+}
+
+pub(super) fn schedule(
+    effects: &[EeScenarioEffectEntry],
+    time: f32,
+    out: &mut Vec<EeScenarioTimedEffect>,
+    choose: impl FnOnce(i32) -> i32,
+) {
     let groups = effects.iter().filter(|e| e.op == EE_SCENARIO_OPERATOR_OR).count() as i32;
-    let chosen = if groups > 0 { host.read(ScenarioRead::Random(0, groups)) as i32 } else { 0 };
+    let chosen = if groups > 0 { choose(groups) } else { 0 };
     let mut group = 0i32;
     for e in effects {
         if group == chosen {

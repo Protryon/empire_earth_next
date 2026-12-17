@@ -3,12 +3,15 @@
 //! locations (and the morale from buildings' recount flag and count), then the effects acting on it, each as its
 //! owner unit's id and its index in the owner's own list; then the active list the same way.
 //!
-//! The C++ walks its units into an [`EeAreaEffectRunning`] and saves it through the calamities' I/O trait
-//! ([`crate::tech::calamity_record::CalamityIo`]: `FSFile`'s own typed reads and writes); a load gives one back, which
-//! the C++ puts back on the units at the loaded game's first tick.
+//! The archive carries saved IDs and owner-list indices. At the first tick
+//! the receiving simulation resolves those references against its own roster.
 
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case)]
+
+#[path = "area_restore.rs"]
+mod restore;
+pub(crate) use restore::AreaRestore;
 
 use crate::tech::calamity_record::{
     read_bool, read_f32, read_long, read_ulong, write_bool, write_f32, write_long, write_ulong, CalamityIo,

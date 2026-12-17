@@ -337,6 +337,13 @@ async fn files_are_addressed_by_their_hash() {
     assert_eq!(files.stored.lock().unwrap()[0].1, "game_0001");
     assert!(client.has_file(&sha).await.unwrap());
     assert_eq!(client.download_file(&sha).await.unwrap(), data);
+    let seen = std::sync::Mutex::new(Vec::new());
+    let fetched = client.download_file_with_progress(&sha, |got, total| seen.lock().unwrap().push((got, total)));
+    assert_eq!(fetched.await.unwrap(), data);
+    let seen = seen.into_inner().unwrap();
+    let size = data.len() as u64;
+    assert_eq!(seen.first(), Some(&(0, Some(size))), "the start, with the length");
+    assert_eq!(seen.last(), Some(&(size, Some(size))), "every byte");
 
     let other: ee_lobby_api::Sha256 = format!("00{}", &expected.as_str()[2..]).parse().unwrap();
     assert!(matches!(client.download_file(&other).await, Err(ClientError::Body(_))));

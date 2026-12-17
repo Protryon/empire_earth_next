@@ -122,8 +122,8 @@ impl StormRoute {
     /// simulation players. Slot zero is Gaia. Vacant slots below the upper
     /// bound remain eligible and use the same land fallback as empty towns.
     /// Supply the owning world's random stream and its restored continent
-    /// tables, including slot zero. This selects endpoints only. Pathfinding
-    /// and footprint construction still require the game's path manager.
+    /// tables, including slot zero, as returned by
+    /// [crate::astar::pm::install_standalone].
     pub fn choose_standalone(
         owner: &dyn GameWorld,
         climate: Precipitation,
@@ -176,10 +176,10 @@ impl StormRoute {
     /// path. Keep the map-size read before the step draw and the map after.
     #[cfg(not(test))]
     pub fn footprint(self, owner: &dyn GameWorld, climate: Precipitation, random: &RandomStream) -> StormFootprint {
-        use crate::astar::{modifier_obj::TilePlan, pm_entry, world_view::published_map};
+        use crate::astar::{modifier_obj::TilePlan, pm_entry, world_view::storm_map};
         use crate::world::environment::StormRect;
         let Self { start, goal } = self;
-        let size = owner.inspect(|w| published_map(w).expect("published storm map").rts.mSize);
+        let size = owner.inspect(|w| storm_map(w).expect("storm map").rts.mSize);
         let inner = StormRect::at(start).grown(4, size);
         let outer = inner.grown(4, size);
         let steps = random.generate_int(0x2d, 0x87);
@@ -192,7 +192,10 @@ impl StormRoute {
         );
         let bounds = StormRect::at(start).grown(30, size);
         let (map, handles) = owner.inspect(|w| {
-            let map = WorldView::from_world(w).expect("published weather world").rts().get().mMap.addr() as u64;
+            let map = match WorldView::from_world(w) {
+                Some(view) => view.rts().get().mMap.addr() as u64,
+                None => storm_map(w).expect("storm map after step draw").as_handle(),
+            };
             (map, w.shared.effect_handles.clone())
         });
         let window =

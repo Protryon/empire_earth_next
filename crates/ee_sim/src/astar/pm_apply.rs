@@ -134,7 +134,7 @@ fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> (i32, 
 /// A request has no unit callbacks. Publish its tiles and length in the
 /// same World edit as the finished graph search.
 pub(super) fn finish_request_in(world: &mut crate::World, request: u64, path: &[i32], from: u64) {
-    let r = crate::astar::world_view::RegisteredManager::in_world(world).record().expect("the continent manager");
+    let r = crate::astar::world_view::search_terrain(world).expect("the continent manager");
     let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location_in(world, r, id)).collect();
     let start = crate::astar::objects::inspect_sub_in(world, from, |s, _| (s.location.x as i32, s.location.y as i32));
     let (tiles, length) = request_path(&locations, start);
@@ -187,8 +187,8 @@ impl UnitRoute {
             goals::refresh_both_in(world, self.unit);
         }
         if let Some(id) = self.ids.next() {
-            let manager = crate::astar::world_view::RegisteredManager::in_world(world);
-            let tile = sub_location_in(world, manager.record().expect("the continent manager"), id);
+            let manager = crate::astar::world_view::search_terrain(world);
+            let tile = sub_location_in(world, manager.expect("the continent manager"), id);
             let goal = wp::auto_waypoint_in(
                 world,
                 self.unit,

@@ -19,7 +19,7 @@ pub(crate) struct Schedule {
     cursor: SavedSchedule,
     // Restored VMs resolve permissions once on open. A later seat must
     // see the same manifest, even if the caller replaced its input slice.
-    replay_catalog: Option<Box<[Entry]>>,
+    pub(in crate::ai) replay_catalog: Option<Box<[Entry]>>,
 }
 
 impl Schedule {

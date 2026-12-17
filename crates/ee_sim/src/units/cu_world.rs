@@ -749,6 +749,8 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
 }
 
 mod area_collect;
+#[cfg(not(test))]
+pub(crate) use area_collect::Cursor as GeneratedEffects;
 
 #[cfg(test)]
 fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::Collection> {
@@ -769,25 +771,6 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
     }
     let [x, y] = s.h.effect_origin(unit)?;
     Some(area_collect::Collection { source: unit, radius, point: Ge2DPoint { x, y }, player: player as i32 })
-}
-
-/// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
-#[cfg(not(test))]
-pub fn apply_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    let mut cursor = None;
-    // Commit through the next graphic, then let its delivery reenter before
-    // resolving any more targets or generated effects.
-    while super::step::UnitStep::for_owner(owner, unit, |step| {
-        let world = step.world;
-        if cursor.is_none() {
-            cursor = step.key.and_then(|id| area_collect::Cursor::start(world, id));
-        }
-        let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) else {
-            return false;
-        };
-        world.emit_effect(super::host_fwd::unit_request(target, graphic.raw() as u64, false));
-        true
-    }) {}
 }
 
 /// The first matching effect can grant immunity even if its graphic is zero.
@@ -1252,12 +1235,6 @@ fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other))) {
         s.h.dereference(s.unit, other);
     }
-}
-
-/// `RemoveAffectingAreaEffects()`: the unit taken out of every area effect acting on it, the list emptied.
-pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.detach_affecting_effects(unit);
-    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
 /// Each graphic uses its own sentinel. Queue destruction while reading

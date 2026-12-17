@@ -85,7 +85,7 @@ impl Collection {
 
 /// Preserve the original candidate order across output delivery. Only handles
 /// and the current scope survive the callback. Coverage and links stay live.
-pub(super) struct Cursor {
+pub(crate) struct Cursor {
     area: Collection,
     alive: Vec<u64>,
     effects: std::ops::Range<usize>,
@@ -94,7 +94,7 @@ pub(super) struct Cursor {
 
 impl Cursor {
     #[cfg(not(test))]
-    pub(super) fn start(world: &crate::World, source: crate::ids::UnitId) -> Option<Self> {
+    pub(crate) fn start(world: &crate::World, source: crate::ids::UnitId) -> Option<Self> {
         use crate::units::uu_ffi;
         let (area, count) = Collection::read(world, world.units().get(source)?, &world.shared.areas)?;
         let mut alive = Vec::new();
@@ -102,7 +102,7 @@ impl Cursor {
         Some(Self { area, alive, effects: 0..count, nearby: None })
     }
 
-    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<(u64, AreaGraphicHandle)> {
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<(u64, AreaGraphicHandle)> {
         let records = world.shared.areas.clone();
         loop {
             if let Some((effect, scope, targets)) = &mut self.nearby {

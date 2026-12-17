@@ -15,7 +15,7 @@ use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
-use crate::screens::game_cpp::{AreaFfi, EeScreensShimText};
+use crate::screens::game_cpp::EeScreensShimText;
 
 /// A text handed in (the bytes of the call).
 fn text(t: EeScreensShimText<'_>) -> &[u8] {
@@ -245,34 +245,11 @@ pub(crate) fn aes_effect_y(records: &AreaRecords, effect: usize) -> f32 {
     records.effects.read(effect, |e| e.fields.mLocation.y)
 }
 
-/// `effect->mLocation.mX = v`.
-pub(crate) fn aes_set_x(records: &AreaRecords, effect: usize, v: f32) {
-    records.effects.update(effect, |e| e.fields.mLocation.x = v);
-}
-
-/// `effect->mLocation.mY = v`.
-pub(crate) fn aes_set_y(records: &AreaRecords, effect: usize, v: f32) {
-    records.effects.update(effect, |e| e.fields.mLocation.y = v);
-}
-
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
 pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
     let e = records.effects.read(effect, |e| e.fields);
     let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
-}
-
-/// `gAEManager.ClearEffects()`.
-pub(crate) fn aes_clear_effects(owner: Option<&crate::sim_world::WorldCell>, records: &AreaRecords) {
-    crate::screens::area_effect_obj::clear_effects(
-        &mut AreaFfi { owner, records },
-        super::ae_direct::aem_manager(records),
-    );
-}
-
-/// `gAEManager.mEffects.Add(effect)`.
-pub(crate) fn aes_add_active(records: &AreaRecords, effect: usize) {
-    super::ae_direct::aem_effects_add(records, super::ae_direct::aem_manager(records), effect);
 }
 
 /// `gAEManager.mTemplates.size()`.
