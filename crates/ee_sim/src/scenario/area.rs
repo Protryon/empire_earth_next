@@ -178,6 +178,7 @@ impl AreaMap for Geography<'_, '_> {
 /// One area's cache and capture metadata, bound to the same generation.
 /// The retained view supplies geometry and the capture's manager index.
 pub struct AreaCache<'a, 'view> {
+    continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     world: &'a mut crate::World,
     view: Option<crate::world::WorldView<'view>>,
     id: crate::ids::ScenarioElementId,
@@ -198,7 +199,7 @@ impl<'a> AreaCache<'a, 'a> {
         if fields.mSelectMode == 1 {
             crate::units::rec::order_terrain(world)?;
         }
-        Some(Self::new(world, None, id))
+        Some(Self::new(world, None, id, None))
     }
 }
 
@@ -207,8 +208,9 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         world: &'a mut crate::World,
         view: Option<crate::world::WorldView<'view>>,
         id: crate::ids::ScenarioElementId,
+        continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     ) -> Self {
-        Self { world, view, id }
+        Self { world, view, id, continents }
     }
 
     fn geography(&self) -> Geography<'_, '_> {
@@ -216,7 +218,7 @@ impl<'a, 'view> AreaCache<'a, 'view> {
             Some(view) => Some(view),
             None => crate::world::WorldView::from_world(self.world),
         };
-        Geography::new(self.world, view)
+        Geography { continents: self.continents, ..Geography::new(self.world, view) }
     }
 
     pub fn contains_tile(&self, tile: Point) -> bool {
@@ -509,14 +511,14 @@ mod tests {
         let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
         fields.mSelectMode = 2;
         fields.set_anchor(3, 7);
-        let mut cache = AreaCache::new(&mut world, None, id);
+        let mut cache = AreaCache::new(&mut world, None, id, None);
         assert_eq!(cache.center(), (3, 7));
         assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
         assert!(cache.capture(CaptureScope::Object, AreaResult::Center(3, 7)).is_none());
         assert!(cache.capture(CaptureScope::Scenario, AreaResult::Center(3, 7)).is_some());
         let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
         fields.set_anchor(9, 4);
-        let mut cache = AreaCache::new(&mut world, None, id);
+        let mut cache = AreaCache::new(&mut world, None, id, None);
         assert_eq!(cache.center(), (9, 4));
         assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
     }

@@ -94,6 +94,7 @@ impl AttackPlan {
 /// A scenario mutation can update only the records for its operation.
 /// The calling phase releases this borrow before invoking game services.
 pub(super) struct ScenarioEdit<'a, 'view> {
+    continents: Option<&'view crate::astar::cm::EeAStarCmRecord>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     world: &'a mut crate::World,
     view: Option<WorldView<'view>>,
@@ -239,7 +240,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     pub(super) fn new(world: &'a mut crate::World, view: Option<WorldView<'view>>) -> Self {
-        Self { world, view, offline: None }
+        Self { world, view, offline: None, continents: None }
     }
 
     /// Resolve both endpoints after the final mode change. The target
@@ -306,7 +307,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
                 .get(index as usize)?,
             None => super::area::area_id(self.world, index)?,
         };
-        Some(super::area::AreaCache::new(self.world, self.view, id))
+        Some(super::area::AreaCache::new(self.world, self.view, id, self.continents))
     }
 
     pub(super) fn install_group_task(
@@ -1622,8 +1623,13 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
 }
 impl<'w> ScenarioContext<'w> {
     pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R) -> R {
-        self.owner()
-            .update(|world| apply(ScenarioEdit { offline: self.offline, ..ScenarioEdit::new(world, self.view) }))
+        self.owner().update(|world| {
+            apply(ScenarioEdit {
+                continents: self.inputs.continents,
+                offline: self.offline,
+                ..ScenarioEdit::new(world, self.view)
+            })
+        })
     }
 
     #[cfg(not(test))]

@@ -104,6 +104,43 @@ the starting tile can close the loop without creating a second point.
 Patrol toward an object requires a separate target validation path and
 has no linked examples in this sample.
 
+## Area unload orders
+
+The remaining six linked area tasks request unloading in four scenarios.
+Four destinations use rectangles and two use continents. A loaded land
+transport needs an installed path manager to check that its destination
+shares its continent. Missing terrain is rejected before the area draw.
+The transport receives the normal unload goal if the tile is suitable and
+the normal forced movement fallback otherwise. Loaded ships, aircraft,
+space transports and fortresses still require separate validation.
+
+## Linked conditions and current action gaps
+
+The 26 scenarios reference **1,427 distinct nonzero condition indices**
+when counted separately in each file. All use selectors shared with the
+live evaluator. These comprise 995 object tests, 286 trigger checks, 138
+player attribute checks, four technology checks and four game checks.
+All 26 files also reference the built-in Always True condition at index zero.
+
+Of the object tests, 158 reference an object with proximity checks, 72
+reference a continent area, 20 specify a parent and 11 test visibility.
+These groups overlap. They measure direct references, excluding further
+dependencies through parent or nearby objects. One player attribute check
+references the population limit. Missing terrain, population rules or
+cyclic object dependencies can still make a condition unavailable.
+
+Scenario geography reads explicit round inputs first. An installed
+standalone path manager can supply continent data when the caller omits
+that input. This requires standalone physics to be configured, so staging
+a map during a game load does not activate this path.
+
+After adding area orders, the baseline gaps with no standalone selector
+path account for 78 linked effects. These are 38 cinematic starts, 26
+object tasks, seven immediate calamities, six instant turns and one
+invalid attribute. The other 5,236 have a dispatch path before validation.
+Many creation, conversion and transport cases still depend on specific
+class data or placement modes. This count cannot predict campaign success.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
@@ -238,6 +275,10 @@ with open("data/db/dbgfxeffects.csv") as table:
 graphic_rows = set()
 def candidates(sm, linked):
     for e in linked:
+        if e["mType"] == 1 and e["mObjectAction"] == 6 and e["mTaskAction"] == 4:
+            assert 2 <= e["mTaskArea"] < len(sm["areas"]) + 2
+            yield "area unload"
+            yield "unload mode " + str(sm["areas"][e["mTaskArea"] - 2]["mSelectMode"])
         if e["mType"] == 1 and e["mObjectAction"] == 6 and e["mTaskAction"] == 1:
             assert 2 <= e["mTaskArea"] < len(sm["areas"]) + 2
             assert not sm["areas"][e["mTaskArea"] - 2]["mSelectMode"]
@@ -293,6 +334,9 @@ def candidates(sm, linked):
             yield "create"
             yield "category " + category
 
+condition_kinds = Counter()
+dependencies = Counter()
+remaining = Counter()
 eligible = Counter()
 scenarios = Counter()
 counts = Counter()
@@ -307,6 +351,25 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         definitions = sm["effects"]
         refs = {i for t in sm["triggers"] for _, _, i in t["effs"] if i}
         linked = [definitions[i - 1] for i in refs]
+        remaining.update(gap(e) for e in linked if gap(e) in {
+            "cinematic", "object task", "calamity", "instant turn", "invalid attribute"
+        })
+        checks = {i for t in sm["triggers"] for _, _, i in t["conds"]}
+        assert 0 in checks
+        for i in checks - {0}:
+            c = sm["conditions"][i - 1]
+            condition_kinds[c["mType"]] += 1
+            if c["mType"] == 1:
+                assert c["mObjectIndex"] > 0
+                o = sm["objects"][c["mObjectIndex"] - 1]
+                dependencies["near"] += bool(o["mNearCheck"])
+                dependencies["parent"] += bool(o["mParent"])
+                dependencies["visible"] += bool(o["mVisibleByCheck"])
+                dependencies["continent"] += bool(o["mInAreaCheck"] and o["mArea"] >= 2
+                    and sm["areas"][o["mArea"] - 2]["mSelectMode"] == 1)
+            if c["mType"] == 2:
+                dependencies["population"] += bool(c["mAttribute"] == 8
+                    or (c["mUsesPlayerAttribute"] and c["mOtherAttribute"] == 8))
         selected = Counter(candidates(sm, linked))
         eligible.update(selected)
         scenarios.update(selected.keys())
@@ -315,4 +378,5 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
             counts.update((label, e["mType"], gap(e)) for e in records)
 print(sorted(counts.items()), files)
 print(eligible, scenarios, len(graphic_rows))
+print(condition_kinds, dependencies, remaining)
 ```

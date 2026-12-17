@@ -1330,6 +1330,48 @@ fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
     );
 }
 
+#[test]
+fn continent_graphics_refresh_the_area_from_the_explicit_round_input() {
+    use ee_sim::scenario::{
+        effect::apply_offline_with_inputs, lists::ScenarioElementKind::Areas, round::OfflineInputs,
+    };
+    let mut s = Session::new();
+    install_graphics(&s);
+    let area = s.owner.update(|world| {
+        install_task_map(world);
+        let store = world.scenario_mut();
+        let id = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
+        let fields = &mut store.element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+        fields.set_anchor(3, 2);
+        fields.mSelectMode = 1;
+        id
+    });
+    let weather = s.schedule(graphic_effect(2, true));
+    s.owner.shared().clock.update(|clock| clock.mCurrentTick = 42);
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 5, action: 3 })
+    );
+    // An unknown continent returns no points. The cache still records
+    // the query tick without registering the borrowed grid in the world.
+    let mut terrain = ee_sim::astar::cm::EeAStarCmRecord::new();
+    terrain.width = 8;
+    terrain.height = 8;
+    terrain.continent_ids = Some(vec![1; 64].into());
+    let inputs = OfflineInputs { continents: Some(&terrain), ..Default::default() };
+    apply_offline_with_inputs(&s.owner, &mut s.round.victory, weather, false, &mut 0., inputs).unwrap();
+    s.owner.inspect(|world| {
+        let cached = world.scenario().element(area).unwrap().as_area().unwrap();
+        assert_eq!(cached.mFields.mTilesTime, 42);
+        assert!(cached.mTiles.items.is_empty());
+    });
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 5, action: 3 })
+    );
+}
+
 #[derive(Debug, PartialEq)]
 enum GraphicEvent {
     Load(u32),
