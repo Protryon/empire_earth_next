@@ -1868,8 +1868,12 @@ impl Work {
         }
     }
 
+    fn can_repair(m: &PathManager) -> bool {
+        m.updating_regions && m.auto_paths.is_empty()
+    }
+
     fn regions(m: &PathManager, time: u32) -> Option<Self> {
-        (m.updating_regions && m.auto_paths.is_empty() && m.next_region_time <= time).then_some(Self::Rebuild(time))
+        (Self::can_repair(m) && m.next_region_time <= time).then_some(Self::Rebuild(time))
     }
 
     fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> std::ops::ControlFlow<PathEdit, Option<Resume>> {
@@ -1877,12 +1881,12 @@ impl Work {
         Continue(match self {
             Self::Graphs => {
                 m.update_queue(host, Queue::Graph);
-                (!m.paths.is_empty() || m.updating_regions).then_some(Resume::AfterGraphs)
+                (!m.paths.is_empty() || Self::can_repair(m)).then_some(Resume::AfterGraphs)
             }
             Self::Tiles(time) => {
                 m.update_queue(host, Queue::Tile);
                 let (history, regions) = m.record.due(time);
-                (history || regions || m.updating_regions).then_some(Resume::Prune { history, regions })
+                (history || regions || Self::can_repair(m)).then_some(Resume::Prune { history, regions })
             }
             Self::Stranded { unit, remaining } => {
                 m.cancel_paths(host, unit, true);
@@ -1919,7 +1923,7 @@ impl Resume {
             Self::AfterStranded(ids) => ids,
         };
         for id in remaining.by_ref() {
-            let unit = super::pm_host::saved_unit(world, id as u32);
+            let unit = super::pm_host::stranded_unit(world, id as u32);
             if unit != 0 {
                 return Some(Work::Stranded { unit, remaining });
             }
@@ -1933,8 +1937,7 @@ impl Resume {
 #[must_use]
 pub enum PathPhase<'a, 'owner> {
     Read(PathSchedule<'a, 'owner>),
-    Stranded(PathReport<'a, 'owner>),
-    Repair(SectorRepair<'a>),
+    Edit(PathMutation<'a, 'owner>),
 }
 
 /// Queues stay published across every ASRN, CNTQ and CNTR writer, even when
@@ -1986,28 +1989,68 @@ pub struct PathSchedule<'a, 'owner> {
     resume: Option<Resume>,
 }
 
-/// Cancelling paths can change the owner of the stranded unit. Notify its
-/// current computer player, then check the remaining IDs in the same world.
-#[must_use]
-pub struct PathReport<'a, 'owner> {
-    unit: u64,
-    schedule: PathSchedule<'a, 'owner>,
-}
-
-impl PathReport<'_, '_> {
-    pub fn prepare(self, world: &mut crate::World) {
-        let Self { unit, schedule } = self;
-        schedule.manager.during_callback(|| crate::cp::player_ops::unit_stranded(world, unit));
-        schedule.prepare(world);
-    }
-}
-
 impl PathSchedule<'_, '_> {
-    pub fn prepare(self, world: &crate::World) {
-        *self.work = self.resume.and_then(|resume| resume.read(world, self.manager, PathClock::read(world)));
+    fn next(&mut self, world: &crate::World) -> Option<Work> {
+        self.resume.take().and_then(|resume| resume.read(world, self.manager, PathClock::read(world)))
+    }
+
+    pub fn prepare(mut self, world: &crate::World) {
+        let next = self.next(world);
+        self.publish(world, next);
+    }
+
+    fn publish(self, world: &crate::World, next: Option<Work>) {
+        *self.work = next;
         if self.work.is_none() {
             if let Some(scope) = self.scope {
                 scope.finish(world, self.manager, None);
+            }
+        }
+    }
+}
+
+/// Resolve the roster after cancellation, then perform all work up to
+/// the next queue callback or external capture writer in this borrow.
+#[must_use]
+pub enum PathMutation<'a, 'owner> {
+    Schedule(PathBatch<'a, 'owner>),
+    Repair(SectorRepair<'a>),
+}
+
+pub struct PathBatch<'a, 'owner> {
+    slot: &'a ManagerSlot,
+    schedule: PathSchedule<'a, 'owner>,
+    report: Option<u64>,
+}
+
+impl<'a> PathMutation<'a, '_> {
+    pub fn advance(self, world: &mut crate::World) -> Option<SectorOutput<'a>> {
+        let PathBatch { slot, mut schedule, mut report } = match self {
+            Self::Repair(repair) => return Some(repair.advance(world)),
+            Self::Schedule(batch) => batch,
+        };
+        loop {
+            if let Some(unit) = report.take() {
+                schedule.manager.during_callback(|| crate::cp::player_ops::unit_stranded(world, unit));
+            }
+            match schedule.next(world) {
+                // With empty queues CancelPaths cannot release a machine,
+                // resolve a unit or invoke a callback. Otherwise let the
+                // outer driver cancel it and resample its controller.
+                Some(Work::Stranded { unit, remaining })
+                    if schedule.manager.paths.is_empty() && schedule.manager.auto_paths.is_empty() =>
+                {
+                    report = Some(unit);
+                    schedule.resume = Some(Resume::AfterStranded(remaining));
+                }
+                Some(Work::Rebuild(time)) => {
+                    let published = Published::new(slot, schedule.manager);
+                    return Some(SectorRepair { published, time, repair: Default::default() }.advance(world));
+                }
+                next => {
+                    schedule.publish(world, next);
+                    return None;
+                }
             }
         }
     }
@@ -2037,38 +2080,34 @@ impl<'a> PathUpdate<'a> {
     /// Execute callbacks outside the borrow. A final PMRQ snapshot and
     /// writer run before the guard returns the queues to the manager slot.
     pub fn run(&mut self) -> Option<PathPhase<'_, 'a>> {
-        let resume = if let Some(work) = self.work.take() {
-            match work.run(&mut self.running.manager, &mut self.host) {
-                std::ops::ControlFlow::Continue(resume) => resume,
+        let manager = &mut self.running.manager;
+        let (report, resume) = if let Some(work) = self.work.take() {
+            match work.run(manager, &mut self.host) {
+                std::ops::ControlFlow::Continue(resume) => (None, resume),
                 std::ops::ControlFlow::Break(PathEdit::Report { unit, remaining }) => {
-                    return Some(PathPhase::Stranded(PathReport {
-                        unit,
-                        schedule: PathSchedule {
-                            manager: &mut self.running.manager,
-                            work: &mut self.work,
-                            scope: self.scope.as_mut(),
-                            resume: Some(Resume::AfterStranded(remaining)),
-                        },
-                    }));
+                    (Some(unit), Some(Resume::AfterStranded(remaining)))
                 }
                 std::ops::ControlFlow::Break(PathEdit::Rebuild(time)) => {
-                    return Some(PathPhase::Repair(SectorRepair {
-                        published: Published::new(&self.running.slot, &mut self.running.manager),
+                    return Some(PathPhase::Edit(PathMutation::Repair(SectorRepair {
+                        published: Published::new(&self.running.slot, manager),
                         time,
                         repair: Default::default(),
-                    }));
+                    })));
                 }
             }
         } else {
-            None
+            (None, None)
         };
         if resume.is_some() || self.scope.as_ref().is_some_and(|s| s.active()) {
-            return Some(PathPhase::Read(PathSchedule {
-                manager: &mut self.running.manager,
-                work: &mut self.work,
-                scope: self.scope.as_mut(),
-                resume,
-            }));
+            let edit = report.is_some()
+                || matches!(resume, Some(Resume::Prune { regions: true, .. }))
+                || (resume.is_some() && Work::can_repair(manager));
+            let schedule = PathSchedule { manager, work: &mut self.work, scope: self.scope.as_mut(), resume };
+            return Some(if edit {
+                PathPhase::Edit(PathMutation::Schedule(PathBatch { slot: &self.running.slot, schedule, report }))
+            } else {
+                PathPhase::Read(schedule)
+            });
         }
         if let Some(scope) = self.scope.take() {
             scope.commit();

@@ -288,7 +288,7 @@ pub(crate) enum MapSource {
 
 /// Live startup can install a map before publishing the RTS header. Only
 /// opt in to installed order inputs after standalone physics is configured.
-fn standalone_orders(world: &crate::World) -> bool {
+pub(crate) fn standalone_orders(world: &crate::World) -> bool {
     WorldView::from_world(world).is_none() && world.map().is_some() && world.shared.clock.standalone_speed().is_some()
 }
 
