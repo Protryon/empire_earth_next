@@ -127,6 +127,74 @@ fn logic_bomb_snapshot_matches_unsigned_mark_and_disable_times() {
 }
 
 #[test]
+fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_functor() {
+    let mut second = 2u8;
+    let mut third = 3u8;
+    let e2 = std::ptr::from_mut(&mut second).cast();
+    let e3 = std::ptr::from_mut(&mut third).cast();
+    for (class, flags, graphics) in [
+        (kind::FIRE, 4, [e2 as usize, 0, 0]),
+        (kind::PLAGUE, 1, [0; 3]),
+        (kind::LEPROSY, 2, [0; 3]),
+        (kind::AREA_EFFECT, 0, [0, e2 as usize, e3 as usize]),
+        (kind::AE_EXTRA_DAMAGE, 0x40, [0; 3]),
+        (kind::AE_MIND_CONTROL, 0x80, [e3 as usize, 0, 0]),
+    ] {
+        for blocked in [false, true] {
+            let row = EeCalamityData {
+                mIntParam1: 13,
+                mIntParam2: 25,
+                mIntParam3: 5,
+                mIntParam4: 300,
+                mFloatParam1: 1.5,
+                mFloatParam2: 0.25,
+                mBoolParam1: true,
+                mUnitSet: 7,
+                mIsBlockedByImmunity: blocked,
+                ..data(class)
+            };
+            let mut fields = EeCalamityClassFields { mGraphicEffect2: e2, mGraphicEffect3: e3, ..Default::default() };
+            initialize_base(&mut fields, &row);
+            fill(&mut fields, &row, &media(7, [400, 900, 0, 0]));
+            let snapshot = ClassSnapshot::read(31, &fields);
+            assert_eq!(snapshot.class_flags, flags);
+            assert_eq!(snapshot.cast.blocked_by_immunity, blocked);
+            assert_eq!(snapshot.functor_handle, 0);
+            let functor = snapshot.functor.unwrap();
+            assert_eq!(functor.fields, EeContagionFunctorFields::new(&fields, functor_kind(class)));
+            assert_eq!(functor.effects, graphics);
+            assert_eq!(functor.fields.mMode, if blocked { 2 } else { 3 });
+            assert_eq!(functor.fields.mUnitSet, 7);
+            let mut live = functor;
+            fields.mFunctor = std::ptr::from_mut(&mut live).cast();
+            assert_eq!(ClassSnapshot::read(31, &fields).functor_handle, fields.mFunctor as u64);
+        }
+    }
+    // Special attack shares the fire flag without creating a helper.
+    let fields = EeCalamityClassFields { mClassEnum: kind::SPECIAL_ATTACK, mClassFlags: 4, ..Default::default() };
+    assert!(ClassSnapshot::read(31, &fields).functor.is_none());
+}
+
+#[test]
+fn area_snapshot_uses_resolved_media_times_including_missing_and_wrapping_effects() {
+    for class in [kind::AREA_EFFECT, kind::AE_EXTRA_DAMAGE, kind::AE_MIND_CONTROL, kind::LEPROSY] {
+        let row = EeCalamityData { mIntParam1: 9, ..data(class) };
+        for (present, durations) in
+            [(0, [0; 4]), (1, [400, 0, 0, 0]), (2, [0, 900, 0, 0]), (3, [400, 900, 0, 0]), (3, [u32::MAX, 2, 0, 0])]
+        {
+            let media = media(present, durations);
+            let mut fields = EeCalamityClassFields::default();
+            initialize_base(&mut fields, &row);
+            fill(&mut fields, &row, &media);
+            let snapshot = ClassSnapshot::read(31, &fields);
+            let params = run(&fields, &media, Phase::Update { elapsed: 0.0 }).params;
+            assert_eq!(snapshot.radius_tiles, 9);
+            assert_eq!((snapshot.area_delay, snapshot.area_time2), (params.area_delay, params.area_time2));
+        }
+    }
+}
+
+#[test]
 fn movement_snapshots_keep_placement_range_and_resolved_media_times() {
     for (present, hold, depart, away) in
         [(0, 2000, 0, 3000), (1, 730, 730, 3000), (2, 2000, 0, 1900), (3, 730, 730, 1900)]
