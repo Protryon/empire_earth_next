@@ -1617,7 +1617,7 @@ pub(crate) fn clear_in(cp: Cp<'_>) {
 
 /// Publish the restored placement before rebasing the attack timer. Each
 /// centre's restore record then precedes any favourite selection.
-fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, version: (u32, u32)) -> i32 {
+fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, roster: &RestoreRoster) -> i32 {
     let scope = pc::placement_in(world, &ctx.session.shared.recording, ctx.player, plce::RESTORE);
     let player = world.player_by_handle(ctx.player).expect("registered player");
     let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
@@ -1635,13 +1635,30 @@ fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, version: (u32, 
     let p = world.player_by_handle_mut(ctx.player).expect("registered player");
     let f = &mut p.computer_mut().expect("computer player").fields;
     f.rebase_attack_time(now);
-    super::resource_center::restore_all(world, ctx.player, version)
+    match roster.links {
+        ManagerLinks::Live => super::resource_center::restore_all(world, ctx.player, roster.version),
+        // NativeComputer::stage_centers has validated, deduplicated and
+        // retained the members and main building. Never retain them twice.
+        ManagerLinks::Staged => 0,
+    }
+}
+
+enum ManagerLinks {
+    Live,
+    Staged,
 }
 
 struct RestoreRoster {
+    links: ManagerLinks,
     player: u64,
     seed: u32,
     version: (u32, u32),
+}
+
+impl RestoreRoster {
+    fn new(ctx: &EeCpPlaceCtx, version: (u32, u32), links: ManagerLinks) -> Self {
+        Self { player: ctx.player, seed: ctx.player_id % 10, version, links }
+    }
 }
 
 impl PlayerMutation for RestoreRoster {
@@ -1654,10 +1671,17 @@ impl PlayerMutation for RestoreRoster {
             .units_in(world)
             .filter_map(|u| {
                 let c = u.class_in(world);
+                let (x, y) = u.tile_xy();
+                let terrain = match self.links {
+                    ManagerLinks::Live => u.tile_in(world).map(|t| t.terrain_type()),
+                    // The private arena has saved coordinates, but no
+                    // intrusive tile links until placement completes.
+                    ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| i64::from(t.terrain_type())),
+                };
                 ops::stranded(
-                    u.tile_xy().0 as i32,
+                    x as i32,
                     u.complex_unit_handle_in(world) != 0,
-                    u.tile_in(world).map(|t| t.terrain_type()),
+                    terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
                     c.map_or(0, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
@@ -1688,9 +1712,8 @@ impl PlayerMutation for &mut FavoritePass<'_> {
     type Output = Option<super::favorites::Lines>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if std::mem::take(&mut self.restore_centers) {
-            let version = self.restore.as_ref().expect("restore version").version;
             if self.result == 0 {
-                self.result = restore_centers(world, self.ctx, version);
+                self.result = restore_centers(world, self.ctx, self.restore.as_ref().expect("restore roster"));
             }
             let now = clock(world);
             let player = world.player_by_handle_mut(self.ctx.player).expect("registered player");
@@ -1708,17 +1731,42 @@ impl PlayerMutation for &mut FavoritePass<'_> {
     }
 }
 
+impl<'a> FavoritePass<'a> {
+    fn new(ctx: &'a EeCpPlaceCtx, load: Option<(i32, RestoreRoster)>) -> Self {
+        let (result, restore) = load.unzip();
+        Self {
+            ctx,
+            choices: super::favorites::Favorites::new(restore.is_some()),
+            selected: None,
+            restore_centers: restore.is_some(),
+            retirements: Vec::new(),
+            restore,
+            result: result.unwrap_or_default(),
+        }
+    }
+}
+
+/// Run the same ordered restores on the unpublished candidate. No callbacks
+/// can intervene between a favorite screen, its two draws and publication.
+pub(crate) fn stage_managers(
+    world: &mut crate::World,
+    slot: crate::ids::PlayerId,
+    version: (u32, u32),
+) -> Result<(), &'static str> {
+    let ctx = world.player(slot).and_then(|p| controller(world, p)).ok_or("missing native manager owner")?;
+    let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
+    let mut pass = FavoritePass::new(&ctx, Some((0, roster)));
+    while let Some(lines) = (&mut pass).apply_in(world) {
+        pass.selected = Some(lines.draw(&ctx.session.shared.random));
+    }
+    if pass.result != 0 {
+        return Err("native manager restore failed");
+    }
+    Ok(())
+}
+
 fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
-    let (result, restore) = load.unzip();
-    let mut pass = FavoritePass {
-        ctx: &cp.ctx,
-        choices: super::favorites::Favorites::new(restore.is_some()),
-        selected: None,
-        restore_centers: restore.is_some(),
-        retirements: Vec::new(),
-        restore,
-        result: result.unwrap_or_default(),
-    };
+    let mut pass = FavoritePass::new(&cp.ctx, load);
     while let Some(lines) = cp.notify(&mut pass) {
         pass.selected = Some(lines.draw(&cp.session().shared.random));
     }
@@ -1731,7 +1779,7 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
 pub(crate) fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
-    let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };
+    let roster = RestoreRoster::new(&cp.ctx, (major, minor), ManagerLinks::Live);
     let r = choose_favorites(cp, Some((result, roster)));
     s.i(r as i64);
     r
