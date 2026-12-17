@@ -39,8 +39,8 @@ const SPARE_GRAPH_MACHINES: usize = 0x19;
 const STEP_LIMIT: i64 = 0xf;
 pub(super) const STEP_BUDGET: i64 = 0x20;
 
-use crate::astar::graph_search::{GraphLoad, GraphRun, GraphSpec, GraphStart, GraphTarget};
-use crate::astar::path_search::{TileLoad, TileSpec, TileStart};
+use crate::astar::graph_search::{GraphClaim, GraphRun, GraphSpec, GraphStart, GraphTarget};
+use crate::astar::path_search::{TileClaim, TileSpec, TileStart};
 /// Time-related values sampled at one boundary. Refresh after callbacks
 /// that can advance or change the simulation.
 #[derive(Clone, Copy, Debug, Default)]
@@ -135,15 +135,14 @@ pub enum UnitSearch {
     Graph { player: i32, count: i32 },
 }
 
-/// Resolve all saved handles against one generation before loading a
-/// machine. A failed graph restore still needs its walker to request again.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PathBindings {
+/// Missing bindings leave the spare pool untouched (machine zero).
+/// Invalid storage returns an unbound machine for normal retirement.
+/// A failed graph restore still needs its walker to request again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClaimedSearch {
     pub unit: u64,
-    pub map: u64,
-    pub goal_unit: u64,
-    pub graph_size: i32,
-    pub endpoints_present: bool,
+    pub machine: u64,
+    pub ready: bool,
 }
 
 /// Identity of the world that owns a host's search machines and requests.
@@ -679,12 +678,12 @@ impl PathManager {
     /// Reuse the newest compatible graph storage. The graph pool discards
     /// stale counts while it owns the same borrow as allocation.
     fn new_graph_machine(&mut self, host: &mut dyn PathHost, spec: GraphSpec) -> u64 {
-        host.claim_graph(&mut self.spare_graphs, spec, None).0
+        host.claim_graph(&mut self.spare_graphs, GraphClaim::Fresh(spec)).machine
     }
 
     /// Only the newest tile machine is considered, even when its map changed.
     fn new_path_machine(&mut self, host: &mut dyn PathHost, kind: i64, map: u64) -> u64 {
-        host.claim_tile(self.spare_paths.pop_back(), TileSpec { map, kind }, None).0
+        host.claim_tile(&mut self.spare_paths, TileClaim::Fresh(TileSpec { map, kind })).machine
     }
 
     fn retire_in(
@@ -1959,15 +1958,11 @@ impl PathManager {
         let searches = std::mem::take(&mut self.loaded_searches);
         let mut restored = Vec::new();
         for s in &searches {
-            let PathBindings { unit, map, .. } = host.saved_path(Some(s.unit), None);
-            if unit == 0 || map == 0 {
-                continue;
-            }
-            let spec = TileSpec { map, kind: i64::from(s.m.fields[0]) };
-            let load = TileLoad { unit, saved: &s.m, lists: &s.lists };
-            let (machine, loaded) = host.claim_tile(self.spare_paths.pop_back(), spec, Some(load));
-            if !loaded {
-                self.retire_machine(host, MachineEnd::Release(Queue::Tile), machine, None);
+            let ClaimedSearch { unit, machine, ready } = host.claim_tile(&mut self.spare_paths, TileClaim::Saved(s));
+            if !ready {
+                if machine != 0 {
+                    self.retire_machine(host, MachineEnd::Release(Queue::Tile), machine, None);
+                }
                 continue;
             }
             let n = self.new_node(host, 0, unit);
@@ -2017,24 +2012,8 @@ impl PathManager {
         let mut restored = Vec::new();
         for (s, request) in searches {
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let walker = (s.unit != -1).then_some(s.unit as u32);
-            let PathBindings { unit, goal_unit, graph_size, endpoints_present, .. } =
-                host.saved_path(walker, Some(&s.g));
-            let mut ok = (s.unit == -1 || unit != 0)
-                && (s.g.goal[14] == -1 || goal_unit != 0)
-                && s.g.machine[7] == graph_size
-                && endpoints_present;
-            let mut modifier = None;
-            if ok && s.g.modifier != EE_PATH_MODIFIER_NONE {
-                modifier = crate::astar::modifier_obj::from_saved(&s.g);
-                ok = modifier.is_some();
-            }
-            let mut machine = 0;
-            if ok {
-                let spec = GraphSpec { kind: s.g.machine[2], count: graph_size };
-                let load = GraphLoad { modifier, unit: goal_unit, saved: &s.g, storage: &s.storage };
-                (machine, ok) = host.claim_graph(&mut self.spare_graphs, spec, Some(load));
-            }
+            let ClaimedSearch { unit, machine, ready: ok } =
+                host.claim_graph(&mut self.spare_graphs, GraphClaim::Saved(&s));
             if ok {
                 let n = self.new_node(host, request, unit);
                 let node = self.node_mut(n);

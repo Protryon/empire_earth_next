@@ -2410,6 +2410,44 @@ fn foreign_map_is_rejected_without_dereferencing_its_handle() {
 }
 
 #[test]
+fn failed_restore_bindings_leave_spares_and_retired_units_untouched() {
+    use crate::astar::{graph_search::GraphMachines, path_search::TileMachines};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let mut services = test_services(owner);
+    let map = owner.update(movement_map);
+    let tile = services.new_tile(TileSpec { map, kind: 1 });
+    let graph = services.new_graph(1, 1);
+    let mut tiles = VecDeque::from([tile]);
+    let mut graphs = VecDeque::from([graph]);
+    let (key, handle) = owner.update(|world| {
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.mUnitID = 17;
+        let (key, handle) = world.units_mut().insert(row, false);
+        world.unit_ids.register(17, handle as usize);
+        assert!(world.unit_ids.unregister(17, handle as usize));
+        (key, handle)
+    });
+    let saved = SavedSearch { unit: 17, ..Default::default() };
+    assert_eq!(services.claim_tile(&mut tiles, TileClaim::Saved(&saved)), ClaimedSearch::default());
+    let mut row = SavedGraph::default();
+    row.g.machine[7] = 1;
+    row.g.goal[15..].fill(-1);
+    for (walker, goal) in [(17, -1), (-1, 17)] {
+        row.unit = walker;
+        row.g.goal[14] = goal;
+        assert_eq!(services.claim_graph(&mut graphs, GraphClaim::Saved(&row)), ClaimedSearch::default());
+    }
+    assert_eq!(tiles, [tile]);
+    assert_eq!(graphs, [graph]);
+    owner.update(|world| {
+        assert_eq!(world.units().holders(key), Some(1));
+        assert!(!world.unit_ids.unregister(17, handle as usize));
+    });
+}
+
+#[test]
 fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
     use crate::astar::pm_host::PathUnits;
     let owner: &dyn GameWorld = &TestOwner::default();
@@ -2419,7 +2457,7 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
         assert!(world.unit_ids.unregister(7, 0x1100));
     });
     assert_eq!(services.held_unit(7), 0x1100);
-    assert_eq!(services.saved_path(Some(7), None).unit, 0);
+    assert_eq!(owner.inspect(|world| crate::astar::pm_host::saved_unit(world, 7)), 0);
     let seed = owner.inspect(|world| world.shared.random.seed());
     assert!(services.begin_unit_path(PathWalker::Saved(7), PathOrigin::Pending { to: (2, 3) }).is_none());
     assert_eq!(owner.inspect(|world| world.shared.random.seed()), seed);
@@ -2610,16 +2648,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         unit(u64::from(id))
     }
-    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings {
-        self.calls += 1;
-        PathBindings {
-            unit: walker.map_or(0, |id| unit(u64::from(id))),
-            map: 0x77,
-            graph_size: 10,
-            goal_unit: graph.filter(|s| s.goal[14] != -1).map_or(0, |s| unit(u64::from(s.goal[14] as u32))),
-            endpoints_present: graph.is_some_and(|s| s.goal[15..=16] == [-1, -1]),
-        }
-    }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
@@ -2720,9 +2748,14 @@ impl crate::astar::pm_host::PathUnits for Fake {
     }
 }
 impl crate::astar::path_search::TileMachines for Fake {
-    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec, _: Option<TileLoad<'_>>) -> (u64, bool) {
+    fn claim_tile(&mut self, spares: &mut VecDeque<u64>, source: TileClaim<'_>) -> ClaimedSearch {
+        let (spec, walker) = match source {
+            TileClaim::Fresh(spec) => (spec, 0),
+            TileClaim::Saved(s) => (TileSpec { map: 0x77, kind: i64::from(s.m.fields[0]) }, unit(u64::from(s.unit))),
+            TileClaim::Fixture(..) => unreachable!(),
+        };
         self.calls += 1;
-        let h = match spare {
+        let h = match spares.pop_back() {
             Some(h) if spec.map == 0x77 => h,
             Some(h) => {
                 self.delete_tile(h);
@@ -2731,7 +2764,7 @@ impl crate::astar::path_search::TileMachines for Fake {
             None => self.machine(false),
         };
         self.machines.get_mut(&h).unwrap().kind = spec.kind;
-        (h, true)
+        ClaimedSearch { unit: walker, machine: h, ready: true }
     }
     fn delete_tile(&mut self, h: u64) {
         self.calls += 1;
@@ -2767,7 +2800,18 @@ impl crate::astar::path_search::TileMachines for Fake {
     }
 }
 impl crate::astar::graph_search::GraphMachines for Fake {
-    fn claim_graph(&mut self, spares: &mut VecDeque<u64>, spec: GraphSpec, load: Option<GraphLoad<'_>>) -> (u64, bool) {
+    fn claim_graph(&mut self, spares: &mut VecDeque<u64>, source: GraphClaim<'_>) -> ClaimedSearch {
+        let (spec, walker, ready) = match source {
+            GraphClaim::Fresh(spec) => (spec, 0, true),
+            GraphClaim::Saved(s) => {
+                let walker = if s.unit == -1 { 0 } else { unit(u64::from(s.unit as u32)) };
+                if s.g.machine[7] != 10 || s.g.goal[15..=16] != [-1, -1] {
+                    return ClaimedSearch { unit: walker, ..Default::default() };
+                }
+                (GraphSpec { kind: s.g.machine[2], count: 10 }, walker, self.load_graph_ok)
+            }
+            GraphClaim::Fixture(..) => unreachable!(),
+        };
         self.calls += 1;
         let h = loop {
             let Some(h) = spares.pop_back() else {
@@ -2780,7 +2824,7 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         };
         self.machines.get_mut(&h).unwrap().graph_size = spec.count;
         self.machines.get_mut(&h).unwrap().kind = spec.kind.into();
-        (h, load.is_none() || self.load_graph_ok)
+        ClaimedSearch { unit: walker, machine: h, ready }
     }
     fn delete_graph(&mut self, h: u64) {
         self.calls += 1;

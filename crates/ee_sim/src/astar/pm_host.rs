@@ -468,25 +468,6 @@ pub(super) fn saved_unit(world: &crate::World, id: u32) -> u64 {
     complex_handle(world, crate::units::uu_cases::world_unit_in(world, id))
 }
 
-impl PathBindings {
-    fn restore(world: &crate::World, walker: u64, graph: Option<&EePathSavedGraph>) -> Self {
-        let unit = complex_handle(world, walker);
-        let mut result = Self { unit, ..Default::default() };
-        if let Some(saved) = graph {
-            let table = sub_sectors_in(world);
-            result.graph_size = (table.len() + 1) as i32;
-            if saved.goal[14] != -1 {
-                result.goal_unit = saved_unit(world, saved.goal[14] as u32);
-            }
-            result.endpoints_present =
-                saved.goal[15..=16].iter().all(|&id| id == -1 || table.get(id as usize).is_some_and(|&h| h != 0));
-        } else if unit != 0 {
-            result.map = world.map().map_or(0, |m| m.as_handle());
-        }
-        result
-    }
-}
-
 impl TileRequest {
     fn for_step(step: UnitStep<'_>, to: Tile, graph: GraphAttempt) -> Option<(Self, MissingUnit)> {
         let request = Self::prepare(step.world, step.key, to, graph)?;
@@ -567,7 +548,6 @@ pub enum PathDelivery<'a> {
 pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
     fn held_unit(&mut self, id: u32) -> u64;
-    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
     fn current_map(&mut self) -> u64;
     fn map_extent(&mut self, map: u64) -> i32;
@@ -584,10 +564,6 @@ impl PathUnits for PathServices<'_> {
     }
     fn held_unit(&mut self, id: u32) -> u64 {
         UnitStep::for_owner(self.owner, StepUnit::Held(id), |step| step.handle)
-    }
-    fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings {
-        let walker = walker.map_or(StepUnit::Handle(0), StepUnit::Saved);
-        UnitStep::for_owner(self.owner, walker, |step| PathBindings::restore(step.world, step.handle, graph))
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
@@ -776,12 +752,11 @@ mod tests {
         assert_eq!(graph_ends(&crate::World::new(), tiles).map(|e| e.handle), [0, 0]);
         let mut saved = EePathSavedGraph::default();
         saved.goal[14..=16].copy_from_slice(&[-1, 1, -1]);
-        let bindings = PathBindings::restore(&world, 0, Some(&saved));
-        assert_eq!(bindings.graph_size, 3);
-        assert!(bindings.endpoints_present);
+        saved.machine[7] = 3;
+        assert!(saved.valid_sectors(&world));
         for id in [0, 2, -2] {
             saved.goal[16] = id;
-            assert!(!PathBindings::restore(&world, 0, Some(&saved)).endpoints_present);
+            assert!(!saved.valid_sectors(&world));
         }
     }
 
