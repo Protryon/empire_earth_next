@@ -188,10 +188,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
         )
         .request();
         let mut tick = pm::PathUpdate::begin(&store).unwrap();
-        while let Some(phase) = tick.run() {
-            let pm::PathPhase::Read(schedule) = phase else { panic!("no pending sectors") };
-            store.inspect(|world| schedule.prepare(world));
-        }
+        assert!(tick.run().is_none(), "isolated routes need no sector repair");
         let path = store.update(|world| take_completed(world, request)).unwrap();
         assert_eq!(path.last(), Some(&[0, 1]));
     }

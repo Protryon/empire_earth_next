@@ -534,7 +534,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
     // A queue with no entries left after its search normally resumes here.
     // Both notices and the first repair must fit in this one World borrow.
     tick.work = Some(Work::Tiles(0));
-    let Some(PathPhase::Edit(batch)) = tick.run() else { panic!("pruning due") };
+    let Some(batch) = tick.run() else { panic!("pruning due") };
     let output = owner.update(|world| {
         let output = batch.advance(world).expect("repair started without another phase");
         assert_eq!(world.player(player).unwrap().computer().unwrap().fields.lists().kill, [ids[1], ids[0]]);
@@ -595,7 +595,7 @@ fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
     })
     .unwrap();
     let mut tick = PathUpdate::begin(owner).unwrap();
-    let Some(PathPhase::Edit(repair)) = tick.run() else { panic!("region repair due") };
+    let Some(repair) = tick.run() else { panic!("region repair due") };
     let output = owner.update(|world| repair.advance(world)).expect("repair output");
     with_manager(owner, |m, _| {
         assert!(m.updating_regions);
@@ -621,7 +621,7 @@ fn sector_completion_cannot_finalize_a_replacement_installation() {
     let owner: &dyn GameWorld = fixture.as_ref();
     with_manager(owner, |m, _| m.updating_regions = true).unwrap();
     let mut tick = PathUpdate::begin(owner).unwrap();
-    let Some(PathPhase::Edit(repair)) = tick.run() else { panic!("repair due") };
+    let Some(repair) = tick.run() else { panic!("repair due") };
     let finish = owner.update(|world| repair.advance(world)).unwrap().commit().unwrap();
     owner.update(|world| {
         world.path_manager = None;

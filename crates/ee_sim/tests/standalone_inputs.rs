@@ -1016,10 +1016,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
         advance_land(store, walker);
         for _ in 0..12 {
             let mut tick = pm::PathUpdate::begin(store).unwrap();
-            while let Some(phase) = tick.run() {
-                let pm::PathPhase::Read(schedule) = phase else { panic!("no pending sectors") };
-                store.inspect(|world| schedule.prepare(world));
-            }
+            assert!(tick.run().is_none(), "isolated routes need no sector repair");
         }
     }
     let route = a.store.update(|world| take_completed(world, graph)).unwrap();

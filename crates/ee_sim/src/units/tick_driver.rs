@@ -5,7 +5,7 @@
 use super::physics_save::EeUnitsPhysicsSaved;
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence, storm::StormSchedule};
-use crate::astar::pm::{PathMutation, PathPhase, PathUpdate};
+use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
 use crate::world::game_hooks::{GameWorld, SharedWorld};
@@ -229,17 +229,12 @@ impl<'a> PathStep<'a> {
         let tick = self.0;
         let owner = tick.owner;
         if let Some(mut paths) = PathUpdate::begin(owner) {
-            while let Some(phase) = paths.run() {
-                match phase {
-                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
-                    PathPhase::Edit(mut edit) => {
-                        // Every capture can use the published queues. Resume
-                        // the same repair only after its writer returns.
-                        while let Some(output) = owner.update(|world| edit.advance(world)) {
-                            let Some(repair) = output.commit() else { break };
-                            edit = PathMutation::Repair(repair);
-                        }
-                    }
+            while let Some(mut edit) = paths.run() {
+                // Every capture can use the published queues. Resume
+                // the same repair only after its writer returns.
+                while let Some(output) = owner.update(|world| edit.advance(world)) {
+                    let Some(repair) = output.commit() else { break };
+                    edit = PathMutation::Repair(repair);
                 }
             }
         }
