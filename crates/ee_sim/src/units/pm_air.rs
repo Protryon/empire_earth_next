@@ -225,18 +225,18 @@ pub(crate) fn heli_move(c: &mut Ctx, u: EeUnitsPmUnit) {
         let tx = floor(p.x);
         if c.h.can_stand_on(u.obj, tx, ty) {
             c.h.set_location_xy(u.obj, p.x, p.y);
-            if rd!(c, u, mCurrentPhysicsAction) == 5 && c.h.class(u.obj).inner_collision_sphere >= MINIMUM_SPEED {
-                c.set_angular(u, 0.0, 0.0, 0.0);
-            }
-            wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time);
+            let reset =
+                rd!(c, u, mCurrentPhysicsAction) == 5 && c.h.class(u.obj).inner_collision_sphere >= MINIMUM_SPEED;
+            let elapsed = c.t.tick_time;
+            write_cx(c, u, |cx| {
+                if reset {
+                    cx.mAngularVelocity = GeOrientation::default();
+                }
+                cx.mCollisionResolutionCount += elapsed;
+            });
         }
     }
-    if rd!(c, u, mPushVelocityX) != 0.0 {
-        wr!(c, u, mPushVelocityX, 0.0);
-    }
-    if rd!(c, u, mPushVelocityY) != 0.0 {
-        wr!(c, u, mPushVelocityY, 0.0);
-    }
+    clear_push(c, u);
 }
 
 /// `EEPMHelicopter::Step2`: the shot-down helicopter spun and pitched down, a splash on reaching water, stopped
@@ -514,12 +514,11 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
     let (pitch_rate, pitch) = pitch_toward_slope(c, k, u, l, target, distance);
-    let roll = if animal { 0.0 } else { rd!(c, u, mRoll) };
-    c.h.steer(
-        u.obj,
-        GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. },
-        Some(GeOrientation { yaw, pitch, roll }),
-    );
+    write_cx(c, u, |cx| {
+        let roll = if animal { 0.0 } else { cx.mRoll };
+        cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
+        cx.mOrientation = GeOrientation { yaw, pitch, roll };
+    });
     ypr(&mut t, yaw, pitch, 0.0);
     let speed = accelerate(c, k, u, distance, turn);
     set_velocity(c, u, speed);

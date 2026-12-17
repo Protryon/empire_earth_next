@@ -609,7 +609,6 @@ pub trait PmHost {
     /// `mPhysicalModel.SetScale(s)`
     fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool);
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation;
-    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>);
     fn orientation(&mut self, obj: u64) -> GeOrientation;
     fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
@@ -982,26 +981,21 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {
-        self.h.steer(u.obj, GeOrientation { yaw, pitch, roll }, None);
+        write_cx(self, u, |cx| cx.mAngularVelocity = GeOrientation { yaw, pitch, roll });
     }
 
     pub(crate) fn set_heading(&mut self, u: EeUnitsPmUnit, yaw_rate: f32, pitch_rate: f32, yaw: f32, pitch: f32) {
-        self.h.steer(
-            u.obj,
-            GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. },
-            Some(GeOrientation { yaw, pitch, roll: 0. }),
-        );
+        write_cx(self, u, |cx| {
+            cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
+            cx.mOrientation = GeOrientation { yaw, pitch, roll: 0. };
+        });
     }
 }
 
-impl super::step::UnitStep<'_> {
-    pub(super) fn steer(self, rate: GeOrientation, facing: Option<GeOrientation>) {
-        let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
-        u.complex.mAngularVelocity = rate;
-        if let Some(facing) = facing {
-            u.complex.mOrientation = facing;
-        }
-    }
+/// A collision stops both velocities while leaving the model facing intact.
+pub(super) fn stop_motion(cx: &mut EeUnitsComplexUnitFields) {
+    apply_velocity(cx, 0.);
+    cx.mAngularVelocity = GeOrientation::default();
 }
 
 // ---- the dispatch (each kind's vtable)
@@ -1067,8 +1061,7 @@ pub(crate) fn step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     match k {
         Kind::Land | Kind::Hovercraft => {
-            set_velocity(c, u, 0.0);
-            c.set_angular(u, 0.0, 0.0, 0.0);
+            write_cx(c, u, stop_motion);
         }
         Kind::Naval => crate::units::pm_ground::naval_step2(c, k, u),
         Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step2(c, k, u),
@@ -1662,16 +1655,19 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                 time = c.t.tick_time + delay;
             }
             c.h.set_location_xy(u.obj, p.x, p.y);
-            wr!(c, u, mCollisionResolutionCount, time);
-            let (mut action, radius) = read_cx(c, u, |cx| (cx.mCurrentPhysicsAction, cx.mCollisionRadius));
-            if action == 5 && radius >= MINIMUM_SPEED {
-                c.set_angular(u, 0.0, 0.0, 0.0);
-                action = rd!(c, u, mCurrentPhysicsAction);
-            }
+            let mut action = 0;
+            let mut animation = 0;
+            write_cx(c, u, |cx| {
+                cx.mCollisionResolutionCount = time;
+                action = cx.mCurrentPhysicsAction;
+                animation = cx.mAnimation;
+                if action == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
+                    cx.mAngularVelocity = GeOrientation::default();
+                }
+            });
             let mut started_shuffle = false;
             if action != 5 && action != 0 {
                 if p.past_move != 0 {
-                    let animation = rd!(c, u, mAnimation);
                     if c.h.command_type(u.obj) == ACTION_IDLE && (animation == 0 || animation == 7 || animation == 8) {
                         c.h.set_animation(u.obj, 0xd, -1, true);
                         started_shuffle = true;

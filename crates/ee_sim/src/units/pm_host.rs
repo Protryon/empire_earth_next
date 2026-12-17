@@ -261,9 +261,6 @@ impl PmHost for Game<'_> {
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
         read_unit(self.owner, obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
     }
-    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| step.steer(rate, facing));
-    }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
         read_unit(self.owner, obj, |u| u.complex.mOrientation).unwrap_or_default()
     }

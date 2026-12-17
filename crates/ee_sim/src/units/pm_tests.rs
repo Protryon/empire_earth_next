@@ -20,8 +20,6 @@ struct MockUnit {
     unit: EeUnitsUnitFields,
     cx: EeUnitsComplexUnitFields,
     location: GeTransformation,
-    angular: GeOrientation,
-    orientation: GeOrientation,
     class: EeUnitsPmClass,
     air_traffic_type: i32,
     stats: EeUnitsPmStats,
@@ -214,16 +212,10 @@ impl PmHost for World {
     }
     fn carrier_scale(&mut self, _obj: u64, _z: f32, _animal: bool) {}
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).angular
-    }
-    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>) {
-        self.u(obj).angular = rate;
-        if let Some(o) = facing {
-            self.u(obj).orientation = o;
-        }
+        self.u(obj).cx.mAngularVelocity
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
-        self.u(obj).orientation
+        self.u(obj).cx.mOrientation
     }
     fn motion(&mut self, obj: u64) -> MotionSample {
         let u = self.u(obj);
@@ -364,7 +356,7 @@ impl PmHost for World {
             &u.cx,
             !u.contacts.is_empty(),
             u.class.max_velocity,
-            u.angular.yaw,
+            u.cx.mAngularVelocity.yaw,
             || u.class.is_melee != 0 && u.goal_kind == GOAL_ATTACK_UNIT,
             || u.command == ACTION_IDLE,
         );
@@ -457,7 +449,7 @@ impl PmHost for World {
         Some(CarrierDeck { deck: tags.get(2).copied().unwrap_or_default(), start: tags.first().copied() })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
-        self.u(obj).orientation = orientation;
+        self.u(obj).cx.mOrientation = orientation;
         self.routed.push(obj);
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, _gate: bool) -> Option<[u64; 2]> {
@@ -863,7 +855,7 @@ fn sea_animal_dives_emit_once_at_the_surface_after_arrival() {
 fn the_sea_animal_circles_until_order_five() {
     let mut w = World::new();
     let a = w.add(at(3.0, 3.0, -0.5, 0.0), 1.0);
-    w.u(a).angular.yaw = 0.5;
+    w.u(a).cx.mAngularVelocity.yaw = 0.5;
     w.u(a).cx.mCurrentPhysicsOrder = 0;
     let view = w.view_of(a);
     let from = Ge3DPoint::default();
@@ -987,7 +979,7 @@ fn follow_carrier_places_the_plane_along_the_deck() {
     let p = t.apply_point(Ge3DPoint { x: 0.0, y: distance, z: 0.0 });
     let placed = w.u(plane).location;
     assert_eq!((placed.x(), placed.y(), placed.z()), (p.x, p.y, p.z));
-    assert_eq!(w.u(plane).orientation, at(0.0, 0.0, 0.0, 0.5).orientation());
+    assert_eq!(w.u(plane).cx.mOrientation, at(0.0, 0.0, 0.0, 0.5).orientation());
     assert_eq!(w.routed, vec![plane]);
     // an empty or missing list: nothing
     w.u(carrier).tags = Some(Vec::new());
@@ -1165,7 +1157,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
 }
 
 #[test]
-fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_steers_without_resetting_bank() {
+fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_bank() {
     use crate::units::step::UnitStep;
     let mut w = crate::World::new();
     let class = crate::ids::ClassId::new(3);
@@ -1185,10 +1177,13 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_steers_without_rese
         assert_eq!(w.units().get(id).unwrap().physical_model.scale, expected);
     }
     let facing = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
-    UnitStep::new(&mut w, obj, false).steer(GeOrientation::default(), Some(facing));
-    UnitStep::new(&mut w, obj, false).steer(facing, None);
-    let cx = &w.units().get(id).unwrap().complex;
-    assert_eq!((cx.mOrientation.roll, cx.mAngularVelocity.pitch), (3., 2.));
+    let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
+    cx.mOrientation = facing;
+    cx.mAngularVelocity = facing;
+    cx.mVelocity = -0.;
+    stop_motion(cx);
+    assert_eq!(cx.mVelocity.to_bits(), (-0_f32).to_bits());
+    assert_eq!((cx.mOrientation.roll, cx.mAngularVelocity.pitch), (3., 0.));
 }
 
 #[test]
@@ -1311,4 +1306,15 @@ fn falling_aircraft_keep_their_own_fallback_tile_and_descent_off_map() {
         assert_eq!(tile, expected);
         assert_eq!((at.x, at.y, at.z), (0.25, 0.5, -0.2));
     }
+}
+
+#[test]
+fn changing_rates_after_steering_preserves_heading() {
+    let mut w = World::new();
+    let obj = w.add(ident(), 0.5);
+    let u = w.view_of(obj);
+    w.ctx().set_heading(u, 2., 3., 4., 5.);
+    w.ctx().set_angular(u, 6., 7., 8.);
+    let cx = &w.u(obj).cx;
+    assert_eq!((cx.mOrientation.yaw, cx.mOrientation.pitch, cx.mAngularVelocity.roll), (4., 5., 8.));
 }
