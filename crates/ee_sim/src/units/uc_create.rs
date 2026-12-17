@@ -745,12 +745,11 @@ impl super::rec::ClassUnit<'_> {
         })
     }
 
-    #[cfg(not(test))]
     pub(super) fn immediate(self) -> Option<(u64, i32, [i32; 2])> {
         let unit = self.unit?;
         let class = self.world.class(self.class.links.mDeathClass?)?.as_handle();
         self.world.map()?.tile_at_pos(unit.rts.mTile?)?;
-        let owner = crate::world::WorldView::from_world(self.world)?.player(0)?.id() as i32;
+        let owner = super::rec::order_player(self.world, 0)?.id() as i32;
         Some((class, owner, [unit.rts.mTileX, unit.rts.mTileY]))
     }
 }
