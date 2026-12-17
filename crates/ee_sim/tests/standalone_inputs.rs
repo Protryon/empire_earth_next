@@ -1,12 +1,14 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{ClassId, PlayerId, TileNodeHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::netmsg::batch::{Framing, Removal, Step, TickHeader};
-use ee_sim::netmsg::bodies::{AcceptedCommand, Record};
-use ee_sim::netmsg::execute::command_runs;
+use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
+use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
-use ee_sim::world::Player;
+use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::player_objects::SelectedGroupHandle;
+use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::{Group, GroupKind, Player, Unit, UnitClass};
 use ee_sim::World;
 
 const CLEAR: u8 = EEMessageID::kMessageUnselectAllUnits as u8;
@@ -37,7 +39,7 @@ fn collision(unit: i32) -> Fields {
 }
 
 struct Session {
-    world: World,
+    store: WorldStore,
     last_selection: u8,
     counted: i32,
     removed: Option<Removal>,
@@ -50,12 +52,74 @@ impl Session {
         player.rts.mPlayerID = 1;
         player.rts.mSlot = 1;
         player.saved.mResourceCaps[WOOD] = 5;
+        let owner = player.as_handle();
+        let mut group = || {
+            let group = Group { player: owner, kind: GroupKind::Selected, references: 1, ..Default::default() };
+            SelectedGroupHandle::from_raw(world.groups_mut().alloc(group).to_raw() as usize)
+        };
+        player.objects.mActiveGroup = group();
+        player.objects.mSelectedGroup = group();
+        player.group_lists = Some(Default::default());
+        player.lists = Some(Box::default());
+        player.fields.mJITManufacturing = true;
         world.set_player(PlayerId::new(1).unwrap(), player);
-        Self { world, last_selection: 0, counted: 0, removed: None }
+        Self { store: WorldStore::new(world), last_selection: 0, counted: 0, removed: None }
     }
 
     fn wood(&self) -> i32 {
-        self.world.player(PlayerId::new(1).unwrap()).unwrap().saved.mResourceCaps[WOOD]
+        self.store.inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().saved.mResourceCaps[WOOD])
+    }
+
+    fn collision_unit(&self) -> u32 {
+        self.store.inspect(|w| w.collision_settings.unit())
+    }
+
+    // One remote sender, no client-side preview or competing network thread.
+    fn execute(&mut self, frame: Framing, kind: u8, fast: u8, mut fields: Fields, list: &[u8]) {
+        use SelectionStep::*;
+        let mut sequence = FastSelection::new(frame, kind, fast, true, false);
+        let mut locked = false;
+        while let Some(step) = sequence.next_step() {
+            match step {
+                Lock => {
+                    assert!(!locked);
+                    locked = true;
+                }
+                Unlock => {
+                    assert!(locked);
+                    locked = false;
+                }
+                CurrentId => sequence.provide_id(0),
+                LastId => sequence.provide_id(self.last_selection),
+                Decision(d) => d.record(&self.store.shared().recording),
+                Run { mark_local } => {
+                    assert!(locked);
+                    assert!(!mark_local);
+                    if frame == Framing::Selection {
+                        AcceptedSelection::decode(1, kind, &mut fields, list, false).unwrap().apply(&self.store);
+                    } else {
+                        let command = AcceptedCommand::decode(1, kind, &mut fields).unwrap();
+                        self.store.update(|world| command.apply_in(world));
+                    }
+                }
+                Remember(id) => self.last_selection = id,
+                Copy => panic!("remote selection copied to the local preview"),
+                Reset => {
+                    let mut groups = ee_sim::units::group_host::GameGroups::for_owner(&self.store);
+                    let player =
+                        self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().as_handle());
+                    ee_sim::units::player_body::unselect_all_units(&mut groups, player);
+                    ee_sim::units::group_obj::copy_player_selection(&mut groups, player);
+                }
+                DisableJit => {
+                    assert!(!locked);
+                    self.store.update(|world| {
+                        world.player_mut(PlayerId::new(1).unwrap()).unwrap().fields.mJITManufacturing = false
+                    });
+                }
+            }
+        }
+        assert!(!locked);
     }
 }
 
@@ -88,7 +152,7 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     let mut traces = [Vec::new(), Vec::new(), Vec::new()];
     let mut batches =
         [(&mut first, 2, 1), (&mut second, 4, 2), (&mut replay, 2, 1)].map(|(session, ticks, speed_divisor)| {
-            let clock = &session.world.shared.clock;
+            let clock = &session.store.shared().clock;
             let batch =
                 TickHeader { inputs: inputs.len() as u32, ticks, speed_divisor }.begin(clock.saved().mCurrentTick);
             clock.set_rate(2, batch.speed);
@@ -99,32 +163,19 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
         for (lane, (session, batch)) in batches.iter_mut().enumerate() {
             let input = batch.next().unwrap();
             assert_eq!(input.index, index as u32);
-            let (kind, target, fast, mut fields) = streams[lane][index];
+            let (kind, target, fast, fields) = streams[lane][index];
             input.record(target, &mut session.counted);
             for step in input.steps(kind) {
                 match step {
-                    Step::Log(frame) => traces[lane].push((
-                        frame,
-                        session.last_selection,
-                        session.wood(),
-                        session.world.collision_settings.unit(),
-                    )),
-                    Step::Execute(Framing::Selection) => {
-                        assert_eq!(kind, CLEAR);
-                        session.last_selection = fast;
+                    Step::Log(frame) => {
+                        traces[lane].push((frame, session.last_selection, session.wood(), session.collision_unit()))
                     }
-                    Step::Execute(Framing::Command) => {
-                        if command_runs(true, kind, fast, session.last_selection) {
-                            let command = AcceptedCommand::decode(1, kind, &mut fields).unwrap();
-                            command.apply_in(&mut session.world);
-                        }
-                    }
+                    Step::Execute(frame) => session.execute(frame, kind, fast, fields, &[]),
                     Step::RemovePlayer => {
                         let flags: [u8; 4] = fields[..4].try_into().unwrap();
                         session.removed = Some(Removal::from(flags));
-                        assert_eq!(session.world.collision_settings.unit(), if lane == 1 { 99 } else { 16 });
+                        assert_eq!(session.collision_unit(), if lane == 1 { 99 } else { 16 });
                     }
-                    Step::Execute(Framing::Raw) => panic!("unexpected unframed input"),
                 }
             }
         }
@@ -133,11 +184,11 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
         assert!(batch.next().is_none());
         assert_eq!(session.counted, 5);
         assert_eq!(session.removed, Some(Removal { player: 2, out_of_sync: true, exiting: false, booted: true }));
-        assert!(session.world.take_outputs().is_none());
+        assert!(session.store.update(World::take_outputs).is_none());
     }
     assert_eq!((first.wood(), second.wood(), replay.wood()), (15, 7, 15));
     for (session, ticks, ms) in [(&first, 2, 500.), (&second, 4, 250.), (&replay, 2, 500.)] {
-        let clock = session.world.shared.clock.saved();
+        let clock = session.store.shared().clock.saved();
         assert_eq!((clock.mCurrentTick, clock.mTicksToProcess, clock.mTickTime), (ticks, ticks, ms));
     }
     // Selection is logged after applying its ID, commands before their
@@ -157,4 +208,81 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     assert_eq!(traces[1][2], (Command, 6, 15, 2000));
     assert_eq!(traces[1][3], (Command, 6, 7, 2000));
     assert_eq!(traces[1][4], (Command, 6, 7, 99));
+}
+
+const FIRST: u32 = 0x0100_0001;
+const SECOND: u32 = 0x0100_0002;
+const SELECT: u8 = EEMessageID::kMessageSelectTheseUnits as u8;
+const LOCK: u8 = EEMessageID::kMessageLockUnlock as u8;
+
+impl Session {
+    fn gates(&self) -> [UnitId; 2] {
+        self.store.update(|world| {
+            let owner = PlayerId::new(1).unwrap();
+            let class = ClassId::new(1);
+            world.unit_classes_mut().insert(class, UnitClass::new());
+            [FIRST, SECOND].map(|id| {
+                let mut gate = Box::new(Unit::new(true));
+                gate.rts.mPlayer = Some(owner);
+                gate.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                gate.rts.mUnitID = id;
+                gate.rts.mIsValid = true;
+                gate.rts.mTileNode = TileNodeHandle::from_u64(1);
+                gate.unit.mHitPoints = 50;
+                gate.unit.mUnitClass = Some(class);
+                let (key, handle) = world.units_mut().insert(gate, false);
+                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
+                bucket.first = handle as usize;
+                bucket.count = 1;
+                key
+            })
+        })
+    }
+
+    fn check_selection(&self, gates: [UnitId; 2], ids: &[u32], locked: [bool; 2]) {
+        self.store.inspect(|world| {
+            let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
+            assert!(!sender.fields.mJITManufacturing);
+            let active = sender.objects.mActiveGroup.raw();
+            let group = world.groups().get_raw(active as u64).unwrap();
+            let actual: Vec<_> =
+                group.units.iter().map(|&member| world.units().get_by_handle(member).unwrap().rts.mUnitID).collect();
+            assert_eq!(actual, ids);
+            assert_eq!(gates.map(|key| world.units().get(key).unwrap().complex.mIsLocked), locked);
+            for key in gates {
+                let id = world.units().get(key).unwrap().rts.mUnitID;
+                assert_eq!(world.units().holders(key), Some(1 + u32::from(ids.contains(&id))));
+            }
+        });
+    }
+}
+
+#[test]
+fn selected_members_receive_commands_only_in_their_own_session() {
+    let mut a = Session::new();
+    let mut b = Session::new();
+    let left = a.gates();
+    let right = b.gates();
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    let mut lock = empty;
+    lock[record_member(LOCK, 1).offset as usize] = 1;
+    // A missing ID in the middle and a duplicate cannot add phantom references.
+    let list: Vec<_> = [SECOND, FIRST + 99, FIRST, SECOND].into_iter().flat_map(u32::to_le_bytes).collect();
+    a.execute(Framing::Selection, SELECT, 17, empty, &list);
+    b.execute(Framing::Selection, SELECT, 18, empty, &FIRST.to_le_bytes());
+    a.check_selection(left, &[SECOND, FIRST], [false, false]);
+    b.check_selection(right, &[FIRST], [false, false]);
+
+    a.execute(Framing::Command, LOCK, 17, lock, &[]);
+    b.execute(Framing::Command, LOCK, 17, lock, &[]);
+    a.check_selection(left, &[SECOND, FIRST], [true, true]);
+    b.check_selection(right, &[], [false, false]);
+
+    b.execute(Framing::Selection, SELECT, 19, empty, &SECOND.to_le_bytes());
+    a.execute(Framing::Selection, CLEAR, 20, empty, &[]);
+    b.execute(Framing::Command, LOCK, 19, lock, &[]);
+    a.check_selection(left, &[], [true, true]);
+    b.check_selection(right, &[SECOND], [false, true]);
+    assert_eq!((a.last_selection, b.last_selection), (20, 19));
 }
