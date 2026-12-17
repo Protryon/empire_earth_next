@@ -1,5 +1,6 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
         llm::{ClientConfig, LlmRequest, LlmRequestId, ReplyCheckpoint, ReplyReplay},
@@ -311,7 +312,9 @@ fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
 }
 
 fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickCompletion<'_>, AiTick<'_>) {
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+    });
     let (tick, capture) = TickDriver::begin(store, start)
         .unwrap()
         .civilization(CivilizationInputs::default())
@@ -445,7 +448,9 @@ fn config(enabled: bool) -> ClientConfig {
 fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs, Scripts};
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+    });
     let scripts = Scripts { catalog: &catalog, civilizations: &Default::default(), replies };
     let input = TickInputs { scripts: Some(scripts), ..Default::default() };
     assert!(advance(store, input).unwrap().is_some());
@@ -631,7 +636,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     let (resumed, other, _) = session(None);
     assert!(resumed.inspect(|world| ee_sim::world::WorldView::from_world(world).is_none()));
     assert_ne!(player, other);
-    resumed.shared().clock.update(|current| *current = clock);
+    resumed.update(|world| world.install_legacy_physics(clock));
     resumed.shared().random.set_seed(seed);
     let cp = CpHandle::from(other);
     assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
@@ -1053,7 +1058,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let (resumed, restored) = match_with_attack(8.);
     let cp = CpHandle::from(restored);
     assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
-    resumed.shared().clock.update(|clock| *clock = original.shared().clock.saved());
+    resumed.update(|world| world.install_legacy_physics(original.shared().clock.saved()));
     resumed.shared().random.set_seed(original.shared().random.seed());
     resumed.update(|world| {
         let before = checkpoint::save(world, slot).unwrap();
@@ -2318,8 +2323,8 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
         defender.saved.mEnemies[5] = 0;
     });
     let hit = |time, hostile, danger| {
-        store.shared().clock.update(|c| c.mGameTime = time);
         store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() });
             world.player_by_handle_mut(player).unwrap().saved.mEnemies[5] = u32::from(hostile);
             let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
             assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
@@ -2388,7 +2393,9 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
     });
     for (time, expected) in [(1100, 1), (1200, 1), (5100, 2)] {
-        store.shared().clock.update(|clock| clock.mGameTime = time);
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() })
+        });
         run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2);
         store.inspect(|world| {
             let owner = world.player_by_handle(player).unwrap();
@@ -2857,7 +2864,9 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     }
 
     fn step(store: &Arc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
-        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        });
         let inputs = offline::Inputs { scripts: Some(opponent.scripts()), ..Default::default() };
         offline::advance(store, inputs).unwrap().unwrap();
         drop(store.update(World::take_outputs));
@@ -2880,7 +2889,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     let seats = live.inspect(Roster::capture).unwrap().encode().unwrap();
     assert!(offline::AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
     let resumed = roster(Some(&seats));
-    resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    resumed.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
     resumed.shared().random.set_seed(live.shared().random.seed());
     let saved = offline::AiCheckpoint::decode(&bytes).unwrap();
     let mut restored = Opponent::install(&resumed, Some(&saved)).unwrap();
@@ -2972,7 +2981,9 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
         let scripts =
             Scripts { catalog: &catalog, civilizations: &Default::default(), replies: &mut ReplyReplay::default() };
-        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        });
         let input = TickInputs { scripts: Some(scripts), round: Some(&mut round), ..Default::default() };
         assert_eq!(advance(&store, input).unwrap().unwrap().result, Some(0));
         for explored in [false, true] {
