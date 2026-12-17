@@ -15,7 +15,7 @@ use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
 use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
-use ee_sim::units::sync_checksum::SyncChecksum;
+use ee_sim::units::sync_checksum::ChecksumParts;
 use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
 use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
@@ -311,7 +311,7 @@ impl Driver {
             })
             .collect();
         self.store.inspect(|world| Frame {
-            checksum: SyncChecksum::begin(world, 1).finish_units(world, self.processed).finish(0, 0, 0),
+            checksum: ChecksumParts::read(world, 1, self.processed).finish(0, 0, 0),
             processed: self.processed,
             collision: world.collision_settings,
             period: world.collision_period(),

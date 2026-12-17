@@ -120,7 +120,7 @@ fn ordered_collision_inputs_change_scheduling_even_when_the_lockstep_sum_matches
 #[test]
 fn lockstep_uses_the_linked_actors_live_fields_without_drawing_randomness() {
     use ee_sim::app::active_ffi::active_handles_in;
-    use ee_sim::units::sync_checksum::SyncChecksum;
+    use ee_sim::units::sync_checksum::ChecksumParts;
     let mut driver = Driver::new(123);
     let frame = driver.step(false);
     driver.store.update(|world| {
@@ -128,7 +128,7 @@ fn lockstep_uses_the_linked_actors_live_fields_without_drawing_randomness() {
         assert_eq!(handles.len(), 2);
         assert_eq!(world.checksum_inputs(1).0, 4); // two actors at (1,1), zero HP
         world.units_mut().get_by_handle_mut(handles[0]).unwrap().unit.mHitPoints += 7;
-        let sum = SyncChecksum::begin(world, 1).finish_units(world, frame.processed).finish(0, 0, 0);
+        let sum = ChecksumParts::read(world, 1, frame.processed).finish(0, 0, 0);
         assert_eq!(sum, frame.checksum.wrapping_add(7));
         assert_eq!(world.shared.random.seed(), frame.seed);
     });
