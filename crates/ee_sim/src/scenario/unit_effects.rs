@@ -63,15 +63,17 @@ impl UnitMutation for DetachTask {
     }
 }
 
-pub(super) struct TaskPermissions;
+pub(super) struct TaskPermissions {
+    pub(super) installed: bool,
+}
 
 impl UnitMutation for TaskPermissions {
     type Output = ();
     fn apply(self, world: &mut crate::World, part: u64) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         let Some(root) = unit.unit.mComplexUnit else { return };
-        // EffectUnit reports false without a publication or a live class.
-        let deletable = crate::world::WorldView::from_world(world).is_some()
+        // Live tasks may lose their publication during the enable callback.
+        let deletable = (self.installed || crate::world::WorldView::from_world(world).is_some())
             && crate::world::UnitView::from_world_handle(world, part)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_class().fields.mIsDeletable);
@@ -95,14 +97,14 @@ fn task_permissions_resolve_the_root_again_after_enabling() {
     assert!(world.units().get(old).unwrap().complex.mIsDetachedFromAI);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(new);
     world.units_mut().get_mut(new).unwrap().complex.mIsDeletable = true;
-    TaskPermissions.apply(&mut world, source);
+    TaskPermissions { installed: false }.apply(&mut world, source);
     assert!(!world.units().get(old).unwrap().complex.mIsCommandable);
     let updated = &world.units().get(new).unwrap().complex;
     assert!(updated.mIsCommandable);
     assert!(!updated.mIsDeletable);
     world.units_mut().remove(new);
     assert_eq!(DetachTask.apply(&mut world, source), 0);
-    TaskPermissions.apply(&mut world, source);
+    TaskPermissions { installed: false }.apply(&mut world, source);
 }
 
 fn can_face(target: super::effect::EffectUnit) -> bool {

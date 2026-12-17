@@ -266,8 +266,11 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         task.install(self.world, state)
     }
 
-    pub(super) fn prepare_task(self, scan: &mut super::group_orders::TaskScan) -> Option<(u32, u64)> {
-        scan.advance(self.world)
+    pub(super) fn prepare_task(
+        self,
+        scan: &mut super::group_orders::TaskScan,
+    ) -> Option<super::group_orders::PreparedTask> {
+        scan.advance(self.world, self.offline.map(|input| input.manager))
     }
 
     pub(super) fn group_member(
@@ -276,7 +279,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         members: &super::group_orders::Members<'_>,
         index: usize,
     ) -> Option<u64> {
-        members.next_member(self.world, state, index)
+        members.next_member(self.world, state, index, self.view)
     }
 
     pub(super) fn patrol(
