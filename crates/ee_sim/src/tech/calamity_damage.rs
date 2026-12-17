@@ -236,7 +236,7 @@ mod live {
             if active.is_none() {
                 let (mut sweep, attacker, amount) = match &mut source {
                     Source::Earthquake(pulse, random) => match pulse.advance(world, step) {
-                        PulseResult::OpenCracks => return Some(Callback::Cracks(*random)),
+                        PulseResult::OpenCracks => return Some(Callback::Cracks(random)),
                         PulseResult::Quiet => return None,
                         PulseResult::Damage { continent, amount } => {
                             (Sweep::Quake { continent, hits: QuakeHits::default() }, step.links.mCasterUnit, amount)
