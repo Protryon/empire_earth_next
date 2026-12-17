@@ -614,6 +614,27 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
 }
 
 #[test]
+fn idle_attacker_checks_use_the_initial_snapshot_until_a_callback() {
+    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    for event in [
+        TRIGGER_SHOULD_I_RETALIATE,
+        TRIGGER_SHOULD_I_RUN,
+        TRIGGER_ATTACKER_IS_REACHABLE,
+        TRIGGER_ATTACKER_IN_WEAPON_RANGE,
+    ] {
+        m.reads = 0;
+        assert_eq!(answer(&mut m, event), 0);
+        assert_eq!(m.reads, 1);
+    }
+    m.set(Trace::LastAttacker, UNIT, 0, 0, 0x777);
+    m.set(Trace::InReach, UNIT, 0x777, 0, 1);
+    m.units.get_mut(&UNIT).unwrap().cx.mIsBuilt = true;
+    m.reads = 0;
+    assert_eq!(answer(&mut m, TRIGGER_ATTACKER_IN_WEAPON_RANGE), 1);
+    assert_eq!(m.reads, 2, "built status is sampled after reach");
+}
+
+#[test]
 fn a_defenseless_building_target_leaves_the_unit_idle() {
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING), 1, "no goal");
