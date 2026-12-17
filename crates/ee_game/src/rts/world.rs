@@ -4,8 +4,10 @@
 //!
 //! The class is `EEWorld` (`ee/EEWorld.h`: the original's pair EEWorld > RTSWorld folded into one class with no
 //! virtuals, scenario/RTS lane round 3); RTSWorld's plain members are the Rust record `EeRtsWorldFields` (ee_sim
-//! records.rs, a base of the class, reached through the C++ cast), the players' and the map's virtuals one-statement
-//! shims of `Empire Earth.cpp` ([`WorldCpp`]); what were EEWorld's overrides are its Rust bodies, called directly.
+//! records.rs, a base of the class), the players' and the map's virtuals one-statement shims of `Empire Earth.cpp`
+//! ([`WorldCpp`]); what were EEWorld's overrides are its Rust bodies, called directly. The record is borrowed from
+//! its owner through [`WorldRecord`]: gWorld's record lock in the game, the test's own record in the tests. Reads
+//! are copies; no player or map call runs while it is borrowed.
 
 use core::ffi::c_void;
 
@@ -33,7 +35,6 @@ ee_base::seam! {
 
 ee_base::seam! {
     trait WorldCpp;
-    fn fields(world: usize) -> usize = rust::fields;
     fn map_delete(map: usize) = rust::map_delete;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
 }
@@ -41,10 +42,6 @@ ee_base::seam! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    /// `EEWorld` derives from `EeRtsWorldFields` at offset 0 (no virtuals).
-    pub fn fields(world: usize) -> usize {
-        world
-    }
     /// `delete (EEMap*)map`
     pub fn map_delete(map: usize) {
         if map != 0 {
@@ -73,14 +70,34 @@ mod rust {
 /// The players array's length (`mPlayers[17]`).
 const PLAYERS: usize = 17;
 
-/// The world's record (`RTSWorld`'s first base).
-fn f<'a, C: WorldCpp>(c: &mut C, world: usize) -> &'a mut EeRtsWorldFields {
-    crate::gamecpp::records::at_head_mut(c.fields(world), 0)
+/// The world's record (`RTSWorld`'s first base), borrowed from its owner for one change. `edit` must not reach the
+/// world again: the game's record lock panics a nested access.
+pub trait WorldRecord {
+    fn edit_record<R>(&mut self, world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R;
 }
-fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
-    f(c, world).mPlayers[i] as usize
+
+/// The game's one world: gWorld's `RTSWorld` record under its lock.
+#[cfg(not(test))]
+fn edit_g_world<R>(world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R {
+    debug_assert_eq!(world, crate::gamecpp::records::g_world(), "RTSWorld is gWorld's");
+    crate::gamecpp::records::with_world_rts_mut(edit)
 }
-fn set_player_slot<C: WorldCpp + PlayerLifecycle>(
+
+#[cfg(not(test))]
+impl WorldRecord for ee_base::seam::Live {
+    fn edit_record<R>(&mut self, world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R {
+        edit_g_world(world, edit)
+    }
+}
+
+/// A copy of the world's record.
+fn record<C: WorldRecord>(c: &mut C, world: usize) -> EeRtsWorldFields {
+    c.edit_record(world, |r| *r)
+}
+fn player<C: WorldRecord>(c: &mut C, world: usize, i: usize) -> usize {
+    record(c, world).mPlayers[i] as usize
+}
+fn set_player_slot<C: WorldRecord + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     i: usize,
@@ -97,30 +114,32 @@ fn set_player_slot<C: WorldCpp + PlayerLifecycle>(
     }
     #[cfg(test)]
     {
-        f(c, world).mPlayers[i] = p as *mut _;
+        c.edit_record(world, |r| r.mPlayers[i] = p as *mut _);
         let _ = binding;
         None
     }
 }
 
-fn count<C: WorldCpp>(c: &mut C, world: usize) -> u32 {
-    f(c, world).mNumPlayers
+fn count<C: WorldRecord>(c: &mut C, world: usize) -> u32 {
+    record(c, world).mNumPlayers
 }
 
 /// `RTSWorld::RTSWorld`: the lock, no players or map, normal game speed and view, a population limit of 800.
-pub fn construct<C: WorldCpp>(
+pub fn construct<C: WorldRecord>(
     c: &mut C,
     world: usize,
     new_lock: &mut dyn FnMut() -> Result<*mut c_void, i32>,
     verify: &mut dyn FnMut(bool),
 ) {
-    let r = f(c, world);
-    match new_lock() {
-        Ok(lock) => {
-            r.mLock = lock.cast();
-            verify(true);
-        }
-        Err(_) => verify(false),
+    let lock = new_lock();
+    verify(lock.is_ok());
+    c.edit_record(world, |r| construct_record(r, lock.ok()));
+}
+
+/// The constructed record: the lock (kept as it was when its creation failed), the rest reset.
+fn construct_record(r: &mut EeRtsWorldFields, lock: Option<*mut c_void>) {
+    if let Some(lock) = lock {
+        r.mLock = lock.cast();
     }
     r.mPlayers = [core::ptr::null_mut(); PLAYERS];
     r.mGameSpeed = 1.0;
@@ -132,9 +151,9 @@ pub fn construct<C: WorldCpp>(
 }
 
 /// `RTSWorld::~RTSWorld`: the lock, then the map.
-pub fn destruct<C: WorldCpp>(c: &mut C, world: usize, free_lock: &mut dyn FnMut(*mut c_void)) {
-    free_lock(f(c, world).mLock as *mut c_void);
-    let map = f(c, world).mMap as usize;
+pub fn destruct<C: WorldCpp + WorldRecord>(c: &mut C, world: usize, free_lock: &mut dyn FnMut(*mut c_void)) {
+    free_lock(record(c, world).mLock as *mut c_void);
+    let map = record(c, world).mMap as usize;
     if map != 0 {
         c.map_delete(map);
     }
@@ -175,7 +194,7 @@ fn update_population_limit(owner: &crate::sim_world::WorldCell, world: usize, re
 }
 
 /// `RTSWorld::Clear`: every player deleted, then the map.
-pub fn clear<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
+pub fn clear<C: WorldCpp + WorldRecord + PlayerLifecycle>(c: &mut C, world: usize) {
     for i in 0..PLAYERS {
         let p = player(c, world, i);
         if p != 0 {
@@ -186,16 +205,16 @@ pub fn clear<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
     delete_map(c, world);
 }
 
-fn delete_map<C: WorldCpp>(c: &mut C, world: usize) {
-    let map = f(c, world).mMap as usize;
+fn delete_map<C: WorldCpp + WorldRecord>(c: &mut C, world: usize) {
+    let map = record(c, world).mMap as usize;
     if map != 0 {
         c.map_delete(map);
     }
-    f(c, world).mMap = core::ptr::null_mut();
+    c.edit_record(world, |r| r.mMap = core::ptr::null_mut());
 }
 
 /// `RTSWorld::Reset`: every player cleared (kept), the map deleted.
-pub fn reset<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
+pub fn reset<C: WorldCpp + WorldRecord + PlayerLifecycle>(c: &mut C, world: usize) {
     for i in 0..PLAYERS {
         let p = player(c, world, i);
         if p != 0 {
@@ -206,7 +225,7 @@ pub fn reset<C: WorldCpp + PlayerLifecycle>(c: &mut C, world: usize) {
 }
 
 /// `RTSWorld::GetChecksum`: every player's, then ("RTSWorld", the player count) (the map's was empty).
-pub fn checksum<C: WorldCpp>(
+pub fn checksum<C: WorldRecord>(
     c: &mut C,
     world: usize,
     checksum: &mut ee_base::error::checksum::ErrorChecksum,
@@ -223,7 +242,7 @@ pub fn checksum<C: WorldCpp>(
 }
 
 /// `RTSWorld::GetPlayerIndex`: the last index of the player among the counted ones, -1 if absent.
-pub fn player_index<C: WorldCpp>(c: &mut C, world: usize, wanted: usize) -> i32 {
+pub fn player_index<C: WorldRecord>(c: &mut C, world: usize, wanted: usize) -> i32 {
     let mut result = -1;
     for i in 0..count(c, world) as usize {
         if player(c, world, i) == wanted {
@@ -246,7 +265,7 @@ pub(crate) fn unit(owner: &crate::sim_world::WorldCell, roster: &EeRtsWorldField
 }
 
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
-pub fn set_player<C: WorldCpp + PlayerLifecycle>(
+pub fn set_player<C: WorldRecord + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     index: usize,
@@ -271,8 +290,8 @@ pub fn set_player<C: WorldCpp + PlayerLifecycle>(
 }
 
 /// `RTSWorld::SetNumPlayers`: the count, then the limit re-split with a recount (a virtual).
-pub fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: u32) {
-    f(c, world).mNumPlayers = n;
+pub fn set_num_players<C: WorldCpp + WorldRecord>(c: &mut C, world: usize, n: u32) {
+    c.edit_record(world, |r| r.mNumPlayers = n);
     c.update_population_limit(world, true);
 }
 
@@ -338,10 +357,13 @@ pub(crate) mod ffi {
         }
     }
 
-    impl WorldCpp for WorldHost<'_> {
-        fn fields(&mut self, world: usize) -> usize {
-            Ffi.fields(world)
+    impl WorldRecord for WorldHost<'_> {
+        fn edit_record<R>(&mut self, world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R {
+            edit_g_world(world, edit)
         }
+    }
+
+    impl WorldCpp for WorldHost<'_> {
         fn map_delete(&mut self, map: usize) {
             if map != 0 {
                 crate::gamecpp::app_direct_ops::st_delete_map(self.0, map);
@@ -391,13 +413,54 @@ pub(crate) mod ffi {
 mod tests {
     use super::*;
     use ee_base::seam::Fake;
+    use std::cell::RefCell;
 
     type World = EeRtsWorldFields;
 
-    fn fake(w: &mut World) -> Fake {
-        let mut c = Fake::default();
-        c.answer("fields", &[w as *mut World as i64; 256]);
-        c
+    /// The fake's calls and the world's record, owned by the test. The record is a `RefCell`: a nested or
+    /// overlapping borrow panics, and every player or map call checks that the record is not borrowed.
+    struct Host {
+        c: Fake,
+        w: RefCell<Box<World>>,
+    }
+
+    impl Host {
+        fn idle(&self) {
+            assert!(self.w.try_borrow_mut().is_ok(), "a player or map call while the record is borrowed");
+        }
+    }
+
+    impl WorldRecord for Host {
+        fn edit_record<R>(&mut self, world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R {
+            assert_eq!(world, 1);
+            edit(&mut self.w.borrow_mut())
+        }
+    }
+
+    impl WorldCpp for Host {
+        fn map_delete(&mut self, map: usize) {
+            self.idle();
+            self.c.map_delete(map)
+        }
+        fn update_population_limit(&mut self, world: usize, recount: bool) {
+            self.idle();
+            self.c.update_population_limit(world, recount)
+        }
+    }
+
+    impl PlayerLifecycle for Host {
+        fn player_delete(&mut self, player: usize) {
+            self.idle();
+            self.c.player_delete(player)
+        }
+        fn player_clear(&mut self, player: usize) {
+            self.idle();
+            self.c.player_clear(player)
+        }
+    }
+
+    fn host(w: Box<World>) -> Host {
+        Host { c: Fake::default(), w: RefCell::new(w) }
     }
 
     fn world() -> Box<World> {
@@ -445,11 +508,9 @@ mod tests {
 
     #[test]
     fn lookups_checksum_and_slots() {
-        let mut w = world();
-        let mut c = fake(&mut w);
+        let mut c = host(world());
         assert_eq!(player_index(&mut c, 1, 13), 3);
         assert_eq!(player_index(&mut c, 1, 99), -1);
-        let mut c = fake(&mut w);
         let mut sum = ee_base::error::checksum::ErrorChecksum::new(true);
         let mut players = Vec::new();
         checksum(&mut c, 1, &mut sum, |player, _| players.push(player));
@@ -457,27 +518,46 @@ mod tests {
         assert_eq!(sum.entries.len(), 1);
         assert_eq!(sum.entries[0].description, b"RTSWorld");
         assert_eq!(sum.total(), count(&mut c, 1));
-        let mut c = fake(&mut w);
         set_player(&mut c, 1, 3, 13, TreeBinding::Bind);
-        assert_eq!(c.count("player_delete"), 0);
+        assert_eq!(c.c.count("player_delete"), 0);
         set_player(&mut c, 1, 3, 14, TreeBinding::Bind);
-        assert!(c.calls().contains("player_delete(13)"));
-        assert_eq!(w.mPlayers[3] as usize, 14);
+        assert!(c.c.calls().contains("player_delete(13)"));
+        assert_eq!(c.w.borrow().mPlayers[3] as usize, 14);
+        set_num_players(&mut c, 1, 2);
+        assert_eq!(c.w.borrow().mNumPlayers, 2);
+        assert!(c.c.calls().contains("update_population_limit(1, true)"));
     }
 
     #[test]
     fn clear_deletes_and_reset_keeps_the_players() {
-        let mut w = world();
-        let mut c = fake(&mut w);
+        let mut c = host(world());
         reset(&mut c, 1);
-        assert_eq!(c.count("player_clear"), 3);
-        assert!(w.mMap.is_null());
-        assert_eq!(w.mPlayers[1] as usize, 11);
-        w.mMap = 0x71 as *mut _;
-        let mut c = fake(&mut w);
+        assert_eq!(c.c.count("player_clear"), 3);
+        assert!(c.w.borrow().mMap.is_null());
+        assert_eq!(c.w.borrow().mPlayers[1] as usize, 11);
+        c.w.borrow_mut().mMap = 0x71 as *mut _;
         clear(&mut c, 1);
-        assert_eq!(c.count("player_delete"), 3);
-        assert!(w.mPlayers.iter().all(|p| p.is_null()));
-        assert!(c.calls().contains("map_delete(113)"));
+        assert_eq!(c.c.count("player_delete"), 3);
+        assert!(c.w.borrow().mPlayers.iter().all(|p| p.is_null()));
+        assert!(c.c.calls().contains("map_delete(113)"));
+    }
+
+    #[test]
+    fn construction_and_teardown_borrow_the_record_once_at_a_time() {
+        let mut c = host(Box::default());
+        construct(&mut c, 1, &mut || Ok(0x40 as *mut c_void), &mut |ok| assert!(ok));
+        let r = **c.w.borrow();
+        assert_eq!((r.mLock as usize, r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (0x40, 1.0, 0, 800));
+        assert!(r.mMap.is_null() && r.mPlayers.iter().all(|p| p.is_null()));
+        c.w.borrow_mut().mMap = 0x72 as *mut _;
+        let mut freed = 0;
+        destruct(&mut c, 1, &mut |lock| freed = lock as usize);
+        assert_eq!(freed, 0x40);
+        assert!(c.c.calls().contains("map_delete(114)"));
+        let mut failed = host(Box::default());
+        let mut verified = None;
+        construct(&mut failed, 1, &mut || Err(1), &mut |ok| verified = Some(ok));
+        assert_eq!(verified, Some(false));
+        assert!(failed.w.borrow().mLock.is_null());
     }
 }
