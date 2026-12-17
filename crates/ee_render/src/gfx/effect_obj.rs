@@ -1407,10 +1407,10 @@ pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) 
     let texture = object.and_then(|o| o.texture((world().screen)(false) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
-/// likewise under `GetGraphicObject()`'s texture for the preferences' screen
-pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
-    let g = ask.head().graphic_effect;
-    let object = Gobj::of(graphic_object_of(token, g) as usize);
+/// Icon setup already selected and loaded the object. Drawing another
+/// frame must neither reroll its material nor advance the physics stream.
+pub(super) fn a_queue_screen(ask: &EeGfxEffectAsk, index: u32) {
+    let object = Gobj::of(ask.head().graphic_object as usize);
     let texture = object.and_then(|o| o.texture((world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }

@@ -401,6 +401,36 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 }
 
 #[test]
+fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
+    let (_lock, _graphic, mut loaded) = setup();
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let owner = crate::gfx::effect_reads::tests::TestArena::new();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(&owner), session: session.effect_resources() };
+    loaded.mTextures[0] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    let table = &session.graphic_effects;
+    let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
+    table.file_media(&[(addr(&*loaded) as usize, Some(4))]);
+    let e = EffectId::new(&MockUnits);
+    e.begin(0x24);
+    with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
+        ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
+        assert_eq!(a_reload_media(token, ask), 0);
+        assert_eq!(ask.head().graphic_object, addr(&*loaded));
+    });
+    let seed = session.random.seed();
+    table.file_media(&[]);
+    for _ in 0..3 {
+        with_ask(e, EeGfxEffect3DOp::Queue, |ask, _| {
+            a_queue_screen(ask, 4);
+            assert_eq!(ask.pending_queues.take(), [(4, 0x7100)]);
+        });
+        assert_eq!(session.random.seed(), seed);
+    }
+    e.release();
+}
+
+#[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
