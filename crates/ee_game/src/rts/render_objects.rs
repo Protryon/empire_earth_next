@@ -12,18 +12,43 @@ use core::sync::atomic::{AtomicI32, Ordering};
 
 use crate::gamecpp::{render_object, ro_misc, ro_units, ro_views};
 
-/// EEROEffects (the original's gU565360): the effects' render queues and the z buffer under them.
-pub const EFFECTS: u8 = 0;
-/// EEROTerrain (gU56535C): the sky, the terrain, its highlights and grid.
-pub const TERRAIN: u8 = 1;
-/// EEROGroundShadows (gU565358): the shadows and the effects' ground pass.
-pub const GROUND_SHADOWS: u8 = 2;
-/// EEROUnits (gU565354): the units' models, rings, bars and labels.
-pub const UNITS: u8 = 3;
-/// EEROWater (gU565350): the water's animation and draw.
-pub const WATER: u8 = 4;
-/// EEROUserInterface (gU56534C): frame data and the depth clears under HUD panels.
-pub const USER_INTERFACE: u8 = 5;
+/// A render object, by the byte the graphics object's list holds (in the order the game posts them).
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderObject {
+    /// EEROEffects (the original's gU565360): the effects' render queues and the z buffer under them.
+    Effects = 0,
+    /// EEROTerrain (gU56535C): the sky, the terrain, its highlights and grid.
+    Terrain = 1,
+    /// EEROGroundShadows (gU565358): the shadows and the effects' ground pass.
+    GroundShadows = 2,
+    /// EEROUnits (gU565354): the units' models, rings, bars and labels.
+    Units = 3,
+    /// EEROWater (gU565350): the water's animation and draw.
+    Water = 4,
+    /// EEROUserInterface (gU56534C): frame data and the depth clears under HUD panels.
+    UserInterface = 5,
+}
+
+impl RenderObject {
+    /// Every render object, in the order `EEPostGraphicsAll` posts them (`ALL[n] as u8 == n`).
+    pub const ALL: [Self; 6] =
+        [Self::Effects, Self::Terrain, Self::GroundShadows, Self::Units, Self::Water, Self::UserInterface];
+
+    /// The render object a list byte names, if any.
+    pub fn from_u8(value: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(value)).copied()
+    }
+}
+
+/// The four frame slots each render object fills (`RTSRenderObject`'s virtuals), in the order a frame runs them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderPass {
+    FrameStarting,
+    SceneStarting,
+    RenderScene,
+    FrameDone,
+}
 
 /// EEROTerrain's `mGridMode` (0 off; non-zero: RenderScene draws the terrain grid).
 static GRID_MODE: AtomicI32 = AtomicI32::new(0);
@@ -43,14 +68,16 @@ pub fn grid_mode() -> i32 {
     GRID_MODE.load(Ordering::Relaxed) as i32
 }
 
-/// The render object `kind`'s pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone).
+/// The render object `kind`'s pass `which`.
 pub fn pass(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    kind: u8,
-    which: u32,
+    kind: RenderObject,
+    which: RenderPass,
 ) {
-    if which == 2 && kind == TERRAIN {
+    use RenderObject::*;
+    use RenderPass::*;
+    if which == RenderScene && kind == Terrain {
         #[cfg(not(test))]
         {
             ro_views::te_place_sky();
@@ -59,19 +86,19 @@ pub fn pass(
         }
     }
     match (kind, which) {
-        (EFFECTS, 0) => render_object::queue_effects(owner, session),
-        (EFFECTS, 1) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
-        (TERRAIN, 0) => ro_views::terrain_frame_starting(owner, session),
-        (TERRAIN, 2) => ro_views::terrain_render_scene(),
-        (GROUND_SHADOWS, 0) => {
+        (Effects, FrameStarting) => render_object::queue_effects(owner, session),
+        (Effects, SceneStarting) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
+        (Terrain, FrameStarting) => ro_views::terrain_frame_starting(owner, session),
+        (Terrain, RenderScene) => ro_views::terrain_render_scene(),
+        (GroundShadows, FrameStarting) => {
             render_object::frame_clocks_and_camera(owner, &session.camera);
             render_object::fill_render_lists(owner, session);
         }
-        (GROUND_SHADOWS, 2) => ro_views::ground_shadows_render_scene(),
-        (UNITS, 0) => render_object::fill_render_lists(owner, session),
-        (UNITS, 2) => ro_units::ee_gamecpp_ru_draw(session, false),
-        (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(session),
-        (WATER, 0) => {
+        (GroundShadows, RenderScene) => ro_views::ground_shadows_render_scene(),
+        (Units, FrameStarting) => render_object::fill_render_lists(owner, session),
+        (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(session, false),
+        (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(session),
+        (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock (read and written back: no lock is held across the other)
             let mut clock = crate::gamecpp::rast::scene(|s| s.terrain_water);
@@ -79,9 +106,9 @@ pub fn pass(
             crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(&mut clock, now);
             crate::gamecpp::rast::scene(|s| s.terrain_water = clock);
         }
-        (WATER, 2) => ro_views::water_render_scene(owner),
-        (USER_INTERFACE, 0) => ro_views::ui_frame_starting(owner),
-        (USER_INTERFACE, 1) => ro_views::ui_scene_starting(&session.camera),
+        (Water, RenderScene) => ro_views::water_render_scene(owner),
+        (UserInterface, FrameStarting) => ro_views::ui_frame_starting(owner),
+        (UserInterface, SceneStarting) => ro_views::ui_scene_starting(&session.camera),
         _ => {}
     }
 }
@@ -92,7 +119,7 @@ pub fn post_clear() {
 }
 
 /// `gGraphics->PostPushRenderObject(kind's object)` (message 0x404).
-pub fn post_push(kind: u8) {
+pub fn post_push(kind: RenderObject) {
     post(0x404, kind as usize);
 }
 

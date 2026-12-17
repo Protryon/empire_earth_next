@@ -736,8 +736,9 @@ pub(super) fn apply_lighting_kind(kind: EeGfxLighting) {
 /// user interface's last (left out of the reset).
 pub fn post_render_objects(all: bool) {
     crate::rts::render_objects::post_clear();
-    for k in 0..if all { 6 } else { 5 } {
-        crate::rts::render_objects::post_push(k);
+    let objects = crate::rts::render_objects::RenderObject::ALL;
+    for kind in if all { &objects[..] } else { &objects[..5] } {
+        crate::rts::render_objects::post_push(*kind);
     }
 }
 

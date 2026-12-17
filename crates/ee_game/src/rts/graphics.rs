@@ -19,6 +19,7 @@ use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use ee_base::ts::Event;
 use std::sync::{Arc, Mutex};
 
+use crate::rts::render_objects::{RenderObject, RenderPass};
 use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse};
 
 /// A new graphics worker starts paused. Post and acknowledge use the same
@@ -265,10 +266,10 @@ mod rust {
         game::ee_gamecpp_gfx_frame_starting(graphics as *mut c_void)
     }
     pub fn scene_starting(graphics: usize) {
-        objects_pass_direct(graphics, 1)
+        objects_pass_direct(graphics, RenderPass::SceneStarting)
     }
     pub fn render_scene(graphics: usize) {
-        objects_pass_direct(graphics, 2)
+        objects_pass_direct(graphics, RenderPass::RenderScene)
     }
     pub fn game_frame_done(graphics: usize) {
         game::ee_gamecpp_gfx_frame_done(graphics as *mut c_void)
@@ -598,18 +599,24 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
     super::frame::end();
 }
 
-/// The render objects' pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone), each object's
-/// slot in order; RenderScene first resets the alpha test reference.
-fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u32, mut visit: impl FnMut(u8, u32)) {
-    if which == 2 {
+/// The render objects' pass `which`, each object's slot in order (a byte naming no object is skipped); RenderScene
+/// first resets the alpha test reference.
+fn objects_pass<C: GraphicsCpp>(
+    c: &mut C,
+    graphics: usize,
+    which: RenderPass,
+    mut visit: impl FnMut(RenderObject, RenderPass),
+) {
+    if which == RenderPass::RenderScene {
         let screen = gf(c, graphics).mScreen;
         let r = c.rasterizer(graphics);
         c.raster_alpha_ref_zero(r, screen);
     }
     let mut i = 0;
     while i < c.objects_size(graphics) {
-        let o = c.object_at(graphics, i);
-        visit(o as u8, which);
+        if let Some(object) = RenderObject::from_u8(c.object_at(graphics, i) as u8) {
+            visit(object, which);
+        }
         i += 1;
     }
 }
@@ -796,9 +803,9 @@ pub fn render_direct(graphics: usize, draw_mouse: bool, show_scene: bool) {
     render(&mut Ffi, graphics, draw_mouse, show_scene)
 }
 
-/// The render objects' passes (`FrameStarting` 0, `SceneStarting` 1, `RenderScene` 2, `FrameDone` 3).
+/// The render objects' passes.
 #[cfg(not(test))]
-pub fn objects_pass_direct(graphics: usize, which: u32) {
+pub fn objects_pass_direct(graphics: usize, which: RenderPass) {
     let (owner, session) = gf(&mut Ffi, graphics).session.clone().expect("graphics session");
     objects_pass(&mut Ffi, graphics, which, |kind, pass| crate::rts::render_objects::pass(owner, &session, kind, pass))
 }
@@ -1022,11 +1029,14 @@ mod tests {
         let mut f = record();
         let mut c = fake(&mut f);
         c.answer("objects_size", &[2, 2, 2]);
-        c.answer("object_at", &[5, 6]);
+        c.answer("object_at", &[4, 5]);
         let mut passes = Vec::new();
-        objects_pass(&mut c, 1, 2, |kind, pass| passes.push((kind, pass)));
+        objects_pass(&mut c, 1, RenderPass::RenderScene, |kind, pass| passes.push((kind, pass)));
         let calls = c.calls();
         assert!(calls.starts_with("fields(1)\nrasterizer(1)\nraster_alpha_ref_zero(112, 2)"));
-        assert_eq!(passes, [(5, 2), (6, 2)]);
+        assert_eq!(
+            passes,
+            [(RenderObject::Water, RenderPass::RenderScene), (RenderObject::UserInterface, RenderPass::RenderScene)]
+        );
     }
 }
