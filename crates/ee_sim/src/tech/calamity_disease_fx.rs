@@ -3,7 +3,8 @@
 
 use super::{
     calamity_record::{InfectionStep, OrderObservation},
-    calamity_spread::leprosy_tiles,
+    calamity_spread::tiles,
+    calamity_update::kind,
 };
 use crate::{
     units::{
@@ -12,32 +13,32 @@ use crate::{
     },
     world::{
         effects::{EffectPlace, EffectRequest},
-        outputs::MediaRequest,
         Map,
     },
     World,
 };
 use ee_base::math::{types::Ge3DPoint, um::floor};
 
-pub(super) fn fire(step: &InfectionStep<'_>) {
-    let graphic_effect = step.class.effects[0];
-    let unit = step.links.mTargetUnit as u64;
-    if unit != 0 && graphic_effect != 0 {
-        let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
-        MediaRequest::effect(EffectRequest { graphic_effect, place }).submit(step.owner);
-    }
-}
-
-pub(super) fn plague(step: &InfectionStep<'_>) {
+/// Fire requires a live target even when the class has no graphic.
+/// Plague can start without a caster, in which case it shows no beam.
+pub(super) fn targeted(world: &mut World, step: &InfectionStep<'_>) -> bool {
     let graphic_effect = step.class.effects[0];
     let from = step.links.mCasterUnit as u64;
     let to = step.links.mTargetUnit as u64;
-    if from == 0 || graphic_effect == 0 {
-        return;
-    }
-    step.owner.update(|world| {
+    let place = if step.class.kind == kind::FIRE {
+        if rec::unit_in(world, to).is_none() {
+            return false;
+        }
+        if graphic_effect == 0 {
+            return true;
+        }
+        EffectPlace::Unit { unit: to, keeps_unit: false, tag_point: 0, goal_index: 0 }
+    } else {
+        if from == 0 || graphic_effect == 0 {
+            return true;
+        }
         let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
-        let place = match kind {
+        match kind {
             Some(0x23) => {
                 // Disease samples positions now. The tracer follows both units.
                 let position = |unit: u64| {
@@ -48,95 +49,115 @@ pub(super) fn plague(step: &InfectionStep<'_>) {
                 EffectPlace::Between { from: position(from), to: position(to) }
             }
             Some(0x40) => EffectPlace::BetweenUnits { from, to },
-            _ => return,
-        };
-        world.emit_effect(EffectRequest { graphic_effect, place });
-    });
+            _ => return true,
+        }
+    };
+    world.emit_effect(EffectRequest { graphic_effect, place });
+    true
 }
 
 fn map(world: &World) -> Option<&Map> {
     rec::MapSource::Published.select(world).or_else(|| world.map())
 }
 
-pub(super) fn leprosy(step: &InfectionStep<'_>) {
-    scatter(step, leprosy_tiles(step));
+struct Scatter {
+    from: Ge3DPoint,
+    remaining: std::vec::IntoIter<[i32; 2]>,
 }
 
-fn scatter(step: &InfectionStep<'_>, tiles: Vec<[i32; 2]>) {
-    let caster = UnitKey::ComplexOf(step.links.mCasterUnit as u64);
-    let from = rec::with_world_unit_in(step.owner, caster, |_, _, unit| {
-        let m = &unit.physical_model.location.m;
-        Ge3DPoint::new(m[0][3], m[1][3], m[2][3])
-    })
-    .unwrap_or(step.links.mTargetLocation);
-    let graphic_effect = step.class.effects[0];
-    for [tx, ty] in tiles {
-        // Effect setup may run between tiles. Consume both draws even if
-        // the graphic is absent, preserving single-precision rounding.
-        step.owner.update(|world| {
-            let random = &world.shared.random;
+impl Scatter {
+    fn prepare(world: &World, step: &InfectionStep<'_>) -> Self {
+        let remaining = tiles(world, step).into_iter();
+        let caster = UnitKey::ComplexOf(step.links.mCasterUnit as u64);
+        let from = caster.resolve(world).map_or(step.links.mTargetLocation, |(_, unit)| {
+            let t = &unit.physical_model.location;
+            Ge3DPoint::new(t.x(), t.y(), t.z())
+        });
+        Self { from, remaining }
+    }
+
+    fn advance(&mut self, world: &mut World, graphic_effect: u64) -> bool {
+        let random = &world.shared.random;
+        for [tx, ty] in self.remaining.by_ref() {
+            // Consume both draws even with no graphic. Effect delivery may
+            // change the next tile's height or consume more random draws.
             let x = tx as f32 + (random.generate() - 0.5) + 0.5;
             let y = ty as f32 + (random.generate() - 0.5) + 0.5;
-            let z = map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
             if graphic_effect != 0 {
-                let place = EffectPlace::Between { from, to: Ge3DPoint::new(x, y, z) };
+                let z = map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
+                let place = EffectPlace::Between { from: self.from, to: Ge3DPoint::new(x, y, z) };
                 world.emit_effect(EffectRequest { graphic_effect, place });
+                return !self.remaining.as_slice().is_empty();
             }
-        });
+        }
+        false
     }
 }
 
-fn caster_effect(step: &InfectionStep<'_>, ground: bool) -> Option<(Ge3DPoint, u32)> {
+pub(super) fn leprosy(step: &InfectionStep<'_>) {
+    let mut scatter = None;
+    while step.owner.update(|world| {
+        let scatter = scatter.get_or_insert_with(|| Scatter::prepare(world, step));
+        scatter.advance(world, step.class.effects[0])
+    }) {}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AreaPhase {
+    Launch,
+    Impact,
+}
+
+fn launch_height(world: &World, at: Ge3DPoint) -> f32 {
+    let Some(map) = map(world) else { return 0. };
+    let tile = map.tile(i64::from(floor(at.x)), i64::from(floor(at.y)));
+    if tile.is_some_and(|tile| matches!(tile.terrain_type(), 1 | 10)) {
+        0.
+    } else {
+        map.terrain.mesh_z(at.x, at.y)
+    }
+}
+
+/// Resolve terrain and reserve the effect in one borrow, except when the
+/// launch observation must run between them. A launch without a graphic
+/// leaves the handle unchanged, while a rejected graphic returns zero.
+pub(super) fn area_effect(step: &InfectionStep<'_>, phase: AreaPhase) -> Option<(Ge3DPoint, u32)> {
     let unit = step.links.mCasterUnit as u64;
-    let graphic_effect = step.class.effects[0];
-    if unit == 0 || graphic_effect == 0 {
-        return None;
-    }
-    let mut at = step.links.mTargetLocation;
-    if ground {
-        at.z = step.owner.inspect(|world| {
-            let Some(map) = map(world) else { return 0. };
-            let tile = map.tile(i64::from(floor(at.x)), i64::from(floor(at.y)));
-            if tile.is_some_and(|tile| matches!(tile.terrain_type(), 1 | 10)) {
-                0.
-            } else {
-                map.terrain.mesh_z(at.x, at.y)
-            }
-        });
-    }
-    if step.capture {
-        OrderObservation::StartPoint(at).emit(step.owner);
-    }
-    let place = EffectPlace::UnitToPoint { unit, at, goal_index: 0 };
-    let handle = step.owner.update(|world| world.create_effect(EffectRequest { graphic_effect, place }).handle.0);
-    Some((at, handle))
-}
-
-pub(super) fn area(step: &InfectionStep<'_>) -> Option<u32> {
-    caster_effect(step, true).map(|(_, handle)| handle)
-}
-
-/// Extra damage and mind control allocate a launch handle too, but keep
-/// only the sound position. Without a launch they play at the origin.
-pub(super) fn launch(step: &InfectionStep<'_>) -> Ge3DPoint {
-    caster_effect(step, false).map(|(at, _)| at).unwrap_or_default()
-}
-
-pub(super) fn placed(step: &InfectionStep<'_>) -> Option<u32> {
-    let graphic_effect = step.class.effects[1];
+    let graphic_effect = match phase {
+        AreaPhase::Launch if unit == 0 => return None,
+        AreaPhase::Launch => step.class.effects[0],
+        AreaPhase::Impact => step.class.effects[1],
+    };
     if graphic_effect == 0 {
         return None;
     }
     let mut at = step.links.mTargetLocation;
+    let ground = step.class.kind == kind::AREA_EFFECT;
+    if phase == AreaPhase::Launch && step.capture {
+        if ground {
+            at.z = step.owner.inspect(|world| launch_height(world, at));
+        }
+        OrderObservation::StartPoint(at).emit(step.owner);
+    }
     let effect = step.owner.update(|world| {
-        at.z = map(world).map_or(0., |map| map.terrain.mesh_z(at.x, at.y)) + 0.05;
-        let place = EffectPlace::Placed { at };
+        let place = match phase {
+            AreaPhase::Launch => {
+                if ground && !step.capture {
+                    at.z = launch_height(world, at);
+                }
+                EffectPlace::UnitToPoint { unit, at, goal_index: 0 }
+            }
+            AreaPhase::Impact => {
+                at.z = map(world).map_or(0., |map| map.terrain.mesh_z(at.x, at.y)) + 0.05;
+                EffectPlace::Placed { at }
+            }
+        };
         world.create_effect(EffectRequest { graphic_effect, place }).handle.0
     });
-    if step.capture {
+    if phase == AreaPhase::Impact && step.capture {
         OrderObservation::PlacedEffect { effect, at }.emit(step.owner);
     }
-    Some(effect)
+    Some((at, effect))
 }
 
 #[cfg(test)]
@@ -172,6 +193,11 @@ mod tests {
                     &output
                 {
                     self.store.shared().random.generate();
+                    self.store.update(|world| {
+                        if let Some(tile) = world.map_mut().and_then(|map| map.tile_mut(3, 4)) {
+                            tile.set_height(6.5);
+                        }
+                    });
                 }
                 self.outputs.lock().unwrap().push(output);
             }
@@ -207,7 +233,9 @@ mod tests {
                 .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
                 as u64
         };
-        let class = ClassSnapshot { effects: [graphic(0x14), graphic(2), 0, 0], ..Default::default() };
+        let class =
+            ClassSnapshot { kind: kind::AREA_EFFECT, effects: [graphic(0x14), graphic(2), 0, 0], ..Default::default() };
+        let staged = ClassSnapshot { kind: kind::AE_EXTRA_DAMAGE, ..class };
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let caster = world.units_mut().get_mut(id).unwrap();
         caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -219,9 +247,10 @@ mod tests {
         links.mTargetLocation = target;
         let mut step = InfectionStep::fixture(&scene, &class, links);
         step.capture = true;
-        assert_eq!(area(&step), Some(1));
-        assert_eq!(launch(&step), target);
-        assert_eq!(placed(&step), Some(3));
+        assert_eq!(area_effect(&step, AreaPhase::Launch), Some((Ge3DPoint { z: 0., ..target }, 1)));
+        step.class = &staged;
+        assert_eq!(area_effect(&step, AreaPhase::Launch), Some((target, 2)));
+        assert_eq!(area_effect(&step, AreaPhase::Impact), Some((Ge3DPoint { z: 4.05, ..target }, 3)));
         let sea = Ge3DPoint { z: 0., ..target };
         let ground = Ge3DPoint { z: 4.05, ..target };
         let shot = |at, handle| Output::Effect {
@@ -249,14 +278,31 @@ mod tests {
             ]
         );
         step.links.mCasterUnit = 0;
-        assert_eq!(area(&step), None);
-        assert_eq!(launch(&step), Ge3DPoint::default());
+        assert_eq!(area_effect(&step, AreaPhase::Launch), None);
+        step.capture = false;
+        step.class = &class;
+        step.links.mCasterUnit = unit as usize;
+        assert_eq!(area_effect(&step, AreaPhase::Launch), Some((sea, 4)));
     }
 
     #[test]
     fn scatter_without_a_caster_interleaves_draws_with_each_tile_effect() {
-        let scene = Scene { store: WorldStore::new(terrain()), outputs: Default::default() };
-        let class = ClassSnapshot { effects: [19, 0, 0, 0], ..Default::default() };
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        let mut header = FakeWorld::default();
+        let mut world = World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(2);
+        map.reset_grid(64);
+        for x in 2..=3 {
+            let (slot, _) = map.take_next_tile(3.25).unwrap();
+            map.set_grid_slot(x, 4, Some(slot));
+        }
+        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
+        let class =
+            ClassSnapshot { kind: kind::LEPROSY, radius_tiles: 1, effects: [19, 0, 0, 0], ..Default::default() };
         let mut links = CalamityHead::empty().links;
         let from = Ge3DPoint::new(3., 4., 5.);
         links.mTargetLocation = from;
@@ -264,16 +310,24 @@ mod tests {
         let random = ee_base::random::RandomStream::default();
         random.set_seed(82);
         scene.store.shared().random.set_seed(82);
-        scatter(&step, vec![[2, 2], [2, 2]]);
-        let expected = || {
-            let x = 2. + (random.generate() - 0.5) + 0.5;
-            let y = 2. + (random.generate() - 0.5) + 0.5;
+        leprosy(&step);
+        let expected = |tx: f32, height| {
+            let x = tx + (random.generate() - 0.5) + 0.5;
+            let y = 4. + (random.generate() - 0.5) + 0.5;
             random.generate();
-            let place = EffectPlace::Between { from, to: Ge3DPoint::new(x, y, 3.25) };
+            let place = EffectPlace::Between { from, to: Ge3DPoint::new(x, y, height) };
             Output::Effect { request: EffectRequest { graphic_effect: 19, place }, reserved: None }
         };
-        assert_eq!(*scene.outputs.lock().unwrap(), [expected(), expected()]);
+        assert_eq!(*scene.outputs.lock().unwrap(), [expected(2., 3.25), expected(3., 6.5)]);
         assert_eq!(scene.store.shared().random.seed(), random.seed());
+
+        let silent = ClassSnapshot { effects: [0; 4], ..class };
+        leprosy(&InfectionStep::fixture(&scene, &silent, links));
+        for _ in 0..4 {
+            random.generate();
+        }
+        assert_eq!(scene.store.shared().random.seed(), random.seed());
+        assert_eq!(scene.outputs.lock().unwrap().len(), 2);
     }
 
     #[test]
@@ -286,8 +340,8 @@ mod tests {
                 .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
                 as u64
         };
-        let disease = ClassSnapshot { effects: [graphic(0x23), 0, 0, 0], ..Default::default() };
-        let beam = ClassSnapshot { effects: [graphic(0x40), 0, 0, 0], ..Default::default() };
+        let disease = ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x23), 0, 0, 0], ..Default::default() };
+        let beam = ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x40), 0, 0, 0], ..Default::default() };
         let mut unit = |x| {
             let mut head = Box::new(Unit::new(true));
             head.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -302,10 +356,18 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         links.mCasterUnit = from as usize;
         links.mTargetUnit = to as usize;
-        let step = InfectionStep::fixture(&scene, &disease, links);
-        fire(&step);
-        plague(&step);
-        plague(&InfectionStep::fixture(&scene, &beam, links));
+        let fire = ClassSnapshot { kind: kind::FIRE, ..disease };
+        let start = |class: &ClassSnapshot, links| {
+            super::super::calamity_disease::start(&mut InfectionStep::fixture(&scene, class, links))
+        };
+        assert!(start(&fire, links));
+        assert!(start(&disease, links));
+        assert!(start(&beam, links));
+        let silent = ClassSnapshot { kind: kind::FIRE, ..Default::default() };
+        assert!(start(&silent, links));
+        links.mTargetUnit = 0;
+        assert!(!start(&silent, links));
+        assert!(!start(&fire, links));
         let output =
             |graphic_effect, place| Output::Effect { request: EffectRequest { graphic_effect, place }, reserved: None };
         assert_eq!(

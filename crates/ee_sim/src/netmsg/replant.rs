@@ -3,9 +3,11 @@
 //! sender address crosses that boundary.
 
 use super::{is_granary, Simulation, View};
+#[cfg(test)]
+use crate::ids::SavedUnitId;
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
-use crate::{ids::SavedUnitId, world::WorldView, World};
+use crate::World;
 
 /// One accepted queue entry. The driver consumes it at its original input
 /// position, after fast-selection checks. Equal farm IDs in separate accepted
@@ -25,14 +27,7 @@ impl AcceptedReplant {
 
     fn resolve(self, world: &World) -> Option<ReplantOrders> {
         let selection = if self.target == u32::MAX {
-            let player = if let Some(roster) = WorldView::from_world(world) {
-                (1..roster.num_players() as usize)
-                    .filter_map(|i| roster.player(i))
-                    .find(|p| p.slot() == self.slot)?
-                    .player()
-            } else {
-                world.players().find(|(id, p)| id.raw() != 0 && p.rts.mSlot == self.slot)?.1
-            };
+            let player = super::accepted::sender(world, self.slot)?;
             (player.as_handle(), player.objects.mActiveGroup.raw() as u64)
         } else {
             (0, 0)
@@ -63,15 +58,7 @@ impl ReplantOrders {
     pub(crate) fn start_in(world: &World, target: u32, (player, group): (u64, u64)) -> Option<Self> {
         let mut view = View(world);
         if target != u32::MAX {
-            let id = SavedUnitId::new(target);
-            // Published slots win while a saved roster is being installed.
-            // An independent session can use its owned roster directly.
-            let linked = if WorldView::from_world(world).is_some() {
-                view.unit_by_id(target)
-            } else {
-                let player = world.player(id.player()?)?.as_handle();
-                crate::units::player_units::UnitQuery::ById { player, id: target }.resolve(world)?
-            };
+            let linked = super::accepted::linked_unit(world, target)?;
             if linked == 0 || !view.has_tile(linked) {
                 return None;
             }

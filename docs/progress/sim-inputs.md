@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 143. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 158. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -37,6 +37,33 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 | Persistence and checks | Choose files, sinks, retry policy and exit status | Encode and restore state, emit records and report mismatches |
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
+
+## Match inputs through round 158
+
+* Weather consumes the installed manager, enabled state, deadline, wind
+  and retained storms in reverse order. Carry the returned schedule to
+  the next tick. Restore the geometry and archive identity even when
+  visual effects are absent. The game still reads legacy effect chunks.
+  For standalone weather without game publication, explicitly provide
+  the clock rate and speed on initial setup and after restoration.
+* Supply the AI script catalog, resolved civilization files, map seed
+  and accepted replies with the correct turn. Lua unit bindings depend on
+  a live store. A closed or replaced session cannot resume another turn.
+* Supply scenario difficulty, speed, clock and logical dialog completions.
+  Offline cinematic speed recovery derives the base rate from the saved
+  tick frequency and previous speed. Audio, camera progress and game-only
+  diagnostic checksums do not form part of the offline gameplay oracle.
+* Preserve tick count, speed divisor, input count, directed slot, sender,
+  message type, selection ID and ordered payloads. Selection logging comes
+  after execution. Normal command logging precedes execution. Replay must
+  distinguish a decoded removal request from an accepted player departure.
+  Re-read membership after adding each unit. A selection callback can
+  change the saved group or the current selection ID before the next edit.
+* Record stance sender slot and target player ID separately. For upgrades
+  resolve the live unit owner at execution. A dead target cannot charge the
+  player. For cargo keep the addressed part ID across placement and ignore
+  stale failure output if that part has since been replaced. For a deletion
+  apply any quoted refund before killing the unit.
 
 ## Rendering plan
 

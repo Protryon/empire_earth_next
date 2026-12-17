@@ -22,7 +22,7 @@ use std::sync::Mutex;
 
 use ee_sim::units::game_over::{BeforeScenario, VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
-use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherStep};
+use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
 
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
@@ -468,10 +468,6 @@ fn time_of_day() -> TimeOfDay {
     TimeOfDay::from_local(&ee_base::plat_core::time::local_time())
 }
 
-const MESSAGE_PHYSICS_TICK: i64 = 0x28;
-const MESSAGE_REMOVE_PLAYER: i64 = 0x2b;
-/// The selection messages (kMessageSelectUnit .. kMessageSelectTheseUnits).
-const SELECTION_MESSAGES: [i64; 11] = [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x76, 0x82, 0x84, 0x96];
 const SLOT_SERVER: i64 = 0xfe;
 const SLOT_NONE: i64 = 0xff;
 /// Restore the current batch in file order. Work added during restoration
@@ -1055,7 +1051,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
-    let area = update_weather(p, weather).after_weather();
+    let area = update_weather(weather).after_weather();
     if area.area_due {
         sys::record_area_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
@@ -1094,13 +1090,12 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
             ee_base::error::debug_out(line);
         }
         frame.owner.defer_outputs(|| {
-            let scripts =
-                ee_sim::ai::next_game::ScriptInputs::new(object(p).owner, frame.token, crate::cp_engine::ais());
+            let catalog = crate::cp_engine::ais();
             use ee_sim::units::tick_driver::ai::Request;
             let reply = frame.owner.llm.take_response(tick.input_tick());
-            let Some(mut decisions) = tick.start(reply) else { return };
+            let Some(mut decisions) = tick.start_game(frame.owner, frame.token, catalog, reply) else { return };
             let mut profile = None;
-            while let Some(request) = decisions.run(scripts) {
+            while let Some(request) = decisions.run() {
                 match request {
                     Request::StartProfile => profile = Some(std::time::Instant::now()),
                     Request::Civilization { player, path } => {
@@ -1185,15 +1180,17 @@ fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, 
 /// when asked, the owed ticks and the speed taken, the tick's player inputs executed; a stray message at the head is
 /// dropped.
 fn drain_input(p: P, frame: PhysicsFrame<'_>) {
+    use ee_sim::netmsg::batch::{Framing, Removal, Step, TickAdvance, TickHeader};
     let physics = object(p);
     let shared = physics.shared.clone();
-    let _queue = physics.rts.mServerMessageQueueLock.as_ref().expect("live server queue lock").lock();
+    let queue_lock = physics.rts.mServerMessageQueueLock.clone().expect("live server queue lock");
+    let _queue = queue_lock.lock();
     while crate::rts::physics::server_queue_len(p) > 0 {
         if get!(p, mTicksToProcess) != 0 && crate::gamecpp::records::physics_rts(p).timer_running() {
             break;
         }
         let message = crate::rts::physics::server_queue_front(p);
-        if i64::from(crate::lle::nemsg::message_type(message)) != MESSAGE_PHYSICS_TICK {
+        if crate::lle::nemsg::message_type(message) != TickHeader::MESSAGE_TYPE {
             crate::rts::physics::server_queue_pop_front(p);
             crate::lle::nemsg::release(message);
             continue;
@@ -1233,18 +1230,18 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             EeNetCommsField::AverageTimeBetweenPhysicsTicks,
             get!(r, mAverageTimeBetweenPhysicsTicks) as u32 as u32,
         );
-        let ticks = ne_get(message, 1, 1) as u32;
-        set!(r, mCurrentTick, get!(r, mCurrentTick).wrapping_add(ticks));
-        set!(r, mTicksToProcess, ne_get(message, 1, 1) as u32);
-        set_speed(p, 1.0f32 / ne_get(message, 4, 1) as u8 as f32);
-        let mut count = ne_get(message, 0, 4) as u32;
+        let ticks = ne_get(message, 1, 1) as u8;
+        let advance = TickAdvance::new(get!(r, mCurrentTick), ticks);
+        shared.clock.update(|saved| advance.install(saved));
+        let divisor = ne_get(message, 4, 1) as u8;
+        set_speed(p, TickAdvance::speed(divisor));
+        let batch = advance.batch(divisor, ne_get(message, 0, 4) as u32);
         crate::lle::nemsg::release(message);
-        while count > 0 {
+        for position in batch {
             let input = crate::rts::physics::server_queue_front(p);
             crate::rts::physics::server_queue_pop_front(p);
-            if i64::from(crate::lle::nemsg::for_specific_slot(input)) == SLOT_NONE {
-                h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as i32).wrapping_add(1) as i64]);
-            }
+            let destination = crate::lle::nemsg::for_specific_slot(input);
+            position.record(destination, &mut object(p).members.mInputMessagesProcessed);
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
             crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, input);
             if shared.recording.active() {
@@ -1253,35 +1250,34 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             if let Some(hook) = MESSAGE_HOOK.get() {
                 hook(input, 0);
             }
-            let ty = i64::from(crate::lle::nemsg::message_type(input));
+            let kind = crate::lle::nemsg::message_type(input);
             let game_time = get!(p, mGameTime);
-            use crate::gamecpp::mrecord::{execute, Framing};
-            if ty == MESSAGE_REMOVE_PLAYER {
-                // ExecuteRemovePlayer with the record's player, booted (3), out of synch (1) and exiting (2)
-                crate::gamecpp::session_objs::remove_player(
-                    ne_get(input, 0, 1) as u8,
-                    ne_get(input, 3, 1) != 0,
-                    ne_get(input, 1, 1) != 0,
-                    ne_get(input, 2, 1) != 0,
-                );
-            } else if SELECTION_MESSAGES.contains(&ty) {
-                // EEGameMessageCast(input)->ExecuteSelectionMessage()
-                execute(frame.owner, input, Framing::Selection, &shared);
-                physics_log(&shared.log, frame, input, game_time, 1);
-            } else {
-                physics_log(&shared.log, frame, input, game_time, 0);
-                if crate::lle::nemsg::is_game(input) {
-                    execute(frame.owner, input, Framing::Command, &shared);
-                // ExecuteMessage
-                } else {
-                    crate::lle::nemsg::execute(frame.owner, input, &shared);
+            for step in position.steps(kind) {
+                match step {
+                    Step::RemovePlayer => {
+                        let removal = Removal::from(std::array::from_fn(|i| ne_get(input, i as u32, 1) as u8));
+                        crate::gamecpp::session_objs::remove_player(
+                            removal.player,
+                            removal.booted,
+                            removal.out_of_sync,
+                            removal.exiting,
+                        );
+                    }
+                    Step::Log(framing) => {
+                        physics_log(&shared.log, frame, input, game_time, u8::from(framing == Framing::Selection));
+                    }
+                    Step::Execute(Framing::Command) if !crate::lle::nemsg::is_game(input) => {
+                        crate::lle::nemsg::execute(frame.owner, input, &shared);
+                    }
+                    Step::Execute(framing) => {
+                        crate::gamecpp::mrecord::execute(frame.owner, input, framing, &shared);
+                    }
                 }
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
                 hook(input, 1);
             }
             crate::lle::nemsg::release(input);
-            count -= 1;
         }
     }
 }
@@ -1431,23 +1427,25 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
 }
 
 /// Publish the weather before the environment manager advances its storms.
-fn update_weather(p: P, step: WeatherStep<'_>) -> PathStep<'_> {
+fn update_weather(step: WeatherStep<'_>) -> PathStep<'_> {
     let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
-    let deadline = {
+    let input = if manager == 0 {
+        None
+    } else {
         let env = crate::gamecpp::records::env_mut(manager);
-        env.mIsEnabled.then_some(env.mNextStep)
+        Some(WeatherManager::Installed { manager, schedule: ee_sim::app::storm::StormSchedule::from(&*env) })
     };
     let time_of_day = crate::gamecpp::records::g_fields().mTimeOfDay;
     let yaw = crate::gamecpp::records::world(world()).mWindYaw;
-    let (paths, weather) = step.weather(time_of_day, yaw, deadline);
+    let (storms, weather) = step.weather(time_of_day, yaw, input);
     if let Some(next) = weather.daylight {
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
     }
     crate::gamecpp::records::world(world()).mWindYaw = weather.yaw;
     crate::gamecpp::records::g_fields().mWindDirection = weather.wind;
-    if let Some(time) = weather.environment_ms {
-        let recording = object(p).shared.recording.clone();
-        crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);
+    let (paths, update) = storms.advance_storms();
+    if let Some(update) = update {
+        crate::gamecpp::weather::publish_storms(update);
     }
     paths
 }
@@ -1595,13 +1593,6 @@ pub fn ee_physics_update_timing(p: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_selection_messages_are_the_elevens() {
-        assert_eq!(SELECTION_MESSAGES.len(), 11);
-        assert!(SELECTION_MESSAGES.contains(&0x48) && SELECTION_MESSAGES.contains(&0x96));
-        assert!(!SELECTION_MESSAGES.contains(&MESSAGE_REMOVE_PLAYER));
-    }
 
     #[test]
     fn hud_clock_tracks_fractional_ticks_and_reset_exactly() {

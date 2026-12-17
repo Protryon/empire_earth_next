@@ -1,0 +1,454 @@
+//! Replay accepted input records without network queues. Selection IDs and
+//! removal notices belong to the session. Gameplay edits must land in its World.
+use ee_sim::ids::{ClassId, PlayerId, TileNodeHandle, UnitId};
+use ee_sim::message_ids::EEMessageID;
+use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
+use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
+use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
+use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use ee_sim::units::player_objects::SelectedGroupHandle;
+use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::{Group, GroupKind, Player, Unit, UnitClass};
+use ee_sim::World;
+
+const CLEAR: u8 = EEMessageID::kMessageUnselectAllUnits as u8;
+const STOCK: u8 = EEMessageID::kMessageAddRemoveResources as u8;
+const COLLISION: u8 = EEMessageID::kMessageToggleCollisionDetection as u8;
+const REMOVE: u8 = 0x2b;
+const BROADCAST: u8 = 0xff;
+const WOOD: usize = 3;
+
+type Fields = [u8; EE_NETMSG_RECORD_BYTES];
+
+fn stock(amount: u32, add: bool) -> Fields {
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(STOCK, &mut fields);
+    record.set_u32(1, amount);
+    record.set_i32(2, 1);
+    record.set_i32(3, WOOD as i32);
+    fields[record_member(STOCK, 4).offset as usize] = u8::from(add);
+    fields
+}
+
+fn collision(unit: i32) -> Fields {
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(COLLISION, &mut fields);
+    record.set_i32(1, unit);
+    record.set_i32(2, -1);
+    fields
+}
+
+struct Session {
+    store: WorldStore,
+    last_selection: u8,
+    counted: i32,
+    removed: Option<Removal>,
+}
+
+impl Session {
+    fn new() -> Self {
+        let mut world = World::new();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.rts.mSlot = 1;
+        player.saved.mResourceCaps[WOOD] = 5;
+        let owner = player.as_handle();
+        let mut group = || {
+            let group = Group { player: owner, kind: GroupKind::Selected, references: 1, ..Default::default() };
+            SelectedGroupHandle::from_raw(world.groups_mut().alloc(group).to_raw() as usize)
+        };
+        player.objects.mActiveGroup = group();
+        player.objects.mSelectedGroup = group();
+        player.group_lists = Some(Default::default());
+        player.lists = Some(Box::default());
+        player.fields.mJITManufacturing = true;
+        world.set_player(PlayerId::new(1).unwrap(), player);
+        let mut peer = Box::new(Player::new());
+        peer.rts.mPlayerID = 2;
+        peer.rts.mSlot = 2;
+        peer.rts.mObserverMode = false;
+        world.set_player(PlayerId::new(2).unwrap(), peer);
+        Self { store: WorldStore::new(world), last_selection: 0, counted: 0, removed: None }
+    }
+
+    fn wood(&self) -> i32 {
+        self.store.inspect(|w| w.player(PlayerId::new(1).unwrap()).unwrap().saved.mResourceCaps[WOOD])
+    }
+
+    fn collision_unit(&self) -> u32 {
+        self.store.inspect(|w| w.collision_settings.unit())
+    }
+
+    // One remote sender, no client-side preview or competing network thread.
+    fn execute(&mut self, frame: Framing, kind: u8, fast: u8, mut fields: Fields, list: &[u8]) {
+        use SelectionStep::*;
+        let mut sequence = FastSelection::new(frame, kind, fast, true, false);
+        let mut locked = false;
+        while let Some(step) = sequence.next_step() {
+            match step {
+                Lock => {
+                    assert!(!locked);
+                    locked = true;
+                }
+                Unlock => {
+                    assert!(locked);
+                    locked = false;
+                }
+                CurrentId => sequence.provide_id(0),
+                LastId => sequence.provide_id(self.last_selection),
+                Decision(d) => d.record(&self.store.shared().recording),
+                Run { mark_local } => {
+                    assert!(locked);
+                    assert!(!mark_local);
+                    if frame == Framing::Selection {
+                        AcceptedSelection::decode(1, kind, &mut fields, list, false).unwrap().apply(&self.store);
+                    } else {
+                        let command = AcceptedCommand::decode(1, kind, &mut fields).unwrap();
+                        self.store.update(|world| command.apply_in(world));
+                    }
+                }
+                Remember(id) => self.last_selection = id,
+                Copy => panic!("remote selection copied to the local preview"),
+                Reset => {
+                    let mut groups = ee_sim::units::group_host::GameGroups::for_owner(&self.store);
+                    let player =
+                        self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().as_handle());
+                    ee_sim::units::player_body::unselect_all_units(&mut groups, player);
+                    ee_sim::units::group_obj::copy_player_selection(&mut groups, player);
+                }
+                DisableJit => {
+                    assert!(!locked);
+                    self.store.update(|world| {
+                        world.player_mut(PlayerId::new(1).unwrap()).unwrap().fields.mJITManufacturing = false
+                    });
+                }
+            }
+        }
+        assert!(!locked);
+    }
+}
+
+#[test]
+fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
+    let mut first = Session::new();
+    let mut second = Session::new();
+    let mut replay = Session::new();
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    let mut removal = empty;
+    removal[..4].copy_from_slice(&[2, 1, 0, 1]);
+    // The debit initially exceeds stock. Exchanging the order with the
+    // credit changes the outcome. The targeted edit still executes.
+    let inputs = [
+        (CLEAR, BROADCAST, 7, empty),
+        (STOCK, BROADCAST, 7, stock(8, false)),
+        (STOCK, 1, 7, stock(10, true)),
+        (COLLISION, BROADCAST, 6, collision(99)),
+        (COLLISION, BROADCAST, 7, collision(16)),
+        (REMOVE, BROADCAST, 0, removal),
+    ];
+    // Select ID 6 in the second session and reverse the two stock edits.
+    // The same pair of collision commands now accepts the earlier command.
+    let mut alternate = inputs;
+    alternate.swap(1, 2);
+    for message in &mut alternate[..3] {
+        message.2 = 6;
+    }
+    let streams = [&inputs, &alternate, &inputs];
+    let mut traces = [Vec::new(), Vec::new(), Vec::new()];
+    let mut batches =
+        [(&mut first, 2, 1), (&mut second, 4, 2), (&mut replay, 2, 1)].map(|(session, ticks, speed_divisor)| {
+            let clock = &session.store.shared().clock;
+            let batch =
+                TickHeader { inputs: inputs.len() as u32, ticks, speed_divisor }.begin(clock.saved().mCurrentTick);
+            clock.set_rate(2, batch.speed);
+            clock.update(|state| batch.install(state));
+            (session, batch)
+        });
+    for (index, _) in inputs.iter().enumerate() {
+        for (lane, (session, batch)) in batches.iter_mut().enumerate() {
+            let input = batch.next().unwrap();
+            assert_eq!(input.index, index as u32);
+            let (kind, target, fast, fields) = streams[lane][index];
+            input.record(target, &mut session.counted);
+            for step in input.steps(kind) {
+                match step {
+                    Step::Log(frame) => {
+                        traces[lane].push((frame, session.last_selection, session.wood(), session.collision_unit()))
+                    }
+                    Step::Execute(frame) => session.execute(frame, kind, fast, fields, &[]),
+                    Step::RemovePlayer => {
+                        let flags: [u8; 4] = fields[..4].try_into().unwrap();
+                        let removal = Removal::from(flags);
+                        session.store.update(|world| {
+                            let peer = PlayerId::new(2).unwrap();
+                            assert_eq!(world.player(peer).unwrap().rts.mSlot, 2);
+                            assert!(removal.apply_in(world));
+                            let departed = world.player(peer).unwrap();
+                            assert!(departed.saved.mDisconnected);
+                            assert!(departed.rts.mObserverMode);
+                            assert_eq!(departed.rts.mSlot, u8::MAX);
+                            assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().rts.mSlot, 1);
+                        });
+                        session.removed = Some(removal);
+                        assert_eq!(session.collision_unit(), if lane == 1 { 99 } else { 16 });
+                    }
+                }
+            }
+        }
+    }
+    for (session, mut batch) in batches {
+        assert!(batch.next().is_none());
+        assert_eq!(session.counted, 5);
+        assert_eq!(session.removed, Some(Removal { player: 2, out_of_sync: true, exiting: false, booted: true }));
+        assert!(session.store.update(World::take_outputs).is_none());
+    }
+    assert_eq!((first.wood(), second.wood(), replay.wood()), (15, 7, 15));
+    for (session, ticks, ms) in [(&first, 2, 500.), (&second, 4, 250.), (&replay, 2, 500.)] {
+        let clock = session.store.shared().clock.saved();
+        assert_eq!((clock.mCurrentTick, clock.mTicksToProcess, clock.mTickTime), (ticks, ticks, ms));
+    }
+    // Selection is logged after applying its ID, commands before their
+    // edits. Neither a rejected command nor a targeted command skips logging.
+    use Framing::{Command, Selection};
+    assert_eq!(
+        traces[0],
+        [
+            (Selection, 7, 5, 2000),
+            (Command, 7, 5, 2000),
+            (Command, 7, 5, 2000),
+            (Command, 7, 15, 2000),
+            (Command, 7, 15, 2000),
+        ]
+    );
+    assert_eq!(traces[0], traces[2]);
+    assert_eq!(traces[1][2], (Command, 6, 15, 2000));
+    assert_eq!(traces[1][3], (Command, 6, 7, 2000));
+    assert_eq!(traces[1][4], (Command, 6, 7, 99));
+}
+
+const FIRST: u32 = 0x0100_0001;
+const SECOND: u32 = 0x0100_0002;
+const SELECT: u8 = EEMessageID::kMessageSelectTheseUnits as u8;
+const LOCK: u8 = EEMessageID::kMessageLockUnlock as u8;
+
+impl Session {
+    fn gates(&self) -> [UnitId; 2] {
+        self.store.update(|world| {
+            let owner = PlayerId::new(1).unwrap();
+            let class = ClassId::new(1);
+            world.unit_classes_mut().insert(class, UnitClass::new());
+            [FIRST, SECOND].map(|id| {
+                let mut gate = Box::new(Unit::new(true));
+                gate.rts.mPlayer = Some(owner);
+                gate.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                gate.rts.mUnitID = id;
+                gate.rts.mIsValid = true;
+                gate.rts.mTileNode = TileNodeHandle::from_u64(1);
+                gate.unit.mHitPoints = 50;
+                gate.unit.mUnitClass = Some(class);
+                let (key, handle) = world.units_mut().insert(gate, false);
+                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
+                bucket.first = handle as usize;
+                bucket.count = 1;
+                key
+            })
+        })
+    }
+
+    fn check_selection(&self, gates: [UnitId; 2], ids: &[u32], locked: [bool; 2]) {
+        self.store.inspect(|world| {
+            let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
+            assert!(!sender.fields.mJITManufacturing);
+            let active = sender.objects.mActiveGroup.raw();
+            let group = world.groups().get_raw(active as u64).unwrap();
+            let actual: Vec<_> =
+                group.units.iter().map(|&member| world.units().get_by_handle(member).unwrap().rts.mUnitID).collect();
+            assert_eq!(actual, ids);
+            assert_eq!(gates.map(|key| world.units().get(key).unwrap().complex.mIsLocked), locked);
+            for key in gates {
+                let id = world.units().get(key).unwrap().rts.mUnitID;
+                assert_eq!(world.units().holders(key), Some(1 + u32::from(ids.contains(&id))));
+            }
+        });
+    }
+}
+
+#[test]
+fn selected_members_receive_commands_only_in_their_own_session() {
+    let mut a = Session::new();
+    let mut b = Session::new();
+    let left = a.gates();
+    let right = b.gates();
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    let mut lock = empty;
+    lock[record_member(LOCK, 1).offset as usize] = 1;
+    // A missing ID in the middle and a duplicate cannot add phantom references.
+    let list: Vec<_> = [SECOND, FIRST + 99, FIRST, SECOND].into_iter().flat_map(u32::to_le_bytes).collect();
+    a.execute(Framing::Selection, SELECT, 17, empty, &list);
+    b.execute(Framing::Selection, SELECT, 18, empty, &FIRST.to_le_bytes());
+    a.check_selection(left, &[SECOND, FIRST], [false, false]);
+    b.check_selection(right, &[FIRST], [false, false]);
+
+    a.execute(Framing::Command, LOCK, 17, lock, &[]);
+    b.execute(Framing::Command, LOCK, 17, lock, &[]);
+    a.check_selection(left, &[SECOND, FIRST], [true, true]);
+    b.check_selection(right, &[], [false, false]);
+
+    b.execute(Framing::Selection, SELECT, 19, empty, &SECOND.to_le_bytes());
+    a.execute(Framing::Selection, CLEAR, 20, empty, &[]);
+    b.execute(Framing::Command, LOCK, 19, lock, &[]);
+    a.check_selection(left, &[], [true, true]);
+    b.check_selection(right, &[SECOND], [false, true]);
+    assert_eq!((a.last_selection, b.last_selection), (20, 19));
+}
+
+#[test]
+fn saved_recall_restores_members_and_formation_before_the_next_command() {
+    const SAVE: u8 = EEMessageID::kMessageSavedGroupCreate as u8;
+    const RECALL: u8 = EEMessageID::kMessageSavedGroupSelect as u8;
+    let mut world = World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.rts.mSlot = 1;
+    player.lists = Some(Box::default());
+    world.set_player(slot, player);
+    world.initialize_player_groups(slot);
+    let mut session = Session { store: WorldStore::new(world), last_selection: 0, counted: 0, removed: None };
+    let [first, second] = session.gates();
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    session.execute(Framing::Selection, SELECT, 17, empty, &SECOND.to_le_bytes());
+    let mut save = empty;
+    save[record_member(SAVE, 1).offset as usize] = 3;
+    AcceptedSelection::decode(1, SAVE, &mut save, &[], false).unwrap().apply(&session.store);
+    session.execute(Framing::Selection, SELECT, 18, empty, &FIRST.to_le_bytes());
+
+    let mut recall = empty;
+    recall[record_member(RECALL, 1).offset as usize] = 3;
+    recall[record_member(RECALL, 2).offset as usize] = 1;
+    let projection = AcceptedSelection::decode(1, RECALL, &mut recall, &[], false).unwrap().recall().unwrap();
+    assert_eq!(projection.slot, 1);
+    assert!(projection.center_camera);
+    session.execute(Framing::Selection, RECALL, 19, recall, &[]);
+    let mut lock = empty;
+    lock[record_member(LOCK, 1).offset as usize] = 1;
+    session.execute(Framing::Command, LOCK, 19, lock, &[]);
+    session.store.inspect(|world| {
+        let groups = &world.player(slot).unwrap().objects;
+        let active = world.groups().get_raw(groups.mActiveGroup.raw() as u64).unwrap();
+        let key = groups.mGroups[3].raw() as u64;
+        let saved = world.groups().get_raw(key).unwrap();
+        assert_eq!(active.saved_group, key);
+        assert_ne!(active.formation, 0);
+        assert_eq!(active.formation, saved.formation);
+        assert_eq!(active.units, saved.units);
+        assert_eq!(active.units, [world.units().get(second).unwrap().as_handle()]);
+        assert!(!world.units().get(first).unwrap().complex.mIsLocked);
+        assert!(world.units().get(second).unwrap().complex.mIsLocked);
+        assert_eq!(world.units().holders(first), Some(1));
+        assert_eq!(world.units().holders(second), Some(3));
+    });
+}
+
+#[test]
+fn immediate_unload_releases_a_dead_passenger_only_once_from_a_live_enabled_carrier() {
+    use ee_sim::netmsg::bodies::AcceptedUnload;
+    let session = Session::new();
+    let [carrier, cargo] = session.gates();
+    session.store.update(|world| {
+        let passenger = world.units_mut().get_mut(cargo).unwrap();
+        passenger.unit.mHitPoints = 0;
+        passenger.complex.mContainer = Some(carrier);
+        let hold = &mut world.units_mut().get_mut(carrier).unwrap().complex;
+        hold.mCargo.push(Some(cargo));
+        assert_eq!(world.units_mut().add_holder(cargo), Some(2));
+        assert_eq!(world.units_mut().add_holder(carrier), Some(2));
+    });
+    let unload = || {
+        let kind = EEMessageID::kMessageImmediateCargoUnload as u8;
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(kind, &mut fields);
+        record.set_u32(1, FIRST);
+        record.set_u32(2, SECOND);
+        fields[record_member(kind, 3).offset as usize] = 1;
+        AcceptedUnload::decode(kind, &mut fields).unwrap().apply(&session.store);
+    };
+    for (hp, disabled, aboard) in [(0, false, true), (1, true, true), (1, false, false), (1, false, false)] {
+        session.store.update(|world| {
+            let unit = world.units_mut().get_mut(carrier).unwrap();
+            unit.unit.mHitPoints = hp;
+            unit.complex.mIsDisabled = disabled;
+        });
+        unload();
+        session.store.inspect(|world| {
+            assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), usize::from(aboard));
+            assert_eq!(world.units().get(cargo).unwrap().complex.mContainer, aboard.then_some(carrier));
+            for unit in [carrier, cargo] {
+                assert_eq!(world.units().holders(unit), Some(1 + u32::from(aboard)));
+            }
+        });
+    }
+}
+
+#[test]
+fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() {
+    use ee_data::tables::{upgrade_default, SimulationData};
+    use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
+    use ee_sim::netmsg::bodies::AcceptedImprovement;
+    use ee_sim::world::{unit_class_fields::UpgradeDataHandle, UnitClassUpgrade};
+
+    const HEALTH: usize = 9;
+    let session = Session::new();
+    let [target, _] = session.gates();
+    let new_owner = PlayerId::new(2).unwrap();
+    let mut bytes = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(EEMessageID::kMessageImproveUnit as u8, &mut bytes);
+    record.set_u32(1, FIRST);
+    record.set_i32(2, HEALTH as i32);
+    let input = AcceptedImprovement::decode(&record).unwrap();
+
+    session.store.update(|world| {
+        let mut data = SimulationData::default();
+        let limit = kWorldUnitImprovementPointsMax as usize;
+        data.world_entries.resize(limit + 1, Default::default());
+        data.world_entries[limit].mLongValue = 10;
+        let mut row = upgrade_default();
+        row.mMaxLevel = 3;
+        row.mFactors[HEALTH].mOffset = 0.1;
+        data.upgrades.push(Some((1, row)));
+        world.install_data(data.into());
+
+        let tech = world.tech_mut();
+        let tree = tech.new_tree();
+        let epoch = tech.prepare_epoch(tree, 0);
+        let node = tech.prepare_node(epoch);
+        let fields = &mut tech.node_data_mut(node).unwrap().fields;
+        fields.mID = 120;
+        fields.mCosts[WOOD] = 7;
+        tech.index_database_node(epoch, 0, node);
+
+        let class = ClassId::new(1);
+        let kind = world.class_mut(class).unwrap();
+        kind.fields.mUnitType = 1;
+        kind.fields.mTechnology = 120;
+        kind.fields.mHitPoints = 50;
+        kind.links.mImprovements = UpgradeDataHandle::from_raw(1);
+        let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
+        let player = world.player_mut(new_owner).unwrap();
+        player.objects.mTechnologies = Some(tree);
+        player.objects.upgrades = vec![0, upgrade];
+        player.saved.mResourceCaps[WOOD] = 40;
+        // The saved ID still belongs to player one's lookup bucket.
+        world.units_mut().get_mut(target).unwrap().rts.mPlayer = Some(new_owner);
+    });
+    input.apply(&session.store);
+    session.store.update(|world| world.units_mut().get_mut(target).unwrap().unit.mHitPoints = 0);
+    input.apply(&session.store);
+    assert_eq!(session.wood(), 5);
+    session.store.inspect(|world| {
+        let buyer = world.player(new_owner).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[WOOD], 33);
+        assert_eq!(buyer.fields.mQueued.map[&1].1, [HEALTH as u32]);
+    });
+}

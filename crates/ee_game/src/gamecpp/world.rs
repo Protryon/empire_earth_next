@@ -41,9 +41,6 @@ const LOAD_EFFECTS: [i64; 8] = [0xb8, 0xb9, 0xba, 0xbc, 0x56, 0x60, 0x62, 0xd2];
 const UNLOAD_EFFECTS: [i64; 8] = [0xb8, 0xb9, 0xba, 0xbc, 0x60, 0x62, 0xd2, 0x56];
 /// `kSoundButton1`, `kSoundButton2`.
 const BUTTON_SOUNDS: [i64; 2] = [0x207, 0x208];
-/// `kUnitTypePathPoint`.
-/// `kSlotNone`.
-const SLOT_NONE: u8 = 0xff;
 /// The load progress steps (a unit-local .rdata block of the original).
 const PROGRESS: [f32; 14] = [
     0.53333336, 0.56666666, 0.60000002, 0.63333333, 0.66666669, 0.69999999, 0.73333335, 0.76666665, 0.80000001,
@@ -360,7 +357,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     }
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
-        super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
+        super::weather::set_weather(owner, env, false);
         delete_environment(w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
     }
@@ -650,10 +647,24 @@ pub fn ee_gamecpp_world_remove_player(
     id: u32,
 ) {
     let w = w as P;
-    let Some(pl) = depart_player(owner, w, id, Some(won)) else {
-        return;
-    };
-    notify_departure(w, pl);
+    let removed = owner.update(|arena| {
+        let pl = player(w, id);
+        let departure = ee_sim::units::player_diplomacy::Departure::Finished {
+            won,
+            local: id as i32 == current(w),
+            scenario: options(w).mIsScenarioGame,
+            time: if super::globals::get!(gPhysics).is_null() {
+                0
+            } else {
+                super::records::g_physics_saved().mGameTime as u32
+            },
+        };
+        departure.record(arena, pl as u64, id).then_some(pl)
+    });
+    if let Some(pl) = removed {
+        mark_options_out(id);
+        notify_departure(w, pl);
+    }
 }
 
 /// The simulation already removed the seat. Mirror the departure in the
@@ -666,9 +677,13 @@ pub(crate) fn publish_departure(id: u32, player: u64) {
 fn notify_departure(w: P, pl: P) {
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
-        super::minimap::ee_gamecpp_minimap_redraw();
-        crate::gamecpp::globals::set!(gLocalPlayerOut, true);
+        local_player_out();
     }
+}
+
+pub(super) fn local_player_out() {
+    super::minimap::ee_gamecpp_minimap_redraw();
+    crate::gamecpp::globals::set!(gLocalPlayerOut, true);
 }
 
 /// EEWorld::AddComputerPlayers: the empty slots after the state's players filled with computer players in unused
@@ -949,7 +964,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     if (wf(w).mEnvironmentManager as P) != 0 {
         let enabled =
             super::records::with_settings(|s| s.mDisplayWeatherEffects) && !super::cheats::multiplayer_session();
-        super::weather::ee_gamecpp_env_set_enabled(wf(w).mEnvironmentManager as *mut c_void, enabled);
+        super::weather::set_weather(owner, wf(w).mEnvironmentManager as P, enabled);
     }
     set_calamity_helper(owner, w, sf(st).mCalamityHelper as P);
     let helper = super::persist_parts::pch(wf(w).mCalamityHelper as P);
@@ -1263,39 +1278,6 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
     rts::reset(world, w);
 }
 
-/// EEWorld::RemoveDisconnectedPlayer: flagged disconnected (unless observing), off its teams, out, its slot freed.
-pub fn ee_gamecpp_world_remove_disconnected(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: *mut c_void, id: u32) {
-    depart_player(owner, w as P, id, None);
-}
-
-/// Finish and disconnect use opposite orders for team and observer changes.
-/// Keep the guard, observer flag and slot changes on the same player records.
-fn depart_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, id: u32, won: Option<bool>) -> Option<P> {
-    use ee_sim::units::player_diplomacy::Departure;
-    owner.update(|arena| {
-        // The headless simulation can keep the idle local human in the game.
-        if won == Some(false) && id as i32 == current(w) && arena.shared.defeat_guard.prevent_local_defeat() {
-            return None;
-        }
-        let pl = player(w, id);
-        if let Some(won) = won {
-            world_mark_out(arena, w, id);
-            let reveal = !options(w).mIsScenarioGame || won;
-            let time = if super::globals::get!(gPhysics).is_null() {
-                0
-            } else {
-                super::records::g_physics_saved().mGameTime as u32
-            };
-            Departure::Finished { reveal, time }.record(arena, pl as u64, id);
-        } else {
-            Departure::Disconnected.record(arena, pl as u64, id);
-            world_mark_out(arena, crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
-            arena.player_by_handle_mut(pl as u64).expect("disconnected player").rts.mSlot = SLOT_NONE;
-        }
-        Some(pl)
-    })
-}
-
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
 fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, minor: u32) {
     for i in 0..num_players(w) {
@@ -1341,13 +1323,8 @@ pub fn ee_gamecpp_world_set_count(
     owner.update(|world| ee_sim::units::player_units::share_bonus_in(world, false));
 }
 
-/// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
-fn world_mark_out(arena: &mut ee_sim::World, w: P, id: u32) {
-    arena.player_by_handle_mut(player(w, id) as u64).expect("departing player").rts.mObserverMode = true;
-    mark_options_out(id);
-}
-
-fn mark_options_out(id: u32) {
+/// Mirror the departed seat in the game's saved options.
+pub(super) fn mark_options_out(id: u32) {
     let entry = super::options_player_new();
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {

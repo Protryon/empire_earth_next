@@ -219,11 +219,6 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
 
-/// `pl->mGroups[i]` (a hot-key group).
-pub(crate) fn saved_group(pl: P, i: i64) -> P {
-    super::pobj(pl).mGroups[i as usize].raw()
-}
-
 /// Message replay tests run without a live simulation player.
 pub(crate) fn player_refs(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -239,19 +234,6 @@ pub(crate) fn player_refs(
         None
     }
 }
-/// `pl->RefundTechnology(technology, unit type, fraction)` (EEPlayer's; no player class overrides it).
-pub(crate) fn refund_technology(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    technology: P,
-    unit_type: i32,
-    fraction: f32,
-) {
-    if let Some(refs) = player_refs(owner, pl) {
-        refs.economy(|e| e.refund(owner, technology as u64, unit_type, fraction));
-    }
-}
-
 /// `gWorld.mGameOptions` allows buying civilizations.
 pub(crate) fn can_buy_civilization() -> bool {
     let options = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);

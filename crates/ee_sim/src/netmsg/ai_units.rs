@@ -2,12 +2,12 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders, Research,
-    SelectedAction, SelectedOrders, Simulation, View,
+    decode_order, AcceptedImprovement, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders,
+    Research, SelectedAction, SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
-use crate::units::{cu_cargo, player, rec, unit_calls, uu_adapt, uu_body::Replacement, uu_ffi};
+use crate::units::{cu_cargo, rec, uu_adapt, uu_body::Replacement, uu_ffi};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
 
 #[derive(Default)]
@@ -79,7 +79,9 @@ impl Orders {
         }
         match kind {
             EEMessageID::kMessageBuildGate => return Some(Action::Gate(record.gate_order())),
-            EEMessageID::kMessageImproveUnit => return View(world).improvement(record).map(Action::Improve),
+            EEMessageID::kMessageImproveUnit => {
+                return AcceptedImprovement::decode(record)?.resolve(world).map(Action::Improve)
+            }
             _ => {}
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
@@ -175,17 +177,14 @@ impl Orders {
             }
             Action::Gate(order) => order.apply(owner),
             Action::Improve(order) => {
-                if let Some(reason) = crate::ai::command_improve::improve_unit(owner, order) {
+                if let Some(reason) = order.purchase(owner) {
                     self.resume = Resume::Rejected(reason);
                 }
             }
             Action::Delete(u, quote) => {
-                if let Some(DeleteRefund { player, node, factor }) = quote {
-                    if let Some(refs) = player::refs_of(owner, player) {
-                        refs.economy(|e| e.refund(owner, node.to_raw(), 0x20, factor));
-                    }
+                for command in UnitCommand::deletion(quote) {
+                    command.apply(owner, u);
                 }
-                unit_calls::game::kill_for(owner, u, true, false, false);
             }
             Action::Replace(request, packed) => {
                 let old = request.unit;
