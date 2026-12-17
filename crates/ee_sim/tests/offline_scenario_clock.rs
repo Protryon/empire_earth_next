@@ -8,11 +8,11 @@ fn offline_cinematic_rate_survives_a_save_and_restore_at_fractional_speed() {
         for n in 0..24 {
             let speed = n as f32 * 0.1 + 0.1;
             source.set_physics_rate(rate, speed);
-            restored.install_legacy_physics(source.shared.clock.saved());
-            let base = restored.shared.clock.restored_tick_rate(speed);
+            restored.install_legacy_physics(source.saved_physics());
+            let base = restored.saved_physics().restored_tick_rate(speed);
             assert_eq!(base, rate);
             restored.set_physics_rate(base, 1.0);
-            assert_eq!(restored.shared.clock.saved().mTickSeconds, 1.0 / rate as f32);
+            assert_eq!(restored.saved_physics().mTickSeconds, 1.0 / rate as f32);
         }
     }
 }
