@@ -970,7 +970,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     let helper = super::persist_parts::pch(wf(w).mCalamityHelper as P);
     helper.owner = Some(environment.clone());
     if let Some(list) = helper.calamities() {
-        super::calamity_objects::calamity_restore(owner, environment, list);
+        list.install(owner, &environment.calamities);
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock();
