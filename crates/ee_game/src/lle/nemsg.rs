@@ -410,7 +410,7 @@ mod tests {
         let file = crate::gamecpp::persistent::MemFile::new(32, 1);
         assert_eq!(q.file_write_u32(file.handle(), 0x12345678), Ok(()));
         assert_eq!((q.io.file_write)(file.handle(), &data[..n]), Ok(3));
-        assert_eq!(crate::gamecpp::mem_file_length(file.handle()), 7);
+        assert_eq!(file.handle().length(), Ok(7));
         crate::gamecpp::mem_file_rewind(file.handle());
         let mut number = 0;
         assert_eq!(q.file_read_u32(file.handle(), &mut number), Ok(()));
