@@ -186,8 +186,8 @@ offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>
 python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join]
 ```
 
-- The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name,
-  port and adapter dialogs, Help), both set their LAN names, the host hosts, the joiner finds the game in the LAN
+- The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
+  and port dialogs, Help), both set their LAN names, the host hosts, the joiner finds the game in the LAN
   list (or, `--direct-join`, adds `127.0.0.1` on the Direct Connect tab and joins by it) and joins, the joiner
   readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
   `--return-via-summary`: the joiner quits through the pause menu and the post-game summary and is back on the LAN
@@ -199,7 +199,7 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   hosting its pocket lobby, the games the discovery browser found, the saved Direct Connect entries, the humans in
   the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
   page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game.
-- The lobby's page and its own dialogs (the LAN name, port and adapter dialogs): the `lobby shown <0/1> screen <n>
+- The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
   lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN
   screen's (`lan_*`), the dialogs' (`lobby_dc_*`, `lobby_error_back`, `lobby_file_*`) and the staging screen's (`ws_*`).
 - `--lobby-only` (with `--password-join`, optionally `--launch-holds`): the run stops after the lobby's and the

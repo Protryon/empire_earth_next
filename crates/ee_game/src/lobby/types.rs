@@ -107,7 +107,6 @@ pub struct LobbyOptionsState {
     pub lobby_music: bool,
     pub show_games_in_progress: bool,
     pub show_confirmations: bool,
-    pub default_tab: String,
     pub connection_speed_index: usize,
     pub usernames: Vec<String>,
     pub selected_username: String,
