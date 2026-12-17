@@ -63,21 +63,3 @@ impl TagModels for CacheModels<'_> {
         self.0.dereference(model)
     }
 }
-
-// ---- the C interface (EEGraphicObject.cpp; the readers through ee/EEGraphicObject.h)
-
-/// `GetTagPoints`' lookup: the list of `kind` for `model` (NULL without one, without a model or without a store).
-///
-/// # Safety
-/// `p` is NULL or a live store.
-pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: Option<ModelHandle>, kind: i32) -> *mut EeGfxTagList {
-    let Some(model) = model.filter(|_| !p.is_null()) else {
-        return std::ptr::null_mut();
-    };
-    // SAFETY: the caller's contract
-    unsafe { (*p).find(model, kind) }.map_or(std::ptr::null_mut(), |list| std::ptr::from_ref(list).cast_mut())
-}
-
-#[cfg(test)]
-#[path = "tags_tests.rs"]
-mod tests;
