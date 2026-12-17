@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `fa63b64e76`. All counts are static Rust call sites. File paths
+Inventory at `0ce862e42e`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -42,21 +42,37 @@ share one generation check and one World edit. Three direct sites remain.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2617` | Resolve inputs, prepare the operation and detach queues for immediate work |
-| `astar/pm.rs:2126` | Complete the command, release a walker, or publish queues for nested work |
-| `astar/pm.rs:2166` | Reclaim queues and restore the reservation after a callback |
+| `astar/pm.rs:2694` | Resolve inputs, prepare the operation and detach queues for immediate work |
+| `astar/pm.rs:2159` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2199` | Reclaim queues and restore the reservation after a callback |
 
 There are 15 calls to `during_callback` in `astar/pm.rs`, down from 27.
 Three other sites publish queues conditionally for a destructor. These
-cover a node holder at line 503, machine and node retirement at line 609,
-and bounded search retirement at line 1027.
+cover a node holder at line 536, machine and node retirement at line 642,
+and bounded search retirement at line 1060.
 
 | Lines | Calls | Action |
 |---|---:|---|
-| 368, 391, 997 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
-| 645, 653 | 2 | Release on an uninstalled manager or discard storage after a callback |
-| 831–948 | 6 | Start, run or apply a new graph, short or full tile path |
-| 1679, 1737, 1763, 1772 | 4 | Load tile or graph and notify matched or unmatched request owners |
+| 368, 391, 1030 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
+| 678, 686 | 2 | Release on an uninstalled manager or discard storage after a callback |
+| 864–981 | 6 | Start, run or apply a new graph, short or full tile path |
+| 1712, 1770, 1796, 1805 | 4 | Load tile or graph and notify matched or unmatched request owners |
+
+## Queued expansion
+
+`PathUpdate::run_work` starts a pass inside its scheduling edit. Graph
+searches and continuing tile searches can expand, grow their limits and
+rotate there. If the pass ends without a callback, the queues remain
+installed and reserved when that edit returns. Graph and tile passes have
+separate 32-step budgets. The final search can overshoot the threshold.
+
+When a quiet search completes, `QueuePass` carries the spent budget and
+the completed node into delivery. The driver pins the node and applies
+its result without expanding it again. Fresh tile setup, ASRN and ASGR
+still use the detached driver. During the writer, the live queues are
+available for reentry but the active machine is absent. A reset or
+replacement invalidates the old node before rotation or delivery. PMRQ
+observes the final queue order after the search writers return.
 
 ## Retirement order
 
@@ -69,12 +85,11 @@ retire already-released spares with the first batch of request references.
 
 ## Next steps
 
-1. **Keep the manager installed during expansion.** Prepare the pinned
-   `Expansion` in the driver's borrow. Run just that machine outside the borrow,
-   then apply or rotate under the next borrow. A typed continuation should
-   carry the graph or tile budget and application decision. Preserve the
-   32-step threshold, including the final search's overshoot. Recheck queue
-   membership after delivery. Graph and tile passes have separate budgets.
+1. **Resume borrowed expansion after delivery.** The rest of a pass uses
+   the detached driver after its first callback. Resume the borrowed loop
+   with the remaining budget after revalidating the installation, pool and
+   current queue. Keep ASRN and ASGR outside the borrow and preserve their
+   order relative to PMRQ.
 2. **Convert starts and load notifications.** Keep request IDs, machine
    allocation and bindings in the opening edit. Yield only to an actual search,
    writer or owner notification. Resolve saved owners in file order, prepend
