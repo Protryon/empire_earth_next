@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 162, 2026-12-17. Simulation checkpoint `85559ecb2e`. Fetch `origin/rust`
+Round 164, 2026-12-17. Simulation checkpoint `1b3a1762d0`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -146,6 +146,7 @@ removed from the count before measuring round 65.
 | 159 (`3ac69e9b4a`) | 0 | 0 | 0 | 0 | 0 |
 | 160–161 (`ecbc5de991`) | 0 | 0 | 0 | 0 | 0 |
 | 162 (`85559ecb2e`) | 0 | 0 | 0 | 0 | 0 |
+| 163–164 (`1b3a1762d0`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -590,6 +591,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 159 | 47 | 44 | 91 | 1,099 |
 | 160–161 | 47 | 45 | 92 | 1,100 |
 | 162 | 43 | 47 | 90 | 1,098 |
+| 163–164 | 39 | 52 | 91 | 1,103 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1127,6 +1129,21 @@ round adds standalone weather pathfinding, time and difficulty triggers,
 victory resolution and AI reply checkpoints. AI and network unpacking
 share the borrowed placement scan.
 
+## Rounds 163–164
+
+The simulation can run a two-seat scenario through a delayed resource grant
+and victory without a published game header. The saved manager payload and
+the production world-order codec now travel with the fixture. The first
+checkpoint has only one of two units active. Restore the actual step lists
+and their holders instead of assuming both units are active.
+
+Use explicit offline roster selection. Without it, a missing live header
+must not expose staged players to scenario queries. Unsupported scenario
+actions remain errors. The restored AI path runs micro and strategy on
+installed seats. The script and reply checkpoint excludes client settings
+and credentials. Explicit speed changes and vote proposals run in simulation.
+Rain and snow now use the same saved fields and footprints in both paths.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1187,6 +1204,15 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 163–164 evidence.** The standalone replay passed the
+two-seat scenario through tick 40 and physics through tick 4,096. Linux
+release checks used 4044fcf66d. The subsequent change at 1b3a1762d0 supplied
+epoch pricing rules in the AI parity test. Windows x64 cross-target Clippy
+passed. Editor and the 686-tick continuation passed.
+Linux Rust gate passed 9,053 tests with eight ignored. Tour, two-AI, LAN,
+28/28 scenarios and all eight save/load comparisons passed. Nine seed-2
+profiles matched 454 C++ digests and 325 additional streams from round 159.
 
 **Round 162 evidence.** Linux Rust gate passed 9,026 tests
 with eight ignored. Windows x64 cross-target Clippy passed after deleting
