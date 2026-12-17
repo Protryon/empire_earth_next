@@ -88,6 +88,19 @@ Do not use those IDs as portable gameplay identities.
 [Standalone tests](../../crates/ee_sim/tests/standalone_cast.rs) exercise
 payment, holder counts, repaired links, reset, visibility and expiry.
 
+## Saving a pending disaster unit
+
+A hurricane or volcano can bind its unit while the unit is still pending
+registration. The cast then caches `u32::MAX` as its target ID. Registration
+assigns the unit its permanent ID, while the live sync checksum continues
+to use the cast's cached value. [Saving](../../crates/ee_game/src/gamecpp/persist_parts.rs)
+writes the unit's current ID without changing the active cast or checksum.
+
+The legacy format stores only one target ID. Restore uses that ID to
+reconnect the unit, so the restored checksum can differ from uninterrupted
+play while the cast is active. The file does not say whether the unit was
+pending when the cast bound it.
+
 ## Remaining boundaries
 
 The former game start output, class execution adapter and capture-driven
