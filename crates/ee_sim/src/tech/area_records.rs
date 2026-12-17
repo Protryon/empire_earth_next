@@ -292,8 +292,7 @@ struct Regions<'a>(&'a crate::World);
 impl ae::AreaEffectHost for Regions<'_> {
     fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
         debug_assert_eq!(call.op, ae::EeAreaEffectOp::Continent);
-        let manager =
-            crate::astar::world_view::RegisteredManager::in_world(self.0).record().expect("live continent manager");
+        let manager = crate::astar::world_view::search_terrain(self.0).expect("area effects require installed terrain");
         let tile = crate::astar::continent_grid::TilePoint { x: call.a, y: call.b };
         let region = manager.region_id_in(self.0, tile, crate::astar::cm_unit::PATH_NON_SPACE);
         ae::EeAreaEffectReply { value: i32::from(region), ..Default::default() }
@@ -985,6 +984,55 @@ mod tests {
         // effect position and finds region zero on this empty map, ending the search.
         let payload: Vec<_> = [17u32, 4, 6, 4, 0].into_iter().flat_map(u32::to_le_bytes).collect();
         assert_eq!(bytes, record_bytes(CNTQ, &payload));
+    }
+
+    #[test]
+    fn local_coverage_obeys_the_installed_surface_regions_without_a_live_manager() {
+        use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+        use ee_base::math::types::Ge2DPoint;
+
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 2;
+        map.reserve_tiles(2);
+        map.reset_grid(4);
+        let mut terrain = EeAStarCmRecord::new();
+        terrain.width = 2;
+        terrain.height = 2;
+        terrain.sub_sector_ids = Some(vec![1, 2, 0, 0].into());
+        let tables = &mut terrain.tables_mut().tables;
+        tables[Table::PathAreas as usize] = vec![0];
+        tables[Table::PathSubSectors as usize] = vec![0];
+        for y in 0..2 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(0, y, Some(index));
+            let (id, area) = world.areas_mut().alloc(Table::PathAreas);
+            let region = y as u16 + 1;
+            let path = &mut world.areas_mut().path_area_mut(id).unwrap().rec;
+            path.id = region;
+            path.surface_region = region;
+            let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
+            let record = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+            record.is_stale = false;
+            record.path_area_id = region;
+            tables[Table::PathAreas as usize].push(area);
+            tables[Table::PathSubSectors as usize].push(sub);
+        }
+        world.install_map(map);
+        crate::astar::pm::install_standalone(&mut world, terrain);
+        let template = EeAreaEffectTemplateFields { mShape: 1, mRadius: 2., mUnitSet: 5, ..Default::default() };
+        let covers = |y| {
+            ae::is_within(
+                &mut Regions(&world),
+                &template,
+                Ge2DPoint { x: 0., y: 0. },
+                Ge2DPoint { x: 0., y },
+                1.,
+                false,
+            )
+        };
+        assert!(covers(0.));
+        assert!(!covers(1.));
     }
 
     #[test]
