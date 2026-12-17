@@ -35,7 +35,7 @@ fn near([x, y]: [i32; 2], target: [i32; 2]) -> bool {
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 9
 }
 
-fn later(owner: &dyn GameWorld, time: u32, delay: f32) -> u32 {
+pub(super) fn later(owner: &dyn GameWorld, time: u32, delay: f32) -> u32 {
     // A draw observer can change game speed before the deadline is set.
     let speed = owner.inspect(|w| WorldView::from_world(w).expect("published storm clock").game_speed());
     time.wrapping_add(ee_base::math::um::lrintf(speed * delay) as u32)
