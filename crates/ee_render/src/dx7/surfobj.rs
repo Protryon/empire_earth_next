@@ -85,7 +85,7 @@ impl DxObjects for GameObjects {
         surface.shared().release();
     }
     fn surface_gx(&self, surface: SurfaceShell) -> Option<GxSurface> {
-        GxSurface::of(surface.surface().gx)
+        surface.surface().gx
     }
     fn surface_allocated_size(&self, surface: SurfaceShell) -> u32 {
         surface.allocated_size()
@@ -172,7 +172,7 @@ pub struct EeDx7Surface<D: DxObjects = GameObjects> {
     /// `mTransparencyColor` (a `GEColor`: red, green, blue).
     pub transparency: [f32; 3],
     /// `mSurface`.
-    pub gx: H,
+    pub gx: Option<GxSurface>,
     /// `mParentScreen`.
     pub parent: D::Screen,
     /// `mMemoryAddress` (`Lock`).
@@ -249,19 +249,25 @@ impl EeDx7Surface {
         }
         let copy =
             |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        crate::dx7::gx::with_surface_bytes(self.gx, copy)
+        crate::dx7::gx::with_surface_bytes(self.surface(), copy)
     }
 }
 
 impl<D: DxObjects> EeDx7Surface<D> {
     /// `mSurface`, typed (every surface the screen made has one).
     pub fn surface(&self) -> GxSurface {
-        GxSurface::of(self.gx).expect("a DX7 surface over a GX surface")
+        self.gx.expect("a DX7 surface over a GX surface")
     }
 
     /// `DX7Surface(inSurface, inDescription, inParentScreen)`: unlocked, no attachments; `owner` is its surface handle
     /// in `objects`.
-    pub fn create(objects: &'static D, owner: D::Surface, gx: H, desc: SurfaceDescription, parent: D::Screen) -> Self {
+    pub fn create(
+        objects: &'static D,
+        owner: D::Surface,
+        gx: Option<GxSurface>,
+        desc: SurfaceDescription,
+        parent: D::Screen,
+    ) -> Self {
         EeDx7Surface {
             objects,
             owner,

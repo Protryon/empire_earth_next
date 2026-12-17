@@ -13,10 +13,6 @@ use ee_base::plat_core::time::sleep;
 // ---- the DX7 layer's `H` for a GX object: its typed id as a number (`dx7::api::H` is still the plug-in's
 // untyped slot; these are its only conversions)
 
-fn surface_or_none(h: H) -> Option<SurfaceId> {
-    h.addr().checked_sub(1)
-}
-
 /// GX's id of a plug-in surface, and back.
 fn id(s: GxSurface) -> SurfaceId {
     s.get() - 1
@@ -44,8 +40,8 @@ fn gx_device_of(d: DeviceId) -> GxDevice {
 }
 
 /// A locked surface's bytes, read while the lock lasts.
-pub fn with_surface_bytes<R>(s: H, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
-    gxffi::with_surface_bytes(surface_or_none(s)?, read)
+pub fn with_surface_bytes<R>(s: GxSurface, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
+    gxffi::with_surface_bytes(id(s), read)
 }
 
 /// `PlatSleep(0)`.

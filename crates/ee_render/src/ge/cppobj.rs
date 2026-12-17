@@ -395,8 +395,7 @@ pub mod made {
         let surface = CppCounted::make(CountedKind::Surface, |owner| {
             let owner = NonNull::new(std::ptr::with_exposed_provenance_mut(owner)).expect("an Arc");
             use crate::dx7::surfobj::{EeDx7Surface, GameObjects};
-            let gx = crate::dx7::api::surface_h(gx_surface);
-            let surface = EeDx7Surface::create(&GameObjects, SurfaceShell(Shared(owner)), gx, *desc, parent);
+            let surface = EeDx7Surface::create(&GameObjects, SurfaceShell(Shared(owner)), gx_surface, *desc, parent);
             Box::into_raw(Box::new(surface)).cast()
         });
         SurfaceShell(surface)

@@ -610,7 +610,6 @@ impl DxObjects for ReplayObjects {
     type Screen = H;
     type Window = H;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: H) -> H {
-        let gx = surface_h(gx);
         let serial = w(|w| {
             w.next_surface += 1;
             w.next_surface
@@ -626,7 +625,7 @@ impl DxObjects for ReplayObjects {
         dereference(surface);
     }
     fn surface_gx(&self, surface: H) -> Option<GxSurface> {
-        with_object(surface, |o| GxSurface::of(o.gx))
+        with_object(surface, |o| o.gx)
     }
     fn surface_allocated_size(&self, surface: H) -> u32 {
         with_object(surface, |o| o.size_in_bytes())
@@ -722,7 +721,7 @@ fn dump_surface(h: H) {
     let refs = w(|w| w.surfaces[&number(h)].refs);
     let attached = with_object(h, |o| {
         let d = o.desc;
-        let scale = if o.gx.is_null() { 1.0 } else { w(|w| w.gx[g(o.gx) - 1].scale) };
+        let scale = o.gx.map_or(1.0, |s| w(|w| w.gx[s.get() - 1].scale));
         let size = o.size_in_bytes();
         trace(format!(
             "surface {} refs {} type {} fmt {} vol {} depth {} w {} h {} desc {} {} {} {} 3d {} tr {} na {} bpr {} mem {} text {} \
@@ -746,7 +745,7 @@ fn dump_surface(h: H) {
             memory_text(o.memory),
             i32::from(o.text_locked),
             screen_serial(o.parent),
-            g(o.gx),
+            o.gx.map_or(0, GxSurface::get),
             bits(scale),
             bits(o.transparency[0]),
             bits(o.transparency[1]),
@@ -827,10 +826,10 @@ fn sized(h: H) -> bool {
 }
 
 fn pixel_hash(h: H) -> u64 {
-    let gx = with_object(h, |o| o.gx);
+    let gx = with_object(h, |o| o.gx).expect("a surface over a GX surface");
     w(|w| {
         let mut x: u64 = 1_469_598_103_934_665_603; // the driver's constant (FNV-1a's basis without its last digit)
-        for b in &w.gx[g(gx) - 1].pixels {
+        for b in &w.gx[gx.get() - 1].pixels {
             x = (x ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
         }
         x

@@ -79,7 +79,6 @@ impl DxObjects for TestObjects {
     type Screen = H;
     type Window = H;
     fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: H) -> H {
-        let gx = surface_h(gx);
         let id = NEXT.with(|n| {
             *n.borrow_mut() += 1;
             *n.borrow()
@@ -87,7 +86,7 @@ impl DxObjects for TestObjects {
         let h = core::ptr::without_provenance_mut(id);
         let object = EeDx7Surface::create(&TestObjects, h, gx, *desc, parent);
         SURFACES.with(|s| s.borrow_mut().insert(id, TestSurface { object: Some(object), refs: 1, logical: (0, 0, 0) }));
-        event(format!("new surface gx {}", gx as usize));
+        event(format!("new surface gx {}", gx.map_or(0, GxSurface::get)));
         h
     }
     fn surface_reference(&self, surface: H) {
@@ -106,7 +105,7 @@ impl DxObjects for TestObjects {
         }
     }
     fn surface_gx(&self, surface: H) -> Option<GxSurface> {
-        with(surface, |o| GxSurface::of(o.gx))
+        with(surface, |o| o.gx)
     }
     fn surface_allocated_size(&self, surface: H) -> u32 {
         with(surface, |o| o.size_in_bytes())
@@ -172,7 +171,7 @@ fn a_new_surface_is_unlocked_white_and_alone() {
     with(s, |o| {
         assert_eq!(o.transparency, [1.0, 1.0, 1.0]);
         assert!(!o.locked && !o.text_locked && o.attached.is_empty() && o.memory.is_null());
-        assert_eq!((o.gx as usize, o.bytes_per_row), (5, 0));
+        assert_eq!((o.gx.map_or(0, GxSurface::get), o.bytes_per_row), (5, 0));
     });
     dereference(s);
     events();
