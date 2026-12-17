@@ -571,8 +571,8 @@ impl PathManager {
     /// `FinishPath` on the node's machine and unit (pm_bounded.rs).
     fn finish_path(&mut self, host: &mut dyn PathHost, n: u32) {
         let m = self.node(n).path_machine;
-        let unit = self.unit_of(host, n);
-        self.during_callback(|| crate::astar::pm_bounded::finish_path(host, m, unit));
+        let walker = super::path_search::TileWalker::Held(self.node(n).unit);
+        self.during_callback(|| crate::astar::pm_bounded::finish_path(host, m, walker));
     }
 
     /// `StartGraphPath`: queued while it runs (true), else applied and freed at once (false).
@@ -1427,12 +1427,11 @@ impl PathManager {
         let mut out = Vec::new();
         for &n in &self.paths {
             let node = *self.node(n);
-            let unit = self.unit_of(host, n);
-            if unit == 0 || node.request != 0 || node.path_machine == 0 {
+            if node.unit == EE_PATH_NO_UNIT || node.request != 0 || node.path_machine == 0 {
                 continue;
             }
             let mut s = SavedSearch::from_node(&node);
-            if host.save_tile(node.path_machine, &mut s.m, &mut s.lists) {
+            if host.save_tile(&node, &mut s.m, &mut s.lists) {
                 out.push(s);
             }
         }
