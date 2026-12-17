@@ -333,12 +333,12 @@ pub fn gv_humans() -> u32 {
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
 pub fn send_to_server(message: usize) {
-    net::global().local_input(message, SLOT_SERVER);
+    net::global().local_input(message, SLOT_SERVER).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
 pub(crate) fn guaranteed_local(message: usize) {
-    net::global().guaranteed_local_input(message, SLOT_NONE);
+    net::global().guaranteed_local_input(message, SLOT_NONE).ok();
 }
 
 /// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.mName), kSlotNone)` of the lobby
@@ -378,14 +378,14 @@ pub fn server_paused(server: usize) -> bool {
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
     if let Some(s) = net::net(server as *const c_void).server {
-        s.pause_game(true);
+        s.pause_game(true).ok();
     }
 }
 
 /// `static_cast<EEServer*>(gCommunications)->StartThreads()`.
 pub fn server_start_threads() {
     if let Some(s) = server() {
-        s.start_threads();
+        s.start_threads().ok();
     }
 }
 
@@ -397,7 +397,7 @@ pub fn server_stop_ping() {
 /// `->AllowNewPlayers(allow)`.
 pub fn server_allow_new_players(allow: bool) {
     if let Some(s) = server() {
-        s.allow_new_players(allow);
+        s.allow_new_players(allow).ok();
     }
 }
 
@@ -409,7 +409,7 @@ pub fn server_set_game_state(state: u32) {
 /// `->AbortXfer(id)`.
 pub fn server_abort_xfer(id: u32) {
     if let Some(s) = server() {
-        s.abort_xfer(id);
+        s.abort_xfer(id).ok();
     }
 }
 
@@ -1359,7 +1359,7 @@ use ee_sim::message_ids::EEMessageID as M;
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
 pub fn send_local(message: usize) -> i64 {
-    i64::from(net::global().local_input(message, SLOT_NONE))
+    i64::from(net::input_status(net::global().local_input(message, SLOT_NONE)))
 }
 
 /// `ProcessLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
@@ -1422,7 +1422,7 @@ fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::Owned
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
 pub(crate) fn save_send_wait(message: ee_net::net::server::OwnedMessage) {
     if let Some(s) = net::global().server {
-        s.enqueue_owned(message, 15000, 12);
+        s.enqueue_owned(message, 15000, 12).ok();
     }
 }
 
@@ -1508,7 +1508,7 @@ pub fn gv_client_playback() -> bool {
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
 pub fn rc_go_request_pause() {
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
-    net::global().local_input(message, SLOT_NONE);
+    net::global().local_input(message, SLOT_NONE).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone)`.

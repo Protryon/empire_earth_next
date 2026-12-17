@@ -228,9 +228,20 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   the protocol are always the engine's own; the unreachable non-TCP routing went with the op
   codes. The server golden replays unchanged, and tests cover call order, arguments, answers
   and error codes. Communications state, servers and clients are `CommsId`, `ServerId` and
-  `ClientId` handles: never null and never reused, so a stale handle finds nothing and its
-  calls answer the defaults. The game's `Net` holds them as `Option`s and calls their methods
-  instead of checking `!= 0`. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
+  `ClientId` handles: never null and never reused, so a stale handle finds nothing. A call on
+  a missing object (never made, or freed) does nothing: value reads answer `None` and
+  operations `Err(NetError::Gone)`, whose `code()` is `kErrorNotFound` for a caller that
+  passes a status on. The game's `Net` holds them as `Option`s and calls their methods
+  instead of checking `!= 0`; its getters state the 0 they answer without a session, and
+  operations whose object is gone are discarded with `.ok()` where nothing is left to act
+  on. A connect, or a walk over the detected games, through a missing client fails instead
+  of answering OK. The engine statuses the handles returned are `Result`s too: connect,
+  search, broadcast and input calls fail with `NetError::Engine(code)` (the engine's or
+  plug-in's own code), `disconnect` with `NotConnected`, `xfer_file_to_client` answers the
+  transfer's id or `XferRefused`, and `detected_game` the game or the plug-in's code.
+  `status_code` gives the code back to the op dispatch that passes it on, and the game's
+  `input_status` keeps the OK an input without a session has always answered there. Tests
+  cover never-made and freed handles and the codes. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
   use the op-plus-`usize` convention.
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity

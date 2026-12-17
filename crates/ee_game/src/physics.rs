@@ -237,13 +237,20 @@ mod answers {
                 0
             }
             // gCommunications->ProcessLocalUserInput(message, slot)
-            O::ProcessLocalInput => i64::from(gc::net::global().local_input(p, a[0] as u8)),
+            O::ProcessLocalInput => i64::from(gc::net::input_status(gc::net::global().local_input(p, a[0] as u8))),
             // SERVER->LogResponse(message)
-            O::LogResponse => i64::from(gc::net::global().server.map_or(0, |s| s.log_response(p))),
+            O::LogResponse => {
+                if let Some(s) = gc::net::global().server {
+                    // (a freed server owes no response)
+                    s.log_response(p).ok();
+                }
+                0
+            }
             // SERVER->PauseGame()
             O::PauseGame => {
                 if let Some(s) = gc::net::global().server {
-                    s.pause_game(true);
+                    // (a freed server has no game to pause)
+                    s.pause_game(true).ok();
                 }
                 0
             }
@@ -423,7 +430,7 @@ fn send_auto_save(name: &[u8]) {
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
     if let Some(s) = net.server {
-        s.send_to_all_and_wait(record, 15000, 12);
+        s.send_to_all_and_wait(record, 15000, 12).ok();
     }
 }
 
@@ -1325,7 +1332,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 } else {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
                     if let Some(s) = gc::net::global().server {
-                        s.log_checksum_response(tick as u32, checksum as u32, frame.current_slot());
+                        s.log_checksum_response(tick as u32, checksum as u32, frame.current_slot()).ok();
                     }
                     crate::lle::nemsg::release(response);
                 }

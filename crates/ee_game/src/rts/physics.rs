@@ -186,7 +186,8 @@ pub(crate) mod rust {
         }
     }
     pub fn sim_communications_tick(server: ServerId) {
-        server.sim_communications_tick()
+        // (a freed server has no tick to send)
+        server.sim_communications_tick().ok();
     }
     // EE-SIM installs this once when dumping ticks or checking finite values.
     pub(crate) static AFTER_TICK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();

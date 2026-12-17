@@ -8,9 +8,9 @@ use crate::net::client::*;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
-use crate::net::handles::Table;
+use crate::net::handles::{NetError, Table};
 use crate::net::native;
-use crate::net::qhost::{FileAccess, FileError, FileH, Msg, QHost, Wait, WaitAny};
+use crate::net::qhost::{FileAccess, FileError, FileH, Msg, QHost, Wait, WaitAny, ERROR_ALREADY_EXISTS};
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -316,7 +316,7 @@ impl ClientHost for ClFfiHost {
 }
 
 /// A handle to the lock-step client (`NESynchronousClient`): never null, never reused. A freed client's calls do
-/// nothing and answer zeros.
+/// nothing: its reads answer `None` and its operations [`NetError::Gone`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ClientId(NonZeroUsize);
 
@@ -351,6 +351,11 @@ impl ClientId {
         CLIENTS.get(self.0)
     }
 
+    /// An operation on the live client: [`NetError::Gone`] (nothing done) when there is none.
+    fn op(self, f: impl FnOnce(&Client<ClFfiHost>)) -> Result<(), NetError> {
+        self.live().map(|client| f(&client)).ok_or(NetError::Gone)
+    }
+
     /// Bind to this exact transport: a later client never receives local input meant for this one.
     pub fn downgrade(self) -> Weak<Client<ClFfiHost>> {
         self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
@@ -363,98 +368,91 @@ impl ClientId {
         }
     }
 
-    pub fn main_thread(self) -> u32 {
-        self.live().map_or(0, |client| client.main_thread())
+    pub fn main_thread(self) -> Option<u32> {
+        self.live().map(|client| client.main_thread())
     }
-    pub fn receive_thread(self) -> u32 {
-        self.live().map_or(0, |client| client.receive_thread())
+    pub fn receive_thread(self) -> Option<u32> {
+        self.live().map(|client| client.receive_thread())
     }
-    pub fn lag_thread(self) -> u32 {
-        self.live().map_or(0, |client| client.lag_thread())
+    pub fn lag_thread(self) -> Option<u32> {
+        self.live().map(|client| client.lag_thread())
     }
-    pub fn playback_thread(self) -> u32 {
-        self.live().map_or(0, |client| client.playback_thread())
+    pub fn playback_thread(self) -> Option<u32> {
+        self.live().map(|client| client.playback_thread())
     }
-    pub fn start_threads(self) {
-        if let Some(client) = self.live() {
-            client.start_threads(self.raw());
+    pub fn start_threads(self) -> Result<(), NetError> {
+        self.op(|client| client.start_threads(self.raw()))
+    }
+    pub fn stop_threads(self) -> Result<(), NetError> {
+        self.op(|client| client.stop_threads())
+    }
+    pub fn send_start_connect_message(self, msg: usize) -> Result<(), NetError> {
+        self.op(|client| client.send_start_connect_message(msg))
+    }
+    /// `Connect`: the plug-in's status as [`NetError::Engine`] when it failed.
+    pub fn connect_text(self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.connect(name, host, address))
+    }
+    /// `Disconnect`: [`NetError::NotConnected`] with no connection open, else the close's status.
+    pub fn disconnect(self) -> Result<(), NetError> {
+        match self.live().ok_or(NetError::Gone)?.disconnect() {
+            ERROR_ALREADY_EXISTS => Err(NetError::NotConnected),
+            code => NetError::check(code),
         }
     }
-    pub fn stop_threads(self) {
-        if let Some(client) = self.live() {
-            client.stop_threads();
+    /// `GetDetectedGame(index)`: the game's name, host and address, or the plug-in's status (past the last).
+    pub fn detected_game(self, index: u32) -> Result<DetectedGameInfo, NetError> {
+        match self.live().ok_or(NetError::Gone)?.detected_game(index) {
+            (_, Some(game)) => Ok(game),
+            (code, None) => Err(NetError::Engine(code)),
         }
     }
-    pub fn send_start_connect_message(self, msg: usize) {
-        if let Some(client) = self.live() {
-            client.send_start_connect_message(msg);
-        }
+    pub fn detected_game_count(self) -> Option<u32> {
+        self.live().map(|client| client.detected_game_count())
     }
-    pub fn connect_text(self, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
-        self.live().map_or(0, |client| client.connect(name, host, address))
+    /// `SearchForGame`: the plug-in's status as [`NetError::Engine`] when it failed.
+    pub fn search_for_game(self, start: bool) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.search_for_game(start))
     }
-    pub fn disconnect(self) -> i32 {
-        self.live().map_or(0, |client| client.disconnect())
+    /// `ProcessUserInput`: [`NetError::Engine`] for an input throttled or not sendable (7) or a failed send.
+    pub fn process_user_input(self, msg: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.process_user_input(msg, player, guaranteed))
     }
-    pub fn detected_game(self, index: u32) -> (i32, Option<DetectedGameInfo>) {
-        self.live().map_or((0, None), |client| client.detected_game(index))
+    pub fn connection(self) -> Option<usize> {
+        self.live().map(|client| client.connection())
     }
-    pub fn detected_game_count(self) -> u32 {
-        self.live().map_or(0, |client| client.detected_game_count())
+    pub fn current_communications_tick(self) -> Option<u32> {
+        self.live().map(|client| client.current_communications_tick())
     }
-    pub fn search_for_game(self, start: bool) -> i32 {
-        self.live().map_or(0, |client| client.search_for_game(start))
+    pub fn set_current_communications_tick(self, tick: u32) -> Result<(), NetError> {
+        self.op(|client| client.set_current_communications_tick(tick))
     }
-    pub fn process_user_input(self, msg: usize, player: u8, guaranteed: bool) -> i32 {
-        self.live().map_or(0, |client| client.process_user_input(msg, player, guaranteed))
+    pub fn current_physics_tick(self) -> Option<u32> {
+        self.live().map(|client| client.current_physics_tick())
     }
-    pub fn connection(self) -> usize {
-        self.live().map_or(0, |client| client.connection())
+    pub fn set_current_physics_tick(self, tick: u32) -> Result<(), NetError> {
+        self.op(|client| client.set_current_physics_tick(tick))
     }
-    pub fn current_communications_tick(self) -> u32 {
-        self.live().map_or(0, |client| client.current_communications_tick())
+    pub fn my_send_to_slot(self) -> Option<u8> {
+        self.live().map(|client| client.my_send_to_slot())
     }
-    pub fn set_current_communications_tick(self, tick: u32) {
-        if let Some(client) = self.live() {
-            client.set_current_communications_tick(tick);
-        }
+    pub fn set_my_send_to_slot(self, slot: u8) -> Result<(), NetError> {
+        self.op(|client| client.set_my_send_to_slot(slot))
     }
-    pub fn current_physics_tick(self) -> u32 {
-        self.live().map_or(0, |client| client.current_physics_tick())
+    pub fn num_connection_trys(self) -> Option<u32> {
+        self.live().map(|client| client.num_connection_trys())
     }
-    pub fn set_current_physics_tick(self, tick: u32) {
-        if let Some(client) = self.live() {
-            client.set_current_physics_tick(tick);
-        }
+    pub fn set_max_num_connection_trys(self, max: u32) -> Result<(), NetError> {
+        self.op(|client| client.set_max_num_connection_trys(max))
     }
-    pub fn my_send_to_slot(self) -> u8 {
-        self.live().map_or(0, |client| client.my_send_to_slot())
+    pub fn record_playback_mode(self) -> Option<u8> {
+        self.live().map(|client| client.record_playback_mode())
     }
-    pub fn set_my_send_to_slot(self, slot: u8) {
-        if let Some(client) = self.live() {
-            client.set_my_send_to_slot(slot);
-        }
+    pub fn set_slow_playback(self) -> Result<(), NetError> {
+        self.op(|client| client.rec().set_slow_playback())
     }
-    pub fn num_connection_trys(self) -> u32 {
-        self.live().map_or(0, |client| client.num_connection_trys())
-    }
-    pub fn set_max_num_connection_trys(self, max: u32) {
-        if let Some(client) = self.live() {
-            client.set_max_num_connection_trys(max);
-        }
-    }
-    pub fn record_playback_mode(self) -> u8 {
-        self.live().map_or(1, |client| client.record_playback_mode())
-    }
-    pub fn set_slow_playback(self) {
-        if let Some(client) = self.live() {
-            client.rec().set_slow_playback();
-        }
-    }
-    pub fn set_normal_playback(self) {
-        if let Some(client) = self.live() {
-            client.rec().set_normal_playback();
-        }
+    pub fn set_normal_playback(self) -> Result<(), NetError> {
+        self.op(|client| client.rec().set_normal_playback())
     }
 }
 
@@ -577,6 +575,40 @@ mod tests {
         let queue = Arc::new(QueueLog::default());
         let q = QueueAdapter { services: Box::new(queue.clone()), io: io() };
         (ClFfiHost { services: Box::new(log.clone()), q, protocol: AtomicUsize::new(0) }, log, queue)
+    }
+
+    /// A handle that names no client (never made; a freed entry reads the same, `handles.rs`): reads `None`,
+    /// operations [`NetError::Gone`], nothing done.
+    #[test]
+    fn a_never_made_client_is_gone() {
+        assert!(ClientId::from_raw(0).is_none());
+        let gone = ClientId::from_raw(usize::MAX).unwrap();
+        assert_eq!(gone.main_thread(), None);
+        assert_eq!(gone.receive_thread(), None);
+        assert_eq!(gone.connect_text(b"n", b"EEService", b""), Err(NetError::Gone));
+        assert_eq!(gone.disconnect(), Err(NetError::Gone));
+        assert_eq!(gone.detected_game(0), Err(NetError::Gone));
+        assert_eq!(gone.detected_game_count(), None);
+        assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
+        assert_eq!(gone.process_user_input(5, 0, true), Err(NetError::Gone));
+        assert_eq!(gone.connection(), None);
+        assert_eq!(gone.current_communications_tick(), None);
+        assert_eq!(gone.current_physics_tick(), None);
+        assert_eq!(gone.my_send_to_slot(), None);
+        assert_eq!(gone.num_connection_trys(), None);
+        assert_eq!(gone.record_playback_mode(), None);
+        assert!(gone.downgrade().upgrade().is_none());
+        assert_eq!(gone.start_threads(), Err(NetError::Gone));
+        assert_eq!(gone.stop_threads(), Err(NetError::Gone));
+        assert_eq!(gone.send_start_connect_message(5), Err(NetError::Gone));
+        assert_eq!(gone.set_current_communications_tick(1), Err(NetError::Gone));
+        assert_eq!(gone.set_current_physics_tick(1), Err(NetError::Gone));
+        assert_eq!(gone.set_my_send_to_slot(1), Err(NetError::Gone));
+        assert_eq!(gone.set_max_num_connection_trys(1), Err(NetError::Gone));
+        assert_eq!(gone.set_slow_playback(), Err(NetError::Gone));
+        assert_eq!(gone.set_normal_playback(), Err(NetError::Gone));
+        gone.free();
+        assert_eq!(NetError::Gone.code(), 3);
     }
 
     /// Every game call reaches the game once, in the client's order, with its arguments; every answer (status codes

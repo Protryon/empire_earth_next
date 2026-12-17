@@ -495,7 +495,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(super::records::g_fields().mCurrentPlayer as i64),
             ],
         );
-        super::net::global().local_input(response, MSG_SLOT_SERVER);
+        super::net::global().local_input(response, MSG_SLOT_SERVER).ok();
     }
 }
 
@@ -518,7 +518,7 @@ fn load_or_save_game(m: P) {
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         if let Some(s) = super::net::global().server {
-            s.log_response(response);
+            s.log_response(response).ok();
         }
     } else {
         crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
@@ -828,9 +828,9 @@ pub fn msg_world_act(
             md::physics_set_slow_playback(slow);
             if let Some(client) = super::net::global().client {
                 if slow {
-                    client.set_slow_playback();
+                    client.set_slow_playback().ok();
                 } else {
-                    client.set_normal_playback();
+                    client.set_normal_playback().ok();
                 }
             }
         }
@@ -882,12 +882,12 @@ pub fn msg_world_act(
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.mLoadState = 0);
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
             if let Some(s) = super::net::global().server {
-                s.clear_send_to_slot_array();
+                s.clear_send_to_slot_array().ok();
             }
         }
         WorldCommand::LoadResponses { count } => {
@@ -896,7 +896,7 @@ pub fn msg_world_act(
         WorldCommand::SendToSlot { player, index } => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
             if let Some(server) = super::net::global().server {
-                server.set_send_to_slot_for_player(player as u8, to as u8);
+                server.set_send_to_slot_for_player(player as u8, to as u8).ok();
             }
         }
         WorldCommand::AllLoaded => {
@@ -909,7 +909,7 @@ pub fn msg_world_act(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
