@@ -639,9 +639,7 @@ struct Entry {
 }
 
 fn zero_head() -> EeGfxFillUnit {
-    // SAFETY: a plain record of numbers
-    let mut h: EeGfxFillUnit = unsafe { std::mem::zeroed() };
-    h.transformation = GeTransformation::default();
+    let mut h = EeGfxFillUnit::default();
     h.transformation.m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     h.player_color = [1.0; 3];
     h.tint_color = [1.0; 3];
