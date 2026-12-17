@@ -4,7 +4,6 @@
 //! "New Music.txt" override and shared per-epoch songs.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -13,7 +12,7 @@ use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::ustring::UString;
 use ee_data::db_tables::media;
-use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
+use ee_data::media::{EeDataMediaUse, MediaLock};
 use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
@@ -54,9 +53,9 @@ use ee_sim::geom::collision::CollisionStore;
 /// entire operation, including callbacks which replace the active table.
 fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
     if load {
-        ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(row, &row.collision), || {}, false)
+        ee_data::media::acquire(&row.usage, &RustMediaLock, || graphic_load_step(row, &row.collision), || {}, false)
     } else {
-        ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(row));
+        ee_data::media::release(&row.usage, &RustMediaLock, || graphic_unload_step(row));
         0
     }
 }
@@ -138,7 +137,7 @@ impl EeGameMusicObject {
         // the media table's use count reads only the code (0: loaded)
         ee_data::media::acquire(
             &self.usage,
-            &rust_media_lock(),
+            &RustMediaLock,
             || match load(&self.filename) {
                 Ok(id) => {
                     self.score_id.store(id, Ordering::Release);
@@ -162,7 +161,7 @@ impl EeGameMusicObject {
     /// The last use unloads the score; a busy conductor keeps that use for the retry.
     fn unload_with(&self, unload: impl FnOnce(i32) -> Result<(), ConductorError>) -> Result<(), ConductorError> {
         let mut result = Ok(());
-        ee_data::media::release(&self.usage, &rust_media_lock(), || {
+        ee_data::media::release(&self.usage, &RustMediaLock, || {
             result = unload(self.score_id());
             if result == Err(ConductorError::Busy) {
                 return false;
@@ -373,7 +372,7 @@ impl Sound {
     fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> i32 {
         ee_data::media::acquire(
             &self.usage,
-            &rust_media_lock(),
+            &RustMediaLock,
             || if self.load_sample(load).is_some() { 0 } else { 9 },
             || {},
             false,
@@ -381,7 +380,7 @@ impl Sound {
     }
 
     fn unload_with(&self, unload: impl FnOnce(u32)) {
-        ee_data::media::release(&self.usage, &rust_media_lock(), || {
+        ee_data::media::release(&self.usage, &RustMediaLock, || {
             unload(self.sample());
             self.sample.store(0, Ordering::Release);
             true
@@ -505,16 +504,19 @@ impl RecursiveLock {
 
 static RUST_LOCK: RecursiveLock = RecursiveLock::new();
 
-fn rust_lock_enter(_lock: *mut c_void) {
-    RUST_LOCK.enter();
-}
+/// [`RUST_LOCK`] as the use count's lock.
+struct RustMediaLock;
 
-fn rust_lock_leave(_lock: *mut c_void) {
-    RUST_LOCK.leave();
-}
-
-fn rust_media_lock() -> EeDataMediaLock {
-    EeDataMediaLock { lock: std::ptr::null_mut(), enter: rust_lock_enter, leave: rust_lock_leave, sleep: lock_sleep }
+impl MediaLock for RustMediaLock {
+    fn enter(&self) {
+        RUST_LOCK.enter();
+    }
+    fn leave(&self) {
+        RUST_LOCK.leave();
+    }
+    fn sleep(&self) {
+        lock_sleep();
+    }
 }
 
 // ---- EEGraphicObject

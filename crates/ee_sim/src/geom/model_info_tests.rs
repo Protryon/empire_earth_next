@@ -32,7 +32,7 @@ pub(crate) fn sample() -> (CemModel, Vec<(u32, i32)>) {
         frames: vec![frame(0, Some(1.5), &[1.0, 2.0, 3.0], 0.0, &[0.0, 0.0, 0.0, 1.0, 1.0, 0.5])],
         ..CemModel::default()
     };
-    let refused = CemModel { result: 1, ..CemModel::default() };
+    let refused = CemModel::refused();
     let root = CemModel {
         counts: Some(Counts { polygon: 2, vertex: 3, tag_point: 2, material: 3, frame: 3, sub_model: 3, lod: 2 }),
         name: b"tank".to_vec(),
