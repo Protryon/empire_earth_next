@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 201, 2026-12-17. Simulation checkpoint `674a0de3fd`. Fetch `origin/rust`
+Round 204, 2026-12-17. Simulation checkpoint `bd0dd65d4d`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -166,6 +166,7 @@ removed from the count before measuring round 65.
 | 194–196 (`44af244513`) | 0 | 0 | 0 | 0 | 0 |
 | 197–198 (`ac137a48e1`) | 0 | 0 | 0 | 0 | 0 |
 | 199–201 (`674a0de3fd`) | 0 | 0 | 0 | 0 | 0 |
+| 202–204 (`bd0dd65d4d`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -630,6 +631,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 194–196 | 19 | 41 | 60 | 1,109 |
 | 197–198 | 19 | 41 | 60 | 1,107 |
 | 199–201 | 18 | 38 | 56 | 1,109 |
+| 202–204 | 17 | 38 | 55 | 1,109 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1502,6 +1504,23 @@ Strike's unset attribute now use the live behavior. The compiler reports
 188 UnitStep sites and five reads and eight writes through WorldStore.
 These families overlap the remaining work and should be tracked separately.
 
+## Rounds 202–204
+
+All 5,314 linked campaign effects in the 26-file sample now have
+standalone selector paths. Runtime validation remains essential. The
+[coverage audit](ee-sim-scenario-coverage.md) distinguishes 507 creation
+candidates from 598 linked creations. Surface ships, aircraft, transports
+and flare transfers have new fixtures. Object orders, cinematic starts and
+immediate plague and leprosy actions use installed inputs.
+
+Standalone Lua seats can inspect terrain, workers and storage and submit
+gather and drop-off orders. Batch admission rejects orphan message fields
+before consuming daylight or tick debt. Full match saves retain unload and
+exploration orders, group path ownership, player modifiers and canceled
+cinematic timers. The compiler reports 187 UnitStep acquisitions, five
+WorldStore reads and seven writes. The separate caster lookup moved into
+asset preparation. Retirement still releases the world for visible output.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1562,6 +1581,10 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 202–204 evidence.** Linux Rust gate passed with 9,501 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, path restore and eight save/load comparisons passed for round 204. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 199–201 evidence.** Linux Rust gate passed with 9,476 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 201. All 12 seed-2 profiles passed, matching 662 C++
 golden digests. All 451 unbaselined streams shared with round 159

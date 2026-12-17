@@ -706,6 +706,7 @@ pub struct UpgradeRequest(Order);
 #[derive(Debug, PartialEq)]
 enum Order {
     CastUnit { player: u64, index: i32 },
+    UnloadCast { caster: u64, index: usize, buttons: bool },
     Begin { source: MediaSource, player: u64, request: Request, preload: bool },
     Destroy(crate::ids::StatsHandle),
     Replace(crate::ids::StatsHandle, MediaSlot, u64),
@@ -719,6 +720,13 @@ impl UpgradeRequest {
 
     pub(crate) fn cast_unit(player: u64, index: i32) -> Self {
         Self(Order::CastUnit { player, index })
+    }
+
+    /// No sound or graphic preceded this unload, so the first unit slot
+    /// selects the caster’s player. A button pass retains the player, not
+    /// the current upgrade.
+    pub(crate) fn unload_cast(caster: u64, index: usize, buttons: bool) -> Self {
+        Self(Order::UnloadCast { caster, index, buttons })
     }
 
     pub fn slot(player: u64, index: usize, request: Request) -> Self {
@@ -755,6 +763,14 @@ impl UpgradeRequest {
     fn prepare(self, world: &mut crate::World) -> (Option<MediaJob>, Option<Self>) {
         let mut buttons = None;
         let (session, stage) = match self.0 {
+            Order::UnloadCast { caster, index, buttons: has_buttons } => {
+                let player = crate::tech::calamity_record::media_player(world, caster);
+                if has_buttons {
+                    buttons = Some(Self::slot(player, index, Request::UnloadButtons));
+                }
+                let opened = MediaSource::Slot(index).bind(world, player);
+                (opened.session, Stage::Begin(Request::Unload))
+            }
             Order::CastUnit { player, index } => {
                 // Only a live cast warns. Resolve the same slot before any
                 // wait or I/O, even when no player warning log is installed.
@@ -1300,6 +1316,34 @@ mod tests {
         w.player_by_handle_mut(owner).unwrap().objects.upgrades[0] = new;
         assert_eq!(MediaSource::Slot(0).bind(&w, owner).session.unwrap().upgrade.raw_u64(), new);
         assert_eq!(MediaSource::Handle(running.upgrade).bind(&w, owner).session.unwrap().upgrade.raw_u64(), old);
+    }
+
+    #[test]
+    fn silent_cast_unload_preserves_the_player_but_rebinds_the_button_slot() {
+        use crate::{
+            ids::PlayerId,
+            world::{Player, Unit, UnitClassUpgrade},
+        };
+        let mut world = crate::World::new();
+        let first = PlayerId::new(1).unwrap();
+        let second = PlayerId::new(2).unwrap();
+        world.set_player(first, Box::new(Player::new()));
+        world.set_player(second, Box::new(Player::new()));
+        let player = world.player_handle(first);
+        let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(first);
+        let before = world.register_upgrade(UnitClassUpgrade::new(None));
+        let after = world.register_upgrade(UnitClassUpgrade::new(None));
+        world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![before];
+        let (job, buttons) = UpgradeRequest::unload_cast(caster, 0, true).prepare(&mut world);
+        assert_eq!(job.unwrap().cursor.upgrade.raw_u64(), before);
+        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
+        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = after;
+        let (button_job, more) = buttons.unwrap().prepare(&mut world);
+        let button = button_job.unwrap().cursor;
+        assert_eq!((button.player, button.upgrade.raw_u64()), (player, after));
+        assert!(more.is_none());
+        assert!(UpgradeRequest::unload_cast(caster, 0, false).prepare(&mut world).1.is_none());
     }
 
     #[test]

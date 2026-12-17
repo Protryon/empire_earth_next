@@ -284,7 +284,22 @@ impl MediaRequest {
 
     #[track_caller]
     pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
-        owner.update(|world| self.queue(world));
+        let _ = self.submit_with_caster(owner, None);
+    }
+
+    /// If this is the first unload request, sample the caster before the
+    /// consumer can transfer it. Later requests use the selected player.
+    #[track_caller]
+    pub(crate) fn submit_with_caster(
+        self,
+        owner: &dyn super::game_hooks::GameWorld,
+        caster: Option<u64>,
+    ) -> Option<u64> {
+        owner.update(|world| {
+            let player = caster.map(|caster| crate::tech::calamity_record::media_player(world, caster));
+            self.queue(world);
+            player
+        })
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {

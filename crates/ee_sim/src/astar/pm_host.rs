@@ -215,17 +215,22 @@ pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
 }
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
-fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, h: u64, retain: bool) -> u32 {
+fn unit_id(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    h: u64,
+    binding: Option<super::request::NodeRequests>,
+) -> u32 {
     let (id, missing) = UnitStep::for_owner(owner, h, |step| {
+        if let Some(requests) = binding {
+            requests.apply(step.world);
+        }
         let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
         let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
         #[cfg(not(test))]
-        if retain {
+        if binding.is_some() && h != 0 {
             let mut step = step;
             step.retain();
         }
-        #[cfg(test)]
-        let _ = retain;
         (id, missing)
     });
     missing.emit();
@@ -523,7 +528,7 @@ pub enum PathDelivery<'a> {
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
-    fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32;
+    fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32;
     fn held_unit(&mut self, id: u32) -> u64;
     fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
@@ -537,8 +542,8 @@ pub trait PathUnits {
     fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart>;
 }
 impl PathUnits for PathServices<'_> {
-    fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
-        unit_id(self.owner, unit, retain)
+    fn path_unit_id(&mut self, unit: u64, binding: Option<super::request::NodeRequests>) -> u32 {
+        unit_id(self.owner, unit, binding)
     }
     fn held_unit(&mut self, id: u32) -> u64 {
         UnitStep::for_owner(self.owner, StepUnit::Held(id), |step| step.handle)

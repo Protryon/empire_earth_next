@@ -315,7 +315,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         state: &mut super::run_state::EeScenarioRunState,
         task: super::group_orders::GroupTask,
     ) -> Option<crate::units::goal_spec::PendingGoal> {
-        task.install(self.world, state)
+        task.install(self.world, state, self.offline.is_some())
     }
 
     pub(super) fn prepare_task(
@@ -1272,7 +1272,7 @@ impl ScenarioEdit<'_, '_> {
         // Only a skipped target can continue under the same borrow. Every
         // issued order, including a rejected one, crosses the delivery boundary.
         loop {
-            match scan.step(self.world, state, kind)? {
+            match scan.step(self.world, state, kind, self.offline)? {
                 CastStep::Skip if matches!(scan, CastScan::At { .. }) => return None,
                 CastStep::Skip => {}
                 CastStep::Issued(admission) => return Some(admission),

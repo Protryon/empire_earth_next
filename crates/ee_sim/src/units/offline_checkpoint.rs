@@ -182,34 +182,22 @@ impl Server {
         if store.shared().clock.saved().mAreaEffectsClock.to_bits() != phase {
             return Err("inconsistent area clock");
         }
-        let (weather, handles) = if let Some((manager, limit)) = weather {
-            let (schedule, handles) = if groups.is_some() {
-                StormSchedule::restore_checkpoint_with_requests(store, manager, limit, routes)
+        let weather = if let Some((manager, limit)) = weather {
+            let schedule = if let Some(groups) = groups {
+                StormSchedule::restore_with_groups(store, manager, limit, routes, groups)
                     .map_err(|_| "invalid mixed group queue")?
             } else {
-                (
-                    StormSchedule::restore_checkpoint(store, manager, limit, routes)
-                        .map_err(|_| "invalid weather archive")?,
-                    Default::default(),
-                )
+                StormSchedule::restore_checkpoint(store, manager, limit, routes)
+                    .map_err(|_| "invalid weather archive")?
             };
-            (Some(WeatherManager::Installed { manager, schedule }), handles)
+            Some(WeatherManager::Installed { manager, schedule })
         } else {
-            let handles = graph
-                .map(|bytes| StormSchedule::restore_group_queue(store, bytes, routes))
-                .transpose()
-                .map_err(|_| "invalid group path queue")?
-                .unwrap_or_default();
-            (deadline.map(|deadline| WeatherManager::ClockOnly { deadline }), handles)
-        };
-        if let Some(groups) = groups {
-            if let Err(error) = store.update(|w| groups.install(w, &handles)) {
-                for h in handles.into_values() {
-                    crate::astar::request::cancel_and_release(store, h);
-                }
-                return Err(error);
+            if let Some(groups) = groups {
+                StormSchedule::restore_group_queue(store, graph.expect("group continuation"), routes, groups)
+                    .map_err(|_| "invalid group path queue")?;
             }
-        }
+            deadline.map(|deadline| WeatherManager::ClockOnly { deadline })
+        };
         Ok(Self { cursor, time_of_day, yaw, weather })
     }
 }
@@ -223,21 +211,51 @@ use crate::{
 
 const ROUND: &[u8] = b"EERN\x01";
 const ROUND_DIALOG: &[u8] = b"EERN\x02";
+const ROUND_CINEMATIC: &[u8] = b"EERN\x03";
+
+// The game archive omits mHasRun. Only checkpoints between cancellation
+// (or partial trigger execution) and queue cleanup need this supplement.
+const ROUND_TIMERS: &[u8] = b"EERN\x04";
 
 pub(super) fn has_round_header(bytes: &[u8]) -> bool {
-    bytes.starts_with(ROUND) || bytes.starts_with(ROUND_DIALOG)
+    bytes.starts_with(ROUND)
+        || bytes.starts_with(ROUND_DIALOG)
+        || bytes.starts_with(ROUND_CINEMATIC)
+        || bytes.starts_with(ROUND_TIMERS)
 }
 
 impl OfflineRound {
     /// Preserve the victory rules and trigger timing alongside the game's
     /// manager payload. The destination assigns a fresh manager ID.
     pub fn checkpoint(&self, world: &mut World) -> Result<Vec<u8>, &'static str> {
-        if !self.time_of_day.is_finite() || !self.speed.is_finite() {
+        let speed = self.current_speed(world);
+        if !self.time_of_day.is_finite() || !speed.is_finite() {
             return Err("nonfinite round timing");
         }
         let victory = self.victory;
         let dialog = world.scenario().dialog_checkpoint(victory.manager).ok_or("invalid round manager")?;
-        let mut out = if dialog == [0, 0] { ROUND } else { ROUND_DIALOG }.to_vec();
+        // The manager's game codec omits the cinematic start time and
+        // pending exit. Save them with the header's original speed.
+        let state = world.scenario().manager(victory.manager).ok_or("invalid round manager")?;
+        let timing = state
+            .speed_before_cinematic
+            .map(|previous| (previous, state.fields.mCinematicStartTime, state.fields.mIsEndingCinematic));
+        let header = if state.timed.entries.iter().any(|entry| entry.mHasRun) {
+            ROUND_TIMERS
+        } else if timing.is_some() {
+            ROUND_CINEMATIC
+        } else if dialog != [0, 0] {
+            ROUND_DIALOG
+        } else {
+            ROUND
+        };
+        let mut out = header.to_vec();
+        if header == ROUND_TIMERS {
+            out.push(timing.is_some() as u8);
+            let count = u32::try_from(state.timed.entries.len()).map_err(|_| "too many round timers")?;
+            out.extend(count.to_le_bytes());
+            out.extend(state.timed.entries.iter().map(|entry| entry.mHasRun as u8));
+        }
         out.extend([
             victory.enabled as u8,
             victory.cinematic as u8,
@@ -247,11 +265,19 @@ impl OfflineRound {
         out.extend(victory.wonders.to_le_bytes());
         out.extend(self.difficulty.to_le_bytes());
         out.extend(self.time_of_day.to_le_bytes());
-        out.extend(self.speed.to_le_bytes());
-        if dialog != [0, 0] {
+        out.extend(speed.to_le_bytes());
+        if header != ROUND {
             for word in dialog {
                 out.extend(word.to_le_bytes());
             }
+        }
+        if let Some((previous, start, ending)) = timing {
+            if !victory.cinematic || speed <= 0. || !previous.is_finite() || previous <= 0. || !start.is_finite() {
+                return Err("invalid cinematic timing");
+            }
+            out.extend(previous.to_le_bytes());
+            out.extend(start.to_le_bytes());
+            out.push(ending as u8);
         }
         let manager = manager_save_bytes(world.scenario_mut(), victory.manager).map_err(|_| "invalid round manager")?;
         put_bytes(&mut out, &manager)?;
@@ -261,10 +287,22 @@ impl OfflineRound {
     /// Install into a world with its roster already restored. Validate the
     /// complete header before allocating a new manager or any child entries.
     pub fn restore(world: &mut World, bytes: &[u8]) -> Result<Self, &'static str> {
-        let (mut input, has_dialog) = if let Some(body) = bytes.strip_prefix(ROUND_DIALOG) {
-            (Reader(body), true)
+        let mut timer_flags = None;
+        let (mut input, has_dialog, has_timing) = if let Some(body) = bytes.strip_prefix(ROUND_TIMERS) {
+            let mut input = Reader(body);
+            let [timing] = input.read()?;
+            let flags = input.bytes()?;
+            if timing > 1 || !flags.contains(&1) || flags.iter().any(|&flag| flag > 1) {
+                return Err("invalid round timer flags");
+            }
+            timer_flags = Some(flags);
+            (input, true, timing == 1)
+        } else if let Some(body) = bytes.strip_prefix(ROUND_CINEMATIC) {
+            (Reader(body), true, true)
+        } else if let Some(body) = bytes.strip_prefix(ROUND_DIALOG) {
+            (Reader(body), true, false)
         } else {
-            (Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?), false)
+            (Reader(bytes.strip_prefix(ROUND).ok_or("unknown round checkpoint")?), false, false)
         };
         let [enabled, cinematic, scenario, slot] = input.read()?;
         let local = if slot == u8::MAX {
@@ -278,12 +316,39 @@ impl OfflineRound {
         let speed = f32::from_le_bytes(input.read()?);
         let dialog =
             if has_dialog { [u64::from_le_bytes(input.read()?), u64::from_le_bytes(input.read()?)] } else { [0, 0] };
+        let timing = if has_timing {
+            let previous = f32::from_le_bytes(input.read()?);
+            let start = f32::from_le_bytes(input.read()?);
+            let [ending] = input.read()?;
+            if cinematic != 1
+                || speed <= 0.
+                || !previous.is_finite()
+                || previous <= 0.
+                || !start.is_finite()
+                || ending > 1
+            {
+                return Err("invalid cinematic timing");
+            }
+            Some((previous, start, ending != 0))
+        } else {
+            None
+        };
         let payload = input.bytes()?;
         if !input.0.is_empty() || (enabled | cinematic | scenario) > 1 || !time_of_day.is_finite() || !speed.is_finite()
         {
             return Err("invalid round checkpoint");
         }
-        let manager = world.scenario_mut().restore_round_manager(payload, dialog)?;
+        let manager = world.scenario_mut().restore_round_manager(payload, dialog, timer_flags)?;
+        if let Some((previous, start, ending)) = timing {
+            let state = world.scenario_mut().manager_mut(manager).expect("restored manager");
+            state.speed_before_cinematic = Some(previous);
+            state.fields.mCinematicStartTime = start;
+            state.fields.mIsEndingCinematic = ending;
+            if ending && timer_flags.is_none() {
+                // Older cinematic checkpoints already shifted ordinary timers.
+                state.timed.end_cinematic(0);
+            }
+        }
         let victory = OfflineVictory {
             manager,
             enabled: enabled != 0,
