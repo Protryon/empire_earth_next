@@ -1809,6 +1809,30 @@ pub mod game {
         }
 
         pub fn advance(self, world: &mut crate::World) -> ControlFlow<Constructed, ConstructionPause> {
+            self.advance_at(world, None)
+        }
+
+        /// The candidate has no registration callbacks. Its newly created groups
+        /// cannot contain running orders, selection members or viewed units.
+        /// Do not silently skip any other delivery boundary.
+        pub(crate) fn stage_native(self, world: &mut crate::World, difficulty: u32) -> Result<u64, &'static str> {
+            let Continue(ConstructionPause { callback: ResetCallback::Groups(handle), kind, named }) =
+                self.advance_at(world, Some(difficulty))
+            else {
+                return Err("unexpected native registration phase");
+            };
+            let next = Self { phase: ResetPhase::Records(handle), kind, named };
+            match next.advance_at(world, Some(difficulty)) {
+                Break(done) => Ok(done.player),
+                Continue(_) => Err("native registration requires external delivery"),
+            }
+        }
+
+        fn advance_at(
+            self,
+            world: &mut crate::World,
+            difficulty: Option<u32>,
+        ) -> ControlFlow<Constructed, ConstructionPause> {
             let Self { phase, kind, named } = self;
             let pause = |callback| Continue(ConstructionPause { callback, kind, named });
             let (player, mut effects) = match phase {
@@ -1839,7 +1863,11 @@ pub mod game {
             FinishReset { handle: player, target: ResetTarget::Controller(kind), bind_tree: named }.finish(world);
             let mut warnings = crate::ai::personality::Warnings::default();
             if kind == NewKind::Computer {
-                crate::cp::player_game::construct_in(world, player, &mut warnings);
+                if let Some(level) = difficulty {
+                    crate::cp::player_game::construct_at_difficulty(world, player, &mut warnings, level);
+                } else {
+                    crate::cp::player_game::construct_in(world, player, &mut warnings);
+                }
             }
             Break(Constructed { player, warnings })
         }

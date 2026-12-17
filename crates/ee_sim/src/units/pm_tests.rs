@@ -44,8 +44,6 @@ struct World {
     /// tiles that exist (x, y) -> (terrain, units on it)
     tiles: BTreeMap<(i32, i32), (i32, Vec<u64>)>,
     blocked: Vec<u64>,
-    randoms: Vec<f32>,
-    draws: u32,
     notes: Vec<(u32, u32, usize)>,
     trampled: Vec<(u64, u64)>,
     gate_walk: Option<(u64, Vec<u64>)>,
@@ -148,15 +146,6 @@ impl World {
 }
 
 impl PmHost for World {
-    fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
-        let original = self.location(obj);
-        let class = self.class(obj);
-        let pose = crate::units::pm_ground::collapse_pose(original, class.unit_type, step, epsilon, || {
-            self.draws += 1;
-            self.randoms.remove(0)
-        });
-        (pose, class.category == CATEGORY_GATE)
-    }
     fn noting(&mut self) -> bool {
         true
     }
@@ -460,10 +449,6 @@ impl PmHost for World {
         self.u(obj).cx.mOrientation = orientation;
         self.routed.push(obj);
     }
-    fn collapse(&mut self, obj: u64, transform: &GeTransformation, _gate: bool) -> Option<[u64; 2]> {
-        self.set_location(obj, transform);
-        None
-    }
 }
 
 /// a tile's mock pointer (never 0)
@@ -737,7 +722,7 @@ fn a_land_unit_without_a_waypoint_stays() {
     w.floor_tiles(0, 20, 0, 20);
     let a = w.add(at(10.5, 10.5, 0.0, 0.0), 0.5);
     let view = w.view_of(a);
-    step0(&mut w.ctx(), Kind::Land, view);
+    step_action(&mut w.ctx(), Kind::Land, view, ModelWork::Advance);
     assert_eq!(w.u(a).transformations, 0);
     assert_eq!(w.u(a).cx.mVelocity, 0.0);
 }
@@ -864,23 +849,62 @@ fn overlapping_units_push_each_other_and_a_large_enemy_tramples() {
 
 #[test]
 fn a_collapsing_building_draws_twice_and_sinks() {
-    let mut w = World::new();
-    let b = w.add(at(7.5, 8.5, 0.2, 0.0), 2.0);
-    w.u(b).class.unit_type = 0x10;
-    w.randoms = vec![0.25, 0.75];
-    w.u(b).cx.mCurrentPhysicsAction = 2;
-    let view = w.view_of(b);
-    step_action(
-        &mut w.ctx(),
-        Kind::Building,
-        view,
-        StepInputs { action: 2, ..Default::default() }.work(Kind::Building),
-    );
-    assert_eq!(w.draws, 2);
-    let l = w.u(b).location;
-    assert_eq!(l.x().to_bits(), (7.5f32 + (0.5 - 0.25) * 0.01).to_bits());
-    assert_eq!(l.y().to_bits(), ((0.5f32 - 0.75) * 0.01 + 8.5).to_bits());
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.set_standalone_rate(40, 1.);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(id).unwrap().physical_model.location = at(7.5, 8.5, 0.2, 0.);
+    let expected = ee_base::random::RandomStream::default();
+    expected.set_seed(world.shared.random.seed());
+    let StepStart::Collapse(part) = StepStart::prepare(UnitStep::for_tick(&mut world, handle), Kind::Building, 2)
+    else {
+        panic!("expected collapse")
+    };
+    assert_eq!(world.shared.random.seed(), expected.seed());
+    let [dx, dy] = [expected.generate(), expected.generate()];
+    let part = part.draw();
+    assert_eq!(world.shared.random.seed(), expected.seed());
+    assert!(part.commit(&mut world).is_none());
+    let l = world.units().get(id).unwrap().physical_model.location;
+    assert_eq!(l.x().to_bits(), (7.5f32 + (0.5 - dx) * 0.01).to_bits());
+    assert_eq!(l.y().to_bits(), ((0.5f32 - dy) * 0.01 + 8.5).to_bits());
     assert_eq!(l.z().to_bits(), (0.2f32 - 0.025 * 0.13).to_bits());
+}
+
+#[test]
+fn collapse_freezes_the_tick_but_reads_each_successive_gate_part_after_the_previous_draws() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.set_standalone_rate(40, 1.);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = CATEGORY_GATE;
+    let key = crate::ids::ClassId::new(2);
+    world.unit_classes_mut().insert(key, class);
+    let [(first, handle), (middle, _), (last, _)] = [(); 3].map(|_| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.unit.mUnitClass = Some(key);
+        u.physical_model.location = at(1.5, 1.5, 1., 0.);
+        world.units_mut().insert(u, false)
+    });
+    world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(middle);
+    world.units_mut().get_mut(middle).unwrap().complex.mPreviousPart = Some(first);
+    world.units_mut().get_mut(middle).unwrap().complex.mNextPart = Some(last);
+    world.units_mut().get_mut(last).unwrap().complex.mPreviousPart = Some(middle);
+    let StepStart::Collapse(part) = StepStart::prepare(UnitStep::for_tick(&mut world, handle), Kind::Building, 2)
+    else {
+        panic!("expected collapse")
+    };
+    let head = part.draw();
+    // A draw observer can change the clock and the next part's position.
+    world.set_standalone_rate(20, 1.);
+    world.units_mut().get_mut(middle).unwrap().physical_model.location.m[2][3] = 2.;
+    let carrier = head.commit(&mut world).unwrap().draw();
+    world.units_mut().get_mut(last).unwrap().physical_model.location.m[2][3] = 3.;
+    let tail = carrier.commit(&mut world).unwrap().draw();
+    assert!(tail.commit(&mut world).is_none());
+    for (id, z) in [(first, 1.), (middle, 2.), (last, 3.)] {
+        assert_eq!(world.units().get(id).unwrap().physical_model.location.z(), z - 0.025 * 0.13);
+    }
 }
 
 #[test]

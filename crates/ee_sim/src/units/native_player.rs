@@ -4,6 +4,7 @@ use crate::{
     ids::{ClassId, PlayerId, SavedUnitId},
     units::{
         improvement::LEVELS,
+        player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
         player_save,
         save_prim::{self, NativeFields},
         uc_class::ClassRows,
@@ -61,6 +62,17 @@ pub struct NativeUpgrade {
     /// The live loader recomputes this when applying levels against the
     /// improvement table. Keep the original here for validation.
     pub saved_cost: i32,
+}
+
+impl NativeUpgrade {
+    pub(super) fn check_levels(&self, max_purchases: i32) -> Result<(), &'static str> {
+        // CanImprove permits buying at level == mMaxLevel. A saved record
+        // includes the last purchase, e.g. Tower with max 1 and range level 2.
+        if self.levels.iter().any(|&level| level < 1 || level - 1 > max_purchases.max(0)) {
+            return Err("invalid native upgrade level");
+        }
+        Ok(())
+    }
 }
 
 pub struct NativePlayer {
@@ -182,19 +194,39 @@ impl NativePlayer {
         })
     }
 
+    // Unit-by-ID walks bucket.count links from its first member. Bucket
+    // runs may occur in any order but a run cannot reappear after another.
+    pub(super) fn check_chain(&self, order: &[SavedUnitId]) -> Result<BTreeSet<SavedUnitId>, &'static str> {
+        if order.len() != self.unit_count as usize {
+            return Err("unit roster mismatch");
+        }
+        let mut seen = BTreeSet::new();
+        let mut used = [false; EE_UNITS_PLAYER_UNIT_BUCKETS];
+        let mut previous = None;
+        for &id in order {
+            if id.player() != Some(self.player) {
+                return Err("unit roster mismatch");
+            }
+            if !seen.insert(id) {
+                return Err("duplicate unit ID");
+            }
+            let bucket = id.sequence() as usize % used.len();
+            if used[bucket] && previous != Some(bucket) {
+                return Err("split native owner bucket");
+            }
+            used[bucket] = true;
+            previous = Some(bucket);
+        }
+        Ok(seen)
+    }
+
     /// Cross-check the players and world chunks before staging a unit.
     pub fn units<'a>(
         &self,
         roster: &[SavedUnitId],
         catalog: &'a NativeCatalog,
     ) -> Result<NativeBuckets<'a>, &'static str> {
-        if roster.len() != self.unit_count as usize || roster.iter().any(|id| id.player() != Some(self.player)) {
-            return Err("unit roster mismatch");
-        }
-        let remaining: BTreeSet<_> = roster.iter().copied().collect();
-        if remaining.len() != roster.len() {
-            return Err("duplicate unit ID");
-        }
+        let remaining = self.check_chain(roster)?;
         Ok(NativeBuckets { catalog, remaining, bucket: 0, left: 0 })
     }
 }
@@ -352,6 +384,30 @@ mod tests {
         assert_eq!(base.resource_amount, 421);
         assert_eq!(buckets.read_base(&mut input).unwrap(), None);
         assert_eq!(input, &[1]);
+    }
+
+    #[test]
+    fn last_legal_upgrade_is_one_past_the_purchase_limit() {
+        let mut upgrade = NativeUpgrade { name: Vec::new(), levels: [1; LEVELS], saved_cost: 2 };
+        assert!(upgrade.check_levels(0).is_ok());
+        upgrade.levels[11] = 2;
+        assert!(upgrade.check_levels(1).is_ok());
+        assert!(upgrade.check_levels(0).is_err());
+        for value in [i32::MIN, 0, 3, i32::MAX] {
+            upgrade.levels[11] = value;
+            assert!(upgrade.check_levels(1).is_err());
+        }
+    }
+
+    #[test]
+    fn owner_order_requires_contiguous_buckets_and_unique_ids() {
+        let mut player = NativePlayer::read(&mut prefix().as_slice(), &catalog()).unwrap();
+        player.unit_count = 3;
+        let id = |seq| SavedUnitId::from_parts(player.player, seq);
+        assert!(player.check_chain(&[id(2), id(130), id(1)]).is_ok());
+        assert_eq!(player.check_chain(&[id(2), id(1), id(130)]).unwrap_err(), "split native owner bucket");
+        assert_eq!(player.check_chain(&[id(2), id(2), id(1)]).unwrap_err(), "duplicate unit ID");
+        assert_eq!(player.check_chain(&[id(2), id(130), SavedUnitId::new(1)]).unwrap_err(), "unit roster mismatch");
     }
 
     #[test]

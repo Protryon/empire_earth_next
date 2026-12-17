@@ -55,7 +55,6 @@ pub struct EeGfxEffect2DHost<'a> {
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, location: Ge3DPoint, frame: u32, changed: bool, part0: bool),
     /// `gWorld.IsTileBlocked`
     pub tile_blocked: fn(x: i32, y: i32) -> bool,
-    pub icons_step: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> crate::gfx::effect_icons::IconStep,
     /// the ground under a point on a map tile (`GetGroundPoint`; `has` false off the map)
     pub ground_point: fn(at: Ge3DPoint) -> EeGfx2DPoint,
     /// the visible terrain and the unit's tile; its visible rows
@@ -180,9 +179,6 @@ pub trait Effect2DHost {
     }
     fn area_effect(&mut self, _kind: i32, _x: f32, _y: f32, _player: u32) -> bool {
         false
-    }
-    fn icons_step(&mut self) -> crate::gfx::effect_icons::IconStep {
-        crate::gfx::effect_icons::IconStep::Hidden
     }
     fn ground_point(&mut self, _at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
@@ -361,9 +357,6 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
                 .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
                 .is_some()
         })
-    }
-    fn icons_step(&mut self) -> crate::gfx::effect_icons::IconStep {
-        (self.icons_step)(self.call)
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         (self.ground_point)(at)

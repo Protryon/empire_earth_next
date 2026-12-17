@@ -84,7 +84,28 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
 /// Both contexts are Copy with no destructor across a Lua longjmp.
 type StateRef<'a> = Cp<'a, UnitsStateId>;
 
+/// A concrete owner for just the Rust part of a mutating binding.
+/// Release it before result pushes, Lua argument reads or budget checks.
+struct CommandState<'a> {
+    source: StateRef<'a>,
+    script: Option<crate::world::game_hooks::ScriptCommand>,
+}
+
+impl CommandState<'_> {
+    fn state(&self) -> StateRef<'_> {
+        let owner: &dyn crate::world::game_hooks::GameWorld = match &self.script {
+            Some(command) => command,
+            None => self.source.owner,
+        };
+        StateRef { owner, ctx: self.source.ctx }
+    }
+}
+
 impl<'a> StateRef<'a> {
+    fn command(self, token: &WorldRead<'_>) -> CommandState<'a> {
+        CommandState { source: self, script: token.script_command(self.owner) }
+    }
+
     /// Resolve the Lua upvalue once. Further changes target this exact
     /// state generation, even if a callback later replaces the player.
     fn enter(l: LuaCtx<'a>, player: CpHandle, input: BindingInput<'_>) -> (Self, usize) {
@@ -1572,7 +1593,10 @@ fn hold(l: LuaCtx<'_>, input: BindingWorld<'_>, take_it: bool) -> i32 {
     let _work = !take_it && opt_bool(l, 2, c"gather", false);
     let (s, n_ids) = StateRef::with_ids(l, input.player);
     l.charge(COST_CALL + n_ids as i64 * COST_ID);
-    let n = s.update_held(n_ids, take_it, |world, state, k| g.own_in(world, state, state.ids[k])?.unit_id());
+    let n = s
+        .command(g.t)
+        .state()
+        .update_held(n_ids, take_it, |world, state, k| g.own_in(world, state, state.ids[k])?.unit_id());
     l.push_integer(n as i64);
     1
 }
@@ -2305,7 +2329,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let new = new_building(&g, s, unit_type, x, y, before);
     if new != 0 {
         if let Some(c) = g.own(s, new) {
-            take(s, &c);
+            take(s.command(g.t).state(), &c);
         }
     }
     let n = ids_len(s);
@@ -2384,7 +2408,7 @@ fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
     };
     let kind = if garrison { EEMessageID::kMessageLoadGarrison } else { EEMessageID::kMessageLoadTransport };
     run(&g, s, &message(kind, Execution::Selection, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
-    s.update_held(1, true, |_, _, _| Some(into));
+    s.command(g.t).state().update_held(1, true, |_, _, _| Some(into));
     done(l, &g, s, verb, id, before)
 }
 
@@ -3388,7 +3412,7 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"choke_point", Binding::World(more::lua_choke_point)),
     (c"wall_path", Binding::World(more::lua_wall_path)),
     (c"wall_route", Binding::World(more::lua_wall_route)),
-    (c"wall_route_result", Binding::Local(more::lua_wall_route_result)),
+    (c"wall_route_result", Binding::World(more::lua_wall_route_result)),
     (c"wall_line", Binding::Local(more::lua_wall_line)),
     (c"wall_stretches", Binding::World(more::lua_wall_stretches)),
     (c"enemy_near", Binding::World(more::lua_enemy_near)),
@@ -3406,7 +3430,7 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"techs", Binding::World(more::lua_techs)),
     (c"epoch", Binding::World(more::lua_epoch)),
     (c"gatherers", Binding::World(lua_gatherers)),
-    (c"place", Binding::Local(more::lua_place)),
+    (c"place", Binding::World(more::lua_place)),
     (c"site_blocked", Binding::World(more::lua_site_blocked)),
     (c"build_unsafe", Binding::World(more::lua_build_unsafe)),
     (c"request_help", Binding::World(more::lua_request_help)),

@@ -10,6 +10,7 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
@@ -20,14 +21,6 @@ use crate::gfx::effect_state::{
 };
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_ONE, BLEND_ZERO, ZBUFFER_TEST_ONLY};
-
-/// Presentation outcome for one living unit's icon step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IconStep {
-    Retire,
-    Visible,
-    Hidden,
-}
 
 /// The degrees-to-radians factor's first half (0x43fe2c, loaded from memory: `1 / 180`).
 const DEGREES_TO_PI: f32 = 1.0 / 180.0;
@@ -220,19 +213,16 @@ pub fn marching<H: Effect2DHost>(
         }
         // 0xe3e92: an opaque fog-lit icon on the ground at each shown offset on a map tile
         EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
-        // 0xe41ef: 7 when the unit is dead or an area effect is pending (counted down); else shown and turned while
-        // its built unit is the current player's and its type is selected (or ghost units are placed)
+        // 0xe41ef: the simulation settles death and pending effects
+        // before asking us to hide a retiring icon or lay out a survivor.
         EeGfxEffect3DOp::Step => {
-            let step = if g.unit_hit_points <= 0 { IconStep::Retire } else { h.icons_step() };
-            if step == IconStep::Retire {
+            if g.icon == IconFrame::Retire {
                 r.marching.visible = false;
                 return 7;
             }
-            if step == IconStep::Visible {
-                {
-                    lay_out(r, g, h);
-                    r.marching.visible = true;
-                }
+            if g.icon == IconFrame::Visible {
+                lay_out(r, g, h);
+                r.marching.visible = true;
             } else {
                 r.marching.visible = false;
             }

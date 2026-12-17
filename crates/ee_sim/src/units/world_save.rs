@@ -33,6 +33,9 @@ pub use native_header::NativeHeader;
 mod native_complex;
 pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
 
+#[path = "native_queues.rs"]
+mod native_queues;
+
 #[path = "native_player.rs"]
 mod native_player;
 pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
@@ -40,6 +43,12 @@ pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBa
 #[cfg(not(test))]
 #[path = "native_classes.rs"]
 mod native_classes;
+
+#[cfg(not(test))]
+#[path = "native_setup.rs"]
+mod native_setup;
+#[cfg(not(test))]
+pub use native_setup::NativeSetup;
 
 #[path = "native_technology.rs"]
 mod native_technology;
@@ -52,6 +61,9 @@ pub use native_player_state::{NativeGroup, NativePlayerState};
 #[path = "native_computer.rs"]
 mod native_computer;
 pub use native_computer::{NativeComputer, NativePlayers};
+
+#[path = "native_centers.rs"]
+mod native_centers;
 
 #[path = "native_roster.rs"]
 mod native_roster;

@@ -659,11 +659,7 @@ impl ProductionQueue {
                     },
                 };
                 let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
-                if let Some((producer, class)) = super::rec::unit_and_class_in(world, unit) {
-                    let player = super::rec::player_handle_in(world, producer.rts.mPlayer);
-                    let kind = class.map_or(0, |c| c.fields.mUnitType as i32);
-                    super::player_econ::game::refund_in(world, player, super::tech_cases::nd(node), kind, 1.0);
-                }
+                super::cu_body::refund_order(world, unit, node, 1.);
                 if matches!(refund, RefundTarget::Current(_)) {
                     break Outcome::StopResearch(unit);
                 }
@@ -1253,7 +1249,16 @@ pub(super) enum CargoTransfer {
     Relink { old: u64, new: u64 },
 }
 
+/// A building chooses rally orders only after the passenger's final
+/// release. Other callers only need the retained handle or the part link.
+enum TransferEnd<'a> {
+    Plain,
+    CheckPart(u64),
+    Land { yaw: f32, orders: &'a mut super::ucb_release::ReleaseOrders },
+}
+
 enum TransferStep<'a> {
+    Passenger { id: i64, location: &'a [[f32; 4]; 4] },
     StartUnload { index: usize, location: &'a [[f32; 4]; 4] },
     OnGround { passenger: Landing, location: &'a [[f32; 4]; 4] },
     Begin(CargoTransfer),
@@ -1329,11 +1334,11 @@ struct Swap {
 impl CargoTransfer {
     #[cfg(not(test))]
     pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        let previous = match self {
-            Self::Relink { old, .. } => Some(old),
-            _ => None,
+        let end = match self {
+            Self::Relink { old, .. } => TransferEnd::CheckPart(old),
+            _ => TransferEnd::Plain,
         };
-        TransferStep::Begin(self).run(owner, unit, previous).is_some()
+        TransferStep::Begin(self).run(owner, unit, end).is_some()
     }
 
     fn prepare(self, step: &mut UnitStep<'_>) -> TransferStep<'static> {
@@ -1365,9 +1370,14 @@ impl CargoTransfer {
 
 impl<'a> TransferStep<'a> {
     #[cfg(not(test))]
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, previous: Option<u64>) -> Option<u64> {
+    fn run(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        mut end: TransferEnd<'_>,
+    ) -> Option<u64> {
         loop {
-            match UnitStep::for_owner(owner, unit, |step| self.advance(step, previous)) {
+            match UnitStep::for_owner(owner, unit, |step| self.advance(step, &mut end)) {
                 std::ops::ControlFlow::Break(result) => return result,
                 std::ops::ControlFlow::Continue((next, callback)) => {
                     match callback {
@@ -1394,7 +1404,7 @@ impl<'a> TransferStep<'a> {
     fn advance(
         mut self,
         mut step: UnitStep<'_>,
-        previous: Option<u64>,
+        end: &mut TransferEnd<'_>,
     ) -> std::ops::ControlFlow<Option<u64>, (Self, TransferCallback<'a>)> {
         use super::cu_records::FinalRelease;
         use std::ops::ControlFlow;
@@ -1402,6 +1412,14 @@ impl<'a> TransferStep<'a> {
             let (release, next) = match self {
                 Self::Begin(request) => {
                     self = request.prepare(&mut step);
+                    continue;
+                }
+                Self::Passenger { id, location } => {
+                    let slot = Query::PassengerIndex(id).get(step.world, step.handle);
+                    self = match usize::try_from(slot) {
+                        Ok(index) => Self::StartUnload { index, location },
+                        Err(_) => Self::Unloaded(None),
+                    };
                     continue;
                 }
                 Self::StartUnload { index, location } => {
@@ -1483,7 +1501,17 @@ impl<'a> TransferStep<'a> {
                     continue;
                 }
                 Self::ReleaseUnloaded { cargo, retained } => (cargo, Self::Unloaded(retained.then_some(cargo))),
-                Self::Unloaded(retained) => return ControlFlow::Break(retained),
+                Self::Unloaded(retained) => {
+                    if let TransferEnd::Land { yaw, orders } = end {
+                        **orders = super::ucb_release::ReleaseOrders::landed(
+                            step.world,
+                            step.handle,
+                            retained.unwrap_or_default(),
+                            *yaw,
+                        );
+                    }
+                    return ControlFlow::Break(retained);
+                }
                 Self::ReleasePassenger { cargo, swap } => (cargo, Self::ReleaseContainer { cargo, swap }),
                 Self::ReleaseContainer { cargo, swap } => {
                     let carrier = Query::Container.get(step.world, cargo) as u64;
@@ -1517,9 +1545,14 @@ impl<'a> TransferStep<'a> {
                     continue;
                 }
                 Self::Done => {
-                    return ControlFlow::Break(
-                        previous.filter(|&old| Query::PreviousPart.get(step.world, step.handle) as u64 == old),
-                    )
+                    return ControlFlow::Break(match *end {
+                        TransferEnd::CheckPart(old)
+                            if Query::PreviousPart.get(step.world, step.handle) as u64 == old =>
+                        {
+                            Some(old)
+                        }
+                        _ => None,
+                    });
                 }
             };
             if let Some(last) = FinalRelease::take(step.world, release) {
@@ -1540,7 +1573,7 @@ pub(super) fn release_passenger<H: CuHost + ?Sized>(h: &mut H, transport: Option
     TransferStep::Remove { transport, cargo, kind: Removal::Release }.run(
         h.world_owner(),
         transport.unwrap_or(cargo),
-        None,
+        TransferEnd::Plain,
     );
     #[cfg(test)]
     {
@@ -1590,6 +1623,30 @@ fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
 }
 
+#[cfg(not(test))]
+pub(super) fn unload_by_id(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    id: i64,
+    location: &[[f32; 4]; 4],
+) -> u64 {
+    TransferStep::Passenger { id, location }.run(owner, unit, TransferEnd::Plain).unwrap_or_default()
+}
+
+#[cfg(not(test))]
+pub(super) fn release_from_building(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    id: u32,
+    location: &[[f32; 4]; 4],
+    yaw: f32,
+) -> (u64, super::ucb_release::ReleaseOrders) {
+    let mut orders = super::ucb_release::ReleaseOrders::Return;
+    let end = TransferEnd::Land { yaw, orders: &mut orders };
+    let cargo = TransferStep::Passenger { id: i64::from(id), location }.run(owner, unit, end);
+    (cargo.unwrap_or_default(), orders)
+}
+
 /// `UnloadCargoAt(index, location)`: the living cargo placed (an aircraft at cruise altitude unless at an air base),
 /// activated, idle; it leaves the list and its container; the answer is the cargo when something else still
 /// references it, else 0.
@@ -1597,7 +1654,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
     #[cfg(not(test))]
     {
         TransferStep::StartUnload { index: index as u32 as usize, location }
-            .run(h.world_owner(), unit, None)
+            .run(h.world_owner(), unit, TransferEnd::Plain)
             .unwrap_or_default()
     }
     #[cfg(test)]

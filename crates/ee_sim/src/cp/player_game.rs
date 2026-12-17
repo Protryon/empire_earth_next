@@ -227,6 +227,15 @@ fn lobby_difficulty(world: &crate::World) -> u32 {
 /// Install the controller in the same edit as its reset and technology-tree binding.
 pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut crate::ai::personality::Warnings) {
     let difficulty = lobby_difficulty(world);
+    construct_at_difficulty(world, player, warnings, difficulty);
+}
+
+pub(crate) fn construct_at_difficulty(
+    world: &mut crate::World,
+    player: u64,
+    warnings: &mut crate::ai::personality::Warnings,
+    difficulty: u32,
+) {
     let pl = world.player_by_handle_mut(player).expect("registered player");
     let player_id = pl.raw_id();
     let session = pl.ai_session();
@@ -631,6 +640,27 @@ impl PlayerMutation for LoadTown {
         Arc::make_mut(placement).town = self.1;
         Some(placement.clone())
     }
+}
+
+/// The same town and deferred first-tick edits as ComputerArchive::load.
+/// Centres still refer to saved units and must wait for unit resolution.
+#[cfg(not(test))]
+pub(crate) fn stage_current(
+    world: &mut crate::World,
+    player: u64,
+    town: [i32; 2],
+    fields: &EeCpFields,
+    loaded: EeCpLoaded,
+) -> Result<(), &'static str> {
+    let mut snapshot =
+        world.player_by_handle(player).and_then(|p| p.computer()).ok_or("missing native computer")?.fields.clone();
+    if fields.mLists.is_none() || !loaded.favorites_ok || !loaded.running {
+        return Err("incomplete native computer block");
+    }
+    save::overlay_current(&mut snapshot, fields);
+    LoadTown(player, town).apply_in(world).ok_or("missing native computer placement")?;
+    save::LoadedPlayer { player, snapshot, loaded, live: true }.apply_in(world);
+    Ok(())
 }
 
 pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {

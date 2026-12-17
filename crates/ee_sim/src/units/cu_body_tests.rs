@@ -382,6 +382,11 @@ fn start_production_starts_the_first_available_entry() {
 #[test]
 fn aircraft_admission_precedes_the_citizen_draw() {
     let mut host = Mock::default()
+        .answer(Trace::Read(Query::Built), 0, 1)
+        .answer(Trace::Read(Query::Technology(0)), 0, 300)
+        .answer(Trace::ResearchNode, 0, 40)
+        .answer(Trace::NodeAvailable, 40, 1)
+        .answer(Trace::CanProduce, 0, 1)
         .answer(Trace::NodeMakesUnit, 40, 1)
         .answer(Trace::NodeUnitClass, 40, 12)
         .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
@@ -391,10 +396,45 @@ fn aircraft_admission_precedes_the_citizen_draw() {
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::UnsignedType)), 120, UNIT_TYPE_CITIZEN)
         .answer(Trace::Random, 0, bits(0.5))
         .sequence(Trace::Read(Query::AtcCargoRoom(0)), 120, &[3, 4]);
-    assert_eq!(Product::start(&mut host, 1, 40), None);
+    start_production(&mut host, 1);
     assert_eq!(host.count(Trace::Random), 0);
-    assert_eq!(Product::start(&mut host, 1, 40), Some((1.5, true)));
+    assert_eq!(host.count(Trace::PlayEffect), 0);
+    assert_eq!(host.count(Trace::SetRemoveProduction), 0);
+    start_production(&mut host, 1);
     assert_eq!(host.count(Trace::Random), 1);
+    let ops = host.ops();
+    let at = |op| ops.iter().position(|&x| x == op).unwrap();
+    assert!(at(Trace::Random) < at(Trace::PlayEffect));
+    assert!(at(Trace::PlayEffect) < at(Trace::SetProductionTime));
+    assert!(at(Trace::SetProductionTime) < at(Trace::SetRemoveProduction));
+}
+
+#[test]
+fn production_notifications_precede_refunds_and_final_queue_removal() {
+    let mut host = Mock::default()
+        .answer(Trace::Read(Query::Built), 0, 1)
+        .sequence(Trace::Read(Query::Technology(0)), 0, &[300, 301, 301])
+        .sequence(Trace::ResearchNode, 0, &[40, 41, 41])
+        .answer(Trace::NodeAvailable, 41, 1)
+        .answer(Trace::CanProduce, 0, 1);
+    let Some(ProductionPause::Notice(_, refund)) = ProductionPhase::Start.advance(&mut (&mut host, 1)) else {
+        panic!("missing removal notice")
+    };
+    assert_eq!(host.count(Trace::SetRemoveProduction), 1);
+    assert_eq!(host.count(Trace::RefundTechnology), 0);
+    let Some(ProductionPause::Play { technology: 301, time, .. }) = refund.advance(&mut (&mut host, 1)) else {
+        panic!("missing next order")
+    };
+    assert_eq!(host.count(Trace::RefundTechnology), 1);
+    assert_eq!(host.count(Trace::Read(Query::Built)), 2);
+    assert_eq!(host.count(Trace::SetProductionTime), 0);
+    let Some(ProductionPause::Notice(_, remove)) = ProductionPhase::SetTime(time).advance(&mut (&mut host, 1)) else {
+        panic!("missing start notice")
+    };
+    assert_eq!(host.count(Trace::SetProductionTime), 1);
+    assert_eq!(host.count(Trace::SetRemoveProduction), 1);
+    assert!(remove.advance(&mut (&mut host, 1)).is_none());
+    assert_eq!(host.count(Trace::SetRemoveProduction), 2);
 }
 
 #[test]

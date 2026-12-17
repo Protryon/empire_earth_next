@@ -1,0 +1,173 @@
+//! Native controller and technology setup. A staged game deliberately
+//! exposes individual records only. No owner can tick a partially linked
+//! roster while units, group members and AI references are pending.
+use super::{NativeHeader, NativePlayerState, NativePlayers, NativeResearch};
+use crate::{
+    ids::{ClassId, PlayerId, TechTreeId},
+    tech::nodes::EeTechTreeFields,
+    units::{
+        improvement,
+        player_body::{game::Construction, InstallPlayer, NewKind, TreeBinding},
+        player_objects::CivilizationFile,
+        players,
+    },
+    wide_text::WideText,
+    world::{Player, UnitClassUpgrade},
+    World,
+};
+
+#[path = "native_units.rs"]
+mod native_units;
+
+pub struct NativeSetup {
+    world: World,
+    pending: NativePlayers,
+}
+
+impl NativeSetup {
+    pub fn pending(&self) -> &NativePlayers {
+        &self.pending
+    }
+
+    pub fn player(&self, id: PlayerId) -> Option<&Player> {
+        self.world.player(id)
+    }
+
+    pub fn upgrade(&self, id: PlayerId, class: ClassId) -> Option<&UnitClassUpgrade> {
+        self.world.upgrade(*self.player(id)?.objects.upgrades.get(class.index())?)
+    }
+
+    pub fn research(&self, id: PlayerId) -> Option<&EeTechTreeFields> {
+        Some(self.world.tech().tree_fields(self.player(id)?.objects.mTechnologies?))
+    }
+}
+
+impl NativePlayers {
+    /// Consume a fresh class world from NativeCatalog::build_world. Discard
+    /// the whole candidate on error, including any already registered seats.
+    pub fn stage(self, mut world: World, header: &NativeHeader) -> Result<NativeSetup, &'static str> {
+        if world.players().next().is_some()
+            || world.tech().existing_global_tree().is_none()
+            || world.unit_classes().is_empty()
+        {
+            return Err("native players require a fresh class world");
+        }
+        if header.maximum != self.seats.maximum || self.seats.count != self.players.len() {
+            return Err("native setup seat mismatch");
+        }
+        let difficulty = header.options.mDifficulty;
+        let classes = world.unit_classes().iter().count();
+        for (index, (state, computer)) in self.players.iter().enumerate() {
+            let player = &state.staged.player;
+            if player.player.index() != index
+                || player.computer != computer.is_some()
+                || player.upgrades.len() != classes
+            {
+                return Err("native setup player mismatch");
+            }
+            if player.computer
+                && (world.data().cp_behaviors[4].mIndex != 4
+                    || world.data().rules.game_options.difficulties.get(difficulty as usize).is_none())
+            {
+                return Err("missing native controller inputs");
+            }
+            let handle = state.install(&mut world, difficulty)?;
+            if let Some(ai) = computer {
+                crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
+            }
+        }
+        Ok(NativeSetup { world, pending: self })
+    }
+}
+
+impl NativePlayerState {
+    fn install(&self, world: &mut World, difficulty: u32) -> Result<u64, &'static str> {
+        let saved = &self.staged.player;
+        let id = saved.player;
+        let mut player = Box::new(Player::new());
+        player.rts.mSlot = u8::MAX;
+        player.rts.mPlayerID = u32::from(id.raw());
+        player.names.mName = WideText::from_bytes(&saved.name);
+        player.names.mHumanName = WideText::new();
+        player.names.mCivilizationFile = CivilizationFile::allocated();
+        player.statistics.mName = WideText::new();
+        let kind = if saved.computer { NewKind::Computer } else { NewKind::Human };
+        let handle = Construction::new(player, kind, false).stage_native(world, difficulty)?;
+        let (old, tree) = InstallPlayer { slot: Some(id), handle, binding: TreeBinding::Bind }.install(world);
+        if old.is_some() {
+            return Err("duplicate native player");
+        }
+        let player = world.player_mut(id).ok_or("unregistered native player")?;
+        player.rts.mSaveVisMap = saved.save_visibility;
+        player.rts.mSeesAll = saved.sees_all;
+        player.rts.mNextUniqueID = saved.next_unique_id;
+        player.rts.mObserverMode = self.staged.observer;
+        let [red, green, blue] = saved.color;
+        player.objects.mColor.red = red;
+        player.objects.mColor.green = green;
+        player.objects.mColor.blue = blue;
+        player.objects.mShadeColor.red = red * 0.6;
+        player.objects.mShadeColor.green = green * 0.6;
+        player.objects.mShadeColor.blue = blue * 0.6;
+        player.saved = self.saved;
+        player.names.mCivilizationFile.assign_bytes(&self.civilization_file);
+        player.statistics.mName.assign_bytes(&self.statistics_name);
+        player.statistics.mEndTime = self.end_time;
+        player.stats_store.as_mut().clone_from(&self.statistics);
+        players::load_stances(world, handle, self.saved.mEnemies, self.saved.mSendChatMessage);
+        world.goals_mut().set_counter(self.staged.goal_counter);
+
+        for (&class, input) in &saved.upgrades {
+            let link = world
+                .player(id)
+                .and_then(|p| p.objects.upgrades.get(class.index()))
+                .copied()
+                .ok_or("unknown native upgrade class")?;
+            let (upgrade, table, data) = world.upgrade_with_data_mut(link).ok_or("missing native upgrade")?;
+            let classes = upgrade.linked_classes(table);
+            let base = classes.0.ok_or("unbound native upgrade")?;
+            input.check_levels(data.upgrade_by_addr(base.links.mImprovements.raw()).map_or(0, |row| row.mMaxLevel))?;
+            upgrade.name_mut().assign_bytes(&input.name);
+            upgrade.levels = input.levels;
+            // As in Load, discard the saved price and recalculate it using the matched class data.
+            improvement::reapply(&mut improvement::Record { data, classes, upgrade, file: () });
+        }
+        if let Some(research) = &self.research {
+            research.stage(world, tree.ok_or("missing native player tree")?)?;
+        }
+        self.stage_civilization(world)?;
+        Ok(handle)
+    }
+}
+
+impl NativeResearch {
+    fn stage(&self, world: &mut World, tree: TechTreeId) -> Result<(), &'static str> {
+        let store = world.tech_mut();
+        let saved = &self.saved;
+        if saved.sols.len() != store.tree_fields(tree).epochs().len()
+            || saved
+                .researched
+                .iter()
+                .chain(&saved.obsolete)
+                .chain(&saved.editor_obsoleted)
+                .any(|&id| store.tree_get(tree, id).is_none())
+        {
+            return Err("native research catalog mismatch");
+        }
+        for &(index, sol) in &saved.sols {
+            let epoch = store.tree_fields(tree).epoch(i64::from(index)).ok_or("missing native epoch")?;
+            let fields = store.fields_mut(epoch);
+            fields.mCurrentSOL = sol;
+            fields.mIsCountingSOL = false;
+        }
+        let fields = store.tree_fields_mut(tree);
+        fields.mIsLoaded = true;
+        fields.mEpochsBeforeWonders = self.before_wonders;
+        fields.mStartEpoch = self.start;
+        fields.mEndEpoch = self.end;
+        fields.mCurrentEpoch = self.current;
+        // Applying research effects needs the installed units and civilization.
+        fields.mSaved = Some(Box::new(saved.clone()));
+        Ok(())
+    }
+}

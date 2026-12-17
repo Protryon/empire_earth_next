@@ -2,7 +2,7 @@
 //! separated by the platform path separator (as in PATH).
 //! This isolates the native mesh and graph from a running match. The graph
 //! request uses all saved terrain kinds. Texture rules, building images,
-//! unit publication and town installation are outside this fixture.
+//! unit placement and town installation are outside this fixture.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
@@ -69,12 +69,30 @@ struct Catalog {
     families: Vec<u8>,
     sets: Vec<u8>,
     scripts: UnitScripts,
+    powers: Vec<u8>,
+    categories: Vec<u8>,
 }
 
 impl Catalog {
     fn world(&self) -> World {
-        let world =
+        use ee_sim::tech::civ::CivDatabase;
+        let mut world =
             self.objects.build_world(&self.tech, self.data.clone(), &self.families, &self.sets, &self.scripts).unwrap();
+        let price = &self.data.rules.civ_builder.powers_cost;
+        let cost = if price.world_row < 0 {
+            price.long
+        } else {
+            let entry = self.data.world_entry(price.world_row as u32).unwrap();
+            match price.world_value {
+                0 => entry.mFloatValue as i32,
+                1 => entry.mFloatValue2 as i32,
+                2 => entry.mLongValue,
+                _ => entry.mLongValue2 as i32,
+            }
+        };
+        assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), 0);
+        let categories = CivDatabase::categories(cost, &self.data.rules);
+        assert_eq!(categories.install(world.tech_mut(), &self.categories), 0);
         assert_eq!(world.tech().epoch_count(), self.tech.epochs());
         assert_eq!(world.unit_classes().iter().count(), self.objects.class_count());
         assert_eq!(world.unit_classes().sorted_types().len(), self.objects.class_count());
@@ -233,6 +251,80 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             }
         }
         assert!(players.is_empty());
+        assert_eq!(
+            load(chunk, &database.engines).unwrap().stage(World::new(), &directory).err(),
+            Some("native players require a fresh class world")
+        );
+        let setup = all.stage(database.world(), &directory).unwrap().stage_units(&roster).unwrap();
+        for (state, controller) in &setup.pending().players {
+            let input = &state.staged.player;
+            let id = input.player;
+            let player = setup.player(id).unwrap();
+            assert_eq!(player.player_id(), Some(id));
+            assert_eq!(player.is_computer(), controller.is_some());
+            if let Some(ai) = controller {
+                let cp = player.computer().unwrap();
+                assert_eq!(cp.fields.mSeed, i32::from(id.raw() % 10));
+                assert_eq!(cp.fields.mNextAttackTime, ai.fields.mNextAttackTime);
+                assert_eq!(cp.fields.mNextExpansionTime, ai.fields.mNextExpansionTime);
+                assert_eq!(cp.fields.lists().history, ai.fields.lists().history);
+                assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
+                let centers = &cp.fields.lists().centers;
+                assert_eq!(centers.len(), ai.centers.len());
+                for (live, saved) in centers.iter().zip(&ai.centers) {
+                    assert_eq!((live.main, live.active), (saved.main, saved.active));
+                    let mut seen = std::collections::BTreeSet::new();
+                    assert!(live.units.iter().copied().eq(saved.units.iter().copied().filter(|id| seen.insert(*id))));
+                }
+            }
+            assert_eq!(player.rts.mNextUniqueID, input.next_unique_id);
+            assert_eq!(player.rts.mUnitCount, input.unit_count);
+            assert!(setup.owner_order(id).iter().copied().eq(roster.players[id.index()].iter().map(|unit| unit.raw())));
+            for (base, complex) in &state.staged.units {
+                let unit = setup.unit(base.id).unwrap();
+                assert_eq!(unit.rts.mPlayer, Some(id));
+                assert_eq!(unit.unit.mUnitClass, Some(base.class));
+                assert_eq!(unit.rts.mUnitID, base.id.raw());
+                assert_eq!(unit.unit.mHitPoints as u32, base.hit_fraction.to_bits());
+                assert_eq!(unit.unit.mResourceAmount, base.resource_amount);
+                assert_eq!(unit.is_complex_alloc(), complex.is_some());
+                assert!(unit.rts.mInUnitStore);
+                if let Some(cx) = complex {
+                    assert_eq!(unit.pending_load_refs.as_ref(), Some(&cx.refs));
+                    assert_eq!(unit.physical_model.frame, cx.frame);
+                    assert_eq!(unit.goal_queues().len(), cx.queues.len());
+                    for (index, saved) in cx.queues.iter().enumerate() {
+                        let queue = unit.owned_goal_queue(index).unwrap();
+                        assert_eq!(queue.timer, saved.timer);
+                        assert_eq!(queue.goals.len(), saved.goals.len());
+                        assert_eq!(queue.unit, unit.as_handle());
+                    }
+                }
+            }
+            assert_eq!(player.names.mName.bytes(), input.name);
+            assert_eq!(player.stats_store.as_ref(), &state.statistics);
+            assert_eq!(player.saved.mScenarioVariables, input.variables);
+            assert_eq!(player.civilization, state.civilization);
+            assert_eq!(player.names.mCivilizationFile.bytes_vec(), state.civilization_file);
+            assert_eq!(player.saved.mCivilizationChosen, state.saved.mCivilizationChosen);
+            assert_eq!(player.saved.mCivilizationLocked, state.saved.mCivilizationLocked);
+            assert_eq!(player.saved.mCivUpgradesPurchased, state.saved.mCivUpgradesPurchased);
+            assert_eq!(player.fields.mQueued, state.queued);
+            assert_ne!(player.objects.mSelectedGroup.raw(), 0);
+            assert_ne!(player.objects.mActiveGroup.raw(), 0);
+            let tree = setup.research(id).unwrap();
+            let research = state.research.as_ref().unwrap();
+            assert_eq!(tree.mPlayerIndex, i32::from(id.raw()));
+            assert_eq!(tree.mCurrentEpoch, research.current);
+            assert_eq!(tree.mSaved.as_deref(), Some(&research.saved));
+            for (&class, saved) in &input.upgrades {
+                let upgrade = setup.upgrade(id, class).unwrap();
+                assert_eq!(upgrade.class_id(), Some(class));
+                assert_eq!(upgrade.name().bytes(), saved.name);
+                assert_eq!(upgrade.levels(), &saved.levels);
+                assert_eq!(upgrade.total_cost, saved.saved_cost);
+            }
+        }
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
@@ -308,9 +400,17 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         let mut data = SimulationData::default();
         data.install_world_entries(&compile(b"dbworld")).unwrap();
         data.install_class_inputs(&compile(b"dbunitbehavior"), &compile(b"dbupgrade"), &compile(b"dbanimals")).unwrap();
-        let data = Arc::new(data);
+        data.install_computer_inputs(
+            &compile(b"dbcpbehavior"),
+            &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
+        )
+        .unwrap();
         let families = compile(b"dbfamily");
         let sets = compile(b"dbunitset");
+        let powers = compile(b"dbcivpowers");
+        let categories = compile(b"dbcivilization");
+        data.rules.load(&mut content).unwrap();
+        let data = Arc::new(data);
         let mut scripts = UnitScripts::default();
         assert_eq!(
             objects.build_world(&tech, data.clone(), &families, &sets, &scripts).err(),
@@ -335,7 +435,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             objects.build_world(&tech, data.clone(), &families, &bad, &scripts).err(),
             Some("cyclic native unit set")
         );
-        Catalog { objects, tech, engines: manifest.entries, data, families, sets, scripts }
+        Catalog { objects, tech, engines: manifest.entries, data, families, sets, scripts, powers, categories }
     });
     for path in std::env::split_paths(&paths) {
         eprintln!("Checking native mesh and route from {}", path.display());

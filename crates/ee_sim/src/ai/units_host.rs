@@ -86,6 +86,10 @@ pub(super) fn facts(
 ) -> Option<i32> {
     f.reset();
     let g = u.goal_handle();
+    // A goal can run its own unit logic. Finish the entire goal query
+    // before the caller resumes pushing fields onto the Lua stack.
+    let command = (g != 0).then(|| state.command(seat.t));
+    let state = command.as_ref().map_or(state, CommandState::state);
     let call = |op: GoalAction| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
         let r = crate::units::goal_obj::invoke_io_in(state.owner, g, op, (0, 0), &mut io);

@@ -181,7 +181,6 @@ fn world_once() {
                 animation_sound: unused(),
                 effect_visibility: unused(),
                 tile_blocked: unused(),
-                icons_step: unused(),
                 ground_point: unused(),
                 glow_area: unused(),
                 glow_rows: unused(),
@@ -947,11 +946,13 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
         let e = EffectId::new(&MockUnits);
         fx(e, |fx| fx.record.kind = effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
         e.set_position(Ge3DPoint { x: 11.0, y: 12.0, z: 0.0 });
-        let mut h = Host { owner: true, selected, ..Default::default() };
+        let mut h = Host::default();
         h.location.m[0][3] = 25.0;
         h.location.m[1][3] = 35.0;
         let mut x = LogRaster::default();
-        let g = EeGfxGraphicFacts { unit_hit_points: 1, int_param2: 90, tick_time: 125.0, ..Default::default() };
+        use ee_sim::world::effect_store::IconFrame;
+        let icon = if selected { IconFrame::Visible } else { IconFrame::Hidden };
+        let g = EeGfxGraphicFacts { icon, int_param2: 90, tick_time: 125.0, ..Default::default() };
         fx(e, |fx| {
             let r = &mut fx.record;
             let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {

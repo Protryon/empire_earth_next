@@ -86,8 +86,97 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         row(0x21, 625),
         row(0x40, 1500),
         Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+        row(0xf, 0),
+        row(0x10, 0),
     ]);
     (world, units)
+}
+
+fn icon(world: &World, index: u32, unit: u64) -> EffectRequest<'static> {
+    EffectRequest {
+        graphic_effect: world.shared.graphic_effects.get(index) as u64,
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+    }
+}
+
+#[test]
+fn icons_follow_the_swapped_unit_and_consume_counts_only_in_effect_order() {
+    use ee_sim::{app::active::flush_world, world::outputs::UnitSwap};
+    for started in [false, true] {
+        let (mut world, [(old, from), (new, _)]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        let oldest = world.create_effect(icon(&world, 4, from)).handle;
+        let newest = world.create_effect(icon(&world, 5, from)).handle;
+        assert!(!oldest.is_none() && !newest.is_none());
+        let canceled = world.create_effect(icon(&world, 4, from)).handle;
+        world.destroy_effect(canceled);
+        assert!(world.queue_unit_swap(UnitSwap { old, new }));
+        world.units_mut().get_mut(old).unwrap().complex.mNumAreaEffects = 1;
+        world.units_mut().get_mut(new).unwrap().complex.mNumAreaEffects = 1;
+        let store = Arc::new(WorldStore::new(world));
+        flush_world(store.as_ref());
+        let mut server = Server::default();
+        let state = || {
+            store.inspect(|w| {
+                [old, new]
+                    .map(|id| (w.units().get(id).unwrap().complex.mNumAreaEffects, w.units().holders(id).unwrap()))
+            })
+        };
+        assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
+        assert_eq!(state(), [(1, 1), (1, 4)]);
+        store.update(queue_two_ticks);
+        assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+        assert_eq!(state(), [(1, 1), (0, 2)]);
+        // The newest live icon consumed the count and the oldest survived.
+        store.update(|w| w.destroy_effect(oldest));
+        assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+        assert_eq!(state(), [(1, 1), (0, 1)]);
+    }
+}
+
+#[test]
+fn an_icon_checkpoint_rejects_a_second_endpoint_before_adding_any_holders() {
+    let (mut world, [(_, from), _]) = fixture(false);
+    world.start_offline_projectiles();
+    let active = world.create_effect(icon(&world, 4, from)).handle;
+    assert!(!active.is_none());
+    drop(world.take_outputs());
+    let bytes = world.checkpoint_projectiles().unwrap();
+    let mut invalid = bytes.clone();
+    // The target immediately precedes the empty destruction queue.
+    let target = invalid.len() - 8;
+    assert_eq!(invalid[target..target + 4], u32::MAX.to_le_bytes());
+    invalid[target..target + 4].copy_from_slice(&2u32.to_le_bytes());
+    let (mut restored, [(a, _), (b, _)]) = fixture(true);
+    assert!(restored.restore_projectiles(&invalid).is_err());
+    assert_eq!([a, b].map(|id| restored.units().holders(id)), [Some(1), Some(1)]);
+    restored.restore_projectiles(&bytes).unwrap();
+    assert_eq!([a, b].map(|id| restored.units().holders(id)), [Some(2), Some(1)]);
+    assert_eq!(restored.checkpoint_projectiles().unwrap(), bytes);
+}
+
+#[test]
+fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
+    use ee_sim::units::tick_driver::offline::{advance, Inputs};
+    let (mut world, [(a, from), (b, to)]) = fixture(false);
+    let request = EffectRequest {
+        graphic_effect: world.shared.graphic_effects.get(1) as u64,
+        place: EffectPlace::BetweenUnits { from, to },
+    };
+    let shot = world.create_effect(request).handle;
+    let store = Arc::new(WorldStore::new(world));
+    for _ in 0..2 {
+        assert!(advance(&store, Inputs::default()).unwrap().is_none());
+        store.inspect(|world| {
+            assert_eq!(world.shared.random.seed(), 123);
+            assert_eq!(world.saved_physics().mNumTicksDone, 0);
+            assert_eq!([a, b].map(|id| world.units().holders(id).unwrap()), [1, 2]);
+        });
+    }
+    let outputs = store.update(World::take_outputs).unwrap();
+    assert_eq!(outputs, [Output::Effect { request, reserved: Some(shot) }]);
 }
 
 #[test]
@@ -420,6 +509,8 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     seat.objects.mLastUnit = UnitPtrHandle::from_raw(to as usize);
 
     world.start_offline_projectiles();
+    let active_icon = world.create_effect(icon(&world, 5, from)).handle;
+    assert!(!active_icon.is_none());
     for index in [1, 2] {
         world.create_effect(EffectRequest {
             graphic_effect: world.shared.graphic_effects.get(index) as u64,
@@ -431,6 +522,9 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     let mut server = Server::default();
     assert!(server.step(&live, None, Turn::default()).tick.unwrap().is_some());
     live.update(|w| {
+        // An admitted icon survived the first tick. A rebuild before
+        // checkpoint requests its retirement on the following tick.
+        w.units_mut().get_mut(a).unwrap().complex.mNumAreaEffects = 1;
         // The beam follows the target. The shot continues along its initial line.
         w.units_mut().get_mut(b).unwrap().physical_model.location.m[1][3] = 23.;
         assert!(UnitArchive::capture(w).is_err());
@@ -455,7 +549,8 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     assert_eq!(holds(&world), [1, 1]);
     let resumed = Arc::new(WorldStore::new(world));
     let mut restored = archive.restore_turn(&resumed, None).unwrap();
-    assert_eq!(resumed.inspect(holds), [2, 3]);
+    assert_eq!(resumed.inspect(holds), [3, 3]);
+    assert_eq!(resumed.inspect(|w| w.units().get(keys[0]).unwrap().complex.mNumAreaEffects), 1);
     assert_eq!(save(&resumed, &restored, MatchUnits::Roster).unwrap(), bytes);
 
     let finish = |store: &Arc<WorldStore>, server: &mut Server| {
@@ -469,7 +564,10 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
                 _ => None,
             })
             .collect();
-        let roll = store.inspect(|w| w.units().get_by_saved(ids[1]).unwrap().complex.mRoll);
+        let roll = store.inspect(|w| {
+            assert_eq!(w.units().get_by_saved(ids[0]).unwrap().complex.mNumAreaEffects, 0);
+            w.units().get_by_saved(ids[1]).unwrap().complex.mRoll
+        });
         (impacts, roll.to_bits(), store.shared().random.seed())
     };
     let expected = finish(&live, &mut server);
