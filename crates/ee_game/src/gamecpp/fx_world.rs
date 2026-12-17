@@ -14,13 +14,12 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_obj::{
-    ee_gfx_effect_world_set, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
-    EeGfxEffectTick, EeGfxEffectWorld,
+    EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions, EeGfxEffectTick, EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
-use ee_render::gfx::ffi_manager::{ee_gfx_manager_world_set, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
+use ee_render::gfx::ffi_manager::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_sim::world::effect_store::EffectEntry;
 
@@ -239,16 +238,14 @@ pub(crate) fn manager_in(slot: P) -> Option<&'static EeGfxEffectManager> {
     super::records::at_head_mut::<EffectSlot>(slot, 0).as_deref()
 }
 
-/// The slot at `slot` freed, its manager first (`ee_gfx`'s destructor).
-///
-/// # Safety
-/// `slot` is null or a `new_slot` slot, not used again.
+/// The slot at `slot` (null or a `new_slot` slot, not used again) freed, its manager first (`ee_gfx`'s
+/// destructor).
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) unsafe fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
+pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P) {
     if slot == 0 {
         return;
     }
-    // SAFETY: the function's contract
+    // SAFETY: a `new_slot` slot, given up by its holder
     let boxed = unsafe { Box::from_raw(slot as *mut EffectSlot) };
     if let Some(manager) = *boxed {
         manager.free(world);
@@ -316,12 +313,9 @@ pub(crate) fn register_gfx_layout() {
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
     };
-    // SAFETY: the layout, effect world and manager world are registered once, before any effect runs
-    unsafe {
-        ee_gfx_object_layout_set(&layout);
-        ee_gfx_effect_world_set(Box::leak(Box::new(world())));
-        ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
-    }
+    ee_gfx_object_layout_set(&layout);
+    ee_render::gfx::effect_obj::set_world(Box::leak(Box::new(world())));
+    ee_render::gfx::ffi_manager::set_world(Box::leak(Box::new(manager_world())));
 }
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
@@ -425,9 +419,9 @@ fn create(m: Option<&EeGfxEffectManager>, a: &EeGfxEffectArgs, handle: *mut u32)
     let Some(m) = m else { return 0 };
     let (result, made) = crate::sim_world::WorldScope::with_current(|scope| m.create(scope.token(), a));
     if let Some(made) = made {
-        // SAFETY: the caller's handle (null: not wanted)
-        if let Some(out) = unsafe { handle.as_mut() } {
-            *out = made;
+        // the caller's handle (null: not wanted)
+        if !handle.is_null() {
+            *super::records::at_head_mut::<u32>(handle as P, 0) = made;
         }
     }
     result

@@ -180,7 +180,7 @@ fn world_once() {
             },
         }));
         // SAFETY: a leaked world
-        unsafe { ee_gfx_effect_world_set(w) };
+        set_world(w);
     });
 }
 

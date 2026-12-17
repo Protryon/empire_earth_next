@@ -52,7 +52,7 @@ fn world_once() {
             save_minor: 0x100,
         }));
         // SAFETY: a leaked world
-        unsafe { ee_gfx_manager_world_set(w) };
+        set_world(w);
     });
 }
 

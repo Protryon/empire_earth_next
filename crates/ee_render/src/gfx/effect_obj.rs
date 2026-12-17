@@ -298,11 +298,8 @@ pub struct EeGfxEffectAnswers2D {
 static WORLD: AtomicPtr<EeGfxEffectWorld> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Registers the world (once; later registrations replace it: the tests').
-///
-/// # Safety
-/// `world` lives for the rest of the program.
-pub unsafe fn ee_gfx_effect_world_set(world: *const EeGfxEffectWorld) {
-    WORLD.store(world as *mut EeGfxEffectWorld, Ordering::Release);
+pub fn set_world(world: &'static EeGfxEffectWorld) {
+    WORLD.store(std::ptr::from_ref(world).cast_mut(), Ordering::Release);
 }
 
 pub(crate) fn world() -> &'static EeGfxEffectWorld {

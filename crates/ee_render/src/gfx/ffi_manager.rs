@@ -60,11 +60,8 @@ pub struct EeGfxManagerWorld {
 static WORLD: std::sync::atomic::AtomicPtr<EeGfxManagerWorld> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 
 /// Registers the manager's world (once; later registrations replace it: the tests').
-///
-/// # Safety
-/// `world` lives for the rest of the program.
-pub unsafe fn ee_gfx_manager_world_set(world: *const EeGfxManagerWorld) {
-    WORLD.store(world as *mut EeGfxManagerWorld, std::sync::atomic::Ordering::Release);
+pub fn set_world(world: &'static EeGfxManagerWorld) {
+    WORLD.store(std::ptr::from_ref(world).cast_mut(), std::sync::atomic::Ordering::Release);
 }
 
 pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
