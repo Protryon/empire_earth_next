@@ -13,17 +13,20 @@ fn tank() -> CemModel {
         result: Ok(()),
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 1 }),
         name: b"turret_sub".to_vec(),
-        center: vec![0.5, 0.25, 1.0],
+        center: Ge3DPoint::new(0.5, 0.25, 1.0),
         lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
         materials: vec![CemMaterial {
             name: b"sub_mat".to_vec(),
-            values: vec![0, 0, 1, 0, 3],
+            texture_index: 0,
+            lod_ranges: vec![(0, 1)],
+            vertex_start: 0,
+            vertex_count: 3,
             texture_filename: Vec::new(),
         }],
         tag_point_names: Vec::new(),
         frames: vec![
             CemFrame {
-                radius: Some(1.5),
+                radius: 1.5,
                 target: 0,
                 points: vec![
                     Ge3DPoint::new(0.0, 0.0, 0.0),
@@ -33,11 +36,13 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
                 uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.5],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 2.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.5)],
             },
             CemFrame {
-                radius: Some(2.0),
+                radius: 2.0,
                 target: 1,
                 points: vec![
                     Ge3DPoint::new(0.0, 0.0, 0.25),
@@ -47,8 +52,10 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 1.0, 0.0); 3],
                 uvs: vec![[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![0.0, 0.0, 0.25, 1.5, 1.5, 0.75],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 4.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(0.0, 0.0, 0.25), Ge3DPoint::new(1.5, 1.5, 0.75)],
             },
         ],
         sub_models: Vec::new(),
@@ -58,19 +65,33 @@ fn tank() -> CemModel {
         result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 2, frame: 2, sub_model: 1, lod: 2 }),
         name: b"tank_root".to_vec(),
-        center: vec![0.1, 0.2, 0.3],
+        center: Ge3DPoint::new(0.1, 0.2, 0.3),
         lods: vec![
             CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 3] },
             CemPolygons { created: Some(1), indices: vec![0, 1, 3] },
         ],
         materials: vec![
-            CemMaterial { name: b"hull_mat".to_vec(), values: vec![0, 0, 1, 0, 1, 0, 3], texture_filename: Vec::new() },
-            CemMaterial { name: b"trim_mat".to_vec(), values: vec![0, 1, 1, 0, 0, 1, 3], texture_filename: Vec::new() },
+            CemMaterial {
+                name: b"hull_mat".to_vec(),
+                texture_index: 0,
+                lod_ranges: vec![(0, 1), (0, 1)],
+                vertex_start: 0,
+                vertex_count: 3,
+                texture_filename: Vec::new(),
+            },
+            CemMaterial {
+                name: b"trim_mat".to_vec(),
+                texture_index: 0,
+                lod_ranges: vec![(1, 1), (0, 0)],
+                vertex_start: 1,
+                vertex_count: 3,
+                texture_filename: Vec::new(),
+            },
         ],
         tag_point_names: Vec::new(),
         frames: vec![
             CemFrame {
-                radius: Some(3.0),
+                radius: 3.0,
                 target: 0,
                 points: vec![
                     Ge3DPoint::new(-1.0, -1.0, 0.0),
@@ -81,11 +102,13 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 0.0, 1.0); 4],
                 uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.0, -1.0, 0.0, 1.0, 1.0, 0.0],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.0, -1.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.0)],
             },
             CemFrame {
-                radius: Some(3.5),
+                radius: 3.5,
                 target: 1,
                 points: vec![
                     Ge3DPoint::new(-1.2, -1.2, 0.5),
@@ -96,8 +119,10 @@ fn tank() -> CemModel {
                 normals: vec![GeVector::new(0.0, 0.0, 1.0); 4],
                 uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
                 tag_points: Vec::new(),
-                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.2, -1.2, 0.5, 1.2, 1.2, 0.5],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.2, -1.2, 0.5), Ge3DPoint::new(1.2, 1.2, 0.5)],
             },
         ],
         sub_models: vec![child_cem],
@@ -113,21 +138,30 @@ pub(crate) fn hierarchy() -> CemModel {
             tag_point: 0,
             material: 1,
             frame: 1,
-            sub_model: subs.len() as u32,
+            sub_model: subs.len(),
             lod: 1,
         }),
         name: name.to_vec(),
-        center: vec![0.0, 0.0, 0.0],
+        center: Ge3DPoint::new(0.0, 0.0, 0.0),
         lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
-        materials: vec![CemMaterial { name: b"m".to_vec(), values: vec![0, 0, 1, 0, 3], texture_filename: Vec::new() }],
+        materials: vec![CemMaterial {
+            name: b"m".to_vec(),
+            texture_index: 0,
+            lod_ranges: vec![(0, 1)],
+            vertex_start: 0,
+            vertex_count: 3,
+            texture_filename: Vec::new(),
+        }],
         frames: vec![CemFrame {
-            radius: Some(1.0),
+            radius: 1.0,
             target: 0,
             points: vec![Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 0.0, 0.0), Ge3DPoint::new(0.0, 1.0, 0.0)],
             normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
             uvs: vec![[0.0, 0.0]; 3],
-            transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-            bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+            transform: GeTransformation {
+                m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+            },
+            bbox: [Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.0)],
             ..CemFrame::default()
         }],
         sub_models: subs,
@@ -138,22 +172,31 @@ pub(crate) fn hierarchy() -> CemModel {
 
 /// A model whose frame 1 shares frame 0's vertices (and frame 2 a frame past the frames: none).
 fn shared_frames() -> (CemModel, Vec<(u32, i32)>) {
-    let frame = |target: u32, z: f32| CemFrame {
-        radius: Some(1.0),
+    let frame = |target: usize, z: f32| CemFrame {
+        radius: 1.0,
         target,
         points: vec![Ge3DPoint::new(0.0, 0.0, z), Ge3DPoint::new(1.0, 0.0, z), Ge3DPoint::new(0.0, 1.0, z)],
         normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
         uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
-        transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-        bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+        transform: GeTransformation {
+            m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+        },
+        bbox: [Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 1.0, 0.0)],
         ..CemFrame::default()
     };
     let model = CemModel {
         counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 3, sub_model: 0, lod: 1 }),
         name: b"shared".to_vec(),
-        center: vec![0.0, 0.0, 0.0],
+        center: Ge3DPoint::new(0.0, 0.0, 0.0),
         lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
-        materials: vec![CemMaterial { name: b"m".to_vec(), values: vec![0, 0, 1, 0, 3], texture_filename: Vec::new() }],
+        materials: vec![CemMaterial {
+            name: b"m".to_vec(),
+            texture_index: 0,
+            lod_ranges: vec![(0, 1)],
+            vertex_start: 0,
+            vertex_count: 3,
+            texture_filename: Vec::new(),
+        }],
         frames: vec![frame(0, 0.0), frame(2, 0.5)],
         ..CemModel::default()
     };
