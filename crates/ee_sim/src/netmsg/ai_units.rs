@@ -3,11 +3,11 @@
 
 use super::bodies::{
     decode_order, AcceptedImprovement, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, ReplantOrders,
-    Research, SelectedAction, SelectedOrders, View,
+    Research, SelectedAction, SelectedOrders, Simulation, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
-use crate::units::{cu_cargo, player, rec, unit_calls, uu_adapt, uu_body::Replacement, uu_ffi};
+use crate::units::{cu_cargo, rec, uu_adapt, uu_body::Replacement, uu_ffi};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
 
 #[derive(Default)]
@@ -182,12 +182,9 @@ impl Orders {
                 }
             }
             Action::Delete(u, quote) => {
-                if let Some(DeleteRefund { player, node, factor }) = quote {
-                    if let Some(refs) = player::refs_of(owner, player) {
-                        refs.economy(|e| e.refund(owner, node.to_raw(), 0x20, factor));
-                    }
+                for command in UnitCommand::deletion(quote) {
+                    command.apply(owner, u);
                 }
-                unit_calls::game::kill_for(owner, u, true, false, false);
             }
             Action::Replace(request, packed) => {
                 let old = request.unit;

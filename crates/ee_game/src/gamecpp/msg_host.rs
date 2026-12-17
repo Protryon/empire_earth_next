@@ -113,15 +113,6 @@ impl MsgHost for Network<'_> {
     fn game_message(&mut self, message: u64, body: GameMessage) {
         msg_body(self.owner, body, message as P, self.shared);
     }
-    fn refund(&mut self, quote: DeleteRefund) {
-        super::msg_direct::refund_technology(
-            self.owner,
-            quote.player as P,
-            quote.node.to_raw() as P,
-            0x20,
-            quote.factor,
-        );
-    }
     fn player_command(&mut self, player: u64, command: PlayerCommand) {
         msg_player_act(self.owner, command, player as P, &self.shared.recording);
     }
