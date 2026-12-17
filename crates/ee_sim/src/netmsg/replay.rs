@@ -212,7 +212,7 @@ enum Work {
     Selection(super::AcceptedSelection),
     Cheat(crate::app::cheats::CheatPlan),
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
-    Members(super::unit_walk::ReplayOrders),
+    Members(super::unit_walk::Members),
     Group(u64, u64, super::Order),
     Jit(JitWalk, u64),
 }
@@ -245,7 +245,7 @@ impl Work {
                 let record = Record::new(message.kind, &mut message.fields);
                 let mut next = Some(first);
                 while let Some(target) = next {
-                    UnitCommand::Jit.apply(store, target);
+                    let _ = UnitCommand::Jit.apply(store, target);
                     next = store.update(|world| walk.advance(world, &record));
                 }
             }
@@ -310,7 +310,7 @@ impl Message<'_> {
                 return apply_player(world, slot, &record, extra)
             }
             None if super::unit_walk::supported(self.kind) => {
-                return Ok(super::unit_walk::ReplayOrders::begin(world, slot, &record).map(Work::Members));
+                return Ok(super::unit_walk::Members::begin(world, slot, &record).map(Work::Members));
             }
             None => {
                 if let Some(order) = decode_order(&record, self.kind) {
