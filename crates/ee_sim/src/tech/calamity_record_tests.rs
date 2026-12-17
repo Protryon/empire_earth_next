@@ -547,6 +547,7 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
     assert_eq!(cast.head.links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
+    assert!(cast.launch.is_none(), "a casterless quake has no origin to sample");
     // One acquisition and the sound delivery, without a third target edit.
     assert_eq!(owner.0.lock().unwrap().1, 2);
 }
