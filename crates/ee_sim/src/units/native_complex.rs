@@ -7,14 +7,12 @@ use crate::{
         dop_load::{self, EeUnitsLiveState, Restore},
         dop_records::UnitEdit,
         goals::GoalTimer,
+        location::{EeUnitsLocationGoal, GOAL_LOCATION},
+        rust_goal::GoalBase,
         save_prim::{NativeFields, Primitive, SaveIo},
         unit_load::{self, Loader, SavedPose},
         unit_save::EeUnitsUnitSaveIn,
         waypoints::{EeUnitsWaypoint, EeUnitsWaypoints},
-    },
-    units::{
-        location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::GoalBase,
     },
     world::{unit::PendingComplexUnitRefs, unit_fields::EeUnitsComplexUnitFields, Unit},
 };
@@ -227,7 +225,10 @@ impl Loader for Stage<'_> {
         0
     }
     fn path(&mut self) -> i32 {
-        let Ok(closed) = FsFile::read_bool(self) else { return 1 };
+        let mut closed = false;
+        if SaveIo::read_bool(self, &mut closed) != 0 {
+            return 1;
+        }
         let mut pair = [0; 2];
         if ee_base::math::u2d::point_io_long(self, &mut pair, false).is_err() {
             return 1;

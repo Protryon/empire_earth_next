@@ -93,34 +93,34 @@ fn chunks(save: &[u8], catalog: Option<&world_save::NativeCatalog>) -> Native {
     assert!(chain.iter().chain(steps.iter().flatten()).all(|id| ids.contains(id)));
     assert!(!tail.is_empty());
     if let Some(catalog) = catalog {
-        let player = world_save::NativePlayer::read(&mut players, catalog).unwrap();
-        assert_eq!(player.player.index(), 0);
+        let before = players;
+        let owner = ee_sim::ids::PlayerId::new(0).unwrap();
+        let staged =
+            world_save::StagedPlayer::read(&mut players, directory.version, catalog, owner, &roster.players[0])
+                .unwrap();
+        let player = &staged.player;
         assert_eq!(player.upgrades.len(), catalog.class_count());
-        let mut units = player.units(&roster.players[0], catalog).unwrap();
-        let mut staged = 0;
+        assert_eq!(staged.units.len(), player.unit_count as usize);
         let mut complex = 0;
-        while let Some(base) = units.read_base(&mut players).unwrap() {
+        for (base, record) in &staged.units {
             assert!(player.upgrades.contains_key(&base.class));
             assert!(base.hit_fraction.is_finite());
-            if base.complex {
-                let before = players;
-                let record = world_save::NativeComplex::read(&mut players, directory.version)
-                    .unwrap_or_else(|err| panic!("class {} after {staged} units: {err}", base.class.index()));
+            assert_eq!(base.complex, record.is_some());
+            if let Some(record) = record {
                 assert!(record.scale.is_finite());
-                if complex == 0 {
-                    let mut short = &before[..before.len() - players.len() - 1];
-                    let len = short.len();
-                    assert!(world_save::NativeComplex::read(&mut short, directory.version).is_err());
-                    assert_eq!(short.len(), len);
-                }
                 complex += 1;
             }
-            staged += 1;
         }
-        eprintln!("Staged {} upgrades and {staged} units ({complex} complex)", player.upgrades.len());
-        assert_eq!(staged, player.unit_count);
+        eprintln!("Staged {} upgrades and {} units ({complex} complex)", player.upgrades.len(), staged.units.len());
         assert!(complex > 0);
-        assert!(matches!(players.first(), Some(0 | 1)));
+        // The observer, goal counter and technology flag follow all units.
+        // Truncating the final unit must retain the entire player's cursor.
+        let mut short = &before[..before.len() - players.len() - 7];
+        let len = short.len();
+        assert!(
+            world_save::StagedPlayer::read(&mut short, directory.version, catalog, owner, &roster.players[0]).is_err()
+        );
+        assert_eq!(short.len(), len);
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
