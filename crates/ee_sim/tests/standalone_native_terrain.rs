@@ -8,7 +8,7 @@ use ee_sim::{
     app::storm::StormSchedule,
     astar::{
         cm::EeAStarCmRecord,
-        cm_file, pm,
+        pm,
         request::{take_completed, EePathAsgFlags},
     },
     units::{map_save::diamond_rows, tick_driver::offline::TerrainArchive, world_save},
@@ -52,42 +52,48 @@ struct Native {
 }
 
 fn chunks(save: &[u8]) -> Native {
-    // Current port saves start with a variable-length header, followed
-    // by a checksum chunk (0.25x or later). Same marker as savefile.py.
     assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
-    let start = save
-        .windows(12)
-        .position(|b| {
-            b[..4] == [0; 4]
-                && (250..300).contains(&u32::from_le_bytes(b[4..8].try_into().unwrap()))
-                && b[8..] == 1u32.to_le_bytes()
-        })
-        .unwrap();
-    let mut file = buffer(&save[start..]);
+    let mut chunks = &save[4..];
+    let directory = world_save::NativeHeader::read(&mut chunks).unwrap();
+    let mut file = buffer(chunks);
     let mut map = None;
-    let mut terrain = None;
+    let mut seats = None;
+    let mut world = None;
     let mut physics = None;
     let mut weather = None;
-    while terrain.is_none() || map.is_none() || physics.is_none() || weather.is_none() {
+    let mut remaining = directory.tags;
+    while !remaining.is_empty() {
         let mut chunk = Chunk::new();
         chunk.load_from_file(&mut file).unwrap();
+        let index = remaining.iter().position(|&tag| tag == chunk.tag).unwrap();
+        remaining.swap_remove(index);
         match chunk.tag {
             4 => map = chunk.data,
-            7 => {
-                let world = chunk.payload().unwrap().contents();
-                let mut tail = world;
-                let header = world_save::NativeStart::read(&mut tail).unwrap();
-                let at = tail.windows(4).position(|tag| tag == b"CMRG").expect("saved native path regions");
-                let regions = cm_file::load(&mut buffer(&tail[at - 4..])).unwrap();
-                let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
-                terrain = Some((regions, terrain_types(world, side), header));
+            5 => {
+                let mut players = chunk.payload().unwrap().contents();
+                seats = Some(world_save::NativeSeats::read(&mut players).unwrap());
+                assert!(!players.is_empty());
             }
+            7 => world = chunk.data,
             8 => physics = Some(chunk.payload().unwrap().contents().to_vec()),
             12 => weather = Some(chunk.payload().unwrap().contents().to_vec()),
             _ => {}
         }
     }
-    let (regions, types, header) = terrain.unwrap();
+    let seats = seats.unwrap();
+    assert_eq!(seats.maximum, directory.maximum);
+    let world = world.unwrap();
+    let mut tail = world.contents();
+    let header = world_save::NativeStart::read(&mut tail).unwrap();
+    let roster = world_save::NativeRoster::read(&mut tail, directory.version, seats).unwrap();
+    let ids: std::collections::BTreeSet<u32> = roster.players.iter().flatten().map(|id| id.raw()).collect();
+    let world_save::Pending::UnitOrder(chain, steps) = &header.units else { unreachable!() };
+    assert!(!chain.is_empty());
+    assert!(chain.iter().chain(steps.iter().flatten()).all(|id| ids.contains(id)));
+    assert!(!tail.is_empty());
+    let regions = roster.continents;
+    let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
+    let types = terrain_types(world.contents(), side);
     Native { map: map.unwrap(), regions, types, header, physics: physics.unwrap(), weather: weather.unwrap() }
 }
 
