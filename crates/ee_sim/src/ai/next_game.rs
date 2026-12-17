@@ -2704,12 +2704,19 @@ impl MicroError {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-/// Placement uses the player's publication even during reload.
+/// A staged game seat still waits for publication. An admitted standalone
+/// seat uses its own threat and tower history, just like the Lua site query.
 pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [i32; 2]) -> bool {
-    let (_, state) = LiveNext::for_player(world, me);
-    let player = PlayerView::from_world_handle(world, me.0);
-    let published = crate::world::view::WorldPublication::for_player(player).read();
-    published.view().is_some() && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
+    let (slot, state) = LiveNext::for_player(world, me);
+    let Some(roster) = crate::ai::MatchRoster::current(world) else { return false };
+    let admitted = match roster {
+        crate::ai::MatchRoster::Published(_) => {
+            let player = PlayerView::from_world_handle(world, me.0);
+            crate::world::view::WorldPublication::for_player(player).read().view().is_some()
+        }
+        crate::ai::MatchRoster::Installed(_) => roster.player(slot as usize).is_some_and(|p| p.handle() == me.0),
+    };
+    admitted && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }
 
 pub(super) enum SiteTarget {

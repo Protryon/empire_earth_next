@@ -127,7 +127,6 @@ impl PlaceHost for Fake {
             tower_spacing: 1.0,
             center: Some(self.town),
             map_flags: Some(0),
-            class_count: 0x400,
         }
     }
     fn building(&mut self, class: i32) -> Building {
@@ -177,15 +176,6 @@ impl PlaceHost for Fake {
     }
     fn resolve(&mut self, id: u32) -> u64 {
         self.units.iter().position(|u| u.id == id).map_or(0, |i| i as u64 + 1)
-    }
-    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
-        ids.iter()
-            .filter_map(|&id| {
-                let handle = self.resolve(id as u32);
-                let u = self.unit(handle);
-                (u.valid != 0 && u.has_tile != 0).then_some((u.tile, u.tile_size))
-            })
-            .collect()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
@@ -501,18 +491,28 @@ fn placement_rules_keep_trace_ids_and_charge_the_original_radius() {
 fn next_place_search_rings() {
     let mut h = Fake::default();
     let s = EeCpPlacement::default();
+    let request = SiteRequest {
+        class: CP_TYPE_BARRACKS,
+        mode: PlacementMode::Ring,
+        at: [10, 10],
+        first: 0,
+        last: 3,
+        units: &[],
+        site: 0,
+    };
+    let area = SearchArea { size: h.class_size, continent: 1, ..Default::default() };
     // ring 0 is the tile itself (with the margin)
-    let r = next_place_search(&mut h, Some(&s), CP_TYPE_BARRACKS, PlacementMode::Ring, [10, 10], 0, 3, &[], 0);
+    let r = next_place_search(&mut h, &s, request, &area);
     assert_eq!((r.found, r.x, r.y, r.gap), (1, 10, 10, -1));
     // blocked there: the first tile of ring 1 that fits (the top row, left to right)
     h.add(CP_TYPE_HOUSE, [11, 11], false);
-    let r = next_place_search(&mut h, Some(&s), CP_TYPE_BARRACKS, PlacementMode::Ring, [10, 10], 0, 3, &[], 0);
+    let r = next_place_search(&mut h, &s, request, &area);
     assert_eq!(r.found, 1);
     assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [r.x, r.y], 2, true, true, [10, 10]));
     // The Lua entry rejects unknown rules before invoking a search.
     assert_eq!(PlacementMode::from_name(b"unknown"), None);
-    let r = next_place_search(&mut h, None, CP_TYPE_BARRACKS, PlacementMode::Ring, [10, 10], 0, 3, &[], 0);
-    assert_eq!(r.found, 0);
+    let invalid = SiteRequest { first: 4, ..request };
+    assert_eq!(next_place_search(&mut h, &s, invalid, &area), EeCpPlaceResult::MISSING);
 }
 
 #[test]
@@ -520,8 +520,32 @@ fn next_place_adjacent_prefers_the_touching_tile() {
     let mut h = Fake { town: [5, 5], ..Default::default() };
     let s = EeCpPlacement::default();
     let mine = h.add(0x60, [20, 20], false);
-    let id = h.units[mine as usize - 1].id as i64;
-    let r = next_place_search(&mut h, Some(&s), CP_TYPE_SETTLEMENT, PlacementMode::Adjacent, [20, 20], 0, 6, &[id], 0);
+    let info = h.unit(mine);
+    let request = SiteRequest {
+        class: CP_TYPE_SETTLEMENT,
+        mode: PlacementMode::Adjacent,
+        at: [20, 20],
+        first: 0,
+        last: 6,
+        units: &[info.id as i32],
+        site: 0,
+    };
+    let area = SearchArea {
+        size: h.class_size,
+        town: h.town,
+        continent: 1,
+        adjacent: request
+            .units
+            .iter()
+            .map(|&id| {
+                let handle = h.resolve(id as u32);
+                let unit = h.unit(handle);
+                (unit.tile, unit.tile_size)
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let r = next_place_search(&mut h, &s, request, &area);
     assert_eq!(r.found, 1);
     // the nearest gap the margin allows, and of those the one nearest the town
     assert_eq!(r.gap, 1);

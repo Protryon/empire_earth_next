@@ -266,7 +266,6 @@ pub struct Layout {
     pub tower_spacing: f32,
     pub center: Option<Tile>,
     pub map_flags: Option<u32>,
-    pub class_count: u32,
 }
 
 impl Layout {
@@ -352,8 +351,6 @@ pub trait PlaceHost {
     // ---- units and classes
     /// the unit registered under a handle id (`EEUnitHandle::Get`; 0: none)
     fn resolve(&mut self, id: u32) -> u64;
-    /// Valid on-map footprints in request order, including repeated IDs.
-    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)>;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
