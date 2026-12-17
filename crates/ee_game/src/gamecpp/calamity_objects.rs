@@ -84,10 +84,6 @@ fn target_location(c: P) -> Ge3DPoint {
     super::records::cal_links(c).mTargetLocation
 }
 
-fn effect_handle<'a>(c: P) -> &'a mut u32 {
-    &mut super::records::cal_links(c).mEffectHandle.mValue
-}
-
 fn effects(kl: P) -> [P; 4] {
     [
         klass(kl).mGraphicEffect1 as P,
@@ -97,22 +93,6 @@ fn effects(kl: P) -> [P; 4] {
     ]
 }
 
-/// The calamity's player: its caster's, nature's without one.
-fn caster_player(session: &dyn ee_sim::world::game_hooks::GameWorld, caster: P) -> P {
-    session.inspect(|world| {
-        let player = if caster == 0 {
-            ee_sim::ids::PlayerId::new(0)
-        } else {
-            world.units().get_by_handle(caster as u64).and_then(|u| u.rts.mPlayer)
-        };
-        player.map_or(0, |id| world.player_handle(id) as P)
-    })
-}
-
-fn is_none32(id: u32) -> bool {
-    id as u32 == u32::MAX
-}
-
 /// A file's text (the out-of-sync dumps).
 fn puts(file: ee_base::fs::FileHandle, text: &str) {
     crate::gamecpp::write_dump_text(file, text);
@@ -120,33 +100,9 @@ fn puts(file: ee_base::fs::FileHandle, text: &str) {
 
 // ---- EECalamity
 
-/// Before repair a saved calamity owns only its records, with no live
-/// references to units, sounds or loaded class media.
-pub(super) fn empty_calamity() -> ee_sim::world::heads::CalamityHead {
-    use core::ptr::null_mut as null;
-    use ee_sim::tech::calamity_record::{EeCalamityLinks, EeCalamityTail, EeCalamityTile};
-    let mut fields = EeCalamityFields::default();
-    ee_sim::tech::calamity_record::reset(&mut fields);
-    ee_sim::world::heads::CalamityHead {
-        fields,
-        links: EeCalamityLinks {
-            mTargetUnit: null(),
-            mCasterUnit: null(),
-            mClass: null(),
-            mSound: null(),
-            mSecondarySound: null(),
-            mEffectHandle: Default::default(),
-            mRectangle: Default::default(),
-            mTargetLocation: Default::default(),
-            mShakeLocation: Default::default(),
-        },
-        tail: EeCalamityTail { mEffectGeneration: vec![0; 6], mTilePlaceHolder1: EeCalamityTile::default() },
-    }
-}
-
 /// Allocate a blank calamity for deserialization, without loading class assets.
 pub fn blank_calamity() -> P {
-    Box::into_raw(Box::new(empty_calamity())) as P
+    ee_sim::world::heads::CalamityHead::empty().publish()
 }
 
 /// `delete calamity`: the destructor's body, the object freed (Vecs dropped automatically).
@@ -154,20 +110,27 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
     if c == 0 {
         return;
     }
-    calamity_destruct(session, c);
-    // SAFETY: made by `blank_calamity` (the head is the whole object), deleted once
-    drop(super::take_boxed::<ee_sim::world::heads::CalamityHead>(c));
-}
-
-/// `~EECalamity`: the sounds stopped, the class's media unloaded unless it has a caster id but no caster unit, the
-/// units released.
-fn calamity_destruct(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
-    calamity_stop_sound(c, false);
-    calamity_stop_sound(c, true);
-    if is_none32(cal(c).mOriginatingUnitID) || caster(c) != 0 {
-        unload_class_media(session, class_of(c), caster_player(session, caster(c)));
+    use ee_sim::tech::calamity_record::{media_player, Destruction, Release};
+    let mut destruction = Destruction::default();
+    while let Some(step) = destruction.advance(cal(c), super::records::cal_links(c)) {
+        match step {
+            Release::StopSounds => {
+                calamity_stop_sound(c, false);
+                calamity_stop_sound(c, true);
+            }
+            Release::Media { class, caster } => {
+                let player = session.inspect(|world| media_player(world, caster));
+                unload_class_media(session, class, player as P);
+            }
+            Release::Unit(unit) => ee_sim::units::cu_fwd_view::release_unit_ref_in(session, unit),
+            Release::ReleaseSounds => {
+                calamity_release_sound(c, false);
+                calamity_release_sound(c, true);
+            }
+        }
     }
-    calamity_reset(session, c);
+    // Created by CalamityHead::publish or PreparedCast::publish, deleted once.
+    drop(super::take_boxed::<ee_sim::world::heads::CalamityHead>(c));
 }
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
@@ -186,27 +149,6 @@ fn calamity_release_sound(c: P, secondary: bool) {
         crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
     }
     *sound_slot(c, secondary) = core::ptr::null_mut();
-}
-
-/// `Reset`: no class, target or caster (both released), the sounds released, the effect generations and handle
-/// zeroed, the numbers a new calamity's (ee_tech calamity_record.rs reset).
-fn calamity_reset(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
-    super::records::cal_links(c).mClass = core::ptr::null_mut();
-    if target(c) != 0 {
-        super::unit_dereference(session, target(c));
-        super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
-    }
-    if caster(c) != 0 {
-        super::unit_dereference(session, caster(c));
-        super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
-    }
-    for g in super::records::cal_tail(c).mEffectGeneration.iter_mut().take(6) {
-        *g = 0;
-    }
-    calamity_release_sound(c, false);
-    calamity_release_sound(c, true);
-    *effect_handle(c) = 0;
-    ee_sim::tech::calamity_record::reset(cal(c));
 }
 
 /// The C `%6.6f` (width 6, precision 6).
@@ -444,22 +386,13 @@ pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamitySta
             .expect("leased calamity class")
             .handle;
         assert_eq!(class as u64, media.class);
-        let c = blank_calamity();
-        super::records::cal_links(c).mClass = class as *mut _;
-        super::records::cal_links(c).mCasterUnit = std::ptr::with_exposed_provenance_mut(media.caster as usize);
         load_class_media(owner, class, media.player as P, true);
-        let cast = owner.update(std::panic::Location::caller(), |w| media.bind_target(w));
-        *cal(c) = cast.fields;
-        super::records::cal_links(c).mTargetUnit = std::ptr::with_exposed_provenance_mut(cast.target as usize);
-        super::records::cal_links(c).mTargetLocation = cast.at;
-        super::records::cal_tail(c).mTilePlaceHolder1 = cast.tile;
-        if cast.create_helper {
-            let id = contagion_create(owner, klass(class).mFunctor as P, c, cast.target as P);
-            cal(c).mIntPlaceHolder1 = id;
-        }
-        cal(c).mPlayerNumber = cast.player_number();
+        let cast = owner.update(std::panic::Location::caller(), |w| media.bind_target(w)).publish();
+        let c = cast.handle();
+        let helper = cast.helper_target().map(|target| contagion_create(owner, klass(class).mFunctor as P, c, target));
+        cast.initialize(cal(c), helper);
         let started = cap::ee_gamecpp_capture_calamity_start(owner, env, class as *mut c_void, c as *mut c_void, false);
-        if let Some(slot) = cast.register(&env.calamities, c, cal(c), started) {
+        if let Some(slot) = cast.register(&env.calamities, cal(c), started) {
             cap::ee_gamecpp_capture_calamity_save(owner, &env.calamities, c as *mut c_void, slot);
         } else {
             calamity_delete(owner, c);
@@ -865,6 +798,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn special_location_is_active_without_an_output_consumer() {
+        use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
+        let owner = crate::sim_world::WorldCell::isolated();
+        let shared = owner.shared();
+        let env = &shared.environment;
+        let db = &env.calamities;
+        let mut class = Box::<EeCalamityClassFields>::default();
+        class.mClassEnum = 26;
+        let handle = Box::into_raw(class).expose_provenance();
+        let row = GameClass { handle, table: env.graphic_effects().clone() };
+        owner.calamity_classes.install(db, vec![Some(row)]);
+        owner.update(std::panic::Location::caller(), |world| {
+            let mut map = Box::new(ee_sim::world::Map::new(1.0));
+            map.rts.mSize = 1;
+            map.reserve_tiles(1);
+            map.reset_grid(1);
+            map.set_grid_slot(0, 0, Some(0));
+            world.install_map(map);
+            let order = CastOrder { class: 0, caster: u32::MAX, player: 4, target: CastTarget::Location(0, 0) };
+            assert!(order.issue(world));
+            assert_eq!(db.active_count(), 1);
+            assert!(!CastOrder { class: 1, ..order }.issue(world));
+            assert!(world.take_outputs().is_none());
+        });
+        let c = db.active_handle(0).unwrap();
+        assert_eq!(class_of(c), handle);
+        assert_eq!(cal(c).mPlayerNumber, 4);
+        assert_eq!(target_location(c).x, 0.5);
+        calamity_delete(&owner, c);
+        db.remove_active(0);
+        assert_eq!(owner.calamity_classes.unload(db), 1);
+    }
+
+    #[test]
     fn isolated_owners_release_only_their_own_classes() {
         let first = crate::sim_world::WorldCell::isolated();
         let second = crate::sim_world::WorldCell::isolated();
@@ -894,8 +861,6 @@ mod tests {
         assert_eq!(f6(-0.25), "-0.250000");
         assert_eq!(f6(12345.0), "12345.000000");
         assert_eq!(format!("{:08x}", 0x2a_u32), "0000002a");
-        assert!(is_none32(!0));
-        assert!(!is_none32(5));
         assert_eq!(wmax(f32::NAN, 0.0), 0.0);
     }
 
