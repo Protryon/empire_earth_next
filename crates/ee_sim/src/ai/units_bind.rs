@@ -913,22 +913,6 @@ fn passes(
     Some(0)
 }
 
-// Bindings with a known charge or an ID list publish their state at
-// the budget check. Preserve the uncharged Open on a missing game.
-macro_rules! game {
-    ($l:expr, $input:ident, $g:ident) => {
-        let Some($g) = $input.game() else {
-            StateRef::of($l, $input.player);
-            $l.push_nil();
-            return 1;
-        };
-    };
-    ($l:expr, $input:ident, $g:ident, $s:ident) => {
-        game!($l, $input, $g);
-        let $s = StateRef::of($l, $input.player);
-    };
-}
-
 // Preserve the original uncharged Open when a binding has no player.
 macro_rules! actor {
     ($l:expr, $input:ident, $me:ident) => {
@@ -1439,30 +1423,40 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.tile(x, y)`
 fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g);
+    actor!(l, input, me);
     let s = StateRef::charged(l, input.player, COST_TILE);
-    let map = g.world.map();
-    if !is_int(l, 1) || !is_int(l, 2) || map.is_none() {
+    if !is_int(l, 1) || !is_int(l, 2) {
         l.push_nil();
         return 1;
     }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let tile = if x >= 0 && y >= 0 { map.and_then(|m| m.tile(x as i64, y as i64)) } else { None };
-    let Some(tile) = tile else {
+    // The tile and its path regions must describe the same grid. Release
+    // it before allocating the Lua table, even on an unexplored tile.
+    let snapshot = s.read(|world, _| {
+        let map = match input.world {
+            Some(view) => view.map()?,
+            None => crate::world::MapView::from_world(world)?,
+        };
+        let tile = map.tile(i64::from(x), i64::from(y))?;
+        let explored = tile.visibility(me.id() as usize) > 0 || me.sees_all();
+        let details = explored.then(|| {
+            let regions =
+                Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
+            (regions, tile.terrain_type() as i32)
+        });
+        Some((tile_seen(&me, &tile), details))
+    });
+    let Some((visible, details)) = snapshot else {
         l.push_nil();
         return 1;
     };
-    let explored = g.tile_explored(&tile);
     l.create_table(0, 6);
-    set_bool(l, c"explored", explored);
-    set_bool(l, c"visible", g.tile_seen(&tile));
-    if explored {
-        let [land, sea] = s.read(|w, _| {
-            Areas::in_world(w).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))))
-        });
+    set_bool(l, c"explored", details.is_some());
+    set_bool(l, c"visible", visible);
+    if let Some(([land, sea], terrain)) = details {
         set_int(l, c"continent", land);
         set_int(l, c"sea", sea);
-        set_int(l, c"terrain", tile.terrain_type() as i32);
+        set_int(l, c"terrain", terrain);
     }
     1
 }
@@ -1796,11 +1790,12 @@ fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.gatherers()` -> {[resource id] = n}: the own living citizens and boats whose gather goal is that resource
 fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
-    let mut tested: i64 = 0;
-    s.read(|world, _| {
-        for u in g.me.units_in(world) {
+    actor!(l, input, me);
+    let s = StateRef::of(l, input.player);
+    let (tested, len) = s.scan(|world, st| {
+        let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
+        let mut tested: i64 = 0;
+        for u in me.units_in(world) {
             tested += 1;
             let Some(c) = u.complex_unit_in(world) else { continue };
             let k = c.class_in(world).map_or(u64::MAX, |class| class.category());
@@ -1818,16 +1813,12 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 *counts.entry(id).or_insert(0) += 1;
             }
         }
-    });
-    // (the map is a local: a charge over the budget leaks its nodes once, as no Lua error is expected here)
-    let len = counts.len();
-    let pairs: Vec<(i32, i32)> = counts.into_iter().collect();
-    s.with_mut(|st| {
         st.sorted.clear();
-        st.sorted.extend(pairs.iter().map(|&(id, n)| EeAiUnitsSortEntry { key: n as i64, id }));
+        st.sorted.extend(counts.into_iter().map(|(id, n)| EeAiUnitsSortEntry { key: i64::from(n), id }));
+        st.used = true;
+        (tested, st.sorted.len())
     });
-    drop(pairs);
-    charge(l, s, COST_CALL + tested * COST_SCAN + len as i64 * COST_ID);
+    l.charge(scan_cost(tested, len));
     l.create_table(0, len as c_int);
     for k in 0..len {
         let e = s.with(|st| st.sorted[k]);
@@ -2782,12 +2773,12 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
-    let Some(g) = input.game() else { return 0 };
+    let Some(me) = input.actor(l) else { return 0 };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
     let food = l.type_of(3) == LUA_TSTRING && l.str_eq(3, c"food");
     let mut best = None;
     s.read(|world, _| {
-        for u in g.me.units_in(world) {
+        for u in me.units_in(world) {
             let Some(class) = u.class_in(world) else { continue };
             let k = class.unit_type();
             if k != TYPE_TOWN_CENTER && k != TYPE_CAPITOL && k != TYPE_SETTLEMENT && !(food && k == TYPE_GRANARY) {
@@ -3050,8 +3041,8 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    let Some(g) = input.game() else { return 0 };
-    let Some(map) = g.world.map() else { return 0 };
+    let Some(me) = input.actor(l) else { return 0 };
+    let Some(map) = input.order_map_handle(l, s) else { return 0 };
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
@@ -3062,9 +3053,8 @@ fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let published = map.handle();
-    let visibility = (g.me.id() as usize, g.me.sees_all());
-    let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(published, visibility, [x, y], [sea, land], max))
+    let visibility = (me.id() as usize, me.sees_all());
+    let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(map, visibility, [x, y], [sea, land], max))
     else {
         return 0;
     };
