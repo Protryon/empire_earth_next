@@ -40,6 +40,11 @@ const CONNECT_WAIT: Duration = Duration::from_secs(90);
 /// launch reaches it (a client's request before that is sent again, but only after 10 s).
 const DIRECT_JOIN_DELAY: Duration = Duration::from_secs(1);
 
+/// How many times a LAN client connects before it gives up. The host's server forgets the seats it gave when the
+/// host's own connection request arrives, and a client that connected before it is refused or dropped: it connects
+/// again (the relay holds its clients instead, `relay_host::admit_peers`).
+const DIRECT_JOIN_TRIES: u8 = 10;
+
 /// The lobby a game was launched from (where the player leaves it after the game).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
@@ -69,12 +74,15 @@ impl Sockets {
 }
 
 /// A launch being made.
+#[derive(Clone)]
 struct Making {
     game: Id,
     host: bool,
     plan: Plan,
     origin: Origin,
     sockets: Sockets,
+    /// The connects made so far (a LAN client's, [`DIRECT_JOIN_TRIES`]).
+    tries: u8,
 }
 
 /// Where the launch is.
@@ -94,6 +102,8 @@ enum Phase {
         host: bool,
         origin: Origin,
         until: Instant,
+        /// A LAN client's launch, to connect again if the host refuses or drops it.
+        again: Option<Making>,
     },
 }
 
@@ -158,7 +168,14 @@ pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, 
         return;
     };
     let host = launch.peer == HOST_PEER;
-    let making = Making { game: launch.game_id.clone(), host, plan, origin: Origin::Internet, sockets: Sockets::Relay };
+    let making = Making {
+        game: launch.game_id.clone(),
+        host,
+        plan,
+        origin: Origin::Internet,
+        sockets: Sockets::Relay,
+        tries: 0,
+    };
     *phase() = Phase::Opening(making);
     let spawned = std::thread::Builder::new().name("lobby-launch".to_owned()).spawn(move || {
         let result = ee_net::net::relay_host::install(&handle, &launch, RelayOptions::default());
@@ -190,8 +207,14 @@ pub(super) fn begin_direct(launch: DirectLaunch) {
     let at = if host { Instant::now() } else { Instant::now() + DIRECT_JOIN_DELAY };
     let role = if host { "hosting it" } else { "joining the host" };
     eprintln!("lan: the game {} launched; {role} at {address} (game port {})", launch.game_id, ports.0);
-    let making =
-        Making { game: launch.game_id.clone(), host, plan, origin: Origin::Lan, sockets: Sockets::Direct(address) };
+    let making = Making {
+        game: launch.game_id.clone(),
+        host,
+        plan,
+        origin: Origin::Lan,
+        sockets: Sockets::Direct(address),
+        tries: 0,
+    };
     *phase() = Phase::Ready { making, at };
 }
 
@@ -224,7 +247,10 @@ pub(super) fn pump() {
     let mut phase = phase();
     let next = match std::mem::replace(&mut *phase, Phase::Idle) {
         Phase::Ready { making, at } if Instant::now() < at => Phase::Ready { making, at },
-        Phase::Ready { making: Making { game, host, plan, origin, sockets }, .. } => {
+        Phase::Ready { making, .. } => {
+            let again = (!making.host && matches!(making.sockets, Sockets::Direct(_)))
+                .then(|| Making { tries: making.tries + 1, ..making.clone() });
+            let Making { game, host, plan, origin, sockets, .. } = making;
             let role = if host { "host" } else { "client" };
             let over = match sockets {
                 Sockets::Relay => "the relay is open",
@@ -234,13 +260,13 @@ pub(super) fn pump() {
             CONNECTION.store(0, Ordering::Release);
             let made = if host { session::host_game(&plan) } else { session::join_game(&plan, &sockets.address()) };
             if made {
-                Phase::Connecting { game, host, origin, until: Instant::now() + CONNECT_WAIT }
+                Phase::Connecting { game, host, origin, until: Instant::now() + CONNECT_WAIT, again }
             } else {
                 session::abandon();
                 Phase::Failed(format!("the game's {role} session could not be made"))
             }
         }
-        Phase::Connecting { game, host, origin, until } => {
+        Phase::Connecting { game, host, origin, until, again } => {
             let connected = if host { session::all_connected() } else { CONNECTION.load(Ordering::Acquire) == 1 };
             if connected {
                 eprintln!("lobby: everyone is connected; the game starts");
@@ -251,6 +277,14 @@ pub(super) fn pump() {
                     session::abandon();
                     Phase::Failed("the lobby is not running".to_owned())
                 }
+            } else if again
+                .as_ref()
+                .is_some_and(|making| CONNECTION.load(Ordering::Acquire) == 2 && making.tries < DIRECT_JOIN_TRIES)
+            {
+                let making = again.expect("checked above");
+                eprintln!("lobby: the host refused or dropped the connection; connecting again ({})", making.tries + 1);
+                session::abandon();
+                Phase::Ready { making, at: Instant::now() + DIRECT_JOIN_DELAY }
             } else if (!host && CONNECTION.load(Ordering::Acquire) == 2) || Instant::now() > until {
                 session::abandon();
                 let status = match (host, CONNECTION.load(Ordering::Acquire)) {
@@ -260,7 +294,7 @@ pub(super) fn pump() {
                 };
                 Phase::Failed(format!("the players did not connect: {status}"))
             } else {
-                Phase::Connecting { game, host, origin, until }
+                Phase::Connecting { game, host, origin, until, again }
             }
         }
         Phase::Failed(error) => {
