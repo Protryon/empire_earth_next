@@ -1331,7 +1331,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     use crate::ai::next_game::{SiteCheck, SiteTarget};
     let state = StateRef::charged(l, input.player, COST_CALL + 400);
-    let Some(g) = input.game() else {
+    let Some(g) = input.command_seat(l) else {
         return 0;
     };
     let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
@@ -1347,7 +1347,7 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     use crate::ai::next_game::{SiteCheck, SiteTarget};
     let state = StateRef::charged(l, input.player, COST_CALL + 400);
-    let Some(g) = input.game() else {
+    let Some(g) = input.command_seat(l) else {
         return 0;
     };
     if !is_int(l, 1) || !is_int(l, 2) {
