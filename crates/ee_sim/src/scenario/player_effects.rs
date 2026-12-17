@@ -213,7 +213,10 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
 
     fn set_time_of_day_running(&mut self, enabled: bool) {
         if let Some(view) = self.scene.view {
-            view.set_time_of_day_running(enabled);
+            let clock = &self.scene.session().shared.clock;
+            if view.observes_clock(clock) {
+                clock.set_time_of_day_running(enabled);
+            }
         }
     }
 

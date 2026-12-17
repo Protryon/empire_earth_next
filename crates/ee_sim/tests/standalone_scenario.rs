@@ -32,16 +32,16 @@ fn address<T>(record: &T) -> usize {
 
 // The caller retains the boxed header until the store and read token drop.
 fn publish(world: &mut World, header: &Header) -> PublishedWorld {
-    let publication = PublishedWorld {
-        records: WorldRecords {
+    let publication = PublishedWorld::new(
+        WorldRecords {
             object: address(header),
             rts: address(&header.rts),
             fields: address(&header.fields),
             game_options: address(&header.options),
             lobby_options: address(&header.lobby),
         },
-        clock: world.shared.clock.clone(),
-    };
+        &world.shared,
+    );
     GameSession::publish(world, publication.clone());
     publication
 }
@@ -193,8 +193,8 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         let id = world.scenario_mut().new_manager();
         header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
         let publication = publish(&mut world, &header);
-        publication.clock.update(|clock| clock.mGameTime = 200);
-        publication.clock.publish();
+        world.shared.clock.update(|clock| clock.mGameTime = 200);
+        world.shared.clock.publish();
         for slot in 1..=2 {
             let mut player = Box::<Player>::default();
             player.rts.mPlayerID = slot;
@@ -328,16 +328,16 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let published = install(&mut live, 1);
     let staging = install(&mut live, 2);
     header.rts.mMap = std::ptr::with_exposed_provenance_mut(published as usize);
-    let publication = PublishedWorld {
-        records: WorldRecords {
+    let publication = PublishedWorld::new(
+        WorldRecords {
             object: address(header.as_ref()),
             rts: address(&header.rts),
             fields: address(&header.fields),
             game_options: address(&header.options),
             lobby_options: address(&header.lobby),
         },
-        clock: live.shared.clock.clone(),
-    };
+        &live.shared,
+    );
     GameSession::publish(&mut live, publication);
     let live = WorldStore::new(live);
     let offline = WorldStore::default();

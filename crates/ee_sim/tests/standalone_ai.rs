@@ -261,16 +261,16 @@ fn session_with_micro(
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
-        let publication = PublishedWorld {
-            records: WorldRecords {
+        let publication = PublishedWorld::new(
+            WorldRecords {
                 object: address(header),
                 rts: address(&header.rts),
                 fields: address(&header.fields),
                 game_options: address(&header.options),
                 lobby_options: address(&header.lobby),
             },
-            clock: world.shared.clock.clone(),
-        };
+            &world.shared,
+        );
         GameSession::publish(&mut world, publication.clone());
         publication
     });

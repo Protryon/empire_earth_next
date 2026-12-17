@@ -346,8 +346,8 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     let first = super::view_tests::FakeWorld::default();
     let other = super::view_tests::FakeWorld::default();
     let mut owner = crate::World::new();
-    let records = WorldView::fixture(&first).fixture_records();
-    let clock = records.clock.clone();
+    let records = PublishedWorld::new(WorldView::fixture(&first).records, &owner.shared);
+    let clock = owner.shared.clock.clone();
     owner.published_rts = Some(records);
     let publication = WorldPublication::from_world(&owner);
     let token = publication.clone().read();
@@ -357,17 +357,22 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     assert_eq!(view.game_time(), 0);
     clock.publish();
     assert_eq!(view.game_time(), 35);
-    view.set_time_of_day_running(true);
-    assert!(clock.saved().mTimeOfDayRuns);
-    let other = WorldView::fixture(&other).fixture_records();
-    other.clock.update(|s| s.mGameTime = 17);
-    other.clock.publish();
+    let frozen = view.physics().unwrap();
+    let replacement = super::game_hooks::SharedWorld::default();
+    let other = PublishedWorld::new(WorldView::fixture(&other).records, &replacement);
+    replacement.clock.update(|s| s.mGameTime = 17);
+    replacement.clock.publish();
+    assert!(view.observes_clock(&clock));
+    clock.set_time_of_day_running(true);
+    assert!(view.physics().unwrap().mTimeOfDayRuns);
+    assert!(!view.observes_clock(&replacement.clock));
     owner.published_rts = Some(other);
     clock.update(|s| {
         s.mGameTime = 89;
         s.mTickTimeMs = 12;
     });
     assert_eq!(view.tick_ms(), 12);
+    assert_eq!(frozen.mGameTime, 35);
     assert_eq!(publication.read().view().unwrap().game_time(), 89);
     clock.retire();
     assert!(view.physics().is_none());
@@ -1494,7 +1499,15 @@ pub struct WorldRecords {
 #[derive(Clone, Debug)]
 pub struct PublishedWorld {
     pub records: WorldRecords,
-    pub clock: std::sync::Arc<SessionClock>,
+    clock: std::sync::Arc<SessionClock>,
+}
+
+impl PublishedWorld {
+    /// Retaining a header permits observing the clock it was published with.
+    /// Only its session can edit or retire that clock.
+    pub fn new(records: WorldRecords, session: &super::game_hooks::SharedWorld) -> Self {
+        Self { records, clock: session.clock.clone() }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1655,11 +1668,10 @@ impl<'t> WorldView<'t> {
         self.clock?.snapshot()
     }
 
-    pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
-        if let Some(clock) = self.clock {
-            clock.set_time_of_day_running(enabled);
-        }
+    pub(crate) fn observes_clock(&self, clock: &SessionClock) -> bool {
+        self.clock.is_some_and(|bound| std::ptr::eq(bound, clock))
     }
+
     /// `gPhysics->mGameTime` (0 before the physics exists)
     pub fn game_time(&self) -> i64 {
         self.physics().map_or(0, |p| p.mGameTime as i64)

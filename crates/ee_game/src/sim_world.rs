@@ -183,16 +183,16 @@ impl WorldCell {
     pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
         use crate::gamecpp::global_objects::WorldM;
         let object = crate::gamecpp::records::g_world();
-        ee_sim::world::view::PublishedWorld {
-            clock: self.shared.clock.clone(),
-            records: ee_sim::world::view::WorldRecords {
+        ee_sim::world::view::PublishedWorld::new(
+            ee_sim::world::view::WorldRecords {
                 object,
                 rts: object + core::mem::offset_of!(WorldM, rts),
                 fields: object + core::mem::offset_of!(WorldM, fields),
                 game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
                 lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
             },
-        }
+            &self.shared,
+        )
     }
 
     /// Manager repair runs under the destination's existing game lock.

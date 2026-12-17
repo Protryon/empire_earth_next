@@ -270,9 +270,10 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     use crate::combat::store::{EeCombatStoredStats, EeCombatStoredUnit};
     let mut records = crate::World::new();
     let mut header = crate::world::view_tests::FakeWorld::default();
-    let published = crate::world::WorldView::fixture(&header).fixture_records();
-    published.clock.update(|state| state.mTickTimeMs = 400);
-    published.clock.publish();
+    let header_records = crate::world::WorldView::fixture(&header).fixture_records().records;
+    let published = crate::world::view::PublishedWorld::new(header_records, &records.shared);
+    records.shared.clock.update(|state| state.mTickTimeMs = 400);
+    records.shared.clock.publish();
     crate::world::game_hooks::GameSession::publish(&mut records, published);
     let (healer, target) = (0x7_1100u64, 0x7_1200u64);
     records.combat_records.put_unit(EeCombatStoredUnit {
@@ -315,10 +316,11 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));
     // in a cinematic: nothing, the capture still made
     header.fields.mInCinematic = true;
-    let published = crate::world::WorldView::fixture(&header).fixture_records();
-    published.clock.update(|state| state.mTickTimeMs = 400);
-    published.clock.publish();
-    w.session().update(|w| crate::world::game_hooks::GameSession::publish(w, published));
+    let header_records = crate::world::WorldView::fixture(&header).fixture_records().records;
+    w.session().update(|w| {
+        let published = crate::world::view::PublishedWorld::new(header_records, &w.shared);
+        crate::world::game_hooks::GameSession::publish(w, published)
+    });
     work(&mut w, goal, healer);
     assert_eq!(heal_of_for(&w.session, goal).elapsed, 500);
     assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));
