@@ -5,7 +5,7 @@
 //! Completed routes and owned queue timers are portable.
 //! Full archives support movement, attack-ground, attack-unit, healing, gathering,
 //! build/repair, boarding and transport unload orders.
-//! Complete rosters also preserve single-level cargo and off-map passenger records.
+//! Complete rosters also preserve acyclic nested cargo and off-map passenger records.
 //! Local, network and hot-key groups preserve selection order and formation sharing.
 //! Group checkpoints preserve running and pending orders, reservations and
 //! the finished list through the removal pass. Group path requests require
