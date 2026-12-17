@@ -124,7 +124,7 @@ impl Session {
             // The diamond must contain every corner of the volcano footprint.
             map.terrain.create_flat_mesh(7, 7);
             header.rts.mMap = world.install_map(map) as *mut _;
-            spell.mUnitClassIndex = 99; // No disaster unit class in this small roster.
+            spell.mUnitClassIndex = 99; // Absent unless the fixture installs a disaster class.
             spell.mLifeTime = 10.;
             spell.mTickTime = 5000;
             spell.mRadius = 2.;
@@ -1185,12 +1185,16 @@ fn contagion_drops_a_dead_victim_before_the_cast_is_retired() {
 impl Session {
     fn disaster(kind: i32) -> Self {
         let session = Self::with_class(0, true, kind);
-        session.store.shared().random.set_seed(123);
-        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
-        let admission = session.store.update(|world| order.issue(world));
-        assert!(admission.finish(&session.store));
+        session.cast_disaster();
         session.check_disaster(kind, true, 0);
         session
+    }
+
+    fn cast_disaster(&self) {
+        self.store.shared().random.set_seed(123);
+        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let admission = self.store.update(|world| order.issue(world));
+        assert!(admission.finish(&self.store));
     }
 
     fn check_disaster(&self, kind: i32, active: bool, draws: usize) {
@@ -1249,6 +1253,64 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
     session.check_disaster(HURRICANE, true, 0);
     session.advance_casts(5.);
     session.check_disaster(HURRICANE, false, 0);
+}
+
+#[test]
+fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
+    use ee_sim::unit_ids::EEUnitTypeID;
+    use ee_sim::units::player_lists::PlayerList;
+    use ee_sim::world::UnitClassUpgrade;
+
+    let session = Session::with_class(0, true, HURRICANE);
+    let id = ClassId::new(session._header.spells[0].mUnitClassIndex as u16);
+    let seat = PlayerId::new(1).unwrap();
+    let unit_type = EEUnitTypeID::kUnitTypeHurricane as u32;
+    session.store.update(|world| {
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = unit_type;
+        class.fields.mTileSize = 1;
+        class.fields.mIsComplex = 1;
+        class.fields.mIsDeletable = true;
+        world.unit_classes_mut().insert(id, class);
+        let mut stats = UnitClassUpgrade::new(Some(id));
+        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mScale = 1.;
+        let upgrade = world.register_upgrade(stats);
+        let player = world.player_mut(seat).unwrap();
+        player.objects.upgrades.resize(unit_type as usize + 1, 0);
+        player.objects.upgrades[unit_type as usize] = upgrade;
+        player.lists = Some(Box::default());
+        player.group_lists = Some(Default::default());
+        player.rts.mNextUniqueID = 4;
+    });
+    session.cast_disaster();
+    session.check_disaster(HURRICANE, true, 0);
+    // Readiness uses the age at the beginning of the update.
+    session.advance_casts(5.);
+    session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
+    session.advance_casts(1.);
+    let storm = session.store.inspect(|world| {
+        let pending = &world.player(seat).unwrap().lists.as_deref().unwrap()[PlayerList::Pending];
+        assert_eq!(pending.len(), 1);
+        let (key, unit) =
+            world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(id)).expect("spawned hurricane");
+        assert_eq!(pending[0], unit.as_handle());
+        assert_eq!(unit.rts.mPlayer, Some(seat));
+        assert_eq!(unit.unit.mComplexUnit, Some(key));
+        assert!(unit.complex.mIsBuilt);
+        assert!(!unit.complex.mIsDeletable);
+        assert_eq!(unit.unit.mHitPoints, 70);
+        let location = &unit.physical_model.location;
+        assert_eq!([location.x(), location.y(), location.z()], [6., 7., 2.]);
+        assert_eq!(world.units().holders(key), Some(3));
+        key
+    });
+    session.advance_casts(1.);
+    session.store.inspect(|world| {
+        assert_eq!(world.unit_count(), 4);
+        assert_eq!(world.unit_classes().get(id).unwrap().fields.mNumUnits, 1);
+        assert_eq!(world.units().holders(storm), Some(3));
+    });
 }
 
 #[test]
