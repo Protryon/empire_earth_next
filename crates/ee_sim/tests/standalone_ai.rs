@@ -3370,17 +3370,32 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
     let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
     let mut at = 13;
     let memory = lua_value::decode(&state.memory, &mut at);
+    let request = ee_sim::units::uc_produce::FindPlacement {
+        point: [0.; 3],
+        unit: worker,
+        class: 0,
+        x: 7,
+        y: 8,
+        size: 1,
+        rings: 4,
+        flags: [false, true, false, false],
+        target: 0,
+    };
+    let mut matrix = [[0.; 4]; 4];
+    let landing = ee_sim::units::uu_ffi::find_placement_of_in(store.as_ref(), &request, &mut matrix);
     let goals = store.inspect(|world| {
         let actor = world.units().get_by_handle(carrier).unwrap();
-        actor
+        let active = actor.complex.mGoalState;
+        let queue = actor
             .owned_goal_queue(0)
             .unwrap()
             .goals
             .iter()
             .map(|&goal| format!("{:?}", world.goals().kind_state(goal)))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        (active, queue)
     });
-    panic!("passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}, goals {goals:?}, script {memory:?}");
+    panic!("landing {landing} {matrix:?}, passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}, goals {goals:?}, script {memory:?}");
 }
 
 #[test]
