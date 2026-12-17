@@ -2334,9 +2334,9 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
         (player, before)
     };
     #[cfg(not(test))]
-    let player = {
+    let (player, before) = {
         let owner = h.world_owner();
-        let Some((player, target)) = super::step::UnitStep::for_owner(owner, unit, |step| {
+        let Some((player, before, target)) = super::step::UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
             let (player, node, before) = InsuranceQuote.resolve(world, unit)?;
             refund_order(world, unit, node, fraction);
@@ -2347,12 +2347,12 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
             );
             let current =
                 crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
-            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
+            (owner == current).then(|| (owner, before, super::uu_cases::Attachment::capture(world, unit)))
         }) else {
             return;
         };
         target.emit(owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
-        player
+        (player, before)
     };
     #[cfg(test)]
     for i in 0..5 {
