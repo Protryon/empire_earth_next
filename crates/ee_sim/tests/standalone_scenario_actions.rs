@@ -187,3 +187,29 @@ fn retired_classic_ai_actions_are_inert_but_unknown_actions_still_fail() {
     assert_eq!(s.owner.shared().random.seed(), seed);
     assert!(s.pending().is_empty());
 }
+
+#[test]
+fn screen_fades_are_local_and_fading_to_black_requires_a_cinematic() {
+    use ee_sim::world::outputs::Output;
+    let mut s = Session::new();
+    let fade = |recipient, visible| EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: if visible { 7 } else { 8 },
+        mPlayer: recipient,
+        ..Default::default()
+    };
+    s.execute(fade(7, false)).unwrap();
+    s.execute(fade(8, true)).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    s.execute(fade(7, true)).unwrap();
+    s.victory.cinematic = true;
+    s.execute(fade(8, false)).unwrap();
+    s.execute(fade(7, false)).unwrap();
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [
+            Output::ScenarioFade { visible: true, duration_ms: 3000 },
+            Output::ScenarioFade { visible: false, duration_ms: 3000 },
+        ]
+    );
+}

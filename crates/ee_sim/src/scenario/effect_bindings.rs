@@ -25,7 +25,6 @@ pub trait ScenarioServices {
     fn blink_civilization();
     fn blink_scenario();
     fn scenario_form() -> usize;
-    fn fade_screen(visible: bool);
 }
 
 pub trait EffectBindings {

@@ -103,6 +103,10 @@ pub enum Output {
     ScenarioSoundFile(Vec<u8>),
     /// Display immediately, including the empty line sent to non-speakers.
     ScenarioDisplay(Vec<u8>),
+    ScenarioFade {
+        visible: bool,
+        duration_ms: u32,
+    },
     ScenarioChatLog {
         text: Vec<u8>,
         duration_ms: u32,
@@ -155,6 +159,10 @@ impl MediaRequest {
     #[cfg(not(test))]
     pub(crate) fn scenario_display(text: &[u8]) -> Self {
         Self(Output::ScenarioDisplay(text.to_vec()))
+    }
+
+    pub(crate) fn scenario_fade(visible: bool, duration_ms: u32) -> Self {
+        Self(Output::ScenarioFade { visible, duration_ms })
     }
 
     pub(crate) fn scenario_log(text: &[u8], duration_ms: u32) -> Self {

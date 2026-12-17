@@ -174,7 +174,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn fade_screen(&mut self, visible: bool) {
-        G::fade_screen(visible);
+        crate::world::outputs::MediaRequest::scenario_fade(visible, 3000).submit(self.scene.owner());
     }
 
     fn set_sees_all(&mut self, player: i32, enabled: bool) {
