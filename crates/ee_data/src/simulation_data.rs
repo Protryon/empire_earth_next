@@ -77,6 +77,15 @@ impl SimulationData {
         Ok(())
     }
 
+    /// Game variants use a dense index after skipping disabled rows, just
+    /// like the list populated by the connected database loader.
+    pub fn install_game_variants(&mut self, variants: &[u8]) -> Result<(), &'static str> {
+        let rows =
+            compiled_rows(variants, std::mem::size_of::<DbGameVariant>()).ok_or("invalid dbgamevariant table")?;
+        self.variants = rows.filter_map(|row| game_variant_fields(&DbGameVariant::from_bytes(row))).collect();
+        Ok(())
+    }
+
     /// Install compiled dbworld entries in constant ID order.
     pub fn install_world_entries(&mut self, world: &[u8]) -> Result<(), &'static str> {
         let rows = compiled_rows(world, EeDataWorldEntry::SIZE).ok_or("invalid dbworld table")?;
@@ -276,6 +285,22 @@ mod tests {
         assert_eq!(data.behaviors, original.behaviors);
         assert_eq!(data.upgrades, original.upgrades);
         assert_eq!(data.animals, original.animals);
+    }
+
+    #[test]
+    fn compiled_variants_skip_negative_rows_and_reject_partial_input_atomically() {
+        let mut row = DbGameVariant::zeroed();
+        let mut bytes = 2u32.to_le_bytes().to_vec();
+        row.mIndex = -1;
+        bytes.extend(row.to_bytes());
+        row.mIndex = 9;
+        row.mMoraleBonus = 17;
+        bytes.extend(row.to_bytes());
+        let mut data = SimulationData::default();
+        data.install_game_variants(&bytes).unwrap();
+        assert!(data.install_game_variants(&bytes[..bytes.len() - 1]).is_err());
+        assert_eq!(data.game_variant(0).unwrap().mMoraleBonus, 17);
+        assert!(data.game_variant(1).is_none());
     }
 
     #[test]

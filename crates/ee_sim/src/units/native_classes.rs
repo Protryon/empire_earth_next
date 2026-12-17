@@ -23,6 +23,42 @@ fn rows(bytes: &[u8], size: usize) -> Result<std::slice::ChunksExact<'_, u8>, &'
     Ok(rows)
 }
 
+impl World {
+    /// Preserve database slot numbers, including disabled records. Native
+    /// gameplay has no media handles to attach to these templates.
+    pub fn install_native_area_templates(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        use crate::tech::area_effect::EeAreaEffectData;
+        if !self.area_templates.is_empty() {
+            return Err("occupied native area template table");
+        }
+        let records = rows(bytes, std::mem::size_of::<EeAreaEffectData>())?;
+        self.area_templates = records
+            .map(|row| {
+                let data = EeAreaEffectData::from_db_bytes(row.try_into().expect("fixed area record size"));
+                self.shared.areas.make_template(&data, None)
+            })
+            .collect();
+        Ok(())
+    }
+}
+
+#[test]
+fn native_area_templates_preserve_disabled_slots_and_reject_truncated_rows() {
+    use crate::tech::area_effect::EeAreaEffectData;
+    let mut world = World::new();
+    let mut row = [0; std::mem::size_of::<EeAreaEffectData>()];
+    let mut bytes = 2u32.to_le_bytes().to_vec();
+    bytes.extend(row);
+    let id = std::mem::offset_of!(EeAreaEffectData, mID);
+    row[id..id + 4].copy_from_slice(&7i32.to_le_bytes());
+    bytes.extend(row);
+    assert!(world.install_native_area_templates(&bytes[..bytes.len() - 1]).is_err());
+    world.install_native_area_templates(&bytes).unwrap();
+    assert!(world.area_template(0).is_none());
+    assert_eq!(world.area_template(1).unwrap().fields.mID, 7);
+    assert!(world.install_native_area_templates(&bytes).is_err());
+}
+
 impl NativeCatalog {
     /// Install definitions only. Players, map, effects, unit references and
     /// running state are separate stages. Presentation resources are optional.
