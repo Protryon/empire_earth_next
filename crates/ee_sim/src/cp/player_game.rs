@@ -423,15 +423,26 @@ pub(crate) enum PopulationSeat {
     Player(u64),
 }
 
-impl Selection for PopulationSeat {
-    type Matched<'w> = &'w crate::world::Player;
-
-    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
-        let handle = match self {
-            Self::Player(handle) => handle,
-            Self::Installed { slot, .. } => return world.player(slot),
+impl PopulationSeat {
+    /// Resolve the live kind and, if needed, initialize the cap under the same
+    /// borrow. Published player handles can refer to staged records, while a
+    /// standalone trigger must use its own roster and validated match rules.
+    pub(crate) fn limit(self, world: &mut crate::World) -> i32 {
+        use std::ops::ControlFlow::{Break, Continue};
+        let (player, rules) = match self {
+            Self::Player(handle) => (world.player_by_handle(handle).expect("live player"), None),
+            Self::Installed { slot, rules } => {
+                let Some(player) = world.player(slot) else { return 0 };
+                (player, Some(rules))
+            }
         };
-        Some(world.player_by_handle(handle).expect("live player"))
+        if !player.is_computer() {
+            return population_base(world, player, rules);
+        }
+        match computer_limit(world, player, rules) {
+            Break(limit) => limit,
+            Continue(ctx) => RecountPopulation(&ctx, rules).apply_in(world),
+        }
     }
 }
 
@@ -457,41 +468,10 @@ fn computer_limit(
     Continue(context_in(world, player).expect("registered computer player"))
 }
 
-/// A production or civilization edit already has exclusive access. An inactive computer
-/// can initialize its cap here without leaving the decision or rereading its slot.
-pub(crate) fn production_limit(world: &mut crate::World, player: u64) -> i32 {
-    use std::ops::ControlFlow::{Break, Continue};
-    let owner = world.player_by_handle(player).expect("live player");
-    if !owner.is_computer() {
-        return crate::units::player_econ::base_population_limit(world, owner);
-    }
-    match computer_limit(world, owner, None) {
-        Break(limit) => limit,
-        Continue(ctx) => RecountPopulation(&ctx, None).apply_in(world),
-    }
-}
-
-pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
-    use std::ops::ControlFlow::{Break, Continue};
-    let rules = match seat {
-        PopulationSeat::Installed { rules, .. } => Some(rules),
-        _ => None,
-    };
-    let decision = seat.read_for(owner, |world, p| {
-        if p.is_computer() {
-            computer_limit(world, p, rules)
-        } else {
-            Break(population_base(world, p, rules))
-        }
-    });
-    match decision {
-        None => 0,
-        Some(Break(limit)) => limit,
-        Some(Continue(ctx)) => {
-            let cp = Cp { owner, ctx };
-            cp.notify(RecountPopulation(&cp.ctx, rules))
-        }
-    }
+/// Population available for production, including a computer player's cap.
+/// The first census of an inactive computer may initialize its saved cap.
+pub fn production_limit(world: &mut crate::World, player: u64) -> i32 {
+    PopulationSeat::Player(player).limit(world)
 }
 
 /// Script players already have their controller. Record pending production
@@ -618,8 +598,8 @@ struct ArrivalNotice<'a> {
 /// Apply the notification and placement together. Adopting a completed
 /// building may call back into the game, so return it to the caller.
 impl PlayerMutation for ArrivalNotice<'_> {
-    type Output = bool;
-    fn apply_in(self, world: &mut crate::World) -> bool {
+    type Output = Vec<u64>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let Self { kind, player, unit } = self;
         if unit != 0 {
             let event = match kind {
@@ -634,12 +614,14 @@ impl PlayerMutation for ArrivalNotice<'_> {
                 if p.computer().expect("computer player").fields.mActive {
                     ops::unit_added(world, player.0, unit, recording);
                 }
-                false
+                Vec::new()
             }
             UnitArrival::Completed => LiveUnit(unit.into())
                 .select_in(world)
                 .and_then(|u| u.class_in(world))
-                .is_some_and(|c| c.land_building()),
+                .filter(|c| c.land_building())
+                .map(|_| ops::building_centers(world, player.0))
+                .unwrap_or_default(),
         }
     }
 }
@@ -678,8 +660,53 @@ pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld,
     let (owner, player) = (cp.owner, cp.me());
     let _scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit));
     pk::own_unit_completed(owner, player, unit);
-    if cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit }) {
-        pg::centers_adopt_in(&cp, unit);
+    let centers = cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit });
+    pg::centers_adopt_in(&cp, &centers, unit);
+}
+
+#[derive(Clone, Copy)]
+enum Departure {
+    Swap,
+    Taken,
+    Trace,
+    AfterTrace,
+}
+
+struct UnitDeparture {
+    player: crate::ai::CpHandle,
+    unit: u64,
+    phase: Departure,
+}
+
+impl PlayerMutation for UnitDeparture {
+    type Output = std::ops::ControlFlow<Vec<u64>, crate::ai::next_game::trace::DeathTrace>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        use std::ops::ControlFlow::{Break, Continue};
+        let Self { player, unit, phase } = self;
+        if matches!(phase, Departure::Taken | Departure::Trace) && unit != 0 {
+            crate::ai::units_bind::on_taken_in(world, player, unit);
+        }
+        // Only tracing interrupts the loss. Re-resolve the class after the
+        // trace and sample the list before releasing any building references.
+        if matches!(phase, Departure::Trace) && unit != 0 {
+            if let Some(trace) = crate::ai::next_game::trace::unit_lost(world, player, unit) {
+                return Continue(trace);
+            }
+        }
+        let Some(class) = LiveUnit(unit.into()).select_in(world).and_then(|u| u.class_in(world)) else {
+            return Break(Vec::new());
+        };
+        if !matches!(phase, Departure::Swap) {
+            crate::ai::next_game::next_event_add_in(
+                world.player_by_handle(player.0).expect("registered player"),
+                crate::ai::next_value::ViewEvent {
+                    kind: ops::NEXT_EVENT_UNIT_LOST,
+                    unit_type: class.unit_type() as i32,
+                    count: 1,
+                },
+            );
+        }
+        Break(if class.land_building() { ops::building_centers(world, player.0) } else { Vec::new() })
     }
 }
 
@@ -688,34 +715,25 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
     let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit));
     s.i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
-    let trace = cp.trace_on();
-    if unit != 0 && !swapped {
-        let notice = crate::ai::units_bind::TakenNotice { player: cp.cp_handle(), unit, trace };
-        if let Some(line) = cp.notify(notice) {
-            line.write();
+    let me = cp.cp_handle();
+    let mut phase = if swapped {
+        Departure::Swap
+    } else if cp.trace_on() {
+        Departure::Trace
+    } else {
+        Departure::Taken
+    };
+    loop {
+        match cp.notify(UnitDeparture { player: me, unit, phase }) {
+            std::ops::ControlFlow::Break(centers) => {
+                pg::centers_release_in(&cp, &centers, unit);
+                break;
+            }
+            std::ops::ControlFlow::Continue(trace) => {
+                trace.write(owner, me, unit);
+                phase = Departure::AfterTrace;
+            }
         }
-    }
-    if trace && !swapped {
-        crate::ai::next_game::trace_death_in(owner, cp.cp_handle(), unit);
-    }
-    // Resolve the class once after the trace. Recording a loss only edits
-    // NextState's event list. Release the borrow before centre callbacks.
-    let building = cp.read_unit(unit, |world, u| {
-        let Some(class) = u.class_in(world) else { return false };
-        if !swapped {
-            crate::ai::next_game::next_event_add_in(
-                world.player_by_handle(player).expect("registered player"),
-                crate::ai::next_value::ViewEvent {
-                    kind: ops::NEXT_EVENT_UNIT_LOST,
-                    unit_type: class.unit_type() as i32,
-                    count: 1,
-                },
-            );
-        }
-        class.land_building()
-    });
-    if building == Some(true) {
-        pg::centers_release_in(&cp, unit);
     }
 }
 
@@ -732,7 +750,7 @@ struct SwapRecipient {
     player: u64,
     computer: Option<EeCpPlaceCtx>,
     remaining: std::ops::Range<usize>,
-    adopt: Option<u64>,
+    adopt: Option<(u64, Vec<u64>)>,
 }
 
 impl SwapNotifications {
@@ -764,17 +782,17 @@ impl SwapNotifications {
         }
         let recipient = self.current.as_mut().unwrap();
         if recipient.computer.is_some() {
-            recipient.adopt = ops::next_drop_site(world, &self.pairs, &mut recipient.remaining);
+            recipient.adopt = ops::next_drop_site(world, recipient.player, &self.pairs, &mut recipient.remaining);
         }
         true
     }
 
     pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         let recipient = self.current.as_mut().expect("pending swap notification");
-        if let Some(new) = recipient.adopt.take() {
+        if let Some((new, centers)) = recipient.adopt.take() {
             let mut ctx = recipient.computer.clone().expect("computer adoption");
             ctx.capture = ctx.session.shared.recording.active();
-            pg::centers_adopt_in(&Cp { owner, ctx }, new);
+            pg::centers_adopt_in(&Cp { owner, ctx }, &centers, new);
         } else {
             pk::own_units_swapped(owner, recipient.player, &self.pairs);
             self.current = None;
@@ -795,8 +813,8 @@ pub(crate) struct DamageTaken {
 }
 
 pub(crate) enum DamageResponse {
-    Naval(crate::world::view::WorldPublication, u64),
-    Trace,
+    Naval(crate::world::view::WorldPublication, crate::ai::next_game::reflex::NavalFlight),
+    Trace(crate::world::view::WorldPublication),
     Danger(crate::world::view::WorldPublication, bool),
 }
 
@@ -829,24 +847,6 @@ impl DamageTaken {
         Some(Self { ctx, scope, unit, attacker, building, complex, steps: ops::damage_steps(category, attacker) })
     }
 
-    fn enemy(
-        world: &crate::World,
-        me: crate::ai::CpHandle,
-        attacker: i32,
-    ) -> Option<(crate::world::view::WorldPublication, bool)> {
-        let owner = world.player_by_handle(me.0)?;
-        let view = WorldView::from_world(world)?;
-        if attacker <= 0 || attacker as u64 >= view.num_players() {
-            return None;
-        }
-        let other = view.player(attacker as usize)?;
-        if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
-            return None;
-        }
-        let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
-        Some((publication, other.player().is_human()))
-    }
-
     pub(crate) fn advance_in(&mut self, world: &mut crate::World) -> Option<DamageResponse> {
         let me = crate::ai::CpHandle(self.ctx.player);
         let id = self.ctx.player_id as u64;
@@ -856,23 +856,32 @@ impl DamageTaken {
                     if !self.ctx.session.switches().naval_flee_on(id) || self.building || self.complex == 0 {
                         continue;
                     }
-                    let Some((publication, _)) = Self::enemy(world, me, self.attacker) else { continue };
+                    let Some((publication, _)) = crate::ai::next_game::reflex::enemy(world, me, self.attacker) else {
+                        continue;
+                    };
                     if me.units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
                         continue;
                     }
-                    let last = UnitView::from_world_handle(world, self.complex)
-                        .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id()));
-                    return Some(DamageResponse::Naval(publication, last));
+                    if let Some(flight) =
+                        crate::ai::next_game::reflex::naval_flight_in(world, me, self.unit, self.complex)
+                    {
+                        return Some(DamageResponse::Naval(publication, flight));
+                    }
                 }
                 ops::DamageStep::Citizen => {
                     let p = world.player_by_handle_mut(me.0).expect("registered player");
                     p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
                     if crate::ai::personality::trace_on(&self.ctx.session) {
-                        return Some(DamageResponse::Trace);
+                        if let Some(publication) = crate::ai::next_game::trace_publication(p) {
+                            return Some(DamageResponse::Trace(publication));
+                        }
                     }
                 }
                 ops::DamageStep::Danger => {
-                    let Some((publication, human)) = Self::enemy(world, me, self.attacker) else { continue };
+                    let Some((publication, human)) = crate::ai::next_game::reflex::enemy(world, me, self.attacker)
+                    else {
+                        continue;
+                    };
                     let unit_id = UnitView::from_world_handle(world, self.complex).map(|u| u.id() as i32);
                     let Some(militia) = me.danger_response(world, unit_id) else { continue };
                     if human
@@ -896,15 +905,16 @@ impl DamageTaken {
         let cp = Cp { owner, ctx };
         let me = cp.cp_handle();
         match response {
-            DamageResponse::Naval(publication, last) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
+            DamageResponse::Naval(publication, flight) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
                 &cp,
                 owner,
                 &publication.read_for(owner),
                 me,
-                self.unit,
-                last,
+                flight,
             ),
-            DamageResponse::Trace => crate::ai::next_game::trace_hit_in(owner, me, self.attacker, self.unit),
+            DamageResponse::Trace(publication) => {
+                crate::ai::next_game::trace_hit_in(owner, &publication.read_for(owner), me, self.attacker, self.unit)
+            }
             DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::ee_ai_next_note_danger(
                 &cp,
                 owner,
@@ -1422,6 +1432,11 @@ pub(crate) struct Update<'t> {
     strategy_scope: Option<&'static str>,
 }
 
+pub(crate) enum TurnPause {
+    Civilization(&'static [u8]),
+    Activity { saved: &'static str },
+}
+
 impl<'t> Update<'t> {
     pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
         let ScheduledPlayer { mut ctx, starting, observer } = seat;
@@ -1517,9 +1532,8 @@ impl<'t> Update<'t> {
     pub(crate) fn dispatch(
         &mut self,
         action: ops::TurnAction,
-        time: u32,
         scripts: crate::ai::next_game::ScriptInputs<'_>,
-    ) -> Option<&'static [u8]> {
+    ) -> Option<TurnPause> {
         let cp = &self.cp;
         match action {
             ops::TurnAction::InitialRegroup => regroup(cp),
@@ -1528,7 +1542,7 @@ impl<'t> Update<'t> {
                 let scope = cp.scope_in(cp.owner, cpev::CHOOSE_CIVILIZATION);
                 let file = pg::choose_civilization_in(cp, map.epoch, map.waterless, map.space);
                 self.choice = Some(CivilizationChoice { scope, file });
-                return file;
+                return file.map(TurnPause::Civilization);
             }
             ops::TurnAction::Civilization(hash) => {
                 let scope = self.choice.take().expect("pending civilization").scope;
@@ -1541,10 +1555,13 @@ impl<'t> Update<'t> {
                     if !strategy.issue(cp) {
                         return None;
                     }
-                    self.strategy.take().expect("completed strategy").finish(cp.session(), time, scripts);
+                    let saved = self.strategy.take().expect("completed strategy").finish(cp.session(), scripts);
+                    if crate::ai::personality::trace_on(cp.session()) {
+                        return Some(TurnPause::Activity { saved });
+                    }
+                    trace_manager(cp, saved);
                 }
-                self.cursor.finish_engine();
-                trace_manager(cp, self.strategy_scope.take().expect("strategy scope"));
+                self.finish_engine();
             }
             ops::TurnAction::Kill(unit) => {
                 crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false)
@@ -1552,6 +1569,11 @@ impl<'t> Update<'t> {
             ops::TurnAction::Release(unit) => crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit),
         }
         None
+    }
+
+    pub(crate) fn finish_engine(&mut self) {
+        self.cursor.finish_engine();
+        trace_manager(&self.cp, self.strategy_scope.take().expect("strategy scope"));
     }
 
     pub(crate) fn finish(self) {

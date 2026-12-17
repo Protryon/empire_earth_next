@@ -314,12 +314,16 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(player: P, state: i32) {
-    set_result_in(crate::sim_world::cell(), player as u64, state);
+    finish_result(crate::sim_world::cell(), ee_sim::units::game_over::SeatResult::set(player as u64, state));
 }
 
-pub(crate) fn set_result_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, state: i32) {
-    use ee_sim::units::player_rest::ResultChange;
-    ResultChange::Request { player, state }.apply(owner);
+pub(crate) fn finish_result(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    mut result: ee_sim::units::game_over::SeatResult,
+) {
+    while let Some(next) = owner.update(|world| result.advance(world)) {
+        result = next;
+    }
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).

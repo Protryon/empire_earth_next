@@ -627,6 +627,30 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
 }
 
 #[test]
+fn population_limit_uses_the_staged_players_current_kind_and_accepts_an_active_zero_cap() {
+    use ee_sim::cp::player_game::production_limit;
+    use ee_sim::scenario::round::PopulationRules;
+
+    let mut world = World::new();
+    world.population_rules =
+        Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 0 });
+    let mut staged = Box::new(Player::new_computer());
+    staged.kind.mKind = EeUnitsPlayerKindTag::Human;
+    staged.fields.mShareBonus = 2;
+    staged.fields.mPopulationLimitBonus = 6;
+    let fields = &mut staged.computer_mut().unwrap().fields;
+    fields.mIgnoreOthers = false;
+    fields.mActive = true;
+    fields.mPopulationCap = 0;
+    let handle = world.register_unplaced_player(staged);
+    assert_eq!(production_limit(&mut world, handle), 108);
+    world.player_by_handle_mut(handle).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+    assert_eq!(production_limit(&mut world, handle), 0);
+    world.player_by_handle_mut(handle).unwrap().computer_mut().unwrap().fields.mPopulationCap = 70;
+    assert_eq!(production_limit(&mut world, handle), 70);
+}
+
+#[test]
 fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer() {
     use ee_sim::scenario::{
         condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE,
@@ -956,4 +980,121 @@ fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_h
             assert_eq!(teams_ffi::count_in(w), teams);
         });
     }
+}
+
+#[test]
+fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_complete() {
+    use ee_sim::{
+        ids::SavedUnitId,
+        scenario::{
+            lists::ScenarioElementKind::{Conditions, Objects},
+            round::{OfflineInputs, OfflineRound},
+        },
+        units::{game_over::OfflineVictory, kinds::EE_OBJECT_COMPLEX_UNIT},
+        world::{Unit, WorldView},
+    };
+    let mut world = World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let saved = SavedUnitId::from_parts(slot, 5).raw();
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mUnitID = saved;
+    unit.rts.mPlayer = Some(slot);
+    unit.unit.mHitPoints = 20;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.rts.mObserverMode = false;
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    player.buckets[5].first = handle as usize;
+    player.buckets[5].count = 1;
+    world.set_player(slot, player);
+    world.shared.clock.update(|c| c.mTickSeconds = 0.5);
+    let store = world.scenario_mut();
+    let id = store.new_manager();
+    let speaker = store.new_element(Objects);
+    let object = store.element_mut(speaker).unwrap().as_object_mut().unwrap();
+    object.mFields.mL64 = 42;
+    object.mUnits.items.push(saved);
+    // The player-condition ID overlaps the object ID, but an object count
+    // token does not require this condition's population settings.
+    let condition = store.new_element(Conditions);
+    let c = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
+    c.mID = 42;
+    c.mType = 2;
+    c.mAttribute = 8;
+    c.mPlayer = 7;
+    let text = store.new_element(Effects);
+    let edit = store.element_mut(text).unwrap().as_effect_mut().unwrap();
+    edit.mFields.mType = 4;
+    edit.mFields.mMediaAction = 1;
+    edit.mFields.mTextObject = 0;
+    edit.mFields.mIsClearText = false;
+    edit.mDescription.assign_bytes(b"Guard the river.");
+    let line = store.new_element(Effects);
+    let dialogue = store.element_mut(line).unwrap().as_effect_mut().unwrap();
+    dialogue.mFields.mType = 4;
+    dialogue.mFields.mMediaAction = 2;
+    dialogue.mFields.mMessagePlayer = 7;
+    dialogue.mFields.mObject = 0;
+    dialogue.mFields.mDuration = 3;
+    dialogue.mFields.mIntValue1 = 4;
+    dialogue.mMessage.assign_bytes(b"Scouts: /#OC0042.");
+    dialogue.mFileName.assign_bytes(b"river.wav");
+    let exit = store.new_element(Effects);
+    let end = store.element_mut(exit).unwrap().as_effect_mut().unwrap();
+    end.mFields.mType = 5;
+    end.mFields.mGameAction = 5;
+    let daylight = store.new_element(Effects);
+    let day = store.element_mut(daylight).unwrap().as_effect_mut().unwrap();
+    day.mFields.mType = 5;
+    day.mFields.mGameAction = 0;
+    day.mFields.mDaylightHour = 12;
+    let manager = store.manager_mut(id).unwrap();
+    manager.lists.list_mut(Objects).push(speaker);
+    manager.lists.list_mut(Conditions).push(condition);
+    manager.lists.list_mut(Effects).extend([text, line, exit, daylight]);
+    for index in 0..3 {
+        manager.timed.add(index, 500, true);
+    }
+    manager.timed.add(3, 500, false);
+    let victory =
+        OfflineVictory { manager: id, enabled: false, cinematic: true, scenario: true, local: Some(slot), wonders: 0 };
+    let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+    let owner = WorldStore::new(world);
+    let inputs = OfflineInputs { sound_prefix: b"mission_", ..Default::default() };
+    assert_eq!(round.run_with_inputs(&owner, inputs), Ok(0));
+    assert!(round.victory.cinematic);
+    owner.inspect(|w| {
+        assert!(WorldView::from_world(w).is_none());
+        let m = w.scenario().manager(id).unwrap();
+        assert_eq!(m.media_strings.mHints.bytes(), b"\nGuard the river.");
+        assert_eq!(m.messages.items.len(), 1);
+        let msg = &m.messages.items[0];
+        assert_eq!(msg.mText.bytes(), b"Scouts: 1.");
+        assert_eq!(msg.mSound.bytes(), b"mission_river.wav");
+        assert!(msg.mFields.mIsCinematic);
+        assert_eq!((msg.mFields.mUnitID, msg.mFields.mScrollSpeed, msg.mFields.mDuration), (saved, 4, 3000));
+        assert_eq!(m.timed.entries.len(), 2);
+        assert!(!m.timed.entries[0].mHasRun);
+    });
+    assert_eq!(round.run(&owner), Ok(0));
+    assert!(round.victory.cinematic);
+    owner.update(|w| {
+        let dialog = w.scenario().manager(id).unwrap().fields.mShowingDialog.unwrap();
+        assert!(round.complete_dialog(w, dialog, false));
+    });
+    assert_eq!(round.run(&owner), Ok(0));
+    assert!(!round.victory.cinematic);
+    assert_eq!(round.time_of_day, 0.);
+    owner.inspect(|w| {
+        let m = w.scenario().manager(id).unwrap();
+        assert_eq!(m.timed.entries.len(), 1);
+        assert_eq!((m.timed.entries[0].mEffectIndex, m.timed.entries[0].mTime), (3, 5000));
+    });
+    for _ in 0..7 {
+        assert_eq!(round.run(&owner), Ok(0));
+    }
+    assert_eq!(round.time_of_day, 0.25);
 }

@@ -787,7 +787,7 @@ mod game {
                 return;
             };
             let tile = (next[0] as i32, next[1] as i32);
-            if !crate::astar::cm_unit::ReachCheck::in_world(step.world, unit, tile) {
+            if !crate::astar::cm_unit::can_get_to_in(step.world, unit, tile) {
                 step.drop_path();
                 step.landing_point(&mut next);
                 step.append_waypoint(next, false);

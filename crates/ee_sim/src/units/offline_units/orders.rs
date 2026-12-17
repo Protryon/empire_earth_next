@@ -24,12 +24,16 @@ pub(super) struct Orders {
 }
 
 impl Orders {
+    pub(super) fn queue_count(&self) -> usize {
+        self.timers.len()
+    }
+
     pub(super) fn capture(unit: &Unit) -> Result<Self, &'static str> {
         let mut timers = Vec::new();
         for (index, &address) in unit.goal_queues().iter().enumerate() {
             let q = unit.owned_goal_queue(index).ok_or("external goal queue")?;
-            if std::ptr::from_ref(q).addr() != address || q.unit != unit.as_handle() || !q.is_empty() {
-                return Err("foreign or nonempty goal queue");
+            if std::ptr::from_ref(q).addr() != address || q.unit != unit.as_handle() {
+                return Err("foreign goal queue");
             }
             timers.push(q.timer);
         }

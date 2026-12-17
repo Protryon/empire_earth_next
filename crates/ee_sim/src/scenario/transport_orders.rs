@@ -297,9 +297,10 @@ mod live {
             if let Some(key) = reuse {
                 let goal = key.to_raw();
                 state.mGoal = goal;
-                for unit in state.lists().load.clone() {
-                    goal_obj::invoke_in(owner, goal, GoalAction::LoadAddUnit, (unit, 0));
-                }
+                goal_calls::append_load_order(
+                    owner,
+                    crate::units::load::AddPassengers::Handles(goal, &state.lists().load),
+                );
                 return LoadPreparation::Reused;
             }
             let mut load = std::mem::take(&mut state.lists().load);

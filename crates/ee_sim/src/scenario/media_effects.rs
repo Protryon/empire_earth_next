@@ -204,10 +204,15 @@ fn speaker(
     world: &crate::World,
     object: ScenarioElementId,
     view: Option<crate::world::WorldView<'_>>,
+    installed: bool,
 ) -> Option<(u32, u32)> {
     let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
     let id = *o.mUnits.as_slice().first()?;
-    let unit = crate::units::uu_cases::world_unit_in_view(world, view?, id);
+    let unit = if installed {
+        crate::units::uu_cases::scenario_unit_in(world, id)
+    } else {
+        crate::units::uu_cases::world_unit_in_view(world, view?, id)
+    };
     if unit == 0 {
         return None;
     }
@@ -252,10 +257,11 @@ impl DialogueMedia {
     pub(super) fn read(
         world: &crate::World,
         view: Option<crate::world::WorldView<'_>>,
+        installed: bool,
         effect: ScenarioElementId,
         object: ScenarioElementId,
     ) -> Self {
-        let speaker = speaker(world, object, view);
+        let speaker = speaker(world, object, view, installed);
         let file = world
             .scenario()
             .element(effect)
@@ -482,11 +488,11 @@ mod tests {
             let first = f.soldier_addr;
             w.player_by_handle_mut(f.player_addr as u64).unwrap().buckets[id as usize & 0x7f] =
                 crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
-            assert_eq!(speaker(w, object, Some(view)), None);
+            assert_eq!(speaker(w, object, Some(view), false), None);
             w.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.push(id);
             let effect = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects);
             let mut message = EESMDialogMessage::new();
-            assert!(DialogueMedia::read(w, Some(view), effect, object).apply(&mut message, -2).is_empty());
+            assert!(DialogueMedia::read(w, Some(view), false, effect, object).apply(&mut message, -2).is_empty());
             let fields = &message.mFields;
             assert_eq!((fields.mUnitType, fields.mUnitID, fields.mScrollSpeed), (0x2e7, id, -2));
             w.scenario_mut().remove_element(effect);

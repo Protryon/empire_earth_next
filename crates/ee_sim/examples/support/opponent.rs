@@ -71,8 +71,8 @@ fn install_unit(world: &mut ee_sim::World) {
 }
 
 impl Opponent {
-    pub(super) fn install(store: &Arc<WorldStore>, saved: Option<offline::AiCheckpoint<'_>>) -> io::Result<Self> {
-        if saved.as_ref().is_some_and(|ai| ai.engine(slot()) != Some(b"merchant".as_slice())) {
+    pub(super) fn install(store: &Arc<WorldStore>, saved: Option<&offline::AiCheckpoint<'_>>) -> io::Result<Self> {
+        if saved.is_some_and(|ai| ai.engine(slot()) != Some(b"merchant".as_slice())) {
             return Err(invalid("unexpected opponent engine"));
         }
         let player = store.update(|world| {
@@ -114,9 +114,7 @@ impl Opponent {
             civilizations: BTreeMap::new(),
             replies: ReplyReplay::default(),
         };
-        if let Some(saved) = saved {
-            saved.restore(store, None).map_err(invalid)?;
-        } else {
+        if saved.is_none() {
             let cp = CpHandle::from(player);
             next_game::next_state_set_ai(store.as_ref(), cp, b"merchant");
             let block = units_save::encode(&units_save::UnitsSave::default());

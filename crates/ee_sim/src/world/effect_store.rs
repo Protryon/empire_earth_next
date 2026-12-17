@@ -483,16 +483,20 @@ impl EffectUpdate {
     /// consumer may pass None: both the victim and deadline come from the
     /// admitted projectile. No effect-store borrow spans the physics draws.
     pub fn finish_step(&mut self, owner: &dyn super::game_hooks::GameWorld, finished: Option<u32>) {
+        if let Some(victim) = self.complete(finished) {
+            crate::units::cls_status::notify_damage(owner, victim);
+        }
+    }
+
+    fn complete(&mut self, finished: Option<u32>) -> Option<crate::ids::UnitId> {
         let Phase::Stepping { effect, next, victim, retire } = self.phase else {
             panic!("unexpected effect step result")
         };
-        if let Some(victim) = victim {
-            crate::units::cls_status::notify_damage(owner, victim);
-        }
         self.phase = match retire.or(finished) {
             Some(handle) => Phase::Finished { effect, handle, next },
             None => Phase::Walk(next),
         };
+        victim
     }
 }
 
@@ -686,7 +690,7 @@ mod tests {
             while let Some(action) = update.advance(&mut store) {
                 if let EffectAction::Step(_, tick) = action {
                     if let Some(impact) = tick.linked_impact {
-                        seen.push((pass, impact.graphic, impact.position(&owner).unwrap()));
+                        seen.push((pass, impact.graphic, impact.position_in(&owner.0.lock().unwrap()).unwrap()));
                     }
                     update.finish_step(&owner, None);
                 }

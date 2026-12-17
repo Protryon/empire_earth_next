@@ -197,7 +197,14 @@ pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(true).run(owner);
+    Phase::placement(true).run(owner, None);
+}
+
+/// Deliver swaps to the installed round only. The game path instead reads
+/// the current published manager after each camera notification.
+#[cfg(not(test))]
+pub fn flush_scenario(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId) {
+    Phase::placement(true).run(owner, Some(manager));
 }
 
 /// Keep all swaps visible to swap-kind queries until the last release.
@@ -205,6 +212,7 @@ pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
 /// follows it, before either holder can be released.
 #[derive(Default)]
 struct SwapCursor {
+    installed: Option<crate::ids::ScenarioManagerId>,
     index: usize,
     pending: Option<UnitSwap>,
     releases: Option<std::array::IntoIter<u64, 2>>,
@@ -240,7 +248,7 @@ impl SwapCursor {
 
     fn advance(&mut self, world: &mut crate::World) -> SwapStep {
         if let Some(pair) = self.pending.take() {
-            let manager = crate::scenario::entry::current_manager_in(world);
+            let manager = self.installed.or_else(|| crate::scenario::entry::current_manager_in(world));
             world.finish_unit_swap(pair, manager);
             self.index += 1;
             return SwapStep::Release(pair.handles(world).expect("held swap units"));
@@ -409,7 +417,7 @@ fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item 
 
 #[cfg(not(test))]
 pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::placement(false).run(owner);
+    Phase::placement(false).run(owner, None);
 }
 
 #[cfg(not(test))]
@@ -417,7 +425,7 @@ pub(crate) fn drain_roster(
     owner: &dyn crate::world::game_hooks::GameWorld,
     walk: crate::units::player_roster::RosterWalk,
 ) {
-    Phase::Roster(walk).run(owner);
+    Phase::Roster(walk).run(owner, None);
 }
 
 enum DrainStep {
@@ -439,7 +447,7 @@ impl From<Option<LastHolder>> for DrainStep {
 }
 
 #[cfg(not(test))]
-enum Phase {
+enum Phase<'a> {
     Placement {
         physics: bool,
         batch: Option<crate::units::placement::PlacementBatch>,
@@ -450,11 +458,11 @@ enum Phase {
     Births(Transfers, usize),
     Notifications(Box<crate::cp::player_game::SwapNotifications>, usize),
     Swaps(SwapCursor, usize),
-    Tick(Transfers),
+    Tick(Transfers, Option<&'a mut LocalChoice>),
 }
 
 #[cfg(not(test))]
-impl Phase {
+impl Phase<'_> {
     fn placement(physics: bool) -> Self {
         Self::Placement { physics, batch: None, releasing: None }
     }
@@ -462,7 +470,7 @@ impl Phase {
     /// Keep the initial roster limit through removal. Only swap recipients
     /// use the later limit sampled after births. Cross a phase boundary in
     /// the same borrow unless it has left output for the driver.
-    fn advance(&mut self, world: &mut crate::World) -> DrainStep {
+    fn advance(&mut self, world: &mut crate::World, installed: Option<crate::ids::ScenarioManagerId>) -> DrainStep {
         use crate::units::placement::{take_queued, PlacementBatch};
         use crate::units::player_roster::RosterWalk;
         loop {
@@ -508,13 +516,23 @@ impl Phase {
                     if notices.advance(world) {
                         return DrainStep::NotifySwaps;
                     }
-                    Self::Swaps(SwapCursor::default(), *players)
+                    Self::Swaps(SwapCursor { installed, ..Default::default() }, *players)
                 }
                 Self::Swaps(cursor, players) => match cursor.resume(world) {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
-                Self::Tick(pending) => return pending.tick(world).into(),
+                Self::Tick(pending, local) => {
+                    if let Some(last) = pending.tick(world) {
+                        return DrainStep::Destroy(last);
+                    }
+                    // A final holder can run a destructor that changes the seat.
+                    // Sample only after every activation and removal has settled.
+                    if let Some(local) = local {
+                        local.pending = world.player(local.id).is_some_and(needs_civilization);
+                    }
+                    return DrainStep::Done;
+                }
             };
             if world.has_outputs() {
                 return DrainStep::Deliver;
@@ -522,9 +540,13 @@ impl Phase {
         }
     }
 
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    fn run(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        installed: Option<crate::ids::ScenarioManagerId>,
+    ) {
         loop {
-            match owner.update(|world| self.advance(world)) {
+            match owner.update(|world| self.advance(world, installed)) {
                 DrainStep::NotifyRoster => {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
                     walk.deliver(owner);
@@ -544,7 +566,30 @@ impl Phase {
 
 #[cfg(not(test))]
 pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::Tick(Transfers::default()).run(owner);
+    Phase::Tick(Transfers::default(), None).run(owner, None);
+}
+
+#[cfg(not(test))]
+struct LocalChoice {
+    id: crate::ids::PlayerId,
+    pending: bool,
+}
+
+#[cfg(not(test))]
+pub(crate) fn needs_civilization(player: &crate::world::Player) -> bool {
+    !player.saved.mCivilizationChosen && !player.rts.mObserverMode
+}
+
+/// Standalone ticks have a stable local seat and no output sink. The live
+/// game resolves its viewer after delivering the final activation outputs.
+#[cfg(not(test))]
+pub(crate) fn activate_for_turn(
+    store: &crate::world::game_hooks::WorldStore,
+    local: Option<crate::ids::PlayerId>,
+) -> bool {
+    let mut choice = local.map(|id| LocalChoice { id, pending: false });
+    Phase::Tick(Transfers::default(), choice.as_mut()).run(store, None);
+    choice.is_some_and(|choice| choice.pending)
 }
 
 /// Drain the old references before optionally rebuilding the active set.

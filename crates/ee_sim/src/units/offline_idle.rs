@@ -1,14 +1,19 @@
 //! Portable subset of a complex unit. The production complex save
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
-use super::{ambient::Ambient, orders::Orders};
+use super::{ambient::Ambient, orders::Orders, worker::Worker};
 use crate::ids::ActionHandle;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
+// Both a zero-initialized record and the explicitly cleared research slot
+// occur in running sessions. Preserve the distinction without admitting a job.
+const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
     pub(super) orders: Orders,
+    pub(super) worker: Option<Box<Worker>>,
     pub(super) ambient: Option<Ambient>,
     last_hp: i32,
     power: i32,
@@ -25,14 +30,18 @@ pub(super) struct Idle {
     commandable: bool,
     deletable: bool,
     paid: bool,
+    research_cleared: bool,
+    pub(super) roll_bits: u32,
 }
 
 impl Idle {
     pub(super) fn capture(world: &crate::World, unit: &crate::world::Unit) -> std::result::Result<Self, &'static str> {
         let cx = &unit.complex;
+        let worker = Worker::capture(world, unit)?;
         let idle = Self {
             orders: Orders::capture(unit)?,
-            ambient: Ambient::capture(world, unit)?,
+            ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
+            worker,
             last_hp: cx.mLastHitPoints,
             power: cx.mPower,
             regeneration: cx.mRegenerationTimer,
@@ -48,18 +57,30 @@ impl Idle {
             commandable: cx.mIsCommandable,
             deletable: cx.mIsDeletable,
             paid: cx.mIsPaidFor,
+            research_cleared: cx.mCurrentResearch == TECH_NONE,
+            roll_bits: cx.mRoll.to_bits(),
         };
         // Reconstruct before accepting. New fields, outstanding paths, goals,
         // cargo and links all have to be in their pristine state.
-        if !idle.heal_search.is_finite() || &idle.fields(cx.mCommand) != cx {
+        // Validate the two aliases against their owned queues once all owners are known.
+        let mut restored = idle.fields(cx.mCommand);
+        // Each counted attacker must match a retained target in the complete goal archive.
+        restored.mNumAttackers = cx.mNumAttackers;
+        // Resource links and their capacity claims use saved IDs on the unit row.
+        restored.mGatheredResource = cx.mGatheredResource;
+        restored.mLastResource = cx.mLastResource;
+        restored.mGoalState = cx.mGoalState;
+        restored.mActiveGoal = cx.mActiveGoal;
+        if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
         Ok(idle)
     }
 
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
-        EeUnitsComplexUnitFields {
+        let mut fields = EeUnitsComplexUnitFields {
             mCommand: command,
+            mRoll: f32::from_bits(self.roll_bits),
             mRottingAwayTime: self.ambient.as_ref().map_or(0, |cmd| cmd.remaining),
             mIsPathDone: self.orders.path_done,
             mHasArrived: self.orders.arrived,
@@ -78,8 +99,13 @@ impl Idle {
             mIsCommandable: self.commandable,
             mIsDeletable: self.deletable,
             mIsPaidFor: self.paid,
+            mCurrentResearch: if self.research_cleared { TECH_NONE } else { 0 },
             ..Default::default()
+        };
+        if let Some(worker) = &self.worker {
+            worker.apply(&mut fields);
         }
+        fields
     }
 
     pub(super) fn write(&self, file: &mut MemoryBuffer) -> Result<()> {
@@ -101,7 +127,9 @@ impl Idle {
                 | u8::from(self.deletable) << 2
                 | u8::from(self.paid) << 3
                 | u8::from(has_orders) << 4
-                | u8::from(self.ambient.is_some()) << 5,
+                | u8::from(self.ambient.is_some()) << 5
+                | u8::from(self.worker.is_some()) << 6
+                | u8::from(self.research_cleared) << 7,
         )?;
         if has_orders {
             self.orders.write(file)?;
@@ -109,10 +137,16 @@ impl Idle {
         if let Some(cmd) = &self.ambient {
             cmd.write(file)?;
         }
+        if let Some(worker) = &self.worker {
+            worker.write(file)?;
+        }
+        if self.roll_bits != 0 {
+            file.write_u32(self.roll_bits)?;
+        }
         Ok(())
     }
 
-    pub(super) fn read(file: &mut MemoryBuffer) -> Result<Self> {
+    pub(super) fn read(file: &mut MemoryBuffer, has_roll: bool) -> Result<Self> {
         let last_hp = file.read_i32()?;
         let power = file.read_i32()?;
         let regeneration = file.read_i32()?;
@@ -125,12 +159,13 @@ impl Idle {
         let next_trigger = file.read_u32()?;
         let updates = file.read_u32()?;
         let flags = file.read_u8()?;
-        if flags > 63 || !heal_search.is_finite() {
+        if flags & 0x60 == 0x60 || !heal_search.is_finite() {
             return Err(Error::Failed);
         }
         Ok(Self {
             orders: if flags & 16 != 0 { Orders::read(file)? } else { Orders::default() },
             ambient: if flags & 32 != 0 { Some(Ambient::read(file)?) } else { None },
+            worker: if flags & 64 != 0 { Some(Box::new(Worker::read(file)?)) } else { None },
             last_hp,
             power,
             regeneration,
@@ -146,6 +181,16 @@ impl Idle {
             commandable: flags & 2 != 0,
             deletable: flags & 4 != 0,
             paid: flags & 8 != 0,
+            research_cleared: flags & 128 != 0,
+            roll_bits: if has_roll {
+                let bits = file.read_u32()?;
+                if bits == 0 || !f32::from_bits(bits).is_finite() {
+                    return Err(Error::Failed);
+                }
+                bits
+            } else {
+                0
+            },
         })
     }
 }

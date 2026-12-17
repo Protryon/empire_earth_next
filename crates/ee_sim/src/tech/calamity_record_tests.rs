@@ -547,6 +547,7 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
     assert_eq!(cast.head.links.mTargetLocation, Ge3DPoint::new(0.5, 0.5, 3.25));
+    assert!(cast.launch.is_none(), "a casterless quake has no origin to sample");
     // One acquisition and the sound delivery, without a third target edit.
     assert_eq!(owner.0.lock().unwrap().1, 2);
 }
@@ -964,16 +965,26 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
 #[test]
 fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
     use crate::tech::calamity_update::kind;
-    for kind in [kind::LOGIC_BOMB, kind::MORALE, kind::CONSCRIPTION] {
+    for kind in [kind::LOGIC_BOMB, kind::MORALE, kind::CONSCRIPTION, kind::TIME_WARP, kind::EARTHQUAKE, kind::CLOAKING]
+    {
         let mut world = crate::World::new();
         let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.unit.mComplexUnit = Some(key);
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mHitPoints = 10;
+        let caster = matches!(kind, kind::EARTHQUAKE | kind::CLOAKING).then_some(key);
         let db = world.shared.environment.calamities.clone();
         db.replace_classes(vec![Some(ClassSnapshot { kind, handle: 1, ..Default::default() })]);
         let start = CalamityStart {
-            order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+            order: CastOrder {
+                class: 0,
+                caster: if caster.is_some() { 1 } else { u32::MAX },
+                player: 7,
+                target: CastTarget::Unit(1),
+            },
             classes: db.classes.read().unwrap().clone().unwrap(),
-            cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
+            cast: Some(ResolvedCast { caster, player: 7, target: Destination::Unit(key) }),
         };
         let owner = CountEdits(std::sync::Mutex::new((world, 0)));
         let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
@@ -983,10 +994,14 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
             (kind::LOGIC_BOMB, Some(CastLaunch::Bomb(Some(_))))
                 | (kind::MORALE, Some(CastLaunch::Morale(0)))
                 | (kind::CONSCRIPTION, Some(CastLaunch::Conscript(_)))
+                | (kind::TIME_WARP, Some(CastLaunch::Warp(super::super::calamity_warp::Launch::Disabled(_))))
+                | (kind::EARTHQUAKE, Some(CastLaunch::Quake(Some(_))))
+                | (kind::CLOAKING, Some(CastLaunch::Cloak(Some(_))))
         ));
         let state = owner.0.lock().unwrap();
         assert_eq!(state.1, 1);
-        assert_eq!(state.0.units().holders(key), Some(2));
+        assert_eq!(state.0.units().holders(key), Some(if caster.is_some() { 3 } else { 2 }));
+        assert_eq!(state.0.units().get(key).unwrap().complex.mIsDisabled, kind == kind::TIME_WARP);
     }
 }
 
@@ -1030,5 +1045,171 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
         let owner = Session(WorldStore::new(world), key);
         let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
         assert!(matches!(cast.launch, Some(CastLaunch::Bomb(None))));
+    });
+}
+
+#[test]
+fn bomb_preserves_the_launch_point_across_reentrant_capture() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::{
+        effects::EffectPlace,
+        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+    };
+    struct Session(WorldStore, crate::ids::UnitId, std::sync::Mutex<Vec<&'static str>>);
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                let event = match output {
+                    Output::ObserveOrder(OrderObservation::Begin { .. }) => "begin",
+                    Output::ObserveOrder(OrderObservation::StartPoint(at)) => {
+                        assert_eq!(at.x, 7.);
+                        self.0.update(|world| world.units_mut().get_mut(self.1).unwrap().rts.mTileX = 42);
+                        "point"
+                    }
+                    Output::Effect { request, .. } => {
+                        assert!(matches!(request.place,EffectPlace::UnitToPoint{at,..} if at.x==7.));
+                        "effect"
+                    }
+                    _ => continue,
+                };
+                self.2.lock().unwrap().push(event);
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mComplexUnit = Some(key);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mHitPoints = 10;
+    unit.rts.mTileX = 7;
+    let graphic = world
+        .shared
+        .graphic_effects
+        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, 0)
+        as u64;
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot {
+        kind: kind::LOGIC_BOMB,
+        handle: 1,
+        effects: [graphic, 0, 0, 0],
+        ..Default::default()
+    })]);
+    let start = CalamityStart {
+        order: CastOrder { class: 0, caster: 1, player: 7, target: CastTarget::Unit(1) },
+        classes: db.classes.read().unwrap().clone().unwrap(),
+        cast: Some(ResolvedCast { caster: Some(key), player: 7, target: Destination::Unit(key) }),
+    };
+    recorded_on("bomb point", db.recording.clone(), |_| {
+        let owner = Session(WorldStore::new(world), key, Default::default());
+        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert!(matches!(cast.launch, Some(CastLaunch::Bomb(Some(_)))));
+        assert_eq!(*owner.2.lock().unwrap(), ["begin", "point", "effect"]);
+    });
+}
+
+#[test]
+fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::{
+        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+        Unit,
+    };
+    struct Session {
+        store: WorldStore,
+        db: Arc<Calamities>,
+        part: crate::ids::UnitId,
+        next: crate::ids::UnitId,
+        events: std::sync::Mutex<Vec<&'static str>>,
+    }
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for record in batch.into_records() {
+                let (_, _, fields, links) = self.db.order(0).unwrap();
+                let event = match record {
+                    Output::ObserveOrder(OrderObservation::BombMark) => {
+                        assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
+                        "mark"
+                    }
+                    Output::Effect { reserved: None, .. } => {
+                        assert!(!fields.mBoolPlaceHolder2);
+                        "placed"
+                    }
+                    Output::ObserveOrder(OrderObservation::BombDisable) => {
+                        assert!(fields.mBoolPlaceHolder2);
+                        "disable"
+                    }
+                    Output::Effect { reserved: Some(_), .. } => {
+                        assert_eq!(links.mEffectHandle.mValue, 0);
+                        self.store
+                            .update(|w| w.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.next));
+                        "reserved"
+                    }
+                    _ => continue,
+                };
+                self.events.lock().unwrap().push(event);
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.terrain.create_flat_mesh(8, 8);
+    world.install_map(map);
+    let [first, next] = [(); 2].map(|_| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mHitPoints = 3;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(unit, false).0
+    });
+    let mut unit = Box::new(Unit::new(false));
+    unit.unit.mComplexUnit = Some(first);
+    let (part, target) = world.units_mut().insert(unit, false);
+    let graphic = world
+        .shared
+        .graphic_effects
+        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, 0)
+        as u64;
+    let db = world.shared.environment.calamities.clone();
+    let class = ClassSnapshot {
+        handle: 1,
+        kind: kind::LOGIC_BOMB,
+        effects: [0, graphic, graphic, 0],
+        bomb_time2: 5,
+        bomb_time3: 10,
+        ..Default::default()
+    };
+    let mut head = Box::new(CalamityHead::empty());
+    head.fields.mTimeAlive = 12.;
+    head.links.mTargetUnit = target as usize;
+    head.links.mTargetLocation = Ge3DPoint::new(4., 4., 0.);
+    head.links.mClass = 1;
+    let (handle, _) = db.activate_order(head, &class);
+    let tick = CalamityTick::begin(&db, 12.);
+    let owner = Session { store: WorldStore::new(world), db: db.clone(), part, next, events: Default::default() };
+    recorded_on("bomb tick", db.recording.clone(), |_| {
+        for _ in 0..2 {
+            let (_, _, mut fields, links) = db.order(0).unwrap();
+            assert!(!tick.update_bomb(&owner, handle, &class, &mut fields, &links));
+        }
+    });
+    assert_eq!(*owner.events.lock().unwrap(), ["mark", "placed", "disable", "reserved"]);
+    assert_eq!(db.order(0).unwrap().3.mEffectHandle.mValue, 1);
+    owner.store.inspect(|w| {
+        assert!(!w.units().get(first).unwrap().complex.mIsDisabled);
+        assert!(w.units().get(next).unwrap().complex.mIsDisabled);
     });
 }

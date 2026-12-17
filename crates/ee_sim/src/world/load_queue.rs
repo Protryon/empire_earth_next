@@ -157,7 +157,7 @@ impl WorldFixup {
             Self::ClearTowns => world.pending_towns = None,
             Self::PathRunning => pm::apply_saved_running(world),
             Self::PathSearches => return pm::SavedSearches::take(world).map(OutsideWorld::Searches),
-            Self::ResolveGraphs => return crate::astar::request::resolve_saved(world).map(OutsideWorld::Searches),
+            Self::ResolveGraphs => return pm::prepare_graph_restore(world).map(OutsideWorld::Searches),
             #[cfg(not(test))]
             Self::Schedule(saved) => return world.ai_schedule.restore(saved).err().map(OutsideWorld::Warning),
             #[cfg(not(test))]
@@ -313,10 +313,17 @@ impl LoadQueue {
     }
 
     pub(crate) fn queue(&self, task: WorldFixup) {
-        self.queue_at(LoadPhase::Restore, task);
+        self.pending().restore.push(RestoreTask::Edit(task));
     }
-    pub(crate) fn queue_at(&self, phase: LoadPhase, task: WorldFixup) {
-        self.pending().batch(phase).push(RestoreTask::Edit(task));
+
+    /// Graph records and their owning groups can arrive in either order.
+    /// Keep the first position in the resolution batch. A registration
+    /// during resolution schedules a fresh pass on the next tick.
+    pub(crate) fn queue_graphs(&self) {
+        let mut pending = self.pending();
+        if !pending.resolve.iter().any(|t| matches!(t, RestoreTask::Edit(WorldFixup::ResolveGraphs))) {
+            pending.resolve.push(RestoreTask::Edit(WorldFixup::ResolveGraphs));
+        }
     }
 
     /// Abandon both phases atomically. Dropping the detached tasks can
@@ -501,4 +508,19 @@ fn restoring_restrictions_uses_the_installed_tree_even_without_game_records() {
     queue.restore_technologies(vec![vec![], vec![]]);
     assert!(queue.records_for(&owner).next().is_none());
     assert!(owner.inspect(|w| w.tech().fields(node).mIsAllowed));
+}
+
+#[test]
+fn graph_resolution_coalesces_for_one_generation_and_can_be_requeued_after_discard() {
+    let queue = LoadQueue::default();
+    queue.queue_graphs();
+    queue.queue_graphs();
+    assert_eq!(queue.pending().resolve.len(), 1);
+    queue.discard();
+    queue.queue_graphs();
+    let mut tasks = queue.tasks();
+    assert!(matches!(tasks.next(), Some(RestoreTask::Edit(WorldFixup::ResolveGraphs))));
+    queue.queue_graphs();
+    assert!(tasks.next().is_none());
+    assert_eq!(queue.tasks().count(), 1);
 }

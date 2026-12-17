@@ -162,14 +162,11 @@ pub fn base_condition(event: i64) -> bool {
     event == TRIGGER_UNIT_FACING_NOT_REQUIRED
 }
 
-/// Shared scalar and collection results from goal requests.
+/// Shared scalar results from goal requests.
 #[derive(Default)]
 pub struct EeUnitsGoalIo {
     pub i: [i64; 8],
     pub f: [f32; 8],
-
-    /// Handles (units) handed with the operation: the load goals' units.
-    pub list: Vec<u64>,
 }
 
 /// Load/save file, debug string and per-command out-of-sync dump buffer.
@@ -1276,7 +1273,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         });
         #[cfg(not(test))]
         {
-            ResourceSearch { original: None, unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
+            ResourceSearch { unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
                 .around(self.owner, fish, range)
         }
         #[cfg(test)]
@@ -1460,7 +1457,7 @@ impl UnloadHost for OpHost<'_> {
     }
 }
 
-fn load_class_in(world: &crate::World, u: &crate::world::UnitView) -> LoadClass {
+pub(super) fn load_class_in(world: &crate::World, u: &crate::world::UnitView) -> LoadClass {
     let Some(c) = u.class_in(world) else { return LoadClass::default() };
     let f = &c.unit_class().fields;
     LoadClass {
@@ -2049,28 +2046,7 @@ impl GatherHost for OpHost<'_> {
     fn next_resource(&mut self, unit: u64, resource: u64, kind: i32, passed: &[u64]) -> u64 {
         #[cfg(not(test))]
         {
-            use super::uc_rest::ResourceOrigin;
-            use crate::astar::cm_unit::ReachCheck;
-            let (origin, check) = super::rec::with_unit_and_class_in(self.owner, unit, |world, citizen, class| {
-                let origin = ResourceOrigin::read(world, citizen, class);
-                let check = (origin.storage != 0).then(|| {
-                    let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
-                    ReachCheck::read(world, origin.storage, (x, y))
-                });
-                (origin, check)
-            })
-            .unwrap_or_default();
-            // Complete any continent callbacks before searching either center.
-            let reachable = check.is_some_and(|check| check.finish(self.owner));
-            let search = ResourceSearch {
-                original: Some((origin.class, origin.category)),
-                unit,
-                resource,
-                kind: kind as u32,
-                taken: passed,
-                farms: true,
-            };
-            origin.search(unit, reachable, |center, range| search.around(self.owner, center, range))
+            ResourceSearch { unit, resource, kind: kind as u32, taken: passed, farms: true }.near_worker(self.owner)
         }
         #[cfg(test)]
         {
@@ -2357,8 +2333,6 @@ pub enum GoalAction {
     UnloadSetDestination,
     /// the transport dropped without its release
     UnloadForgetTransport,
-    /// a load goal of the kind: `a` the container, `io.list` the units (already sorted by id, no duplicates)
-    NewLoad,
     LoadNewEmpty,
     /// `a`: a unit to load (referenced, unless listed)
     LoadAddUnit,
@@ -2561,15 +2535,8 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
-            ResourceSearch {
-                original: None,
-                unit: search.worker,
-                resource: 0,
-                kind: NEAR_BUILDING_KIND as u32,
-                taken,
-                farms: false,
-            }
-            .around(self.owner, search.storage, NEAR_BUILDING_RANGE)
+            ResourceSearch { unit: search.worker, resource: 0, kind: NEAR_BUILDING_KIND as u32, taken, farms: false }
+                .around(self.owner, search.storage, NEAR_BUILDING_RANGE)
         }
         #[cfg(test)]
         {

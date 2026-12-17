@@ -196,8 +196,38 @@ pub struct AdaptationGrant {
 }
 
 impl AdaptationGrant {
-    fn restore(&self, world: &mut crate::World) {
+    fn prepare(
+        &self,
+        world: &mut crate::World,
+        kind: Acquisition,
+    ) -> (Option<crate::tech::civ_session::PreparedUpgrade>, Acquired) {
+        use crate::tech::civ;
+        let rules = &world.data.rules;
+        let (upgrade, acquired) = match kind {
+            Acquisition::Power { power, category } => {
+                (civ::make_upgrade(category, civ::power_level(rules, power)), Acquired::Power(power))
+            }
+            Acquisition::Upgrade(upgrade) => {
+                let (category, level) = split_upgrade(upgrade);
+                let name = world.tech().civ_tables().upgrade_info(category, level).map_or(Acquired::Unknown, |info| {
+                    Acquired::Upgrade {
+                        value: info.level.mValue,
+                        category: info.name_id,
+                        attribute: civ::level_name_id(rules, level),
+                        power: civ::is_power_level(rules, level),
+                    }
+                });
+                (upgrade, name)
+            }
+        };
+        (crate::tech::civ_session::PreparedUpgrade::adaptation(world, self.player, upgrade), acquired)
+    }
+
+    fn restore(&self, world: &mut crate::World, purchased: bool) {
         if let Some(recipient) = world.player_by_handle_mut(self.player) {
+            if purchased {
+                recipient.civilization.mUnchanged = false;
+            }
             recipient.civilization.mAvailablePoints = self.points;
         }
     }
@@ -218,9 +248,7 @@ impl AdaptationGrant {
 pub trait ConstructionHost: UbHost {
     fn create(&mut self, request: Creation) -> u64;
     fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream);
-    fn acquisition(&mut self, kind: Acquisition) -> (u32, Acquired);
-    fn grant(&mut self, player: u64, upgrade: u32);
-    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: Acquired);
+    fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition);
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
@@ -557,8 +585,8 @@ impl SiteData for crate::World {
     }
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
-        let (player, purchases, class) =
-            ConversionSource(unit).query_in(self, crate::units::player_units::Roster::Slot(index as usize));
+        let target = super::rec::order_player(self, index as usize).map_or(0, |p| p.handle());
+        let (player, purchases, class) = ConversionSource(unit).read(self, target);
         (player, purchases.unwrap_or_default(), class)
     }
     fn purchases(&self, player: u64) -> Purchases {
@@ -715,32 +743,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         if settlement {
             class = r.class_at(UNIT_TYPE_SETTLEMENT);
         }
-        if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
-            let plain = match class.kind {
-                UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
-                UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
-                UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
-                _ => None,
-            };
-            if let Some(t) = plain {
-                class = r.class_at(t);
-            }
-        }
-        if !purchases.has(CIV_POWER_CRUSADERS) {
-            let plain = match class.kind {
-                UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
-                UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
-                UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
-                UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
-                _ => None,
-            };
-            if let Some(t) = plain {
-                class = r.class_at(t);
-            }
-        }
-        if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
-            class = r.class_at(UNIT_TYPE_PRIEST);
-        }
+        class = transferred_class(r, &purchases, class);
         (r.health(unit).fraction(), r.placement(unit))
     });
     h.deselect(selection);
@@ -796,6 +799,47 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         note.i(result.id).i(result.kind);
     }
     new
+}
+
+fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassSummary) -> ClassSummary {
+    if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
+        let plain = match class.kind {
+            UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
+            UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
+            UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
+            _ => None,
+        };
+        if let Some(t) = plain {
+            class = r.class_at(t);
+        }
+    }
+    if !purchases.has(CIV_POWER_CRUSADERS) {
+        let plain = match class.kind {
+            UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
+            UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
+            UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
+            UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
+            _ => None,
+        };
+        if let Some(t) = plain {
+            class = r.class_at(t);
+        }
+    }
+    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
+        class = r.class_at(UNIT_TYPE_PRIEST);
+    }
+
+    class
+}
+
+#[cfg(not(test))]
+pub(crate) fn keeps_land_class(
+    world: &crate::World,
+    player: &crate::world::Player,
+    class: &crate::world::UnitClass,
+) -> bool {
+    let purchases = Purchases::copy_from(world, &player.civilization);
+    transferred_class(world, &purchases, ClassSummary::read(class)).handle == class.as_handle()
 }
 
 /// Removal can change ownership. Resolve its final owner and series only
@@ -878,9 +922,7 @@ fn adaptation<H: ConstructionHost + ?Sized>(
         };
         Acquisition::Upgrade(upgrade)
     };
-    let (upgrade, name) = h.acquisition(kind);
-    h.grant(player, upgrade);
-    h.finish_adaptation(AdaptationGrant { source: unit, player, points: recipient.points }, name);
+    h.grant_adaptation(AdaptationGrant { source: unit, player, points: recipient.points }, kind);
     true
 }
 
@@ -1614,33 +1656,16 @@ pub mod game {
         fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream) {
             crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high))
         }
-        fn acquisition(&mut self, kind: Acquisition) -> (u32, Acquired) {
-            use crate::tech::civ;
-            match kind {
-                Acquisition::Power { power, category } => {
-                    let upgrade =
-                        civ::make_upgrade(category, self.read_site(|world| civ::power_level(&world.data.rules, power)));
-                    (upgrade, Acquired::Power(power))
-                }
-                Acquisition::Upgrade(upgrade) => {
-                    let (category, level) = split_upgrade(upgrade);
-                    let name = self.read_site(|world| {
-                        let info = world.tech().civ_tables().upgrade_info(category, level)?;
-                        let rules = &world.data.rules;
-                        Some(Acquired::Upgrade {
-                            value: info.level.mValue,
-                            category: info.name_id,
-                            attribute: civ::level_name_id(rules, level),
-                            power: civ::is_power_level(rules, level),
-                        })
-                    });
-                    (upgrade, name.unwrap_or(Acquired::Unknown))
-                }
+        fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
+            let (ready, acquired) = self.edit_site(|world| grant.prepare(world, kind));
+            // Even a missing level counts as purchased once charged. A
+            // refused grant still restores points and announces the attempt.
+            let purchased = ready.is_some();
+            if let Some(ready) = ready {
+                ready.apply_effects(self.owner);
             }
-        }
-        fn finish_adaptation(&mut self, grant: AdaptationGrant, acquired: Acquired) {
             UnitStep::for_owner(self.owner, grant.source, |step| {
-                grant.restore(step.world);
+                grant.restore(step.world, purchased);
                 let viewer = crate::world::WorldView::from_world(step.world)
                     .and_then(|v| v.current_player())
                     .map_or(0, |p| p.handle());
@@ -1648,9 +1673,6 @@ pub mod game {
                     step.world.announce_adaptation(colour, name, acquired);
                 }
             });
-        }
-        fn grant(&mut self, player: u64, upgrade: u32) {
-            crate::tech::civ_session::grant(self.owner, player, upgrade);
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {

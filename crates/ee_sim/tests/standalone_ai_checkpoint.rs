@@ -29,6 +29,17 @@ return {
   micro = function(info,memory)
     memory.me=ai.me()
     memory.draw=ai.random(10000)
+    if memory.me == 2 then
+      local allies = ai.players()[2].allies
+      if #allies == 33 and allies[32] == 1 and allies[33] == 3 then
+        ai.diplomacy(3, "enemy")
+        local current = ai.players()[2].allies
+        if #current == 1 and current[1] == 1 then
+          ai.tribute(1, {food=11})
+        end
+      end
+      return
+    end
     if memory.me ~= 3 then return end
     if not memory.seq then
       ai.llm({enabled=true,url="private-test-endpoint",api_key="private-test-key"})
@@ -49,7 +60,6 @@ fn catalog() -> [Entry; 2] {
 }
 
 fn install(slots: &[u8]) -> Arc<WorldStore> {
-    let mut world = World::new();
     let mut seats = vec![Seat::human(id(1))];
     for &slot in slots {
         seats.push(Seat::computer(
@@ -57,12 +67,17 @@ fn install(slots: &[u8]) -> Arc<WorldStore> {
             ComputerSeat { active: true, started: true, next_population_time: i32::MAX, ..Default::default() },
         ));
     }
-    Roster { seats, teams: vec![] }.install(&mut world).unwrap();
-    for &slot in slots {
+    install_roster(Roster { seats, teams: vec![] })
+}
+
+fn install_roster(roster: Roster) -> Arc<WorldStore> {
+    let mut world = World::new();
+    roster.install(&mut world).unwrap();
+    for seat in roster.seats.into_iter().filter(|seat| seat.computer.is_some()) {
         let tree = world.tech_mut().new_tree();
         world.tech_mut().prepare_epoch(tree, 0);
         world.tech_mut().finish_database(tree, 1);
-        world.player_mut(id(slot)).unwrap().objects.mTechnologies = Some(tree);
+        world.player_mut(seat.id).unwrap().objects.mTechnologies = Some(tree);
     }
     world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
     let mut modules = LuaModules::default();
@@ -186,4 +201,40 @@ fn mismatched_players_and_invalid_cursor_fail_before_script_restore() {
     corrupt[replies + 6 + 3 * 8] = 1; // pending reply now points to the human
     assert!(AiCheckpoint::decode(&corrupt).is_err());
     retire(&live);
+}
+
+#[test]
+fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
+    use ee_sim::app::teams_ffi;
+    let live = install(&[2, 3]);
+    start(&live);
+    // Admit the catalog before saving. The team order is installed between turns.
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
+    live.update(|world| {
+        for team in 0..32 {
+            teams_ffi::set_team_in(world, team, &[1, 2]);
+        }
+        teams_ffi::set_team_in(world, 32, &[2, 3]);
+        world.player_mut(id(2)).unwrap().saved.mResourceCaps[2] = 20;
+        world.player_mut(id(2)).unwrap().saved.mEnemies[3] = 0;
+        world.player_mut(id(3)).unwrap().saved.mEnemies[2] = 0;
+        world.player_mut(id(1)).unwrap().saved.mResourceCaps[2] = 0;
+    });
+    let saved = AiCheckpoint::save(&live).unwrap();
+    let roster = live.inspect(Roster::capture).unwrap().encode().unwrap();
+    let restored = install_roster(Roster::decode(&roster).unwrap());
+    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.shared().random.set_seed(live.shared().random.seed());
+    AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
+    for store in [&live, &restored] {
+        let _ = tick(store, ReplyReplay::default());
+        store.inspect(|world| {
+            let sender = world.player(id(2)).unwrap();
+            assert_eq!(sender.saved.mEnemies[3], 1);
+            assert_eq!(sender.saved.mResourceCaps[2], 9);
+            assert_eq!(world.player(id(1)).unwrap().saved.mResourceCaps[2], 11);
+            assert!(!teams_ffi::all_in(world).iter().any(|t| t.contains(&2) && t.contains(&3)));
+        });
+        retire(store);
+    }
 }

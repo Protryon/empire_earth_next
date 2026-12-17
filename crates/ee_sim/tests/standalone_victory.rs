@@ -280,3 +280,37 @@ fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
         assert_eq!(world.scenario().manager(victory.manager).unwrap().fields.mTime, 1000.);
     });
 }
+
+#[test]
+fn accepted_migration_moves_then_loses_a_sparse_seat_without_a_header() {
+    use ee_sim::netmsg::{
+        batch::Framing,
+        bodies::replay::{Cursor, Message, Rules},
+        execute::TYPE_MIGRATION_SLOT_INFO,
+        records::{record_member, EE_NETMSG_RECORD_BYTES},
+    };
+    let (world, victory) = game();
+    world.shared.clock.update(|clock| clock.mGameTime = 42_000);
+    let store = WorldStore::new(world);
+    let mut cursor = Cursor::default();
+    let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: Some(victory) };
+    let kind = TYPE_MIGRATION_SLOT_INFO;
+    let mut message =
+        Message { slot: u8::MAX, target: u8::MAX, kind, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[] };
+    message.fields[record_member(kind, 1).offset as usize] = 5;
+    for (index, slot) in [7, u8::MAX, u8::MAX].into_iter().enumerate() {
+        message.fields[record_member(kind, 2).offset as usize] = slot;
+        cursor.execute(&store, rules, index as u32, Framing::Raw, &mut message).unwrap();
+        store.inspect(|world| {
+            let seat = world.player(PlayerId::new(5).unwrap()).unwrap();
+            assert_eq!(seat.rts.mSlot, slot);
+            assert_eq!(seat.rts.mObserverMode, index > 0);
+            assert_eq!(seat.saved.mGameResult, if index == 0 { 0 } else { 2 });
+            assert_eq!(teams_ffi::count_in(world), if index == 0 { 2 } else { 1 });
+            if index > 0 {
+                assert_eq!(seat.statistics.mEndTime, 42_000);
+                assert!(!seat.rts.mSeesAll);
+            }
+        });
+    }
+}

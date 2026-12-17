@@ -3,7 +3,7 @@
 //! Store no object addresses or runtime manager keys in this section.
 use super::{
     sections::{put_bytes, Reader},
-    Server, UnitArchive, WeatherManager, WorldStore,
+    MatchArchive, Server, WeatherManager, WorldStore,
 };
 use crate::{
     app::storm::StormSchedule,
@@ -63,7 +63,10 @@ impl Server {
                     .save_routes_in(world, manager, &[], true, None)
                     .map_err(|_| "unsupported weather queue")?;
                 put_bytes(&mut out, &weather)?;
-                out.push(2);
+                // The cap controls whether the rain probe draws from the
+                // gameplay RNG. Tag 2 left it to the destination map.
+                out.push(3);
+                out.extend(schedule.max_storms.to_le_bytes());
             }
         }
         Ok(out)
@@ -71,17 +74,18 @@ impl Server {
 
     /// Restore into a fresh, unpublished destination after installing its
     /// roster, units and terrain, before queueing first-tick repairs. For
-    /// installed weather, pass the destination manager key and map storm cap.
+    /// installed weather pass the destination manager key and map storm cap.
+    /// The cap must match the saved setting. Legacy tag 2 uses the supplied cap.
     /// Discard the destination if any subsystem rejects its saved state.
     pub fn restore_turn(store: &WorldStore, bytes: &[u8], weather: Option<(usize, i32)>) -> Result<Self, &'static str> {
-        Self::restore_turn_with_placement(store, bytes, weather, None)
+        Self::restore_turn_for_match(store, bytes, weather, None)
     }
 
-    pub(super) fn restore_turn_with_placement(
+    pub(super) fn restore_turn_for_match(
         store: &WorldStore,
         bytes: &[u8],
         weather: Option<(usize, i32)>,
-        placed: Option<&UnitArchive>,
+        saved: Option<&MatchArchive<'_>>,
     ) -> Result<Self, &'static str> {
         // V1 callers supplied the settings separately. Keep the installed
         // values for those saves. The sampled period can differ from the
@@ -110,24 +114,29 @@ impl Server {
         let areas = AreaCheckpoint::decode(input.bytes()?).map_err(|_| "invalid area archive")?;
         let routes = input.bytes()?;
         let [kind] = input.read()?;
-        let deadline = if kind == 1 { Some(u32::from_le_bytes(input.read()?)) } else { None };
-        if !input.0.is_empty() || kind > 2 || (kind == 2) != weather.is_some() {
+        let deadline = match (kind, weather) {
+            (0, None) => None,
+            (1, None) => Some(u32::from_le_bytes(input.read()?)),
+            (2 | 3, Some((manager, limit))) if manager != 0 && limit >= 0 => {
+                if kind == 3 && i32::from_le_bytes(input.read()?) != limit {
+                    return Err("mismatched storm cap");
+                }
+                None
+            }
+            _ => return Err("invalid weather configuration"),
+        };
+        if !input.0.is_empty() {
             return Err("invalid weather configuration");
         }
-        let (phase, loads) = store.update(|world| {
-            // A map can already be installed while still missing its unit
-            // identities. Reject it before replacing clock or RNG state.
-            if let Some(units) = placed {
-                let installed = units.recapture(world)?;
-                if &installed != units {
-                    return Err("restore placed units before the server turn");
-                }
+        let (phase, loads) = store.update(|world| -> Result<_, &'static str> {
+            if let Some(archive) = saved {
+                archive.check_installed(world)?;
             }
             world.shared.restore_clock(clock)?;
             if let Some((settings, period)) = collision {
                 world.restore_collision(settings, period);
             }
-            if kind != 2 && !routes.is_empty() {
+            if weather.is_none() && !routes.is_empty() {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }
             world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;

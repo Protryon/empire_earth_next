@@ -290,19 +290,15 @@ pub(crate) fn cbh_game_result() -> i32 {
     read_current_saved(|saved| saved.mGameResult as i32)
 }
 
-/// `gWorld.mGameOptions.CanBuyCivilization()` (the civilization files' host).
-pub(crate) fn civf_can_buy() -> bool {
-    cbh_can_buy()
-}
-
-/// `gAllowCustomCivs`.
-pub(crate) fn civf_custom_civs() -> bool {
-    cbh_custom_civs()
-}
-
-/// `gIsScenarioGame` (`gWorld.mGameOptions.mIsScenarioGame`).
-pub(crate) fn civf_scenario_game() -> bool {
-    read_options(|o| o.get().mIsScenarioGame).unwrap_or(false)
+/// Capture the live options once before validating an upgrade request.
+pub(crate) fn request_options() -> Option<ee_sim::tech::civ_file::RequestOptions> {
+    read_options(|options| {
+        let fields = options.get();
+        ee_sim::tech::civ_file::RequestOptions {
+            allow_custom: fields.mAllowCustomCivs,
+            scenario: fields.mIsScenarioGame,
+        }
+    })
 }
 
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.

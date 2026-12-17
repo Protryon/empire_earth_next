@@ -204,7 +204,7 @@ mod live {
 
     enum Source {
         Earthquake(Pulse),
-        Hurricane(i32),
+        Hurricane(f32),
     }
 
     enum Callback {
@@ -230,6 +230,7 @@ mod live {
     fn damage(step: &mut DisasterStep<'_>, mut source: Source, radius: f32) {
         let mut active = None;
         let mut graphic = None;
+        let mut storm_remainder = None;
         let owner = step.owner;
         while let Some(callback) = owner.update(|world| {
             if active.is_none() {
@@ -241,11 +242,15 @@ mod live {
                             (Sweep::Quake { continent, hits: QuakeHits::default() }, step.links.mCasterUnit, amount)
                         }
                     },
-                    Source::Hurricane(amount) => (
-                        Sweep::Storm(StormHits { units: Vec::new(), after_lightning: None }),
-                        step.links.mTargetUnit,
-                        *amount,
-                    ),
+                    Source::Hurricane(elapsed) => {
+                        let strike = crate::tech::calamity_hurricane::sample(world, step, *elapsed)?;
+                        storm_remainder = Some(strike.remainder);
+                        (
+                            Sweep::Storm(StormHits { units: Vec::new(), after_lightning: None }),
+                            step.links.mTargetUnit,
+                            strike.damage,
+                        )
+                    }
                 };
                 let at = step.links.mTargetLocation;
                 let units = uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius);
@@ -294,15 +299,18 @@ mod live {
                 Callback::Hit { victim, attacker, amount } => hit(step, victim, attacker, amount),
             }
         }
+        if let Some(remainder) = storm_remainder {
+            step.fields.mIntPlaceHolder1 = remainder;
+        }
     }
 
     pub(in crate::tech) fn earthquake(step: &mut DisasterStep<'_>, pulse: Pulse, radius: f32) {
         damage(step, Source::Earthquake(pulse), radius);
     }
 
-    pub(in crate::tech) fn hurricane(step: &mut DisasterStep<'_>, amount: i32) {
+    pub(in crate::tech) fn hurricane(step: &mut DisasterStep<'_>, elapsed: f32) {
         let radius = step.class.radius;
-        damage(step, Source::Hurricane(amount), radius);
+        damage(step, Source::Hurricane(elapsed), radius);
     }
 }
 
