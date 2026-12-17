@@ -11,7 +11,6 @@
 use ee_base::fs::FileHandle;
 use std::sync::Mutex;
 
-use super::area_effect_lists::EffectList;
 use crate::gamecpp::records::{read_unit_in, UnitKey};
 use crate::sim_world::WorldCell;
 use ee_sim::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaTemplateHandle};
@@ -63,6 +62,9 @@ pub(crate) fn aet_set_media(records: &AreaRecords, t: usize, media: usize) {
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
 
+#[derive(Clone, Copy)]
+struct EffectList(usize, UnitEffectList);
+
 /// No unit or scratch-list borrow crosses an effect callback.
 fn read_list<R>(
     owner: Option<&WorldCell>,
@@ -82,26 +84,20 @@ fn edit_list<R>(
     crate::gamecpp::records::with_unit_mut_in(owner, unit, |u| edit(kind.get_mut(&mut u.complex)))
 }
 
-pub(crate) fn ael_count(owner: Option<&WorldCell>, list: EffectList) -> usize {
+fn ael_count(owner: Option<&WorldCell>, list: EffectList) -> usize {
     read_list(owner, list, EeAreaEffectList::len)
 }
 
-pub(crate) fn ael_at(owner: Option<&WorldCell>, list: EffectList, index: usize) -> usize {
+fn ael_at(owner: Option<&WorldCell>, list: EffectList, index: usize) -> usize {
     read_list(owner, list, |list| list.items[index].raw())
 }
 
-pub(crate) fn ael_add(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, effect: AreaEffectHandle) {
+fn ael_add(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, effect: AreaEffectHandle) {
     records.effects.retain(effect.raw());
     edit_list(owner, list, |list| list.items.push(effect));
 }
 
-pub(crate) fn ael_remove(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, effect: usize) {
-    let Some(at) = read_list(owner, list, |list| list.items.iter().position(|e| e.raw() == effect)) else { return };
-    effect_dereference(owner, records, AreaEffectHandle::from_raw(effect).expect("live effect"));
-    edit_list(owner, list, |list| list.items.remove(at));
-}
-
-pub(crate) fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList) {
+fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList) {
     let items = read_list(owner, list, |list| list.items.clone());
     for e in items {
         effect_dereference(owner, records, e);

@@ -251,11 +251,6 @@ pub(crate) fn ae_template(records: &AreaRecords, effect: usize) -> usize {
     records.effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
-/// `effect->mTemplate->mKind`.
-pub(crate) fn aem_effect_kind(records: &AreaRecords, effect: usize) -> i64 {
-    records.templates.read(ae_template(records, effect), |template| template.fields.mKind as i64)
-}
-
 /// `effect->mLocation.mX`.
 pub(crate) fn aes_effect_x(records: &AreaRecords, effect: usize) -> f32 {
     records.effects.read(effect, |e| e.fields.mLocation.x)

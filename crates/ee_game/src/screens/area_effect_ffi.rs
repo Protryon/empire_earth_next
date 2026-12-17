@@ -11,10 +11,6 @@ pub fn ee_screens_ae_strength(records: &AreaRecords, effect: usize) -> i64 {
     obj::strength(&mut AreaFfi { owner: None, records }, effect) as i64
 }
 
-pub fn ee_screens_ae_radius(records: &AreaRecords, effect: usize) -> f32 {
-    obj::radius(&mut AreaFfi { owner: None, records }, effect)
-}
-
 /// Record the manager after the simulation completes its passes.
 pub(crate) fn ee_screens_aem_tick(
     world: &crate::sim_world::WorldCell,
