@@ -82,7 +82,7 @@ impl Selection {
         self.views.into_iter().flatten().chain(self.slots.iter().flat_map(|g| g.members.iter().copied()))
     }
 
-    fn capture(w: &World, p: &Player, ids: &UnitsById) -> Result<Option<Self>, &'static str> {
+    fn capture(w: &World, p: &Player, ids: &UnitsById, with_group_routes: bool) -> Result<Option<Self>, &'static str> {
         let saved = |h| ids.saved(w, h).map_err(|_| "unresolved selection member");
         let view = |h| if h == 0 { Ok(None) } else { saved(h).map(Some) };
         let views = [view(p.objects.mViewedUnit.raw() as u64)?, view(p.objects.mSelectedViewedUnit.raw() as u64)?];
@@ -115,7 +115,7 @@ impl Selection {
                     != 1 + if active { group.units.len() + usize::from(lists.finished(i - SLOTS)) } else { 0 }
                 || (!active
                     && (group.goal != 0 || !group.destinations.is_empty() || group.fields != Default::default()))
-                || !group.requests.is_empty()
+                || (!group.requests.is_empty() && (!active || !with_group_routes))
                 || !group.u48.is_empty()
                 || !group.u58.is_empty()
             {
@@ -208,13 +208,14 @@ impl Selections {
         ids: &UnitsById,
         player: Option<PlayerId>,
         extra: &mut BTreeMap<SavedUnitId, (u32, u32)>,
+        with_group_routes: bool,
     ) -> Result<Self, &'static str> {
         if world.executing_local_selection {
             return Err("selection command in progress");
         }
         let mut result = Self::default();
         for (id, p) in world.players().filter(|(id, _)| player.is_none_or(|slot| slot == *id)) {
-            if let Some(selection) = Selection::capture(world, p, ids)? {
+            if let Some(selection) = Selection::capture(world, p, ids, with_group_routes)? {
                 if player.is_some() {
                     return Err("selection requires a complete roster");
                 }

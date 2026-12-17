@@ -54,6 +54,7 @@ impl UnitArchive {
             &crate::world::unit::UnitsById::read(world),
             self.player,
             &mut Default::default(),
+            false,
         )?;
         if !prior.is_empty() {
             return Err("destination has live selections");

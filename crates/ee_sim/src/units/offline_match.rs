@@ -66,7 +66,7 @@ impl<'a> MatchArchive<'a> {
             // call to save_with_units would have to walk every unit again.
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            let turn = server.checkpoint_turn_in(world)?;
+            let turn = server.checkpoint_turn_in(world, units.as_ref())?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             Ok((roster, units, round, terrain, turn, controllers))
         })?;

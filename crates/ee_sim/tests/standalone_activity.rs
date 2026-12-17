@@ -496,3 +496,124 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
     assert_eq!(save(&source), save(&installed));
     assert_eq!(save(&source), save(&restored));
 }
+
+#[path = "support/route.rs"]
+mod route;
+
+#[test]
+fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weather() {
+    use ee_sim::{
+        app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN},
+        astar::request::{self, EePathAsgFlags},
+        units::{
+            group_host::GameGroups,
+            group_obj::{self, GroupHost, PathRequest, PathWork, G},
+            tick_driver::{
+                offline::{MatchArchive, MatchSections, MatchUnits, Server},
+                WeatherManager,
+            },
+        },
+        world::Map,
+    };
+    fn session() -> WorldStore {
+        let store = registered();
+        store.update(|w| {
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 12;
+            map.reserve_tiles(144);
+            map.reset_grid(144);
+            for y in 0..12 {
+                for x in 0..12 {
+                    let (index, _) = map.take_next_tile(0.).unwrap();
+                    map.set_grid_slot(x, y, Some(index));
+                }
+            }
+            w.install_map(map);
+            w.shared.clock.set_standalone_rate(3, 1.5);
+        });
+        route::install(&store, false);
+        update_active_units(&store);
+        store
+    }
+    fn group(store: &WorldStore, id: u32) -> u64 {
+        store.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().complex.mActiveGroup.unwrap().to_raw())
+    }
+    fn search(store: &WorldStore) -> u64 {
+        request::request_path(
+            store,
+            1,
+            (0, 0),
+            (11, 11),
+            &EePathAsgFlags { player: 1, flags: [true; 17] },
+            1,
+            500,
+            None,
+            false,
+        )
+    }
+    fn archive(store: &WorldStore, server: &Server) -> Vec<u8> {
+        store.update(|w| drop(w.take_outputs()));
+        MatchArchive::save(
+            store,
+            server,
+            MatchSections { units: MatchUnits::All, round: None, ai: false, terrain: false },
+        )
+        .unwrap()
+    }
+    for with_weather in [false, true] {
+        let source = session();
+        issue_movement_groups(&source);
+        // Consume an ID first. A reload must not allocate this sequence again.
+        request::cancel_and_release(&source, search(&source));
+        let mut server = Server::default();
+        for id in [B, A] {
+            let g = group(&source, id);
+            let reply =
+                PathWork::Reply(PathRequest { path: search(&source), unit_ids: vec![id as i32], ..Default::default() });
+            assert!(GameGroups::for_owner(&source).prepare_path(g as G, reply, None).is_none());
+            if with_weather && id == B {
+                source.shared().environment.install_manager(7);
+                let mut rain = StormState {
+                    fields: new_fields(STORM_RAIN),
+                    route: StormRoute { start: [0, 0], goal: [11, 11] },
+                    ..Default::default()
+                };
+                rain.begin(&source, vec![[0, 0]]);
+                source.shared().environment.add_state(7, 11, rain);
+                server.weather = Some(WeatherManager::Installed { manager: 7, schedule: StormSchedule::default() });
+            }
+        }
+        route::advance(&source);
+        source.inspect(|w| assert!(UnitArchive::capture(w).is_err()));
+        let saved = archive(&source, &server);
+        let snap = MatchArchive::decode(&saved).unwrap();
+        let loaded = session();
+        loaded.update(|w| snap.units.as_ref().unwrap().restore(w)).unwrap();
+        let restored =
+            snap.restore_turn(&loaded, with_weather.then_some((8, StormSchedule::default().max_storms))).unwrap();
+        assert_eq!(saved, archive(&loaded, &restored));
+        for _ in 0..16 {
+            route::advance(&source);
+            route::advance(&loaded);
+            assert_eq!(archive(&source, &server), archive(&loaded, &restored));
+        }
+        let completed = archive(&source, &server);
+        let snap = MatchArchive::decode(&completed).unwrap();
+        let ready = session();
+        ready.update(|w| snap.units.as_ref().unwrap().restore(w)).unwrap();
+        snap.restore_turn(&ready, with_weather.then_some((9, StormSchedule::default().max_storms))).unwrap();
+        for id in [A, B] {
+            let paths = [&source, &loaded, &ready].map(|store| {
+                let g = group(store, id);
+                store.update(|w| {
+                    let key = group_obj::find_path_request(w, g as G, id).unwrap();
+                    let path = w.groups_mut().get_raw_mut(g).unwrap().requests.remove(&key).unwrap().path;
+                    (key, request::take_completed(w, path).unwrap())
+                })
+            });
+            assert_eq!(paths[0], paths[1]);
+            assert_eq!(paths[0], paths[2]);
+            assert!(paths[0].1.len() > 90);
+        }
+    }
+}
