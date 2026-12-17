@@ -330,6 +330,13 @@ impl CastAdmission {
         }
         let links = &prepared.head.links;
         let started = match class.kind {
+            kind::TELEPORT => {
+                let started = super::calamity_teleport::start(owner, links.mCasterUnit as u64, class);
+                if started {
+                    OrderMedia::StartSound { handle }.emit(owner);
+                }
+                started
+            }
             kind::DROP_OBJECT => {
                 let at = links.launch_drop(owner, class.effects[0], capture);
                 if class.sounds[0] != 0 {
@@ -436,6 +443,8 @@ pub enum OrderMedia {
     StartSound { handle: usize },
     StartAt { handle: usize, at: Ge3DPoint },
     UpdateSound { handle: usize, secondary: bool },
+    StartSecondary { handle: usize },
+    UpdateSecondary { handle: usize },
     PlaySecondary { handle: usize },
     StopPrimary { handle: usize },
     StopSounds { handle: usize },
@@ -455,6 +464,8 @@ pub enum OrderObservation {
     SpecialLocation,
     Morale,
     StartPoint(Ge3DPoint),
+    TeleportHold,
+    TeleportJump,
     BombMark,
     BombDisable,
     DestroyEffect(u32),
@@ -702,7 +713,7 @@ struct ActiveRecord {
 
 fn order_owns_media(kind: i32) -> bool {
     use super::calamity_update::kind;
-    matches!(kind, kind::CLOAKING | kind::MORALE | kind::LOGIC_BOMB | kind::DROP_OBJECT)
+    matches!(kind, kind::CLOAKING | kind::MORALE | kind::LOGIC_BOMB | kind::DROP_OBJECT | kind::TELEPORT)
 }
 
 impl ClassSnapshot {
@@ -754,7 +765,10 @@ impl Calamities {
         if self.recording.active() {
             OrderObservation::Stopping { handle }.emit(owner);
         }
-        if kind == kind::CLOAKING {
+        if kind == kind::TELEPORT {
+            super::calamity_teleport::stop(owner, links.mCasterUnit as u64);
+            OrderMedia::StopSounds { handle }.emit(owner);
+        } else if kind == kind::CLOAKING {
             let caster = links.mCasterUnit as u64;
             super::calamity_cloak::remove(owner, caster);
             OrderMedia::StopPrimary { handle }.emit(owner);
@@ -841,6 +855,33 @@ impl Calamities {
             if active[slot].owned.is_some() {
                 active.remove(slot);
             }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TeleportStep {
+    Hold,
+    Jump,
+}
+
+impl EeCalamityFields {
+    /// The two saved flags are independent. A long tick can cross both
+    /// thresholds, and a restored cast may already have crossed either one.
+    fn teleport_steps(&self, class: &ClassSnapshot, alive: bool) -> Option<impl Iterator<Item = TeleportStep> + use<>> {
+        if !alive {
+            return None;
+        }
+        let hold = class.teleport_hold_time as f32;
+        let due_hold = self.mTimeAlive >= hold && !self.mBoolPlaceHolder1;
+        let due_jump = self.mTimeAlive >= class.lifetime - hold && !self.mBoolPlaceHolder2;
+        Some([due_hold.then_some(TeleportStep::Hold), due_jump.then_some(TeleportStep::Jump)].into_iter().flatten())
+    }
+
+    fn finish_teleport_step(&mut self, step: TeleportStep) {
+        match step {
+            TeleportStep::Hold => self.mBoolPlaceHolder1 = true,
+            TeleportStep::Jump => self.mBoolPlaceHolder2 = true,
         }
     }
 }
@@ -943,6 +984,55 @@ impl CalamityTick {
         super::calamity_bomb::dead(owner, target)
     }
 
+    #[cfg(not(test))]
+    fn update_teleport(
+        &self,
+        owner: &dyn GameWorld,
+        handle: usize,
+        class: &ClassSnapshot,
+        fields: &mut EeCalamityFields,
+        links: &EeCalamityLinks,
+    ) -> bool {
+        use super::calamity_teleport;
+        if class.sounds[0] != 0 {
+            OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
+        }
+        if class.sounds[1] != 0 {
+            OrderMedia::UpdateSecondary { handle }.emit(owner);
+        }
+        let caster = links.mCasterUnit as u64;
+        let Some(steps) = fields.teleport_steps(class, calamity_teleport::alive(owner, caster)) else {
+            return true;
+        };
+        let capture = self.db.recording.active();
+        for step in steps {
+            match step {
+                TeleportStep::Hold => {
+                    if capture {
+                        OrderObservation::TeleportHold.emit(owner);
+                    }
+                    calamity_teleport::hold(owner, caster);
+                }
+                TeleportStep::Jump => {
+                    if capture {
+                        OrderObservation::TeleportJump.emit(owner);
+                    }
+                    // Taking the caster off the map can run unit actions.
+                    // A dead caster skips placement but consumes this jump.
+                    if calamity_teleport::alive(owner, caster) {
+                        OrderMedia::StartSecondary { handle }.emit(owner);
+                        calamity_teleport::jump(owner, links, class);
+                    }
+                }
+            }
+            // The action itself sees the previous flags. A jump in this
+            // same tick sees the completed hold, including through capture.
+            fields.finish_teleport_step(step);
+            self.db.edit_order(self.slot, handle, |head| head.fields.finish_teleport_step(step));
+        }
+        false
+    }
+
     /// Run simulation orders until the next legacy callback, or the end
     /// of the live list. An order appended during execution runs this tick.
     #[cfg(not(test))]
@@ -959,7 +1049,12 @@ impl CalamityTick {
             }
             let timed = matches!(
                 kind,
-                kind::LINE_OF_SIGHT | kind::MORALE | kind::LOGIC_BOMB | kind::CLOAKING | kind::DROP_OBJECT
+                kind::LINE_OF_SIGHT
+                    | kind::MORALE
+                    | kind::LOGIC_BOMB
+                    | kind::CLOAKING
+                    | kind::DROP_OBJECT
+                    | kind::TELEPORT
             );
             let class = (capture || timed)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
@@ -978,6 +1073,7 @@ impl CalamityTick {
                         self.update_morale(owner, handle, class, &mut fields, links);
                         false
                     }
+                    kind::TELEPORT => self.update_teleport(owner, handle, class, &mut fields, &links),
                     kind::LOGIC_BOMB => self.update_bomb(owner, handle, class, &mut fields, &links),
                     _ => false,
                 };
