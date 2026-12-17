@@ -100,7 +100,11 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> u64 {
-            crate::units::uu_cases::world_unit_in(self, id)
+            if crate::units::rec::standalone_orders(self) {
+                crate::units::uu_cases::scenario_unit_in(self, id)
+            } else {
+                crate::units::uu_cases::world_unit_in(self, id)
+            }
         }
 
         fn player_unit(&self, player: u64, id: u32) -> u64 {
@@ -114,15 +118,7 @@ mod live {
         }
 
         fn path_member(&self, id: u32) -> Option<u64> {
-            // A standalone path callback has no published RTS roster. Resolve
-            // against this world's player bucket, still checking membership
-            // and liveness at delivery time.
-            let handle = if crate::units::rec::standalone_orders(self) {
-                let slot = crate::ids::SavedUnitId::new(id).player()?;
-                self.player_unit(self.player(slot)?.as_handle(), id)
-            } else {
-                self.member_by_id(id)
-            };
+            let handle = self.member_by_id(id);
             let unit = UnitView::from_world_handle(self, handle)?;
             (unit.is_complex()
                 && unit.hit_points() > 0
@@ -155,6 +151,14 @@ mod live {
                 .unwrap_or_default()
         }
         fn world_players(&self) -> Vec<u64> {
+            if crate::units::rec::standalone_orders(self) {
+                let mut slots = Vec::new();
+                for (seat, player) in self.players() {
+                    slots.resize(seat.index() + 1, 0);
+                    slots[seat.index()] = player.as_handle();
+                }
+                return slots;
+            }
             let Some(view) = WorldView::from_world(self) else { return Vec::new() };
             let header = view.rts().get();
             // During reload the published slots can differ from the installed

@@ -99,7 +99,7 @@ struct Walker {
 }
 
 fn walker(world: &World, id: u32) -> Option<Walker> {
-    let handle = pm_host::stranded_unit(world, id);
+    let handle = pm_host::saved_unit(world, id);
     if handle == 0 || pm_host::resolve(world, id) != handle {
         return None;
     }

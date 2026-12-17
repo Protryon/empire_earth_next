@@ -173,6 +173,40 @@ mod tests {
     }
 
     #[test]
+    fn native_running_and_pending_groups_keep_slot_member_and_path_order_without_a_header() {
+        let mut world = World::new();
+        world.set_standalone_rate(16, 1.);
+        world.install_map(Box::new(crate::world::Map::new(1.)));
+        let seat = PlayerId::new(1).unwrap();
+        world.set_player(seat, Box::new(Player::new()));
+        world.initialize_player_groups(seat);
+        let [a, b] = [1, 2].map(|number| register(&mut world, seat, number, 1.));
+        let [first, second] = [a, b].map(|id| world.units().get_by_saved(id).unwrap().as_handle());
+        let mut path = go::SavedRequest { key: 17, ..Default::default() };
+        path.request.r.id = 42;
+        path.request.r.done = false;
+        let running = go::SavedGroup {
+            units: vec![(b.raw() as i32, true), (a.raw() as i32, false)],
+            requests: vec![path],
+            ..Default::default()
+        };
+        let pending = go::SavedGroup { units: vec![(a.raw() as i32, true)], ..Default::default() };
+        let mut groups = go::GroupRestore::new(vec![vec![], vec![], vec![running], vec![pending]]);
+        assert!(groups.advance(&mut world).is_none());
+        let player = world.player_handle(seat);
+        let running = world.player_groups(player, go::GroupList::Running)[0];
+        let pending = world.player_groups(player, go::GroupList::Pending)[0];
+        assert_eq!(world.groups().get_raw(running).unwrap().units, [second, first]);
+        assert_eq!(world.groups().get_raw(pending).unwrap().units, [first]);
+        assert_eq!(world.snapshot(first).active_group, pending);
+        assert_eq!(world.snapshot(second).active_group, running);
+        use crate::astar::request;
+        assert!(
+            matches!(request::begin_resolve(&mut world).remove(&42),Some(request::Attach::Group{group,key:17}) if group == running)
+        );
+    }
+
+    #[test]
     fn native_group_links_retain_both_selections_and_apply_hotkey_health_filter() {
         let mut world = World::new();
         let seat = PlayerId::new(1).unwrap();
