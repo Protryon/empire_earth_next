@@ -40,10 +40,27 @@ flush. A standalone tick supplies the round's manager to that flush so only
 its objects receive the replacement ID. Callers executing isolated effects
 must finish the same phase with `app::active::flush_scenario`.
 
+## Chat, flares and fades
+
+All 359 linked chat actions target player 1 and have a positive duration.
+The executor expands tokens before choosing recipients. Only the local
+recipient gets a chat log line or an immediate display request. Dialogue
+still needs a speaker object and queues messages separately.
+
+Of 123 linked player flares in 19 scenarios, 74 use an area center and
+49 use the first surviving unit of a selected object. A carried unit uses
+its container's location. Each recipient needs a player event list and
+an installed map. Only the local player gets the sound and ping outputs.
+These events are separate from unit creation for flare markers.
+
+The 31 linked player fades use a three-second transition. Fade-out only
+applies during a cinematic. An exit restores visibility immediately.
+The standalone driver emits these requests for the caller to present.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
-before creation and transfer support. They count both actions as missing.
+before the changes described above. They count those actions as missing.
 
 The sample contains six scenarios each from AOCPacific, AOCRoman and AOCAsian
 and eight from EELearningCampaign. These are the original scenarios extracted
@@ -170,6 +187,13 @@ with open("data/db/dbobjects.csv") as table:
 
 def candidates(sm, linked):
     for e in linked:
+        if e["mType"] == 2 and e["mPlayerAction"] == 11:
+            yield "flare"
+            yield "area flare" if e["mUsesLocationArea"] else "object flare"
+        if e["mType"] == 2 and e["mPlayerAction"] in (7, 8):
+            yield "fade"
+        if e["mType"] == 4 and e["mMediaAction"] == 3:
+            yield "timed seat 1 chat" if e["mMessagePlayer"] == 7 and e["mDuration"] else "other chat"
         action = gap(e)
         if action not in ("create", "owner") or not 1 <= e["mObject"] <= len(sm["objects"]):
             continue

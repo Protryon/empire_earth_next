@@ -465,7 +465,7 @@ impl TimedEffect {
             kind if matches!(kind, 1 | 6)
                 || (kind == 4 && e.mMediaAction <= 3)
                 || (kind == 2
-                    && (matches!(e.mPlayerAction, 5 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
+                    && (matches!(e.mPlayerAction, 5 | 7 | 8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
                 || (kind == 5 && e.mGameAction == 6) =>
             {
                 if e.mType == 1 {
@@ -511,7 +511,7 @@ impl TimedEffect {
                     if !crate::scenario::technology_effects::installed_technology(world, &e) {
                         return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
                     }
-                } else if e.mType == 2 {
+                } else if e.mType == 2 && e.mPlayerAction == 3 {
                     // Team reconciliation also recomputes share bonuses. Both
                     // scenario conditions and stance edits need the same rules.
                     let inconsistent = inputs.population.zip(world.population_rules).is_some_and(|(a, b)| a != b);
@@ -522,7 +522,7 @@ impl TimedEffect {
                     if inconsistent || missing_limit || missing_lists {
                         return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
                     }
-                } else {
+                } else if e.mType == 6 {
                     // Validate before any player selection or random draw.
                     let available = match e.mAIAction {
                         4 => e.mAIToggle <= 7,

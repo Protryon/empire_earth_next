@@ -47,7 +47,6 @@ impl ScenarioServices for Offline {
     fn scenario_form() -> usize {
         0
     }
-    fn fade_screen(_: bool) {}
 }
 
 impl EffectBindings for Offline {
@@ -86,7 +85,6 @@ impl ScenarioGame for Offline {
     fn stop_sounds() {}
     fn letterbox_out() {}
     fn letterbox_in() {}
-    fn fade_in() {}
     fn close_main_form() {}
     fn ui_state(_: u32) {}
     fn cursor_lock(_: bool) {}

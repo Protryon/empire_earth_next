@@ -133,9 +133,6 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn letterbox_in() {
         graphics_post(0x508, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
-    fn fade_in() {
-        graphics_post(0x506, 0);
-    }
     fn close_main_form() {
         crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
     }
