@@ -616,6 +616,26 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     use ee_sim::scenario::round::{OfflineInputs, OfflineRound};
     use ee_sim::units::game_over::OfflineVictory;
     session.shared().clock.update(|c| c.mTickSeconds = 0.5);
+    // A staged map must not opt into a standalone match merely because
+    // the path manager has been installed. Its island excludes the source.
+    session.update(|w| {
+        let mut installed = EeAStarCmRecord::new();
+        installed.width = 4;
+        installed.height = 4;
+        installed.continent_ids = Some(vec![1; 16].into());
+        installed.continent_ids.as_mut().unwrap()[5] = 2;
+        ee_sim::astar::pm::install_standalone(w, installed);
+        assert!(ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).is_none());
+    });
+    assert_eq!(input.evaluate(&session, 0), unavailable);
+    session.shared().clock.set_standalone_rate(2, 1.);
+    session.update(|w| {
+        let cache = ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).unwrap();
+        assert!(cache.contains_tile((0, 0)));
+        assert!(!cache.contains_tile((1, 1)));
+    });
+    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    // An explicit input still overrides installed terrain for the round.
     let victory =
         OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: Some(seat), wonders: 0 };
     let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. };
