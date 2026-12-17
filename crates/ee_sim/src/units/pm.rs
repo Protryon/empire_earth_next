@@ -1029,33 +1029,60 @@ pub(super) fn stop_motion(cx: &mut EeUnitsComplexUnitFields) {
 
 // ---- the dispatch (each kind's vtable)
 
-/// `EEPhysicsModel::Step`: the step of the unit's physics action, then the after-step work (not after action 2,
-/// nor for a dead unit in another action).
-pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, input: StepInputs) {
-    match input.action {
-        0 => step0(c, k, u),
-        1 => step1(c, k, u),
-        2 => {
-            step2(c, k, u);
-            return;
-        }
-        // Step3 re-bobs a stopped ship. Other stopped kinds have no
-        // callback here, so the initial collision predicate is still valid.
-        3 if input.stationary && k != Kind::Helicopter => {
-            if matches!(k, Kind::Naval | Kind::Spaceship) {
-                remove_bob(c, k, u);
-                apply_bob(c, k, u);
-            } else if !input.after_step_pending {
-                return;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ModelWork {
+    Advance,
+    Turn,
+    Fall,
+    Bob,
+    Brake,
+    Face,
+    Contacts,
+    Stop,
+    Done,
+}
+
+impl StepInputs {
+    /// A stationary ship still needs its bob callbacks, and a helicopter
+    /// brakes even when stationary. Neither may skip the live contact check.
+    pub(super) fn work(self, kind: Kind) -> ModelWork {
+        match self.action {
+            0 => ModelWork::Advance,
+            1 => ModelWork::Turn,
+            2 if matches!(kind, Kind::Land | Kind::Hovercraft) => ModelWork::Stop,
+            2 => ModelWork::Fall,
+            3 if self.stationary && kind != Kind::Helicopter => {
+                if matches!(kind, Kind::Naval | Kind::Spaceship) {
+                    ModelWork::Bob
+                } else if self.after_step_pending {
+                    ModelWork::Contacts
+                } else {
+                    ModelWork::Done
+                }
             }
+            3 | 4 => ModelWork::Brake,
+            5 => ModelWork::Face,
+            _ if self.alive && self.after_step_pending => ModelWork::Contacts,
+            _ => ModelWork::Done,
         }
-        3 | 4 => step4(c, k, u),
-        5 => step5(c, k, u),
-        _ => {
-            if !input.alive || !input.after_step_pending {
-                return;
-            }
+    }
+}
+
+/// `EEPhysicsModel::Step`: work that can run callbacks. A fall never
+/// performs the after-step collision pass.
+pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, work: ModelWork) {
+    match work {
+        ModelWork::Advance => step0(c, k, u),
+        ModelWork::Turn => step1(c, k, u),
+        ModelWork::Fall => return step2(c, k, u),
+        ModelWork::Bob => {
+            remove_bob(c, k, u);
+            apply_bob(c, k, u);
         }
+        ModelWork::Brake => step4(c, k, u),
+        ModelWork::Face => step5(c, k, u),
+        ModelWork::Contacts => {}
+        ModelWork::Stop | ModelWork::Done => unreachable!("finished in the opening borrow"),
     }
     after_step(c, k, u);
 }
@@ -1089,9 +1116,7 @@ pub(crate) fn step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     match k {
-        Kind::Land | Kind::Hovercraft => {
-            write_cx(c, u, stop_motion);
-        }
+        Kind::Land | Kind::Hovercraft => unreachable!("already stopped in the opening borrow"),
         Kind::Naval => crate::units::pm_ground::naval_step2(c, k, u),
         Kind::SubmergedNaval | Kind::SeaAnimal => crate::units::pm_ground::sub_step2(c, k, u),
         Kind::Building => crate::units::pm_ground::building_step2(c, u),
@@ -2318,7 +2343,7 @@ impl StepStart {
         owner: &dyn crate::world::game_hooks::GameWorld,
         obj: u64,
         kind: Kind,
-        full_step: Option<StepInputs>,
+        full_step: Option<ModelWork>,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
     ) {
         let mut host = super::pm_host::Game { owner, recording };
@@ -2339,15 +2364,89 @@ impl StepStart {
     }
 }
 
+impl ModelWork {
+    /// Complete a stop before folding the post-step state, in the same
+    /// generation that selected the model and action.
+    pub(super) fn finish_in(self, step: &mut super::step::UnitStep<'_>) -> bool {
+        match self {
+            Self::Done => true,
+            Self::Stop => {
+                if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                    stop_motion(&mut unit.complex);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(not(test))]
+enum PhysicsStep {
+    First(Kind),
+    Class(u64),
+    Record { key: Option<crate::ids::UnitId>, kind: Kind, action: u32 },
+}
+
+#[cfg(not(test))]
+impl PhysicsStep {
+    /// Share launch preparation with the missile sweep. Full steps record
+    /// only the unit generation that began the operation. Quiet steps never
+    /// leave the arena before sampling PMST, active steps return after callbacks.
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::step::UnitStep;
+        use std::ops::ControlFlow;
+        let mut recording = None;
+        loop {
+            let next = UnitStep::for_owner(owner, unit, |mut step| {
+                let (kind, input) = match self {
+                    Self::First(kind) => (kind, None),
+                    Self::Class(class) => {
+                        let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
+                        (kind, Some(input))
+                    }
+                    Self::Record { key, kind, action } => {
+                        if step.key != key {
+                            return None;
+                        }
+                        return step.note_physics(kind as u32, action).map(ControlFlow::Break);
+                    }
+                };
+                recording = step.capture.then(|| step.world.shared.recording.clone());
+                let work = input.map(|i| i.work(kind));
+                let action = input.map_or(0, |i| i.action);
+                if work.is_some_and(|w| w.finish_in(&mut step)) {
+                    recording.as_ref()?;
+                    return step.note_physics(kind as u32, action).map(ControlFlow::Break);
+                }
+                let key = step.key;
+                let start = StepStart::prepare(step, kind, action);
+                Some(ControlFlow::Continue((start, kind, work, key, action)))
+            });
+            match next {
+                None => return,
+                Some(ControlFlow::Break(note)) => {
+                    super::pm_note::publish(note, recording.expect("captured step"));
+                    return;
+                }
+                Some(ControlFlow::Continue((start, kind, work, key, action))) => {
+                    start.run(owner, unit, kind, work, recording.as_ref());
+                    if work.is_none() || recording.is_none() {
+                        return;
+                    }
+                    self = Self::Record { key, kind, action };
+                }
+            }
+        }
+    }
+}
+
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
 pub fn ee_units_pm_step0(owner: &dyn crate::world::game_hooks::GameWorld, kind: i32, obj: *mut std::ffi::c_void) {
-    let Some(k) = Kind::from_index(kind) else { return };
-    let (recording, start) = super::step::UnitStep::for_owner(owner, obj as u64, |step| {
-        let recording = step.capture.then(|| step.world.shared.recording.clone());
-        (recording, StepStart::prepare(step, k, 0))
-    });
-    start.run(owner, obj as u64, k, None, recording.as_ref());
+    if let Some(kind) = Kind::from_index(kind) {
+        PhysicsStep::First(kind).run(owner, obj as u64);
+    }
 }
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
@@ -2387,23 +2486,5 @@ pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).
 #[cfg(not(test))]
 pub(crate) fn step_of_class_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    use super::step::UnitStep;
-    let Some((key, kind, input, recording, start)) = UnitStep::for_owner(owner, unit, |step| {
-        let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
-        let recording = step.capture.then(|| step.world.shared.recording.clone());
-        Some((step.key, kind, input, recording, StepStart::prepare(step, kind, input.action)))
-    }) else {
-        return;
-    };
-    start.run(owner, unit, kind, Some(input), recording.as_ref());
-    if let Some(recording_owner) = recording {
-        if let Some(out) = UnitStep::for_owner(owner, unit, |step| {
-            if step.key != key {
-                return None;
-            }
-            step.note_physics(kind as u32, input.action)
-        }) {
-            crate::units::pm_note::publish(out, recording_owner);
-        }
-    }
+    PhysicsStep::Class(class).run(owner, unit);
 }

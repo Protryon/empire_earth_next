@@ -542,6 +542,35 @@ fn idle_dispatch_keeps_pending_contacts_roll_and_collision_time() {
 }
 
 #[test]
+fn motionless_steps_finish_in_place_unless_a_bob_or_contact_can_move_them() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mVelocity = 2.;
+    unit.complex.mAngularVelocity.yaw = 1.;
+    unit.complex.mOrientation.yaw = 0.2;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut step = UnitStep::new(&mut world, handle, false);
+    let falling = StepInputs { action: 2, ..Default::default() };
+    assert!(!falling.work(Kind::Building).finish_in(&mut step));
+    assert_eq!(step.world.units().get(id).unwrap().complex.mVelocity, 2.);
+    assert!(falling.work(Kind::Hovercraft).finish_in(&mut step));
+    let cx = &step.world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mVelocity, cx.mAngularVelocity.yaw, cx.mOrientation.yaw), (0., 0., 0.2));
+    let mut idle = StepInputs { action: 3, stationary: true, ..Default::default() };
+    assert!(idle.work(Kind::Land).finish_in(&mut step));
+    assert_eq!(idle.work(Kind::Naval), ModelWork::Bob);
+    assert_eq!(idle.work(Kind::Spaceship), ModelWork::Bob);
+    assert_eq!(idle.work(Kind::Helicopter), ModelWork::Brake);
+    idle.after_step_pending = true;
+    assert_eq!(idle.work(Kind::Land), ModelWork::Contacts);
+    idle.action = 6;
+    assert_eq!(idle.work(Kind::Land), ModelWork::Done);
+    idle.alive = true;
+    assert_eq!(idle.work(Kind::Land), ModelWork::Contacts);
+}
+
+#[test]
 fn only_step_zero_captures_flight_contact_before_dispatch() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -841,7 +870,12 @@ fn a_collapsing_building_draws_twice_and_sinks() {
     w.randoms = vec![0.25, 0.75];
     w.u(b).cx.mCurrentPhysicsAction = 2;
     let view = w.view_of(b);
-    step_action(&mut w.ctx(), Kind::Building, view, StepInputs { action: 2, ..Default::default() });
+    step_action(
+        &mut w.ctx(),
+        Kind::Building,
+        view,
+        StepInputs { action: 2, ..Default::default() }.work(Kind::Building),
+    );
     assert_eq!(w.draws, 2);
     let l = w.u(b).location;
     assert_eq!(l.x().to_bits(), (7.5f32 + (0.5 - 0.25) * 0.01).to_bits());
