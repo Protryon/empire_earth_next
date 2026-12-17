@@ -367,16 +367,6 @@ pub struct GameScreen {
 pub struct ScreenShell(NonNull<GameScreen>);
 
 impl ScreenShell {
-    /// The screen at `handle` (None for 0).
-    ///
-    /// # Safety
-    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used. (The tests' fakes
-    /// only: the game holds its screens as shells.)
-    #[cfg(test)]
-    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
-        NonNull::new(handle as *mut GameScreen).map(Self)
-    }
-
     /// The screen's address (`GEScreen*`).
     pub fn handle(self) -> usize {
         self.0.as_ptr().expose_provenance()
@@ -496,6 +486,17 @@ pub mod testing {
     /// A counted object around a Rust object the test keeps (one reference).
     pub fn new_counted(rust: NonNull<std::ffi::c_void>) -> Shared {
         CppCounted::make(CountedKind::Borrowed, |_| CountedObject::Borrowed(rust))
+    }
+
+    /// A surface for a test's fake host: a real counted surface without its Rust surface (the fakes answer for it
+    /// themselves), one reference, kept for the test process.
+    pub fn surface() -> SurfaceShell {
+        SurfaceShell(CppCounted::make(CountedKind::Surface, |_| CountedObject::Unmade(CountedKind::Surface)))
+    }
+
+    /// A screen for a test's fake host: a real screen record without its DX7 screen, kept for the test process.
+    pub fn screen() -> ScreenShell {
+        ScreenShell(NonNull::from(Box::leak(Box::new(GameScreen { rasterizer_index: 0, dx7: None }))))
     }
 }
 

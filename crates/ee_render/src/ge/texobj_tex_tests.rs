@@ -53,6 +53,9 @@ struct World {
     errors: Vec<String>,
     /// The surface the last successful lock locked.
     locked: Option<usize>,
+    /// The shells the textures hold for the fake's surfaces and screens, by number.
+    surface_shells: BTreeMap<usize, SurfaceShell>,
+    screen_shells: BTreeMap<usize, ScreenShell>,
 }
 
 thread_local! {
@@ -168,22 +171,24 @@ fn surf(s: usize) -> Surf {
     with(|w| w.objects[&s].surf.unwrap())
 }
 
-/// The fake's surface `n` as the shell a texture holds: the fake answers by its number (`handle()`) and never reads
-/// through it.
+/// The shell a texture holds for the fake's surface `n`: a real counted surface the fake answers for by its number.
 fn sh(n: usize) -> SurfaceShell {
-    // SAFETY: never dereferenced: the fake host reads it back as its number
-    unsafe { SurfaceShell::from_handle(n) }.expect("a surface")
+    with(|w| *w.surface_shells.entry(n).or_insert_with(crate::ge::cppobj::testing::surface))
 }
 
-/// The fake's screen `n` (None for 0), as [`sh`].
+/// The shell for the fake's screen `n` (None for 0), as [`sh`].
 fn scr(n: usize) -> Option<ScreenShell> {
-    // SAFETY: as `sh`'s
-    unsafe { ScreenShell::from_handle(n) }
+    (n != 0).then(|| with(|w| *w.screen_shells.entry(n).or_insert_with(crate::ge::cppobj::testing::screen)))
 }
 
 /// A held surface's fake number (0 for none).
 fn num(s: Option<SurfaceShell>) -> usize {
-    s.map_or(0, SurfaceShell::handle)
+    s.map_or(0, |s| with(|w| w.surface_shells.iter().find(|&(_, &x)| x == s).map(|(&n, _)| n).expect("a fake surface")))
+}
+
+/// A held screen's fake number (0 for none).
+fn screen_num(s: Option<ScreenShell>) -> usize {
+    s.map_or(0, |s| with(|w| w.screen_shells.iter().find(|&(_, &x)| x == s).map(|(&n, _)| n).expect("a fake screen")))
 }
 
 fn bytes_per_row(d: &EeGeSurfaceDescription) -> u32 {
@@ -306,73 +311,73 @@ static FAKE: Fake = Fake;
 
 impl TextureHost for Fake {
     fn surface_reference(&self, surface: SurfaceShell) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         with(|w| w.objects.get_mut(&surface).unwrap().refs += 1);
     }
     fn surface_release(&self, _gx: &mut dyn Gx, surface: SurfaceShell) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         surf_dereference(surface);
     }
     fn surface_screen(&self, surface: SurfaceShell) -> ScreenShell {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         scr(surf(surface).screen).expect("a screen")
     }
     fn surface_allocated_size(&self, surface: SurfaceShell) -> u32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let s = surf(surface);
         let bytes = if s.desc.pixel_depth == 32 { 4 } else { 2 };
         (s.desc.width + 1) * bytes * s.desc.height + 16 + if s.next != 0 { 7 } else { 0 }
     }
     fn surface_logical_shift(&self, surface: SurfaceShell) -> u32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         surf(surface).shift
     }
     fn set_surface_logical_shift(&self, surface: SurfaceShell, shift: u32) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         emit(format!("SetLogicalShift {} {shift}", name(surface)));
         with(|w| w.objects.get_mut(&surface).unwrap().surf.as_mut().unwrap().shift = shift);
     }
     fn surface_lock(&self, _gx: &mut dyn Gx, surface: SurfaceShell) -> i32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let r = answer() as i32;
         emit(format!("Lock {} = {r}", name(surface)));
         with(|w| w.locked = (r == OK).then_some(surface));
         r
     }
     fn surface_unlock(&self, _gx: &mut dyn Gx, surface: SurfaceShell) -> i32 {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let r = answer() as i32;
         emit(format!("Unlock {} = {r}", name(surface)));
         r
     }
     fn with_locked_bytes(&self, surface: SurfaceShell, f: &mut dyn FnMut(&mut [u8], u32)) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         // a scratch image of the locked surface's size: the stored frames are empty
         let desc = surf(surface).desc;
         let bytes_per_row = bytes_per_row(&desc);
         f(&mut vec![0; bytes_per_row as usize * desc.height as usize], bytes_per_row);
     }
     fn surface_description(&self, surface: SurfaceShell) -> EeGeSurfaceDescription {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         surf(surface).desc
     }
     fn surface_attached(&self, surface: SurfaceShell) -> Option<SurfaceShell> {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         Some(surf(surface).next).filter(|&n| n != 0).map(sh)
     }
     fn surface_size(&self, surface: SurfaceShell) -> (u32, u32) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         let s = surf(surface);
         (s.desc.width >> s.shift, s.desc.height >> s.shift)
     }
     fn copy_with_filter(&self, _gx: &mut dyn Gx, from: SurfaceShell, to: SurfaceShell, copy: &EeGeTexCopy) {
-        let from = from.handle();
-        let to = to.handle();
+        let from = num(Some(from));
+        let to = num(Some(to));
         emit(format!("CopyWithFilter {} {} {} {}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
     }
     fn copy_to(&self, _gx: &mut dyn Gx, from: SurfaceShell, to: SurfaceShell, copy: &EeGeTexCopy) -> i32 {
-        let from = from.handle();
-        let to = to.handle();
+        let from = num(Some(from));
+        let to = num(Some(to));
         let r = answer() as i32;
         emit(format!("CopyTo {} {} {} {} 0 = {r}", name(from), name(to), rect(&copy.source), rect(&copy.destination)));
         r
@@ -383,7 +388,7 @@ impl TextureHost for Fake {
         screen: ScreenShell,
         d: &mut EeGeSurfaceDescription,
     ) -> Result<SurfaceShell, i32> {
-        let screen = screen.handle();
+        let screen = screen_num(Some(screen));
         if peek().ends_with("= 8") {
             emit(format!("CreateSurface W{screen} {} = 8", desc_text(d)));
             return Err(8);
@@ -418,7 +423,7 @@ impl TextureHost for Fake {
         r
     }
     fn handle_created(&self, texture: usize, surface: SurfaceShell) {
-        let surface = surface.handle();
+        let surface = num(Some(surface));
         emit(format!("CreateHandle {} {}", name(texture), name(surface)));
     }
     fn handle_destroyed(&self, texture: usize, surface: Option<SurfaceShell>) {
@@ -436,7 +441,7 @@ fn state_line(t: usize) -> String {
             x.frame_uv_size(),
             x.frames.clone(),
             num(x.surface()),
-            x.screen().map_or(0, ScreenShell::handle),
+            screen_num(x.screen()),
             x.frame_texture(),
             x.frame_format(),
         )
