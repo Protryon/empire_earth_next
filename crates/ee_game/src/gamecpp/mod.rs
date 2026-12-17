@@ -228,13 +228,7 @@ pub enum EeGameCpp {
     EntryNewServer,
     EntryOptionsWriteLock,
     EntryOptionsWriteUnlock,
-    FileSpecCreate,
-    FileSpecNew,
-    FileSpecSetStartupData,
-    FileSpecSetVolumeStartup,
-    FxFileSpecDelete = Self::FileSpecSetVolumeStartup as u32 + 5,
-    // (the memory file's new and delete were the two numbers before this one)
-    OptPlayer = Self::FxFileSpecDelete as u32 + 4,
+    OptPlayer,
 }
 
 pub use EeGameCpp as O;
@@ -480,24 +474,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::EntryOptionsWriteUnlock => {
             entry_options_write_lock(false);
-            0
-        }
-        // (the file ops' callers, the screens, still pass the spec as a number)
-        O::FileSpecCreate => FileHandle::from_raw(p).create().code() as i64,
-        O::FileSpecNew => file_spec_new().raw() as i64,
-        O::FileSpecSetStartupData => {
-            set_directory_startup(
-                FileHandle::from_raw(p),
-                if a0 != 0 { b"data\\Saved Games\\" } else { b"data\\Scenarios\\" },
-            );
-            0
-        }
-        O::FileSpecSetVolumeStartup => {
-            set_volume_startup(FileHandle::from_raw(p));
-            0
-        }
-        O::FxFileSpecDelete => {
-            file_spec_delete(FileHandle::from_raw(p));
             0
         }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
