@@ -84,6 +84,22 @@ impl SimulationData {
         Ok(())
     }
 
+    /// Install a compiled dbcpbehavior table and the corresponding raw
+    /// gameoptions.yaml before creating controllers. Neither input is
+    /// published until both have passed the game's decoding rules.
+    pub fn install_computer_inputs(&mut self, behaviors: &[u8], options: &[u8]) -> Result<(), &'static str> {
+        let rows = compiled_rows(behaviors, EeDataCpBehavior::SIZE).ok_or("invalid dbcpbehavior table")?;
+        let options = crate::rules::game_options_from_bytes(options).map_err(|_| "invalid gameoptions document")?;
+        let mut table = [EeDataCpBehavior::default(); EE_DATA_CP_BEHAVIORS];
+        for row in rows {
+            let bytes: [u8; EeDataCpBehavior::SIZE] = row.try_into().expect("validated CP behavior record");
+            cp_behavior_store(&mut table, &bytes.into_record());
+        }
+        self.rules.game_options = options;
+        self.cp_behaviors = table;
+        Ok(())
+    }
+
     /// Called by the loading host, between table writes and outside World
     /// borrows. Keep sparse slots and the addresses used by saved links.
     pub fn capture() -> Self {
@@ -274,5 +290,59 @@ mod tests {
         assert_eq!((row.mFloatValue, row.mLongValue, row.mLongValue2), (1.5, -7, 2));
         assert!(data.world_entry(1).is_none());
         assert!(SimulationData::default().world_entry(0).is_none());
+    }
+
+    #[test]
+    fn computer_inputs_bind_indexed_rows_and_difficulty_to_one_session() {
+        let mut behaviors = 4u32.to_le_bytes().to_vec();
+        for (index, value) in [(48i32, 1.5f32), (5, 2.), (0, 3.), (48, 4.)] {
+            let mut bytes = [0u8; EeDataCpBehavior::SIZE];
+            bytes[4..8].copy_from_slice(&index.to_le_bytes());
+            bytes[48..52].copy_from_slice(&value.to_le_bytes());
+            bytes[52] = 2;
+            behaviors.extend(bytes);
+        }
+        let options = b"eedata: gameoptions
+difficulties:
+  - id: custom
+    ai_level: 2
+    ai_cheats: [cost, retire]
+    damage_scale_human_target: difficulty_damage_scale.F2
+";
+        let mut data = SimulationData::default();
+        let scale = crate::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as usize;
+        data.world_entries.resize(scale + 1, EeDataWorldEntry::default());
+        data.world_entries[scale].mFloatValue2 = 0.75;
+        crate::rules::add_override(b"gameoptions.custom.ai_level=0").unwrap();
+        let result = data.install_computer_inputs(&behaviors, options);
+        crate::rules::clear_overrides();
+        result.unwrap();
+        assert_eq!(data.cp_behavior(0), EeDataCpBehavior::default());
+        assert_eq!(data.cp_behavior(5).mFloatValue, 2.);
+        assert!(data.cp_behavior(5).mIsSettable);
+        assert_eq!(data.cp_behavior(48).mFloatValue, 16.);
+        let difficulty = &data.rules.game_options.difficulties[0];
+        assert_eq!(difficulty.ai_level, 2);
+        assert_eq!(difficulty.ai_cheats, 1 | 1 << 6);
+        assert_eq!(data.rule_float(&difficulty.scale_human_target), 0.75);
+
+        let saved = data.clone();
+        let empty = 0u32.to_le_bytes();
+        for invalid in [
+            b"eedata: combat".as_slice(),
+            b"format: 999",
+            b"difficulties: []",
+            b"difficulties:\n  - id: invalid\n    ai_level: 3",
+        ] {
+            assert!(data.install_computer_inputs(&empty, invalid).is_err());
+        }
+        assert!(data.install_computer_inputs(&behaviors[1..], b"").is_err());
+        assert_eq!(data.cp_behaviors, saved.cp_behaviors);
+        assert_eq!(data.rules.game_options, saved.rules.game_options);
+
+        data.install_computer_inputs(&empty, b"").unwrap();
+        assert_eq!(data.cp_behavior(48), EeDataCpBehavior::default());
+        assert_eq!(data.rules.game_options, Rules::default().game_options);
+        assert_eq!(saved.cp_behavior(48).mFloatValue, 16.);
     }
 }
