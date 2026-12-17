@@ -163,30 +163,6 @@ pub trait PathHost:
         false
     }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
-    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]);
-}
-/// Machines that have already released their walkers and modifiers.
-/// No unit destructor can run while these handles are retired.
-pub struct SpareSearches<'a> {
-    tiles: &'a mut VecDeque<u64>,
-    graphs: &'a mut VecDeque<u64>,
-}
-
-impl SpareSearches<'_> {
-    pub(super) fn retire(self, world: &mut crate::World) {
-        for h in self.tiles.drain(..).rev() {
-            world.tile_searches.retire_spare(h);
-        }
-        for h in self.graphs.drain(..).rev() {
-            if let Some((_, machine)) = world.graph_searches.take(h) {
-                debug_assert_eq!(machine.goal().unit, 0);
-            }
-        }
-    }
-}
-
-fn retire_requests(nodes: &mut [Node]) -> impl Iterator<Item = u64> + '_ {
-    nodes.iter_mut().rev().map(|node| std::mem::take(&mut node.request))
 }
 
 /// `EEPathManagerNode`: a search in progress.
@@ -639,28 +615,59 @@ impl PathManager {
         }
     }
 
-    /// The pool freed (`mNodePool.Release()`): every node's unit and request released.
+    /// Release the original spares before walking the nodes. Any machines
+    /// cached by a reentrant destructor belong to the next pool.
+    fn retire_spares(&mut self, world: &mut crate::World) {
+        for h in self.spare_paths.drain(..).rev() {
+            world.tile_searches.retire_spare(h);
+        }
+        for h in self.spare_graphs.drain(..).rev() {
+            if let Some((_, machine)) = world.graph_searches.take(h) {
+                debug_assert_eq!(machine.goal().unit, 0);
+            }
+        }
+    }
+
+    /// `mNodePool.Release()`: each walker precedes its own request. Keep
+    /// that request visible through a final release, then resume backwards
+    /// only if the callback left both the installation and pool intact.
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
-        // Drain each run of requests in reverse order before the next unit
-        // destructor can observe or change the remaining nodes.
-        // Only the original spares belong to this reset. Reentrant releases
-        // from a walker destructor belong to the new pool.
-        let mut retire_spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
-        let mut end = self.nodes.len();
-        for start in (0..=end).rev() {
-            if start != 0 && self.nodes[start - 1].unit == EE_PATH_NO_UNIT {
-                continue;
+        #[cfg(test)]
+        if self.installation.is_none() {
+            self.free_fixture_nodes(host);
+            return;
+        }
+        let pool = self.pool;
+        let mut end =
+            self.nodes.iter().rposition(|node| node.unit != EE_PATH_NO_UNIT || node.request != 0).map_or(0, |i| i + 1);
+        let mut spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
+        while spares || end != 0 {
+            let generation = self.installation.clone().expect("installed path manager");
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            let release = self.publish(host.session(), destination, |world, manager| {
+                if std::mem::take(&mut spares) {
+                    manager.retire_spares(world);
+                }
+                while end != 0 {
+                    let node = &mut manager.nodes[end - 1];
+                    let id = std::mem::replace(&mut node.unit, EE_PATH_NO_UNIT);
+                    if id != EE_PATH_NO_UNIT {
+                        let unit = super::pm_host::resolve(world, id);
+                        if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                            return Some(last);
+                        }
+                    }
+                    request::release_in(world, std::mem::take(&mut node.request));
+                    end -= 1;
+                }
+                None
+            });
+            let Some(last) = release else { break };
+            self.resume_after(host, generation, saved, |host| finish_walker(last, host));
+            if self.pool != pool || self.retired() {
+                return;
             }
-            let nodes = &mut self.nodes[start..end];
-            if std::mem::take(&mut retire_spares) {
-                host.retire_pool(SpareSearches { tiles: &mut self.spare_paths, graphs: &mut self.spare_graphs }, nodes);
-            } else {
-                request::release_many(host.session(), retire_requests(nodes));
-            }
-            if start != 0 {
-                self.release_unit(host, (start - 1) as u32);
-            }
-            end = start;
         }
         self.pool = self.pool.wrapping_add(1);
         self.nodes.clear();
@@ -1337,7 +1344,7 @@ impl PathManager {
     }
 
     /// `Reset`
-    pub fn reset(&mut self, host: &mut dyn PathHost) {
+    fn reset(&mut self, host: &mut dyn PathHost) {
         self.retire_searches(host);
         self.record = PathRecord::default();
         self.free_nodes(host);
@@ -1348,7 +1355,7 @@ impl PathManager {
     }
 
     /// `Clear` (keeps the prune timers)
-    pub fn clear(&mut self, host: &mut dyn PathHost) {
+    fn clear(&mut self, host: &mut dyn PathHost) {
         self.retire_searches(host);
         let (h, r) = (self.record.next_history_prune, self.record.next_region_prune);
         self.record = PathRecord { next_history_prune: h, next_region_prune: r, ..PathRecord::default() };
@@ -2123,9 +2130,6 @@ impl Endpoints {
 }
 
 impl PathHost for PathServices<'_> {
-    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
-        request::release_then(self.owner, Some(spares), retire_requests(nodes), |_| ());
-    }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         use crate::units::rec::MapSource;
         let source = if map == 0 { MapSource::Active(0) } else { MapSource::Installed(map) };
@@ -3438,7 +3442,7 @@ fn retire_call<T, R>(
 ) -> R {
     result = result.filter(|c| c.running.as_ref().is_none_or(|r| r.generation.strong_count() != 0));
     let held = result.as_mut().and_then(|c| c.scope.as_mut()).map(|scope| scope.take_requests());
-    request::release_then(owner, None, held.into_iter().flatten(), |world| {
+    request::release_then(owner, held.into_iter().flatten(), |world| {
         let reply = result.map(|completed| {
             drop(completed.scope);
             drop(completed.running);

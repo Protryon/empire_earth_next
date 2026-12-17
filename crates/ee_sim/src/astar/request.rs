@@ -131,14 +131,10 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
 /// the same edit. Duplicate handles represent independent references.
 pub(super) fn release_then<R>(
     owner: &dyn GameWorld,
-    spares: Option<super::pm::SpareSearches<'_>>,
     previous: impl IntoIterator<Item = u64>,
     publish: impl FnOnce(&mut crate::World) -> R,
 ) -> R {
     owner.update(|world| {
-        if let Some(spares) = spares {
-            spares.retire(world);
-        }
         for h in previous {
             release_in(world, h);
         }
@@ -169,7 +165,7 @@ pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64)
 pub(super) fn release_many(owner: &dyn GameWorld, handles: impl IntoIterator<Item = u64>) {
     let mut pending = handles.into_iter().filter(|&h| h != 0).peekable();
     if pending.peek().is_some() {
-        release_then(owner, None, pending, |_| ());
+        release_then(owner, pending, |_| ());
     }
 }
 
