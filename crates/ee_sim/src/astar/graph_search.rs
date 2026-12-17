@@ -321,7 +321,7 @@ impl GraphSearch {
         &mut self.goal
     }
 
-    fn grow_limit(&mut self) {
+    pub(super) fn grow_limit(&mut self) {
         if (self.goal.rev_limit as u32) < STEP_BUDGET as u32 {
             self.goal.rev_limit += 1;
         }
@@ -771,6 +771,7 @@ pub trait GraphMachines {
     }
     fn delete_graph(&mut self, h: u64);
     fn run_graph(&mut self, h: u64, run: GraphRun) -> (bool, i64);
+    #[cfg(test)]
     fn grow_graph_limit(&mut self, h: u64);
     fn reset_graph(&mut self, h: u64);
     fn release_graph(&mut self, h: u64);
@@ -834,6 +835,7 @@ impl<T: GraphWorld> GraphMachines for T {
         )
         .unwrap_or_default()
     }
+    #[cfg(test)]
     fn grow_graph_limit(&mut self, h: u64) {
         configure(self.session(), h, |_, s| s.grow_limit());
     }

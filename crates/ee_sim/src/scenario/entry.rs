@@ -148,19 +148,9 @@ pub mod game {
     }
     /// Retain only the caller's published view over callbacks. Resolve the current
     /// manager anew even when a preceding operation used the same world.
-    pub fn current_round<'w>(
-        owner: &'w dyn crate::world::game_hooks::GameWorld,
-        shared: &'w crate::world::game_hooks::SharedWorld,
-        view: crate::world::WorldView<'w>,
-        physics: ScenarioPhysics,
-    ) -> EeScenarioRoundHost<'w> {
-        let scene = v::ScenarioContext {
-            owner: Some(owner),
-            shared: Some(shared),
-            physics: Some(physics),
-            ..v::ScenarioContext::from(view)
-        };
-        scene.round()
+    pub fn end_current_cinematic(owner: &dyn crate::world::game_hooks::GameWorld, view: crate::world::WorldView<'_>) {
+        let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
+        cinematic::end_cinematic(&mut scene.round());
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")

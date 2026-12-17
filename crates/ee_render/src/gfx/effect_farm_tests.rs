@@ -297,3 +297,45 @@ fn a_saved_farm_loads_and_repairs() {
     assert!(!l.farm.rebuild && l.farm.has_crops);
     assert!(!l.farm.ground.is_null() && !l.farm.crops_copy.is_null());
 }
+
+#[test]
+fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
+    fn saved(r: &mut EeGfxEffectRecord, h: &mut Host) -> Vec<u32> {
+        let mut file = Mem::default();
+        assert_eq!(crate::gfx::effect_state::save_base(r, &mut file, 3, 4), OK);
+        assert_eq!(crate::gfx::effect_state::save_3d(r, &mut file), OK);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, r, &mut file, 1, 0, h), OK);
+        file.items
+    }
+
+    fn moved(frames: usize) -> (Vec<u32>, farm::Sway, Vec<String>) {
+        let (mut r, mut h, mut x) = made();
+        h.unit.built = true;
+        call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+        let before = saved(&mut r, &mut h);
+        let original = r.transformation;
+        h.unit.tile_x = 14;
+        h.drop_site = Some((0, 2));
+        h.calls.clear();
+        let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
+        for _ in 0..frames {
+            let op = EeGfxEffect3DOp::Queue;
+            assert_eq!(x.drawn(op.draws(), |l| effect3d(op, &mut r, &g, &mut h, l)), OK);
+            assert_eq!(r.farm.preview, Some((14, 20, true)));
+            assert_eq!(saved(&mut r, &mut h), before);
+            assert_eq!(r.transformation, original);
+            assert_eq!(h.unit.cloaked, 0);
+        }
+        assert!(h.calls.iter().all(|call| call == "queue 0"));
+        h.calls.clear();
+        call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+        assert_ne!(r.transformation, original);
+        assert_eq!(r.farm.area.left, 14.0);
+        assert_eq!(r.farm.preview, None);
+        assert_eq!(h.unit.cloaked, 1);
+        assert!(h.calls.iter().all(|call| call != "media"));
+        (saved(&mut r, &mut h), r.farm.sway, h.calls)
+    }
+
+    assert_eq!(moved(3), moved(0));
+}

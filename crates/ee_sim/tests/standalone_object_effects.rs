@@ -2874,7 +2874,10 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         ..Default::default()
     });
     apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
-    // Patrol creation queues both point units. Finish the player pass to
+    // A third point makes direction observable at the middle marker.
+    let route = s.owner.inspect(|w| w.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols][0]);
+    ee_sim::units::patrol_group::game_add_point(&s.owner, route, 5., 3., u32::from(slot.raw()));
+    // Patrol creation queues the marker units. Finish the player pass to
     // assign saved IDs and release the pending holds before checkpointing.
     let player = s.owner.inspect(|w| w.player_handle(slot));
     ee_sim::units::player_units::add_pending_units(&s.owner, player, false, true);
@@ -2900,10 +2903,10 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
                 (p.rts.mUnitID, p.rts.mTileX, p.rts.mTileY)
             })
             .collect();
-        assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2)]);
-        (member, unit.as_handle(), points[0], points[1])
+        assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2), (mover.raw() + 3, 5, 3)]);
+        (member, unit.as_handle(), [points[0], points[1], points[2]])
     };
-    let (member, actor, first, _) = s.owner.inspect(inspect);
+    let (member, actor, [first, _, _]) = s.owner.inspect(inspect);
     invoke_in(&s.owner, member, GoalAction::Start, (actor, 0));
     assert_eq!(invoke_in(&s.owner, member, GoalAction::PatrolTarget, (0, 0)) as u64, first);
     let command = |w: &World| {
@@ -2941,38 +2944,75 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     let replacement = mover.raw().to_le_bytes();
     malformed[end - replacement.len()..end].copy_from_slice(&replacement);
     assert!(UnitArchive::decode(&malformed).is_err());
-    let archive = UnitArchive::decode(&bytes).unwrap();
-    let mut dest = World::new();
-    let mut seat = Seat::human(slot);
-    seat.next_unit = 9;
-    Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
-    install_task_map(&mut dest);
-    install_path_point(&mut dest, slot);
-    let mut unit_class = UnitClass::new();
-    unit_class.fields = model;
-    dest.unit_classes_mut().insert(class, unit_class);
-    let mut upgrade = UnitClassUpgrade::new(Some(class));
-    upgrade.fields = stats;
-    let upgrade = dest.register_upgrade(upgrade);
-    dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = upgrade;
-    assert_eq!(archive.install(&mut dest), Err("missing worker physics"));
-    assert_eq!(dest.unit_count(), 0);
-    assert!(dest.patrol_groups().is_empty());
-    install_script(&mut dest, class);
-    archive.install(&mut dest).unwrap();
-    let restored = WorldStore::new(dest);
-    let (member, _, target, _) = restored.inspect(inspect);
+    let reload = |bytes: &[u8]| {
+        let archive = UnitArchive::decode(bytes).unwrap();
+        let mut dest = World::new();
+        let mut seat = Seat::human(slot);
+        seat.next_unit = 10;
+        Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
+        dest.shared.clock.set_standalone_rate(2, 1.);
+        install_task_map(&mut dest);
+        install_path_point(&mut dest, slot);
+        let mut unit_class = UnitClass::new();
+        unit_class.fields = model;
+        dest.unit_classes_mut().insert(class, unit_class);
+        let mut upgrade = UnitClassUpgrade::new(Some(class));
+        upgrade.fields = stats;
+        let upgrade = dest.register_upgrade(upgrade);
+        dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = upgrade;
+        assert_eq!(archive.install(&mut dest), Err("missing worker physics"));
+        assert_eq!(dest.unit_count(), 0);
+        assert!(dest.patrol_groups().is_empty());
+        install_script(&mut dest, class);
+        archive.install(&mut dest).unwrap();
+        WorldStore::new(dest)
+    };
+    let restored = reload(&bytes);
+    let (member, _, [target, _, _]) = restored.inspect(inspect);
     assert_ne!(target, first);
     assert_eq!(invoke_in(&restored, member, GoalAction::PatrolTarget, (0, 0)) as u64, target);
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
 
-    for store in [&s.owner, &restored] {
-        let (member, actor, _, second) = store.inspect(inspect);
+    let capture = |w: &World| UnitArchive::capture(w).unwrap().encode().unwrap();
+    let advance = |store: &WorldStore, next: usize| {
+        let (member, actor, points) = store.inspect(inspect);
         assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
         invoke_in(store, member, GoalAction::Step, (actor, 0));
-        assert_eq!(invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64, second);
+        assert_eq!(invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64, points[next]);
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
+    };
+    // Exercise the production tile and position edits at each arrival.
+    // The arrival command is explicit here so no pathfinder tick is needed.
+    let arrive = |store: &WorldStore| {
+        let (member, actor, _) = store.inspect(inspect);
+        let at = invoke_in(store, member, GoalAction::PatrolTarget, (0, 0)) as u64;
+        let (x, y) = store.inspect(|w| {
+            let p = w.units().get_by_handle(at).unwrap();
+            (p.rts.mTileX, p.rts.mTileY)
+        });
+        let mut game = Game::for_owner(store);
+        ee_sim::units::u12a_small::set_location_xy(&mut game, actor, x as f32 + 0.5, y as f32 + 0.5, true);
+        store.inspect(|w| {
+            let unit = w.units().get_by_handle(actor).unwrap();
+            assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (x, y));
+            assert!(w.map().unwrap().tile(i64::from(x), i64::from(y)).unwrap().has_unit(actor));
+        });
+        start_action(&mut game, actor, kActionGetNextPatrolPoint as i64);
+    };
+    for next in [1, 2, 1] {
+        for store in [&s.owner, &restored] {
+            advance(store, next);
+            arrive(store);
+        }
+        assert_eq!(s.owner.inspect(capture), restored.inspect(capture));
     }
-    let capture = |w: &World| UnitArchive::capture(w).unwrap().encode().unwrap();
-    assert_eq!(s.owner.inspect(capture), restored.inspect(capture));
+    // Reload after turning around. Resetting the direction to forward
+    // would send the patrol back to point 2 instead of point 0.
+    let returning = reload(&restored.inspect(capture));
+    for store in [&s.owner, &returning] {
+        advance(store, 0);
+        arrive(store);
+        advance(store, 1);
+    }
+    assert_eq!(s.owner.inspect(capture), returning.inspect(capture));
 }

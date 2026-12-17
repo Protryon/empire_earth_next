@@ -193,3 +193,87 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
         assert_eq!(path.last(), Some(&[0, 1]));
     }
 }
+
+fn path_map(diamond: bool) -> (World, EeAStarCmRecord) {
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.configure_dimensions(2, 1, 2);
+    map.rts.mB195620 = true;
+    map.terrain.create_flat_mesh(2, 1);
+    map.reserve_tiles(9);
+    map.reset_grid(9);
+    let mut ids = [0; 9];
+    for y in 0..3 {
+        for x in 0..3 {
+            if !diamond || map.terrain.is_valid_tile(x as u32, y as u32) {
+                let (index, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+                ids[x * 3 + y] = if x == 0 { 1 } else { 2 };
+            }
+        }
+    }
+    world.install_map(map);
+    let left = Block { x: 0, y: 0, width: 1, height: if diamond { 2 } else { 3 }, kind: 1 };
+    let right = Block { x: 1, y: 0, width: 2, height: 3, kind: 1 };
+    let bytes = graph::regions(3, [left, right], &ids, false, None);
+    let mut record = EeAStarCmRecord::new();
+    let loaded = record.restore_loaded_in(&mut world, &bytes).unwrap();
+    record.finish_region_restore(loaded);
+    (world, record)
+}
+
+#[test]
+fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
+    use ee_sim::{app::storm::StormSchedule, astar::request::EePathAsgFlags, world::game_hooks::WorldStore};
+    for diamond in [false, true] {
+        let mut checkpoint = None;
+        for (cached_subs, cached_continents) in [(true, true), (false, true), (false, false)] {
+            let (mut source, mut record) = path_map(diamond);
+            if !cached_subs {
+                record.sub_sector_ids = None;
+            }
+            if !cached_continents {
+                record.continent_ids = None;
+            }
+            pm::install_standalone(&mut source, record);
+            let bytes = TerrainArchive::save(&source).unwrap();
+            let mut target = World::new();
+            let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+            assert_eq!(terrain.sub_sector_ids.is_some(), cached_subs);
+            assert_eq!(terrain.continent_ids.is_some(), cached_continents);
+            assert_eq!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 0 }) == 0, diamond);
+            assert_ne!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 1 }), 0);
+            assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+
+            let store = WorldStore::new(target);
+            store.shared().clock.set_standalone_rate(1, 1.);
+            store.update(|w| w.storms.install_manager(1));
+            let request = pm::call(
+                &store,
+                pm::PathCall::RequestPath {
+                    from: (0, 1),
+                    to: (2, 1),
+                    player: 1,
+                    flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                    kind: 1,
+                    revs: 500,
+                    modifier: None,
+                    unlimited: false,
+                },
+            )
+            .request();
+            let pending = StormSchedule::default().checkpoint_with_requests(&store, 1, &[(1, request)]).unwrap();
+            assert_eq!(checkpoint.get_or_insert_with(|| pending.clone()), &pending);
+        }
+    }
+}
+
+#[test]
+fn native_path_holes_are_allowed_only_outside_the_playable_mesh() {
+    for (slot, value) in [(1, 0), (2, 1), (6, 2)] {
+        let (mut world, mut record) = path_map(true);
+        record.sub_sector_ids.as_mut().unwrap()[slot] = value;
+        pm::install_standalone(&mut world, record);
+        assert!(TerrainArchive::save(&world).is_err());
+    }
+}

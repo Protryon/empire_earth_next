@@ -219,10 +219,11 @@ impl Network<'_> {
                     super::cheats::apply(self.owner, plan, &self.shared.recording);
                 }
             }
+            Some(AcceptedEdit::EndCinematic) => super::world::direct::end_cinematic(owner),
             Some(AcceptedEdit::Resign(input)) => {
                 if let Some(result) = self.owner.update(Location::caller(), |world| input.begin(world)) {
                     if let Some((id, player)) = result.departed {
-                        super::world::publish_departure(id, player);
+                        super::world::publish_departure(owner, id, player);
                     }
                     let (player, loss) = result.result();
                     super::world::finish_result(self.owner, loss);

@@ -1,6 +1,5 @@
-//! Standalone weather maps fill a square, including the corners omitted by
-//! the game map loader's diamond. Save those tiles directly, followed by
-//! the production terrain mesh (when present) and continent-region block.
+//! Save square weather maps and native diamond maps in physical tile order,
+//! followed by the production terrain mesh (when present) and continent-region block.
 //! The latter owns the column-major AI values and all routing links.
 use super::{
     sections::{put_bytes, Reader},
@@ -29,6 +28,10 @@ const SPATIAL: &[u8] = b"EETM\x02";
 // The retail mesh omits sight references. Version 3 appends one count per
 // diamond tile in mesh order only if the map has live references.
 const SIGHT: &[u8] = b"EETM\x03";
+// The native map reserves a square array. Its dense prefix fills the
+// playable mesh rows in order, leaving the four grid corners unassigned.
+// Version 4 keeps every physical record and derives the prefix from the mesh.
+const DIAMOND: &[u8] = b"EETM\x04";
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// The grid is decoded before installation. Region indices bind to new
@@ -49,6 +52,55 @@ fn layout(map: &Map) -> Result<(usize, usize)> {
         return Err("invalid map dimensions or scale");
     }
     Ok((size, count))
+}
+
+fn diamond_slots(map: &Map) -> Result<Vec<std::ops::Range<usize>>> {
+    let r = &map.rts;
+    let (width, height) = (r.mL195614, r.mL195610);
+    let side = r.mSize as usize;
+    if width <= 0
+        || height <= 0
+        || width.checked_add(height) != Some(r.mSize)
+        || !r.mB195620
+        || r.mL195608 != height - 1
+        || r.mL19560C != r.mSize + width - 1
+        || map.terrain.tile_row_count() != side
+        || map.terrain.edges() != [r.mL195608, height, r.mL19560C, height]
+    {
+        return Err("inconsistent diamond dimensions");
+    }
+    Ok(map
+        .terrain
+        .tile_rows()
+        .iter()
+        .enumerate()
+        .map(|(y, row)| {
+            let first = y * side + row.start as usize;
+            first..first + row.items.len()
+        })
+        .collect())
+}
+
+fn check_diamond(map: &Map) -> Result<()> {
+    let side = map.rts.mSize as usize;
+    let mut index = 0;
+    for (y, row) in diamond_slots(map)?.into_iter().enumerate() {
+        for i in y * side..(y + 1) * side {
+            let actual = map.tile_by_grid_index(i);
+            if row.contains(&i) {
+                if actual.is_none_or(|tile| !std::ptr::eq(tile, map.tile_by_array_index(index).unwrap())) {
+                    return Err("incomplete or unordered diamond");
+                }
+                index += 1;
+            } else if actual.is_some() {
+                return Err("occupied diamond corner");
+            }
+        }
+    }
+    if index != map.fields.mNextTile as usize {
+        return Err("invalid diamond cursor");
+    }
+    Ok(())
 }
 
 /// Sector IDs describe a rectangular grid. Sub-sector IDs instead come
@@ -106,7 +158,7 @@ fn sector_parents(world: &World, terrain: &EeAStarCmRecord, side: i32) -> Result
         if usize::from(sector.id) != id
             || !(0..side).contains(&sector.center.x)
             || !(0..side).contains(&sector.center.y)
-            || lists.sub_sectors.is_empty()
+            || (size == 0 && lists.sub_sectors.is_empty())
             || lists.sub_sectors.windows(2).any(|w| w[0].id >= w[1].id)
             || lists
                 .neighbors
@@ -154,19 +206,34 @@ fn reciprocal_neighbors(world: &World, handle: u64) -> bool {
 }
 
 /// Storm-only maps omit the native sector geometry and sparse tile sets.
-/// For complete path maps the sets and column-major grid must agree exactly.
-fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<()> {
+/// The final native pass drops one or both column-major lookup grids.
+/// Query the same sector lists as gameplay in their absence, without
+/// emitting hull captures or persisting a newly populated cache.
+fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()> {
     let areas = world.areas();
     let subs = terrain.table(EeAStarCmTable::PathSubSectors);
-    let continents =
-        terrain.continent_ids.as_deref().filter(|c| c.len() == grid.len()).ok_or("missing continent grid")?;
+    if terrain.continent_ids.as_ref().is_some_and(|ids| ids.len() != map.grid_len()) {
+        return Err("invalid continent grid");
+    }
     let side = terrain.width as usize;
     let mut counts = vec![0; subs.len()];
     let paths = terrain.table(EeAStarCmTable::PathAreas);
     let mut path_counts = vec![0; paths.len()];
-    for (i, &id) in grid.iter().enumerate() {
+    for i in 0..map.grid_len() {
         let point = TilePoint { x: (i / side) as i32, y: (i % side) as i32 };
-        let handle = subs[usize::from(id)];
+        let id = terrain.sub_sector_id_at_in(world, point);
+        let continent_id =
+            terrain.continent_id_with_capture(world, point, crate::astar::area_ops::GeometryCapture::Suppressed);
+        if map.tile(i64::from(point.x), i64::from(point.y)).is_none() {
+            if id != 0 || continent_id != 0 {
+                return Err("off-map path membership");
+            }
+            continue;
+        }
+        let handle = terrain.sub_sector_of_id(id);
+        if handle == 0 {
+            return Err("missing playable sub-sector");
+        }
         if objects::inspect_sub_in(world, handle, |sub, tiles| {
             let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
             let continent = terrain.continent_of_id(sub.continent_id);
@@ -177,7 +244,7 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, grid: &[u16]) -> Result<
             }
             path_counts[usize::from(sub.path_area_id)] += 1;
             sub.sector == terrain.sector_at(point.x, point.y)
-                && sub.continent_id == continents[i]
+                && sub.continent_id == continent_id
                 && tiles.set.contains(point)
         }) != Some(true)
         {
@@ -230,10 +297,10 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     let side = map.rts.mSize as u32;
     let sectors = terrain.table(EeAStarCmTable::PathSectors);
     let subs = terrain.table(EeAStarCmTable::PathSubSectors);
-    let grid = terrain.sub_sector_ids.as_deref().ok_or("missing sector grid")?;
+    let grid = terrain.sub_sector_ids.as_deref();
     if (terrain.width, terrain.height) != (side, side)
-        || grid.len() != map.grid_len()
-        || grid.iter().any(|&id| terrain.sub_sector_of_id(id) == 0)
+        || grid.is_some_and(|ids| ids.len() != map.grid_len())
+        || (terrain.sector_size == 0 && grid.is_none_or(|ids| ids.iter().any(|&id| terrain.sub_sector_of_id(id) == 0)))
         || subs.first() != Some(&0)
         || sectors.first() != Some(&0)
     {
@@ -265,7 +332,7 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
         }
     }
     if terrain.sector_size > 0 {
-        path_tiles(world, terrain, grid)?;
+        path_tiles(world, terrain, map)?;
     }
     let continents = terrain.table(EeAStarCmTable::Continents);
     if continents.len() < 2
@@ -280,7 +347,7 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
 }
 
 impl<'a> TerrainArchive<'a> {
-    /// Save a dense row-major map and its weather or native path graph. Terrain alone
+    /// Save a square or diamond map and its weather or native path graph. Terrain alone
     /// cannot restore placement, so reject any occupied lists.
     pub fn save(world: &World) -> Result<Vec<u8>> {
         Self::save_grid(world, None)
@@ -312,12 +379,16 @@ impl<'a> TerrainArchive<'a> {
         let (side, count) = layout(map)?;
         if map.grid_len() != count
             || map.tile_array_len() != count
-            || map.fields.mNextTile as usize != count
+            || map.fields.mNextTile as usize > count
             || map.fields.mTileArrayCount as usize != count
             || !map.tile_runs.is_empty()
             || map.l1955ec != 0
         {
             return Err("expected a complete generated grid");
+        }
+        let diamond = (map.fields.mNextTile as usize) < count;
+        if diamond {
+            check_diamond(map)?;
         }
         routes(world, terrain)?;
         if !occupied
@@ -346,10 +417,17 @@ impl<'a> TerrainArchive<'a> {
             0
         };
         let sight = map.terrain.tile_rows().iter().flat_map(|row| &row.items).any(|t| t.reference_count != 0);
-        let mut out = if sight || occupied || region_size != 0 {
-            let mut header = if sight { SIGHT } else { SPATIAL }.to_vec();
+        let mut out = if diamond || sight || occupied || region_size != 0 {
+            let mut header = if diamond {
+                DIAMOND
+            } else if sight {
+                SIGHT
+            } else {
+                SPATIAL
+            }
+            .to_vec();
             header.extend(region_size.to_le_bytes());
-            header.push(u8::from(occupied));
+            header.push(u8::from(occupied) | (u8::from(diamond && sight) << 1));
             header
         } else {
             MAGIC.to_vec()
@@ -367,9 +445,12 @@ impl<'a> TerrainArchive<'a> {
         }
         out.push(u8::from(r.mB195620));
         for i in 0..count {
-            let t = map.tile_by_grid_index(i).ok_or("missing generated tile")?;
-            if !std::ptr::eq(t, map.tile_by_array_index(i).unwrap())
-                || (!occupied && !t.is_units_empty())
+            let t = map.tile_by_array_index(i).unwrap();
+            let unused = i >= map.fields.mNextTile as usize;
+            if (!diamond && map.tile_by_grid_index(i).is_none_or(|slot| !std::ptr::eq(t, slot)))
+                || ((!occupied || unused) && !t.is_units_empty())
+                // Region saves only carry AI values for actual grid cells.
+                || (unused && t.ai_value() != 0)
                 || !t.doppelgangers().is_empty()
                 || t.visibility_words().len() != map.words_per_tile()
                 || !t.height().is_finite()
@@ -417,18 +498,22 @@ impl<'a> TerrainArchive<'a> {
     }
 
     fn decode_grid(bytes: &'a [u8], placement: Option<(usize, usize)>) -> Result<Self> {
-        let sight = bytes.strip_prefix(SIGHT);
-        let (mut input, region_size, occupied) = if let Some(payload) = sight.or_else(|| bytes.strip_prefix(SPATIAL)) {
+        let diamond = bytes.starts_with(DIAMOND);
+        let (mut input, region_size, occupied, sight) = if let Some(payload) =
+            bytes.strip_prefix(DIAMOND).or_else(|| bytes.strip_prefix(SIGHT)).or_else(|| bytes.strip_prefix(SPATIAL))
+        {
             let mut input = Reader(payload);
             let size = i32::from_le_bytes(input.read()?);
-            let occupied = match input.read()? {
-                [0] if size > 0 || (size == 0 && sight.is_some()) => false,
-                [1] if size >= 0 => true,
-                _ => return Err("invalid terrain placement header"),
-            };
-            (input, size, occupied)
+            let [flags] = input.read()?;
+            if size < 0
+                || flags > (if diamond { 3 } else { 1 })
+                || (bytes.starts_with(SPATIAL) && flags == 0 && size == 0)
+            {
+                return Err("invalid terrain placement header");
+            }
+            (input, size, flags & 1 != 0, bytes.starts_with(SIGHT) || flags & 2 != 0)
         } else {
-            (Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?), 0, false)
+            (Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?), 0, false, false)
         };
         let mut map = Box::new(Map::new(f32::from_le_bytes(input.read()?)));
         let r = &mut map.rts;
@@ -472,9 +557,11 @@ impl<'a> TerrainArchive<'a> {
             if !height.is_finite() {
                 return Err("nonfinite tile height");
             }
-            let (index, _) = map.take_next_tile(height).ok_or("missing terrain tile")?;
-            map.set_grid_slot(i % size, i / size, Some(index));
+            if !diamond {
+                map.set_grid_slot(i % size, i / size, Some(i as u32));
+            }
             let tile = map.tile_by_array_index_mut(i).unwrap();
+            tile.set_height(height);
             for word in tile.visibility_words_mut() {
                 *word = u32::from_le_bytes(input.read()?);
             }
@@ -501,7 +588,19 @@ impl<'a> TerrainArchive<'a> {
                 return Err("invalid terrain mesh body");
             }
         }
-        if sight.is_some() {
+        map.fields.mNextTile = count as u32;
+        if diamond {
+            let slots = diamond_slots(&map)?;
+            let used = slots.iter().map(ExactSizeIterator::len).sum::<usize>();
+            if used >= count {
+                return Err("expected sparse diamond");
+            }
+            map.fields.mNextTile = used as u32;
+            for (index, slot) in slots.into_iter().flatten().enumerate() {
+                map.set_grid_slot(slot % size, slot / size, Some(index as u32));
+            }
+        }
+        if sight {
             let mut any = false;
             for y in 0..map.terrain.tile_row_count() {
                 let row = &map.terrain.tile_rows()[y];

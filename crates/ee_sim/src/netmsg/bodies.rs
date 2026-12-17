@@ -123,7 +123,6 @@ impl DaylightCommand {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
-    EndCinematic,
     MigratingOff,
     Lag { status: i64, detail: i64 },
     LoadPercent { player: i64, percent: i64 },
@@ -579,6 +578,9 @@ fn accepted_edit<'r>(
     executing_selection: impl FnOnce() -> bool,
 ) -> Option<AcceptedEdit<'r>> {
     let message_type = record.message_type;
+    if message_type == t::END_CINEMATIC {
+        return Some(AcceptedEdit::EndCinematic);
+    }
     if message_type == t::CHEAT_CODE {
         return Some(AcceptedEdit::Cheat(AcceptedCheat { slot, code: record.i32(1), parameter: record.i32(2) }));
     }
@@ -1152,6 +1154,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
 /// A validated message is already in its accepted position in the command stream.
 /// Finish this edit and any resulting callbacks before consuming the next one.
 pub enum AcceptedEdit<'r> {
+    EndCinematic,
     Player(PlayerEdit<'r>),
     Replant(AcceptedReplant),
     Unload(AcceptedUnload),
@@ -1573,7 +1576,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
         }
         // the world's one-call bodies
-        t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
         t::GAME_RESTARTING => b.h.world_command(b.message, WorldCommand::MigratingOff),
         t::LAG_STATUS => {
             b.h.world_command(b.message, WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 })
@@ -2124,6 +2126,17 @@ mod tests {
         replay.clear();
         assert_eq!(replay.voting, Default::default());
         assert_ne!(live.simulation_owner().inspect(|world| world.voting), replay.voting);
+    }
+
+    #[test]
+    fn cinematic_end_is_an_accepted_edit_before_any_game_dispatch() {
+        let mut host = Script::default();
+        let mut bytes = record(t::END_CINEMATIC, &[]);
+        assert!(matches!(
+            execute(&mut host, 1, t::END_CINEMATIC, 3, &mut bytes, &[]),
+            Some(AcceptedEdit::EndCinematic)
+        ));
+        assert!(host.world.is_empty());
     }
 
     #[test]

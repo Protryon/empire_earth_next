@@ -361,6 +361,9 @@ impl Message<'_> {
             Some(AcceptedEdit::Player(order)) => return Ok(order.apply_in(world).map(Work::Player)),
             Some(AcceptedEdit::Daylight(command)) => pending.push(command),
             Some(AcceptedEdit::Cheat(order)) => return Ok(order.resolve(world, rules.cheats_enabled).map(Work::Cheat)),
+            Some(AcceptedEdit::EndCinematic) => {
+                crate::scenario::round::end_cinematic(world, rules.victory.ok_or(())?).map_err(|_| ())?;
+            }
             Some(AcceptedEdit::Resign(order)) => {
                 let victory = rules.victory.ok_or(())?;
                 order.apply_offline(world, victory.input(world));
@@ -386,7 +389,7 @@ impl Message<'_> {
                 let grant = GrantRules { can_buy, allow_custom, local };
                 return Ok(Some(Work::Grant(seat, choice, grant)));
             }
-            None if matches!(self.kind, t::CIV_TIMER_EXPIRED | t::CHAT | t::IN_GAME_CHAT | t::END_CINEMATIC) => {
+            None if matches!(self.kind, t::CIV_TIMER_EXPIRED | t::CHAT | t::IN_GAME_CHAT) => {
                 if !apply_local(world, slot, &record, local, rules.victory, extra) {
                     return Err(());
                 }
@@ -474,10 +477,6 @@ fn apply_local(
             let Supplement::Chat(text) = extra else { return false };
             let Some(manager) = world.scenario_mut().manager_mut(manager) else { return false };
             manager.data.mLastChatText.assign_bytes(text.split(|&b| b == 0).next().unwrap_or_default());
-        }
-        t::END_CINEMATIC => {
-            let Some(victory) = victory else { return false };
-            return crate::scenario::round::end_cinematic(world, victory).is_ok();
         }
         _ => unreachable!(),
     }
