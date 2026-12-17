@@ -973,14 +973,24 @@ pub mod game {
         fn finish_sample(
             &self,
             mut phase: std::ops::ControlFlow<Option<EeHerdPoint>, AreaSample>,
+            initial: &ee_base::random::RandomStream,
         ) -> Option<EeHerdPoint> {
+            let mut point_random = None;
             loop {
                 let next = match phase {
                     std::ops::ControlFlow::Break(result) => return result,
                     std::ops::ControlFlow::Continue(read) => read,
                 };
-                let draw = Grid.read_for(self.owner, |world, _| next.read(world)).expect("terrain");
-                phase = draw.draw();
+                let draw = Grid
+                    .read_for(self.owner, |world, _| {
+                        let draw = next.read(world);
+                        if draw.starts_point() {
+                            point_random = Some(world.shared.random.clone());
+                        }
+                        draw
+                    })
+                    .expect("terrain");
+                phase = draw.draw(point_random.as_deref().unwrap_or(initial));
             }
         }
 
@@ -1160,14 +1170,15 @@ pub mod game {
                             return Break(Some((unit, exit_tile(point, |x, y| tile_exists(world, x, y)))));
                         }
                         let Some(unit) = walk.next_unit(world) else { return Break(None) };
-                        let draw = AreaSample::terrain(TerrainRegion::MapEdge, &self.ctx.assets.random).read(world);
+                        let draw = AreaSample::terrain(TerrainRegion::MapEdge).read(world);
                         Continue((unit, draw))
                     })
                     .expect("terrain");
                 match next {
                     Break(result) => return result,
                     Continue((unit, draw)) => {
-                        let Some(point) = self.finish_sample(draw.draw()) else {
+                        let random = &self.ctx.assets.random;
+                        let Some(point) = self.finish_sample(draw.draw(random), random) else {
                             return Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP)));
                         };
                         edge = Some((unit, point));
@@ -1254,7 +1265,8 @@ pub mod game {
 
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
-            self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area))).expect("supplied grazing area")
+            self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area)), &self.ctx.assets.random)
+                .expect("supplied grazing area")
         }
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids);
@@ -1269,11 +1281,20 @@ pub mod game {
             }
         }
         fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
-            let work = Grid.read_for(self.owner, |world, _| walk.advance(world, fields)).flatten()?;
+            let (work, random) = Grid
+                .read_for(self.owner, |world, _| {
+                    let work = walk.advance(world, fields)?;
+                    let random = matches!(&work, GrazingWork::Sample { first: Some(_), .. })
+                        .then(|| world.shared.random.clone());
+                    Some((work, random))
+                })
+                .flatten()?;
             Some(match work {
                 GrazingWork::Sample { unit, area, origin, continent, first } => {
-                    let tile =
-                        first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
+                    let tile = first.map_or(origin, |draw| {
+                        let random = random.as_deref().expect("initial grazing point");
+                        self.finish_sample(draw.draw(random), random).expect("supplied grazing area")
+                    });
                     Grazing::Sample { unit, area, tile, continent }
                 }
                 GrazingWork::Move { unit, tile, side } => Grazing::Move { unit, tile, side },
