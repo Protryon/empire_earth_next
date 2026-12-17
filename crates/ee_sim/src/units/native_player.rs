@@ -218,7 +218,7 @@ impl NativeBuckets<'_> {
             valid: rts.mIsValid,
             resource_type: unit.mResourceType,
             resource_amount: unit.mResourceAmount,
-            hit_fraction: f32::from_bits(unit.mHitPoints),
+            hit_fraction: f32::from_bits(unit.mHitPoints as u32),
         }))
     }
 }
