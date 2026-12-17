@@ -693,3 +693,72 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
     assert_eq!(test(deathmatch), Ok(true));
     assert_eq!(cap(), 104);
 }
+
+#[test]
+fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
+    use ee_sim::scenario::{
+        lists::ScenarioElementKind::{Conditions, Triggers},
+        round::{OfflineRound, RoundError},
+        trigger::EE_SCENARIO_OPERATOR_OR,
+        trigger_members::{OfflineTrigger, TriggerError, TriggerList},
+    };
+    use ee_sim::units::game_over::OfflineVictory;
+    use std::sync::Arc;
+
+    for whole_round in [false, true] {
+        let mut world = World::new();
+        let slot = PlayerId::new(1).unwrap();
+        let mut human = Box::new(Player::new());
+        human.rts.mPlayerID = 1;
+        human.rts.mObserverMode = false;
+        human.kind.mKind = EeUnitsPlayerKindTag::Human;
+        world.set_player(slot, human);
+        world.shared.clock.update(|clock| clock.mTickSeconds = 0.5);
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let original = store.new_element(Triggers);
+        let replacement = store.new_element(Triggers);
+        let condition = store.new_element(Conditions);
+        store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields.mType =
+            ee_sim::scenario::condition::EE_SCENARIO_CONDITION_ALWAYS_TRUE;
+        let lists = &mut store.manager_mut(manager).unwrap().lists;
+        lists.list_mut(Triggers).push(original);
+        lists.list_mut(Conditions).push(condition);
+        let mut entries = store.trigger_entries(original);
+        entries.set_condition(0, false, 0);
+        entries.set_operator(TriggerList::Effects, 0, EE_SCENARIO_OPERATOR_OR);
+        let session = Arc::new(WorldStore::new(world));
+        let callback = Arc::downgrade(&session);
+        session.shared().random.set_trace(Some(Arc::new(move |_, _| {
+            callback.upgrade().unwrap().update(|world| {
+                let slot = &mut world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Triggers)[0];
+                assert_eq!(*slot, original);
+                *slot = replacement;
+            });
+        })));
+        if whole_round {
+            let victory = OfflineVictory {
+                manager,
+                enabled: false,
+                cinematic: false,
+                scenario: true,
+                local: Some(slot),
+                wonders: 0,
+            };
+            let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. };
+            assert_eq!(round.run(session.as_ref()), Err(RoundError::Trigger(TriggerError::MissingTrigger)));
+        } else {
+            let trigger = OfflineTrigger { manager, difficulty: 1, time_of_day: 0., cinematic: false };
+            assert_eq!(trigger.evaluate(session.as_ref(), 0), Err(TriggerError::MissingTrigger));
+        }
+        session.inspect(|world| {
+            let store = world.scenario();
+            let active = store.manager(manager).unwrap();
+            assert_eq!(active.lists.list(Triggers).as_slice(), [replacement]);
+            assert!(active.timed.entries.is_empty());
+            for id in [original, replacement] {
+                assert!(!store.element(id).unwrap().as_trigger().unwrap().mFields.mHasFired);
+            }
+        });
+    }
+}

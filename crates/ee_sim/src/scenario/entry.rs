@@ -494,6 +494,12 @@ pub mod game {
         offline_manager: Option<crate::ids::ScenarioManagerId>,
     }
 
+    enum Boundary {
+        Present(round::RoundAction),
+        Check(VictoryCheck),
+        Resolved(i64),
+    }
+
     impl<G: ScenarioGame> Round<'_, G> {
         /// Assemble capture before the world is released, including any
         /// trigger that just returned from a reentrant condition callback.
@@ -525,14 +531,53 @@ pub mod game {
         /// Resume after each presentation request until the single result
         /// check is returned. The caller must drive that check to completion.
         pub fn run(&mut self) -> ControlFlow<VictoryCheck, round::RoundAction> {
+            match self.drive() {
+                Boundary::Present(action) => Continue(action),
+                Boundary::Check(check) => Break(check),
+                Boundary::Resolved(_) => unreachable!("only the offline driver resolves the result"),
+            }
+        }
+
+        fn result(&mut self) -> VictoryCheck {
+            let manager = self.host.scene.manager().or(self.offline_manager).expect("live scenario manager");
+            let before = self.before.take().expect("one result check per round");
+            before.after(manager, self.host.world().into())
+        }
+
+        fn drive(&mut self) -> Boundary {
             use round::{RoundAction, Work};
             let scene = self.host.scene;
-            while !self.schedule.finished() {
-                let (work, capture) = scene.owner().update(|world| self.advance(world));
+            let offline = self.offline_manager.is_some();
+            loop {
+                // An exit callback can replace the manager or expose a hidden result.
+                if !offline && self.schedule.finished() {
+                    return Boundary::Check(self.result());
+                }
+                let work = scene.owner().update(|world| loop {
+                    if self.schedule.finished() {
+                        return Break(self.result().resolve_offline(world));
+                    }
+                    let (work, capture) = self.advance(world);
+                    // Idle ticks and offline camera steps have no callback. Keep
+                    // the borrow through the ending check when nothing is pending.
+                    if !world.has_outputs() && capture.is_empty() {
+                        match work {
+                            Work::Idle | Work::CompletedRound => continue,
+                            Work::Camera | Work::Finished { exit_cinematic: false } if offline => continue,
+                            _ => {}
+                        }
+                    }
+                    return Continue((work, capture));
+                });
+                let (work, capture) = match work {
+                    Break(result) => return Boundary::Resolved(result),
+                    Continue(next) => next,
+                };
                 capture.publish(scene.recording.expect("live scenario recording"));
                 match work {
-                    Work::Dialog => return Continue(RoundAction::Dialog),
-                    Work::Camera => return Continue(RoundAction::Camera),
+                    Work::Dialog => return Boundary::Present(RoundAction::Dialog),
+                    Work::Camera if offline => {}
+                    Work::Camera => return Boundary::Present(RoundAction::Camera),
                     Work::Trigger(trigger) => {
                         let mut ctx =
                             EeScenarioHostContext { difficulty: self.host.difficulty(), ..Default::default() };
@@ -543,11 +588,6 @@ pub mod game {
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
                 }
             }
-            // Re-read both sources after the last callback. Only the offline
-            // driver accepts an explicit manager without a published slot.
-            let manager = scene.manager().or(self.offline_manager).expect("live scenario manager");
-            let before = self.before.take().expect("one result check per round");
-            Break(before.after(manager, self.host.world().into()))
         }
     }
 
@@ -756,14 +796,9 @@ pub mod game {
             before: None,
             offline_manager: Some(manager),
         };
-        // The headless cursor commits the dialog inside its first edit.
-        // No camera callback can change the manager before resuming.
-        loop {
-            match round.run() {
-                Continue(round::RoundAction::Camera) => {}
-                Continue(round::RoundAction::Dialog) => unreachable!("offline dialog already committed"),
-                Break(check) => return owner.update(|world| check.resolve_offline(world)),
-            }
+        match round.drive() {
+            Boundary::Resolved(result) => result,
+            _ => unreachable!("offline round has no presentation boundary"),
         }
     }
 
