@@ -18,8 +18,8 @@ pub trait MapIo: SaveIo {
     fn create_map(&mut self, grid: GridHeader);
     fn load_tile(&mut self, at: [i32; 2], present: bool);
     fn save_tile(&mut self, at: [i32; 2]) -> i32;
-    fn load_mesh(&mut self) -> i32;
-    fn save_mesh(&mut self) -> i32;
+    fn load_mesh(&mut self) -> ee_base::fs::Result<()>;
+    fn save_mesh(&mut self) -> ee_base::fs::Result<()>;
     fn choose_default(&mut self, base_loaded: bool);
     fn valid_tile(&self, at: [i32; 2]) -> bool;
     /// Select the tile's texture table for load_selected_terrain and return its type.
@@ -162,7 +162,8 @@ fn rts_load(h: &mut impl MapIo) -> i32 {
             h.load_tile([x, y as i32], x >= left && x < right.wrapping_add(1));
         }
     }
-    h.load_mesh()
+    // the mesh's result joins the stream's status numbers
+    h.load_mesh().err().map_or(OK, ee_base::fs::Error::code)
 }
 
 /// `RTSMap::Save`: the width, height and player count, every tile there is (row-major), the mesh; the first error.
@@ -188,7 +189,7 @@ fn rts_save(h: &mut impl MapIo) -> i32 {
         }
     }
     if result == OK {
-        result = h.save_mesh();
+        result = h.save_mesh().err().map_or(OK, ee_base::fs::Error::code);
     }
     result
 }
@@ -338,13 +339,13 @@ mod tests {
             }
             0
         }
-        fn load_mesh(&mut self) -> i32 {
+        fn load_mesh(&mut self) -> ee_base::fs::Result<()> {
             self.log.push(Event::LoadMesh);
-            0
+            Ok(())
         }
-        fn save_mesh(&mut self) -> i32 {
+        fn save_mesh(&mut self) -> ee_base::fs::Result<()> {
             self.log.push(Event::SaveMesh);
-            0
+            Ok(())
         }
         fn choose_default(&mut self, loaded: bool) {
             self.log.push(Event::Choose(loaded));

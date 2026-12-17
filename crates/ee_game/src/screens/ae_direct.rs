@@ -316,11 +316,11 @@ fn data<R>(f: impl FnOnce(&mut EeAreaEffectData) -> R) -> R {
 }
 
 pub(crate) fn aes_file_open(file: FileHandle) {
-    crate::gamecpp::db_text::file_open_read(file);
+    let _ = crate::gamecpp::db_text::file_open_read(file);
 }
 
 pub(crate) fn aes_file_close(file: FileHandle) {
-    crate::gamecpp::db_text::file_close(file);
+    let _ = crate::gamecpp::db_text::file_close(file);
 }
 
 pub(crate) fn aes_file_read_count(mut file: FileHandle, count: EeScreensShimULongOut) -> i32 {

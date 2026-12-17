@@ -1265,7 +1265,7 @@ fn ee_gamecpp_startup_database(
     let (table, status) =
         events.with(|events| effects.with(|effects| ee_sim::scenario::event::EvTable::read_files(events, effects)));
     cell.update(std::panic::Location::caller(), |world| table.install_in(world.tech_mut()));
-    verify(i64::from(status) == KESE_OK, 0x3e8);
+    verify(status.is_ok(), 0x3e8);
     super::file_spec_delete(events);
     super::file_spec_delete(effects);
     for (load, line) in TABLES_2 {

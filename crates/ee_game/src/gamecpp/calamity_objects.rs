@@ -423,7 +423,7 @@ pub fn calamity_load_classes(
         owner.calamity_classes.install(&env.calamities, Vec::new());
     }
     let mut count: u32 = 0;
-    super::db_text::file_open_read(file);
+    let _ = super::db_text::file_open_read(file);
     let mut result = crate::gamecpp::persistent::Pf(file).read_ulong(&mut count) as i32;
     if result == 0 {
         let mut rows = Vec::with_capacity(count as usize);
@@ -438,7 +438,7 @@ pub fn calamity_load_classes(
         }
         owner.calamity_classes.install(&env.calamities, rows);
     }
-    super::db_text::file_close(file);
+    let _ = super::db_text::file_close(file);
     result
 }
 

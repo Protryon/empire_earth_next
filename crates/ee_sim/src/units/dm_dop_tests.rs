@@ -1,8 +1,7 @@
 use super::super::dm_body::{Image, Source, Viewer};
 use super::*;
 use ee_base::fs::field_io::BufferIo;
-const END_OF_FILE: i32 = ee_base::fs::Error::EndOfFile.code();
-const FAILED: i32 = ee_base::fs::Error::Failed.code();
+use ee_base::fs::Error;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
@@ -163,7 +162,7 @@ fn load_keeps_the_ids_and_returns_the_second_read() {
     let image = world.register_doppelganger(Default::default());
     let mut file = BufferIo::reader(17u32.to_le_bytes().to_vec());
     let (status, links) = load(&mut world, image.to_raw(), &mut file);
-    assert_eq!(status, END_OF_FILE);
+    assert_eq!(status, Err(Error::EndOfFile));
     assert_eq!(links.unit, 17);
     assert_eq!(world.doppelganger(image).unwrap().base.mPlayer.raw(), 0);
 }
@@ -207,7 +206,7 @@ fn save_writes_flag_unit_and_player_while_each_succeeds() {
     let bytes = [1, 42, 0, 0, 0, 2, 0, 0, 0];
     for write_limit in [0, 1, 5] {
         let mut file = BufferIo { write_limit, ..BufferIo::writer() };
-        assert_eq!(save(r.save_record(D), &mut file), Err(FAILED));
+        assert_eq!(save(r.save_record(D), &mut file), Err(Error::Failed));
         assert_eq!(file.bytes, bytes[..write_limit]);
     }
     let snapshot = r.save_record(D);
@@ -229,7 +228,7 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     image.base.mIsComplex = true;
     image.complex.mFrame = 112;
     let (status, after) = load(&mut world, id.to_raw(), &mut BufferIo::reader(17u32.to_le_bytes().to_vec()));
-    assert_eq!(status, END_OF_FILE);
+    assert_eq!(status, Err(Error::EndOfFile));
     assert_eq!(after.unit, 17);
     assert_eq!(after.complex.unwrap().mFrame, 112);
     use crate::units::dop_records::RecordUpdate;

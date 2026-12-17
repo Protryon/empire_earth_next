@@ -458,11 +458,11 @@ impl MapIo for MapTransfer {
     fn save_tile(&mut self, [x, y]: [i32; 2]) -> i32 {
         map_save_tile(self.owner, self.ctx.map, self.ctx.file, x, y)
     }
-    fn load_mesh(&mut self) -> i32 {
+    fn load_mesh(&mut self) -> ee_base::fs::Result<()> {
         let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();
         terrain_of_mut(self.ctx.map).load(&mut FileFieldIo(self.ctx.file), &valid)
     }
-    fn save_mesh(&mut self) -> i32 {
+    fn save_mesh(&mut self) -> ee_base::fs::Result<()> {
         terrain_of(self.ctx.map).save(&mut FileFieldIo(self.ctx.file))
     }
     fn choose_default(&mut self, saved: bool) {

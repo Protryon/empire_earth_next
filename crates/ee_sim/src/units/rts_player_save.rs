@@ -15,24 +15,24 @@ use super::player_save::SavedUnit;
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 use crate::world::{game_hooks::GameWorld, Player};
-#[cfg(not(test))]
-use ee_base::fs::ResultCode as _;
+use ee_base::fs::Error;
 
 pub use crate::world::player_fields::EeUnitsRtsPlayerFields;
 
 /// The base player record has two scalar types. Unit transfers run outside the
 /// player's borrow because the nested save can inspect any player.
+/// The record's own fields are file calls (`fs::Result`); the units' transfers keep the save stream's status numbers.
 trait PlayerRecordIo {
-    fn read_bool(&mut self, out: &mut bool) -> i32;
-    fn read_ulong(&mut self, out: &mut u32) -> i32;
-    fn write_bool(&mut self, value: bool) -> i32;
-    fn write_ulong(&mut self, value: u32) -> i32;
-    fn load_color(&mut self, player: &mut Player) -> i32;
-    fn save_color(&mut self, player: &Player) -> i32;
+    fn read_bool(&mut self) -> ee_base::fs::Result<bool>;
+    fn read_ulong(&mut self) -> ee_base::fs::Result<u32>;
+    fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()>;
+    fn write_ulong(&mut self, value: u32) -> ee_base::fs::Result<()>;
+    fn load_color(&mut self, player: &mut Player) -> ee_base::fs::Result<()>;
+    fn save_color(&mut self, player: &Player) -> ee_base::fs::Result<()>;
     fn shade(&mut self, player: &mut Player);
-    fn load_name(&mut self, player: &mut Player) -> i32;
-    fn save_name(&mut self, player: &Player) -> i32;
-    fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32>;
+    fn load_name(&mut self, player: &mut Player) -> ee_base::fs::Result<()>;
+    fn save_name(&mut self, player: &Player) -> ee_base::fs::Result<()>;
+    fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>>;
     fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32);
     fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64);
     type Pause;
@@ -54,58 +54,31 @@ const BUCKETS: u32 = 0x80;
 
 /// Scalar reads update the live field even on a short read. Stop before
 /// touching any later member, including shade when the colour read fails.
-fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, minor: u32) -> i32 {
+fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, minor: u32) -> ee_base::fs::Result<()> {
     let s = &mut player.rts;
-    let mut result = h.read_bool(&mut s.mSaveVisMap);
-    if result == OK {
-        result = h.read_bool(&mut s.mSeesAll);
+    s.mSaveVisMap = h.read_bool()?;
+    s.mSeesAll = h.read_bool()?;
+    if major == 0 && minor <= 0xcf {
+        s.mSeesAll = false;
     }
-    if result == OK {
-        if major == 0 && minor <= 0xcf {
-            s.mSeesAll = false;
-        }
-        result = h.read_ulong(&mut s.mNextUniqueID);
-    }
-    if result == OK {
-        result = h.read_ulong(&mut s.mPlayerID);
-    }
-    if result == OK {
-        result = h.load_color(player);
-    }
-    if result == OK {
-        h.shade(player);
-        result = h.load_name(player);
-    }
-    if result == OK {
-        let mut hash_bucket_length = 0;
-        result = h.read_ulong(&mut hash_bucket_length);
-    }
-    result
+    s.mNextUniqueID = h.read_ulong()?;
+    s.mPlayerID = h.read_ulong()?;
+    h.load_color(player)?;
+    h.shade(player);
+    h.load_name(player)?;
+    // the hash bucket length, read and dropped
+    h.read_ulong()?;
+    Ok(())
 }
 
 /// A skipped path point has no complexity bit or nested record. Before
 /// 0.223 all entries have a body and the saved flag is absent.
-fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> Result<Option<(u32, bool)>, i32> {
-    let mut ty = 0;
-    let result = h.read_ulong(&mut ty);
-    if result != OK {
-        return Err(result);
+fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> ee_base::fs::Result<Option<(u32, bool)>> {
+    let ty = h.read_ulong()?;
+    if !(major == 0 && minor < 0xdf) && !h.read_bool()? {
+        return Ok(None);
     }
-    if !(major == 0 && minor < 0xdf) {
-        let mut saved = true;
-        let result = h.read_bool(&mut saved);
-        if result != OK {
-            return Err(result);
-        }
-        if !saved {
-            return Ok(None);
-        }
-    }
-    let mut complex = false;
-    let result = h.read_bool(&mut complex);
-    if result != OK {
-        return Err(result);
-    }
+    let complex = h.read_bool()?;
     Ok(Some((ty, complex)))
 }
 
@@ -175,18 +148,20 @@ impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
     fn apply(self, world: &mut crate::World, player: u64) -> LoadAction {
         let stream = &mut *self.stream;
         if let Some((major, minor)) = self.version.take() {
-            let result = load_header(stream, world.player_by_handle_mut(player).expect("loading player"), major, minor);
-            if result != OK {
-                return LoadAction::Done(result);
+            let header = load_header(stream, world.player_by_handle_mut(player).expect("loading player"), major, minor);
+            if let Err(e) = header {
+                return LoadAction::Done(e.code());
             }
         }
         if self.pending_added {
             if self.result != OK {
                 return LoadAction::Done(self.result);
             }
-            let mut missing = false;
-            let observer = world.player_by_handle_mut(player).map_or(&mut missing, |pl| &mut pl.rts.mObserverMode);
-            return LoadAction::Done(stream.read_bool(observer));
+            let observer = stream.read_bool();
+            if let (Ok(observer), Some(pl)) = (observer, world.player_by_handle_mut(player)) {
+                pl.rts.mObserverMode = observer;
+            }
+            return LoadAction::Done(observer.err().map_or(OK, Error::code));
         }
         if let Some((plan, unit)) = self.loaded.take() {
             if let Some(stand_in) = plan.finish(world, player, unit) {
@@ -199,7 +174,11 @@ impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
                     break;
                 }
                 self.buckets -= 1;
-                self.result = stream.read_ulong(&mut self.count);
+                // a failed count read leaves the last bucket's count in place
+                match stream.read_ulong() {
+                    Ok(count) => self.count = count,
+                    Err(e) => self.result = e.code(),
+                }
                 self.remaining = self.count;
                 continue;
             }
@@ -207,7 +186,7 @@ impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
             match stream.unit_header() {
                 Ok(Some((ty, complex))) => return LoadAction::Unit(UnitPlan::select(world, ty, complex)),
                 Ok(None) => continue,
-                Err(code) => self.result = code,
+                Err(e) => self.result = e.code(),
             }
         }
         self.pending_added = true;
@@ -215,28 +194,15 @@ impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
     }
 }
 
-fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> i32 {
+fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Result<()> {
     let s = &player.rts;
-    let mut result = h.write_bool(s.mSaveVisMap);
-    if result == OK {
-        result = h.write_bool(s.mSeesAll);
-    }
-    if result == OK {
-        result = h.write_ulong(s.mNextUniqueID);
-    }
-    if result == OK {
-        result = h.write_ulong(s.mPlayerID);
-    }
-    if result == OK {
-        result = h.save_color(player);
-    }
-    if result == OK {
-        result = h.save_name(player);
-    }
-    if result == OK {
-        result = h.write_ulong(s.mUnitCount);
-    }
-    result
+    h.write_bool(s.mSaveVisMap)?;
+    h.write_bool(s.mSeesAll)?;
+    h.write_ulong(s.mNextUniqueID)?;
+    h.write_ulong(s.mPlayerID)?;
+    h.save_color(player)?;
+    h.save_name(player)?;
+    h.write_ulong(s.mUnitCount)
 }
 
 /// The head's save can change the links. Resolve them after that callback,
@@ -288,10 +254,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
         let h = &mut *self.stream;
         if self.observer.is_none() {
             let pl = world.player_by_handle(player).expect("saving player");
-            let result = save_header(h, pl);
-            if result != OK {
-                return Err(result);
-            }
+            save_header(h, pl).map_err(Error::code)?;
             self.observer = Some(pl.rts.mObserverMode);
         }
         if let Some(link) = self.link.take() {
@@ -311,10 +274,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
         while self.next_bucket < BUCKETS as usize {
             let bucket = pl.map(|pl| pl.buckets[self.next_bucket]).unwrap_or_default();
             self.next_bucket += 1;
-            let result = h.write_ulong(bucket.count);
-            if result != OK {
-                return Err(result);
-            }
+            h.write_ulong(bucket.count).map_err(Error::code)?;
             if bucket.first != 0 {
                 if bucket.count > 1 {
                     self.link = Some(Link::Tail(bucket));
@@ -322,12 +282,8 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
                 return Ok(Some(SavedUnit::read(world, bucket.first as u64)));
             }
         }
-        let result = h.write_bool(self.observer.expect("saved header"));
-        if result == OK {
-            Ok(None)
-        } else {
-            Err(result)
-        }
+        h.write_bool(self.observer.expect("saved header")).map_err(Error::code)?;
+        Ok(None)
     }
 }
 
@@ -337,36 +293,34 @@ struct PlayerRecord(SaveFile);
 #[cfg(not(test))]
 impl PlayerRecord {
     fn stream(&self) -> ee_base::fs::FileHandle {
-        ee_base::fs::FileHandle::from_raw(self.0.file)
+        self.0.file
     }
 }
 
 #[cfg(not(test))]
 impl PlayerRecordIo for PlayerRecord {
-    fn read_bool(&mut self, out: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(&mut self.stream()).store_in(out)
+    fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
+        ee_base::fs::FsFile::read_bool(&mut self.stream())
     }
-    fn read_ulong(&mut self, out: &mut u32) -> i32 {
-        use ee_base::fs::FsFile;
-        self.stream().read_u32().store_in(out)
+    fn read_ulong(&mut self) -> ee_base::fs::Result<u32> {
+        ee_base::fs::FsFile::read_u32(&mut self.stream())
     }
-    fn write_bool(&mut self, value: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(&mut self.stream(), value).code()
+    fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
+        ee_base::fs::FsWrite::write_bool(&mut self.stream(), value)
     }
-    fn write_ulong(&mut self, value: u32) -> i32 {
-        use ee_base::fs::FsWrite;
-        self.stream().write_u32(value).code()
+    fn write_ulong(&mut self, value: u32) -> ee_base::fs::Result<()> {
+        ee_base::fs::FsWrite::write_u32(&mut self.stream(), value)
     }
-    fn load_color(&mut self, player: &mut Player) -> i32 {
+    fn load_color(&mut self, player: &mut Player) -> ee_base::fs::Result<()> {
         let c = &mut player.objects.mColor;
         let mut rgb = [c.red, c.green, c.blue];
         let result = ee_data::value_codecs::color_load(&mut rgb, &mut self.stream());
         [c.red, c.green, c.blue] = rgb;
-        result.code()
+        result
     }
-    fn save_color(&mut self, player: &Player) -> i32 {
+    fn save_color(&mut self, player: &Player) -> ee_base::fs::Result<()> {
         let c = player.objects.mColor;
-        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.stream()).code()
+        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.stream())
     }
     fn shade(&mut self, player: &mut Player) {
         let c = player.objects.mColor;
@@ -374,13 +328,13 @@ impl PlayerRecordIo for PlayerRecord {
         player.objects.mShadeColor.green = c.green * 0.6;
         player.objects.mShadeColor.blue = c.blue * 0.6;
     }
-    fn load_name(&mut self, player: &mut Player) -> i32 {
-        player.names.mName.load(&mut self.stream()).code()
+    fn load_name(&mut self, player: &mut Player) -> ee_base::fs::Result<()> {
+        player.names.mName.load(&mut self.stream())
     }
-    fn save_name(&mut self, player: &Player) -> i32 {
-        player.names.mName.save(&mut self.stream()).code()
+    fn save_name(&mut self, player: &Player) -> ee_base::fs::Result<()> {
+        player.names.mName.save(&mut self.stream())
     }
-    fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32> {
+    fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>> {
         let file = self.0;
         unit_header(self, file.major, file.minor)
     }
@@ -610,59 +564,58 @@ mod tests {
     }
 
     impl File {
-        fn next(&mut self, step: Step, accept: impl FnOnce(i64, u8)) -> i32 {
+        fn next<T>(&mut self, step: Step, accept: impl FnOnce(i64, u8) -> T) -> ee_base::fs::Result<T> {
             self.log.push(step);
             self.reads += 1;
             if self.fail_read == Some(self.reads) {
-                return 3;
+                return Err(Error::NotFound);
             }
-            let Some((i, b)) = self.data.pop_front() else { return 3 };
-            accept(i, b);
-            OK
+            let Some((i, b)) = self.data.pop_front() else { return Err(Error::NotFound) };
+            Ok(accept(i, b))
         }
     }
 
     impl PlayerRecordIo for File {
-        fn read_bool(&mut self, out: &mut bool) -> i32 {
-            self.next(ReadBool, |_, b| *out = b != 0)
+        fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
+            self.next(ReadBool, |_, b| b != 0)
         }
-        fn read_ulong(&mut self, out: &mut u32) -> i32 {
-            self.next(ReadId, |i, _| *out = i as u32)
+        fn read_ulong(&mut self) -> ee_base::fs::Result<u32> {
+            self.next(ReadId, |i, _| i as u32)
         }
-        fn write_bool(&mut self, value: bool) -> i32 {
+        fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
             self.log.push(WriteBool);
             self.data.push_back((0, u8::from(value)));
-            OK
+            Ok(())
         }
-        fn write_ulong(&mut self, value: u32) -> i32 {
+        fn write_ulong(&mut self, value: u32) -> ee_base::fs::Result<()> {
             self.log.push(WriteId);
             self.data.push_back((i64::from(value), 0));
-            OK
+            Ok(())
         }
-        fn load_color(&mut self, _: &mut Player) -> i32 {
+        fn load_color(&mut self, _: &mut Player) -> ee_base::fs::Result<()> {
             self.log.push(LoadColor);
-            OK
+            Ok(())
         }
-        fn save_color(&mut self, _: &Player) -> i32 {
+        fn save_color(&mut self, _: &Player) -> ee_base::fs::Result<()> {
             self.log.push(SaveColor);
-            OK
+            Ok(())
         }
         fn shade(&mut self, _: &mut Player) {
             self.log.push(Shade);
         }
-        fn load_name(&mut self, _: &mut Player) -> i32 {
+        fn load_name(&mut self, _: &mut Player) -> ee_base::fs::Result<()> {
             self.log.push(LoadName);
-            OK
+            Ok(())
         }
-        fn save_name(&mut self, _: &Player) -> i32 {
+        fn save_name(&mut self, _: &Player) -> ee_base::fs::Result<()> {
             self.log.push(SaveName);
             if self.fail_name {
-                5
+                Err(Error::AlreadyOpen)
             } else {
-                OK
+                Ok(())
             }
         }
-        fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32> {
+        fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>> {
             Ok(Some((5, self.stand_in)))
         }
         fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32) {
@@ -755,7 +708,7 @@ mod tests {
         file.data = VecDeque::from([(42, 0), (0, 0)]);
         assert_eq!(unit_header(&mut file, 0, 0xde), Ok(Some((42, false))));
         file.data = VecDeque::from([(42, 0)]);
-        assert_eq!(unit_header(&mut file, 0, 0xe0), Err(3));
+        assert_eq!(unit_header(&mut file, 0, 0xe0), Err(Error::NotFound));
     }
 
     #[test]

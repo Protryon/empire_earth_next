@@ -142,7 +142,7 @@ pub(super) fn read_records(
 ) -> i64 {
     let mut record = vec![0u8; size];
     let mut count: u32 = 0;
-    file_open_read(file);
+    let _ = file_open_read(file);
     let mut result = Pf(file).read_ulong(&mut count);
     if result == DB_OK && begin(count) {
         for i in 0..count {
@@ -155,7 +155,7 @@ pub(super) fn read_records(
             }
         }
     }
-    file_close(file);
+    let _ = file_close(file);
     result
 }
 
