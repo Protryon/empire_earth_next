@@ -1094,12 +1094,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
             ee_base::error::debug_out(line);
         }
         frame.owner.defer_outputs(|| {
-            let scripts = ee_sim::ai::next_game::ScriptInputs::new(
-                object(p).owner,
-                frame.token,
-                crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-                crate::cp_engine::ais(),
-            );
+            let scripts =
+                ee_sim::ai::next_game::ScriptInputs::new(object(p).owner, frame.token, crate::cp_engine::ais());
             use ee_sim::units::tick_driver::ai::Request;
             let reply = frame.owner.llm.take_response(tick.input_tick());
             let Some(mut decisions) = tick.start(reply) else { return };
