@@ -85,10 +85,6 @@ impl Default for Surface {
     }
 }
 
-// SAFETY: the raw pointers (`handle`, `window`, `native`) are identities and platform handles the renderer's lock
-// serialises; nothing dereferences them outside that lock.
-unsafe impl Send for Surface {}
-
 impl Surface {
     /// `TexWidth`: the GPU copy's size at this surface's render scale.
     pub fn tex_width(&self) -> u32 {

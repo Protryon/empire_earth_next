@@ -99,7 +99,6 @@ fn surface_desc_c(desc: &SurfaceDesc) -> GxSurfaceDesc {
         dwBackBufferCount: desc.dwBackBufferCount as u32,
         dwMipMapCount: desc.dwMipMapCount as u32,
         dwRefreshRate: desc.dwRefreshRate as u32,
-        lpSurface: NULL,
         ddckCKSrcBlt: GxColorKey::default(),
         ddpfPixelFormat: GxPixelFormat {
             dwSize: core::mem::size_of::<GxPixelFormat>() as u32,
@@ -244,7 +243,7 @@ impl Gx for RawGx {
     }
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
         gxffi::surface_lock(id(s), None, 0)
-            .map(|desc| SurfaceLock { memory: desc.lpSurface, pitch: desc.lPitch })
+            .map(|locked| SurfaceLock { memory: locked.memory.cast(), pitch: locked.pitch })
             .map_err(GxError)
     }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {

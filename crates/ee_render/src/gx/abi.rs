@@ -3,8 +3,6 @@
 
 #![allow(non_snake_case)]
 
-use std::ffi::c_void;
-
 pub type GxResult = i32;
 
 // the DirectX 7 constants: C++ has them as include/gx/GX.h's macros and enums, so they stay out of the generated header
@@ -83,7 +81,7 @@ pub struct GxColorKey {
     pub dwColorSpaceHighValue: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct GxSurfaceDesc {
     pub dwSize: u32,
     pub dwFlags: u32,
@@ -93,29 +91,9 @@ pub struct GxSurfaceDesc {
     pub dwBackBufferCount: u32,
     pub dwMipMapCount: u32,
     pub dwRefreshRate: u32,
-    pub lpSurface: *mut c_void,
     pub ddckCKSrcBlt: GxColorKey,
     pub ddpfPixelFormat: GxPixelFormat,
     pub ddsCaps: GxSCaps,
-}
-
-impl Default for GxSurfaceDesc {
-    fn default() -> Self {
-        GxSurfaceDesc {
-            dwSize: 0,
-            dwFlags: 0,
-            dwHeight: 0,
-            dwWidth: 0,
-            lPitch: 0,
-            dwBackBufferCount: 0,
-            dwMipMapCount: 0,
-            dwRefreshRate: 0,
-            lpSurface: std::ptr::null_mut(),
-            ddckCKSrcBlt: GxColorKey::default(),
-            ddpfPixelFormat: GxPixelFormat::default(),
-            ddsCaps: GxSCaps::default(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -150,19 +128,6 @@ pub struct GxRect {
 }
 
 /// cbindgen:ignore
-#[cfg(test)]
-/// `platform/PlatFont.h`'s `PlatFontTarget`.
-#[derive(Clone, Copy, Debug)]
-pub struct PlatFontTarget {
-    pub mPixels: *mut c_void,
-    pub mPitch: i32,
-    pub mWidth: i32,
-    pub mHeight: i32,
-    pub mFlags: u32,
-    pub mScale: f32,
-}
-
-/// cbindgen:ignore
 /// `PLAT_FONT_TARGET_PREMULTIPLIED`.
 pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
 
@@ -192,7 +157,6 @@ mod tests {
     fn surface_desc_defaults_to_zero() {
         let d = GxSurfaceDesc::default();
         assert_eq!(d.dwSize, 0);
-        assert!(d.lpSurface.is_null());
     }
 
     #[test]

@@ -177,21 +177,6 @@ pub struct PendingText {
     pub gpu: bool,
 }
 
-#[cfg(test)]
-impl PendingText {
-    /// The drawing target of the callback.
-    pub fn font_target(&mut self) -> PlatFontTarget {
-        PlatFontTarget {
-            mPixels: self.bits.as_mut_ptr() as *mut std::ffi::c_void,
-            mPitch: self.pitch,
-            mWidth: self.width as i32,
-            mHeight: self.height as i32,
-            mFlags: self.flags,
-            mScale: self.scale,
-        }
-    }
-}
-
 /// The display settings (`GXSetRenderPercent` and the others): the game's settings code writes them, without GX's lock.
 #[derive(Debug)]
 pub struct DisplaySettings {

@@ -798,8 +798,6 @@ fn text_on_a_scaled_target_is_rendered_at_its_scale_onto_the_logical_bounds() {
     assert_eq!((job.width, job.height), (150, 30));
     assert_eq!(job.pitch, 600);
     assert_eq!(job.scale, 1.5);
-    let target = job.font_target();
-    assert_eq!((target.mWidth, target.mHeight, target.mPitch), (150, 30, 600));
     job.bits[3] = 255;
     drained(&mut g);
     g.draw_text_finish(job, true);

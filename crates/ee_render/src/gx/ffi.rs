@@ -324,13 +324,18 @@ pub fn surface_flip(surface: SurfaceId, flags: u32) -> GxResult {
     run_present(&guard, outcome)
 }
 
-/// `Lock`: the surface's description with its CPU memory (`lpSurface`) and pitch.
-pub fn surface_lock(surface: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<GxSurfaceDesc, GxResult> {
+/// A locked surface: the first pixel of the locked rectangle in its CPU memory and the row pitch in bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct LockedMemory {
+    pub memory: *mut u8,
+    pub pitch: i32,
+}
+
+/// `Lock`: the surface's CPU memory and pitch.
+pub fn surface_lock(surface: SurfaceId, rect: Option<Rect>, flags: u32) -> Result<LockedMemory, GxResult> {
     with_gx(|gx| {
         let memory = gx.lock(surface, rect, flags)?;
-        let mut description = gx.surface_desc(surface);
-        description.lpSurface = memory.cast();
-        Ok(description)
+        Ok(LockedMemory { memory, pitch: gx.surface_desc(surface).lPitch })
     })
 }
 

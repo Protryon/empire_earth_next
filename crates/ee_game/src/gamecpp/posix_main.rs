@@ -190,7 +190,7 @@ fn smoke_test() -> i32 {
         gx::surface_blt(back, None, None, None, GXBLT_COLORFILL as _, fill);
         match gx::surface_lock(back, None, 0) {
             Ok(locked) => {
-                let offset = 10 * locked.lPitch as usize + 40;
+                let offset = 10 * locked.pitch as usize + 40;
                 let pixel = gx::with_surface_bytes(back, |bytes| {
                     Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
                 });
