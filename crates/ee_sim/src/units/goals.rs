@@ -812,6 +812,16 @@ pub(crate) struct PendingCombatOrder {
 }
 
 impl PendingCombatOrder {
+    pub(super) fn install(world: &mut crate::World, unit: u64, goal: u64, keep: bool) -> Self {
+        let mut pass = QueuePass::new(0, Phase::Set { goal, keep });
+        let callback = pass.advance(world, unit);
+        Self { unit, goal, pass, callback }
+    }
+
+    pub(super) fn needs_callback(&self) -> bool {
+        self.callback.is_some()
+    }
+
     pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
         self.pass.resume(owner, self.unit, self.callback);
         self.goal
@@ -837,9 +847,7 @@ impl CombatOrder {
             }
         };
         let goal = seed.insert_in(world, flag).expect("combat goals accept absent targets");
-        let mut pass = QueuePass::new(0, Phase::Set { goal, keep });
-        let callback = pass.advance(world, unit);
-        PendingCombatOrder { unit, goal, pass, callback }
+        PendingCombatOrder::install(world, unit, goal, keep)
     }
 
     pub(crate) fn assign(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
