@@ -14,7 +14,7 @@ use crate::{
         goal_obj::{goal_base_in, GoalBaseSnapshot},
         load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
-        rust_goal::{Held, GOAL_UNLOAD_TRANSPORT},
+        rust_goal::{Held, GOAL_EXPLORE, GOAL_UNLOAD_TRANSPORT},
         unload::Unload,
     },
     world::{unit::UnitsById, Goal, GoalKind},
@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Body {
+    Explore(crate::units::explore::Explore),
     Location(EeUnitsLocationGoal),
     Attack(Attack),
     Gather(GatherOrder),
@@ -46,7 +47,7 @@ impl Body {
                 [Some(order.container), None]
             }
             Self::Unload { carrier, .. } => [Some(*carrier), None],
-            Self::Location(_) | Self::Ground(_) => [None, None],
+            Self::Explore(_) | Self::Location(_) | Self::Ground(_) => [None, None],
             Self::Heal { target, .. } => [Some(*target), None],
             Self::Attack(attack) => [Some(attack.target), None],
             Self::Gather(order) => order.links,
@@ -172,6 +173,7 @@ impl QueuedGoals {
                     let key = GoalId::from_raw(raw).ok_or("invalid queued goal")?;
                     let goal = world.goals().get(key).ok_or("missing queued goal")?;
                     let body = match (&goal.state, goal.kind) {
+                        (GoalKind::Explore(search), GOAL_EXPLORE) => Body::Explore(search.clone()),
                         (GoalKind::Location(g), GOAL_LOCATION) if !g.group_movement && g.group_path_state == 0 => {
                             Body::Location(*g)
                         }
@@ -274,6 +276,7 @@ impl QueuedGoals {
                     }
                 }
                 let automatic = match entry.body {
+                    Body::Explore(_) => false,
                     Body::Location(goal) => {
                         if !goal.location.into_iter().all(f32::is_finite) || !goal.yaw.is_finite() {
                             return Err("invalid location goal");
@@ -363,6 +366,7 @@ impl QueuedGoals {
                     goal
                 };
                 let state = match entry.body {
+                    Body::Explore(ref search) => GoalKind::Explore(search.clone()),
                     Body::Location(g) => GoalKind::Location(g),
                     Body::Ground(g) => GoalKind::AttackGround(g),
                     Body::Unload { tiles: [unload, first, destination], range, .. } => {
@@ -437,6 +441,10 @@ impl QueuedGoals {
                 f.write_u32(b.creation_time)?;
                 f.write_i32(b.path_attempts)?;
                 let flags = match entry.body {
+                    Body::Explore(ref search) => {
+                        search.write_checkpoint(f)?;
+                        0
+                    }
                     Body::Location(g) => {
                         for v in g.location {
                             f.write_f32(v)?;
@@ -512,6 +520,7 @@ impl QueuedGoals {
                 let creation_time = f.read_u32()?;
                 let path_attempts = f.read_i32()?;
                 let (body, flags) = match kind {
+                    GOAL_EXPLORE => (Body::Explore(crate::units::explore::Explore::read_checkpoint(f)?), f.read_u8()?),
                     GOAL_LOCATION => {
                         let location = [f.read_f32()?, f.read_f32()?, f.read_f32()?];
                         let yaw = f.read_f32()?;
@@ -579,7 +588,9 @@ impl QueuedGoals {
                     }
                     _ => return Err(Error::Failed),
                 };
-                if matches!(kind, GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT | GOAL_UNLOAD_TRANSPORT) && flags & 0x38 != 0 {
+                if matches!(kind, GOAL_EXPLORE | GOAL_ATTACK_GROUND | GOAL_HEAL_UNIT | GOAL_UNLOAD_TRANSPORT)
+                    && flags & 0x38 != 0
+                {
                     return Err(Error::Failed);
                 }
                 let base = GoalBaseSnapshot {
