@@ -129,8 +129,8 @@ mod tests {
         let (id, _) = world.units_mut().insert(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let shooter = UnitView::from_world_id(&world, id).unwrap();
-        // x=1 plus two half-unit translations, scaled before the world offset.
-        assert_eq!(weapon_point(&world, &shooter, WeaponSite::MuzzleFlash), (Ge3DPoint::new(4., 5., 0.), true));
+        // (1,2,3) plus two half-unit x translations, scaled before the world offset.
+        assert_eq!(weapon_point(&world, &shooter, WeaponSite::MuzzleFlash), (Ge3DPoint::new(4., 9., 6.), true));
     }
 
     #[test]
