@@ -302,3 +302,51 @@ fn selected_members_receive_commands_only_in_their_own_session() {
     b.check_selection(right, &[SECOND], [false, true]);
     assert_eq!((a.last_selection, b.last_selection), (20, 19));
 }
+
+#[test]
+fn saved_recall_restores_members_and_formation_before_the_next_command() {
+    const SAVE: u8 = EEMessageID::kMessageSavedGroupCreate as u8;
+    const RECALL: u8 = EEMessageID::kMessageSavedGroupSelect as u8;
+    let mut world = World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.rts.mSlot = 1;
+    player.lists = Some(Box::default());
+    world.set_player(slot, player);
+    world.initialize_player_groups(slot);
+    let mut session = Session { store: WorldStore::new(world), last_selection: 0, counted: 0, removed: None };
+    let [first, second] = session.gates();
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    session.execute(Framing::Selection, SELECT, 17, empty, &SECOND.to_le_bytes());
+    let mut save = empty;
+    save[record_member(SAVE, 1).offset as usize] = 3;
+    AcceptedSelection::decode(1, SAVE, &mut save, &[], false).unwrap().apply(&session.store);
+    session.execute(Framing::Selection, SELECT, 18, empty, &FIRST.to_le_bytes());
+
+    let mut recall = empty;
+    recall[record_member(RECALL, 1).offset as usize] = 3;
+    recall[record_member(RECALL, 2).offset as usize] = 1;
+    let projection = AcceptedSelection::decode(1, RECALL, &mut recall, &[], false).unwrap().recall().unwrap();
+    assert_eq!(projection.slot, 1);
+    assert!(projection.center_camera);
+    session.execute(Framing::Selection, RECALL, 19, recall, &[]);
+    let mut lock = empty;
+    lock[record_member(LOCK, 1).offset as usize] = 1;
+    session.execute(Framing::Command, LOCK, 19, lock, &[]);
+    session.store.inspect(|world| {
+        let groups = &world.player(slot).unwrap().objects;
+        let active = world.groups().get_raw(groups.mActiveGroup.raw() as u64).unwrap();
+        let key = groups.mGroups[3].raw() as u64;
+        let saved = world.groups().get_raw(key).unwrap();
+        assert_eq!(active.saved_group, key);
+        assert_ne!(active.formation, 0);
+        assert_eq!(active.formation, saved.formation);
+        assert_eq!(active.units, saved.units);
+        assert_eq!(active.units, [world.units().get(second).unwrap().as_handle()]);
+        assert!(!world.units().get(first).unwrap().complex.mIsLocked);
+        assert!(world.units().get(second).unwrap().complex.mIsLocked);
+        assert_eq!(world.units().holders(first), Some(1));
+        assert_eq!(world.units().holders(second), Some(3));
+    });
+}
