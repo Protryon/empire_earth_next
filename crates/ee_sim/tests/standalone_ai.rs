@@ -1782,7 +1782,23 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64,
     let (store, player, worker) = citizen_with_micro(12, false, Some(script));
     let carrier = add_producer(&store, player, true);
     store.update(|world| {
-        install_order_routes(world);
+        if garrison {
+            install_order_routes(world);
+        } else {
+            // The storm route fixture supplies sub-sectors only. Cargo
+            // placement also requires a continent ID on each landing tile.
+            use ee_sim::astar::{
+                cm::{EeAStarCmRecord, EeAStarCmTable},
+                pm,
+            };
+            let mut grid = EeAStarCmRecord::new();
+            grid.width = 12;
+            grid.height = 12;
+            grid.continent_ids = Some(vec![1; 144].into());
+            let continent = world.areas_mut().alloc(EeAStarCmTable::Continents).1;
+            grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, continent];
+            pm::install_standalone(world, grid);
+        }
         let cargo = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
         cargo.mCanGarrison = true;
         cargo.mCanEnterLandTransports = true;
@@ -3367,35 +3383,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
             return;
         }
     }
-    let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
-    let mut at = 13;
-    let memory = lua_value::decode(&state.memory, &mut at);
-    let request = ee_sim::units::uc_produce::FindPlacement {
-        point: [0.; 3],
-        unit: worker,
-        class: 0,
-        x: 7,
-        y: 8,
-        size: 1,
-        rings: 4,
-        flags: [false, true, false, false],
-        target: 0,
-    };
-    let mut matrix = [[0.; 4]; 4];
-    let landing = ee_sim::units::uu_ffi::find_placement_of_in(store.as_ref(), &request, &mut matrix);
-    let goals = store.inspect(|world| {
-        let actor = world.units().get_by_handle(carrier).unwrap();
-        let active = actor.complex.mGoalState;
-        let queue = actor
-            .owned_goal_queue(0)
-            .unwrap()
-            .goals
-            .iter()
-            .map(|&goal| format!("{:?}", world.goals().kind_state(goal)))
-            .collect::<Vec<_>>();
-        (active, queue)
-    });
-    panic!("landing {landing} {matrix:?}, passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}, goals {goals:?}, script {memory:?}");
+    panic!("passenger failed to complete trip, loaded at {loaded:?}, commands {commands:?}");
 }
 
 #[test]
