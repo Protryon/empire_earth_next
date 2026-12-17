@@ -241,6 +241,17 @@ impl VictoryCheck {
         Some(handle)
     }
 
+    /// Drive the same result transitions without external presentation.
+    /// Resuming after an announcement still commits the player's result
+    /// before the next seat is checked.
+    pub fn resolve_offline(mut self, world: &mut World) -> i64 {
+        loop {
+            if let VictoryEvent::Complete(result) = self.advance(world) {
+                return result;
+            }
+        }
+    }
+
     /// Each notification is delivered outside the world borrow. On resumption
     /// commit the announced result before checking the next seat.
     pub fn advance(&mut self, world: &mut World) -> VictoryEvent<'_> {
