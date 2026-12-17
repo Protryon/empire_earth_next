@@ -88,21 +88,15 @@ pub(super) fn release_node(
     Ok(())
 }
 
-fn verify_invalid_node() {
+pub(super) fn verify_invalid_node() {
     ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
 }
 
 /// If the verification callback reused the slot, the replacement must keep
 /// both its node and its holders. Check the generation before changing either.
-fn release_verified(world: &mut crate::World, unit: u64, id: crate::ids::UnitId, last: bool) -> bool {
+pub(super) fn release_verified(world: &mut crate::World, unit: u64, id: crate::ids::UnitId, last: bool) -> bool {
     release_node(world, unit, Some(id)).expect("already verified");
     !last || (world.units().handle_of(id) == Some(unit) && world.units_mut().set_holders(id, 0))
-}
-
-#[cfg(not(test))]
-pub(super) fn verify_release(h: &mut impl UnitRecords, unit: u64, id: crate::ids::UnitId, last: bool) -> bool {
-    verify_invalid_node();
-    h.records(|w| release_verified(w, unit, id, last))
 }
 
 fn reset_unit(u: &mut crate::world::Unit) {

@@ -8,8 +8,8 @@ use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
 #[cfg(test)]
-use crate::units::cu_records::Field;
-use crate::units::cu_records::{Change, Link, Query};
+use crate::units::cu_records::{Change, Field, Link, Query};
+use crate::units::cu_world::PendingLink;
 #[cfg(test)]
 use crate::units::eu_more::Game as UnitLifecycle;
 #[cfg(not(test))]
@@ -19,16 +19,12 @@ use crate::units::eu_more::{BaseDestruction, UnitRecords};
 use crate::units::rec;
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
-pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    #[cfg(test)]
-    {
-        h.reset_complex(unit);
-        h.reset_unit(unit);
-        h.reset_rts(unit);
-        h.write_record(unit, Change::Field(Field::Invalidate));
-    }
-    #[cfg(not(test))]
-    super::cu_life::UnitReset::clear(h.world_owner(), unit);
+#[cfg(test)]
+fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    h.reset_complex(unit);
+    h.reset_unit(unit);
+    h.reset_rts(unit);
+    h.write_record(unit, Change::Field(Field::Invalidate));
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
@@ -40,7 +36,7 @@ pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, pending
         h.clear_references(unit);
     }
     #[cfg(not(test))]
-    if !pending.free(h.world_owner(), unit, true) {
+    if !super::unit_calls::game::FreeNode::LastComplex(pending).run(h.world_owner(), unit) {
         return;
     }
     #[cfg(test)]
@@ -134,7 +130,7 @@ fn destroy_complex(
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
-    crate::units::unit_calls::game::free_node(lifecycle.owner, unit, false);
+    super::unit_calls::game::FreeNode::Destructor.run(lifecycle.owner, unit);
     let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
     let mut placement = None;
     let queues = loop {
@@ -247,48 +243,7 @@ pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
         h.write_record(unit, Change::Link(Link::HoldByGrowth, other));
     }
     #[cfg(not(test))]
-    if let Some(transfer) =
-        super::step::UnitStep::for_owner(h.world_owner(), other, |step| HoldTransfer::begin(step, unit))
-    {
-        h.dereference(other, transfer.previous);
-        super::step::UnitStep::for_owner(h.world_owner(), other, |step| transfer.finish(step));
-    }
-}
-
-/// The previous holder may run a destructor before the new link is published.
-/// Keep both generations across that callback, including a missing peer.
-struct HoldTransfer {
-    peer: Option<crate::ids::UnitId>,
-    holder: Option<crate::ids::UnitId>,
-    unit: u64,
-    previous: u64,
-}
-
-impl HoldTransfer {
-    fn begin(mut step: super::step::UnitStep<'_>, unit: u64) -> Option<Self> {
-        let peer = step.retain();
-        let holder = step.world.units().id_of_handle(unit);
-        let previous = Query::Holder.get(step.world, step.handle) as u64;
-        let transfer = Self { peer, holder, unit, previous };
-        if previous != 0 && previous != unit {
-            return Some(transfer);
-        }
-        transfer.finish(step);
-        None
-    }
-
-    fn finish(self, step: super::step::UnitStep<'_>) {
-        if self.peer != step.key || self.holder != step.world.units().id_of_handle(self.unit) {
-            return;
-        }
-        if self.previous != self.unit {
-            Change::Link(Link::Holder, self.unit).apply(step.world, step.handle);
-            if let Some(id) = self.holder {
-                step.world.units_mut().add_holder(id);
-            }
-        }
-        Change::Link(Link::HoldByGrowth, step.handle).apply(step.world, self.unit);
-    }
+    PendingLink::run(h.world_owner(), other, |step| PendingLink::hold(step, unit));
 }
 
 /// `ClearAllGoalQueues()`.
@@ -627,22 +582,19 @@ mod tests {
     }
 
     #[test]
-    fn transferring_a_held_unit_keeps_the_old_link_visible_until_its_release() {
+    fn a_surviving_parent_and_both_growth_links_are_updated_in_one_edit() {
         use crate::units::step::UnitStep;
         use crate::world::Unit;
         let mut world = crate::World::new();
         let (child, young) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let (old, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let (parent, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        assert!(HoldTransfer::begin(UnitStep::new(&mut world, young, false), first).is_none());
+        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), first).is_none());
         assert_eq!(world.units().holders(child), Some(2));
         assert_eq!(world.units().holders(old), Some(2));
         assert_eq!(world.units().get(old).unwrap().complex.mHeldUnits, [Some(child)]);
-        let transfer = HoldTransfer::begin(UnitStep::new(&mut world, young, false), next).unwrap();
-        assert_eq!(transfer.previous, first);
-        assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(old));
-        assert_eq!(world.units_mut().release_holder(old), Some(1));
-        transfer.finish(UnitStep::new(&mut world, young, false));
+        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), next).is_none());
+        assert_eq!(world.units().holders(old), Some(1));
         assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(parent));
         assert_eq!(world.units().get(parent).unwrap().complex.mHeldUnits, [Some(child)]);
         assert_eq!(world.units().holders(parent), Some(2));

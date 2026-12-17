@@ -363,6 +363,26 @@ impl Completion {
 }
 
 #[test]
+fn spawned_completion_resolves_the_current_complex_generation_before_building() {
+    let mut world = crate::World::new();
+    let (part, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (head, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(head);
+    let begin =
+        || Completion { part: handle, phase: PartPhase::ResolveComplex, update_sight: false, load_buttons: true };
+    world.units_mut().remove(head);
+    let (replacement, live) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(replacement).unwrap().complex.mIsBuilt = false;
+    assert_eq!(begin().resume(&mut world), PartAction::Done);
+    assert!(!world.units().get(replacement).unwrap().complex.mIsBuilt);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(replacement);
+    let mut completion = begin();
+    assert_eq!(completion.resume(&mut world), PartAction::Refresh);
+    assert_eq!(completion.part, live);
+    assert!(world.units().get(replacement).unwrap().complex.mIsBuilt);
+}
+
+#[test]
 fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before_payment() {
     use crate::world::outputs::Output;
     let mut world = crate::World::new();
@@ -730,4 +750,24 @@ fn animation_wrap_uses_the_graphic_after_model_replacement() {
     assert!(request.paused);
     assert_eq!(request.next_frame(0, None), 0);
     assert_eq!(request.next_frame(i64::MAX, None), 0);
+}
+
+#[test]
+fn displacement_drops_the_path_before_even_a_rejected_idle_change() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.complex.mCollisionResolutionCount = 7.;
+    actor.waypoints = Some(Box::default());
+    actor.waypoints.as_mut().unwrap().add([4., 1., 0.], [0.; 3]);
+    let (id, unit) = world.units_mut().insert(actor, false);
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    assert_eq!(MovementCommand::Prepare.request(&mut step), 8000);
+    assert!(!step.world.units().get(id).unwrap().waypoints.as_ref().unwrap().is_empty());
+    let wanted = MovementCommand::Displaced.request(&mut step);
+    assert_eq!(wanted, 5000);
+    assert!(!accepts_action(ACTION_DYING, wanted as u32));
+    let row = world.units().get(id).unwrap();
+    assert!(row.waypoints.as_ref().unwrap().is_empty());
+    assert_eq!(row.complex.mCollisionResolutionCount, 0.);
 }

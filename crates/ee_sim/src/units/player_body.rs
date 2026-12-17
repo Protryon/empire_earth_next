@@ -73,8 +73,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
     fn herd_repair(&mut self, herd: u64, version: (u32, u32));
     fn register_herds(&mut self, player: u64);
-    fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
-    fn requeue(&mut self, player: u64);
+    fn repair_events_and_selection(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
@@ -971,10 +970,7 @@ impl PlayerRepair {
             h.herd_repair(herd, version);
         }
         h.register_herds(p);
-        let result = h.events_repair(p, version);
-        h.requeue(p);
-        go::copy_player_selection(h, p);
-        result
+        h.repair_events_and_selection(p, version)
     }
 }
 
@@ -2053,7 +2049,7 @@ pub mod game {
                     sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()));
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
-                    self.deliver_events(player_events::EventBatch::clear(player,owned));
+                    self.deliver_events(player_events::EventBatch::clear(player,owned), None);
                 }
                 fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
                     assets.graphic_effects.get(id as u32) as u64
@@ -2068,15 +2064,9 @@ pub mod game {
                     use crate::units::player_areas::{Areas,AreaKind};
                     native::OwnedPlayerAreas{owner:self.world_owner(),player}.register_areas(AreaKind::Herd);
                 }
-                fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
-                    let _ = version;
-                    self.deliver_events(player_events::EventBatch::repair(player));
+                fn repair_events_and_selection(&mut self, player: u64, _version: (u32, u32)) -> i32 {
+                    self.deliver_events(player_events::EventBatch::repair(player), Some(player));
                     0
-                }
-                fn requeue(&mut self, player: u64) {
-                    if let Some(refs) = player::refs_of(self.world_owner(),player) {
-                        player::requeue(&refs);
-                    }
                 }
                 fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
                     self.inspect(|world, _| {
@@ -2132,9 +2122,27 @@ pub mod game {
     }
 
     impl OwnedGroups<'_> {
-        fn deliver_events(&self, mut batch: player_events::EventBatch) {
-            while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
-                boundary.deliver(self.world_owner());
+        fn deliver_events(&self, mut batch: player_events::EventBatch, repair: Option<u64>) {
+            enum Pause {
+                Event(player_events::EventBoundary),
+                Release(crate::units::cu_records::FinalRelease),
+            }
+            let mut selection = None;
+            while let Some(pause) = self.update_world(|world| {
+                if selection.is_none() {
+                    if let Some(event) = batch.advance(world) {
+                        return Some(Pause::Event(event));
+                    }
+                    // Requeue only once after event callbacks. A last holder can
+                    // change the active group before we install its selection.
+                    selection = Some(player::PlayerEdit { world, player: repair? }.repair_selection());
+                }
+                selection.as_mut()?.advance(world).map(Pause::Release)
+            }) {
+                match pause {
+                    Pause::Event(boundary) => boundary.deliver(self.world_owner()),
+                    Pause::Release(last) => last.finish(self.world_owner()),
+                }
             }
         }
 

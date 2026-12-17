@@ -342,12 +342,14 @@ impl CastAdmission {
                 step.write(&mut prepared.head);
                 started
             }
-            (kind::TELEPORT, None) => {
-                let started = super::calamity_teleport::start(owner, links.mCasterUnit as u64, class);
-                if started {
+            (_, Some(CastLaunch::Teleport(launch))) => {
+                if let Some(launch) = launch {
+                    launch.finish(owner);
                     OrderMedia::StartSound { handle }.emit(owner);
+                    true
+                } else {
+                    false
                 }
-                started
             }
             (kind::TIME_WARP, None) => {
                 let mut step = WarpStep::read(owner, class, handle, &prepared.head, capture);
@@ -376,8 +378,7 @@ impl CastAdmission {
             }
             (_, Some(CastLaunch::Bomb(launch))) => {
                 if let Some(launch) = launch {
-                    let at = launch.finish(owner);
-                    OrderMedia::StartAt { handle, at }.emit(owner);
+                    OrderMedia::StartAt { handle, at: launch.at }.emit(owner);
                     true
                 } else {
                     false
@@ -719,8 +720,29 @@ struct CastMedia<'a> {
 enum CastLaunch {
     Infection(super::calamity_disease_fx::Launch),
     Bomb(Option<super::calamity_bomb_fx::Launch>),
+    Teleport(Option<super::calamity_teleport::Launch>),
     Morale(u32),
     Conscript(super::calamity_orders::PreparedOrder),
+}
+
+impl CastLaunch {
+    /// The observer sees the frozen launch point before the effect manager
+    /// checks the live units and assigns the next effect handle.
+    fn observation(&self) -> Option<Ge3DPoint> {
+        match self {
+            Self::Bomb(Some(bomb)) => bomb.observation(),
+            Self::Infection(super::calamity_disease_fx::Launch::Area(area)) => area.observation(),
+            _ => None,
+        }
+    }
+
+    fn after_point(&mut self, world: &mut crate::World) {
+        match self {
+            Self::Bomb(Some(bomb)) => bomb.after_point(world),
+            Self::Infection(super::calamity_disease_fx::Launch::Area(area)) => area.after_point(world),
+            _ => unreachable!("only a pending point resumes launch"),
+        }
+    }
 }
 
 #[must_use]
@@ -768,6 +790,7 @@ impl<'a> CastBinding<'a> {
             Target(CastMedia<'a>),
             Infected(PreparedCast<'a>, ActiveHelper),
             Launch(PreparedCast<'a>),
+            AfterPoint(PreparedCast<'a>),
         }
         let player = match &self {
             Self::New(start) => Some(start.order.player),
@@ -803,6 +826,10 @@ impl<'a> CastBinding<'a> {
                         cast.head.fields.mIntPlaceHolder1 = active.finish(&mut world.contagions);
                         cast
                     }
+                    Bind::AfterPoint(mut cast) => {
+                        cast.launch.as_mut().expect("point launch").after_point(world);
+                        return Some((shared, None, Break(cast)));
+                    }
                     Bind::Launch(mut cast) => {
                         cast.prepare_launch(world, owner, capture);
                         return Some((shared, None, Break(cast)));
@@ -812,7 +839,7 @@ impl<'a> CastBinding<'a> {
                 // infect the held target before assigning the casting player.
                 let Some(player) = player else { return Some((shared, assets, Break(ready))) };
                 if INFECTIONS.contains(&ready.class.kind)
-                    || matches!(ready.class.kind, kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION)
+                    || matches!(ready.class.kind, kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION | kind::TELEPORT)
                 {
                     if ready.create_helper {
                         ready.create_helper = false;
@@ -835,7 +862,13 @@ impl<'a> CastBinding<'a> {
                 class.change_assets(owner, &shared, player, action);
             }
             phase = match next {
-                Break(ready) => return Some((shared.environment.calamities.clone(), ready)),
+                Break(ready) => {
+                    let Some(at) = ready.launch.as_ref().and_then(CastLaunch::observation) else {
+                        return Some((shared.environment.calamities.clone(), ready));
+                    };
+                    OrderObservation::StartPoint(at).emit(owner);
+                    Bind::AfterPoint(ready)
+                }
                 Continue(next) => next,
             };
             let capture = shared.environment.calamities.recording.active();
@@ -942,6 +975,11 @@ impl PreparedCast<'_> {
         let links = &self.head.links;
         self.launch = Some(match self.class.kind {
             kind::LOGIC_BOMB => CastLaunch::Bomb(super::calamity_bomb_fx::Launch::prepare(world, links, self.class)),
+            kind::TELEPORT => CastLaunch::Teleport(super::calamity_teleport::Launch::prepare(
+                world,
+                links.mCasterUnit as u64,
+                self.class,
+            )),
             kind::MORALE => CastLaunch::Morale(orders::start_morale(
                 world,
                 links.mCasterUnit as u64,

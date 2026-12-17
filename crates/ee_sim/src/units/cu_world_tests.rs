@@ -1226,3 +1226,55 @@ fn ordinary_holder_cleanup_runs_to_completion_in_one_borrow() {
     assert!(matches!(HolderCleanup::Reset.advance(UnitStep::for_tick(&mut w, parent), phase), Break(false)));
     assert_eq!(w.units().get(owner).unwrap().complex.mFireEffect.mValue, 0);
 }
+
+#[test]
+fn growth_transfer_waits_for_destruction_and_never_adopts_reused_endpoints() {
+    use crate::units::step::UnitStep;
+    for recycle in [None, Some(false), Some(true)] {
+        let mut world = crate::World::new();
+        let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (child, young) = add();
+        let (old, previous) = add();
+        let (parent, next) = add();
+        world.units_mut().get_mut(child).unwrap().complex.mHolder = Some(old);
+        let (pending, last) = PendingLink::hold(UnitStep::new(&mut world, young, false), next).unwrap();
+        assert_eq!(last.unit, previous);
+        assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(old));
+        assert_eq!(world.units().holders(child), Some(2));
+        assert!(world.units().get(parent).unwrap().complex.mHeldUnits.is_empty());
+        world.units_mut().remove(old).unwrap();
+        if let Some(recycle_child) = recycle {
+            let id = if recycle_child { child } else { parent };
+            let removed = world.units_mut().remove(id).unwrap();
+            let (replacement, handle) = world.units_mut().insert(removed.unit, false);
+            assert_ne!(replacement, id);
+            assert_eq!(handle, if recycle_child { young } else { next });
+        }
+        pending.finish(UnitStep::new(&mut world, young, false));
+        let holder = world.units().get_by_handle(next).unwrap();
+        let linked = world.units().get_by_handle(young).unwrap().complex.mHolder;
+        if recycle.is_some() {
+            assert_eq!(linked, Some(old));
+            assert!(holder.complex.mHeldUnits.is_empty());
+            assert_eq!(holder.reference_count, 1);
+        } else {
+            assert_eq!(linked, Some(parent));
+            assert_eq!(holder.complex.mHeldUnits, [Some(child)]);
+            assert_eq!(holder.reference_count, 2);
+        }
+    }
+}
+
+#[test]
+fn holding_again_adds_a_growth_reference_without_releasing_the_parent() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (child, young) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (parent, holder) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for _ in 0..2 {
+        assert!(PendingLink::hold(UnitStep::for_tick(&mut world, young), holder).is_none());
+    }
+    assert_eq!(world.units().holders(parent), Some(2));
+    assert_eq!(world.units().holders(child), Some(3));
+    assert_eq!(world.units().get(parent).unwrap().complex.mHeldUnits, [Some(child), Some(child)]);
+}

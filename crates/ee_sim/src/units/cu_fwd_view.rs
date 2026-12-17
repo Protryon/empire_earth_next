@@ -100,7 +100,9 @@ pub(super) fn finish_release<R>(
                 pending,
             );
         }
-        Release::Simple => super::unit_calls::game::free_node(owner, unit, true),
+        Release::Simple => {
+            super::unit_calls::game::FreeNode::LastSimple.run(owner, unit);
+        }
     }
     None
 }
@@ -345,25 +347,13 @@ impl Relocation for OwnedLiveUnit<'_> {
         game::remove_from_tiles(self.owner, unit);
         same_region
     }
-    fn enter(&mut self, to: (i64, i64), same_region: bool) {
-        use crate::units::uck_dispatch::game;
-        let unit = self.unit;
-        let class = UnitStep::for_owner(self.owner, unit, |step| {
-            let class = rec::unit_class_handle_in(step.world, unit);
-            crate::units::uck_dispatch::add_to_tiles(
-                step.world,
-                crate::units::unit_queries::UnitQueries { unit, class },
-            );
-            class
-        });
-        if !same_region {
-            game::region_membership(
-                self.owner,
-                class,
-                unit,
-                crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
-            );
-        }
+    fn enter_region(&mut self, class: u64, to: (i64, i64)) {
+        crate::units::uck_dispatch::game::region_membership(
+            self.owner,
+            class,
+            self.unit,
+            crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
+        );
     }
 }
 

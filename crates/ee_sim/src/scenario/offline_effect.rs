@@ -229,6 +229,56 @@ fn check_object(
     Ok(())
 }
 
+/// Speaker evaluation follows token expansion and recipient selection. Verify
+/// the installed inputs before any of those operations can consume a draw.
+#[cfg(not(test))]
+fn check_dialogue(
+    world: &crate::World,
+    trigger: OfflineTrigger,
+    inputs: crate::scenario::round::OfflineInputs<'_>,
+    speaker: u32,
+    text: &[u8],
+) -> Result<(), EffectError> {
+    use crate::scenario::{
+        lists::ScenarioElementKind as Kind, trigger_members::supported_object, world_views::ScenarioRecords,
+    };
+    let records = ScenarioRecords::installed(world, trigger);
+    let lists = records.current_lists();
+    let mut geography = records.geography();
+    geography.continents = inputs.continents;
+    lists.object(speaker as usize).ok_or(EffectError::MissingObject(speaker))?;
+    if !supported_object(&lists, &geography, speaker) {
+        return Err(EffectError::UnsupportedObject(speaker));
+    }
+    let references = crate::scenario::tokens::references(text);
+    if references.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(());
+    }
+    let needed = |reference| references.as_ref().is_none_or(|ids| ids.contains(&reference));
+    use crate::scenario::tokens::Reference;
+    for (index, &id) in lists.list(Kind::Objects).iter().enumerate() {
+        let Some(object) = lists.by_id(id) else { continue };
+        if index as u32 != speaker
+            && needed(Reference::Object(object.id() as i32))
+            && !supported_object(&lists, &geography, index as u32)
+        {
+            return Err(EffectError::UnsupportedObject(index as u32));
+        }
+    }
+    for &id in lists.list(Kind::Conditions) {
+        let Some(c) = lists.by_id(id).and_then(|e| e.as_condition()) else { continue };
+        let fields = &c.mFields;
+        if fields.mType == 2
+            && fields.mAttribute == 8
+            && needed(Reference::Player(fields.mID as i32))
+            && !records.supports_population(fields.mPlayer, inputs.population.or(world.population_rules))
+        {
+            return Err(EffectError::UnsupportedAttribute(8));
+        }
+    }
+    Ok(())
+}
+
 /// Execute a due effect in the specified manager. The queue has already
 /// tested cinematic eligibility. Only media actions need that entry flag.
 pub fn apply_offline(
@@ -287,6 +337,8 @@ enum Call {
         trigger: OfflineTrigger,
         options: Option<Box<crate::app::options_fields::EeAppOptionsFields>>,
         speed: Option<f32>,
+        local: Option<PlayerId>,
+        population: Option<PopulationRules>,
         cinematic: bool,
     },
 }
@@ -329,11 +381,17 @@ impl TimedEffect {
         match e.mType {
             #[cfg(not(test))]
             kind if matches!(kind, 1 | 6)
+                || (kind == 4 && e.mMediaAction <= 2)
                 || (kind == 2 && (e.mPlayerAction == 5 || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
                 || (kind == 5 && e.mGameAction == 6) =>
             {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
+                } else if e.mType == 4 {
+                    if e.mMediaAction == 2 {
+                        let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
+                        check_dialogue(world, trigger, inputs, e.mObject, text)?;
+                    }
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
@@ -376,6 +434,8 @@ impl TimedEffect {
                     trigger,
                     options: options.map(Box::new),
                     speed: round.map(|(_, speed)| speed),
+                    local: victory.local,
+                    population: inputs.population.or(world.population_rules),
                     cinematic: self.cinematic,
                 })));
             }
@@ -419,6 +479,9 @@ impl TimedEffect {
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
             5 if e.mGameAction == 1 => world.shared.clock.update(|clock| clock.mTimeOfDayRuns = e.mCycleTime > 0),
+            5 if e.mGameAction == 5 => {
+                crate::scenario::cinematic::end_offline_after_dialogue(world, manager, id, victory.cinematic)
+            }
             kind => {
                 let action = match kind {
                     1 => e.mObjectAction,
@@ -502,14 +565,19 @@ impl EffectCall {
                 Some(effect)
             }
             #[cfg(not(test))]
-            Call::Gameplay { effect, shared, trigger, options, speed, cinematic } => {
+            Call::Gameplay { effect, shared, trigger, options, speed, local, population, cinematic } => {
                 use crate::scenario::{
                     entry::{execute_effect, Offline},
                     world_views::ScenarioContext,
                 };
                 let scene = ScenarioContext {
-                    inputs: crate::scenario::round::OfflineInputs { game_options: options.as_deref(), .._inputs },
+                    inputs: crate::scenario::round::OfflineInputs {
+                        game_options: options.as_deref(),
+                        population,
+                        .._inputs
+                    },
                     offline_speed: speed,
+                    offline_local: local,
                     offline: Some(trigger),
                     owner: Some(_owner),
                     shared: Some(&shared),

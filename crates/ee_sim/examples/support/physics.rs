@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerId, SavedUnitId, TechNodeId};
+use ee_sim::ids::{ActionHandle, ClassId, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -42,6 +42,43 @@ use std::sync::Mutex;
 pub(super) const TICKS: u32 = 66;
 pub(super) const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
 pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
+
+/// The match supplies the same citizen script, land model and movement
+/// stats to both processes. Only the parent constructs the worker itself.
+pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, StatsHandle, ActionHandle) {
+    use ee_sim::units::{group::EE_MOVEMENT_LAND, pm};
+    use ee_sim::world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade};
+    let id = ClassId::new(17);
+    let advance = EEUnitActionID::kActionAdvance as u32;
+    let mut script = Box::<script::Script>::default();
+    script.actions.insert(advance as i32, Box::new(script::Action::new(advance)));
+    let mut class = UnitClass::new();
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+    class.fields.mIsComplex = 1;
+    class.fields.mUnitType = u32::from(id.raw());
+    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.fields.mTileSize = 1;
+    class.fields.mTerrainTypes[0] = true;
+    class.fields.mMaxVelocity = 0.25;
+    class.links.mAIScript = script.install(world, b"worker");
+    class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    let command = ActionHandle::from_u64(script::class_action(world, &class, advance as i32)).unwrap();
+    let mut stats = UnitClassUpgrade::new(Some(id));
+    stats.fields.mMaxVelocity = class.fields.mMaxVelocity;
+    stats.fields.mAcceleration = 2.;
+    stats.fields.mMaxAngularVelocity = 8.;
+    stats.fields.mAngularAcceleration = 8.;
+    stats.fields.mTerrainMask = 1;
+    stats.fields.mMaxHitPoints = 50;
+    stats.fields.mScale = 1.;
+    world.unit_classes_mut().insert(id, class);
+    let upgrade = world.register_upgrade(stats);
+    let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
+    let index = usize::from(id.raw());
+    upgrades.resize(index + 1, 0);
+    upgrades[index] = upgrade;
+    (id, StatsHandle::from_u64(upgrade).unwrap(), command)
+}
 
 /// Use the same record members and admission sequence as the server.
 /// The first child starts after a selection and must retain its ID.
@@ -233,8 +270,9 @@ impl Driver {
         let fresh = archive.is_none();
         let ambient = if let Some(archive) = archive {
             archive.roster.install_with_human(&mut world, slot)?;
+            worker_definition(&mut world, slot);
             archive.install_terrain_and_units(&mut world)?;
-            if world.player(slot).is_none_or(|p| p.rts.mUnitCount != 2)
+            if world.player(slot).is_none_or(|p| p.rts.mUnitCount != 3)
                 || world.player(PlayerId::new(2).unwrap()).is_none_or(|p| p.rts.mUnitCount != 1)
             {
                 return Err("expected both restored unit lists");

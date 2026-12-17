@@ -39,6 +39,9 @@ impl UnitArchive {
         }) {
             return Err("unit seat already populated");
         }
+        if self.player.is_none() && !world.goals().is_empty() {
+            return Err("destination has live goals");
+        }
         if !super::Activity::capture(world, self.player)?.is_empty() {
             return Err("destination has pending unit activity");
         }
@@ -122,9 +125,14 @@ impl UnitArchive {
             }
             bucket.count += 1;
         }
-        if let Some(order) = &self.placement {
+        if self.player.is_none() || self.placement.is_some() {
             let ids = crate::world::unit::UnitsById::read(world);
-            order.attach(world, &ids);
+            if let Some(order) = &self.placement {
+                order.attach(world, &ids);
+            }
+            if self.player.is_none() {
+                self.locations.apply(world, &ids);
+            }
         }
         self.publish_units(world);
         if !self.activity.is_empty() {

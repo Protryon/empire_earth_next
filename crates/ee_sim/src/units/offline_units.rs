@@ -1,8 +1,13 @@
 //! Mutable properties of ordinary, ambient and idle complex units in an installed match.
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle or performing a supported ambient action. Completed routes and owned queue timers are portable.
-//! Pending path requests, live goal bodies and attached effects are not.
+//! classed and idle or running a supported ambient or land movement action. Completed routes and owned queue timers are portable.
+//! Full archives support independently owned location orders. Pending path requests,
+//! linked goal bodies and attached effects remain unsupported.
+
+#[path = "offline_units/locations.rs"]
+mod locations;
+use locations::Locations;
 
 #[path = "offline_units/active.rs"]
 mod active;
@@ -15,6 +20,9 @@ mod roster;
 
 #[path = "offline_units/ambient.rs"]
 mod ambient;
+
+#[path = "offline_units/worker.rs"]
+mod worker;
 
 #[path = "offline_units/orders.rs"]
 mod orders;
@@ -51,6 +59,8 @@ const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
 const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
 // EEU5 prefixes the unchanged unit payload and appends the three active lists.
 const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
+// EEU6 appends the logical goal counter and queue contents without arena keys.
+const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 
@@ -93,6 +103,7 @@ struct Row {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
     activity: Activity,
+    locations: Locations,
     placement: Option<Placement>,
     player: Option<PlayerId>,
     roster_only: bool,
@@ -206,10 +217,14 @@ impl UnitArchive {
                 {
                     None
                 }
-                (EE_OBJECT_COMPLEX_UNIT, true, Some(root))
-                    if root == key && u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) == 0 =>
-                {
-                    Some(Idle::capture(world, u)?)
+                (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
+                    let idle = Idle::capture(world, u)?;
+                    if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
+                        != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
+                    {
+                        return Err("unsupported unit visibility flags");
+                    }
+                    Some(idle)
                 }
                 _ => return Err("unsupported unit allocation or links"),
             };
@@ -277,8 +292,9 @@ impl UnitArchive {
                 },
             );
         }
+        let locations = Locations::capture(world, ids, &rows, player.is_none())?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
-        let archive = Self { player, roster_only, rows, placement, activity };
+        let archive = Self { player, roster_only, rows, placement, activity, locations };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -288,6 +304,7 @@ impl UnitArchive {
 
     fn validate(&self) -> Result<(), &'static str> {
         self.activity.validate(self)?;
+        self.locations.validate(self)?;
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
@@ -302,6 +319,11 @@ impl UnitArchive {
                     .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient as u32)
             {
                 return Err("ambient action on wrong unit class");
+            }
+            if row.idle.as_ref().is_some_and(|cx| cx.worker.is_some())
+                && b.class.as_ref().is_none_or(|class| class.category != worker::CITIZEN)
+            {
+                return Err("wrong movement class");
             }
             if row.idle.is_some() && b.class.is_none() {
                 return Err("missing complex unit class");
@@ -344,7 +366,8 @@ impl UnitArchive {
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
         let current = Self::capture_scope(world, self.player, &ids, self.roster_only)?;
-        if current.rows.len() != self.rows.len()
+        if !self.locations.accepts(&current.locations)
+            || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
                     other.binding != row.binding
@@ -367,6 +390,9 @@ impl UnitArchive {
         }
         if let Some(order) = placement {
             order.attach(world, &ids);
+        }
+        if self.player.is_none() {
+            self.locations.apply(world, &ids);
         }
         self.publish_units(world);
         if self.activity != current.activity {
@@ -391,6 +417,10 @@ impl Row {
         u.physical_model.scale = self.scale;
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
+            u.hidden_flags.store(
+                idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             u.complex = idle.fields(command);
             idle.orders.apply(u);
         }
@@ -482,6 +512,9 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        if self.locations.present() {
+            file.write_u32(LOCATIONS).map_err(|_| "cannot write goal header")?;
+        }
         if !self.activity.is_empty() {
             file.write_u32(ACTIVE).map_err(|_| "cannot write active header")?;
         }
@@ -515,12 +548,16 @@ impl UnitArchive {
         if !self.activity.is_empty() {
             self.activity.write(&mut file)?;
         }
+        if self.locations.present() {
+            self.locations.write(&mut file).map_err(|_| "cannot write location goals")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
-        let header = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let header = if first == LOCATIONS { file.read_u32().map_err(|_| "missing goal payload")? } else { first };
         let version =
             if header == ACTIVE { file.read_u32().map_err(|_| "missing active unit payload")? } else { header };
         let (mixed, placed) = match version {
@@ -562,10 +599,15 @@ impl UnitArchive {
             return Err("missing extended unit in mixed archive");
         }
         let activity = if header == ACTIVE { Activity::read(&mut file, rows.len())? } else { Activity::default() };
+        let locations = if first == LOCATIONS {
+            Locations::read(&mut file).map_err(|_| "invalid location goals")?
+        } else {
+            Locations::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { player, roster_only, rows, placement, activity };
+        let archive = Self { player, roster_only, rows, placement, activity, locations };
         archive.validate()?;
         Ok(archive)
     }

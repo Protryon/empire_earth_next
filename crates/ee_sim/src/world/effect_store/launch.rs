@@ -212,7 +212,7 @@ mod tests {
             while let Some(action) = step.advance(&mut store) {
                 if let EffectAction::Step(_, tick) = action {
                     if let Some(child) = tick.linked_impact {
-                        seen.push((dt, child.graphic, child.position(&owner).unwrap()));
+                        seen.push((dt, child.graphic, child.position_in(&owner.0.lock().unwrap()).unwrap()));
                     }
                     step.finish_step(&owner, None);
                 }

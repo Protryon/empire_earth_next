@@ -135,14 +135,14 @@ mod tests {
         let mut timed = Projectile::from_request(&world, request(1, unit), 0).unwrap();
         let mut continuous = Projectile::from_request(&world, request(2, unit), 0).unwrap();
         let linked = table.get(3) as u64;
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         assert_eq!(timed.advance(5.).2, None);
         let (frame, hit, child) = timed.advance(6.);
         assert!(frame.finished());
         assert_eq!(hit, None);
         let child = child.unwrap();
         assert_eq!(child.graphic, linked);
-        assert_eq!(child.position(&owner), Some(at));
+        assert_eq!(child.fixed_position(), Some(at));
+        assert_eq!(child.position_in(&world), Some(at));
         let (frame, hit, child) = continuous.advance(11.);
         assert!(!frame.finished());
         assert_eq!((hit, child), (None, None));

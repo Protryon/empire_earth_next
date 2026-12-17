@@ -640,9 +640,9 @@ impl PendingModelRelease {
         }
     }
 
-    fn finish_free_node(
+    pub(super) fn finish_free_node(
         self,
-        step: super::step::UnitStep<'_>,
+        step: &mut super::step::UnitStep<'_>,
         cleared: super::cu_small::ModelPlacement,
         last: bool,
     ) -> Result<bool, crate::ids::UnitId> {
@@ -657,16 +657,9 @@ impl PendingModelRelease {
         Ok(true)
     }
 
-    /// A model or verification callback can retire the original generation.
-    /// Only continue destruction if its node was actually released.
     #[cfg(not(test))]
-    pub(super) fn free(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, last: bool) -> bool {
-        use super::{eu_more, step::UnitStep};
-        let cleared = super::cu_small::ModelPlacement::replace(&self.models, self.previous, None);
-        match UnitStep::for_owner(owner, unit, |step| self.finish_free_node(step, cleared, last)) {
-            Ok(released) => released,
-            Err(id) => eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id, last),
-        }
+    pub(super) fn clear_model(&self) -> super::cu_small::ModelPlacement {
+        super::cu_small::ModelPlacement::replace(&self.models, self.previous, None)
     }
 
     fn begin(mut step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
@@ -808,6 +801,15 @@ pub(super) enum UnitReset {
 impl UnitReset {
     fn advance(&mut self, world: &mut crate::World, unit: u64, stage: ResetStage) -> Option<ResetBoundary> {
         use super::step::UnitStep;
+        // Resolve the virtual Clear once, immediately before its first
+        // edit. A destructor may change the kind during a later callback.
+        if matches!(self, Self::Clear) && matches!(stage, ResetStage::Start { .. }) {
+            let record = super::rec::unit_mut_in(world, unit).expect("live unit");
+            if record.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                super::eu_more::clear(record);
+                return None;
+            }
+        }
         let (queues, random) = match self {
             Self::Init(queues) => (*queues, true),
             _ => (1, false),
@@ -887,7 +889,7 @@ impl UnitReset {
                     ResetStage::Record { has_class, has_stats, heading: stream.generate() * TWO_PI }
                 }
                 ResetBoundary::Model(reset) => {
-                    let cleared = super::cu_small::ModelPlacement::replace(&reset.models, reset.previous, None);
+                    let cleared = reset.clear_model();
                     ResetStage::Appearance(reset, cleared)
                 }
             };
