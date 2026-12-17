@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 216, 2026-12-17. Simulation checkpoint `5b1c75181d`. Fetch `origin/rust`
+Round 218, 2026-12-17. Simulation checkpoint `c40ca29552`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -170,6 +170,7 @@ removed from the count before measuring round 65.
 | 205–212 (`fdeea00b33`) | 0 | 0 | 0 | 0 | 0 |
 | 213–214 (`e47b6a0dcb`) | 0 | 0 | 0 | 0 | 0 |
 | 215–216 (`5b1c75181d`) | 0 | 0 | 0 | 0 | 0 |
+| 217–218 (`c40ca29552`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -638,6 +639,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 205–212 | 22 | 51 | 73 | 1,114 |
 | 213–214 | 22 | 50 | 72 | 1,112 |
 | 215–216 | 22 | 54 | 76 | 1,112 |
+| 217–218 | 20 | 47 | 67 | 1,110 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1594,6 +1596,24 @@ Check the individual checksum components as well as the wire checksum.
 The area and hurricane tests compare registration, expiry and retirement.
 These fixtures do not cover arbitrary retail saves or full campaign play.
 
+## Rounds 217–218
+
+The standalone physics fixture now checks ground splash, target replacement,
+exact worker and group destinations after restore, and four rejected terrain
+orders that leave match bytes intact. Two independently installed terrain
+graphs use the same dimensions and diagonal edge math as the game. A native
+cross-sector walk from (5,1) to (5,9) matched over 150 ticks.
+
+Spell timers and the first mutation share a borrowed World. Path queues
+combine detaches and commands and publish spares across callbacks. Replay
+admission shares the first command edit and pending daylight commands retain
+their order on the server. The session clock still owns saved time.
+
+The renderer retains effect resources and a weak clock observation instead
+of the World. Icon queueing uses the selected texture. Fallback media setup
+still advances the physics stream, even for an empty list. Explicit media
+skips that draw. Preserve that sequence until setup belongs to the simulation.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1654,6 +1674,11 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 217–218 evidence.** On `c40ca29552` the Linux Rust gate passed
+9,616 tests with eight ignored. The simulation suite passed 5,246 with one
+ignored. Windows x64 cross-target Clippy, source checks and three 4,096-tick
+replay comparisons passed. Release checks are running on the next path revision.
 
 **Rounds 215–216 evidence.** The Linux Rust gate passed 9,603 tests
 with eight ignored. The simulation suite passed 5,234 with one ignored.
