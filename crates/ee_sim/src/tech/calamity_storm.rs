@@ -6,7 +6,7 @@ use crate::world::{
     effects::{EffectPlace, EffectRequest},
     outputs::MediaRequest,
 };
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::Ge3DPoint;
 
 #[cfg(not(test))]
 use {
@@ -26,24 +26,15 @@ pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint) {
     .submit(step.owner);
 }
 
-fn placement(at: Ge3DPoint, height: f32, size: i32) -> GeTransformation {
-    let half = size as f32 * 0.5;
-    let mut transform = GeTransformation::IDENTITY;
-    crate::units::pm::set_position(&mut transform, Ge3DPoint::new(at.x - half, at.y - half, height));
-    transform
-}
-
 /// A storm and a volcano both spawn at the corner of a square centred
 /// on the target. The caller supplies the height, independent of target Z.
 #[cfg(not(test))]
 pub(super) fn spawn(step: &DisasterStep<'_>, height: f32) -> Option<(u64, u64)> {
-    let (class, transform) = step.owner.inspect(|world| {
-        let row = world.unit_classes().at(step.class.unit_class as usize)?;
-        Some((row.as_handle(), placement(step.links.mTargetLocation, height, row.fields.mTileSize)))
-    })?;
-    let player = i64::from(step.fields.mPlayerNumber as i32);
-    let unit = uck_dispatch::game::create_unit_at(step.owner, class, 0, Some(transform.m), player, 0) as u64;
-    (unit != 0).then_some((class, unit))
+    let mut at = step.links.mTargetLocation;
+    at.z = height;
+    let created =
+        uck_dispatch::game::create_centered(step.owner, step.class.unit_class, at, step.fields.mPlayerNumber as i32)?;
+    (created.unit != 0).then_some((created.class, created.unit))
 }
 
 #[cfg(not(test))]
@@ -100,13 +91,6 @@ pub(super) fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_e
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_disaster_centres_the_footprint_without_adding_ground_height() {
-        let at = Ge3DPoint::new(14.5, 23.25, 7.5);
-        let t = placement(at, 2.25, 3);
-        assert_eq!([t.x(), t.y(), t.z()], [13., 21.75, 2.25]);
-    }
 
     #[test]
     fn lightning_attaches_to_the_victim_only_for_2d_graphics() {
