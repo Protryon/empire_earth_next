@@ -1145,6 +1145,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.complex.mHomeBase = Some(id);
+    plane.waypoints = Some(Box::default());
     plane.complex.mIsClearanceGranted = true;
     plane.physical_model.location.m[1][3] = 17.;
     let class = crate::ids::ClassId::new(4);
