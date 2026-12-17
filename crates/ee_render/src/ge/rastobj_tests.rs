@@ -24,8 +24,6 @@ static STATICS: Mutex<()> = Mutex::new(());
 /// A call the rasterizer made on its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    NameNew,
-    NameDelete,
     LockCreate,
     LockDestroy,
     Activate,
@@ -49,13 +47,6 @@ fn log(call: Call) {
 }
 
 impl RasterizerHost for Log {
-    fn name_new(&self, _name: usize) -> usize {
-        log(Call::NameNew);
-        0x300
-    }
-    fn name_delete(&self, _name: usize) {
-        log(Call::NameDelete);
-    }
     fn lock_create(&self) -> usize {
         log(Call::LockCreate);
         0x400
@@ -80,19 +71,19 @@ fn calls() -> Vec<Call> {
 }
 
 fn rasterizer(owner: usize) -> Box<EeGeRasterizer> {
-    EeGeRasterizer::new(&LOG_HOST, owner, 0x20)
+    EeGeRasterizer::new(&LOG_HOST, owner, "name")
 }
 
 #[test]
-fn rasterizer_releases_drawing_lock_before_its_name() {
+fn rasterizer_makes_and_releases_its_drawing_lock() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     calls();
     let r = rasterizer(0x10);
-    assert_eq!(calls(), [Call::NameNew, Call::LockCreate]);
+    assert_eq!(calls(), [Call::LockCreate]);
     assert_eq!((r.culling(), r.screen_id(), r.is_activated()), (2, 1, false));
-    assert_eq!((r.name(), r.drawing_access()), (0x300, 0x400));
+    assert_eq!((r.name().text_bytes(), r.drawing_access()), (&b"name"[..], 0x400));
     drop(r);
-    assert_eq!(calls(), [Call::LockDestroy, Call::NameDelete]);
+    assert_eq!(calls(), [Call::LockDestroy]);
 }
 
 #[test]

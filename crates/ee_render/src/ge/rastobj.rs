@@ -8,6 +8,7 @@
 //! pins the layout). The viewport inside it is `GeViewport`, `GEViewport`'s mirror, so `GetViewport` still returns a
 //! reference.
 
+use ee_base::ustring::UString;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -134,10 +135,6 @@ impl EeGeRastScreen {
 
 /// The calls a rasterizer makes on the objects around it (its name, drawing lock, plug-in and screens' resources).
 pub trait RasterizerHost: Sync {
-    /// `new UString(name)`: the rasterizer's copy of the `UString*` `name`.
-    fn name_new(&self, name: usize) -> usize;
-    /// `delete name`.
-    fn name_delete(&self, name: usize);
     /// `TSScheduler::CreateCriticalSection` (always `kErrorOK`): the drawing lock.
     fn lock_create(&self) -> usize;
     /// `TSScheduler::DestroyCriticalSection(lock)`.
@@ -167,20 +164,12 @@ pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
 #[cfg(test)]
 pub type RecordDx7 = c_void;
 
-/// The game's objects: the name a `UString`, the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
+/// The game's objects: the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
 #[cfg(not(test))]
 pub struct GameRasterizerHost;
 
 #[cfg(not(test))]
 impl RasterizerHost for GameRasterizerHost {
-    fn name_new(&self, name: usize) -> usize {
-        // SAFETY: the constructor's `UString*`
-        unsafe { crate::ge::cppobj::owned::str_new_copy(name) }
-    }
-    fn name_delete(&self, name: usize) {
-        // SAFETY: the copy `name_new` made
-        unsafe { crate::ge::cppobj::owned::str_delete(name) }
-    }
     fn lock_create(&self) -> usize {
         Box::into_raw(Box::new(ee_base::ts::ReentrantMutex::new())) as usize
     }
@@ -257,8 +246,8 @@ pub struct EeGeRasterizer {
     culling: u32,
     is_poly_area_profiling: bool,
     is_activated: bool,
-    /// `mName`, a C++ `UString`.
-    name: usize,
+    /// `mName`.
+    name: UString,
     screen_id: u32,
 }
 
@@ -269,9 +258,9 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
 impl EeGeRasterizer {
     /// `GERasterizer(inName)`: the name and drawing lock, initially inactive, culling counter-clockwise, screen 1;
-    /// `owner` is its `GERasterizer*`, `name` a `UString*`.
-    pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: usize) -> Box<Self> {
-        let name = host.name_new(name);
+    /// `owner` is its `GERasterizer*`.
+    pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: &str) -> Box<Self> {
+        let name = UString::from_str_bytes(name);
         let drawing_access = host.lock_create();
         Box::new(EeGeRasterizer {
             host,
@@ -342,9 +331,9 @@ impl EeGeRasterizer {
         self.is_activated
     }
 
-    /// `GetName()`: the rasterizer's `UString*`.
-    pub fn name(&self) -> usize {
-        self.name
+    /// `GetName()`.
+    pub fn name(&self) -> &UString {
+        &self.name
     }
 
     /// The number of screen records (`mScreenStates.size()`).
@@ -379,11 +368,10 @@ impl EeGeRasterizer {
 }
 
 impl Drop for EeGeRasterizer {
-    /// `~GERasterizer()`: the drawing lock released, then the name. The screen records are freed without releasing
-    /// their surfaces (the original's vector freed only its array).
+    /// `~GERasterizer()`: the drawing lock released (the name drops after it). The screen records are freed without
+    /// releasing their surfaces (the original's vector freed only its array).
     fn drop(&mut self) {
         self.host.lock_destroy(self.drawing_access);
-        self.host.name_delete(self.name);
     }
 }
 
