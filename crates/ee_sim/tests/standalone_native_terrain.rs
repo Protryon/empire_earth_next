@@ -53,7 +53,12 @@ struct Native {
     weather: Vec<u8>,
 }
 
-fn chunks(save: &[u8], catalog: Option<&world_save::NativeCatalog>) -> Native {
+struct Catalog {
+    objects: world_save::NativeCatalog,
+    tech: world_save::NativeTechnologies,
+}
+
+fn chunks(save: &[u8], catalog: Option<&Catalog>) -> Native {
     assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
     let mut chunks = &save[4..];
     let directory = world_save::NativeHeader::read(&mut chunks).unwrap();
@@ -92,12 +97,17 @@ fn chunks(save: &[u8], catalog: Option<&world_save::NativeCatalog>) -> Native {
     assert!(!chain.is_empty());
     assert!(chain.iter().chain(steps.iter().flatten()).all(|id| ids.contains(id)));
     assert!(!tail.is_empty());
-    if let Some(catalog) = catalog {
+    if let Some(database) = catalog {
+        let catalog = &database.objects;
         let before = players;
         let owner = ee_sim::ids::PlayerId::new(0).unwrap();
         let staged =
             world_save::StagedPlayer::read(&mut players, directory.version, catalog, owner, &roster.players[0])
                 .unwrap();
+        let unit_end = players.len();
+        assert!(staged.has_tech_tree);
+        let research = world_save::NativeResearch::read(&mut players, &database.tech).unwrap();
+        assert_eq!(research.saved.sols.len(), database.tech.epochs() as usize);
         let player = &staged.player;
         assert_eq!(player.upgrades.len(), catalog.class_count());
         assert_eq!(staged.units.len(), player.unit_count as usize);
@@ -115,7 +125,7 @@ fn chunks(save: &[u8], catalog: Option<&world_save::NativeCatalog>) -> Native {
         assert!(complex > 0);
         // The observer, goal counter and technology flag follow all units.
         // Truncating the final unit must retain the entire player's cursor.
-        let mut short = &before[..before.len() - players.len() - 7];
+        let mut short = &before[..before.len() - unit_end - 7];
         let len = short.len();
         assert!(
             world_save::StagedPlayer::read(&mut short, directory.version, catalog, owner, &roster.players[0]).is_err()
@@ -182,7 +192,11 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             std::fs::read(db.join(format!("{name}{extension}"))).ok()
         }));
         let objects = content.compile(find_table(b"dbobjects").unwrap()).unwrap();
-        world_save::NativeCatalog::decode(&objects).unwrap()
+        let tech = content.compile(find_table(b"dbtechtree").unwrap()).unwrap();
+        Catalog {
+            objects: world_save::NativeCatalog::decode(&objects).unwrap(),
+            tech: world_save::NativeTechnologies::decode(&tech).unwrap(),
+        }
     });
     for path in std::env::split_paths(&paths) {
         eprintln!("Checking native mesh and route from {}", path.display());
@@ -190,7 +204,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
     }
 }
 
-fn replay(bytes: &[u8], catalog: Option<&world_save::NativeCatalog>) {
+fn replay(bytes: &[u8], catalog: Option<&Catalog>) {
     let Native { mut map, regions, types, header, physics, weather } = chunks(bytes, catalog);
     let speed = header.speed;
     let mut source = World::new();
