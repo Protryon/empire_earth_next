@@ -389,7 +389,7 @@ impl Texts {
             SlotKind::Open => self.slot_open.clone(),
             SlotKind::Closed => self.slot_closed.clone(),
             SlotKind::Computer => self.slot_computer.clone(),
-            SlotKind::Human { name, .. } => name.clone(),
+            SlotKind::Human { name, .. } | SlotKind::Reserved { name } => name.clone(),
         }
     }
 
@@ -453,6 +453,10 @@ pub enum SlotKind {
         is_host: bool,
         is_local: bool,
     },
+    /// A seat a saved game keeps for its player of this name (the original's reserved slot): only they join it.
+    Reserved {
+        name: String,
+    },
 }
 
 impl SlotKind {
@@ -482,7 +486,7 @@ impl SlotKind {
     /// Next non-human slot kind when the host cycles an empty or computer slot (`UserNameCombo`'s order).
     pub fn next_non_human(&self) -> SlotKind {
         match self {
-            SlotKind::Open => SlotKind::Computer,
+            SlotKind::Open | SlotKind::Reserved { .. } => SlotKind::Computer,
             SlotKind::Computer => SlotKind::Closed,
             SlotKind::Closed => SlotKind::Open,
             SlotKind::Human { .. } => self.clone(),

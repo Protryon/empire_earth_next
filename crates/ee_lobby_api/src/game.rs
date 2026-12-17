@@ -199,6 +199,8 @@ pub enum SlotKind {
     Human,
     Computer,
     Observer,
+    /// A seat a saved game keeps for one of its players (`reservedName`): only that player joins into it.
+    Reserved,
 }
 
 /// A staging slot.
@@ -228,6 +230,10 @@ pub struct Slot {
     pub ready: bool,
     #[serde(default)]
     pub has_files: bool,
+    /// The saved game's player a reserved seat (or the player in it) is kept for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub reserved_name: Option<String>,
 }
 
 /// A change to a slot (the host: any slot; a player: their own team and colour), as a JSON merge patch.
@@ -250,6 +256,10 @@ pub struct SlotPatch {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::patch::nullable")]
     #[schema(value_type = Option<String>)]
     pub civilization: Option<Option<String>>,
+    /// The saved game's player a reserved seat is kept for (the host's, with `kind: reserved`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, max_length = 32)]
+    pub reserved_name: Option<String>,
 }
 
 impl SlotPatch {
@@ -270,11 +280,17 @@ impl SlotPatch {
         if let Some(civilization) = &self.civilization {
             slot.civilization.clone_from(civilization);
         }
+        if let Some(name) = &self.reserved_name {
+            slot.reserved_name = Some(name.clone());
+        }
     }
 
     /// Whether the patch touches only what a player may change on their own slot (team and colour).
     pub fn is_players_own(&self) -> bool {
-        self.kind.is_none() && self.computer_difficulty.is_none() && self.civilization.is_none()
+        self.kind.is_none()
+            && self.computer_difficulty.is_none()
+            && self.civilization.is_none()
+            && self.reserved_name.is_none()
     }
 }
 
@@ -501,6 +517,7 @@ mod tests {
             civilization: Some("Rome".into()),
             ready: true,
             has_files: true,
+            reserved_name: None,
         };
         let patch: SlotPatch = serde_json::from_value(json!({"team": 2, "color": 4})).unwrap();
         assert!(patch.is_players_own());
