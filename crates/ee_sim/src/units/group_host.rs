@@ -718,6 +718,31 @@ mod tests {
     }
 
     #[test]
+    fn smart_farmers_queue_and_finish_a_fresh_group_in_one_edit() {
+        use group_obj::{GroupHost, OrderEnd};
+        use std::sync::atomic::Ordering;
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (player, group) = owner.update(|world| {
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.group_lists = Some(Default::default());
+            let player = pl.as_handle();
+            world.set_player(PlayerId::new(1).unwrap(), pl);
+            (player, group_obj::new_in(world, GroupKind::Active, player, 0))
+        });
+        let before = cell.1.load(Ordering::Relaxed);
+        GameGroups::for_owner(owner).end_order(group as u64, OrderEnd::FinishPending(player));
+        assert_eq!(cell.1.load(Ordering::Relaxed), before + 1);
+        owner.inspect(|world| {
+            let lists = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            assert_eq!(lists.pending, [group as u64]);
+            assert_eq!(lists.finished, [group as u64]);
+            assert_eq!(group_obj::references(world, group), 2);
+        });
+    }
+
+    #[test]
     fn finish_releases_detached_goal_before_publishing_the_group() {
         use crate::units::gather::{Gather, GOAL_GATHER};
         let cell = IsolatedOwner::new();

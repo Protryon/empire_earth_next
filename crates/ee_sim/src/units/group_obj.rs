@@ -2762,6 +2762,9 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
 pub enum OrderEnd {
     Clear,
     Finish,
+    /// A smart farmers order transfers its initial reference to this player's
+    /// pending list before any goal destructor can inspect the group.
+    FinishPending(u64),
     Validated(u64),
 }
 
@@ -2769,7 +2772,7 @@ impl OrderEnd {
     pub(super) fn goal(self, world: &World, group: u64) -> u64 {
         match self {
             Self::Validated(goal) => goal,
-            Self::Clear | Self::Finish => group_in(world, group as G).goal,
+            Self::Clear | Self::Finish | Self::FinishPending(_) => group_in(world, group as G).goal,
         }
     }
 
@@ -2784,6 +2787,9 @@ impl OrderEnd {
         if let Some(goal) = released {
             super::goal_obj::dealloc_in(world, goal);
         } else {
+            if let Self::FinishPending(player) = self {
+                group_lists_mut(world, player).pending.push(group);
+            }
             let goal = self.goal(world, group);
             if let Some(pending) = super::goal_obj::PendingDelete::prepare(world, goal) {
                 return Some(pending);
