@@ -1361,6 +1361,63 @@ fn check_wall_order(funded: bool) {
 }
 
 #[test]
+fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published() {
+    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+    use ee_sim::units::player_kind::{pay, EeUnitsPlayerKindTag};
+
+    for live in [false, true] {
+        let mut header = Box::<Header>::default();
+        header.lobby.mDifficulty = 0;
+        let (store, player, _) = session(live.then_some(&mut header));
+        let slot = PlayerId::new(1).unwrap();
+        let (epoch, research) = store.update(|world| {
+            let mut data = SimulationData::default();
+            data.rules.game_options.difficulties.resize(2, Default::default());
+            data.rules.game_options.difficulties[0].ai_cheats = 0;
+            data.rules.game_options.difficulties[1].ai_cheats = 4;
+            data.variants.push(EeDataGameVariantFields {
+                mFirstEpochCostFactor: 1.,
+                mEpochCostFactor: 1.,
+                mSecondEpochCostFactor: 1.,
+                ..Default::default()
+            });
+            world.install_data(data.into());
+            world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
+
+            let tech = world.tech_mut();
+            let tree = tech.new_tree();
+            let epoch = tech.prepare_epoch(tree, 0);
+            let research = tech.prepare_node(epoch);
+            for (node, id) in [(epoch, 0), (research, 120)] {
+                let data = &mut tech.node_data_mut(node).unwrap().fields;
+                data.mID = id;
+                data.mCosts[3] = 10;
+            }
+            tech.index_database_node(epoch, 0, research);
+            tech.finish_database(tree, 1);
+            let buyer = world.player_mut(slot).unwrap();
+            buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+            buyer.objects.mTechnologies = Some(tree);
+            buyer.saved.mResourceCaps[3] = 50;
+            buyer.computer_mut().unwrap().fields.mIsCheating = false;
+            (epoch.to_raw(), research.to_raw())
+        });
+        let wood = || store.inspect(|world| world.player(slot).unwrap().saved.mResourceCaps[3]);
+        pay(store.as_ref(), player, epoch, 32, 1.);
+        let after_epoch = if live { 40 } else { 50 };
+        assert_eq!(wood(), after_epoch);
+        pay(store.as_ref(), player, research, 32, 0.5);
+        assert_eq!(wood(), after_epoch - 5);
+        // A staged human with computer data still attached pays the ordinary price.
+        store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
+        pay(store.as_ref(), player, epoch, 32, 1.);
+        assert_eq!(wood(), after_epoch - 15);
+        store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer);
+        retire(&store, player);
+    }
+}
+
+#[test]
 fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     use ee_data::tables::{upgrade_default, EeDataGameVariantFields, SimulationData};
     use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
