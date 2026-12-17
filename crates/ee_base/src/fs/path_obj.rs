@@ -79,6 +79,10 @@ pub type SharedPath = Arc<Mutex<FsPath>>;
 /// The borrowed address of a shared path, for a resource manager that keeps it as an opaque handle (the texture
 /// manager's host operations). The handle stays valid while the caller's `Arc` (or a reference taken with
 /// [`retain_handle`]) lives.
+///
+/// The numbered path is left only for `ee_render`'s texture manager (`ge::texobj`, which keeps its path as a number
+/// and calls [`retain_handle`], [`release_handle`] and [`from_handle`]); the game keeps its [`SharedPath`]s typed.
+/// These go when that manager keeps a `SharedPath`.
 pub fn shared_handle(path: &SharedPath) -> usize {
     Arc::as_ptr(path).expose_provenance()
 }
