@@ -94,12 +94,12 @@ pub trait Host {
     }
     fn read(&mut self, op: ScenarioRead) -> i64;
     #[cfg(not(test))]
-    fn select_players(&mut self, kind: i32, single: bool) -> (i32, Vec<i32>);
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>);
 
     #[cfg(test)]
-    fn select_players(&mut self, kind: i32, single: bool) -> (i32, Vec<i32>) {
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
         let count = self.read(ScenarioRead::NumPlayers) as u32;
-        let choices = super::condition::PlayerChoice::read(kind.into(), count, |slot, human| {
+        let choices = super::condition::PlayerChoice::read(kind, count, |slot, human| {
             let op = if human { ScenarioRead::PlayerHuman(slot) } else { ScenarioRead::PlayerComputer(slot) };
             self.read(op) != 0
         });
@@ -223,7 +223,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.records(|records| records.placement_sources(object as usize, mode))
     }
 
-    fn select_players(&mut self, kind: i32, single: bool) -> (i32, Vec<i32>) {
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
         self.scene.player_choice(kind).resolve(single, |low, high| self.scene.draw(low, high))
     }
 

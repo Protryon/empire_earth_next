@@ -598,8 +598,8 @@ impl super::objeval::Members for ObjectMembers<'_, '_> {
 }
 
 pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
-impl super::host::Host for Catalog<'_> {
-    fn read(&mut self, op: ScenarioRead) -> i64 {
+impl super::object::ClassQuery for Catalog<'_> {
+    fn read_class(&mut self, op: ScenarioRead) -> i64 {
         self.query(op).expect("scenario class filter query")
     }
 }
@@ -1575,12 +1575,12 @@ impl<'w> ScenarioContext<'w> {
     /// Read every eligible controller before releasing the roster for
     /// shuffling. Published games use the player links, standalone sessions
     /// use the controller kind installed on each simulation player.
-    pub(super) fn player_choice(self, kind: i32) -> super::condition::PlayerChoice {
+    pub(super) fn player_choice(self, kind: super::condition::PlayerSelector) -> super::condition::PlayerChoice {
         use super::condition::PlayerChoice;
         if self.offline.is_some() {
-            return self.records(|r| PlayerChoice::installed(r.world, kind.into()));
+            return self.records(|r| PlayerChoice::installed(r.world, kind));
         }
-        PlayerChoice::read(kind.into(), self.view.map_or(0, |view| view.num_players() as u32), |slot, human| {
+        PlayerChoice::read(kind, self.view.map_or(0, |view| view.num_players() as u32), |slot, human| {
             self.view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
                 if human {
                     !p.player().objects.mHumanPlayer.is_null()

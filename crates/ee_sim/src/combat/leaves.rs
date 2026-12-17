@@ -792,7 +792,10 @@ impl DropPlan {
             Self::Goal(goal) => {
                 (0, -1, EeCombatDropIn { kind: DROP_KIND_GOAL, ..Default::default() }, h.goal_location(goal))
             }
-            Self::Target { target, id, input } => Self::target_point(target, id, &input),
+            Self::Target { target, id, input } => {
+                let (victim, id, location) = Self::target_point(target, id, &input);
+                (victim, id, input, location)
+            }
         };
         capture(h, TAG_DROP, &input, &DropRecord { x: location.x, y: location.y, z: location.z, target: id });
         (target, location)

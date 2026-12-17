@@ -100,14 +100,14 @@ pub fn choose_player_recorded<H: Host>(host: &mut H, kind: i32, single: bool, li
 /// random/every computer, 5/6 a random player with/without nature, 7+ player n-6) as the players and the chosen one
 /// (-1 for none or a group).
 pub fn choose_player<H: Host>(host: &mut H, kind: i32, single: bool) -> (i32, Vec<i32>) {
-    host.select_players(kind, single)
+    host.select_players(kind.into(), single)
 }
 
 /// Decode the wire choice once. Reading candidates and drawing from
 /// them must agree about whether nature participates and whether a
 /// random choice consumes the simulation stream.
 #[derive(Clone, Copy)]
-pub(super) enum PlayerSelector {
+pub enum PlayerSelector {
     Nature,
     Seat(i32),
     ByController { human: bool, random: bool },

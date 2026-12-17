@@ -240,7 +240,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World), Some(0));
-    assert_eq!(ScenarioContext::default().player_choice(3).fixed().ok(), Some(vec![]));
+    assert_eq!(ScenarioContext::default().player_choice(3.into()).fixed().ok(), Some(vec![]));
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ObjectExists(0)), None);
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ClassTileSize(1)), Some(0));
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::EvaluateObject(1, 0)), None);
@@ -270,8 +270,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
-    assert_eq!(state.player_choice(7).fixed().ok(), Some(vec![1]));
-    assert_eq!(state.player_choice(8).fixed().ok(), Some(vec![]));
+    assert_eq!(state.player_choice(7.into()).fixed().ok(), Some(vec![1]));
+    assert_eq!(state.player_choice(8.into()).fixed().ok(), Some(vec![]));
     fixture_scene(world).records(|records| {
         assert!(!records.matches_technology(&[-1, 12], 0, true));
         assert!(!records.matches_technology(&[], 0, false));
@@ -627,13 +627,13 @@ fn installed_controller_snapshot_survives_a_reentrant_draw() {
         offline: Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false }),
         ..Default::default()
     };
-    assert_eq!(scene.player_choice(4).fixed().ok(), Some(vec![3]));
-    let (player, slots) = scene.player_choice(1).resolve(true, |low, high| {
+    assert_eq!(scene.player_choice(4.into()).fixed().ok(), Some(vec![3]));
+    let (player, slots) = scene.player_choice(1.into()).resolve(true, |low, high| {
         assert_eq!((low, high), (0, 1));
         owner.update(|world| world.player_mut(PlayerId::new(5).unwrap()).unwrap().kind.mKind = Computer);
         0
     });
     assert_eq!((player, slots), (5, vec![5]));
-    assert_eq!(scene.player_choice(3).fixed().ok(), Some(vec![1]));
-    assert_eq!(scene.player_choice(4).fixed().ok(), Some(vec![3, 5]));
+    assert_eq!(scene.player_choice(3.into()).fixed().ok(), Some(vec![1]));
+    assert_eq!(scene.player_choice(4.into()).fixed().ok(), Some(vec![3, 5]));
 }
