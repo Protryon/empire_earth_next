@@ -3,7 +3,7 @@
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
-    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, UnitArchive,
+    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, UnitArchive,
 };
 pub(super) const END: u32 = 4096;
 
@@ -361,7 +361,7 @@ impl MatchRun {
         Ok(Self { driver, state })
     }
 
-    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<Vec<u8>> {
+    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<(Vec<u8>, Outcome)> {
         use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
         let Self { driver, state } = self;
         let mut server = Server {
@@ -377,13 +377,41 @@ impl MatchRun {
         let step = server.step(&driver.store, Some(batch), turn);
         assert!(step.skipped_dumps.is_empty());
         assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
-        step.tick.expect("admitted server turn").expect("one tick");
+        let outcome = step.tick.expect("admitted server turn").expect("one tick");
         state.cursor = server.cursor;
         state.climate.manager = server.weather.unwrap();
         driver.time_of_day = server.time_of_day;
         driver.yaw = server.yaw;
         check_tick(driver, tick, state);
-        save(driver, state)
+        Ok((save(driver, state)?, outcome))
+    }
+}
+
+// Projections that expire this tick can no longer be recovered from the
+// archive. Compare them in delivery order, excluding process-local handles.
+fn compare_turn(a: &Outcome, b: &Outcome, tick: u32) {
+    assert_eq!(a.civilization, b.civilization, "civilization tick {tick}");
+    assert_eq!(a.resources_due, b.resources_due, "resource tick {tick}");
+    assert_eq!(a.area_due, b.area_due, "area tick {tick}");
+    assert_eq!(a.shift_due, b.shift_due, "shift tick {tick}");
+    assert_eq!(a.result, b.result, "result tick {tick}");
+    assert_eq!(a.weather, b.weather, "weather tick {tick}");
+    assert_eq!(a.time_of_day.to_bits(), b.time_of_day.to_bits(), "daylight tick {tick}");
+    match (&a.storms, &b.storms) {
+        (None, None) => {}
+        (Some(a), Some(b)) => {
+            assert_eq!(a.schedule, b.schedule, "storm schedule tick {tick}");
+            assert_eq!(a.changes.len(), b.changes.len(), "storm count tick {tick}");
+            for (i, (a, b)) in a.changes.iter().zip(&b.changes).enumerate() {
+                assert_eq!((a.moved, a.expired), (b.moved, b.expired), "storm {i} transition tick {tick}");
+                assert_eq!(a.output, b.output, "storm {i} output tick {tick}");
+                assert_eq!(a.state.fields, b.state.fields, "storm {i} state tick {tick}");
+                assert_eq!(a.state.center, b.state.center, "storm {i} center tick {tick}");
+                assert_eq!(a.state.area.bounds(), b.state.area.bounds(), "storm {i} area tick {tick}");
+                assert_eq!(a.state.tiles, b.state.tiles, "storm {i} tiles tick {tick}");
+            }
+        }
+        _ => panic!("storm sweep presence tick {tick}"),
     }
 }
 
@@ -394,8 +422,9 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
     let mut replay = MatchRun::new()?;
     for tick in 1..=ticks {
         let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick));
-        let expected = reference.step(&bytes, tick)?;
-        let actual = replay.step(&bytes, tick)?;
+        let (expected, turn) = reference.step(&bytes, tick)?;
+        let (actual, restored) = replay.step(&bytes, tick)?;
+        compare_turn(&turn, &restored, tick);
         assert_eq!(expected.len(), actual.len(), "server save length at tick {tick}");
         if let Some(at) = actual.iter().zip(&expected).position(|(a, b)| a != b) {
             panic!(
