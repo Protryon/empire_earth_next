@@ -220,3 +220,61 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
         assert_eq!(outcome.civilization.blink, blink);
     }
 }
+
+#[test]
+fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
+    let mut world = World::new();
+    world.shared.clock.set_standalone_rate(8, 1.);
+    world.shared.clock.update(|s| {
+        s.mShiftModeClock = 14.;
+        s.mGameStarted = true;
+    });
+    world.shared.random.set_seed(27);
+    let before = world.checkpoint_clock().unwrap();
+    // RTSPhysics host timer and current RNG, followed by EEPhysics fields.
+    let mut bytes = 0xab12cd34u32.to_le_bytes().to_vec();
+    bytes.extend(0u32.to_le_bytes());
+    bytes.push(1);
+    bytes.extend(0.025f32.to_le_bytes());
+    for value in [25u32, 40, 32, 1] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend([0, 1]);
+    bytes.extend(33u32.to_le_bytes());
+    for v in [0f32, 16., 0.0625, 0., 62.5] {
+        bytes.extend(v.to_le_bytes());
+    }
+    for v in [72u32, 46, 32, 1, 12, 10, 4, 3] {
+        bytes.extend(v.to_le_bytes());
+    }
+    bytes.extend(2000.75f32.to_le_bytes());
+    bytes.extend(4u32.to_le_bytes());
+    bytes.extend(18u32.to_le_bytes());
+    bytes.push(0);
+    bytes.extend(3.5f32.to_le_bytes());
+    bytes.extend([1, 1, 0, 0, 1]);
+    let counters = [0u32, 1, 2, 3, 4, 5, 6, 33];
+    for v in counters {
+        bytes.extend(v.to_le_bytes());
+    }
+    for cut in 0..bytes.len() {
+        assert!(world.restore_native_clock(&bytes[..cut], 2.5).is_err());
+    }
+    assert!(world.restore_native_clock(&bytes, 0.).is_err());
+    for (index, value) in [(8, 2), (108, 2)] {
+        let mut bad = bytes.clone();
+        bad[index] = value;
+        assert!(world.restore_native_clock(&bad, 2.5).is_err());
+    }
+    assert_eq!(world.checkpoint_clock().unwrap(), before);
+    assert_eq!(world.restore_native_clock(&bytes, 2.5).unwrap(), counters);
+    let saved = world.shared.clock.saved();
+    assert_eq!((saved.mCurrentTick, saved.mNumTicksDone, saved.mTicksToProcess), (33, 32, 1));
+    assert_eq!((saved.mTickTimeMs, saved.mGameTime, saved.mShiftModeClock), (62, 2000, 14.));
+    assert!(saved.mGameStarted && saved.mCivTimerFirstWarning && saved.mResourceTimerPending);
+    assert_eq!(world.shared.random.seed(), 0xab12cd34);
+    let mut replay = World::new();
+    replay.restore_clock(&world.checkpoint_clock().unwrap()).unwrap();
+    assert_eq!(replay.shared.clock.saved(), saved);
+    assert_eq!(replay.shared.random.generate(), world.shared.random.generate());
+}
