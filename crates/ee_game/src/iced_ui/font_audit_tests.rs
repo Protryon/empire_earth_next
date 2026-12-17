@@ -1,7 +1,7 @@
 //! Render-time font audit covering ALL 29 iced screens plus `text_input` / `text_editor` widgets.
 //!
 //! Every screen is rendered with real non-empty texts (resolved from `ee_base::util::strings::resource_string`
-//! or populated WON/LAN lobby strings, never `Texts::default()` empty strings) through
+//! or populated Internet/LAN lobby strings, never `Texts::default()` empty strings) through
 //! [`ee_iced::FontAuditRenderer`] over `iced_tiny_skia::Renderer` so every `fill_paragraph`, `fill_editor`,
 //! and `fill_text` call is intercepted and checked against [`ee_iced::check_builtin_font`].
 
@@ -10,9 +10,9 @@ use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, modal_dialog,
-    pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash,
-    theme, won_dialogs, won_internet, won_staging,
+    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, lobby_dialogs,
+    lobby_internet, lobby_staging, main_menu, modal_dialog, pause_menu, post_game, random_map, save_game,
+    scenario_editor, scenario_intro, settings, single_player, splash, theme,
 };
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
@@ -812,49 +812,52 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         selected_game: Some(Default::default()),
         ..Default::default()
     };
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
     let mut s = lan_lobby::LanLobbyScreen::new(lan_lobby::Assets::synthetic(), lan_snap);
     s.set_render_scale(2.0);
     a.screen("lan_lobby", s.view::<AuditR>(SIZE), 8);
     a.audited += 1;
 
-    // 27. won_internet (populated WON Texts + MOTD + username text_input)
-    let won_snap = won_internet::WonInternetSnapshot {
-        texts: won_internet::Texts::read(lobby),
+    // 27. lobby_internet (populated lobby Texts + MOTD + username text_input)
+    let lobby_snap = lobby_internet::LobbyInternetSnapshot {
+        texts: lobby_internet::Texts::read(lobby),
         motd: "Welcome to Empire Earth Online.".into(),
         server_news: "Tournament begins Saturday.".into(),
         username: "Augustus".into(),
         ..Default::default()
     };
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
-    let mut s = won_internet::WonRootScreen::new(won_internet::Assets::synthetic(), won_snap);
+    let mut s = lobby_internet::LobbyRootScreen::new(lobby_internet::Assets::synthetic(), lobby_snap);
     s.set_render_scale(2.0);
-    a.screen("won_internet", s.view::<AuditR>(SIZE), 8);
+    a.screen("lobby_internet", s.view::<AuditR>(SIZE), 8);
     a.audited += 1;
 
-    // 28. won_dialogs (populated WON Texts + the Direct Connect dialog's inputs)
-    let dlg = won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog {
+    // 28. lobby_dialogs (populated lobby Texts + the Direct Connect dialog's inputs)
+    let dlg = lobby_dialogs::LobbyDialog::DirectConnect(lobby_dialogs::DirectConnectDialog {
         name_input: "LAN Host".into(),
         address_input: "192.168.1.10".into(),
     });
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
-    let mut s =
-        won_dialogs::WonDialogsScreen::new(won_dialogs::Assets::synthetic(), won_dialogs::Texts::read(lobby), dlg);
+    let mut s = lobby_dialogs::LobbyDialogsScreen::new(
+        lobby_dialogs::Assets::synthetic(),
+        lobby_dialogs::Texts::read(lobby),
+        dlg,
+    );
     s.set_render_scale(2.0);
-    a.screen("won_dialogs", s.view::<AuditR>(SIZE), 6);
+    a.screen("lobby_dialogs", s.view::<AuditR>(SIZE), 6);
     a.audited += 1;
 
-    // 29. won_staging (populated WON staging Texts + host slot + chat + map types)
-    let mut ws_snap = won_staging::Snapshot {
-        texts: won_staging::Texts::read(lobby),
+    // 29. lobby_staging (populated lobby staging Texts + host slot + chat + map types)
+    let mut ws_snap = lobby_staging::Snapshot {
+        texts: lobby_staging::Texts::read(lobby),
         map_types: vec!["Continental".into(), "Highlands".into()],
         colors: vec![[0, 0, 255], [255, 0, 0], [0, 180, 0]],
         local_player_name: "Augustus".into(),
         status_banner: "Waiting for players...".into(),
-        chat: vec![won_staging::ChatEntry {
+        chat: vec![lobby_staging::ChatEntry {
             sender: "Augustus".into(),
             text: "Pick your civ!".into(),
             is_system: false,
@@ -864,18 +867,18 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         }],
         ..Default::default()
     };
-    ws_snap.slots[0].kind = won_staging::SlotKind::Human {
+    ws_snap.slots[0].kind = lobby_staging::SlotKind::Human {
         player_id: 1,
         name: "Augustus".into(),
         is_host: true,
         is_local: true,
         ping_ms: 15,
     };
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
-    let mut s = won_staging::WonStagingScreen::new(won_staging::Assets::synthetic(), ws_snap);
+    let mut s = lobby_staging::LobbyStagingScreen::new(lobby_staging::Assets::synthetic(), ws_snap);
     s.set_render_scale(2.0);
-    a.screen("won_staging", s.view::<AuditR>(SIZE), 10);
+    a.screen("lobby_staging", s.view::<AuditR>(SIZE), 10);
     a.audited += 1;
 
     // 31. modal_dialog (EEUIFError Question mode with real localized strings: Yes=30288, No=30289)

@@ -153,8 +153,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         // the post-game summary's (post_game.rs)
         EE_SCREENS_GAME_PGS_REJOIN => {
-            if c.won_net() != 0 {
-                c.won_rejoin_room(false);
+            if c.lobby_net() != 0 {
+                c.lobby_rejoin_room(false);
             }
             0
         }

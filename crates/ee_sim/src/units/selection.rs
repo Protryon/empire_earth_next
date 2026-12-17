@@ -349,33 +349,53 @@ impl Deselect {
 
 /// `DeselectUnit(unit)`: remove from both groups or release the viewed unit.
 pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
-    deselect(h, player, DeselectTarget::Handle(unit));
+    deselect(h, DeselectTarget::Handle { player, unit });
+}
+
+/// A kill can change ownership. Use the same snapshot for the current
+/// player and its viewed unit and selection groups.
+#[cfg(not(test))]
+pub(crate) fn deselect_owned_unit(h: &mut impl SelectionHost, unit: u64) {
+    deselect(h, DeselectTarget::Owned(unit));
 }
 
 pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64) {
-    deselect(h, player, DeselectTarget::Saved(id as u32));
+    deselect(h, DeselectTarget::Saved { player, id: id as u32 });
 }
 
 enum DeselectTarget {
-    Handle(u64),
-    Saved(u32),
+    Handle {
+        player: u64,
+        unit: u64,
+    },
+    Saved {
+        player: u64,
+        id: u32,
+    },
+    #[cfg(not(test))]
+    Owned(u64),
 }
 
-fn deselect(h: &mut impl SelectionHost, player: u64, target: DeselectTarget) {
-    let change = h.inspect(|_, records| {
-        let unit = match target {
-            DeselectTarget::Handle(unit) => unit,
-            DeselectTarget::Saved(id) => {
+fn deselect(h: &mut impl SelectionHost, target: DeselectTarget) {
+    let change = h.inspect(|_world, records| {
+        let (player, unit) = match target {
+            DeselectTarget::Handle { player, unit } => (player, unit),
+            #[cfg(not(test))]
+            DeselectTarget::Owned(unit) => {
+                let id = _world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer);
+                (super::rec::player_handle_in(_world, id), unit)
+            }
+            DeselectTarget::Saved { player, id } => {
                 let unit = records.member_by_id(id);
                 if unit == 0 {
                     return None;
                 }
-                unit
+                (player, unit)
             }
         };
-        Deselect::decide(records, player, unit)
+        Some((player, Deselect::decide(records, player, unit)?))
     });
-    if let Some(change) = change {
+    if let Some((player, change)) = change {
         change.apply(h, player);
     }
 }

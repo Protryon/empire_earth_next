@@ -40,6 +40,14 @@ impl<'a, 'view> Geography<'a, 'view> {
         Self { world, view }
     }
 
+    fn player(&self, index: i32) -> Option<crate::world::PlayerView<'_>> {
+        let index = usize::try_from(index).ok()?;
+        match self.view {
+            Some(view) => view.player(index),
+            None => crate::world::PlayerView::from_world(self.world, crate::ids::PlayerId::from_index(index)?),
+        }
+    }
+
     pub(super) fn query(
         &mut self,
         index: u32,
@@ -70,7 +78,16 @@ impl<'a, 'view> Geography<'a, 'view> {
                 (hit, AreaResult::Tile { x, y, hit })
             }
             AreaPoint::Unit(unit) => {
-                let handle = crate::units::uu_cases::world_unit_in(world, unit as u32);
+                let handle = match crate::world::WorldView::from_world(world) {
+                    Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, unit as u32),
+                    None => {
+                        let id = crate::ids::SavedUnitId::new(unit as u32);
+                        id.player()
+                            .and_then(|slot| world.player(slot))
+                            .and_then(|p| crate::units::player_units::player_unit_in(world, p.as_handle(), id.raw()))
+                            .map_or(0, crate::world::Unit::as_handle)
+                    }
+                };
                 let (id, hit) = if handle == 0 {
                     (-1, false)
                 } else {
@@ -92,17 +109,20 @@ impl<'a, 'view> Geography<'a, 'view> {
     }
 
     fn town(&self, player: i32, town: i32) -> Option<&crate::astar::area::EeAStarAreaRecord> {
-        let handle = self.view?.player(player as usize)?.handle();
+        let handle = self.player(player)?.handle();
         crate::units::player_lists::town_area_in(self.world, handle, town as usize)
     }
 }
 
 impl AreaMap for Geography<'_, '_> {
     fn players(&self) -> i32 {
-        self.view.map_or(0, |v| v.num_players() as i32)
+        self.view.map_or_else(
+            || self.world.players().last().map_or(0, |(id, _)| i32::from(id.raw()) + 1),
+            |v| v.num_players() as i32,
+        )
     }
     fn towns(&self, player: i32) -> i32 {
-        self.view.and_then(|v| v.player(player as usize)).map_or(0, |p| p.towns_len() as i32)
+        self.player(player).map_or(0, |p| p.towns_len() as i32)
     }
     fn contains(&self, player: i32, town: i32, (x, y): (i32, i32)) -> bool {
         self.town(player, town).is_some_and(|area| {
@@ -129,7 +149,10 @@ impl AreaMap for Geography<'_, '_> {
         self.town(player, town).map(|t| (t.hull_center.x, t.hull_center.y)).unwrap_or_default()
     }
     fn tile_exists(&self, x: i32, y: i32) -> bool {
-        self.view.and_then(|w| w.map()).and_then(|m| m.tile(x as u32 as i64, y as u32 as i64)).is_some()
+        match self.view {
+            Some(view) => view.map().and_then(|m| m.tile(x as u32 as i64, y as u32 as i64)).is_some(),
+            None => self.tile(x, y).is_some(),
+        }
     }
     fn continent_tiles(&self, id: i32) -> Vec<Point> {
         crate::astar::world_view::RegisteredManager::in_world(self.world)
@@ -152,10 +175,29 @@ impl AreaMap for Geography<'_, '_> {
 
 /// One area's cache and capture metadata, bound to the same generation.
 /// The retained view supplies geometry and the capture's manager index.
-pub(super) struct AreaCache<'a, 'view> {
+pub struct AreaCache<'a, 'view> {
     world: &'a mut crate::World,
     view: Option<crate::world::WorldView<'view>>,
     id: crate::ids::ScenarioElementId,
+}
+
+impl<'a> AreaCache<'a, 'a> {
+    /// Resolve an area by its position in an explicit manager's list. A
+    /// standalone world supplies its own roster, map and physics clock.
+    /// Continent mode requires the continent manager to be installed first.
+    pub fn for_manager(
+        world: &'a mut crate::World,
+        manager: crate::ids::ScenarioManagerId,
+        index: usize,
+    ) -> Option<Self> {
+        let store = world.scenario();
+        let id = *store.manager(manager)?.lists.list(super::lists::ScenarioElementKind::Areas).get(index)?;
+        let fields = &store.element(id)?.as_area()?.mFields;
+        if fields.mSelectMode == 1 {
+            crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+        }
+        Some(Self::new(world, None, id))
+    }
 }
 
 impl<'a, 'view> AreaCache<'a, 'view> {
@@ -167,10 +209,26 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         Self { world, view, id }
     }
 
-    pub(super) fn center(&mut self) -> Point {
+    fn geography(&self) -> Geography<'_, '_> {
+        let view = match self.view {
+            Some(view) => Some(view),
+            None => crate::world::WorldView::from_world(self.world),
+        };
+        Geography::new(self.world, view)
+    }
+
+    pub fn contains_tile(&self, tile: Point) -> bool {
+        self.geography().probe(self.id, AreaPoint::Tile(tile.0, tile.1)).0
+    }
+
+    pub fn contains_unit(&self, unit: crate::ids::SavedUnitId) -> bool {
+        self.geography().probe(self.id, AreaPoint::Unit(unit.raw() as i32)).0
+    }
+
+    pub fn center(&mut self) -> Point {
         let mut record =
             self.world.scenario().element(self.id).and_then(|e| e.as_area()).expect("live area").mFields.record();
-        let point = center_tile(&mut Geography::new(self.world, self.view), &mut record);
+        let point = center_tile(&mut self.geography(), &mut record);
         let area = self.world.scenario_mut().element_mut(self.id).and_then(|e| e.as_area_mut()).expect("live area");
         area.mFields.mCenterTile.mX = record.center_x;
         area.mFields.mCenterTile.mY = record.center_y;
@@ -179,13 +237,15 @@ impl<'a, 'view> AreaCache<'a, 'view> {
 
     /// Refresh an empty cache or one unread for 3000 ticks. Every read
     /// restarts the timer and returns a snapshot for the caller.
-    pub(super) fn refresh_tiles(&mut self) -> (Vec<Point>, u32) {
+    pub fn refresh_tiles(&mut self) -> (Vec<Point>, u32) {
         use super::area_fields::EeScenarioAreaPoint;
         use crate::world::unit_arrays::VecMember;
         let world = &mut *self.world;
         let id = self.id;
-        let tick =
-            crate::world::view::WorldView::from_world(world).and_then(|w| w.physics()).map_or(0, |p| p.mCurrentTick);
+        let tick = match crate::world::WorldView::from_world(world) {
+            Some(view) => view.physics().map_or(0, |p| p.mCurrentTick),
+            None => world.shared.clock.saved().mCurrentTick,
+        };
         let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
         let count = area.mTiles.len();
         let stale = if area.mFields.tiles_stale(count, tick) {
@@ -197,12 +257,12 @@ impl<'a, 'view> AreaCache<'a, 'view> {
         // Geometry reads only borrowed terrain and town data. End the
         // mutable element borrow during the walk, keeping the same world.
         let rebuilt = stale.map(|record| {
-            tiles(&mut Geography::new(world, self.view), &record)
+            tiles(&mut self.geography(), &record)
                 .into_iter()
                 .map(|(x, y)| EeScenarioAreaPoint { mX: x, mY: y })
                 .collect::<Vec<_>>()
         });
-        let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
+        let area = self.world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
         if let Some(tiles) = rebuilt {
             area.mTiles.with(|v| v.extend_from_slice(&tiles));
         }

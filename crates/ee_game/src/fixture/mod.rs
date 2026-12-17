@@ -7,12 +7,12 @@
 //!     <n> last <n> paused <0|1> multiplayer <0|1>", one "player <i> observer <0|1> result <r> population <n> victory
 //!     <n> civ <locked> <chosen> stock <f>/<w>/<s>/<g>/<i>" per world player, "clock <num>/<den> ms <t> frames <n>",
 //!     with a map "camera <x> <y> <z> target <x> <y> zoom <z> mode <m> valid <0|1> <0|1> size <n>"; the box
-//!     selection's and the order's lines ([`boxsel`], [`orders`]) and the WON lobby's snapshot;
+//!     selection's and the order's lines ([`boxsel`], [`orders`]) and the lobby's snapshot;
 //!   - when <dir>/frame.request exists, removes it and writes the next presented frame to <dir>/frame.bmp;
 //!   - executes the newest line of <dir>/test.command, "<seq> <op> <form> <a> [<b> [<c>]]", once per sequence
 //!     number, only while <form> is on top: click, mselect, mcheck, mclick, mrange, medit, lselect, zoom, pointer
 //!     (held ms milliseconds), lclick, key, wheel (the platform's events), iclick, itype, screenevent, chat, boxselect,
-//!     cast ([`cast`]), order, halt, freeze and camera (the reference scenes' holds, [`scene`]), and the lobby's won* commands (run on the lobby's own loop); the verdict goes to
+//!     cast ([`cast`]), order, halt, freeze and camera (the reference scenes' holds, [`scene`]), and the lobby* commands (run on the lobby's own loop); the verdict goes to
 //!     stderr ("TEST UI ...").
 //!
 //! Screen commands use the iced navigation model and published widget probes. The fixture

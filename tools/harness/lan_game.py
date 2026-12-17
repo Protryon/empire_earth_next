@@ -64,8 +64,8 @@ def parse_lannet(text):
 
 
 def parse_lobby(text):
-    """The fixture's lobby lines -> dict(open, lobby={shown, screen, lan, login, modal}, won_subview, won_dialog)"""
-    out = dict(open=False, lobby=None, won_subview=None, won_dialog=None)
+    """The fixture's lobby lines -> dict(open, lobby={shown, screen, lan, login, modal}, lobby_subview, lobby_dialog)"""
+    out = dict(open=False, lobby=None, lobby_subview=None, lobby_dialog=None)
     for line in text.splitlines():
         p = line.split()
         try:
@@ -73,9 +73,9 @@ def parse_lobby(text):
                 out['open'] = True
             elif p[:1] == ['lobby'] and len(p) >= 11:
                 out['lobby'] = {p[k]: int(p[k + 1]) for k in range(1, 11, 2)}
-            elif p[:1] == ['wonstate'] and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
-                out['won_subview'] = p[2]
-                out['won_dialog'] = p[4]
+            elif p[:1] == ['lobbyview'] and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
+                out['lobby_subview'] = p[2]
+                out['lobby_dialog'] = p[4]
         except (IndexError, ValueError):
             pass
     return out
@@ -117,7 +117,7 @@ class End(fixture_game.Game):
                 return st
             if time.monotonic() > end:
                 lines = [v for v in self.raw().splitlines()
-                         if v.split(' ')[0] in ('lobbyopen', 'lobby', 'wonstate', 'iced', 'iced_top_form', 'form', 'stack')]
+                         if v.split(' ')[0] in ('lobbyopen', 'lobby', 'lobbyview', 'iced', 'iced_top_form', 'form', 'stack')]
                 raise RuntimeError(f'[{self.label}] timeout waiting for {what}; the lobby state:\n' + '\n'.join(lines))
             time.sleep(0.25)
 
@@ -195,18 +195,18 @@ def iced_keys(raw):
 
 
 def lobby_dialog(raw):
-    """The lobby's active lobbyops / logicshell dialog kind (the fixture's "wonstate ... dialog <kind>"), or None."""
-    kind = parse_lobby(raw).get('won_dialog')
+    """The lobby's active lobbyops / logicshell dialog kind (the fixture's "lobbyview ... dialog <kind>"), or None."""
+    kind = parse_lobby(raw).get('lobby_dialog')
     return None if kind in (None, 'none') else kind
 
 
 # A view and the iced widgets it draws when iced stands in for the lobby (its probe keys)
 LOBBY_VIEW_KEYS = {'lan_password_prompt': {'lan_join_password', 'lan_join_confirm', 'lan_join_cancel'},
-                   'message_box': {'won_error_back'},
-                   'lan_name': {'won_lan_name_input', 'won_lan_name_ok', 'won_lan_name_cancel'},
-                   'lan_port': {'won_lan_port_input', 'won_lan_port_ok', 'won_lan_port_cancel'},
-                   'choose_adapter': {'won_adapter_ok', 'won_adapter_cancel'},
-                   'direct_connect': {'won_dc_name', 'won_dc_address', 'won_dc_add', 'won_dc_cancel'}}
+                   'message_box': {'lobby_error_back'},
+                   'lan_name': {'lobby_lan_name_input', 'lobby_lan_name_ok', 'lobby_lan_name_cancel'},
+                   'lan_port': {'lobby_lan_port_input', 'lobby_lan_port_ok', 'lobby_lan_port_cancel'},
+                   'choose_adapter': {'lobby_adapter_ok', 'lobby_adapter_cancel'},
+                   'direct_connect': {'lobby_dc_name', 'lobby_dc_address', 'lobby_dc_add', 'lobby_dc_cancel'}}
 
 
 def lobby_view(raw):
@@ -214,7 +214,7 @@ def lobby_view(raw):
     st = parse_lobby(raw)
     keys = iced_keys(raw)
     kind = lobby_dialog(raw)
-    if kind == 'password' and st.get('won_subview') == 'lan':
+    if kind == 'password' and st.get('lobby_subview') == 'lan':
         view = 'lan_password_prompt'   # the LAN logic's PasswordDialog (logicshell LanPasswordDialog)
     elif kind is not None:
         view = kind
@@ -226,7 +226,7 @@ def lobby_view(raw):
         view = 'none'
     want = LOBBY_VIEW_KEYS.get(view)
     if view == 'lan_password_prompt' and kind == 'password':
-        want = {'won_password_input', 'won_password_ok', 'won_password_cancel'}
+        want = {'lobby_password_input', 'lobby_password_ok', 'lobby_password_cancel'}
     if want is not None and not want <= keys:
         view += ':iced=' + ','.join(sorted(keys))
     return view
@@ -234,28 +234,28 @@ def lobby_view(raw):
 
 def close_lobby_dialog(g, kind, cancel_key):
     g.iclick(cancel_key, f'Cancel ({kind})')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'none' and s['lobby'] is not None and s['lobby']['modal'] == 0,
+    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'none' and s['lobby'] is not None and s['lobby']['modal'] == 0,
                  f'the {kind} dialog closed', 30)
 
 
 def capture_lan_name_port(g):
     """Open, capture and cancel the name, port and adapter dialogs on the Options tab."""
     g.iclick('lan_opt_user_add', 'Add (LAN name)')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'lan_name', 'the LAN name dialog', 30)
+    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'lan_name', 'the LAN name dialog', 30)
     time.sleep(1)
     g.capture('dialog-lan-name', view=lobby_view)
-    close_lobby_dialog(g, 'lan_name', 'won_lan_name_cancel')
+    close_lobby_dialog(g, 'lan_name', 'lobby_lan_name_cancel')
     g.iclick('lan_opt_change_port', 'Change (LAN port)')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'lan_port', 'the LAN port dialog', 30)
+    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'lan_port', 'the LAN port dialog', 30)
     time.sleep(1)
     g.capture('dialog-lan-port', view=lobby_view)
-    close_lobby_dialog(g, 'lan_port', 'won_lan_port_cancel')
+    close_lobby_dialog(g, 'lan_port', 'lobby_lan_port_cancel')
     # Choose Network Adapter...: the lobby's adapter dialog (the test profile's fake adapter after this machine's)
     g.iclick('lan_opt_adapter', 'Choose Network Adapter')
-    g.wait_lobby(lambda s: s.get('won_dialog') == 'choose_adapter', 'the adapter dialog', 30)
+    g.wait_lobby(lambda s: s.get('lobby_dialog') == 'choose_adapter', 'the adapter dialog', 30)
     time.sleep(1)
     g.capture('dialog-adapter', view=lobby_view)
-    close_lobby_dialog(g, 'choose_adapter', 'won_adapter_cancel')
+    close_lobby_dialog(g, 'choose_adapter', 'lobby_adapter_cancel')
 
 
 def capture_staging_team_chat(host, joiner):
@@ -435,10 +435,10 @@ def open_lan_screen(g, internet=False):
     page's Login view on the way (no lobby server here: it offers Retry, not Create Account)."""
     open_lobby(g)
     if internet:
-        g.wait_lobby(lambda s: s['won_subview'] == 'login', 'the Internet page\'s Login view', 60)
+        g.wait_lobby(lambda s: s['lobby_subview'] == 'login', 'the Internet page\'s Login view', 60)
         fixture_game.wait_iced_synced(g, 'Login drawn')
         g.capture('internet-login')
-    g.iclick('won_tab_lan', 'Other Multiplayer', 90)
+    g.iclick('lobby_tab_lan', 'Other Multiplayer', 90)
     g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['lan'] == 1, 'the LAN screen', 60)
     g.iced_widget('lan_host', 'LAN browser')
     fixture_game.wait_iced_synced(g, 'LAN browser drawn')
@@ -468,8 +468,8 @@ def net_dialog_closed(g, what, timeout=30):
 
 
 def net_lobby_tabs(g):
-    """From the LAN screen: the Direct Connect tab and its Add dialog (the LAN page's), Options with the WON lobby's
-    name, port and adapter dialogs (still the WON lobby's page), Help; back to the LAN tab."""
+    """From the LAN screen: the Direct Connect tab and its Add dialog (the LAN page's), Options with the lobby's
+    name, port and adapter dialogs, Help; back to the LAN tab."""
     g.iclick('lan_tab_direct', 'Direct Connect tab')
     g.iced_widget('lan_dc_add', 'Direct Connect tab shown')
     g.capture('direct-connect')
@@ -477,7 +477,7 @@ def net_lobby_tabs(g):
     net_dialog(g, LOBBY_VIEW_KEYS['direct_connect'], 'the Direct Connect dialog')
     time.sleep(1)
     g.capture('dialog-direct-connect', view=lobby_view)
-    g.iclick('won_dc_cancel', 'Cancel (direct_connect)')
+    g.iclick('lobby_dc_cancel', 'Cancel (direct_connect)')
     net_dialog_closed(g, 'the Direct Connect dialog closed')
 
     g.iclick('lan_tab_options', 'Options tab')
@@ -499,9 +499,9 @@ def net_add_direct(g, name, address):
     g.iclick('lan_tab_direct', 'Direct Connect tab')
     g.iclick('lan_dc_add', 'Add (Direct Connect)')
     net_dialog(g, LOBBY_VIEW_KEYS['direct_connect'], 'the Direct Connect dialog')
-    g.itype('won_dc_name', name, 'the Direct Connect name')
-    g.itype('won_dc_address', address, 'the Direct Connect address')
-    g.iclick('won_dc_add', 'Add (the Direct Connect dialog)')
+    g.itype('lobby_dc_name', name, 'the Direct Connect name')
+    g.itype('lobby_dc_address', address, 'the Direct Connect address')
+    g.iclick('lobby_dc_add', 'Add (the Direct Connect dialog)')
     st = g.wait_net(lambda s: s.get('dialog') == 0 and s.get('direct', 0) >= 1, 'the address in the Direct Connect list')
     g.iced_widget('lan_game_row_0', 'the Direct Connect row')
     g.note(f'LOBBY Direct Connect entries: {st.get("direct")}')
@@ -523,7 +523,7 @@ def net_host_game(g, name, password=None):
     g.capture('staging-host')
 
 
-NET_PASSWORD_KEYS = ('won_password_input', 'won_password_ok', 'won_password_cancel')
+NET_PASSWORD_KEYS = ('lobby_password_input', 'lobby_password_ok', 'lobby_password_cancel')
 
 
 def net_password_prompt(g, what, direct):
@@ -536,7 +536,7 @@ def net_password_prompt(g, what, direct):
     select_joinable_game(g, what)
     g.iclick('lan_join', f'Join Game ({what})')
     net_dialog(g, NET_PASSWORD_KEYS, f'the password asked for ({what})', 60)
-    return 'won_password_input', 'won_password_ok'
+    return 'lobby_password_input', 'lobby_password_ok'
 
 
 def net_join_password(g, direct=False):
@@ -550,7 +550,7 @@ def net_join_password(g, direct=False):
     net_dialog(g, LOBBY_VIEW_KEYS['message_box'], 'the wrong password message', 90)
     time.sleep(1)
     g.capture('dialog-error', view=lobby_view)
-    g.iclick('won_error_back', 'OK (the message)')
+    g.iclick('lobby_error_back', 'OK (the message)')
     g.wait_net(lambda s: s.get('dialog') == 0 and s['ingame'] == 0, 'the join ended', 60)
     field, ok = net_password_prompt(g, 'the join again', direct)
     g.itype(field, GAME_PASSWORD, 'the password')
@@ -615,7 +615,7 @@ def net_return_via_summary(g):
     g.wait(lambda s: s['command'] >= seq and fg.POST_GAME not in s['stack'] and GAME not in s['stack'],
            'summary and game form closed', 120)
     g.wait_lobby(lambda s: s['open'] and s['lobby'] is not None and s['lobby']['shown'] == 1 and
-                 s['won_subview'] == 'lan', 'LAN lobby resumed', 120)
+                 s['lobby_subview'] == 'lan', 'LAN lobby resumed', 120)
     g.wait_net(lambda s: s['page'] == 1 and s['ingame'] == 0, 'out of the LAN game on the LAN page', 60)
     wait_iced_drawn(g, 'LanLobby', 'the resumed LAN lobby drawn')
     g.iced_widget('lan_tab_lan', 'the LAN tab after the game')
@@ -799,7 +799,7 @@ def exercise(a):
         open_lan_screen(joiner)
         summary['switches'] = {g.label: fixture_game.switches_taken(g, a) for g in ends}   # the slot's port offset
         summary['iced'] = True
-        summary['won_staging'] = True
+        summary['lobby_staging'] = True
         password = GAME_PASSWORD if getattr(a, 'password_join', False) else None
         summary['password_join'] = bool(password)
         set_lan_name(host, 'lanhost')

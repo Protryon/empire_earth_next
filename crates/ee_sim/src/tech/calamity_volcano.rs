@@ -30,17 +30,20 @@ fn wmax(a: f32, b: f32) -> f32 {
 fn maximum_height(terrain: &TerrainField, at: Ge3DPoint) -> f32 {
     let radius = floor(3.5);
     let (cx, cy) = (floor(at.x), floor(at.y));
-    let mut maximum = f32::MIN;
+    let mut maximum = None;
     // Keep the original tile and corner order for ties and unordered heights.
     for y in (cy.wrapping_sub(radius)..cy.wrapping_add(radius)).rev() {
         let y = y + 1;
         for x in cx.wrapping_sub(radius)..cx.wrapping_add(radius) {
             for (u, v) in [(x, y + 1), (x + 1, y + 1), (x + 1, y), (x, y)] {
-                maximum = wmax(maximum, terrain.z(u as u32, v as u32));
+                // At a diamond edge a tile can have only some corners on the mesh.
+                if terrain.is_valid_point(u as u32, v as u32) {
+                    maximum = Some(wmax(maximum.unwrap_or(f32::MIN), terrain.z(u as u32, v as u32)));
+                }
             }
         }
     }
-    maximum
+    maximum.unwrap_or(at.z)
 }
 
 pub(super) fn start(step: &mut DisasterStep<'_>) {
@@ -62,23 +65,24 @@ pub(super) fn start(step: &mut DisasterStep<'_>) {
 
 #[cfg(not(test))]
 fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
-    let mut parts = Vec::new();
-    let site = owner.inspect(|world| {
-        let size = world.unit_classes().by_handle(class).expect("live volcano class").fields.mTileSize;
-        let site = VolcanoSite::new([floor(at.x - 0.5), floor(at.y - 0.5)], size);
-        site.collect_units(world, &world.shared.recording, &mut parts);
-        site
-    });
+    let mut scan = None;
     let mut tiles = Vec::new();
-    for part in parts {
-        // A prior move may have occupied a ring tile or retired this unit.
-        let Some((move_to, mut transform)) = owner.update(|world| {
+    // Collect the original footprint once. Search through stationary parts
+    // under the same borrow and resume only after a movement callback.
+    while let Some((move_to, mut transform)) = owner.update(|world| {
+        let (site, parts) = scan.get_or_insert_with(|| {
+            let size = world.unit_classes().by_handle(class).expect("live volcano class").fields.mTileSize;
+            let site = VolcanoSite::new([floor(at.x - 0.5), floor(at.y - 0.5)], size);
+            let mut parts = Vec::new();
+            site.collect_units(world, &world.shared.recording, &mut parts);
+            (site, parts.into_iter())
+        });
+        parts.find_map(|part| {
             let displacement = site.displacement(world, part, &mut tiles)?;
             let location = world.units().get_by_handle(displacement.unit)?.physical_model.location;
             Some((displacement, location))
-        }) else {
-            continue;
-        };
+        })
+    }) {
         let unit = move_to.unit;
         [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = move_to.point;
         u12a_small::game::set_transformation_of(owner, unit, &transform.m, true);
@@ -89,8 +93,7 @@ fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
                 unit,
                 crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             );
-            let class = owner.inspect(|world| rec::unit_class_handle_in(world, unit));
-            uck_kinds::game::action_changed_in(owner, class, unit);
+            uck_kinds::game::current_action(owner, unit, false);
         }
     }
 }
@@ -136,11 +139,7 @@ fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
 #[cfg(not(test))]
 pub(super) fn kill_target(owner: &dyn GameWorld, target: u64) {
     unit_calls::game::kill_for(owner, target, false, false, false);
-    let player = owner.inspect(|world| {
-        let id = world.units().get_by_handle(target).and_then(|unit| unit.rts.mPlayer);
-        rec::player_handle_in(world, id)
-    });
-    selection::deselect_unit(&mut GameGroups::for_owner(owner), player, target);
+    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target);
 }
 
 #[cfg(test)]
@@ -159,6 +158,21 @@ mod tests {
         assert_eq!(maximum_height(&terrain, at), 6.);
         terrain.set_z(29, 36, 7.);
         assert_eq!(maximum_height(&terrain, at), 7.);
+    }
+
+    #[test]
+    fn partial_footprints_keep_valid_corners_along_the_diamond() {
+        let mut terrain = TerrainField::default();
+        terrain.create_flat_mesh(32, 32);
+        // A rectangular bounds test would still allow (28, 0).
+        assert!(!terrain.is_valid_point(28, 0));
+        terrain.set_z(31, 0, 9.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(32., 0., 1.)), 9.);
+        terrain.set_z(0, 32, 8.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(0., 32., 1.)), 8.);
+        terrain.set_z(32, 64, 7.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(32., 63., 1.)), 7.);
+        assert_eq!(maximum_height(&terrain, Ge3DPoint::new(-10., -10., 1.)), 1.);
     }
 
     #[test]

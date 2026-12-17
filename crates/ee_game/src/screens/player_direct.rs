@@ -3,42 +3,6 @@
 //! shim (EEUIFMGMainGroup.cpp, EEUserInterface.cpp, EECivilizationBuilder.cpp) reading or writing a plain member of
 //! a player, whose records are Rust's (ee_sim world player_fields.rs): read and written here in place.
 
-use super::civ_file_calls::CivFileContext;
-use crate::civilization::profile::Change;
-
-pub(crate) fn civf_civ_set_name(ctx: &mut CivFileContext) {
-    let name = crate::gamecpp::wstr::bytes(ctx.name.0);
-    Change::Civilization(&name).apply(ctx.owner, ctx.player as u64);
-}
-
-pub(crate) fn civf_civ_clear(ctx: &mut CivFileContext) {
-    Change::ClearPurchased.apply(ctx.owner, ctx.player as u64);
-}
-
-pub(crate) fn civf_civ_points_to_max(ctx: &mut CivFileContext) {
-    Change::Refund.apply(ctx.owner, ctx.player as u64);
-}
-
-pub(crate) fn civf_civ_set_points_and_max(ctx: &mut CivFileContext, points: u64) {
-    Change::SetBudget(points as u32).apply(ctx.owner, ctx.player as u64);
-}
-
-pub(crate) fn civf_civ_set_points(ctx: &mut CivFileContext) {
-    Change::Exhaust.apply(ctx.owner, ctx.player as u64);
-}
-
-pub(crate) fn civf_civ_max_points(ctx: &mut CivFileContext) -> u64 {
-    u64::from(crate::civilization::profile::points(ctx.owner, ctx.player as u64).1)
-}
-
-pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
-    crate::civilization::price(ctx.owner, ctx.player as u64, upgrade).1
-}
-
-pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {
-    crate::civilization::buy_for_player(ctx.owner, ctx.player as u64, upgrade);
-}
-
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the
 /// main game form's call record, EEUIFMainGame.cpp).
 pub(crate) fn picked_owner_hostile(rec: &crate::screens::hud_direct::FormCallHead) -> bool {

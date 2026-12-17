@@ -183,13 +183,13 @@ pub fn rc_open_saved_main_form() {
 }
 
 // The recorded EE1 menu calls have no service in AoC.
-pub fn won_net() -> usize {
+pub fn lobby_net() -> usize {
     0
 }
 
-pub fn won_clear_game_list() {}
+pub fn lobby_clear_game_list() {}
 
-pub fn won_rejoin_room(_flag: bool) -> bool {
+pub fn lobby_rejoin_room(_flag: bool) -> bool {
     false
 }
 
@@ -1102,42 +1102,42 @@ struct NetInfo {
     flags: u32,
 }
 
-fn won_info() -> std::sync::MutexGuard<'static, NetInfo> {
+fn lobby_info() -> std::sync::MutexGuard<'static, NetInfo> {
     static INFO: std::sync::Mutex<NetInfo> = std::sync::Mutex::new(NetInfo { humans: 0, players: 0, flags: 0 });
     INFO.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn won_info_reset() {
-    *won_info() = Default::default();
+pub fn lobby_info_reset() {
+    *lobby_info() = Default::default();
 }
 
 // The original service never loaded or stored game information in AoC.
-pub fn won_info_load() {}
+pub fn lobby_info_load() {}
 
-pub fn won_info_store() {}
+pub fn lobby_info_store() {}
 
-pub fn won_info_flags() -> u32 {
-    won_info().flags
+pub fn lobby_info_flags() -> u32 {
+    lobby_info().flags
 }
 
-pub fn won_info_set_flags(flags: u32) {
-    won_info().flags = flags;
+pub fn lobby_info_set_flags(flags: u32) {
+    lobby_info().flags = flags;
 }
 
-pub fn won_info_set_players(players: u8) {
-    won_info().players = players;
+pub fn lobby_info_set_players(players: u8) {
+    lobby_info().players = players;
 }
 
-pub fn won_info_set_humans(humans: u8) {
-    won_info().humans = humans;
+pub fn lobby_info_set_humans(humans: u8) {
+    lobby_info().humans = humans;
 }
 
-pub fn won_info_players() -> u8 {
-    won_info().players
+pub fn lobby_info_players() -> u8 {
+    lobby_info().players
 }
 
-pub fn won_info_humans() -> u8 {
-    won_info().humans
+pub fn lobby_info_humans() -> u8 {
+    lobby_info().humans
 }
 
 // ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)

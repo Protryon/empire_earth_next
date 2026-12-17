@@ -45,10 +45,6 @@ mod stubs {
         unreachable!("UnKill: no C++ in the tests")
     }
 
-    pub(crate) fn un_cast_complex(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UnCastComplex: no C++ in the tests")
-    }
-
     pub(crate) fn cx_location(_: P) -> ee_base::math::types::GeTransformation {
         unreachable!("CxLocation: no C++ in the tests")
     }
@@ -87,10 +83,6 @@ mod stubs {
 
     pub(crate) fn new_attack_unit(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewAttackUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn uc_action_changed(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcActionChanged: no C++ in the tests")
     }
 
     pub(crate) fn uc_is_land_building(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -325,13 +317,6 @@ mod imp {
         }
     }
 
-    /// `UnCastComplex`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_cast_complex(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        complex_cast(p) as i64
-    }
-
     /// `CxLocation`.
     #[allow(unused_variables)]
     pub(crate) fn cx_location(p: P) -> GeTransformation {
@@ -424,17 +409,6 @@ mod imp {
         {
             ee_sim::units::goal_calls::attack_in(owner, b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
         }
-    }
-
-    /// `UcActionChanged`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_action_changed(p: P, a: &[i64], _: &[f32]) -> i64 {
-        ee_sim::units::uck_kinds::game::action_changed_in(
-            crate::sim_world::cell(),
-            p as u64,
-            a.first().copied().unwrap_or(0) as usize as u64,
-        );
-        0
     }
 
     /// `UcIsLandBuilding`.

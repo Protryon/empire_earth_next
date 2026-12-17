@@ -624,13 +624,13 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     restore_pending(other, handle, (8, 9));
     let fixups = owner.inspect(|world| world.shared.fixups.clone());
     let run_fixups = || {
-        fixups.run_for(owner, |record| {
-            let RestoreRecord::Terrain(tile) = record else { unreachable!() };
-            call(owner, PathCall::AddPending { unit: 3, tile: (tile[0], tile[1]) });
-        })
+        for record in fixups.records_for(owner) {
+            assert!(matches!(record, RestoreRecord::Dump(name) if name == "before resolution"));
+            call(owner, PathCall::AddPending { unit: 3, tile: (1, 2) });
+        }
     };
     request::queue_resolve(owner, [], None);
-    fixups.restore(RestoreRecord::Terrain(vec![1, 2]));
+    fixups.restore(RestoreRecord::Dump("before resolution".into()));
     crate::astar::request::await_request(
         owner,
         27,

@@ -21,7 +21,8 @@ pub(super) fn start(step: &mut DisasterStep<'_>) -> bool {
         return true;
     };
     step.commit();
-    if crate::units::rec::with_unit_in(step.owner, step.links.mCasterUnit as u64, |_| ()).is_some() {
+    // Admission holds the caster through media loading and Start.
+    if step.links.mCasterUnit != 0 {
         if step.capture {
             OrderObservation::StartPoint(at).emit(step.owner);
         }
@@ -57,7 +58,9 @@ fn advance_timer(class: &ClassSnapshot, fields: &mut EeCalamityFields, elapsed: 
 #[cfg(not(test))]
 fn track(step: &mut DisasterStep<'_>, elapsed: f32) {
     let handle = step.handle;
-    if crate::units::rec::with_unit_in(step.owner, step.links.mTargetUnit as u64, |_| ()).is_none() {
+    // Creation and save repair both retain the target until Stop. Its
+    // presence selects the sound before we sample its current position.
+    if step.links.mTargetUnit == 0 {
         let created = calamity_storm::create(step);
         if step.capture {
             OrderObservation::CreateStorm(created).emit(step.owner);
@@ -103,7 +106,7 @@ pub(super) fn stop(step: &mut DisasterStep<'_>) {
     }
     .emit(step.owner);
     let target = step.links.mTargetUnit as u64;
-    if crate::units::rec::with_unit_in(step.owner, target, |_| ()).is_some() {
+    if target != 0 {
         super::calamity_volcano::kill_target(step.owner, target);
         crate::units::cu_fwd_view::release_unit_ref_in(step.owner, target);
         step.fields.mTargetUnitID = u32::MAX;

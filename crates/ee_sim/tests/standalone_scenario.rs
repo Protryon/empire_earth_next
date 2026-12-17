@@ -1,0 +1,309 @@
+//! Exercise production scenario scheduling without a renderer or game output sink.
+use ee_sim::{
+    app::options_fields::EeAppOptionsFields,
+    ids::PlayerId,
+    records::{EeRtsWorldFields, EeWorldFields},
+    scenario::{
+        entry::{run_offline_round, Offline, Startup},
+        lists::ScenarioElementKind::{Effects, Pending},
+        manager::EeScenarioTimedEntry,
+        round::TRIGGER_INTERVAL,
+    },
+    units::player_kind::EeUnitsPlayerKindTag,
+    world::{
+        game_hooks::{GameSession, WorldStore},
+        view::{PublishedWorld, WorldRead, WorldRecords},
+        Player,
+    },
+    World,
+};
+
+#[derive(Default)]
+struct Header {
+    rts: EeRtsWorldFields,
+    fields: EeWorldFields,
+    options: EeAppOptionsFields,
+    lobby: EeAppOptionsFields,
+}
+
+fn address<T>(record: &T) -> usize {
+    std::ptr::from_ref(record).expose_provenance()
+}
+
+#[test]
+fn pending_and_timed_effects_advance_without_a_game_callback() {
+    // Published records remain at stable addresses for the life of the store.
+    let mut header = Box::<Header>::default();
+    let mut world = World::new();
+    let mut human = Box::<Player>::default();
+    human.rts.mPlayerID = 1;
+    human.rts.mObserverMode = false;
+    human.kind.mKind = EeUnitsPlayerKindTag::Human;
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(human.as_mut()).cast();
+    world.set_player(PlayerId::new(1).unwrap(), human);
+
+    let store = world.scenario_mut();
+    let id = store.new_manager();
+    header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+    for (list, hour) in [(Pending, 0), (Effects, 12)] {
+        let effect = store.new_element(list);
+        let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+        fields.mType = 5;
+        fields.mGameAction = 0;
+        fields.mDaylightHour = hour;
+        store.manager_mut(id).unwrap().lists.list_mut(list).push(effect);
+    }
+    // This published world has no legacy environment pointer. The pending
+    // action targets the simulation manager installed below.
+    let weather = store.new_element(Pending);
+    let fields = &mut store.element_mut(weather).unwrap().as_effect_mut().unwrap().mFields;
+    fields.mType = 5;
+    fields.mGameAction = 6;
+    fields.mIsOn = false;
+    store.manager_mut(id).unwrap().lists.list_mut(Pending).push(weather);
+    let manager = store.manager_mut(id).unwrap();
+    manager.fields.mB234 = true;
+    manager.fields.mIsMovingCamera = true;
+    manager.messages.resize(2);
+    manager.timed.entries.push(EeScenarioTimedEntry { mTime: 100, ..Default::default() });
+    let publication = PublishedWorld {
+        records: WorldRecords {
+            object: address(header.as_ref()),
+            rts: address(&header.rts),
+            fields: address(&header.fields),
+            game_options: address(&header.options),
+            lobby_options: address(&header.lobby),
+        },
+        clock: world.shared.clock.clone(),
+    };
+    GameSession::publish(&mut world, publication.clone());
+    let owner = WorldStore::new(world);
+    let read = WorldRead::from_store(&owner, &publication);
+    let view = read.view().unwrap();
+    let shared = owner.shared();
+
+    shared.environment.install_manager(1);
+    Startup::new(view, &owner, &shared).apply_pending::<Offline>();
+    assert_eq!(shared.environment.enabled_manager(), None);
+    assert_eq!(view.fields().get().mTimeOfDay, 0.75);
+    owner.inspect(|world| {
+        let manager = world.scenario().manager(id).unwrap();
+        assert!(!manager.fields.mB234);
+        assert_eq!(manager.fields.mTriggerTimer, TRIGGER_INTERVAL);
+    });
+
+    let tick = || run_offline_round(id, 1, view, &owner, &shared, 1., 0.1);
+    tick();
+    assert_eq!(view.fields().get().mTimeOfDay, 0.25);
+    let first = owner.inspect(|world| {
+        let manager = world.scenario().manager(id).unwrap();
+        assert_eq!((manager.fields.mTime, manager.fields.mTriggerTimer), (100., 0.));
+        assert!(manager.timed.entries.is_empty());
+        assert_eq!(manager.messages.items.len(), 1);
+        manager.fields.mShowingDialog.unwrap()
+    });
+    tick();
+    owner.update(|world| {
+        let manager = world.scenario().manager(id).unwrap();
+        assert_eq!(manager.messages.items.len(), 1);
+        assert_eq!((manager.fields.mTime, manager.fields.mTriggerTimer), (200., 100.));
+        assert!(first.complete(world, id));
+    });
+    tick();
+    owner.inspect(|world| {
+        let manager = world.scenario().manager(id).unwrap();
+        assert!(manager.messages.items.is_empty());
+        assert_ne!(manager.fields.mShowingDialog.unwrap(), first);
+        assert_eq!((manager.fields.mTime, manager.fields.mTriggerTimer), (300., 200.));
+    });
+}
+
+#[test]
+fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
+    use ee_sim::app::teams_ffi;
+
+    for scripted in [false, true] {
+        let mut header = Box::<Header>::default();
+        let mut world = World::new();
+        header.rts.mNumPlayers = 3;
+        header.fields.mCurrentPlayer = 1;
+        header.fields.mVictoryEnabled = true;
+        header.options.mIsScenarioGame = true;
+        let id = world.scenario_mut().new_manager();
+        header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(id.to_raw() as usize);
+        let publication = PublishedWorld {
+            records: WorldRecords {
+                object: address(header.as_ref()),
+                rts: address(&header.rts),
+                fields: address(&header.fields),
+                game_options: address(&header.options),
+                lobby_options: address(&header.lobby),
+            },
+            clock: world.shared.clock.clone(),
+        };
+        GameSession::publish(&mut world, publication.clone());
+        publication.clock.update(|clock| clock.mGameTime = 200);
+        publication.clock.publish();
+        for slot in 1..=2 {
+            let mut player = Box::<Player>::default();
+            player.rts.mPlayerID = slot;
+            player.rts.mObserverMode = false;
+            player.kind.mKind = EeUnitsPlayerKindTag::Human;
+            player.saved.mEndOfGameCount = 1;
+            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(player.as_mut()).cast();
+            world.set_player(PlayerId::new(slot as u8).unwrap(), player);
+            teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
+        }
+        let owner = WorldStore::new(world);
+        let read = WorldRead::from_store(&owner, &publication);
+        let view = read.view().unwrap();
+        let shared = owner.shared();
+        let tick = || run_offline_round(id, 1, view, &owner, &shared, 1., 0.1);
+        assert_eq!(tick(), 0);
+        assert!(!shared.clock.saved().mGameOver);
+        owner.update(|world| {
+            assert_eq!(teams_ffi::count_in(world), 2);
+            if scripted {
+                let store = world.scenario_mut();
+                let win = store.new_element(Effects);
+                let fields = &mut store.element_mut(win).unwrap().as_effect_mut().unwrap().mFields;
+                fields.mType = 2;
+                fields.mPlayer = 7; // specific player 1
+                fields.mPlayerAction = 0;
+                let manager = store.manager_mut(id).unwrap();
+                manager.lists.list_mut(Effects).push(win);
+                manager.fields.mTriggerTimer = TRIGGER_INTERVAL;
+                manager.timed.entries.push(EeScenarioTimedEntry { mTime: 200, ..Default::default() });
+            } else {
+                world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mEndOfGameCount = 0;
+            }
+        });
+        assert_eq!(tick(), 2);
+        owner.inspect(|world| {
+            assert_eq!(world.scenario().manager(id).unwrap().fields.mGameResult, 2);
+            assert_eq!(teams_ffi::count_in(world), 0);
+            for slot in [1, 2] {
+                let p = world.player(PlayerId::new(slot).unwrap()).unwrap();
+                assert_eq!(p.saved.mGameResult, u32::from(slot));
+                assert!(p.rts.mObserverMode);
+                assert_eq!(p.statistics.mEndTime, 200);
+                assert_eq!(p.rts.mSeesAll, slot == 1);
+            }
+        });
+        assert!(shared.clock.saved().mGameOver);
+    }
+}
+
+#[test]
+fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
+    use ee_sim::ids::SavedUnitId;
+    use ee_sim::scenario::{area::AreaCache, area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas};
+    use ee_sim::world::{Map, Unit};
+
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 3;
+    map.reserve_tiles(9);
+    map.reset_grid(9);
+    for y in 0..3 {
+        for x in 0..3 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    world.install_map(map);
+    let seat = PlayerId::new(2).unwrap();
+    let id = SavedUnitId::from_parts(seat, 5);
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mUnitID = id.raw();
+    unit.rts.mPlayer = Some(seat);
+    unit.rts.mTileX = 2;
+    unit.rts.mTileY = 1;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 2;
+    player.buckets[5].first = handle as usize;
+    player.buckets[5].count = 1;
+    world.set_player(seat, player);
+
+    let store = world.scenario_mut();
+    let active = store.new_manager();
+    let empty = store.new_manager();
+    let area = store.new_element(Areas);
+    let fields = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+    fields.set_anchor(2, 2);
+    fields.set_rectangle(EeScenarioAreaRect { mLeft: 1., mRight: 3., mTop: 1., mBottom: 3. });
+    store.manager_mut(active).unwrap().lists.list_mut(Areas).push(area);
+    assert!(AreaCache::for_manager(&mut world, empty, 0).is_none());
+    world.shared.clock.update(|clock| clock.mCurrentTick = 10);
+    let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
+    assert_eq!(cache.center(), (2, 2));
+    assert!(cache.contains_tile((3, 3)));
+    assert!(cache.contains_unit(id));
+    assert!(!cache.contains_unit(SavedUnitId::from_parts(seat, 133)));
+    let tiles = vec![(1, 1), (1, 2), (2, 1), (2, 2)];
+    assert_eq!(cache.refresh_tiles(), (tiles.clone(), 10));
+
+    // Membership is live. The list of valid tiles only refreshes after
+    // 3000 unread ticks, even when a map slot disappears in the meantime.
+    world.units_mut().get_mut(key).unwrap().rts.mTileX = 0;
+    world.map_mut().unwrap().set_grid_slot(1, 2, None);
+    world.shared.clock.update(|clock| clock.mCurrentTick = 3009);
+    let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
+    assert!(!cache.contains_unit(id));
+    assert_eq!(cache.refresh_tiles(), (tiles, 3009));
+    world.shared.clock.update(|clock| clock.mCurrentTick = 6009);
+    let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
+    assert_eq!(cache.refresh_tiles(), (vec![(1, 1), (2, 1), (2, 2)], 6009));
+}
+
+#[test]
+fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
+    use ee_sim::units::world_save::{restore_terrain, terrain_runs};
+    fn install(world: &mut World, initial: i32) -> u64 {
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        let handle = world.install_map(map);
+        restore_terrain(world, handle, &[initial]);
+        handle
+    }
+
+    let mut header = Box::<Header>::default();
+    let mut live = World::new();
+    let published = install(&mut live, 1);
+    let staging = install(&mut live, 2);
+    header.rts.mMap = std::ptr::with_exposed_provenance_mut(published as usize);
+    let publication = PublishedWorld {
+        records: WorldRecords {
+            object: address(header.as_ref()),
+            rts: address(&header.rts),
+            fields: address(&header.fields),
+            game_options: address(&header.options),
+            lobby_options: address(&header.lobby),
+        },
+        clock: live.shared.clock.clone(),
+    };
+    GameSession::publish(&mut live, publication);
+    let live = WorldStore::new(live);
+    let offline = WorldStore::default();
+    let other = offline.update(|world| install(world, 3));
+    let terrain = |owner: &WorldStore, map| owner.inspect(|w| terrain_runs(w, map).1);
+    for store in [&live, &offline] {
+        store.shared().fixups.restore_terrain(vec![7]);
+    }
+    offline.shared().fixups.discard();
+    assert!(live.shared().fixups.records_for(&live).next().is_none());
+    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    assert_eq!(terrain(&live, published), [(1, 7)]);
+    assert_eq!(terrain(&live, staging), [(1, 2)]);
+    assert_eq!(terrain(&offline, other), [(1, 3)]);
+    offline.shared().fixups.restore_terrain(vec![9]);
+    assert!(offline.shared().fixups.records_for(&offline).next().is_none());
+    assert_eq!(terrain(&offline, other), [(1, 9)]);
+    assert_eq!(terrain(&live, published), [(1, 7)]);
+}

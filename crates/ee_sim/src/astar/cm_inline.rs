@@ -272,13 +272,18 @@ fn coordinate(random: &ee_base::random::RandomStream, lo: i32, hi: i32) -> i32 {
 impl AreaRead {
     /// Only a draw or a capture needs to leave the current map. Keep the
     /// hull and sparse fallback in the same generation as the validation.
-    fn resolve(self, world: &crate::World, area: u64) -> (AreaDraw, Option<crate::app::capture_record::Record>) {
+    fn resolve(
+        self,
+        world: &crate::World,
+        area: u64,
+        terrain: Option<&EeAStarCmRecord>,
+    ) -> (AreaDraw, Option<crate::app::capture_record::Record>) {
         use super::objects::AreaKind;
         let mut record = None;
         let draw = match self {
             Self::Choose(region, random) => {
-                let cm = super::world_view::RegisteredManager::in_world(world)
-                    .record()
+                let cm = terrain
+                    .or_else(|| super::world_view::RegisteredManager::in_world(world).record())
                     .expect("registered continent manager");
                 let (candidates, query) = match region {
                     TerrainRegion::MapEdge => cm.random_continent_in(world, 5),
@@ -366,11 +371,15 @@ impl AreaSample {
     }
 
     pub fn read(self, world: &crate::World) -> PointDraw {
+        self.read_with_terrain(world, None)
+    }
+
+    pub(crate) fn read_with_terrain(self, world: &crate::World, terrain: Option<&EeAStarCmRecord>) -> PointDraw {
         let Self { area, mut stream, next } = self;
         if !matches!(next, AreaRead::Choose(..) | AreaRead::Record(_)) {
             stream.get_or_insert_with(|| world.shared.random.clone());
         }
-        let (draw, record) = next.resolve(world, area);
+        let (draw, record) = next.resolve(world, area, terrain);
         PointDraw { area, stream, draw, record }
     }
 }
@@ -592,7 +601,7 @@ mod tests {
         let random = &world.shared.random;
         let seed = random.seed();
         let bytes = recorded_on("empty hills", world.shared.recording.clone(), |_| {
-            let (choice, record) = AreaRead::Choose(TerrainRegion::Hill, random.clone()).resolve(&world, 0);
+            let (choice, record) = AreaRead::Choose(TerrainRegion::Hill, random.clone()).resolve(&world, 0, None);
             assert!(record.is_none());
             assert!(matches!(choice, AreaDraw::Recorded(_)));
         });

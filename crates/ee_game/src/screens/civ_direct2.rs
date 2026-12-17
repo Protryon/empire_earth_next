@@ -340,11 +340,6 @@ pub(crate) fn pdcs_loaded_upgrades() -> Vec<u32> {
     pdcs_upgrades().clone()
 }
 
-/// `EELoadCivilization(*ctx->mFile, EEGetCivilizationDirectory(user), ctx->mName, ctx->mUpgrades)`.
-pub(crate) fn civf_load(ctx: &mut crate::screens::civ_file_calls::CivFileContext, user: bool) -> i64 {
-    load_civilization(&mut Ffi, &ctx.files, &ctx.file, user, ctx.name.0, &mut ctx.upgrades) as i64
-}
-
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
 // map name (player/tech round 13: were EECivilizationBuilder.cpp's one-statement shims)
 

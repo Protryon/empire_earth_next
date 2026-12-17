@@ -65,6 +65,7 @@ impl Carriers {
 
 #[derive(Debug, PartialEq)]
 struct StormTarget {
+    id: u32,
     complex: u64,
     nature: bool,
 }
@@ -91,7 +92,11 @@ impl StormTarget {
         {
             return None;
         }
-        Some(Self { complex: complex.as_handle(), nature: player == Roster::Slot(0).resolve(world) })
+        Some(Self {
+            id: target.rts.mUnitID,
+            complex: complex.as_handle(),
+            nature: player == Roster::Slot(0).resolve(world),
+        })
     }
 
     fn in_reach(distance_squared: f32, unit_radius: f32, storm_radius: f32) -> bool {
@@ -100,10 +105,46 @@ impl StormTarget {
     }
 }
 
+/// Each pass consumes the original nearby list from the end. Only decisions
+/// requiring delivery leave the borrow. An immune linked building must be
+/// checked for a carrier after its immunity graphic has run.
+#[derive(Default)]
+struct QuakeHits {
+    units: Vec<u64>,
+    carriers: Carriers,
+    after_immunity: Option<u64>,
+}
+
+impl QuakeHits {
+    fn next(&mut self, world: &World, continent: i32, blocked: bool, capture: bool) -> Option<Impact> {
+        if let Some(unit) = self.after_immunity.take() {
+            if let Some(hit) = self.carriers.admit(world, unit, true) {
+                return Some(Impact::Damage(hit));
+            }
+        }
+        while let Some(unit) = self.units.pop() {
+            let Some(outcome) = quake_target(world, unit, continent, blocked) else { continue };
+            let protected = match outcome {
+                Impact::Immune { graphic, .. } if graphic != 0 || capture => {
+                    self.after_immunity = Some(unit);
+                    return Some(outcome);
+                }
+                Impact::Immune { .. } => true,
+                Impact::Damage(_) => false,
+            };
+            if let Some(hit) = self.carriers.admit(world, unit, protected) {
+                return Some(Impact::Damage(hit));
+            }
+        }
+        None
+    }
+}
+
 #[cfg(not(test))]
 mod live {
     use super::*;
     use crate::tech::{
+        calamity_class::ClassSnapshot,
         calamity_record::{DisasterStep, OrderObservation},
         calamity_storm,
     };
@@ -113,13 +154,13 @@ mod live {
         outputs::MediaRequest,
     };
 
-    fn nearby(step: &DisasterStep<'_>, radius: f32) -> impl Iterator<Item = u64> {
+    fn nearby(step: &DisasterStep<'_>, radius: f32) -> Vec<u64> {
         let at = step.links.mTargetLocation;
         let units = step.owner.inspect(|w| uu_ffi::units_near_in(w, [at.x, at.y, at.z], radius));
         if step.capture {
             OrderObservation::UnitsNear(units.len() as u32).emit(step.owner);
         }
-        units.into_iter().rev()
+        units
     }
 
     fn show_immunity(step: &DisasterStep<'_>, Victim { unit, id }: Victim, graphic: u64) {
@@ -142,53 +183,65 @@ mod live {
     }
 
     pub(in crate::tech) fn earthquake(step: &DisasterStep<'_>, continent: i32, radius: f32, damage: i32) {
-        let mut carriers = Carriers::default();
-        let mut units = nearby(step, radius);
-        while let Some(outcome) = step.owner.inspect(|world| {
-            units.find_map(|unit| {
-                let outcome = quake_target(world, unit, continent, step.class.cast.blocked_by_immunity)?;
-                if matches!(outcome, Impact::Damage(_)) {
-                    carriers.admit(world, unit, false)?;
+        let mut hits = QuakeHits { units: nearby(step, radius), ..Default::default() };
+        while let Some(outcome) =
+            step.owner.inspect(|world| hits.next(world, continent, step.class.cast.blocked_by_immunity, step.capture))
+        {
+            match outcome {
+                Impact::Damage(victim) => hit(step, victim, step.links.mCasterUnit, damage),
+                Impact::Immune { victim, graphic } => show_immunity(step, victim, graphic),
+            }
+        }
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum StormAction {
+        Lightning { id: u32, request: EffectRequest<'static> },
+        Impact(Impact),
+    }
+
+    struct StormHits {
+        units: Vec<u64>,
+        after_lightning: Option<u64>,
+    }
+
+    impl StormHits {
+        fn next(&mut self, world: &World, storm: u64, class: &ClassSnapshot) -> Option<StormAction> {
+            // The strike can remove the victim or change its immunity. If it
+            // disappeared we can scan directly for the next strike.
+            if let Some(unit) = self.after_lightning.take() {
+                if let Some(outcome) = impact(world, unit, class.cast.blocked_by_immunity) {
+                    return Some(StormAction::Impact(outcome));
                 }
-                Some(outcome)
-            })
-        }) {
-            let victim = match outcome {
-                Impact::Damage(victim) => victim,
-                Impact::Immune { victim, graphic } => {
-                    show_immunity(step, victim, graphic);
-                    // Recheck links only after the immunity presentation has run.
-                    let Some(hit) = step.owner.inspect(|world| carriers.admit(world, victim.unit, true)) else {
-                        continue;
-                    };
-                    hit
+            }
+            while let Some(unit) = self.units.pop() {
+                let member = UnitMembership { unit, index: class.unit_set as usize };
+                let Some(target) = StormTarget::select(world, storm, member) else { continue };
+                let distance = uu_ffi::distance_squared_in(world, unit, target.complex);
+                let radius = uu_ffi::unit_radius_in(world, unit, target.complex);
+                if StormTarget::in_reach(distance, radius, class.radius) {
+                    self.after_lightning = (!target.nature).then_some(unit);
+                    let request = calamity_storm::lightning(world, [target.complex, unit], class.effects[2]);
+                    return Some(StormAction::Lightning { id: target.id, request });
                 }
-            };
-            hit(step, victim, step.links.mCasterUnit, damage);
+            }
+            None
         }
     }
 
     pub(in crate::tech) fn hurricane(step: &DisasterStep<'_>, damage: i32) {
         let storm = step.links.mTargetUnit;
-        let class = step.class;
-        let mut units = nearby(step, class.radius);
-        while let Some((unit, target)) = step.owner.inspect(|world| {
-            units.find_map(|unit| {
-                let target =
-                    StormTarget::select(world, storm as u64, UnitMembership { unit, index: class.unit_set as usize })?;
-                let distance = uu_ffi::distance_squared_in(world, unit, target.complex);
-                let radius = uu_ffi::unit_radius_in(world, unit, target.complex);
-                StormTarget::in_reach(distance, radius, class.radius).then_some((unit, target))
-            })
-        }) {
-            calamity_storm::strike(step, unit);
-            if target.nature {
-                continue;
-            }
-            match step.owner.inspect(|world| impact(world, unit, class.cast.blocked_by_immunity)) {
-                Some(Impact::Immune { victim, graphic }) => show_immunity(step, victim, graphic),
-                Some(Impact::Damage(victim)) => hit(step, victim, storm, damage),
-                None => {}
+        let mut hits = StormHits { units: nearby(step, step.class.radius), after_lightning: None };
+        while let Some(action) = step.owner.inspect(|world| hits.next(world, storm as u64, step.class)) {
+            match action {
+                StormAction::Lightning { id, request } => {
+                    if step.capture {
+                        OrderObservation::Strike(id).emit(step.owner);
+                    }
+                    MediaRequest::effect(request).submit(step.owner);
+                }
+                StormAction::Impact(Impact::Immune { victim, graphic }) => show_immunity(step, victim, graphic),
+                StormAction::Impact(Impact::Damage(victim)) => hit(step, victim, storm, damage),
             }
         }
     }
@@ -242,8 +295,8 @@ mod tests {
         let select = |w: &World, unit| StormTarget::select(w, storm, UnitMembership { unit, index: 0 });
         assert_eq!(select(&world, storm), None);
         assert_eq!(select(&world, complex), None);
-        assert_eq!(select(&world, nature), Some(StormTarget { complex, nature: true }));
-        assert_eq!(select(&world, unit), Some(StormTarget { complex, nature: false }));
+        assert_eq!(select(&world, nature), Some(StormTarget { id: 3, complex, nature: true }));
+        assert_eq!(select(&world, unit), Some(StormTarget { id: 4, complex, nature: false }));
         assert_eq!(StormTarget::select(&world, storm, UnitMembership { unit, index: 1 }), None);
         world.units_mut().get_mut(enemy).unwrap().unit.mHitPoints = 0;
         assert_eq!(select(&world, unit), None);
@@ -294,11 +347,26 @@ mod tests {
         let victim = Victim { unit, id: 2 };
         assert_eq!(impact(&world, unit, true), Some(Impact::Immune { victim, graphic: 0 }));
         assert_eq!(impact(&world, unit, false), Some(Impact::Damage(victim)));
-        let mut carriers = Carriers::default();
-        assert_eq!(carriers.admit(&world, unit, true), None);
+        let class_id = ClassId::new(1);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        world.unit_classes_mut().insert(class_id, class);
+        for key in [head, part] {
+            world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class_id);
+        }
+        let wave = || QuakeHits { units: vec![carrier, unit], ..Default::default() };
+        // With no graphic and no observer the protected part can be skipped
+        // in the same read that finds the carrier.
+        assert_eq!(wave().next(&world, 0, true, false), Some(Impact::Damage(Victim { unit: carrier, id: 1 })));
+        let mut reported = wave();
+        assert_eq!(reported.next(&world, 0, true, true), Some(Impact::Immune { victim, graphic: 0 }));
+        // A callback links the part before its admission check.
         world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(part);
         world.units_mut().get_mut(part).unwrap().complex.mPreviousPart = Some(head);
-        assert_eq!(carriers.admit(&world, unit, true), Some(victim));
-        assert_eq!(carriers.admit(&world, carrier, false), None);
+        assert_eq!(reported.next(&world, 0, true, true), Some(Impact::Damage(victim)));
+        assert_eq!(reported.next(&world, 0, true, true), None);
+        let mut silent = wave();
+        assert_eq!(silent.next(&world, 0, true, false), Some(Impact::Damage(victim)));
+        assert_eq!(silent.next(&world, 0, true, false), None);
     }
 }

@@ -57,8 +57,16 @@ pub struct SessionClock {
     // Milliseconds supplied by the game for UI sound throttling and media retirement.
     // This is not physics time and does not enter the save record.
     presentation_ms: std::sync::atomic::AtomicU32,
-    saved: std::sync::Mutex<EeUnitsPhysicsSaved>,
+    state: std::sync::Mutex<ClockState>,
     published_time: std::sync::Arc<ee_base::random::PublishedTime>,
+}
+
+#[derive(Debug, Default)]
+struct ClockState {
+    saved: EeUnitsPhysicsSaved,
+    // The save stores the resulting tick length, which cannot reproduce
+    // the original multiplier exactly. Standalone restores supply it again.
+    standalone_speed: Option<f32>,
 }
 
 impl SessionClock {
@@ -77,18 +85,18 @@ impl SessionClock {
     }
 
     pub fn publish(&self) {
-        let saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
-        self.published_time.publish(saved.mGameTime);
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        self.published_time.publish(state.saved.mGameTime);
     }
 
     pub fn retire(&self) {
-        let _saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        let _saved = self.state.lock().unwrap_or_else(|e| e.into_inner());
         self.published_time.retire();
     }
 
     /// Initialization and save/load also access the record before publication.
     pub fn saved(&self) -> EeUnitsPhysicsSaved {
-        *self.saved.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).saved
     }
 
     pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
@@ -104,10 +112,27 @@ impl SessionClock {
     /// Only modify fields here. Compute values and call into the engine
     /// outside the critical section, since those calls can read this clock.
     pub fn update(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
-        let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
-        edit(&mut saved);
+        self.update_state(|state| edit(&mut state.saved));
+    }
+
+    pub(crate) fn standalone_speed(&self) -> Option<f32> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).standalone_speed
+    }
+
+    pub(super) fn update_rate(&self, speed: f32, standalone: bool, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
+        self.update_state(|state| {
+            if standalone || state.standalone_speed.is_some() {
+                state.standalone_speed = Some(speed);
+            }
+            edit(&mut state.saved);
+        });
+    }
+
+    fn update_state(&self, edit: impl FnOnce(&mut ClockState)) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        edit(&mut state);
         if self.published_time.game_ms().is_some() {
-            self.published_time.publish(saved.mGameTime);
+            self.published_time.publish(state.saved.mGameTime);
         }
     }
 }

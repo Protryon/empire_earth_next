@@ -14,19 +14,15 @@ pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
     let handle = step.handle;
     let sound = OrderMedia::StartSound { handle };
     match step.class.kind {
-        kind::FIRE => {
-            let target = step.links.mTargetUnit as u64;
-            if crate::units::rec::with_unit_in(step.owner, target, |_| ()).is_none() {
+        kind::FIRE | kind::PLAGUE => {
+            let started = step.owner.update(|world| fx::targeted(world, step));
+            if !started {
                 return false;
             }
-            if step.class.effects[0] != 0 {
-                fx::fire(step);
-            }
-            if step.class.sounds[0] != 0 {
+            if step.class.kind == kind::FIRE && step.class.sounds[0] != 0 {
                 sound.emit(step.owner);
             }
         }
-        kind::PLAGUE => fx::plague(step),
         kind::LEPROSY | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
             // With no initial target, creation installs the helper without
             // invoking any unit callbacks that could remove it.
@@ -36,13 +32,13 @@ pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
                 fx::leprosy(step);
                 sound.emit(step.owner);
             } else {
-                // Only the later, placed effect is retained for destruction.
-                let at = fx::launch(step);
+                // Launch reserves a handle but only the impact is retained for destruction.
+                let at = fx::area_effect(step, fx::AreaPhase::Launch).map(|(at, _)| at).unwrap_or_default();
                 OrderMedia::StartAt { handle, at }.emit(step.owner);
             }
         }
         kind::AREA_EFFECT => {
-            let Some(effect) = fx::area(step) else { return false };
+            let Some((_, effect)) = fx::area_effect(step, fx::AreaPhase::Launch) else { return false };
             step.links.mEffectHandle.mValue = effect;
             step.commit();
             if step.class.sounds[0] != 0 {
@@ -54,7 +50,7 @@ pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
     true
 }
 
-fn ticking_helper(class: i32, fields: &EeCalamityFields) -> Option<i32> {
+pub(super) fn ticking_helper(class: i32, fields: &EeCalamityFields) -> Option<i32> {
     if class == kind::AREA_EFFECT && !fields.mBoolPlaceHolder1 {
         return None;
     }
@@ -117,7 +113,7 @@ pub(super) fn update(step: &mut InfectionStep<'_>, elapsed: f32) -> i32 {
             if impact_due(&step.fields, class.area_delay) {
                 step.fields.mBoolPlaceHolder1 = true;
                 step.commit();
-                if let Some(effect) = fx::placed(step) {
+                if let Some((_, effect)) = fx::area_effect(step, fx::AreaPhase::Impact) {
                     step.links.mEffectHandle.mValue = effect;
                     step.commit();
                 }

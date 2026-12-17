@@ -191,12 +191,7 @@ pub(crate) fn with_outgoing<R>(m: P, run: impl FnOnce(u32, &Outgoing<'_>) -> R) 
     run(class, &Outgoing { header, members })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Framing {
-    Raw,
-    Selection,
-    Command,
-}
+pub use ee_sim::netmsg::batch::Framing;
 
 /// Run the message on a private copy of its fields, releasing the record
 /// table before entering the simulation or the fast-selection lock.

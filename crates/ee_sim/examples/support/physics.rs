@@ -18,7 +18,7 @@ use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::sync_checksum::ChecksumParts;
 use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
-use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
+use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::units::{player, script};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
@@ -229,6 +229,10 @@ impl Driver {
     }
 
     pub(super) fn step_with_commands(&mut self, connected: bool, commands: &[CollisionCommand]) -> Frame {
+        // Finish the destination session's deferred edits before reading inputs
+        // or drawing the first random value. This fixture has no file services.
+        let shared = self.store.shared();
+        assert!(shared.fixups.records_for(&self.store).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         if !commands.is_empty() {
@@ -239,7 +243,6 @@ impl Driver {
                 }
             });
         }
-        let shared = self.store.shared();
         let n = shared.clock.saved().mNumTicksDone + 1;
         // One citizen reservation request every other tick. Cancel the
         // batch every eight ticks. The player's ledger decides which
@@ -288,10 +291,12 @@ impl Driver {
         });
         let weather_step = resources.after_civilization();
         let resources_due = weather_step.resources_due;
-        // Enable storms after one overdue step. A fixed seven-second
+        // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
-        let deadline = (n > 1).then_some(self.next_environment);
-        let (paths, weather) = weather_step.weather(self.time_of_day, self.yaw, deadline);
+        let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
+        let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
+        let (paths, update) = storms.advance_storms();
+        assert!(update.is_none());
         let area = paths.after_weather();
         let area_due = area.area_due;
         let players = area.after_area();
@@ -465,7 +470,7 @@ impl Driver {
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
         driver.store.shared().clock.update(|s| *s = clock);
-        driver.store.shared().random.set_seed(archive.seed);
+        driver.store.shared().fixups.restore_tick(clock.mCurrentTick, archive.seed);
         archive.read_ulong(&mut driver.processed);
         let (mut budget, mut flags, mut period) = (0, 0, 0);
         archive.read_ulong(&mut budget);
