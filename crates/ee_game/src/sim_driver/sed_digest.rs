@@ -93,7 +93,7 @@ pub fn save_digest(out: &mut Vec<String>) {
 /// the save's list).
 pub fn file_digest(owner: &crate::sim_world::WorldCell, name: &str, out: &mut Vec<String>) {
     let spec = x::scenario_spec(owner, name);
-    if crate::gamecpp::db_text::file_open_read(ee_base::fs::FileHandle::from_raw(spec)) != 0 {
+    if crate::gamecpp::db_text::file_open_read(ee_base::fs::FileHandle::from_raw(spec)).is_err() {
         out.push("  missing".into());
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         return;

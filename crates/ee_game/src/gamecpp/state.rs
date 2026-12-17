@@ -401,8 +401,7 @@ fn create_loaded(
         spec_set_file_w(*file, map_type);
     }
     let mut result = false;
-    let error = if !file.is_null() { super::db_text::file_open_read(*file) as i32 } else { 9 };
-    if error == 0 {
+    if !file.is_null() && super::db_text::file_open_read(*file).is_ok() {
         if super::persist_save::ee_gamecpp_ps_validate(*file, err as *mut c_void) {
             // (EEGameStateLoader(&gGameState).Load(*file))
             let game_state = super::global_objects::gGameState.as_mut_ptr().cast::<c_void>();
