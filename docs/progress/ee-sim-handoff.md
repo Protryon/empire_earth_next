@@ -1636,7 +1636,9 @@ replay comparisons passed. Linux passed 9,562 tests with eight ignored and
 strict Clippy. The gate stopped at one import order difference. After
 sorting the imports, workspace rustfmt passed separately. Release tour,
 two-AI, LAN, editor, all 28 scenarios, eight save/load comparisons and
-686-tick path continuation passed. Native Windows x64 and the complete main-merge
+686-tick path continuation passed. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed. Native Windows x64 and the complete main-merge
 sweep remain outstanding.
 
 **Rounds 205–212 evidence.** The Linux Rust gate passed 9,552 tests with eight ignored. The separate simulation suite passed 5,186 tests with one
