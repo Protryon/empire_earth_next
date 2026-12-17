@@ -330,6 +330,12 @@ impl CastAdmission {
         }
         let links = &prepared.head.links;
         let started = match class.kind {
+            kind::TIME_WARP => {
+                let mut step = WarpStep::read(owner, class, handle, &prepared.head, capture);
+                let started = super::calamity_warp::start(&mut step);
+                step.write(&mut prepared.head);
+                started
+            }
             kind::DROP_OBJECT => {
                 let at = links.launch_drop(owner, class.effects[0], capture);
                 if class.sounds[0] != 0 {
@@ -441,6 +447,8 @@ pub enum OrderMedia {
     StopSounds { handle: usize },
     ReleaseSounds { handle: usize },
     Unload { class: usize, caster: u64 },
+    WarpSound { handle: usize, departing: bool },
+    UpdateWarpSounds { handle: usize },
 }
 
 /// Synchronous capture points. A handle is valid only for the duration of
@@ -458,6 +466,10 @@ pub enum OrderObservation {
     BombMark,
     BombDisable,
     DestroyEffect(u32),
+    WarpTint,
+    WarpDepart,
+    WarpReturn,
+    WarpBlink,
     Updated { handle: usize, result: i32 },
     Aged { handle: usize, slot: u32, before: f32 },
     Stopping { handle: usize },
@@ -693,6 +705,57 @@ pub struct Calamities {
 /// Both kinds of casts keep one save order. For simulation orders the
 /// allocation stays here for its entire lifetime, including during final
 /// unit release. Legacy records are still destroyed by the game.
+/// Only the simulation fields of a warp cross a unit or media call. Presentation
+/// may have replaced either sound node while the active list was unlocked.
+pub(super) struct WarpStep<'a> {
+    pub(super) owner: &'a dyn GameWorld,
+    pub(super) class: &'a ClassSnapshot,
+    pub(super) handle: usize,
+    pub(super) capture: bool,
+    pub(super) fields: EeCalamityFields,
+    pub(super) links: EeCalamityLinks,
+    pub(super) tile: EeCalamityTile,
+    #[cfg(not(test))]
+    active: Option<(&'a Calamities, usize)>,
+}
+
+impl<'a> WarpStep<'a> {
+    fn read(
+        owner: &'a dyn GameWorld,
+        class: &'a ClassSnapshot,
+        handle: usize,
+        head: &CalamityHead,
+        capture: bool,
+    ) -> Self {
+        Self {
+            owner,
+            class,
+            handle,
+            capture,
+            fields: head.fields,
+            links: head.links,
+            tile: head.tail.mTilePlaceHolder1,
+            #[cfg(not(test))]
+            active: None,
+        }
+    }
+
+    fn write(&self, head: &mut CalamityHead) {
+        head.fields = self.fields;
+        head.links.mEffectHandle = self.links.mEffectHandle;
+        head.links.mTargetLocation = self.links.mTargetLocation;
+    }
+
+    /// Start publishes the pending record immediately after it returns.
+    /// A registered cast can be observed again during the next effect.
+    #[cfg(not(test))]
+    pub(super) fn commit(&self) {
+        if let Some((db, slot)) = self.active {
+            db.edit_order(slot, self.handle, |head| self.write(head));
+        }
+    }
+}
+
 #[derive(Debug)]
 struct ActiveRecord {
     handle: usize,
@@ -702,7 +765,7 @@ struct ActiveRecord {
 
 fn order_owns_media(kind: i32) -> bool {
     use super::calamity_update::kind;
-    matches!(kind, kind::CLOAKING | kind::MORALE | kind::LOGIC_BOMB | kind::DROP_OBJECT)
+    matches!(kind, kind::TIME_WARP | kind::CLOAKING | kind::MORALE | kind::LOGIC_BOMB | kind::DROP_OBJECT)
 }
 
 impl ClassSnapshot {
@@ -745,6 +808,16 @@ impl Calamities {
         edit(current.owned.as_deref_mut().expect("simulation-owned cast"));
     }
 
+    #[cfg(not(test))]
+    fn warp_step<'a>(&'a self, owner: &'a dyn GameWorld, class: &'a ClassSnapshot, slot: usize) -> WarpStep<'a> {
+        let list = self.active.read().unwrap();
+        let record = &list[slot];
+        let head = record.owned.as_deref().expect("simulation-owned warp");
+        let mut step = WarpStep::read(owner, class, record.handle, head, self.recording.active());
+        step.active = Some((self, slot));
+        step
+    }
+
     /// Teardown first stops the entire list, then releases each cast in
     /// insertion order. Sight removal runs while the caster is still retained.
     #[cfg(not(test))]
@@ -754,7 +827,13 @@ impl Calamities {
         if self.recording.active() {
             OrderObservation::Stopping { handle }.emit(owner);
         }
-        if kind == kind::CLOAKING {
+        if kind == kind::TIME_WARP {
+            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live warp class");
+            let mut step = self.warp_step(owner, &class, slot);
+            super::calamity_warp::stop(&mut step);
+            step.commit();
+            OrderMedia::StopSounds { handle }.emit(owner);
+        } else if kind == kind::CLOAKING {
             let caster = links.mCasterUnit as u64;
             super::calamity_cloak::remove(owner, caster);
             OrderMedia::StopPrimary { handle }.emit(owner);
@@ -959,7 +1038,12 @@ impl CalamityTick {
             }
             let timed = matches!(
                 kind,
-                kind::LINE_OF_SIGHT | kind::MORALE | kind::LOGIC_BOMB | kind::CLOAKING | kind::DROP_OBJECT
+                kind::TIME_WARP
+                    | kind::LINE_OF_SIGHT
+                    | kind::MORALE
+                    | kind::LOGIC_BOMB
+                    | kind::CLOAKING
+                    | kind::DROP_OBJECT
             );
             let class = (capture || timed)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
@@ -977,6 +1061,16 @@ impl CalamityTick {
                     kind::MORALE => {
                         self.update_morale(owner, handle, class, &mut fields, links);
                         false
+                    }
+                    kind::TIME_WARP => {
+                        if class.sounds[1] != 0 {
+                            OrderMedia::UpdateWarpSounds { handle }.emit(owner);
+                        }
+                        let mut step = self.db.warp_step(owner, class, slot);
+                        let dead = super::calamity_warp::update(&mut step, elapsed);
+                        step.commit();
+                        fields = step.fields;
+                        dead
                     }
                     kind::LOGIC_BOMB => self.update_bomb(owner, handle, class, &mut fields, &links),
                     _ => false,

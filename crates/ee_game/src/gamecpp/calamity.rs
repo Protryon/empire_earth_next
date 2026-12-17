@@ -66,7 +66,7 @@ mod k {
 }
 
 /// The CALW events (were ee/EETechCapture.h's `EECalamityCaptureOp`: the helper update 1 .. the destroyed effect 26).
-mod cap {
+pub(super) mod cap {
     pub(crate) const CAL_W_HELPER_UPDATE: i64 = 1;
     pub(crate) const CAL_W_UNITS_NEAR: i64 = 2;
     pub(crate) const CAL_W_TAKE_HIT: i64 = 3;
@@ -1303,11 +1303,7 @@ mod tests {
     #[test]
     fn the_class_steps_are_keyed_as_the_cpp_switch() {
         // ClassStep's `mClassEnum * 8 + index`: no two keys of the classes collide
-        let keys = [
-            kind::CAL_K_EARTHQUAKE * 8 + 1,
-            kind::CAL_K_HURRICANE * 8 + 1,
-            kind::CAL_K_AREA_EFFECT * 8 + 1,
-        ];
+        let keys = [kind::CAL_K_EARTHQUAKE * 8 + 1, kind::CAL_K_HURRICANE * 8 + 1, kind::CAL_K_AREA_EFFECT * 8 + 1];
         let mut sorted = keys.to_vec();
         sorted.sort();
         sorted.dedup();

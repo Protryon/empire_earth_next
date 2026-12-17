@@ -358,12 +358,16 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let cast = start.begin(&mut world).unwrap().bind_target(&mut world);
-        let mut fields = cast.head.fields;
-        let published = PublishedCast { start: cast.start, class: cast.class, handle: 51, helper_target: None };
-        published.initialize(&mut fields, None);
-        recording.commit(started, b"start");
-        assert_eq!(published.register(&db, &fields, false), None);
-        assert_eq!(db.active_count(), 0);
+        let fields = &mut cast.head.fields;
+        assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
+        assert!(fields.mHasTargetUnit);
+        assert_eq!(fields.mPlayerNumber, 0);
+        fields.mPlayerNumber = start.order.player;
+        db.add_active(71, 8);
+        let (handle, slot) = db.activate_order(cast.head, cast.class);
+        assert_eq!(slot, 1);
+        assert_eq!(db.last_active(kind::TIME_WARP), Some(handle));
+        assert_eq!(db.order(slot as usize).unwrap().2.mPlayerNumber, 4);
         start.finish(&db);
     });
     let calc = |class, created| {
@@ -383,7 +387,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
 #[test]
 fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     use crate::tech::calamity_update::kind;
-    use crate::world::{game_hooks::GameSession, outputs::Output, view_tests::FakeWorld, Player, Unit, WorldView};
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, WorldView};
     let mut w = crate::World::new();
     let mut header = FakeWorld::default();
     let mut player = Box::new(Player::new());
@@ -404,10 +408,10 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let db = w.shared.environment.calamities.clone();
     db.replace_classes(vec![Some(ClassSnapshot { handle: 17, kind: kind::TIME_WARP, ..Default::default() })]);
     let order = CastOrder { class: 0, caster: 0x0100_0001, target: CastTarget::Unit(0x0100_0002), player: 4 };
-    assert!(order.issue(&mut w).accepted());
-    let Some(Output::StartCalamity(start)) = w.take_outputs().unwrap().into_iter().next() else {
-        panic!("missing cast")
-    };
+    let admission = order.issue(&mut w);
+    assert!(admission.accepted());
+    let start = admission.pending.expect("warp starts in simulation");
+    assert!(w.take_outputs().is_none());
     let media = start.begin(&mut w).unwrap();
     assert_eq!((media.class, media.player), (17, w.player_handle(seat)));
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
@@ -416,7 +420,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     unit.rts.mTileY = 6;
     unit.unit.mHitPoints = 12;
     unit.unit.mComplexUnit = Some(target);
-    let cast = media.bind_target(&mut w);
+    let mut cast = media.bind_target(&mut w);
     assert_eq!((cast.head.tail.mTilePlaceHolder1.mX, cast.head.tail.mTilePlaceHolder1.mY), (5, 6));
     assert_eq!((cast.head.links.mTargetLocation.x, cast.head.links.mTargetLocation.y), (5., 6.));
     assert_eq!(w.units().holders(target), Some(2));
@@ -432,6 +436,30 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert_eq!(published.register(&db, &fields, true), Some(1));
     assert_eq!(db.last_active(kind::TIME_WARP), Some(72));
     start.finish(&db);
+}
+
+#[test]
+fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
+    use crate::world::game_hooks::TestOwner;
+    let owner = TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let class = ClassSnapshot { kind: crate::tech::calamity_update::kind::TIME_WARP, ..Default::default() };
+    let mut head = CalamityHead::empty();
+    head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 2, mY: 9 };
+    let mut step = WarpStep::read(&owner, &class, 1, &head, true);
+    assert_eq!(step.tile, head.tail.mTilePlaceHolder1);
+    assert_eq!(step.handle, 1);
+    assert!(step.capture);
+    head.links.mSound = 7;
+    head.links.mSecondarySound = 8;
+    step.fields.mBoolPlaceHolder1 = true;
+    step.links.mTargetLocation = Ge3DPoint::new(5., 8., 3.);
+    step.links.mEffectHandle.mValue = 94;
+    step.write(&mut head);
+    assert!(head.fields.mBoolPlaceHolder1);
+    assert_eq!(head.links.mEffectHandle.mValue, 94);
+    assert_eq!(head.links.mTargetLocation, step.links.mTargetLocation);
+    assert_eq!((head.links.mSound, head.links.mSecondarySound), (7, 8));
+    assert_eq!(head.tail.mTilePlaceHolder1, step.tile);
 }
 
 #[test]

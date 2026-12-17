@@ -393,6 +393,21 @@ impl ClassResources {
 pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim::tech::calamity_record::OrderMedia) {
     use ee_sim::tech::calamity_record::OrderMedia::*;
     match request {
+        WarpSound { handle, departing } => {
+            // Departure may fall back to the secondary sample, but always
+            // keeps its node in the primary slot. Arrival uses slot two.
+            let class = klass(class_of(handle));
+            let primary = class.mSound as P;
+            let sample = if departing && primary != 0 { primary } else { class.mSecondarySound as P };
+            play_node(handle, sample, [sample_volume(sample), 0., 1.], !departing);
+        }
+        UpdateWarpSounds { handle } => {
+            let sound = klass(class_of(handle)).mSecondarySound as P;
+            if sound != 0 {
+                calamity_class_update_sound(owner, handle, sound, -1., true);
+                calamity_class_update_sound(owner, handle, sound, -1., false);
+            }
+        }
         Load { class, player } => load_class_media(owner, class, player, true),
         StartSound { handle } => play_primary(handle, klass(class_of(handle)).mSound as P, None),
         StartAt { handle, at } => play_primary(handle, klass(class_of(handle)).mSound as P, Some((owner, at))),
@@ -811,9 +826,13 @@ pub(super) fn play_primary(handle: P, sound: P, position: Option<(&crate::sim_wo
     } else {
         [sample_volume(sound), 0.0, 1.0]
     };
+    play_node(handle, sound, params, false);
+}
+
+fn play_node(handle: P, sound: P, params: [f32; 3], secondary: bool) {
     let node = if sound == 0 { 0 } else { super::gameops_direct::so_play_node(sound, &[], &params) as P };
-    calamity_set_sound(handle, node, false);
-    let retained = *sound_slot(handle, false);
+    calamity_set_sound(handle, node, secondary);
+    let retained = *sound_slot(handle, secondary);
     if retained != 0 {
         super::gameops_direct::node_dereference(retained, &[], &[]);
     }
@@ -914,6 +933,9 @@ mod tests {
         let handle = std::ptr::from_mut(&mut record).expose_provenance();
         for request in [
             Load { class, player: 0 },
+            WarpSound { handle, departing: true },
+            WarpSound { handle, departing: false },
+            UpdateWarpSounds { handle },
             StartSound { handle },
             StartAt { handle, at: Ge3DPoint::new(4.0, 6.0, 2.0) },
             UpdateSound { handle, secondary: false },
