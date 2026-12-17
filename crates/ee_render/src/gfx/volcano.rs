@@ -274,8 +274,8 @@ pub fn build(
                         }
                         mesh.point(i as i64, p);
                     }
-                    mesh.triangle(polygon as i64, i1 as i64, i2 as i64, i4 as i64);
-                    mesh.triangle(next_polygon as i64, i2 as i64, i3 as i64, i4 as i64);
+                    mesh.triangle(polygon as i64, [i1, i2, i4].map(i64::from));
+                    mesh.triangle(next_polygon as i64, [i2, i3, i4].map(i64::from));
                     mesh.coord(i2 as i64, col_t * 0.5 + tex_u, row_t * 0.5 + tex_v);
                     mesh.coord(i3 as i64, c as f32 * SIXTH + tex_u, row_t * 0.5 + tex_v);
                     mesh.coord(i1 as i64, col_t * 0.5 + tex_u, next_v);

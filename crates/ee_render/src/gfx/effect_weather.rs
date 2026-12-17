@@ -101,9 +101,9 @@ fn vertex(x: f32, y: f32, z: f32, u: f32, v: f32) -> EeGfxMeshVertex {
     }
 }
 
-/// A triangle.
-fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
-    EeGfxMeshTriangle { set: 1, v: [a, b, c] }
+/// A triangle over vertices `v`.
+fn triangle(v: [u32; 3]) -> EeGfxMeshTriangle {
+    EeGfxMeshTriangle { set: 1, v }
 }
 
 /// The raindrop (`EEE3DRain::Virtual64`, 0xf7792): one triangle standing up, 0.04 wide and 0.6 long, light blue at
@@ -116,7 +116,7 @@ fn rain_model(x: &mut DrawList) -> EeGfxModel {
         vertex(RAIN_DROP_WIDTH * 0.5, 0.0, 0.0, 1.0, 1.0),
         vertex(0.0, 0.0, RAIN_DROP_LENGTH, 0.5, 0.0),
     ];
-    x.store_mesh(model, &v, &[triangle(0, 1, 2)]);
+    x.store_mesh(model, &v, &[triangle([0, 1, 2])]);
     x.material_ranges(model, 1, 3);
     x.model_material_opacity(model, RAIN_OPACITY);
     x.model_color(model, RAIN_COLOR);
@@ -138,7 +138,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
         vertex(w * 0.5, 0.0, 0.0, 1.0, 1.0),
         vertex(w * -0.5, 0.0, 0.0, 0.0, 1.0),
     ];
-    x.store_mesh(model, &v, &[triangle(0, 1, 2), triangle(0, 2, 3)]);
+    x.store_mesh(model, &v, &[triangle([0, 1, 2]), triangle([0, 2, 3])]);
     x.material_ranges(model, 2, 4);
     x.model_material_opacity(model, SNOW_OPACITY);
     x.model_texture(model, texture);
