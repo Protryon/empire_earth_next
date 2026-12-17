@@ -408,6 +408,38 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
 }
 
 #[test]
+fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
+    for (goal, found) in [(0, false), (77, false), (77, true)] {
+        let mut h = Mock::default()
+            .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
+            .answer(Trace::CommandType, 0, 0, ACTION_WAIT_FOR_OPEN_POSITION)
+            .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
+            .answer(Trace::GatherGoal, 0, 0, goal)
+            .answer(Trace::FindGatherSpot, goal as u64, 0, i64::from(found));
+        assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, true));
+        assert_eq!(h.count(Trace::FindGatherSpot), usize::from(goal != 0));
+        assert_eq!(h.asked(Trace::StartAction, 0, ACTION_MOVE_TO_WAITING_AREA), found);
+        assert_eq!(h.count(Trace::ActionChanged), usize::from(found));
+        assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
+    }
+}
+
+#[test]
+fn waiting_worker_does_not_dispatch_a_recycled_goal() {
+    let mut world = crate::World::new();
+    let kind = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
+    let gather = world.goals_mut().alloc(kind, false, 0);
+    let mut worker = Box::new(crate::world::Unit::new(true));
+    worker.complex.mGoalState = Some(gather);
+    let (_, unit) = world.units_mut().insert(worker, true);
+    let actor = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    assert!(actor.resolve(&world).gather().is_some());
+    world.goals_mut().remove(gather);
+    world.goals_mut().alloc(kind, false, 1);
+    assert!(actor.resolve(&world).gather().is_none());
+}
+
+#[test]
 fn is_next_to_tile_searches_the_ring_then_the_corners() {
     let mut h = Mock::default().answer(Trace::Read(Query::TileX), 0, 0, 5).answer(Trace::Read(Query::TileY), 0, 0, 5);
     // (the rings are the view's: the mock's are empty)

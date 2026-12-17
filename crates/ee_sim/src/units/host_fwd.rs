@@ -12,7 +12,6 @@ use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
-use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit_in;
 use crate::units::uc_body::UnitEdit;
 
@@ -207,17 +206,6 @@ pub(crate) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
     if let Some(ui) = owner.ui.current() {
         ui.icon_bar_once();
     }
-}
-
-fn current_order(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, kind: K) -> u64 {
-    super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-        let goal = target.current_goal();
-        if goal.is_kind(kind) {
-            goal.handle
-        } else {
-            0
-        }
-    })
 }
 
 use crate::unit_ids::EEUnitGoalKind as K;
@@ -502,17 +490,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             false,
         );
     }
-    fn new_location_goal(&mut self, point: [f32; 2]) -> u64 {
-        goal_calls::goal_new_location_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            false,
-            crate::units::location::EeUnitsLocationGoal {
-                location: [point[0], point[1], 0.],
-                forced_move: true,
-                ..Default::default()
-            },
-        )
-    }
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
         let (old, new) = replacement;
         goal_calls::goal_call3_in(
@@ -605,17 +582,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
-    }
-    fn gather_goal(&mut self, unit: u64) -> u64 {
-        current_order(crate::units::cu_body::CuHost::world_owner(self), unit, K::kGoalGather)
-    }
-    fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool {
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            goal,
-            crate::units::rust_goal::GoalAction::GatherFindSpot,
-            (unit, 0),
-        ) != 0
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)

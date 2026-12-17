@@ -145,6 +145,7 @@ pub trait UnitProperties {
     fn cargo_removed(&mut self, unit: u64, cargo: u64);
     #[cfg(test)]
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
+    #[cfg(test)]
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     #[cfg(test)]
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));
@@ -385,6 +386,7 @@ pub trait UnitActions {
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
+    #[cfg(test)]
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
@@ -438,7 +440,9 @@ pub trait UnitActions {
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     #[cfg(test)]
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
+    #[cfg(test)]
     fn gather_goal(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     #[cfg(test)]
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
@@ -810,8 +814,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
 
     /// `square_ring` or `ring_corners` around `unit`'s footprint.
-    #[cfg(not(test))]
-    fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>);
     #[cfg(test)]
     fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
         let op = if corners {
@@ -2367,25 +2369,6 @@ pub mod game {
 
         fn line_from_blocked(&mut self, units: [u64; 2]) -> bool {
             crate::units::uu_line::line_blocked_for(self.world_owner(), units[1], units[0])
-        }
-
-        fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
-            let (recording, (x, y, size)) = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.world_owner(), |target| {
-                    let bounds = target
-                        .unit()
-                        .and_then(|u| {
-                            let cls = target.world.class(u.unit.mUnitClass?)?;
-                            Some((u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
-                        })
-                        .unwrap_or_default();
-                    (target.world.shared.recording.clone(), bounds)
-                });
-            *out = if corners {
-                crate::units::uu_ffi::ring_corners(self.world_owner(), 0, x, y, size, size, true)
-            } else {
-                crate::units::uu_ffi::square_ring(&recording, x, y, size, size, true)
-            };
         }
     }
 

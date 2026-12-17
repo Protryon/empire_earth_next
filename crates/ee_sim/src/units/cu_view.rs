@@ -145,10 +145,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn unit_start_action(&mut self, other: u64, action: i64) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64);
     }
-    fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
-        let (x, y) = tile;
-        crate::units::uu_ffi::can_stand_on_in(self.world_owner(), [x as i32, y as i32], unit)
-    }
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
         crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
     }
