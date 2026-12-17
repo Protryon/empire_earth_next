@@ -750,7 +750,11 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
 }
 
 fn test_services(owner: &dyn GameWorld) -> PathServices<'_> {
-    PathServices { owner, recording: owner.inspect(|w| w.shared.recording.clone()), closest_tile: unexpected_tile }
+    PathServices {
+        owner,
+        recording: owner.inspect(|w| w.shared.recording.clone()),
+        closest_tile: Some(unexpected_tile),
+    }
 }
 
 #[test]
