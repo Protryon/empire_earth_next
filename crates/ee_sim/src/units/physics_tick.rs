@@ -400,7 +400,8 @@ mod tests {
         let mut replacement = crate::World::new();
         let receiver = world.shared.clone();
         for debt in [0, 3] {
-            let step = receiver.clock.update(|saved| crate::netmsg::batch::TickAdvance::admit(saved, debt));
+            let tick = receiver.clock.saved().mCurrentTick;
+            receiver.clock.update(|saved| crate::netmsg::batch::TickAdvance::admit(saved, debt));
             // A timer callback changes the multiplier and may replace the session.
             receiver.clock.set_rate(16, 0.5);
             replacement.admit_timer_rate(&receiver, 16, 1.5);
@@ -410,8 +411,8 @@ mod tests {
             let saved = receiver.clock.saved();
             assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
             assert_eq!(saved.mTickTime, 93.75);
-            assert_eq!(saved.mTicksToProcess, step.ticks_to_process);
-            assert_eq!(saved.mCurrentTick, step.current_tick);
+            assert_eq!(saved.mTicksToProcess, u32::from(debt));
+            assert_eq!(saved.mCurrentTick, tick.wrapping_add(u32::from(debt)));
             assert_eq!(receiver.clock.standalone_speed(), None);
         }
     }
