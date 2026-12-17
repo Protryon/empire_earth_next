@@ -4,6 +4,29 @@ Static trace of `3a2b559f78` for the [deterministic engine plan](ee-sim-determin
 
 Paths below start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Line numbers in the dispatch column refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L638) at the audited revision. These are code paths, with no runtime comparison or claim of observed checksum drift.
 
+## Changes to recheck in round 129
+
+The tables below describe the original audit revision. The following changes
+affect what a standalone runner must still supply.
+
+* `9e586d49dd` adds `ObserveCalamity` for capture. Special attack and
+  special location orders register before observation. Other classes still
+  require the synchronous `StartCalamity` transition. Check cast rejection,
+  event order and destruction with recording enabled and disabled.
+* `ab512e45f9` makes `GroupMarker` carry the decided placement and queue
+  index. Stale attachments use a generation check. Compare goal state with
+  delayed delivery and no consumer.
+* `5de1e0e348` replaces the zoom check with a 3,000 ms scenario deadline.
+  A headless run that previously saw neutral zoom immediately can now exit
+  later. Treat changed scenario digests as a compatibility failure to
+  investigate. The pending exit is still transient across legacy saves.
+* `bb2df0c7a0` preserves storm geometry through graphics filtering.
+  Verify both an absent visual and an invalid original archive. Only the
+  latter should fail restoration.
+* `fbf43f5f1a` keys AI response delivery by tick and request. Playback still
+  needs the same recorded input stream. The HUD dialog and farm replant paths
+  below remain open.
+
 ## Delivery and reentry
 
 [WorldAccess::ready_outputs](../../crates/ee_sim/src/world/game_hooks.rs#L429) and [WorldCell::defer_outputs](../../crates/ee_game/src/sim_world.rs#L570) determine delivery. An update commits and releases its world borrow before dispatch. A handler may borrow the same world again and publish further outputs. A nested batch can therefore run before the next item in the original batch. Preserve that ordering when moving work across the boundary.
