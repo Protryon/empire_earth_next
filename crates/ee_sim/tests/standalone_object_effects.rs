@@ -765,6 +765,67 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
 }
 
 #[test]
+fn instant_facing_uses_the_installed_mesh_without_allocating_a_goal() {
+    use ee_sim::{ids::ClassId, unit_ids::EEUnitCategory::kUnitCategorySubmergedNaval};
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    s.owner.update(|world| {
+        world.upgrade_mut(stats).unwrap().fields.mMaxAngularVelocity = 1.;
+        let class = world.class_mut(ClassId::new(3)).unwrap();
+        class.fields.mCategory = kUnitCategorySubmergedNaval as u32;
+        class.fields.mPitchesWithTerrain = true;
+        let root = world.units_mut().get_mut(s.key).unwrap();
+        root.rts.mTileX = 3;
+        root.rts.mTileY = 4;
+        let pose = &mut root.physical_model.location.m;
+        *pose = ee_base::math::types::GeTransformation::IDENTITY.m;
+        pose[0][3] = 3.5;
+        pose[1][3] = 4.5;
+        pose[2][3] = 7.;
+    });
+    let id = s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 11,
+        mAttributeAmount: 90,
+        mUsesPercent: true,
+        ..Default::default()
+    });
+    let turn = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let rejected = Err(EffectError::Unsupported { kind: 1, action: 11 });
+    assert_eq!(turn(&mut s), rejected);
+    s.owner.update(|world| {
+        install_task_map(world);
+        let terrain = &mut world.map_mut().unwrap().terrain;
+        for y in 4..=5 {
+            for x in 2..=5 {
+                terrain.set_z(x, y, 0.25 * x as f32);
+            }
+        }
+        // Reject a stale position before the turn could move the unit.
+        world.units_mut().get_mut(s.key).unwrap().rts.mTileX = 2;
+    });
+    assert_eq!(turn(&mut s), rejected);
+    s.owner.update(|world| {
+        let root = world.units_mut().get_mut(s.key).unwrap();
+        assert_eq!(root.physical_model.location.m[0][0], 1.);
+        assert_eq!(root.physical_model.location.m[2][3], 7.);
+        root.rts.mTileX = 3;
+    });
+    turn(&mut s).unwrap();
+    s.owner.inspect(|world| {
+        assert!(WorldView::from_world(world).is_none());
+        let unit = world.units().get(s.key).unwrap();
+        assert!(unit.owned_goal_queue(0).is_none());
+        assert!(unit.complex.mGoalState.is_none());
+        let pose = &unit.physical_model.location.m;
+        assert_eq!((pose[0][3], pose[1][3], pose[2][3]), (3.5, 4.5, 0.875));
+        assert!(pose[0][0].abs() < 1e-5 && pose[1][0] > 0.99);
+        assert!(pose[2][1].abs() > 0.1, "turn should pitch with the terrain");
+    });
+}
+
+#[test]
 fn gradual_facing_queues_a_turn_at_the_current_position() {
     let mut s = Session::new();
     let stats = install_upgrades(&s);
