@@ -715,6 +715,23 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
         upgrades.resize(32, 0);
         upgrades[31] = upgrade;
     });
+    assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+    s.owner.update(|world| {
+        let tree = world.tech_mut().new_tree();
+        world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let citizen = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, citizen);
+        world.player_mut(slot).unwrap().rts.mNextUniqueID = 5;
+    });
+    assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        assert_eq!(world.unit_count(), 1);
+        world.player_mut(slot).unwrap().rts.mNextUniqueID = 6;
+    });
     apply(&mut s, create).unwrap();
     let saved = SavedUnitId::from_parts(slot, 6).raw();
     s.owner.inspect(|world| {
