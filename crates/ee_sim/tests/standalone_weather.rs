@@ -11,6 +11,10 @@ mod climate;
 use climate::install_terrain;
 use ee_sim::World;
 
+fn set_weather(store: &WorldStore, enabled: bool) -> Option<ee_sim::world::environment::WeatherProjection> {
+    store.update(|w| w.storms.set_weather(enabled)).map(|pending| pending.finish(store))
+}
+
 struct Session {
     store: WorldStore,
 }
@@ -288,8 +292,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
 fn disabling_weather_retires_only_installed_storms_and_blocks_scheduling() {
     let scene = Session::new();
     let shared = scene.store.shared();
-    let env = &shared.environment;
-    assert!(env.set_weather(&scene.store, true).is_none());
+    assert!(set_weather(&scene.store, true).is_none());
     scene.store.update(|world| {
         world.storms.install_manager(1);
         for (manager, handle) in [(1, 11), (1, 12), (2, 21)] {
@@ -299,19 +302,19 @@ fn disabling_weather_retires_only_installed_storms_and_blocks_scheduling() {
         }
         assert!(world.storms.in_snow([2, 3]));
     });
-    let change = env.set_weather(&scene.store, false).unwrap();
+    let change = set_weather(&scene.store, false).unwrap();
     assert_eq!(change.manager, 1);
     assert!(!change.enabled);
     assert_eq!(change.removed, [12, 11]);
     assert!(!scene.store.inspect(|world| world.storms.in_snow([2, 3])));
     assert_eq!(scene.store.inspect(|world| world.storms.storm_handles(2)), [21]);
-    assert!(env.set_weather(&scene.store, false).is_none());
+    assert!(set_weather(&scene.store, false).is_none());
     let mut schedule = StormSchedule { interval: 100, max_storms: 1, ..Default::default() };
     shared.random.set_seed(17);
     assert!(scene.advance(1, 50, &mut schedule).is_empty());
     assert_eq!(shared.random.seed(), 17);
     assert_eq!(schedule.next_step, 0);
-    let change = env.set_weather(&scene.store, true).unwrap();
+    let change = set_weather(&scene.store, true).unwrap();
     assert!(change.enabled && change.removed.is_empty());
     scene.store.update(|world| {
         assert_eq!(world.storms.enabled_manager(), Some(1));
@@ -319,7 +322,7 @@ fn disabling_weather_retires_only_installed_storms_and_blocks_scheduling() {
         assert_eq!(world.storms.enabled_manager(), None);
         world.storms.uninstall_manager(1);
     });
-    assert_eq!(env.set_weather(&scene.store, true).unwrap().manager, 2);
+    assert_eq!(set_weather(&scene.store, true).unwrap().manager, 2);
     assert!(scene.store.inspect(|world| world.storms.in_snow([2, 3])));
 }
 
@@ -330,7 +333,7 @@ fn weather_uses_only_the_manager_installed_on_each_world() {
     assert_eq!(rain.store.inspect(|world| world.storms.enabled_manager()), None);
     rain.store.update(|world| world.storms.install_manager(1));
     dry.store.update(|world| world.storms.install_manager(1));
-    dry.store.shared().environment.set_weather(&dry.store, false).unwrap();
+    set_weather(&dry.store, false).unwrap();
     assert_eq!(rain.store.inspect(|world| world.storms.enabled_manager()), Some(1));
     assert_eq!(dry.store.inspect(|world| world.storms.enabled_manager()), None);
 }
@@ -594,9 +597,8 @@ mod offline_weather {
     #[test]
     fn disabled_weather_keeps_its_deadline_until_the_first_enabled_tick() {
         let mut replay = Replay::start();
-        let env = replay.store.shared().environment.clone();
         let schedule = replay.schedule();
-        let retired = env.set_weather(replay.store.as_ref(), false).unwrap();
+        let retired = set_weather(replay.store.as_ref(), false).unwrap();
         assert_eq!(retired.removed, [2, 1]);
         for _ in 0..3 {
             let result = replay.tick().unwrap();
@@ -604,7 +606,7 @@ mod offline_weather {
             assert_eq!(result.weather.environment_ms, None);
             assert_eq!(replay.schedule(), schedule);
         }
-        env.set_weather(replay.store.as_ref(), true).unwrap();
+        set_weather(replay.store.as_ref(), true).unwrap();
         let result = replay.tick().unwrap();
         assert_eq!(result.weather.environment_ms, Some(2000));
         assert!(result.storms.unwrap().changes.is_empty());

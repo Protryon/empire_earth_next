@@ -222,9 +222,9 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     }
 
     fn set_ambient_weather(&mut self, enabled: bool) {
-        let session = self.scene.session();
-        if let Some(change) = session.shared.environment.set_weather(session.owner, enabled) {
-            crate::world::outputs::MediaRequest::scenario_weather(change).submit(session.owner);
+        let owner = self.scene.owner();
+        if let Some(change) = self.scene.edit(|edit| edit.change_weather(enabled, owner)) {
+            crate::world::outputs::MediaRequest::scenario_weather(change.finish(owner)).submit(owner);
         }
     }
 }

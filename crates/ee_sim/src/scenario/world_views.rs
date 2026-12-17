@@ -102,6 +102,20 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
+    pub(super) fn change_weather(
+        self,
+        enabled: bool,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) -> Option<crate::world::environment::WeatherChange> {
+        let change = self.world.storms.set_weather(enabled)?;
+        if change.needs_cancellation() {
+            return Some(change);
+        }
+        crate::world::outputs::MediaRequest::scenario_weather(change.finish(owner)).queue(self.world);
+        None
+    }
+
+    #[cfg(not(test))]
     pub(super) fn population_limit(self, slot: i32, rules: Option<crate::units::player_econ::PopulationRules>) -> i32 {
         use crate::cp::player_game::PopulationSeat;
         let seat = if self.offline.is_some() {

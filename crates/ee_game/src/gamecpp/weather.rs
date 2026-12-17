@@ -295,8 +295,9 @@ pub(super) fn save(world: &dyn GameWorld, m: P, f: Pf) -> i32 {
 }
 
 pub(super) fn set_weather(world: &dyn ee_sim::world::game_hooks::GameWorld, manager: P, enabled: bool) {
-    let env = owner(manager).expect("live weather manager");
-    if let Some(change) = env.set_weather(world, enabled) {
+    assert_ne!(manager, 0, "live weather manager");
+    if let Some(pending) = world.update(|w| w.storms.set_weather(enabled)) {
+        let change = pending.finish(world);
         assert_eq!(change.manager, manager);
         project_weather(change);
     }

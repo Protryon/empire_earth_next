@@ -100,21 +100,24 @@ impl Storms {
     }
 }
 
-impl Environment {
-    /// Retire only installed storms. Cancellation may reenter the world,
-    /// so transfer the requests before running any path operations.
-    pub fn set_weather(&self, owner: &dyn GameWorld, enabled: bool) -> Option<WeatherProjection> {
-        let (manager, retired) = owner.update(|world| {
-            let storms = &mut world.storms;
-            let manager = storms.current;
-            if manager == 0 || storms.enabled == enabled {
-                return None;
-            }
-            storms.enabled = enabled;
-            let retired = if enabled { Vec::new() } else { storms.managers.remove(&manager).unwrap_or_default() };
-            Some((manager, retired))
-        })?;
-        let removed = retired
+/// Pending route cancellations own the retired storms until the caller
+/// releases the arena. Their visuals stay alive until cancellation finishes.
+#[must_use]
+pub struct WeatherChange {
+    manager: usize,
+    enabled: bool,
+    retired: Vec<StormEntry>,
+}
+
+impl WeatherChange {
+    #[cfg(not(test))]
+    pub(crate) fn needs_cancellation(&self) -> bool {
+        self.retired.iter().any(|entry| entry.state.request != 0)
+    }
+
+    pub fn finish(self, owner: &dyn GameWorld) -> WeatherProjection {
+        let removed = self
+            .retired
             .into_iter()
             .rev()
             .map(|mut storm| {
@@ -122,11 +125,23 @@ impl Environment {
                 storm.handle
             })
             .collect();
-        Some(WeatherProjection { manager, enabled, removed })
+        WeatherProjection { manager: self.manager, enabled: self.enabled, removed }
     }
 }
 
 impl Storms {
+    /// Detach only the active manager's storms. Staged managers retain
+    /// their paths and visuals even when the current game disables weather.
+    pub fn set_weather(&mut self, enabled: bool) -> Option<WeatherChange> {
+        let manager = self.current;
+        if manager == 0 || self.enabled == enabled {
+            return None;
+        }
+        self.enabled = enabled;
+        let retired = if enabled { Vec::new() } else { self.managers.remove(&manager).unwrap_or_default() };
+        Some(WeatherChange { manager, enabled, retired })
+    }
+
     /// Deleting a staged save or an old manager after replacement must
     /// leave the currently installed manager intact.
     pub fn uninstall_manager(&mut self, manager: usize) {
@@ -407,14 +422,14 @@ fn shared_assets_do_not_share_installed_or_staged_storms() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
     second.shared = first.shared.clone();
-    let env = first.shared.environment.clone();
     for (world, handle) in [(&mut first, 11), (&mut second, 22)] {
         world.storms.install_manager(1);
         world.storms.add_state(1, handle, StormState::default());
         world.storms.add_state(2, handle + 1, StormState::default());
     }
+    let pending = first.storms.set_weather(false).unwrap();
     let owner = TestOwner(std::sync::Mutex::new(first));
-    let retired = env.set_weather(&owner, false).unwrap();
+    let retired = pending.finish(&owner);
     assert_eq!(retired.removed, [11]);
     let first = owner.0.lock().unwrap();
     assert_eq!(first.storms.enabled_manager(), None);
