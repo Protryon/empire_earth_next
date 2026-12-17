@@ -382,6 +382,16 @@ impl AttackTarget {
     }
 }
 
+/// A location callback is needed only for turns without a direct target
+/// and for melee pushes against another attacker.
+#[derive(Clone, Copy)]
+pub enum MotionAim {
+    Inspect,
+    Turn { with_tile: bool, calamity: bool },
+    Melee,
+    AfterClear,
+}
+
 /// One goal generation supplies both the kind and its linked target.
 /// Location handlers that can reenter still run after the read.
 #[derive(Clone, Copy, Default)]
@@ -391,13 +401,44 @@ pub struct MotionGoal {
     pub heal: Option<Ge3DPoint>,
     pub facing: Option<(f32, f32)>,
     pub work_target: u64,
+    pub location: Ge3DPoint,
+    pub wood: bool,
 }
 
 impl MotionGoal {
-    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+    pub(super) fn location_action(&self, aim: MotionAim) -> Option<super::rust_goal::GoalAction> {
+        use super::rust_goal::GoalAction;
+        match aim {
+            MotionAim::Turn { with_tile, calamity } => {
+                if self.attack.unit != 0 && (self.attack.complex || with_tile) {
+                    None
+                } else if calamity && self.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
+                    Some(GoalAction::CalamityTargetLocation)
+                } else {
+                    self.heal.is_none().then_some(GoalAction::Location)
+                }
+            }
+            MotionAim::Melee if self.kind == GOAL_ATTACK_UNIT => Some(GoalAction::Location),
+            _ => None,
+        }
+    }
+
+    pub(super) fn read(
+        target: super::unit_queries::Target<'_>,
+        aim: MotionAim,
+    ) -> (Self, Option<super::goal_obj::GoalCall>) {
+        let link = target.current_goal();
+        let mut goal = Self::linked(&target, &link);
+        if matches!(aim, MotionAim::AfterClear) && goal.kind == GOAL_GATHER && goal.work_target != 0 {
+            goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
+                .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
+        }
+        let call = goal.location_action(aim).filter(|_| link.handle != 0).map(|action| link.prepare(action));
+        (goal, call)
+    }
+    fn linked(target: &super::unit_queries::Target<'_>, goal: &super::goal_obj::GoalLink<'_>) -> Self {
         use crate::unit_ids::EEUnitGoalKind;
         use crate::world::GoalKind;
-        let goal = target.current_goal();
         let Some(record) = goal.record else { return Self::default() };
         let mut out = Self { kind: record.kind, ..Self::default() };
         match &record.state {
@@ -602,8 +643,8 @@ pub trait PmHost {
     fn set_location(&mut self, obj: u64, t: &GeTransformation);
     /// `SetLocation(point, true)`
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint);
-    /// `SetLocationXY(x, y, true)`
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32);
+    /// Move past tile/contact callbacks, then update the pose and collision state together.
+    fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult;
     /// `EEUpdateUnitTile(&t, unit, ...)`
     fn update_tile(&mut self, obj: u64, t: &GeTransformation);
     /// `mPhysicalModel.SetScale(s)`
@@ -665,15 +706,11 @@ pub trait PmHost {
     fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
-    /// Recheck the selected graphic after a shuffle callback before advancing collision time.
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint>;
     fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64;
-    fn motion_goal(&mut self, obj: u64) -> MotionGoal;
-    /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint;
-    fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint;
-    /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
-    fn resource_type(&mut self, unit: u64) -> u32;
+    fn sample_goal(&mut self, obj: u64, aim: MotionAim) -> MotionGoal;
+    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+        self.sample_goal(obj, MotionAim::Inspect)
+    }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
@@ -1606,6 +1643,62 @@ pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, limit: PushLimit) -> crat
 
 // ---- the base model's bodies
 
+#[derive(Clone, Copy)]
+pub enum PushKind {
+    Base { time: f32, past_move: bool, on_ground: bool },
+    Helicopter,
+    Submerged,
+}
+
+#[derive(Clone, Copy)]
+pub struct PushMove {
+    pub xy: [f32; 2],
+    pub elapsed: f32,
+    pub kind: PushKind,
+}
+
+#[derive(Default)]
+pub struct PushResult {
+    pub point: Option<Ge3DPoint>,
+    pub stopped: bool,
+}
+
+#[derive(PartialEq, Debug)]
+pub(super) enum PushAnimation {
+    StartShuffle,
+    Stopped,
+    Continue,
+}
+
+impl PushMove {
+    pub(super) fn apply(self, cx: &mut EeUnitsComplexUnitFields, idle: bool, inner_sphere: f32) -> PushAnimation {
+        let radius = match self.kind {
+            PushKind::Helicopter => inner_sphere,
+            _ => cx.mCollisionRadius,
+        };
+        if cx.mCurrentPhysicsAction == 5 && radius >= MINIMUM_SPEED {
+            cx.mAngularVelocity = GeOrientation::default();
+        }
+        let PushKind::Base { time, past_move, .. } = self.kind else {
+            cx.mCollisionResolutionCount += self.elapsed;
+            return PushAnimation::Continue;
+        };
+        cx.mCollisionResolutionCount = time;
+        if !matches!(cx.mCurrentPhysicsAction, 0 | 5) {
+            if !past_move {
+                return PushAnimation::Stopped;
+            }
+            if idle && matches!(cx.mAnimation, 0 | 7 | 8) {
+                return PushAnimation::StartShuffle;
+            }
+            if cx.mAnimation == 0xd && cx.mIsAnimationPaused {
+                cx.mIsAnimationPaused = false;
+            }
+        }
+        PushAnimation::Continue
+    }
+}
+
 pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>, elapsed: f32) {
     if let Some(time) = frame {
         cx.mIsAnimationPaused = false;
@@ -1615,6 +1708,39 @@ pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>,
 }
 
 impl super::step::UnitStep<'_> {
+    /// Return None only when an animation change is needed. After that
+    /// callback, resume from the new model without resetting the timer.
+    #[cfg(not(test))]
+    pub(super) fn apply_push(&mut self, push: PushMove, shuffled: bool) -> Option<PushResult> {
+        let mut stopped = false;
+        if !shuffled {
+            if let Some((row, class)) = super::rec::unit_and_class_in(self.world, self.handle) {
+                let action = row.complex.mCurrentPhysicsAction;
+                let idle = matches!(push.kind, PushKind::Base { past_move: true, .. })
+                    && !matches!(action, 0 | 5)
+                    && crate::world::UnitView::from_world_handle(self.world, self.handle)
+                        .is_some_and(|v| v.command_type() == ACTION_IDLE);
+                let sphere = class.map_or(0., |c| c.fields.mInnerCollisionSphere);
+                let row = self.world.units_mut().get_by_handle_mut(self.handle).expect("resolved pushed unit");
+                match push.apply(&mut row.complex, idle, sphere) {
+                    PushAnimation::StartShuffle => return None,
+                    PushAnimation::Stopped => stopped = true,
+                    PushAnimation::Continue => {}
+                }
+            }
+        }
+        let point = match push.kind {
+            PushKind::Base { on_ground, .. } => self
+                .finish_push(shuffled, push.elapsed, on_ground)
+                .filter(|_| !super::pm_host::is_swimming_in(self.world, self.handle)),
+            PushKind::Submerged => {
+                self.key.and_then(|id| self.world.units().get(id)).map(|row| position(&row.physical_model.location))
+            }
+            PushKind::Helicopter => None,
+        };
+        Some(PushResult { point, stopped })
+    }
+
     pub(super) fn finish_push(&mut self, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
         let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
@@ -1634,7 +1760,7 @@ impl super::step::UnitStep<'_> {
 /// `EEPhysicsModel::Move` (`on_ground`; `MoveByPush(unit, false)` is EEPMNaval's and EEPMSpaceship's copy): the
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
-    let mut stopped = false;
+    let stopped;
     let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
@@ -1655,31 +1781,16 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
             if (tx != tile_x || ty != tile_y) && time == 0.0 && delay != 0.0 {
                 time = c.t.tick_time + delay;
             }
-            c.h.set_location_xy(u.obj, p.x, p.y);
-            let mut action = 0;
-            let mut animation = 0;
-            write_cx(c, u, |cx| {
-                cx.mCollisionResolutionCount = time;
-                action = cx.mCurrentPhysicsAction;
-                animation = cx.mAnimation;
-                if action == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
-                    cx.mAngularVelocity = GeOrientation::default();
-                }
-            });
-            let mut started_shuffle = false;
-            if action != 5 && action != 0 {
-                if p.past_move != 0 {
-                    if c.h.command_type(u.obj) == ACTION_IDLE && (animation == 0 || animation == 7 || animation == 8) {
-                        c.h.set_animation(u.obj, 0xd, -1, true);
-                        started_shuffle = true;
-                    } else if rd!(c, u, mAnimation) == 0xd && rb!(c, u, mIsAnimationPaused) {
-                        wr!(c, u, mIsAnimationPaused, false);
-                    }
-                } else {
-                    stopped = true;
-                }
-            }
-            if let Some(at) = c.h.finish_push(u.obj, started_shuffle, c.t.tick_time, on_ground) {
+            let result = c.h.push_to(
+                u.obj,
+                PushMove {
+                    xy: [p.x, p.y],
+                    elapsed: c.t.tick_time,
+                    kind: PushKind::Base { time, past_move: p.past_move != 0, on_ground },
+                },
+            );
+            stopped = result.stopped;
+            if let Some(at) = result.point {
                 c.h.place_on_ground(u.obj, at);
             }
             c.h.refresh_transformation(u.obj);
@@ -1962,12 +2073,7 @@ pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
     if rd!(c, u, mCollisionState) != 0 {
         wr!(c, u, mCollisionState, 0);
     }
-    let mut wood = false;
-    let goal = c.h.motion_goal(u.obj);
-    if goal.kind == GOAL_GATHER {
-        let resource = goal.work_target;
-        wood = resource != 0 && c.h.resource_type(resource) == RESOURCE_WOOD;
-    }
+    let wood = c.h.sample_goal(u.obj, MotionAim::AfterClear).wood;
     c.h.start_action(u.obj, if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 });
     c.h.action_changed(u.obj);
 }
@@ -2015,15 +2121,16 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
         }
     }
     if !(other_radius > radius) && other.max_velocity > 0.0 {
-        if other_radius == radius
+        let melee = other_radius == radius
             && own.melee
             && friendly
             && rd!(c, u, mVelocity) > 0.0
             && rd!(c, o, mReloadTimer) != 0
-            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT
-            && c.h.motion_goal(u.obj).kind == GOAL_ATTACK_UNIT
+            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT;
+        if let Some(goal) =
+            melee.then(|| c.h.sample_goal(u.obj, MotionAim::Melee)).filter(|g| g.kind == GOAL_ATTACK_UNIT)
         {
-            let goal = c.h.goal_location(u.obj);
+            let goal = goal.location;
             let location = c.h.location(u.obj);
             let here = position(&location);
             if here.distance_to_squared(goal) < radius + radius + 4.0 {

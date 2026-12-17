@@ -223,16 +223,7 @@ pub(crate) fn heli_move(c: &mut Ctx, u: EeUnitsPmUnit) {
         let ty = floor(p.y);
         let tx = floor(p.x);
         if c.h.can_stand_on(u.obj, tx, ty) {
-            c.h.set_location_xy(u.obj, p.x, p.y);
-            let reset =
-                rd!(c, u, mCurrentPhysicsAction) == 5 && c.h.class(u.obj).inner_collision_sphere >= MINIMUM_SPEED;
-            let elapsed = c.t.tick_time;
-            write_cx(c, u, |cx| {
-                if reset {
-                    cx.mAngularVelocity = GeOrientation::default();
-                }
-                cx.mCollisionResolutionCount += elapsed;
-            });
+            c.h.push_to(u.obj, PushMove { xy: [p.x, p.y], elapsed: c.t.tick_time, kind: PushKind::Helicopter });
         }
     }
     clear_push(c, u);

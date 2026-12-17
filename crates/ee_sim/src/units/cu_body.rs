@@ -347,6 +347,7 @@ pub trait UnitServices {
     fn hero_count(&mut self, unit: u64) -> i32;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
@@ -441,6 +442,7 @@ pub trait UnitActions {
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     #[cfg(test)]
     fn is_space_map(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn report_unload_failure(&mut self, unit: u64, transport: bool);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     #[cfg(test)]

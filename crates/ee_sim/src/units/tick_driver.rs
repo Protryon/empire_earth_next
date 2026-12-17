@@ -269,6 +269,21 @@ impl<'a> PlayerUpdate<'a> {
 }
 
 impl<'a> AfterUnits<'a> {
+    /// Sample the admitted simulation after unit notifications. The renderer
+    /// adds the viewer, display speeds and wind to this same clock sample.
+    pub fn effect_tick(&self) -> crate::world::effect_store::EffectTick {
+        let clock = self.0.session.clock.saved();
+        crate::world::effect_store::EffectTick {
+            tick_seconds: clock.mTickSeconds,
+            tick_time: clock.mTickTime,
+            game_time_bits: clock.mGameTime as u32,
+            game_time: i64::from(clock.mGameTime),
+            game_clock: clock.mGameClock,
+            game_over: clock.mGameOver,
+            ..Default::default()
+        }
+    }
+
     pub fn after_effects(self) -> CalamityPhase<'a> {
         let elapsed = self.0.timing.elapsed();
         let casts = CalamityTick::begin(&self.0.session.environment.calamities, elapsed);

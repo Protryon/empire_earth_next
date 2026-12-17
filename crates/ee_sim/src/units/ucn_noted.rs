@@ -321,10 +321,6 @@ pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> boo
 }
 
 /// `HasRoom` (note 10).
-pub fn ee_units_ucn_has_room(owner: &dyn GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
-    super::step::UnitStep::for_owner(owner, unit, |step| has_room_in(step.world, class, unit, cargo))
-}
-
 pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo: u64) -> bool {
     let mut n = note(world, CaptureTag::HasRoom);
     if n.is_on() {

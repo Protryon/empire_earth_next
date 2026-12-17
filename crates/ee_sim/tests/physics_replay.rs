@@ -539,6 +539,18 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     let (units, capture) = paths.after_weather().after_area().update_units(None);
     capture.unwrap();
 
+    let before = shared.clock.saved();
+    shared.clock.update(|clock| {
+        clock.mGameTime = -1;
+        clock.mTickTime = 125.;
+        clock.mTickSeconds = 0.125;
+    });
+    let sampled = units.effect_tick();
+    assert_eq!((sampled.game_time, sampled.game_time_bits), (-1, u32::MAX));
+    assert_eq!((sampled.tick_time, sampled.tick_seconds), (125., 0.125));
+    assert_eq!(sampled.game_clock, before.mGameClock);
+    shared.clock.update(|clock| *clock = before);
+
     let db = &shared.environment.calamities;
     let sight = ClassSnapshot { handle: 1, kind: 25, lifetime: 500., ..Default::default() };
     db.replace_classes(vec![Some(sight)]);

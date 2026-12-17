@@ -202,10 +202,26 @@ impl PmHost for World {
         u.location.m[1][3] = p.y;
         u.location.m[2][3] = p.z;
     }
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
+    fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult {
         let u = self.u(obj);
-        u.location.m[0][3] = x;
-        u.location.m[1][3] = y;
+        u.location.m[0][3] = push.xy[0];
+        u.location.m[1][3] = push.xy[1];
+        let action = push.apply(&mut u.cx, u.command == ACTION_IDLE, u.class.inner_collision_sphere);
+        let point = match push.kind {
+            PushKind::Base { on_ground, .. } => {
+                let frame = if action == PushAnimation::StartShuffle {
+                    u.cx.mAnimation = 0xd;
+                    Some(400)
+                } else {
+                    None
+                };
+                finish_push(&mut u.cx, frame, push.elapsed);
+                on_ground.then(|| position(&u.location))
+            }
+            PushKind::Helicopter => None,
+            PushKind::Submerged => Some(position(&u.location)),
+        };
+        PushResult { point, stopped: action == PushAnimation::Stopped }
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         self.u(obj).location = *t;
@@ -250,12 +266,7 @@ impl PmHost for World {
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
-        finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
-        on_ground.then(|| position(&self.u(obj).location))
-    }
-
-    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+    fn sample_goal(&mut self, obj: u64, aim: MotionAim) -> MotionGoal {
         let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
         if unit != 0 {
@@ -267,16 +278,10 @@ impl PmHost for World {
                 planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
             };
         }
+        if goal.location_action(aim) == Some(crate::units::rust_goal::GoalAction::Location) {
+            goal.location = self.u(obj).goal_location;
+        }
         goal
-    }
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
-        self.u(obj).goal_location
-    }
-    fn calamity_target_location(&mut self, _obj: u64) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn resource_type(&mut self, _unit: u64) -> u32 {
-        0
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate> {
         let u = self.u(unit);
@@ -602,6 +607,24 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
 }
 
 #[test]
+fn only_fallback_turns_and_melee_attacks_require_a_goal_callback() {
+    use crate::units::rust_goal::GoalAction;
+    let mut goal = MotionGoal { kind: GOAL_ATTACK_UNIT, ..Default::default() };
+    goal.attack.unit = 17;
+    let turn = |with_tile| MotionAim::Turn { with_tile, calamity: true };
+    assert_eq!(goal.location_action(turn(true)), None);
+    assert_eq!(goal.location_action(turn(false)), Some(GoalAction::Location));
+    assert_eq!(goal.location_action(MotionAim::Melee), Some(GoalAction::Location));
+    goal.kind = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+    goal.attack.unit = 0;
+    assert_eq!(goal.location_action(MotionAim::Melee), None);
+    assert_eq!(goal.location_action(turn(true)), Some(GoalAction::CalamityTargetLocation));
+    goal.kind = crate::combat::goal_heal::GOAL_HEAL_UNIT;
+    goal.heal = Some(Ge3DPoint::default());
+    assert_eq!(goal.location_action(turn(true)), None);
+}
+
+#[test]
 fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation() {
     use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
     use crate::units::unit_queries::UnitQueries;
@@ -619,12 +642,13 @@ fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation(
     actor.complex.mVelocity = 2.25;
     let (_, unit) = world.units_mut().insert(actor, false);
     let query = UnitQueries { unit, class: 0 };
-    let goal = MotionGoal::read(query.resolve(&world));
+    let (goal, call) = MotionGoal::read(query.resolve(&world), MotionAim::Turn { with_tile: false, calamity: false });
+    assert!(call.is_none());
     world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
     let point = goal.heal.unwrap();
     assert_eq!((goal.kind, point.x, point.y, point.z), (GOAL_HEAL_UNIT, 7.5, 4.25, 0.));
     assert_eq!(goal.facing, Some((0., 2.25)));
-    assert_eq!(MotionGoal::read(query.resolve(&world)).heal.unwrap().x, 9.);
+    assert_eq!(MotionGoal::read(query.resolve(&world), MotionAim::Inspect).0.heal.unwrap().x, 9.);
 }
 
 #[test]
@@ -1241,6 +1265,32 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
     assert_eq!(StepTile::read(&world, map, handle, [0, 0]), StepTile::Current);
+}
+
+#[test]
+fn pushes_sample_the_post_move_radius_and_pause_for_shuffle_only_on_idle() {
+    let mut cx = EeUnitsComplexUnitFields {
+        mCurrentPhysicsAction: 5,
+        mAngularVelocity: GeOrientation { yaw: 3., ..Default::default() },
+        mCollisionRadius: 0.5,
+        ..Default::default()
+    };
+    let mut movement = PushMove { xy: [4., 5.], elapsed: 0.5, kind: PushKind::Submerged };
+    movement.apply(&mut cx, false, 2.);
+    assert_eq!((cx.mAngularVelocity.yaw, cx.mCollisionResolutionCount), (3., 0.5));
+    movement.kind = PushKind::Helicopter;
+    movement.apply(&mut cx, false, 2.);
+    assert_eq!((cx.mAngularVelocity.yaw, cx.mCollisionResolutionCount), (0., 1.));
+    movement.kind = PushKind::Base { time: 2., past_move: true, on_ground: true };
+    cx.mCurrentPhysicsAction = 1;
+    cx.mAnimation = 7;
+    assert_eq!(movement.apply(&mut cx, false, 0.), PushAnimation::Continue);
+    assert_eq!(movement.apply(&mut cx, true, 0.), PushAnimation::StartShuffle);
+    assert_eq!(cx.mCollisionResolutionCount, 2.);
+    cx.mAnimation = 0xd;
+    cx.mIsAnimationPaused = true;
+    assert_eq!(movement.apply(&mut cx, true, 0.), PushAnimation::Continue);
+    assert!(!cx.mIsAnimationPaused);
 }
 
 #[test]
