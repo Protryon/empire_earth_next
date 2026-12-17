@@ -344,7 +344,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
             return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
         }
     };
-    let player = view.as_ref().and_then(|w| w.player(player as usize));
+    let player = super::rec::order_player(world, player as usize);
     let class = world.unit_classes().at(unit_type as usize);
     let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
     let upgrade = player
@@ -353,7 +353,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         .and_then(|p| p.objects.upgrades.get(slot))
         .and_then(|&id| world.upgrade(id));
     let origin = center.and_then(|point| {
-        let map = view?.map()?;
+        let map = super::rec::order_map(world)?;
         let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
         crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
     });

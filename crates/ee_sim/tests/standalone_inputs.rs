@@ -605,21 +605,9 @@ fn replay_group_orders_write_back_only_after_fast_selection_admission() {
 fn headerless_path_replay_projects_onto_installed_terrain_and_writes_only_the_destination() {
     use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
     let session = Session::new();
+    session.store.shared().clock.set_standalone_rate(2, 1.);
     let [gate, _] = session.gates();
-    session.store.update(|world| {
-        let mut map = Box::new(ee_sim::world::Map::new(1.0));
-        map.rts.mSize = 8;
-        map.terrain.create_flat_mesh(4, 4);
-        map.reserve_tiles(64);
-        map.reset_grid(64);
-        for y in 0..8 {
-            for x in 0..8 {
-                let (index, _) = map.take_next_tile(2.).unwrap();
-                map.set_grid_slot(x, y, Some(index));
-            }
-        }
-        world.install_map(map);
-    });
+    install_order_terrain(&session.store);
     let mut cursor = Cursor::default();
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
     let list = FIRST.to_le_bytes();
@@ -670,5 +658,75 @@ fn replay_tribute_uses_the_recipient_seat_and_preserves_the_senders_paid_stock()
         assert_eq!(sender.saved.mResourceCaps[WOOD], 5);
         assert_eq!(&sender.saved.mTributes[..5], &[21, 35, 44, 52, 63]);
         assert_eq!(&receiver.saved.mResourceCaps[2..7], &[21, 35, 44, 52, 63]);
+    });
+}
+
+fn install_order_terrain(store: &WorldStore) {
+    store.update(|world| {
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.rts.mSize = 8;
+        map.terrain.create_flat_mesh(4, 4);
+        map.reserve_tiles(64);
+        map.reset_grid(64);
+        for y in 0..8 {
+            for x in 0..8 {
+                let (index, _) = map.take_next_tile(2.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+            }
+        }
+        world.install_map(map);
+    });
+}
+
+#[test]
+fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Message, Rules};
+    use ee_sim::units::player::{refs_of, with_ref};
+    let session = Session::new();
+    let store = &session.store;
+    install_order_terrain(store);
+    let player_id = PlayerId::new(1).unwrap();
+    let (player, worker) = store.update(|world| {
+        let class = ClassId::new(17);
+        let mut row = UnitClass::new();
+        row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        row.fields.mUnitType = 17;
+        world.unit_classes_mut().insert(class, row);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(player_id);
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = FIRST;
+        unit.rts.mIsValid = true;
+        unit.unit.mHitPoints = 50;
+        unit.unit.mUnitClass = Some(class);
+        unit.complex.mIsCommandable = true;
+        let (key, worker) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        (world.player(player_id).unwrap().as_handle(), worker)
+    });
+    with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, worker, true));
+    let id = FIRST.to_le_bytes();
+    let select =
+        Message { slot: 1, target: BROADCAST, kind: SELECT, fast: 3, fields: [0; EE_NETMSG_RECORD_BYTES], list: &id };
+    let mut attack = Message { kind: EEMessageID::kMessageAttackGround as u8, list: &[], ..select };
+    let mut record = Record::new(attack.kind, &mut attack.fields);
+    record.set_f32(1, 2.5);
+    record.set_f32(2, 2.5);
+    let mut build = Message { kind: EEMessageID::kMessageBuildUnit as u8, list: &[], ..select };
+    let at = record_member(build.kind, 1).offset as usize;
+    build.fields[at..at + 8].copy_from_slice(&[2.5_f32.to_le_bytes(), 2.5_f32.to_le_bytes()].concat());
+    Record::new(build.kind, &mut build.fields).set_i32(2, 31);
+    let mut cursor = Cursor::default();
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let header = TickHeader { inputs: 3, ticks: 1, speed_divisor: 1 };
+    cursor.play(store, rules, header, &mut [select, attack, build]).unwrap();
+    // The worker cannot attack. The build prepares its group before it
+    // discovers that this player has no technology tree.
+    store.inspect(|world| {
+        let p = world.player(player_id).unwrap();
+        let pending = &p.group_lists.as_ref().unwrap().pending;
+        let group = world.groups().get_raw(*pending.last().expect("pending construction")).unwrap();
+        assert_eq!(group.units, [worker]);
+        assert_eq!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units, [worker]);
     });
 }
