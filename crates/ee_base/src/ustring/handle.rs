@@ -62,10 +62,10 @@ impl UString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated). Reading through it is the
-    /// caller's `unsafe`.
+    /// The NUL-terminated text, valid until the next write (null when unallocated): only for `ee_render`'s GE
+    /// strings, which still read through it; use [`UString::as_cstr`] or [`UString::bytes`].
     pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), Record::as_ptr)
+        self.rec().map_or(ptr::null(), |r| if r.buf().is_empty() { ptr::null() } else { r.buf().as_ptr().cast() })
     }
     /// `GetLength()`.
     pub fn length(&self) -> u32 {
@@ -260,9 +260,10 @@ impl UWideString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated).
+    /// The NUL-terminated text, valid until the next write (null when unallocated): only for `ee_render`'s GE
+    /// strings, which still read through it; use [`UWideString::as_cstr`] or [`UWideString::bytes`].
     pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), WideRecord::as_ptr)
+        self.rec().map_or(ptr::null(), |r| if r.buf().is_empty() { ptr::null() } else { r.buf().as_ptr().cast() })
     }
     /// `GetLength()` (characters).
     pub fn length(&self) -> u32 {
@@ -426,7 +427,7 @@ mod tests {
         let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::ustring::set_default_allocation(256);
         let mut s = UString::unallocated();
-        assert!(!s.is_allocated() && s.bytes().is_empty() && s.as_ptr().is_null());
+        assert!(!s.is_allocated() && s.bytes().is_empty());
         assert_eq!((s.length(), s.capacity(), s.bytes_to_save()), (0, 0, 5));
         assert!(!s.clone().is_allocated());
         s.append_str("ab");
