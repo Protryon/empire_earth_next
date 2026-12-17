@@ -342,12 +342,14 @@ impl CastAdmission {
                 step.write(&mut prepared.head);
                 started
             }
-            (kind::TELEPORT, None) => {
-                let started = super::calamity_teleport::start(owner, links.mCasterUnit as u64, class);
-                if started {
+            (_, Some(CastLaunch::Teleport(launch))) => {
+                if let Some(launch) = launch {
+                    launch.finish(owner);
                     OrderMedia::StartSound { handle }.emit(owner);
+                    true
+                } else {
+                    false
                 }
-                started
             }
             (kind::TIME_WARP, None) => {
                 let mut step = WarpStep::read(owner, class, handle, &prepared.head, capture);
@@ -719,6 +721,7 @@ struct CastMedia<'a> {
 enum CastLaunch {
     Infection(super::calamity_disease_fx::Launch),
     Bomb(Option<super::calamity_bomb_fx::Launch>),
+    Teleport(Option<super::calamity_teleport::Launch>),
     Morale(u32),
     Conscript(super::calamity_orders::PreparedOrder),
 }
@@ -812,7 +815,7 @@ impl<'a> CastBinding<'a> {
                 // infect the held target before assigning the casting player.
                 let Some(player) = player else { return Some((shared, assets, Break(ready))) };
                 if INFECTIONS.contains(&ready.class.kind)
-                    || matches!(ready.class.kind, kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION)
+                    || matches!(ready.class.kind, kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION | kind::TELEPORT)
                 {
                     if ready.create_helper {
                         ready.create_helper = false;
@@ -942,6 +945,11 @@ impl PreparedCast<'_> {
         let links = &self.head.links;
         self.launch = Some(match self.class.kind {
             kind::LOGIC_BOMB => CastLaunch::Bomb(super::calamity_bomb_fx::Launch::prepare(world, links, self.class)),
+            kind::TELEPORT => CastLaunch::Teleport(super::calamity_teleport::Launch::prepare(
+                world,
+                links.mCasterUnit as u64,
+                self.class,
+            )),
             kind::MORALE => CastLaunch::Morale(orders::start_morale(
                 world,
                 links.mCasterUnit as u64,
