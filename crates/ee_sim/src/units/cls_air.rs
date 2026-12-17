@@ -579,7 +579,7 @@ impl Approach {
 /// Keep the two captured, potentially reentrant class calls outside
 /// the borrow used to decide whether either call is needed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Landing {
+pub enum Landing {
     Answer(bool),
     CheckBomb,
     CheckCarrier,

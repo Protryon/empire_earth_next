@@ -5,7 +5,7 @@
 //!
 //! Each answer is 0 (false), 1 (true) or 2 (true from an active goal that is not the unit's current goal). The
 //! shots' kinds (torpedo, missile, projectile) answer through ee_combat's goals ([`Answer::Combat`]); the landing
-//! kinds through cls_air.rs (the host's `landing`).
+//! kinds through cls_air.rs.
 //!
 //! The reads with no record (the goals, the behaviour, the herd, the attackers, the reach and damage tests, the
 //! path manager's statements) are the host's operations, each the original's expression or statement; the unit's
@@ -22,6 +22,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
+use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -475,6 +476,7 @@ pub struct Combatant {
 /// Records borrowed for the portion of a trigger that cannot invoke a
 /// goal, range or path callback.
 pub trait TriggerRecords {
+    fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing>;
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields;
     fn altitude(&mut self, unit: u64) -> f32;
     fn unit_snap(&mut self, obj: u64) -> CondUnit;
@@ -490,6 +492,10 @@ pub trait TriggerRecords {
 }
 
 impl TriggerRecords for &crate::World {
+    fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing> {
+        let source = super::unit_queries::UnitQueries { unit: x.unit, class: x.class };
+        super::cls_air::landing_condition(source.resolve(self), x.event, animal)
+    }
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
         super::rec::ClassRef::Handle(class).resolve(self).map(|c| c.fields).unwrap_or_default()
     }
@@ -601,8 +607,8 @@ pub trait CondHost {
     fn start_next_build(&mut self, unit: u64) -> bool;
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool;
     fn launch(&mut self, unit: u64, clearance: bool) -> bool;
-    /// the landing kinds' answer (cls_air.rs; None: the common one)
-    fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32>;
+    fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool;
+    fn away_from_goal(&mut self, class: u64, unit: u64) -> bool;
 }
 
 // the triggers
@@ -783,14 +789,14 @@ impl Goal {
 }
 
 /// The unit, its class (the `this` the body ran on) and the event.
-struct Ctx {
-    class: u64,
-    cls: EeUnitsUnitClassFields,
-    unit: u64,
-    event: u32,
+pub struct Condition {
+    pub class: u64,
+    pub cls: EeUnitsUnitClassFields,
+    pub unit: u64,
+    pub event: u32,
 }
 
-impl Ctx {
+impl Condition {
     fn cls(&self) -> &EeUnitsUnitClassFields {
         &self.cls
     }
@@ -821,7 +827,7 @@ pub fn can_attack_move(kinds: u64) -> bool {
 /// `EEUnitClass::EvaluateCondition`: the kinds tested deepest first, as the vtables resolved an override.
 pub fn condition<H: CondHost + ?Sized>(h: &mut H, class: u64, unit: u64, event: u32) -> Answer {
     let (x, check) = h.assess(|r| {
-        let x = Ctx { class, cls: r.class_fields(class), unit, event };
+        let x = Condition { class, cls: r.class_fields(class), unit, event };
         let check = specialized(r, &x);
         (x, check)
     });
@@ -834,7 +840,8 @@ enum Check {
     Known(bool),
     Combat(CombatKind),
     Base,
-    Land { animal: bool },
+    BombOnTarget,
+    AwayFromGoal,
     Sunk,
     StartBuild,
     CitizenGoal,
@@ -847,15 +854,14 @@ enum Check {
 }
 
 impl Check {
-    fn finish<H: CondHost + ?Sized>(self, h: &mut H, x: &Ctx) -> Answer {
+    fn finish<H: CondHost + ?Sized>(self, h: &mut H, x: &Condition) -> Answer {
         let u = x.unit;
         let flag = match self {
             Self::Known(flag) => flag,
             Self::Combat(kind) => return Answer::Combat(kind),
             Self::Base => return Answer::Value(base_of(h, x)),
-            Self::Land { animal } => {
-                return Answer::Value(h.landing(x.class, u, x.event, animal).unwrap_or_else(|| base_of(h, x)))
-            }
+            Self::BombOnTarget => h.bomb_on_target(x.class, u),
+            Self::AwayFromGoal => h.away_from_goal(x.class, u),
             Self::Sunk => sunk(h, u),
             Self::StartBuild => h.start_next_build(u),
             Self::CitizenGoal => return Answer::Value(active_goal_answer(h, u, x.event).unwrap_or(0)),
@@ -875,10 +881,19 @@ impl Check {
     }
 }
 
-fn specialized<T: TriggerRecords>(r: &mut T, x: &Ctx) -> Check {
+fn landing(r: &mut impl TriggerRecords, x: &Condition, animal: bool) -> Check {
+    match r.landing(x, animal) {
+        Some(Landing::Answer(flag)) => Check::Known(flag),
+        Some(Landing::CheckBomb) => Check::BombOnTarget,
+        Some(Landing::CheckCarrier) => Check::AwayFromGoal,
+        None => Check::Base,
+    }
+}
+
+fn specialized<T: TriggerRecords>(r: &mut T, x: &Condition) -> Check {
     let k = class_kinds(x.cls());
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        Check::Land { animal: true }
+        landing(r, x, true)
     } else if k & EE_CLASS_KIND_FORTRESS != 0 {
         fortress(r, x)
     } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
@@ -910,7 +925,7 @@ fn specialized<T: TriggerRecords>(r: &mut T, x: &Ctx) -> Check {
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
         building(r, x)
     } else if k & EE_CLASS_KIND_LANDABLE != 0 {
-        Check::Land { animal: false }
+        landing(r, x, false)
     } else if k & EE_CLASS_KIND_MISSILE != 0 {
         Check::Combat(CombatKind::Missile)
     } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
@@ -924,12 +939,12 @@ fn specialized<T: TriggerRecords>(r: &mut T, x: &Ctx) -> Check {
     }
 }
 
-fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
+fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition) -> i32 {
     base(h, x.class, &x.cls, x.unit, x.event)
 }
 
 /// `FortressEvaluateCondition`: sunk below -2 when dying.
-fn fortress(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn fortress(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
         return Check::Base;
     }
@@ -938,7 +953,7 @@ fn fortress(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 
 /// `HelicopterPriestEvaluateCondition` (`priest`) and the helicopters' and helicopter transports': dying done below
 /// its tile's height, the move prepared with waypoints; the others the priest's or the common answer.
-fn helicopter(r: &mut impl TriggerRecords, x: &Ctx, is_priest: bool) -> Check {
+fn helicopter(r: &mut impl TriggerRecords, x: &Condition, is_priest: bool) -> Check {
     match x.event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
             let terrain = r.state(x.unit, Focus::Terrain);
@@ -952,7 +967,7 @@ fn helicopter(r: &mut impl TriggerRecords, x: &Ctx, is_priest: bool) -> Check {
 
 /// `SpaceshipEvaluateCondition` and the space transport's (`SpaceshipVirtualA0`): dying done at once, the move
 /// prepared with waypoints.
-fn spaceship(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn spaceship(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     match x.event {
         TRIGGER_DYING_ANIMATION_FINISHED => Check::Known(true),
         TRIGGER_MOVE_PREPARATION_COMPLETE => Check::Known(r.path_ready(x.unit, false)),
@@ -962,7 +977,7 @@ fn spaceship(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 
 /// The ships' (naval, naval transport, naval citizen and priest): dying done once sunk below the water; the others
 /// `other`'s.
-fn ship<T: TriggerRecords>(r: &mut T, x: &Ctx, other: fn(&mut T, &Ctx) -> Check) -> Check {
+fn ship<T: TriggerRecords>(r: &mut T, x: &Condition, other: fn(&mut T, &Condition) -> Check) -> Check {
     if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
         return other(r, x);
     }
@@ -991,7 +1006,7 @@ pub(crate) fn sunk<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 }
 
 /// `SubmergedNavalEvaluateCondition`: dying done below the ground.
-fn submerged_naval(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn submerged_naval(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
         return Check::Base;
     }
@@ -999,7 +1014,7 @@ fn submerged_naval(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 }
 
 /// `BasicCitizenEvaluateCondition`.
-fn citizen(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn citizen(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
         TRIGGER_BUILDING_IN_BUILD_QUEUE => {
             if r.state(x.unit, Focus::BuildQueue).build_queued {
@@ -1024,7 +1039,7 @@ fn active_goal_answer<H: CondHost + ?Sized>(h: &mut H, unit: u64, event: u32) ->
 }
 
 /// `BasicPriestEvaluateCondition`: the conversion triggers.
-fn priest(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let u = x.unit;
     let flag = match x.event {
         TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => {
@@ -1059,7 +1074,7 @@ fn priest(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 }
 
 /// `BuildingEvaluateCondition`.
-fn building(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let u = x.unit;
     let flag = match x.event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
@@ -1087,7 +1102,7 @@ fn building(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 }
 
 /// `BuildingPriestEvaluateCondition`: the building's answer, the conversion triggers the priest's (both asked).
-fn building_priest(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn building_priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     match x.event {
         TRIGGER_ENEMY_UNIT_CONVERTED
         | TRIGGER_GOAL_IS_CONVERSION
@@ -1099,7 +1114,7 @@ fn building_priest(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 }
 
 /// `GateEvaluateCondition`.
-fn gate(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn gate(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
         TRIGGER_IS_OPEN | TRIGGER_IS_CLOSED | TRIGGER_LOCKED | TRIGGER_NOT_LOCKED => {
             let gate = r.unit_snap(x.unit);
@@ -1120,7 +1135,7 @@ fn gate(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 }
 
 /// `MiningBuildingEvaluateCondition`: the resource depleted when its mine is gone or empty.
-fn mining_building(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn mining_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     if x.event != TRIGGER_RESOURCE_DEPLETED {
         return building(r, x);
     }
@@ -1128,7 +1143,7 @@ fn mining_building(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
 }
 
 /// `NavalBuildingEvaluateCondition` (the space buildings' too).
-fn naval_building(r: &mut impl TriggerRecords, x: &Ctx) -> Check {
+fn naval_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
         TRIGGER_FIGHTER_HAS_GOAL => r.state(x.unit, Focus::Orders).fighter_goal,
         TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH => return Check::Member(Member::SelectRelease),
