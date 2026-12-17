@@ -116,6 +116,9 @@ impl NativeSetup {
                 ai.stage_centers(world, state.staged.player.player)?;
             }
         }
+        // First-tick references name generated slots, which do not exist
+        // until the owner's repair tail runs in stage_links.
+        world.fixups.restore_areas(roster.areas.clone());
         self.install_images()?;
         self.phase = Phase::Units;
         Ok(self)

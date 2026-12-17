@@ -403,6 +403,31 @@ enum TailWork {
     Pop,
 }
 
+/// A newly decoded unit has no old generated references. Its only
+/// trimmable goals are locations, whose teardown has no external work.
+pub(super) fn stage_effects(
+    world: &mut crate::World,
+    unit: u64,
+    (major, minor): (u32, u32),
+    auto: bool,
+) -> Result<(), &'static str> {
+    use super::cu_world::EffectWork;
+    let version = Version { major, minor };
+    let mut tail = RepairTail::begin(world, unit, version);
+    while let Some(work) = tail.advance(world, unit, version, auto) {
+        match work {
+            TailWork::Effects(EffectWork::Install(owner, template)) => {
+                crate::tech::area_records::AreaRecords::stage_generated(world, owner, template.variant)?;
+            }
+            TailWork::Effects(EffectWork::Release(_)) => return Err("occupied native generated list"),
+            TailWork::Pop => super::goals::pop_restored_waypoint(world, unit)?,
+            #[cfg(not(test))]
+            TailWork::Publish => unreachable!("only live repair publishes before the tail"),
+        }
+    }
+    Ok(())
+}
+
 impl RepairTail {
     fn begin(world: &mut crate::World, unit: u64, version: Version) -> Self {
         use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
