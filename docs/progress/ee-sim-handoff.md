@@ -1776,7 +1776,9 @@ comparisons passed. The native terrain probe also passed on the four
 Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
 comparisons passed. The release build passed all 28 scenarios, the path
 continuation check, eight save/load comparisons, the tour, two-AI game
-and LAN at tick 2,758.
+and LAN at tick 2,758. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 227–228 evidence.** At `4660cfa15f` the Linux Rust gate passed
 9,667 tests with 8 ignored. The simulation suite passed 5,289 with 1 ignored.
