@@ -80,7 +80,7 @@ fn minor() -> i64 {
 pub fn build_chunks() -> Vec<P> {
     let mut list = Vec::new();
     let checksum = super::persistent::new_checksum(false);
-    super::utilities::world_checksum(super::persistent::checksum_object(checksum));
+    super::utilities::world_checksum(super::records::ref_mut(super::persistent::checksum_rust(checksum)));
     list.push(checksum);
     let ui = super::records::user_interface();
     list.push(super::persistent::new_seed(ui.seed()));
@@ -505,7 +505,7 @@ fn save_to_file(spec: &mut ee_base::fs::spec::FileSpec, time: u32) -> i64 {
     }
     let report: &std::ffi::CStr =
         if r == PF_OK { c"Game saved.  " } else { c"Error saving game.  Please report this bug." };
-    super::utilities::report_load_failure(report, false, std::ptr::null_mut());
+    super::utilities::report_load_failure(report, false, None);
     r
 }
 
@@ -787,7 +787,7 @@ fn load_game(
         }
     }
     if result.is_none() {
-        super::utilities::report_load_failure(c"Load game file is corrupt.", false, std::ptr::null_mut());
+        super::utilities::report_load_failure(c"Load game file is corrupt.", false, None);
         super::state::ee_gamecpp_state_clear(owner, st as *mut c_void);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");

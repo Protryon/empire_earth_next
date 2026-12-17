@@ -439,17 +439,21 @@ impl<D: DxObjects> EeDx7Surface<D> {
         source.unlock(gx, host)
     }
 
-    /// The locked image's bytes, as cells so that a copy within one surface may read and write it at once: the one
-    /// boundary where the lock's pointer becomes a slice. Empty when not locked.
-    fn locked_cells(&mut self) -> &[Cell<u8>] {
+    /// The locked image's bytes (`bytes_per_row` x height): the one boundary where the lock's pointer becomes a
+    /// slice. Empty when not locked.
+    pub fn locked_bytes(&mut self) -> &mut [u8] {
         if !self.locked || self.memory.is_null() {
-            return &[];
+            return &mut [];
         }
         let length = self.bytes_per_row as usize * self.desc.mHeight as usize;
         // SAFETY: a locked surface's `memory` is the start of its GX pixel buffer of `bytes_per_row` x height bytes,
         // which stays allocated and in place until `unlock`; `&mut self` keeps this the only view of it
-        let bytes = unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), length) };
-        Cell::from_mut(bytes).as_slice_of_cells()
+        unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), length) }
+    }
+
+    /// The locked image's bytes as cells, so that a copy within one surface may read and write it at once.
+    fn locked_cells(&mut self) -> &[Cell<u8>] {
+        Cell::from_mut(self.locked_bytes()).as_slice_of_cells()
     }
 
     /// `Flip`.

@@ -23,6 +23,7 @@
 use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
+use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::Ge3DPoint;
 #[cfg(test)]
 use ee_base::math::{
@@ -878,10 +879,10 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true);
     if loaded {
-        let checksum = st + super::global_objects::STATE_CHECKSUM;
-        super::utilities::report_load_failure(c"Game loaded.", false, checksum as *mut c_void);
+        let checksum = *super::records::at_head_mut::<*mut ErrorChecksum>(st, super::global_objects::STATE_CHECKSUM);
+        super::utilities::report_load_failure(c"Game loaded.", false, Some(super::records::ref_of(checksum)));
     } else {
-        super::utilities::report_load_failure(c"Game initialized.", false, std::ptr::null_mut());
+        super::utilities::report_load_failure(c"Game initialized.", false, None);
     }
     if num_players(w) as i64 != map_players(map(w)) {
         super::map::map_set_player_count(map(w), num_players(w) as u32);

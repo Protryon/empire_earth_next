@@ -225,11 +225,18 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
     }
 }
 
-/// `EESetTextureResolution`.
+/// `EESetTextureResolution`: the texture manager's pack.
 pub fn apply_texture_resolution(resolution: i32) {
     let (directory, shift, drop) = texture_pack(resolution);
-    let directory = directory.map_or(&[][..], CStr::to_bytes);
-    ee_render::renderer::texture_files::with_pack(|pack| pack.set(directory, shift, drop));
+    super::texture_manager::set_pack(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+}
+
+/// The texture pack the settings' resolution asks for: the one a texture manager starts with.
+pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::TexturePack {
+    let (directory, shift, drop) = texture_pack(gobj::with_settings(|live| live.mTextureResolution));
+    let mut pack = ee_render::renderer::texture_files::TexturePack::default();
+    pack.set(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+    pack
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.

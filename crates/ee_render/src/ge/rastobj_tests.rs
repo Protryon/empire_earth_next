@@ -123,18 +123,18 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = rasterizer(0x10);
     let mut q = rasterizer(0x11);
-    set_active(0x99 as *mut c_void);
+    set_active(RasterizerId::from_address(0x99));
     ACTIVATION.with(|a| a.set(9));
     assert_eq!(p.activate(), 9);
-    assert!(active().is_null());
+    assert_eq!(active(), None);
     assert!(!p.is_activated());
     ACTIVATION.with(|a| a.set(0));
     assert_eq!(q.activate(), 0);
-    assert_eq!(active() as usize, 0x11);
+    assert_eq!(active().map(RasterizerId::address), Some(0x11));
     // the screens the plug-in found valid are the rasterizer's
     assert_eq!((q.screen_count(), q.screen(0).screen.handle()), (1, 0x50));
     q.deactivate();
-    assert!(active().is_null());
+    assert_eq!(active(), None);
     drop((p, q));
     calls();
 }
@@ -143,10 +143,11 @@ fn a_failed_activation_clears_the_active_rasterizer() {
 fn the_rasterizer_list_appends_answers_and_clears() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     list::clear();
-    list::add(0x10);
-    list::add(0x20);
+    let id = |address| RasterizerId::from_address(address).unwrap();
+    list::add(id(0x10));
+    list::add(id(0x20));
     assert_eq!(list::count(), 2);
-    assert_eq!(list::get(1), Some(0x20));
+    assert_eq!(list::get(1), Some(id(0x20)));
     assert_eq!(list::get(2), None);
     list::clear();
     assert_eq!(list::count(), 0);
