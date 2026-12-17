@@ -158,7 +158,6 @@ enum EePhysCpp {
     LogResponse,
     PauseGame,
     // ---- the world
-    UnitNext,
     // ---- a player (p: an EEPlayer*)
     PlayerSavedGroupLast,
     // ---- the groups (p: an EESelectedGroup*, an EEGroup* for the Group ones)
@@ -260,7 +259,6 @@ mod answers {
                 0
             }
             // unit->mTileNode->mNext
-            O::UnitNext => gc::records::unit_tile_next(p) as i64,
             O::PlayerSavedGroupLast => {
                 i64::from(gc::world_stats::player_last(crate::sim_world::cell(), p, a[0] as u32 as usize))
             }
@@ -893,64 +891,44 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if dump {
         dump_out_of_synch(p, flags, frame);
     }
-    let groups = |world: &ee_sim::World| {
-        let players = (0..frame.world.num_players() as usize).map(|i| frame.player_at(i) as u64);
-        PlayerGroups::sync_checksum(world, players, flags)
-    };
-    let include_groups = flags & (0x200 | 0x40) != 0;
-    let (mut sum, mut unit) = if flags & (3 | 8 | 0x20) != 0 || include_groups {
-        frame.owner.inspect(std::panic::Location::caller(), |world| {
-            let (mut sum, first) = world.checksum_inputs(flags);
-            if first == 0 && include_groups {
-                sum = sum.wrapping_add(groups(world));
+    use ee_sim::units::sync_checksum::SyncChecksum;
+    let caller = std::panic::Location::caller();
+    let start = frame.owner.inspect(caller, |world| {
+        let check = SyncChecksum::begin(world, flags);
+        match check.pending_unit() {
+            None => Ok(check.finish_units(world, object(p).members.mInputMessagesProcessed as u32)),
+            Some(_) => Err(check),
+        }
+    });
+    let parts = match start {
+        Ok(parts) => parts,
+        Err(mut check) => {
+            while let Some((unit, unit_flags)) = check.pending_unit() {
+                let value = sys::checksum(frame.owner, unit, unit_flags) as u32;
+                frame.owner.inspect(caller, |world| check.unit_completed(world, value));
             }
-            (sum, first)
-        })
-    } else {
-        (0, 0)
+            let processed = object(p).members.mInputMessagesProcessed as u32;
+            frame.owner.inspect(caller, |world| check.finish_units(world, processed))
+        }
     };
-    let add = |sum: &mut u32, v: i64| *sum = sum.wrapping_add(v as u32);
-    if unit != 0 {
-        let unit_flags = flags & !3;
-        while unit != 0 {
-            add(&mut sum, sys::checksum(frame.owner, unit as u64, unit_flags) as i32 as i64);
-            unit = hp(O::UnitNext, unit, &[]);
-        }
-        // A unit or goal callback may change the player lists or group members.
-        if include_groups {
-            sum = sum.wrapping_add(frame.owner.inspect(std::panic::Location::caller(), groups));
-        }
-    }
-    let r = p;
-    let tick_sum =
-        (get!(r, mCurrentTick) as u32)
-            .wrapping_add(random_seed(p) as u32)
-            .wrapping_add(h(O::InputMessages, p, &[]) as u32);
-    sum = sum.wrapping_add(tick_sum);
-    add(&mut sum, i64::from(object(p).owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum)));
-    if flags & 4 != 0 {
+    let map = if parts.includes_map() {
         let map = frame.world.rts().get().mMap as usize;
         let recording = object(p).shared.recording.clone();
-        add(
-            &mut sum,
-            crate::gamecpp::map::ee_gamecpp_map_checksum(object(p).owner, &recording, map as *mut c_void) as i64,
-        );
-    }
-    if flags & 0x100 != 0 {
-        add(
-            &mut sum,
-            i64::from(
-                frame.owner.inspect(std::panic::Location::caller(), ee_sim::astar::world_view::continent_checksum),
-            ),
-        );
-    }
-    if flags & 0x10 != 0 {
-        add(
-            &mut sum,
-            crate::gamecpp::calamity_objects::calamity_checksum_all(&object(p).shared.environment.calamities.clone())
-                as i64,
-        );
-    }
+        crate::gamecpp::map::ee_gamecpp_map_checksum(frame.owner, &recording, map as *mut c_void) as u32
+    } else {
+        0
+    };
+    let continents = if parts.includes_continents() {
+        frame.owner.inspect(caller, ee_sim::astar::world_view::continent_checksum)
+    } else {
+        0
+    };
+    let calamities = if parts.includes_calamities() {
+        crate::gamecpp::calamity_objects::calamity_checksum_all(&object(p).shared.environment.calamities) as u32
+    } else {
+        0
+    };
+    let sum = parts.finish(map, continents, calamities);
     h(O::SetLastChecksum, p, &[sum as i64]);
     sum
 }

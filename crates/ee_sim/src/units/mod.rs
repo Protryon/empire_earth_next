@@ -183,6 +183,7 @@ pub mod stats;
 pub mod step;
 pub mod store;
 pub mod sweep_game;
+pub mod sync_checksum;
 pub mod tech_cases;
 pub mod tick;
 pub mod tile_sight;
