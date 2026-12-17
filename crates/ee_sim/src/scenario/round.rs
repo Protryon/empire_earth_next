@@ -163,10 +163,12 @@ impl OfflineRound {
         mut inputs: OfflineInputs<'_>,
     ) -> Result<i64, RoundError> {
         use super::trigger_members::{OfflineCheck, OfflineTrigger};
+        use crate::world::game_hooks::SharedWorld;
         use std::ops::ControlFlow::{Break, Continue};
+        use std::sync::Arc;
         enum Boundary {
-            Trigger(TriggerCall),
-            Effect(super::effect::EffectCall),
+            Trigger(TriggerCall, Arc<SharedWorld>),
+            Effect(super::effect::EffectCall, Arc<SharedWorld>),
             Publish,
         }
         let id = self.victory.manager;
@@ -201,14 +203,14 @@ impl OfflineRound {
                                 schedule.cursor.reject(manager, selected);
                                 return Err(RoundError::Effect(error));
                             }
-                            Ok(Some(call)) => return Ok(Continue(Boundary::Effect(call))),
+                            Ok(Some(call)) => return Ok(Continue(Boundary::Effect(call, world.shared.clone()))),
                             Ok(None) if world.has_outputs() => return Ok(Continue(Boundary::Publish)),
                             Ok(None) => {}
                         }
                     }
                     if let Some(active) = &mut check {
                         if let Continue(call) = active.advance(world, inputs).map_err(RoundError::Trigger)? {
-                            return Ok(Continue(Boundary::Trigger(call)));
+                            return Ok(Continue(Boundary::Trigger(call, world.shared.clone())));
                         }
                         check = None;
                     }
@@ -247,10 +249,10 @@ impl OfflineRound {
             })?;
             match work {
                 Break(result) => return Ok(result),
-                Continue(Boundary::Trigger(call)) => {
-                    check.as_mut().expect("pending trigger").resume(owner, inputs, call)
+                Continue(Boundary::Trigger(call, shared)) => {
+                    check.as_mut().expect("pending trigger").resume(owner, &shared, inputs, call)
                 }
-                Continue(Boundary::Effect(call)) => effect = call.run(owner, inputs),
+                Continue(Boundary::Effect(call, shared)) => effect = call.run(owner, &shared, inputs),
                 Continue(Boundary::Publish) => {}
             }
         }

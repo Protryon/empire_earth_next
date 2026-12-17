@@ -1851,7 +1851,7 @@ impl PendingEvent {
             scene: super::world_views::ScenarioContext {
                 owner: Some(arena),
                 view: read.view(),
-                random: Some(&owner.random),
+                shared: Some(&owner),
                 recording: Some(&owner.recording),
                 calamities: Some(&owner.environment.calamities),
                 ..Default::default()

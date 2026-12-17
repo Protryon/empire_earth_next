@@ -288,7 +288,7 @@ pub mod game {
     /// `EESMObject::PickUnitType`.
     pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
         let pick = scene.records(|records| records.class_pick(&records.current_lists(), index));
-        pick.choose(scene.random)
+        scene.choose_class(pick)
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
@@ -434,7 +434,6 @@ pub mod game {
                     &mut cap::Files,
                     self.host.manager,
                     scene.view,
-                    scene.random,
                     crate::save_versions::CURRENT,
                 )
             } else {

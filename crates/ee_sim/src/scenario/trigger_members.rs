@@ -341,11 +341,13 @@ impl OfflineTrigger {
                     Some(check) => check,
                     None => check.insert(self.start(world, index)?),
                 };
-                active.advance(world, inputs)
+                active.advance(world, inputs).map(|work| work.map_continue(|call| (call, world.shared.clone())))
             })?;
             match work {
                 std::ops::ControlFlow::Break(fired) => return Ok(fired),
-                std::ops::ControlFlow::Continue(call) => check.as_mut().unwrap().resume(owner, inputs, call),
+                std::ops::ControlFlow::Continue((call, shared)) => {
+                    check.as_mut().unwrap().resume(owner, &shared, inputs, call)
+                }
             }
         }
     }
@@ -358,13 +360,7 @@ impl OfflineTrigger {
         let id = *lists.list(Triggers).get(index).ok_or(TriggerError::MissingTrigger)?;
         lists.trigger(index).ok_or(TriggerError::MissingTrigger)?;
         let input = Evaluation::read(store, id);
-        Ok(OfflineCheck {
-            trigger: self,
-            index,
-            id,
-            check: TriggerCheck::new(input, time, self.cinematic),
-            shared: world.shared.clone(),
-        })
+        Ok(OfflineCheck { trigger: self, index, id, check: TriggerCheck::new(input, time, self.cinematic) })
     }
 }
 
@@ -374,7 +370,6 @@ pub(super) struct OfflineCheck {
     index: usize,
     id: ScenarioElementId,
     check: TriggerCheck,
-    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -510,7 +505,6 @@ impl OfflineCheck {
             inputs,
             offline: Some(trigger),
             shared: Some(shared),
-            random: Some(&shared.random),
             recording: Some(&shared.recording),
             ..Default::default()
         }
@@ -523,7 +517,7 @@ impl OfflineCheck {
     ) -> Result<std::ops::ControlFlow<bool, TriggerCall>, TriggerError> {
         use super::lists::ScenarioElementKind::Triggers;
         use std::ops::ControlFlow::{Break, Continue};
-        let scene = Self::scene(self.trigger, &self.shared, inputs);
+        let scene = Self::scene(self.trigger, &world.shared, inputs);
         let outcome = match self.check.advance(world, scene, self.trigger.difficulty)? {
             Continue(call) => return Ok(Continue(call)),
             Break(outcome) => outcome,
@@ -543,10 +537,11 @@ impl OfflineCheck {
     pub(super) fn resume(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
         inputs: super::round::OfflineInputs<'_>,
         call: TriggerCall,
     ) {
-        let mut scene = Self::scene(self.trigger, &self.shared, inputs);
+        let mut scene = Self::scene(self.trigger, shared, inputs);
         scene.owner = Some(owner);
         self.check.resume(scene, self.trigger.difficulty, call);
     }

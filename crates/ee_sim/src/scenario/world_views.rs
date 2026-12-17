@@ -75,15 +75,10 @@ pub(super) struct AttackPlan {
     time: u32,
     epochs: i32,
     deathmatch: bool,
-    interval: (i32, i32),
-    random: std::sync::Arc<ee_base::random::RandomStream>,
+    pub(super) interval: (i32, i32),
 }
 #[cfg(not(test))]
 impl AttackPlan {
-    pub(super) fn draw(self) -> (Self, i32) {
-        let minutes = self.random.generate_int(self.interval.0, self.interval.1);
-        (self, minutes)
-    }
     pub(super) fn commit(self, edit: &mut ScenarioEdit<'_, '_>, minutes: i32) {
         if let Some(cp) = edit.world.player_by_handle_mut(self.player).and_then(|p| p.computer_mut()) {
             cp.fields.apply_attack_time(self.time, self.epochs, self.deathmatch, minutes);
@@ -151,7 +146,6 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             epochs: options.mEpochEnd - options.mEpochStart + 1,
             deathmatch: crate::cp::player_game::is_deathmatch(&options),
             interval: owner.computer().expect("computer player").fields.attack_interval(),
-            random: owner.ai_session().shared.random.clone(),
         }
     }
 
@@ -1622,10 +1616,8 @@ pub(crate) struct ScenarioContext<'w> {
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
     pub(super) owner: Option<&'w dyn crate::world::game_hooks::GameWorld>,
-    #[cfg(not(test))]
     pub(super) shared: Option<&'w crate::world::game_hooks::SharedWorld>,
     pub view: Option<WorldView<'w>>,
-    pub random: Option<&'w ee_base::random::RandomStream>,
     pub recording: Option<&'w crate::app::capture::Recording>,
     pub(super) calamities: Option<&'w crate::tech::calamity_record::Calamities>,
     pub(super) capture_scope: super::sm_capture::CaptureScope,
@@ -1656,7 +1648,6 @@ impl<'w> ScenarioContext<'w> {
             owner: Some(owner),
             shared: Some(shared),
             view: Some(view),
-            random: Some(&shared.random),
             recording: Some(&shared.recording),
             calamities: Some(&shared.environment.calamities),
             ..Default::default()
@@ -1690,10 +1681,19 @@ impl<'w> ScenarioContext<'w> {
     }
 
     pub fn seed(self) -> u32 {
-        self.random.map_or(0, ee_base::random::RandomStream::seed)
+        self.shared.map_or(0, |session| session.random.seed())
     }
     pub fn draw(self, low: i32, high: i32) -> i32 {
-        self.random.expect("scenario execution requires its simulation stream").generate_int(low, high)
+        self.shared.expect("scenario execution requires its session").random.generate_int(low, high)
+    }
+
+    /// The table scan is complete and its borrow released before an observer can run.
+    pub(super) fn choose_class(self, pick: super::object::ClassPick) -> i32 {
+        use super::object::ClassPick;
+        match pick {
+            ClassPick::Fixed(class) => class,
+            ClassPick::Draw(classes) => classes[self.draw(0, classes.len() as i32 - 1) as usize],
+        }
     }
 
     pub fn manager(self) -> Option<crate::ids::ScenarioManagerId> {
@@ -1958,7 +1958,7 @@ fn scenario_draws_only_advance_the_selected_session() {
     let ctx = ScenarioContext {
         owner: None,
         view: None,
-        random: Some(&a.shared.random),
+        shared: Some(&a.shared),
         recording: Some(&a.shared.recording),
         ..Default::default()
     };
