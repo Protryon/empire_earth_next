@@ -24,7 +24,7 @@ const COLUMNS: [u16; 4] = [1, 1, 2, 2];
 
 fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
     let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
-    graph::regions(2, [left, Block { x: 1, kind: 10, ..left }], &grid_ids, recycled)
+    graph::regions(2, [left, Block { x: 1, kind: 10, ..left }], &grid_ids, recycled, Some([0, 0]))
 }
 
 fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
@@ -158,4 +158,41 @@ fn full_routes_reject_inconsistent_reverse_corners_and_path_tiles() {
     }
     let restored = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     check_queries(&target, &restored);
+}
+
+#[test]
+fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
+    use ee_sim::{
+        astar::request::{take_completed, EePathAsgFlags},
+        world::game_hooks::WorldStore,
+    };
+    let mut source = source_world();
+    graph::install(&mut source, 2);
+    let bytes = TerrainArchive::save(&source).unwrap();
+    let mut target = World::new();
+    TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    for world in [source, target] {
+        let store = WorldStore::new(world);
+        let request = pm::call(
+            &store,
+            pm::PathCall::RequestPath {
+                from: (0, 0),
+                to: (0, 1),
+                player: 1,
+                flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                kind: 1,
+                revs: 500,
+                modifier: None,
+                unlimited: false,
+            },
+        )
+        .request();
+        let mut tick = pm::PathUpdate::begin(&store).unwrap();
+        while let Some(phase) = tick.run() {
+            let pm::PathPhase::Read(schedule) = phase else { panic!("no pending sectors") };
+            store.inspect(|world| schedule.prepare(world));
+        }
+        let path = store.update(|world| take_completed(world, request)).unwrap();
+        assert_eq!(path.last(), Some(&[0, 1]));
+    }
 }

@@ -45,7 +45,7 @@ impl Block {
     }
 }
 
-pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool) -> Vec<u8> {
+pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool, corners: Option<[i32; 2]>) -> Vec<u8> {
     let count = side * side;
     assert_eq!(grid_ids.len(), count as usize);
     let mut out = b"CMRG".to_vec();
@@ -104,7 +104,14 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool) 
             out.push(1);
             words(&mut out, &[height, 1, y, y + height - 1]);
         }
-        words(&mut out, &[1, other, 1, other, 0, 0]); // reciprocal neighbor and straight link
+        words(&mut out, &[1, other]); // reciprocal neighbor
+                                      // A straight edge has no diagonal link. A link with two null
+                                      // corners would prohibit traversal even for an all-land route.
+        if let Some([first, second]) = corners {
+            words(&mut out, &[1, other, first, second]);
+        } else {
+            words(&mut out, &[0]);
+        }
         let center = [x + (width - 1) / 2, y + (height - 1) / 2];
         words(&mut out, &[center[0], center[1], tiles, 1, id, id, kind, -1]);
         out.push(0); // current
@@ -126,4 +133,18 @@ pub fn regions(side: i32, blocks: [Block; 2], grid_ids: &[u16], recycled: bool) 
         words(&mut out, &[serial, owner, index, -1, serial]);
     }
     out
+}
+
+/// Two land strips with a straight edge. Each has its own path identity.
+pub fn install(world: &mut World, side: i32) -> std::sync::Arc<ee_sim::astar::cm::EeAStarCmRecord> {
+    use ee_sim::astar::{cm::EeAStarCmRecord, pm};
+    let split = side / 2;
+    let top = Block { x: 0, y: 0, width: side, height: split, kind: 1 };
+    let bottom = Block { y: split, height: side - split, ..top };
+    let grid: Vec<_> = (0..side * side).map(|i| if i % side < split { 1 } else { 2 }).collect();
+    let bytes = regions(side, [top, bottom], &grid, true, None);
+    let mut record = EeAStarCmRecord::new();
+    let loaded = record.restore_loaded_in(world, &bytes).unwrap();
+    record.finish_region_restore(loaded);
+    pm::install_standalone(world, record)
 }

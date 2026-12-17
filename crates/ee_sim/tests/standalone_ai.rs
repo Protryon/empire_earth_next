@@ -3020,10 +3020,9 @@ mod graph;
 #[test]
 fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     use ee_sim::{
-        astar::{cm::EeAStarCmRecord, continent_grid::TilePoint, pm},
+        astar::{cm::EeAStarCmRecord, continent_grid::TilePoint},
         units::{script, tick_driver::offline::TerrainArchive},
     };
-    use graph::Block;
     let order = r#"
         if memory.issued == nil then
             memory.issued = ai.move({0x01000001}, 5, 9, {forced=true})
@@ -3032,13 +3031,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (live, player, actor) = citizen_with_micro(12, false, Some(order));
     let (resumed, other, copy) = citizen_with_micro(12, false, Some(order));
     let (first, bytes) = live.update(|world| {
-        let top = Block { x: 0, y: 0, width: 12, height: 6, kind: 1 };
-        let grid: Vec<_> = (0..144).map(|i| if i % 12 < 6 { 1 } else { 2 }).collect();
-        let regions = graph::regions(12, [top, Block { y: 6, ..top }], &grid, true);
-        let mut record = EeAStarCmRecord::new();
-        let loaded = record.restore_loaded_in(world, &regions).unwrap();
-        record.finish_region_restore(loaded);
-        let graph = pm::install_standalone(world, record);
+        let graph = graph::install(world, 12);
         (graph, TerrainArchive::save(world).unwrap())
     });
     let second = resumed.update(|world| {
