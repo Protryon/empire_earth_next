@@ -193,10 +193,6 @@ mod stubs {
         unreachable!("EffBetween: no C++ in the tests")
     }
 
-    pub(crate) fn eff_destroy(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffDestroy: no C++ in the tests")
-    }
-
     pub(crate) fn eff_get(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("EffGet: no C++ in the tests")
     }
@@ -268,7 +264,7 @@ mod imp {
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
-    use ee_render::gfx::manager_obj::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
+    use ee_render::gfx::manager_obj::{ee_gfx_manager_find, EeGfxEffectManager};
 
     use super::super::records as rec;
     use super::super::{map, rast, P};
@@ -832,18 +828,6 @@ mod imp {
                 core::ptr::with_exposed_provenance_mut::<c_void>(a[2] as usize),
                 core::ptr::with_exposed_provenance_mut::<u32>(a[3] as usize),
             ) as i64
-        }
-    }
-
-    /// `EffDestroy`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_destroy(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                ee_gfx_manager_destroy(effects(), a[0] as u32);
-                0
-            }
         }
     }
 

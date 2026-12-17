@@ -1,11 +1,5 @@
-//! The calamity classes' world steps (was EECalamityUpdate.cpp's host: the calls every class shares and each class's
-//! own steps, what the twenty EECC* units held, 0xaebb7..0xb5b7d): the answer to every call the Rust starts, stops
-//! and updates (ee_sim tech calamity_start.rs, calamity_update.rs) make of the world. The C++ keeps the run's host
-//! object (`EECalamityUpdateHost`: the class, the calamity, the two sounds, the units of the last search) and answers
-//! each C++ call of these bodies in one case ([`super::EeGameCpp`]).
-//!
-//! The calamity's numeric members are written from the update's state before every call and read back after it, as
-//! the C++ host did. Every capture record (CALW, CALT, CONT) is written by the call the C++ made, in its order.
+//! World steps for the remaining disasters. Infection spells run in ee_sim.
+//! The host synchronizes numeric state around each call and records effects in call order.
 
 // the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
 // loops, kept as written
@@ -33,32 +27,18 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::{cptr, pa, position, ptr, set_position, P};
-use ee_sim::tech::area_records::AreaRecords;
-
-/// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
-fn helper_add_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, id: i32, unit: P) {
-    ee_sim::tech::contagion_store::add_target(&mut crate::gamecpp::calamity_io::contagion(owner), id, unit as u64);
-}
 
 /// The calamity classes (`EECalamityEnum`, ee/EECalamityManager.h).
 mod kind {
     pub(crate) const CAL_K_EARTHQUAKE: i32 = 3;
     pub(crate) const CAL_K_HURRICANE: i32 = 4;
-    pub(crate) const CAL_K_PLAGUE: i32 = 7;
-    pub(crate) const CAL_K_LEPROSY: i32 = 8;
     pub(crate) const CAL_K_VOLCANO: i32 = 9;
-    pub(crate) const CAL_K_FIRE: i32 = 10;
-    pub(crate) const CAL_K_AREA_EFFECT: i32 = 16;
-    pub(crate) const CAL_K_AE_EXTRA_DAMAGE: i32 = 17;
-    pub(crate) const CAL_K_AE_MIND_CONTROL: i32 = 19;
 }
 
 /// The C++ constants the steps pass (EEGameOps.cpp `static_assert`s each).
 mod k {
     pub(crate) const CAL_C_ACTION_IDLE: i64 = 5000;
     pub(crate) const CAL_C_EFFECT_2D_LIGHTNING: i64 = 0x8;
-    pub(crate) const CAL_C_EFFECT_3D_DISEASE: i64 = 0x23;
-    pub(crate) const CAL_C_EFFECT_3D_TRACER_BEAM: i64 = 0x40;
 }
 
 /// The CALW events (were ee/EETechCapture.h's `EECalamityCaptureOp`: the helper update 1 .. the destroyed effect 26).
@@ -156,12 +136,6 @@ fn target_location(c: P) -> Ge3DPoint {
     super::records::cal_links(c).mTargetLocation
 }
 
-fn unit_position(u: P) -> Ge3DPoint {
-    let mut p = Ge3DPoint::default();
-    crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut p)], &[]);
-    p
-}
-
 fn location(cx: P) -> GeTransformation {
     crate::gamecpp::gameops_direct::cx_location(cx)
 }
@@ -178,10 +152,6 @@ fn effect(kl: P, n: u32) -> P {
         3 => k.mGraphicEffect3,
         _ => k.mGraphicEffect4,
     }) as P
-}
-
-fn mesh_z(x: f32, y: f32) -> f32 {
-    crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
 }
 
 fn capture(op: i64, a: i64, b: i64, c: f32, d: f32) {
@@ -225,20 +195,20 @@ pub(super) fn start_point(p: &Ge3DPoint) {
 }
 
 // the effect manager's calls (a handle out when asked for)
-fn eff_unit(u: P, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), handle.map_or(0, ptr), 0, 0, 0], &[])
+fn eff_unit(u: P, effect: P) -> i64 {
+    crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), 0, 0, 0, 0], &[])
 }
 
-fn eff_between_units(from: P, to: P, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_between_units(from, &[pa(to), pa(effect), handle.map_or(0, ptr)], &[])
+fn eff_between_units(from: P, to: P, effect: P) -> i64 {
+    crate::gamecpp::gameops_direct::eff_between_units(from, &[pa(to), pa(effect), 0], &[])
 }
 
-fn eff_at(u: P, at: &Ge3DPoint, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_at(u, &[cptr(at), pa(effect), handle.map_or(0, ptr), 0], &[])
+fn eff_at(u: P, at: &Ge3DPoint, effect: P) -> i64 {
+    crate::gamecpp::gameops_direct::eff_at(u, &[cptr(at), pa(effect), 0, 0], &[])
 }
 
-fn eff_placed(at: &Ge3DPoint, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_placed(0, &[cptr(at), pa(effect), handle.map_or(0, ptr)], &[])
+fn eff_placed(at: &Ge3DPoint, effect: P) -> i64 {
+    crate::gamecpp::gameops_direct::eff_placed(0, &[cptr(at), pa(effect), 0], &[])
 }
 
 fn eff_between(from: &Ge3DPoint, to: &Ge3DPoint, effect: P) -> i64 {
@@ -262,13 +232,6 @@ fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
 fn ch<'a>(host: P) -> &'a mut super::calamity_io::CalHost {
     // SAFETY: the live run's host (class_run's), used on the run's thread
     super::records::at_head_mut(host, 0)
-}
-
-/// The host's tile list, emptied for a search.
-fn host_tiles<'a>(host: P) -> &'a mut Vec<ee_sim::units::uu_tiles::Tile> {
-    let t = &mut ch(host).tiles;
-    t.clear();
-    t
 }
 
 /// The host's unit list for a step's own search, emptied.
@@ -309,16 +272,6 @@ fn state_from(c: P, s: &mut EeCalamityState) {
 }
 
 // ---- the classes' world steps (what each EECC* unit held; the original's addresses in each comment)
-
-/// The class's first effect from the caster to (x, y, z) of the call (CALT records the point); its handle (none
-/// asked for without `with_handle`).
-fn caster_effect(kl: P, c: P, call: &EeCalamityCall, with_handle: bool) -> u32 {
-    let at = Ge3DPoint::new(call.x, call.y, call.z);
-    let mut handle = 0u32;
-    start_point(&at);
-    eff_at(caster(c), &at, effect(kl, 1), if with_handle { Some(&mut handle) } else { None });
-    handle
-}
 
 /// The quake's area around the target: `GERectangle(top left, bottom right)`.
 fn set_area(c: P, kl: P) {
@@ -362,124 +315,10 @@ fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
     if u == 0 {
         return false;
     }
-    eff_unit(u, effect(kl, 2), None);
+    eff_unit(u, effect(kl, 2));
     crate::gamecpp::gameops_direct::cx_set_built(owner, complex(u), &[1, 0, 1], &[]);
     set_target(owner, c, u);
     true
-}
-
-/// The map tiles within the class's radius of the target (EECCAreaEffect 0xaf411: minus those an area effect makes
-/// immune when immunity blocks it; EECCLeprosy 0xb1a97: all).
-struct AffectedArea {
-    tiles: Vec<[i32; 2]>,
-    units: Vec<u64>,
-}
-
-fn affected_area(run: &Run<'_>, immunity: bool, include_units: bool) -> AffectedArea {
-    let (areas, host, kl, c) = (run.areas, run.host, run.kl, run.c);
-    let at = target_location(c);
-    let v = host_tiles(host);
-    ee_sim::units::uu_ffi::tiles_in_radius(
-        run.recording,
-        floor(at.x),
-        floor(at.y),
-        klass(kl).mRadiusTiles as u32,
-        true,
-        v,
-    );
-    let player = (immunity && klass(kl).mIsBlockedByImmunity).then(|| cal(c).mPlayerNumber as u32);
-    let radius = klass(kl).mRadiusTiles as f32;
-    run.owner.inspect(std::panic::Location::caller(), |world| {
-        let tiles = ee_sim::world::WorldView::from_world(world)
-            .and_then(|view| {
-                let published = view.rts().get().mMap;
-                let map = world.map_by_handle(published as u64)?;
-                let mut tiles: Vec<_> = v
-                    .iter()
-                    .copied()
-                    .filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some())
-                    .collect();
-                if let Some(player) = player {
-                    let search = areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), player, None);
-                    tiles.retain(|[x, y]| {
-                        search.find_in(world, ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none()
-                    });
-                }
-                Some(tiles)
-            })
-            .unwrap_or_default();
-        let units = if include_units {
-            ee_sim::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius)
-        } else {
-            Vec::new()
-        };
-        AffectedArea { tiles, units }
-    })
-}
-
-/// EECCAreaEffect::ApplyEffect 0xaf726 (also the extra damage's and the mind control's, which affects the caster's
-/// own units too) and EECCLeprosy::ApplyEffect 0xb1dd3: the units in range whose type is in the unit set handed to
-/// the contagion helper; the area effects take enemies of the caster (of nature without one), the leprosy every unit
-/// but an immune one (which shows its immunity when immunity blocks the leprosy).
-fn apply_effect(run: &Run<'_>) {
-    let (host, kl, c) = (run.host, run.kl, run.c);
-    let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
-    let units = affected_area(run, !leprosy, true).units;
-    *host_scratch(host) = units.clone();
-    let helper = cal(c).mIntPlaceHolder1;
-    for &u in units.iter().rev() {
-        let u = u as P;
-        let member = ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
-        if !member.read_for(run.owner) {
-            continue;
-        }
-        if leprosy {
-            let immunity = if klass(kl).mIsBlockedByImmunity {
-                ee_sim::units::cu_world::immunity_graphic(run.owner, u as u64)
-            } else {
-                None
-            };
-            if let Some(effect_out) = immunity {
-                if effect_out != 0 {
-                    eff_unit(u, effect_out, None);
-                }
-            } else {
-                helper_add_unit(run.owner, helper, u);
-            }
-        } else if caster(c) != 0 {
-            let caster_player = unit_player(caster(c));
-            let player = unit_player(u);
-            if (player != caster_player && enemy(caster_player, player_id(player)) != 0)
-                || klass(kl).mClassEnum as i32 == kind::CAL_K_AE_MIND_CONTROL
-            {
-                helper_add_unit(run.owner, helper, u);
-            }
-        } else {
-            let gaia = crate::gamecpp::records::g_player(0);
-            let player = unit_player(u);
-            if player != gaia && enemy(gaia, player_id(player)) != 0 {
-                helper_add_unit(run.owner, helper, u);
-            }
-        }
-    }
-}
-
-/// EECCLeprosy::ShowEffects 0xb1cca: the leprosy effect from the caster (or the target without one; 0xb1a52) to a
-/// random point on every affected tile.
-fn leprosy_effects(run: &Run<'_>) {
-    let (random, kl, c) = (run.random, run.kl, run.c);
-    let tiles = affected_area(run, false, false).tiles;
-    let source = if caster(c) != 0 { position(&location(complex(caster(c)))) } else { target_location(c) };
-    for t in tiles {
-        let x = t[0] as f32 + (random.generate() - 0.5) + 0.5;
-        let y = t[1] as f32 + (random.generate() - 0.5) + 0.5;
-        let z = crate::gamecpp::gameops_direct::tile_height_f(
-            crate::gamecpp::gameops_direct::map_tile(0, &[t[0] as i64, t[1] as i64], &[]) as usize,
-            &[],
-            &[],
-        ) as f32;
-        eff_between(&source, &Ge3DPoint::new(x, y, z), effect(kl, 1));
-    }
 }
 
 /// EECCVolcano::ClearArea 0xb46bc: movable units off the volcano's footprint, to their next waypoint outside it, else
@@ -618,7 +457,6 @@ struct Run<'a> {
     recording: &'a ee_sim::app::capture::Recording,
     random: &'a ee_base::random::RandomStream,
     table: &'a ee_sim::world::graphic_effects::GraphicEffects,
-    areas: &'a AreaRecords,
     host: P,
     kl: P,
     c: P,
@@ -627,7 +465,6 @@ struct Run<'a> {
 /// The classes' own steps of their Rust Start and Stop (EeCalamityOp::ClassStep, its index), by class.
 fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
     let (kl, c) = (r.kl, r.c);
-    let target_unit = target(c);
     let caster_unit = caster(c);
     let class_enum = klass(kl).mClassEnum as i32;
     let step = class_enum.wrapping_mul(8).wrapping_add(call.index);
@@ -644,35 +481,15 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             out.x = source.distance_to(at);
         }
     } else if is(kind::CAL_K_HURRICANE, 1) {
-        caster_effect(kl, c, call, false);
-    } else if is(kind::CAL_K_AREA_EFFECT, 1) || is(kind::CAL_K_AE_EXTRA_DAMAGE, 1) || is(kind::CAL_K_AE_MIND_CONTROL, 1)
-    {
-        // the area effects keep the handle
-        out.id = caster_effect(kl, c, call, true);
-    } else if is(kind::CAL_K_PLAGUE, 1) {
-        // EECCPlague::ShowEffect 0xb3131: a disease effect between the caster's and the target's positions, or a
-        // tracer beam between them
-        if caster_unit != 0 {
-            let e = effect(kl, 1);
-            let kind = r.table.read(e, |row| row.fields.mKind as i64).unwrap_or_default();
-            if kind == k::CAL_C_EFFECT_3D_DISEASE {
-                let from = unit_position(caster_unit);
-                let to = unit_position(target_unit);
-                eff_between(&from, &to, e);
-            } else if kind == k::CAL_C_EFFECT_3D_TRACER_BEAM {
-                eff_between_units(caster_unit, target_unit, e, None);
-            }
-        }
-    } else if is(kind::CAL_K_LEPROSY, 1) {
-        leprosy_effects(r);
+        let at = Ge3DPoint::new(call.x, call.y, call.z);
+        start_point(&at);
+        eff_at(caster_unit, &at, effect(kl, 1));
     } else if is(kind::CAL_K_VOLCANO, 1) {
         // the placed effect at the volcano, then the highest ground around it
         let at = Ge3DPoint::new(call.x, call.y, call.z);
         start_point(&at);
-        eff_placed(&at, effect(kl, 1), None);
+        eff_placed(&at, effect(kl, 1));
         out.x = volcano_maximum_height(&at);
-    } else if is(kind::CAL_K_FIRE, 1) {
-        eff_unit(target_unit, effect(kl, 1), None);
     } else {
         return false;
     }
@@ -693,21 +510,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::TargetHandle => out.key = target(c) as u64,
         C::CasterHandle => out.key = caster(c) as u64,
         C::WorldHandle => out.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
-        C::HelperUpdate => {
-            let helper =
-                r.owner.update(std::panic::Location::caller(), |w| w.contagions.begin_update(call.index as i32));
-            capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
-            if let Some(mut active) = helper {
-                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
-                    r.owner,
-                    r.recording,
-                    r.random,
-                    &mut active.helper,
-                    call.x,
-                );
-                r.owner.update(std::panic::Location::caller(), |w| active.finish(&mut w.contagions));
-            }
-        }
         C::Sound => {
             let sound = ch(host).sounds[(call.index != 0) as usize];
             super::calamity_objects::calamity_class_update_sound(r.owner, c, sound, call.x, call.value != 0);
@@ -746,7 +548,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             if let Some(e) = ee_sim::units::cu_world::immunity_graphic(r.owner, u as u64) {
                 capture(cap::CAL_W_IMMUNE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
                 if e != 0 {
-                    eff_unit(u, e, None);
+                    eff_unit(u, e);
                 }
                 out.ok = true;
             }
@@ -822,33 +624,9 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::PlayClassSound => {
             super::calamity_objects::calamity_class_play_sound(r.owner, kl, c);
         }
-        C::DestroyEffect => {
-            let handle = call.value as u32;
-            capture_destroy(handle);
-            crate::gamecpp::gameops_direct::eff_destroy(0, &[handle as i64], &[]);
-        }
-        C::MeshZ => out.x = mesh_z(call.x, call.y),
         // the starts' and stops' (calamity_start.rs)
         C::StopSound => {
             super::calamity_objects::calamity_stop_sound(c, call.index != 0);
-        }
-        C::DestroyHelper => {
-            let done = ee_sim::tech::contagion_store::destroy(
-                &mut crate::gamecpp::calamity_io::contagion(r.owner),
-                call.index as i32,
-            );
-            crate::gamecpp::gameops_direct::verify(0, &[done as i64, call.value as i64], &[]);
-        }
-        C::StartHelper => {
-            let functor = klass(kl).mFunctor as P;
-            let id = super::calamity_objects::contagion_create(r.owner, functor, c, 0);
-            out.ok = r.owner.inspect(std::panic::Location::caller(), |world| world.contagions.helper(id).is_some());
-            out.value = id as i32;
-        }
-        C::StartSound => {
-            let sound = ch(host).sounds[0];
-            let position = (call.value != 0).then_some((r.owner, Ge3DPoint::new(call.x, call.y, call.z)));
-            super::calamity_objects::play_primary(c, sound, position);
         }
         C::SetHeight => cal(c).mHeight = call.x,
         C::KillTarget => {
@@ -910,9 +688,9 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             capture(cap::CAL_W_STRIKE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
             let e = effect(kl, 3);
             if r.table.read(e, |row| row.fields.mKind as i64).unwrap_or_default() == k::CAL_C_EFFECT_2D_LIGHTNING {
-                eff_unit(u, e, None);
+                eff_unit(u, e);
             } else {
-                eff_between_units(storm_unit, u, e, None);
+                eff_between_units(storm_unit, u, e);
             }
         }
         C::LaunchMeteor => {
@@ -922,26 +700,10 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CreateVolcano => {
             create_volcano(r);
             let volcano = target(c);
-            eff_unit(volcano, effect(kl, 3), None);
-            let result = eff_unit(volcano, effect(kl, 2), None);
+            eff_unit(volcano, effect(kl, 3));
+            let result = eff_unit(volcano, effect(kl, 2));
             capture(cap::CAL_W_CREATE_VOLCANO, result, 0, 0.0, 0.0);
             out.value = result as i32;
-        }
-        C::CreateHelper => {
-            let id = super::calamity_objects::contagion_create(r.owner, klass(kl).mFunctor as P, c, 0);
-            capture(cap::CAL_W_CREATE_HELPER, id as i64, 0, 0.0, 0.0);
-            out.value = id as i32;
-        }
-        C::ApplyEffect => {
-            capture(cap::CAL_W_APPLY_EFFECT, 0, 0, 0.0, 0.0);
-            apply_effect(r);
-        }
-        C::PlacedEffect => {
-            let at = Ge3DPoint::new(call.x, call.y, call.z);
-            let mut handle = 0u32;
-            eff_placed(&at, effect(kl, 2), Some(&mut handle));
-            capture(cap::CAL_W_PLACED_EFFECT, handle as i32 as i64, 0, at.x, at.z);
-            out.id = handle;
         }
         _ => return false,
     }
@@ -963,7 +725,6 @@ pub fn calamity_call(
         recording: &env.calamities.recording,
         random: &env.random,
         table: env.graphic_effects(),
-        areas: &env.areas,
         host: host_p,
         kl: host.class,
         c: host.calamity,
@@ -1007,7 +768,7 @@ mod tests {
     #[test]
     fn the_class_steps_are_keyed_as_the_cpp_switch() {
         // ClassStep's `mClassEnum * 8 + index`: no two keys of the classes collide
-        let keys = [kind::CAL_K_EARTHQUAKE * 8 + 1, kind::CAL_K_HURRICANE * 8 + 1, kind::CAL_K_AREA_EFFECT * 8 + 1];
+        let keys = [kind::CAL_K_EARTHQUAKE * 8 + 1, kind::CAL_K_HURRICANE * 8 + 1, kind::CAL_K_VOLCANO * 8 + 1];
         let mut sorted = keys.to_vec();
         sorted.sort();
         sorted.dedup();
