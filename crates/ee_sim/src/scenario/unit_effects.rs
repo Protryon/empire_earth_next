@@ -518,7 +518,9 @@ mod live {
             self.plan_group(GroupTask::Explore);
         }
         fn set_member_stance(&mut self, object: u32, stance: Stance) {
-            if self.scene.view.is_none() || (matches!(stance, Stance::Behavior(_)) && self.ctx.run_mut().is_none()) {
+            if (self.scene.view.is_none() && self.scene.offline.is_none())
+                || (matches!(stance, Stance::Behavior(_)) && self.ctx.run_mut().is_none())
+            {
                 return;
             }
             self.scene.edit(|edit| edit.set_member_stance(object, stance));
@@ -536,7 +538,7 @@ mod live {
             self.plan_group(GroupTask::Patrol);
         }
         fn change_unit_attribute(&mut self, targets: AttributeTargets, change: AttributeChange) {
-            if self.scene.view.is_none() {
+            if self.scene.offline.is_none() && self.scene.view.is_none() {
                 return;
             }
             crate::scenario::entry::apply_attributes::<G>(self.scene, targets, change);
@@ -570,6 +572,7 @@ impl AttributeWalk {
     pub(super) fn advance(
         &mut self,
         world: &mut crate::World,
+        manager: Option<crate::ids::ScenarioManagerId>,
         recording: bool,
     ) -> Option<(UnitIdentity, Option<FollowUp>)> {
         use super::unit_views::SavedUnit;
@@ -580,7 +583,7 @@ impl AttributeWalk {
                     id.map_or(UnitIdentity::MISSING, |id| SavedUnit::resolve(world, id).identity())
                 }
                 AttributeTargets::Members { object, selected } => {
-                    let lists = super::store::ScenarioLists::current(world);
+                    let lists = super::store::ScenarioLists::new(world.scenario(), manager);
                     let members = lists.object(object as usize).expect("live object");
                     self.scan.remaining(&members.mUnits.items).find_map(|id| {
                         let unit = SavedUnit::resolve(world, id);
@@ -641,6 +644,7 @@ impl MemberEffect {
     pub(super) fn advance(
         self,
         world: &mut crate::World,
+        manager: Option<crate::ids::ScenarioManagerId>,
         object: u32,
         scan: &mut MemberScan,
         previous: Option<MemberAction>,
@@ -674,7 +678,7 @@ impl MemberEffect {
             return None;
         }
         let (id, handle, deletable) = {
-            let lists = super::store::ScenarioLists::current(world);
+            let lists = super::store::ScenarioLists::new(world.scenario(), manager);
             let members = lists.object(object as usize).expect("live object");
             let mut remaining = scan.remaining(&members.mUnits.items);
             if let Self::Kill(kill) = self {

@@ -1,8 +1,8 @@
-//! An actual restored micro script, before the first strategy turn. The
+//! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::{
     ai::{
-        llm::{LlmRequestId, ReplyReplay},
+        llm::{ClientConfig, LlmRequest, LlmRequestId, ReplyCheckpoint, ReplyReplay},
         lua_value::{self, OwnedKey, Value},
         manifest::Entry,
         next_game, next_save, units_bind, units_save, CpHandle, Inputs, LuaModules,
@@ -38,7 +38,7 @@ fn address<T>(value: &T) -> usize {
     std::ptr::from_ref(value).expose_provenance()
 }
 
-fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
+fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
     world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
     let mut modules = LuaModules::default();
@@ -47,14 +47,34 @@ fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
         Some(
             br#"
         return {
-            step = function() return {} end,
+            step = function(view, memory)
+                memory.turns = (memory.turns or 0) + 1
+                memory.observed = view.time
+                memory.end_epoch = view.last_epoch
+                ai.reflex({danger = view.stock.food > 20, memory_ms = view.population_cap * 1000})
+                ai.mark(view.player, memory.turns, 2, view.stock.food, 5000)
+                return {}
+            end,
             micro = function(info, memory)
+                memory.me = ai.me()
+                memory.time = ai.time()
+                memory.roster = ai.players()[1].id
+                memory.units = #ai.units({})
+                memory.visible = #ai.seen({})
+                local enemies = ai.memory({})
+                memory.remembered = enemies[1] and enemies[1].id or 0
+                memory.width = ai.map().width
                 if memory.seq then
-                    memory.answer = ai.llm(memory.seq)
+                    local answer, seq = ai.llm(memory.seq)
+                    if seq <= memory.seq then
+                        memory.previous = ai.llm(0)
+                        return
+                    end
+                    memory.answer = answer or "cancelled"
                 else
                     ai.llm({enabled=true, url="offline"})
                 end
-                memory.seq = ai.llm("test")
+                memory.seq = ai.llm("test " .. info.time .. " " .. ai.random(1000))
             end
         }
     "#
@@ -65,7 +85,6 @@ fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
     let mut seat = Box::new(Player::new_computer());
     let player = seat.as_handle();
     seat.computer_mut().unwrap().fields.mActive = true;
-    seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
     let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
     seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
     seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
@@ -73,25 +92,39 @@ fn session(header: &mut Header) -> (Arc<WorldStore>, u64, PublishedWorld) {
     seat.group_lists = Some(Default::default());
     seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
-    header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
-    let publication = PublishedWorld {
-        records: WorldRecords {
-            object: address(header),
-            rts: address(&header.rts),
-            fields: address(&header.fields),
-            game_options: address(&header.options),
-            lobby_options: address(&header.lobby),
-        },
-        clock: world.shared.clock.clone(),
-    };
-    GameSession::publish(&mut world, publication.clone());
+    let publication = header.map(|header| {
+        seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).cast();
+        let publication = PublishedWorld {
+            records: WorldRecords {
+                object: address(header),
+                rts: address(&header.rts),
+                fields: address(&header.fields),
+                game_options: address(&header.options),
+                lobby_options: address(&header.lobby),
+            },
+            clock: world.shared.clock.clone(),
+        };
+        GameSession::publish(&mut world, publication.clone());
+        publication
+    });
     world.set_player(PlayerId::new(1).unwrap(), seat);
     let cp = CpHandle::from(player);
-    let units = units_save::UnitsSave { memory_next: i32::MAX, micro_next: 0, ..Default::default() };
+    let units = units_save::UnitsSave {
+        // An unseen unit survives the first post-restore scan, then expires.
+        memory: vec![units_save::EeAiUnitsRemembered { id: 42, player: 2, hit_points: 10, ..Default::default() }],
+        memory_ms: 2000,
+        ..Default::default()
+    };
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&units)));
     let store = Arc::new(WorldStore::new(world));
-    store.shared().clock.set_rate(2, 1.);
+    if publication.is_some() {
+        store.shared().clock.set_rate(2, 1.);
+        store.shared().clock.publish();
+    } else {
+        store.shared().clock.set_standalone_rate(2, 1.);
+    }
     next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
     let mut memory = b"EELM\x01".to_vec();
     memory.extend(17u64.to_le_bytes());
@@ -129,19 +162,24 @@ fn request(store: &WorldStore) -> LlmRequestId {
         .expect("Lua submitted a request without a network worker")
 }
 
-fn answer(store: &WorldStore, id: LlmRequestId) -> ReplyReplay {
+fn record(tick: u64, id: LlmRequestId, answer: &[u8]) -> Vec<u8> {
     let mut bytes = id.generation.to_le_bytes().to_vec();
-    bytes.extend(store.inspect(World::tick_count).to_le_bytes());
+    bytes.extend(tick.to_le_bytes());
     bytes.extend(id.player.to_le_bytes());
     bytes.extend(id.seq.to_le_bytes());
-    bytes.extend(b"ready");
-    ReplyReplay::from_capture(&ee_sim::app::capture::record_bytes(u32::from_le_bytes(*b"AIRE"), &bytes)).unwrap()
+    bytes.extend(answer);
+    ee_sim::app::capture::record_bytes(u32::from_le_bytes(*b"AIRE"), &bytes)
+}
+
+fn answer(store: &WorldStore, id: LlmRequestId) -> ReplyReplay {
+    ReplyReplay::from_capture(&record(store.inspect(World::tick_count), id, b"ready")).unwrap()
 }
 
 #[test]
 fn restored_micro_consumes_only_the_admitted_turns_reply() {
     let mut header = Box::<Header>::default();
-    let (store, player, mut publication) = session(&mut header);
+    let (store, player, publication) = session(Some(&mut header));
+    let mut publication = publication.unwrap();
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     let files = Default::default();
     let (end, ai) = turn(&store, 1000);
@@ -189,8 +227,245 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
         end.finish(time + 1);
     }
 
+    retire(&store, player);
+}
+
+fn retire(store: &WorldStore, player: u64) {
     let mut retire = Some(PlayerRetirement::reset_scripts(player));
     while let Some(step) = retire {
-        retire = store.update(|world| step.advance(world)).continue_value().unwrap().resume(store.as_ref());
+        retire = store.update(|world| step.advance(world)).continue_value().unwrap().resume(store);
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ScriptSave {
+    strategy: Vec<u8>,
+    units: Vec<u8>,
+}
+
+fn script_save(store: &WorldStore, player: u64) -> ScriptSave {
+    let cp = CpHandle::from(player);
+    let mut saved = ScriptSave { strategy: Vec::new(), units: Vec::new() };
+    assert!(next_game::next_save(store, cp, &mut saved.strategy));
+    units_bind::units_save(store, cp, &mut saved.units);
+    assert!(!saved.units.is_empty());
+    saved
+}
+
+fn config(enabled: bool) -> ClientConfig {
+    ClientConfig {
+        url: "offline".into(),
+        key: String::new(),
+        model: String::new(),
+        enabled,
+        timeout_s: 20,
+        think: false,
+        max_tokens: 300,
+        temperature: 80,
+        extra: String::new(),
+    }
+}
+
+fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let (end, ai) = turn(store, tick * 1000);
+    ai.replay(store, &catalog, &Default::default(), replies).unwrap();
+    end.finish(tick * 1000 + 1);
+    assert_eq!(store.inspect(World::tick_count), u64::from(tick));
+    store
+        .update(World::take_outputs)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|output| if let Output::Llm(request) = output { Some(request) } else { None })
+        .collect()
+}
+
+#[test]
+fn headerless_micro_rejects_a_mismatched_player_before_taking_the_reply() {
+    let (store, player, _) = session(None);
+    let request = play(&store, 1, &mut ReplyReplay::default()).remove(0);
+    let (end, ai) = turn(&store, 2000);
+    let slot = ai.input_tick();
+    let mut replies = answer(&store, request.id);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    let seat = PlayerId::new(1).unwrap();
+    store.update(|world| world.player_mut(seat).unwrap().rts.mPlayerID = 2);
+    assert_eq!(ai.replay(&store, &catalog, &Default::default(), &mut replies), Err("AI replay computer slot mismatch"));
+    assert!(replies.take(slot).unwrap().is_some());
+    store.update(|world| world.player_mut(seat).unwrap().rts.mPlayerID = 1);
+    end.finish(2001);
+    retire(&store, player);
+}
+
+#[test]
+fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
+    let mut header = Box::<Header>::default();
+    let (live, player, _) = session(Some(&mut header));
+    let first = play(&live, 1, &mut ReplyReplay::default());
+    assert_eq!(first.len(), 1);
+    let id = first[0].id;
+    let mut early = ReplyReplay::from_capture(&record(2, id, b"first")).unwrap();
+    let second = play(&live, 2, &mut early);
+    early.finish().unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].id.seq, id.seq + 1);
+    let bytes = live.inspect(ReplyCheckpoint::save).unwrap().encode().unwrap();
+    for private in [second[0].url.as_bytes(), second[0].body.as_slice()] {
+        assert!(!private.is_empty());
+        assert!(!bytes.windows(private.len()).any(|part| part == private));
+    }
+    let checkpoint = ReplyCheckpoint::decode(&bytes).unwrap();
+    assert_eq!(checkpoint.encode().unwrap(), bytes);
+    let saved = script_save(&live, player);
+    let clock = live.shared().clock.saved();
+    let seed = live.shared().random.seed();
+
+    // A different arena installs the content independently. Restore the
+    // production player save blocks, never the original Lua interpreter.
+    // The restored store owns only the simulation player, no RTS header.
+    let (resumed, other, _) = session(None);
+    assert!(resumed.inspect(|world| ee_sim::world::WorldView::from_world(world).is_none()));
+    assert_ne!(player, other);
+    resumed.shared().clock.update(|current| *current = clock);
+    resumed.shared().random.set_seed(seed);
+    let cp = CpHandle::from(other);
+    assert!(next_game::next_load(resumed.as_ref(), cp, &saved.strategy));
+    resumed.update(|world| {
+        assert!(units_bind::units_load(world, cp, &saved.units));
+        assert_eq!(checkpoint.restore(world, config(false)), Err("AI replay client availability changed"));
+        assert_eq!(world.tick_count(), 0);
+        checkpoint.restore(world, config(true)).unwrap();
+        assert_eq!(checkpoint.restore(world, config(true)), Err("AI replay requires a fresh world"));
+    });
+
+    // Delay one answer past the first post-restore poll. A cancellation
+    // must also advance the poll cursor and allow another request.
+    let mut tape = Vec::new();
+    for (tick, offset, answer) in [(4, 1, &b"later"[..]), (5, 2, b""), (6, 3, b"last")] {
+        tape.extend(record(tick, LlmRequestId { seq: id.seq + offset, ..id }, answer));
+    }
+    let mut a = ReplyReplay::from_capture(&tape).unwrap();
+    let mut b = ReplyReplay::from_capture(&tape).unwrap();
+    for tick in 3..=7 {
+        let expected = play(&live, tick, &mut a);
+        let actual = play(&resumed, tick, &mut b);
+        assert_eq!(actual, expected, "outgoing request on tick {tick}");
+        assert_eq!(actual.len(), usize::from((4..=6).contains(&tick)));
+        let state = script_save(&resumed, other);
+        assert_eq!(state, script_save(&live, player), "script memory, RNG and unit deadlines on tick {tick}");
+        let saved = next_save::decode(&state.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (field, expected) in [
+            ("me", 1),
+            ("time", i64::from(tick) * 500),
+            ("roster", 1),
+            ("units", 0),
+            ("visible", 0),
+            ("remembered", if tick < 5 { 42 } else { 0 }),
+            ("width", 0),
+        ] {
+            assert!(
+                values.contains(&(OwnedKey::Str(field.as_bytes().to_vec()), Value::Int(expected))),
+                "{field} on tick {tick}"
+            );
+        }
+        let (key, expected) = match tick {
+            3 => ("previous", "first"),
+            4 => ("answer", "later"),
+            5 => ("answer", "cancelled"),
+            6 => ("answer", "last"),
+            _ => ("previous", "last"),
+        };
+        assert!(values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Str(expected.as_bytes().to_vec()))));
+    }
+    a.finish().unwrap();
+    b.finish().unwrap();
+    retire(&live, player);
+    retire(&resumed, other);
+}
+
+#[test]
+fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
+    use ee_sim::{
+        ai::next_game::schedule,
+        cp::placement::EeCpPlacementObj,
+        units::{player_objects::UnitPtrHandle, world_save::SavedSchedule},
+        world::Unit,
+    };
+    let mut header = Box::<Header>::default();
+    header.options.mEpochEnd = 1;
+    let (live, player, _) = session(Some(&mut header));
+    let (restored, other, _) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    for store in [&live, &restored] {
+        store.update(|world| {
+            let rules = ee_data::tables::EeDataGameVariantFields {
+                mEpochCostFactor: 1.,
+                mFirstEpochCostFactor: 1.,
+                mSecondEpochCostFactor: 1.,
+                ..Default::default()
+            };
+            world.install_data(ee_data::tables::SimulationData { variants: vec![rules], ..Default::default() }.into());
+            let tree = world.tech_mut().new_tree();
+            for i in 0..3 {
+                world.tech_mut().prepare_epoch(tree, i);
+            }
+            world.tech_mut().finish_database(tree, 3);
+            world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 1;
+            let mut unit = Box::new(Unit::new(false));
+            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.unit.mHitPoints = 10;
+            let (_, head) = world.units_mut().insert(unit, false);
+            let p = world.player_mut(slot).unwrap();
+            p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+            p.objects.mTechnologies = Some(tree);
+            let handle = p.as_handle();
+            let cp = p.computer_mut().unwrap();
+            cp.fields.mIsStarted = true;
+            cp.fields.mLists = Some(Box::default());
+            cp.fields.mPopulationCap = 31;
+            cp.fields.mNextPopulationTime = 60_000;
+            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
+        });
+    }
+    live.update(schedule::collect_computer_players);
+    // Reject a saved cursor from a different roster without scheduling a turn.
+    let invalid = SavedSchedule { next_player: 1, next_time: 0 };
+    assert!(restored.update(|world| schedule::restore_installed_players(world, invalid)).is_err());
+    restored.update(|world| schedule::restore_installed_players(world, SavedSchedule::default())).unwrap();
+
+    for (tick, food) in [(1, 11), (2, 22), (3, 33)] {
+        for store in [&live, &restored] {
+            store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[2] = food);
+        }
+        assert_eq!(play(&live, tick, &mut ReplyReplay::default()), play(&restored, tick, &mut ReplyReplay::default()));
+        let saved = script_save(&restored, other);
+        assert_eq!(saved, script_save(&live, player));
+        let limits = units_save::EeAiUnitsLimits {
+            max_events: 0,
+            max_remembered: 1,
+            max_trades: 0,
+            event_kind_min: 0,
+            event_kind_max: 0,
+        };
+        let units = units_save::decode(&saved.units, &limits).unwrap();
+        assert_eq!(units.memory_ms, 31_000);
+        assert_eq!(units.reflex_danger, tick == 3);
+        // At 2 Hz the AI runs on ticks one and three. The skipped turn's
+        // food stock must never produce a mark.
+        let marks: Vec<_> = units.marks.iter().map(|m| (m.x, m.y, m.value, m.until)).collect();
+        let expected = [(1, 1, 11, 5500), (1, 2, 33, 6500)];
+        assert_eq!(marks, &expected[..if tick == 3 { 2 } else { 1 }]);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
+            panic!("missing strategy memory")
+        };
+        assert!(values.contains(&(OwnedKey::Str(b"end_epoch".to_vec()), Value::Int(1))));
+        assert!(values.contains(&(OwnedKey::Str(b"observed".to_vec()), Value::Int(if tick == 3 { 1500 } else { 500 }))));
+    }
+    retire(&live, player);
+    retire(&restored, other);
 }

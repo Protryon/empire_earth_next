@@ -575,13 +575,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32 {
         f32::from_bits(self.record(Trace::AreaEffectRadius, unit, 0, index as i64, 0, &mut [0.0; 4]) as u32)
     }
-    fn detach_affecting_effects(&mut self, unit: u64) {
-        let mut index = 0;
-        while index < self.record(Trace::AffectingCount, unit, 0, 0, 0, &mut [0.0; 4]) {
-            self.record(Trace::AffectingRemovedFrom, unit, 0, index, 0, &mut [0.0; 4]);
-            index += 1;
-        }
-    }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         self.record(Trace::TakeOverLoad, unit, other, 0, 0, &mut [0.0; 4]);
     }

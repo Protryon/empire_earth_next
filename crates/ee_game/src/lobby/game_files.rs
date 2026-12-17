@@ -147,7 +147,7 @@ pub fn file_seats(_mode: GameMode, _name: &str) -> Option<FileSeats> {
 #[cfg(not(test))]
 pub fn too_many_players_text(count: usize) -> String {
     use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
-    let format = crate::screens::game_calls::string(ee_base::string_ids::IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY as u32);
+    let format = crate::screens::game_calls::string(ee_base::string_ids::IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY);
     String::from_utf8_lossy(&c_format(&format, &[Arg::Number(count as i64)])).into_owned()
 }
 

@@ -127,26 +127,6 @@ impl MsgHost for Network<'_> {
             option(super::records::lobby_options(), key, value);
         }
     }
-    fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
-        self.owner.inspect(Location::caller(), |world| {
-            let Some(view) = ee_sim::world::WorldView::from_world(world) else {
-                return false;
-            };
-            if view.map().and_then(|m| m.tile(i64::from(tile[0] as u32), i64::from(tile[1] as u32))).is_none() {
-                return false;
-            }
-            let free_camera = self.shared.camera.free();
-            ee_sim::units::uu_adapt::can_place_at(
-                world,
-                free_camera,
-                (player, kind as i32),
-                [at[0] as f32, at[1] as f32, 0.0],
-                [tile[0] as i32, tile[1] as i32],
-                false,
-                0,
-            )
-        })
-    }
 }
 
 pub(super) struct Frame<'a> {
@@ -228,6 +208,7 @@ impl Network<'_> {
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Epoch(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(world(), input),
             None => {}
         }
     }

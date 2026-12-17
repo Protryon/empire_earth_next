@@ -9,52 +9,63 @@ use crate::{
         kinds::EE_OBJECT_COMPLEX_UNIT,
         rust_goal::{EeUnitsGoalHost, GoalHost, OpHost, GOAL_CAST_CALAMITY},
         step::UnitStep,
-        unit_queries::UnitQueries,
     },
-    world::{game_hooks::GameWorld, UnitView},
+    world::{effects::EffectRequest, game_hooks::GameWorld, UnitView},
     World,
 };
 
 const CLOAK_TECHNOLOGY: i32 = 0x43d;
 
-pub(super) fn apply(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandle, class: &ClassSnapshot) {
-    let actor = UnitQueries { unit: caster, class: 0 };
-    let Some(player) =
-        actor.inspect_link_for(owner, |world, unit| world.player(unit?.rts.mPlayer?).map(|p| p.raw_id()))
-    else {
-        return;
-    };
+pub(super) struct Capitol {
+    pub caster: u64,
+    pub player: u32,
+    pub area: AreaEffectHandle,
+}
 
-    // Keep the utility capture before the area lookup and the first order.
-    #[cfg(not(test))]
-    let candidates = {
-        let mut units = Vec::new();
-        crate::units::uu_ffi::player_units_of_type_in(owner, EE_UNIT_TYPE_CAPITOL, player as i32, &mut units);
-        units
-    };
-    // The capture utility is compiled out of unit tests.
-    #[cfg(test)]
-    let candidates = owner.inspect(|world| {
-        crate::ids::PlayerId::from_index(player as usize)
-            .and_then(|id| crate::world::PlayerView::from_world(world, id))
-            .into_iter()
-            .flat_map(|p| p.units_in(world))
-            .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
-            .map(|u| u.handle())
-            .collect::<Vec<_>>()
-    });
+impl Capitol {
+    pub(super) fn apply(self, owner: &dyn GameWorld, class: &ClassSnapshot, visual: EffectRequest<'static>) {
+        let Self { caster, player, area } = self;
+        // Keep the utility capture before the area lookup and the first order.
+        #[cfg(not(test))]
+        let candidates = {
+            let mut units = Vec::new();
+            crate::units::uu_ffi::player_units_of_type_in(owner, EE_UNIT_TYPE_CAPITOL, player as i32, &mut units);
+            units
+        };
+        // The capture utility is compiled out of unit tests.
+        #[cfg(test)]
+        let candidates = owner.inspect(|world| {
+            crate::ids::PlayerId::from_index(player as usize)
+                .and_then(|id| crate::world::PlayerView::from_world(world, id))
+                .into_iter()
+                .flat_map(|p| p.units_in(world))
+                .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
+                .map(|u| u.handle())
+                .collect::<Vec<_>>()
+        });
 
-    let members = owner.inspect(|world| {
-        let range = world.shared.areas.radius_in(world, area) * 2.0;
-        group(world, caster, &candidates, range)
-    });
-    for member in members.into_iter().skip(1) {
-        // A previous order may have changed this unit, especially on a duplicate visit.
-        let Some(tile) = UnitStep::for_owner(owner, member, |step| prepare(step, class.cost)) else { continue };
-        let goal = goal_calls::calamity_in(owner, true, (member, 0), tile, CLOAK_TECHNOLOGY);
-        goals::unit_set_goal_in(owner, member, QueueEntry { index: 0, goal }, false);
-        let table = EeUnitsGoalHost::default();
-        OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into());
+        let mut members = None;
+        while let Some((member, tile)) = owner.update(|world| {
+            let remaining = members.get_or_insert_with(|| {
+                let range = world.shared.areas.radius_in(world, area) * 2.0;
+                group(world, caster, &candidates, range).into_iter().skip(1)
+            });
+            // A previous order can change a member, especially on a duplicate visit.
+            for member in remaining.by_ref() {
+                let Some(id) = world.units().id_of_handle(member) else { continue };
+                if let Some(tile) = prepare(UnitStep::retained(world, id), class.cost) {
+                    return Some((member, tile));
+                }
+            }
+            // Emit on the original caster only after the final order has returned.
+            world.emit_effect(visual);
+            None
+        }) {
+            let goal = goal_calls::calamity_in(owner, true, (member, 0), tile, CLOAK_TECHNOLOGY);
+            goals::unit_set_goal_in(owner, member, QueueEntry { index: 0, goal }, false);
+            let table = EeUnitsGoalHost::default();
+            OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into());
+        }
     }
 }
 

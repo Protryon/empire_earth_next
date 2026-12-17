@@ -3,7 +3,7 @@
 
 use super::calamity_record::{DisasterStep, OrderMedia, OrderObservation};
 use crate::{
-    units::rec,
+    units::step::{StepUnit, UnitStep},
     world::{
         effects::{EffectPlace, EffectRequest},
         outputs::MediaRequest,
@@ -30,18 +30,20 @@ pub(super) fn source(step: &mut DisasterStep<'_>) {
         return;
     }
     set_area(step);
-    let Some(from) = rec::with_world_unit_in(step.owner, rec::UnitKey::ComplexOf(caster), |_, _, unit| {
+    let to = step.links.mTargetLocation;
+    let graphic_effect = step.class.effects[1];
+    let Some(from) = UnitStep::for_owner(step.owner, StepUnit::ComplexOf(caster), |actor| {
+        let world = actor.world;
+        let unit = world.units().get(actor.key?)?;
         let t = &unit.physical_model.location;
-        Ge3DPoint::new(t.x(), t.y(), t.z())
+        let from = Ge3DPoint::new(t.x(), t.y(), t.z());
+        if graphic_effect != 0 {
+            world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } });
+        }
+        Some(from)
     }) else {
         return;
     };
-    let to = step.links.mTargetLocation;
-    let graphic_effect = step.class.effects[1];
-    if graphic_effect != 0 {
-        MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } })
-            .submit(step.owner);
-    }
     step.fields.mFloatPlaceHolder2 = from.distance_to(to) / step.class.quake_source_speed;
 }
 
@@ -161,6 +163,41 @@ mod tests {
         source(&mut step);
         assert_eq!(step.fields.mFloatPlaceHolder2, 0.);
         assert!(store.update(World::take_outputs).is_none());
+    }
+
+    #[test]
+    fn source_graphic_can_remove_the_caster_before_travel_time_is_committed() {
+        struct Retire {
+            store: WorldStore,
+            key: crate::ids::UnitId,
+        }
+        impl GameWorld for Retire {
+            fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+                Access::Connected { store: &self.store, sink: self }
+            }
+        }
+        impl OutputSink for Retire {
+            fn deliver(&self, batch: OutputBatch<'_>) {
+                assert_eq!(batch.into_records(), [beam(12, Ge3DPoint::default(), Ge3DPoint::new(0., 6., 8.))]);
+                self.store.update(|world| {
+                    world.units_mut().remove(self.key).unwrap();
+                });
+            }
+        }
+        let mut world = World::new();
+        let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.unit.mComplexUnit = Some(key);
+        crate::units::pm::set_position(&mut unit.physical_model.location, Ge3DPoint::default());
+        let scene = Retire { store: WorldStore::new(world), key };
+        let class = ClassSnapshot { effects: [0, 12, 0, 0], quake_source_speed: 2., ..Default::default() };
+        let mut links = CalamityHead::empty().links;
+        links.mCasterUnit = caster as usize;
+        links.mTargetLocation = Ge3DPoint::new(0., 6., 8.);
+        let mut step = DisasterStep::fixture(&scene, &class, links);
+        source(&mut step);
+        assert_eq!(step.fields.mFloatPlaceHolder2, 5.);
+        assert!(scene.store.inspect(|world| world.units().get(key).is_none()));
     }
 
     #[test]
