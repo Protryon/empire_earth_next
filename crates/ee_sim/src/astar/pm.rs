@@ -1057,6 +1057,8 @@ impl PathManager {
         };
         let mut saved = Weak::new();
         let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        // Publication moves the manager into the world until the callback returns.
+        let pool = self.pool;
         let mut quiet = None;
         let step = self.publish(host.session(), destination, |world, _| match request.start(world) {
             ControlFlow::Break(result) => {
@@ -1066,7 +1068,6 @@ impl PathManager {
             ControlFlow::Continue(step) => Some(step),
         });
         let Some(step) = step else { return quiet };
-        let pool = self.pool;
         let result = self.resume_after(host, generation.clone(), saved, |host| {
             try_short_path(host, request, step, Some(&generation))
         });

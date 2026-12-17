@@ -695,6 +695,9 @@ fn short_search_keeps_pmsp_before_asrn_and_abandons_a_replacement() {
         let cell = install_for_test();
         let owner: &dyn GameWorld = cell.as_ref();
         let map = owner.update(movement_map);
+        // A prior map reset advances the pool epoch. The writer must
+        // still return the same result unless it replaces this manager.
+        with_manager(owner, |manager, host| manager.reset(host)).unwrap();
         let tags = Arc::new(Mutex::new(Vec::new()));
         if capture {
             let recording = owner.inspect(|world| world.shared.recording.clone());
