@@ -711,15 +711,16 @@ struct ActiveRecord {
     owned: Option<Box<CalamityHead>>,
 }
 
-fn order_owns_media(kind: i32) -> bool {
+/// These orders retain media until release, including after save repair.
+const MEDIA_ORDERS: &[i32] = {
     use super::calamity_update::kind;
-    matches!(kind, kind::CLOAKING | kind::MORALE | kind::LOGIC_BOMB | kind::DROP_OBJECT | kind::TELEPORT)
-}
+    &[kind::CLOAKING, kind::MORALE, kind::LOGIC_BOMB, kind::DROP_OBJECT, kind::TELEPORT]
+};
 
 impl ClassSnapshot {
     pub fn is_simulation_order(&self) -> bool {
         use super::calamity_update::kind;
-        order_owns_media(self.kind)
+        MEDIA_ORDERS.contains(&self.kind)
             || matches!(
                 self.kind,
                 kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION | kind::LINE_OF_SIGHT
@@ -732,7 +733,7 @@ impl Calamities {
     /// They never own this record, including when restoring a saved order.
     pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
         assert!(class.is_simulation_order());
-        debug_assert!(order_owns_media(class.kind) || class.assets().next().is_none());
+        debug_assert!(MEDIA_ORDERS.contains(&class.kind) || class.assets().next().is_none());
         assert_eq!(head.links.mClass as u64, class.handle);
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         let mut active = self.active.write().unwrap();
@@ -823,7 +824,7 @@ impl Calamities {
     #[cfg(not(test))]
     pub fn release_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
         let Some((handle, kind, _, _)) = self.order(slot) else { return false };
-        let media = order_owns_media(kind);
+        let media = MEDIA_ORDERS.contains(&kind);
         let mut destruction = Destruction::default();
         loop {
             let step = {
