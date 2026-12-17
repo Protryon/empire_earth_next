@@ -57,6 +57,9 @@ pub use native_setup::{NativeSetup, NativeTerrain};
 mod native_technology;
 pub use native_technology::{NativeResearch, NativeTechnologies};
 
+#[path = "native_limits.rs"]
+mod native_limits;
+
 #[path = "native_events.rs"]
 mod native_events;
 
@@ -435,6 +438,7 @@ pub struct NativeStart {
     pub speed: f32,
     pub time_of_day: f32,
     pub population_limit: u32,
+    pub wonders_to_win: u32,
     pub units: Pending,
     pub forests: Vec<ForestRenewal>,
     pub schedule: SavedSchedule,
@@ -459,6 +463,7 @@ impl NativeStart {
         // Wonders, daylight, spare byte, zoom, population cap, speed,
         // victory and rule flags, town/herd counters and Carbon flag.
         let settings = file.take::<32>().ok_or("missing world settings")?;
+        let wonders_to_win = u32::from_le_bytes(settings[..4].try_into().unwrap());
         let time_of_day = f32::from_le_bytes(settings[4..8].try_into().unwrap());
         let population_limit = u32::from_le_bytes(settings[13..17].try_into().unwrap());
         let speed = f32::from_le_bytes(settings[17..21].try_into().unwrap());
@@ -475,7 +480,18 @@ impl NativeStart {
         let paths =
             crate::astar::pm::RunningState::read_native(&mut file.0).map_err(|_| "invalid path manager record")?;
         *bytes = file.0;
-        Ok(Self { area_ids, teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
+        Ok(Self {
+            area_ids,
+            teams,
+            speed,
+            time_of_day,
+            population_limit,
+            wonders_to_win,
+            units,
+            forests,
+            schedule,
+            paths,
+        })
     }
 }
 
