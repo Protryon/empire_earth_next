@@ -203,7 +203,7 @@ impl SessionClock {
 
     /// Only modify fields here. Compute values and call into the engine
     /// outside the critical section, since those calls can read this clock.
-    pub fn update<R>(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved) -> R) -> R {
+    pub(crate) fn update<R>(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved) -> R) -> R {
         self.update_state(|state| edit(&mut state.saved))
     }
 
