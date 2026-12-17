@@ -470,22 +470,6 @@ fn time_of_day() -> TimeOfDay {
 
 const SLOT_SERVER: i64 = 0xfe;
 const SLOT_NONE: i64 = 0xff;
-/// Restore the current batch in file order. Work added during restoration
-/// stays in the queue according to its load phase.
-fn run_after_load(owner: &'static crate::sim_world::WorldCell, queue: &ee_sim::world::game_hooks::LoadQueue) {
-    use ee_sim::world::game_hooks::RestoreTask;
-    for task in queue.tasks() {
-        match task {
-            RestoreTask::Record(record) => crate::gamecpp::persist_world::restore_record(owner, record),
-            RestoreTask::Edit(mut edit) => {
-                while let Some(action) = owner.update(std::panic::Location::caller(), |w| edit.apply(w)) {
-                    let Some(resume) = action.run(owner) else { break };
-                    edit = resume;
-                }
-            }
-        }
-    }
-}
 
 /// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
 const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
@@ -1003,7 +987,9 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     }
     restore_loaded_seed(object(p));
     let fixups = object(p).shared.fixups.clone();
-    run_after_load(frame.owner, &fixups);
+    for record in fixups.records_for(frame.owner) {
+        crate::gamecpp::persist_world::restore_record(frame.owner, record);
+    }
     report_statistics(frame);
     let r = p;
     if get!(r, mTicksToProcess) == 0 {
