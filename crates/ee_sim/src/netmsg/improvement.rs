@@ -47,23 +47,20 @@ impl AcceptedImprovement {
     }
 
     #[cfg(not(test))]
-    pub fn apply(self, owner: &dyn GameWorld) {
-        let approved = owner.update(|world| match self.quote(world)? {
+    pub fn begin(self, world: &mut crate::World) -> Option<Improvement> {
+        match self.quote(world)? {
             Ok(order) => Some(order),
             Err(reason) => {
                 world.improvement_rejected(reason);
                 None
             }
-        });
-        if let Some(order) = approved {
-            order.purchase(owner);
         }
     }
 }
 
 /// The current owner pays, even when no player sent the record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Improvement {
+pub struct Improvement {
     pub(crate) buyer: u64,
     pub(crate) ty: u32,
     pub(crate) kind: i32,
@@ -74,7 +71,7 @@ pub(crate) struct Improvement {
 impl Improvement {
     /// Payment can reenter the computer player. The economy revalidates
     /// the class and queue during the purchase.
-    pub(crate) fn purchase(self, owner: &dyn GameWorld) {
+    pub fn purchase(self, owner: &dyn GameWorld) {
         if let Some(refs) = crate::units::player::refs_of(owner, self.buyer) {
             refs.economy(|e| e.queue(owner, self.ty, self.kind as u32, false));
         }
