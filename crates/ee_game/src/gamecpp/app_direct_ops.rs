@@ -315,6 +315,7 @@ mod imp {
                     let manager =
                         ee_render::ge::cppobj::ManagerShell::from_handle(manager.address().expose_provenance());
                     (*dx7).activate_screen(
+                        &mut ee_render::dx7::gx::RawGx,
                         sid,
                         manager.expect("the texture manager's slot"),
                         window,

@@ -7,7 +7,6 @@
 
 #![allow(clippy::manual_is_multiple_of, clippy::unnecessary_unwrap)] // the driver's `R() % n` spelled as the C++ spells it
 use core::cell::RefCell;
-use core::ffi::c_void;
 use std::collections::BTreeMap;
 
 use crate::dx7::api::*;
@@ -245,6 +244,9 @@ impl Gx for ReplayGx {
     fn release_device(&mut self, d: GxDevice) {
         trace(format!("gx device release {}", d.get()));
     }
+    fn remove_all_lights(&mut self, _d: GxDevice) {
+        unreachable!()
+    }
     fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
         unreachable!()
     }
@@ -388,7 +390,7 @@ impl Gx for ReplayGx {
         let lock = (res == GX_OK).then(|| {
             w(|w| {
                 let o = &mut w.gx[s.get() - 1];
-                SurfaceLock { memory: o.pixels.as_mut_ptr().cast(), pitch: (o.width * (o.bits / 8)) as i32 }
+                SurfaceLock { memory: o.pixels.as_mut_ptr(), pitch: (o.width * (o.bits / 8)) as i32 }
             })
         });
         trace(format!("gx surface lock {} -> {:08x}", s.get(), res as u32));
@@ -635,7 +637,7 @@ impl DxObjects for ReplayObjects {
     fn surface_reference(&self, surface: Serial) {
         reference(surface);
     }
-    fn surface_dereference(&self, surface: Serial) {
+    fn surface_dereference(&self, _gx: &mut dyn Gx, surface: Serial) {
         dereference(surface);
     }
     fn surface_gx(&self, surface: Serial) -> Option<GxSurface> {
@@ -718,7 +720,7 @@ fn dump_screen(s: &mut EeDx7Screen, owner: Serial) {
     }
 }
 
-fn memory_text(p: *mut c_void) -> String {
+fn memory_text(p: *mut u8) -> String {
     if p.is_null() {
         return "null".into();
     }

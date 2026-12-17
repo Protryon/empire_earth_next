@@ -163,7 +163,7 @@ impl GxError {
 /// A locked surface's memory and row pitch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceLock {
-    pub memory: *mut c_void,
+    pub memory: *mut u8,
     pub pitch: i32,
 }
 
@@ -171,7 +171,7 @@ pub struct SurfaceLock {
 #[derive(Clone, Copy, Debug)]
 pub struct Locked {
     pub result: i32,
-    pub memory: *mut c_void,
+    pub memory: *mut u8,
     pub pitch: i32,
 }
 
@@ -261,6 +261,8 @@ pub trait Gx {
     /// A device of kind `iid` (`IID_*_DEVICE`) rendering into `target`.
     fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError>;
     fn release_device(&mut self, d: GxDevice);
+    /// GE's `RemoveAllLights` on the device's lights: the renderer's scene lights cleared.
+    fn remove_all_lights(&mut self, d: GxDevice);
     fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
     fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
     fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError>;
@@ -545,6 +547,9 @@ pub(crate) mod test_recorder {
         fn release_device(&mut self, d: GxDevice) {
             self.line(format!("device_release {}", d.get()));
         }
+        fn remove_all_lights(&mut self, d: GxDevice) {
+            self.line(format!("device_remove_all_lights {}", d.get()));
+        }
         fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
             self.line(format!("device_begin_scene {}", d.get()));
             GxError::check(self.result("begin_scene"))
@@ -712,7 +717,8 @@ pub(crate) mod test_recorder {
             self.line(format!("surface_lock {}", hx(s)));
             let result = self.result("lock");
             let ok = result == GX_OK;
-            Locked { result, memory: if ok { 0x1000 as H } else { NULL }, pitch: if ok { 1280 } else { 0 } }
+            let memory = if ok { core::ptr::without_provenance_mut(0x1000) } else { core::ptr::null_mut() };
+            Locked { result, memory, pitch: if ok { 1280 } else { 0 } }
         }
         fn surface_unlock(&mut self, s: H) -> i32 {
             self.line(format!("surface_unlock {}", hx(s)));
