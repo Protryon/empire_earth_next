@@ -171,7 +171,7 @@ fn check_object(
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
     match e.mObjectAction {
-        1..=4 | 10 => {}
+        0..=4 | 10 => {}
         11 if !e.mUsesPercent => {}
         5 if e.mTaskAction == 2 => {}
         6 if matches!(e.mTaskAction, 0 | 2) => {}
@@ -211,6 +211,11 @@ fn check_object(
     }
     let lists = ScenarioLists::new(world.scenario(), Some(trigger.manager));
     let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
+    if e.mObjectAction == 0 {
+        return crate::scenario::create::installed_area_creation(world, &lists, object)
+            .then_some(())
+            .ok_or(unsupported);
+    }
     // Freeze and kill use an existing map selection without re-evaluating
     // the predicate, even when an area is unavailable after a load.
     if matches!(e.mObjectAction, 1..=4)

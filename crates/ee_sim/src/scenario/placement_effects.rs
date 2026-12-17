@@ -260,7 +260,7 @@ impl<'a> CreationView<'a> {
         }
     }
 
-    fn is_wall(&self, owner: u64, class: u64) -> bool {
+    pub(super) fn is_wall(&self, owner: u64, class: u64) -> bool {
         use crate::units::player::PlayerQuery;
         let world = self.0;
         let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);

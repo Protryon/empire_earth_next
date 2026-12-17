@@ -1199,7 +1199,7 @@ impl Catalog<'_> {
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     use ScenarioRead::*;
     match op {
-        ClassTileSize(_) if scene.view.is_none() => Some(0),
+        ClassTileSize(_) if scene.view.is_none() && scene.offline.is_none() => Some(0),
         ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => None,
         ClassCount
         | ClassExists(_)

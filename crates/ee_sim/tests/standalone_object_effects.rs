@@ -497,30 +497,31 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
     });
 }
 
+fn install_task_map(world: &mut World) {
+    use ee_sim::world::Map;
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.reserve_tiles(64);
+    map.reset_grid(64);
+    for y in 0..8 {
+        for x in 0..8 {
+            let (index, _) = map.take_next_tile(2.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    world.install_map(map);
+}
+
 #[test]
 fn task_orders_validate_before_drawing_then_move_the_installed_group() {
-    use ee_sim::{
-        ids::TilePos,
-        scenario::lists::ScenarioElementKind::Areas,
-        world::{GoalKind, Map},
-    };
+    use ee_sim::{ids::TilePos, scenario::lists::ScenarioElementKind::Areas, world::GoalKind};
     let slot = PlayerId::new(1).unwrap();
     for (action, task) in [(5, 2), (6, 0), (6, 2), (7, 0)] {
         let mut s = Session::new();
         let stats = install_upgrades(&s);
         s.owner.update(|world| {
-            let mut map = Box::new(Map::new(1.));
-            map.rts.mSize = 8;
-            map.terrain.create_flat_mesh(4, 4);
-            map.reserve_tiles(64);
-            map.reset_grid(64);
-            for y in 0..8 {
-                for x in 0..8 {
-                    let (index, _) = map.take_next_tile(2.).unwrap();
-                    map.set_grid_slot(x, y, Some(index));
-                }
-            }
-            world.install_map(map);
+            install_task_map(world);
             world.upgrade_mut(stats).unwrap().fields.mMaxVelocity = 1.;
             let mover = world.units_mut().get_mut(s.key).unwrap();
             mover.complex.mIsCommandable = true;
@@ -644,5 +645,95 @@ fn gradual_facing_queues_a_turn_at_the_current_position() {
     apply_offline(&s.owner, &mut s.round.victory, stop, false, &mut 0.).unwrap();
     s.owner.inspect(|world| {
         assert!(world.units().get(s.key).unwrap().owned_goal_queue(0).unwrap().is_empty());
+    });
+}
+
+#[test]
+fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        scenario::lists::ScenarioElementKind::Areas,
+        unit_ids::{EEUnitCategory, EEUnitMovementFlag},
+        units::player_lists::PlayerList,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let mut s = Session::new();
+    let slot = PlayerId::new(1).unwrap();
+    let class_id = ClassId::new(31);
+    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    s.owner.update(|world| {
+        install_task_map(world);
+        let mut class = UnitClass::new();
+        let c = &mut class.fields;
+        c.mUnitType = 31;
+        c.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+        c.mTileSize = 1;
+        c.mIsComplex = 1;
+        c.mIsDeletable = true;
+        c.mDomains = EEUnitMovementFlag::kMovementLand as u8;
+        c.mTerrainTypes[0] = true;
+        c.mBuildsOnElevation = true;
+        c.mHitPoints = 70;
+        world.unit_classes_mut().insert(class_id, class);
+        world.initialize_player_groups(slot);
+        let player = world.player_mut(slot).unwrap();
+        player.lists = Some(Box::default());
+        player.rts.mNextUniqueID = 6;
+        let store = world.scenario_mut();
+        let area = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
+        let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        region.set_anchor(3, 4);
+        region.mRect.mLeft = 3.;
+        region.mRect.mRight = 3.;
+        region.mRect.mTop = 4.;
+        region.mRect.mBottom = 4.;
+        let obj = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        obj.mUnits.items.clear();
+        let f = &mut obj.mFields;
+        f.mIsSelectOnMap = false;
+        f.mIsDynamic = false;
+        f.mOwner = 7;
+        f.mClass = 31;
+        f.mMinCount = 1;
+        f.mMaxCount = 1;
+        f.mInAreaCheck = 1;
+        f.mArea = 0;
+    });
+    let create = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
+    s.owner.shared().random.set_seed(37);
+    let apply = |s: &mut Session, effect| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+    assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        assert_eq!(world.unit_count(), 1);
+        let mut stats = UnitClassUpgrade::new(Some(class_id));
+        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mScale = 1.;
+        let upgrade = world.register_upgrade(stats);
+        let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
+        upgrades.resize(32, 0);
+        upgrades[31] = upgrade;
+    });
+    apply(&mut s, create).unwrap();
+    let saved = SavedUnitId::from_parts(slot, 6).raw();
+    s.owner.inspect(|world| {
+        assert!(WorldView::from_world(world).is_none());
+        let player = world.player(slot).unwrap();
+        assert_eq!(player.rts.mNextUniqueID, 7);
+        assert!(player.lists.as_deref().unwrap()[PlayerList::Pending].is_empty());
+        assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
+        let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+        assert_eq!(unit.unit.mUnitClass, Some(class_id));
+        assert_eq!(unit.rts.mPlayer, Some(slot));
+        assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
+        assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
+    });
+    let lock = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 7, mStance: 2, ..Default::default() });
+    apply(&mut s, lock).unwrap();
+    s.owner.inspect(|world| {
+        let player = world.player(slot).unwrap();
+        let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+        assert!(unit.complex.mIsLocked);
     });
 }
