@@ -2988,12 +2988,151 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
     }
 }
 
+fn prepare_walker(world: &mut World, worker: u64) {
+    use ee_sim::units::{pm, script};
+    use ee_sim::world::unit_class_fields::PhysicsModelHandle;
+    // Start with no orders or waypoints. Only the Lua order can enter
+    // PrepareToMove, and only a delivered path can enable Advance.
+    let mut script = Box::new(script::Script::default());
+    let mut action = |name: &[u8], trigger: &[u8], yes: &[u8], no: &[u8]| {
+        let command = script::action_id(name);
+        let mut action = script::Action::new(command as u32);
+        action.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(trigger))],
+            any_of: true,
+            true_id: script::action_id(yes),
+            false_id: script::action_id(no),
+            ..Default::default()
+        });
+        script.actions.insert(command, Box::new(action));
+    };
+    action(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
+    action(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
+    action(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
+    script::link(&mut script);
+    let movement = script.install(world, b"worker");
+    let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
+    row.fields.mInnerCollisionSphere = 0.25;
+    row.links.mAIScript = movement;
+    row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
+    unit.complex.mCurrentPhysicsAction = 3;
+    unit.waypoints = Some(Box::default());
+    unit.rts.mTileX = 5;
+    unit.rts.mTileY = 1;
+    unit.rts.mTile = Some(ee_sim::ids::TilePos::new(5, 1));
+    unit.physical_model.location.m[0][3] = 5.5;
+    unit.physical_model.location.m[1][3] = 1.5;
+    let key = unit.unit.mComplexUnit.unwrap();
+    unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
+    unit.tile_node = Some(Default::default());
+    world.units_mut().add_holder(key);
+    world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(worker);
+}
+
+#[path = "support/graph.rs"]
+mod graph;
+
+#[test]
+fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
+    use ee_sim::{
+        astar::{cm::EeAStarCmRecord, continent_grid::TilePoint, pm},
+        units::{script, tick_driver::offline::TerrainArchive},
+    };
+    use graph::Block;
+    let order = r#"
+        if memory.issued == nil then
+            memory.issued = ai.move({0x01000001}, 5, 9, {forced=true})
+        end
+    "#;
+    let (live, player, actor) = citizen_with_micro(12, false, Some(order));
+    let (resumed, other, copy) = citizen_with_micro(12, false, Some(order));
+    let (first, bytes) = live.update(|world| {
+        let top = Block { x: 0, y: 0, width: 12, height: 6, kind: 1 };
+        let grid: Vec<_> = (0..144).map(|i| if i % 12 < 6 { 1 } else { 2 }).collect();
+        let regions = graph::regions(12, [top, Block { y: 6, ..top }], &grid, true);
+        let mut record = EeAStarCmRecord::new();
+        let loaded = record.restore_loaded_in(world, &regions).unwrap();
+        record.finish_region_restore(loaded);
+        let graph = pm::install_standalone(world, record);
+        (graph, TerrainArchive::save(world).unwrap())
+    });
+    let second = resumed.update(|world| {
+        world.take_map().unwrap();
+        TerrainArchive::decode(&bytes).unwrap().install(world).unwrap()
+    });
+    for id in [1, 2] {
+        assert_ne!(first.sub_sector_of_id(id), second.sub_sector_of_id(id));
+    }
+    #[derive(Debug, PartialEq)]
+    struct Walk {
+        sub: u16,
+        tile: TilePoint,
+        location: [[f32; 4]; 4],
+        speed: f32,
+        requests: i32,
+        action: Option<u32>,
+        trigger: u32,
+        waypoints: Vec<[f32; 3]>,
+        goals: usize,
+    }
+    let observe = |store: &WorldStore, handle, terrain: &EeAStarCmRecord| {
+        store.inspect(|world| {
+            let actor = world.units().get_by_handle(handle).unwrap();
+            let point = TilePoint { x: actor.rts.mTileX, y: actor.rts.mTileY };
+            let occupied = world.map().unwrap().tile(i64::from(point.x), i64::from(point.y)).unwrap().unit_snapshot();
+            assert_eq!(occupied, [handle]);
+            let sub = if point.y < 6 { 1 } else { 2 };
+            assert_eq!(terrain.find_sub_sector_in(world, point), terrain.sub_sector_of_id(sub));
+            let cx = &actor.complex;
+            Walk {
+                sub,
+                tile: point,
+                location: actor.physical_model.location.m,
+                speed: cx.mVelocity,
+                requests: cx.mNumPathRequests,
+                action: script::registered_command(world, cx.mCommand),
+                trigger: cx.mNextTriggerTime,
+                waypoints: actor.waypoints.as_ref().unwrap().locations(),
+                goals: actor.owned_goal_queue(0).unwrap().goals.len(),
+            }
+        })
+    };
+    for (store, handle) in [(&live, actor), (&resumed, copy)] {
+        store.update(|world| prepare_walker(world, handle));
+        store.shared().clock.set_standalone_rate(10, 1.);
+        store.shared().random.set_seed(37);
+    }
+    let (mut a, mut b) = (ReplyReplay::default(), ReplyReplay::default());
+    let mut visited = Vec::new();
+    let mut routed = false;
+    for tick in 1..=150 {
+        play(&live, tick, &mut a);
+        play(&resumed, tick, &mut b);
+        let sample = observe(&live, actor, &first);
+        assert_eq!(sample, observe(&resumed, copy, &second), "tick {tick}");
+        assert_eq!(live.shared().random.seed(), resumed.shared().random.seed());
+        if visited.last() != Some(&sample.sub) {
+            visited.push(sample.sub);
+        }
+        routed |= sample.requests > 0 && !sample.waypoints.is_empty() && sample.goals > 0;
+    }
+    assert_eq!(visited, [1, 2]);
+    assert!(routed);
+    let Walk { tile, speed, action, waypoints, goals, .. } = observe(&resumed, copy, &second);
+    assert_eq!(tile, TilePoint { x: 5, y: 9 });
+    assert_eq!(speed, 0.);
+    assert_eq!(action, Some(script::action_id(b"Idle") as u32));
+    assert!(waypoints.is_empty() && goals == 0);
+    retire(&live, player);
+    retire(&resumed, other);
+}
+
 #[test]
 fn installed_citizen_walks_after_a_scripted_move() {
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::astar::continent_grid::TilePoint;
-    use ee_sim::units::{pm, script};
-    use ee_sim::world::unit_class_fields::PhysicsModelHandle;
+    use ee_sim::units::script;
     let (store, player, worker) = citizen_session(12, false);
     store.update(|world| {
         StormTerrain {
@@ -3003,43 +3142,7 @@ fn installed_citizen_walks_after_a_scripted_move() {
         }
         .install(world)
         .unwrap();
-        // Start with no orders or waypoints. Only the Lua order can enter
-        // PrepareToMove, and only a delivered path can enable Advance.
-        let mut script = Box::new(script::Script::default());
-        let mut action = |name: &[u8], trigger: &[u8], yes: &[u8], no: &[u8]| {
-            let command = script::action_id(name);
-            let mut action = script::Action::new(command as u32);
-            action.triggers.push(script::Trigger {
-                conditions: vec![i64::from(script::trigger_id(trigger))],
-                any_of: true,
-                true_id: script::action_id(yes),
-                false_id: script::action_id(no),
-                ..Default::default()
-            });
-            script.actions.insert(command, Box::new(action));
-        };
-        action(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
-        action(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
-        action(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
-        script::link(&mut script);
-        let movement = script.install(world, b"worker");
-        let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
-        row.fields.mInnerCollisionSphere = 0.25;
-        row.links.mAIScript = movement;
-        row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
-        let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
-        unit.complex.mCurrentPhysicsAction = 3;
-        unit.waypoints = Some(Box::default());
-        unit.rts.mTileX = 5;
-        unit.rts.mTileY = 1;
-        unit.rts.mTile = Some(ee_sim::ids::TilePos::new(5, 1));
-        unit.physical_model.location.m[0][3] = 5.5;
-        unit.physical_model.location.m[1][3] = 1.5;
-        let key = unit.unit.mComplexUnit.unwrap();
-        unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
-        unit.tile_node = Some(Default::default());
-        world.units_mut().add_holder(key);
-        world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(worker);
+        prepare_walker(world, worker);
     });
     let clock = &store.shared().clock;
     clock.set_standalone_rate(10, 1.);
