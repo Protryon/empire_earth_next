@@ -318,12 +318,11 @@ mod imp {
                     let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
                     let pref =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
-                    let a_ptr = (*rname).as_ptr();
-                    let b_ptr = (*pref).as_ptr();
-                    let eq = if a_ptr.is_null() || b_ptr.is_null() {
-                        a_ptr.is_null() && b_ptr.is_null()
+                    let (a, b) = (&*rname, &*pref);
+                    let eq = if a.is_allocated() && b.is_allocated() {
+                        a.bytes() == b.bytes()
                     } else {
-                        (*rname).bytes() == (*pref).bytes()
+                        !a.is_allocated() && !b.is_allocated()
                     };
                     i64::from(eq)
                 }

@@ -57,9 +57,22 @@ pub(crate) fn file_length(file: FileHandle, length: &mut u32) -> i64 {
     file.length().store_in(length) as i64
 }
 
+/// `Read(out)` as the status the host tables pass on and the count: `None` where the original left the count
+/// untouched (a memory file that is not open), 0 for any other failure.
+pub(crate) fn read_status(file: &mut ee_base::fs::spec::FsFileMut<'_>, out: &mut [u8]) -> (i32, Option<u32>) {
+    use ee_base::fs::ResultCode;
+    let read = file.read(out);
+    let count = match &read {
+        Ok(n) => Some(*n as u32),
+        Err(ee_base::fs::Error::NotOpen) if matches!(file, ee_base::fs::spec::FsFileMut::Mem(_)) => None,
+        Err(_) => Some(0),
+    };
+    (read.code(), count)
+}
+
 /// Read at most the supplied buffer's length.
 pub(crate) fn file_read(file: FileHandle, buf: &mut [u8], read: &mut u32) -> i64 {
-    let (status, got) = file.with(|f| f.as_file_mut().read_bytes(buf));
+    let (status, got) = file.with(|f| read_status(&mut f.as_file_mut(), buf));
     if let Some(n) = got {
         *read = n;
     }

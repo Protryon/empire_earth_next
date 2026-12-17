@@ -4,7 +4,7 @@
 
 use ee_base::fs::{path_obj::SharedPath, spec::EeFsSpec, FileHandle};
 use ee_render::ge::{
-    texobj::{EeGeTextureDescription, EeGeTextureManager},
+    texobj::{EeGeTextureDescription, TextureManager},
     texobj_tex,
 };
 use std::{
@@ -21,8 +21,8 @@ static LIVE: Mutex<Option<Arc<Manager>>> = Mutex::new(None);
 pub(super) struct Manager {
     // The screen and GE texture callbacks read this pointer-sized slot, not
     // the Manager record. It is initialized once, before publication.
-    slot: AtomicPtr<EeGeTextureManager>,
-    /// The search path the renderer's manager was given (it holds its own reference, by number): the texture
+    slot: AtomicPtr<TextureManager>,
+    /// The search path the renderer's manager was given (it holds its own reference): the texture
     /// searches use it from here. Locked for every call, mutating ones serialized.
     access: Mutex<Option<SharedPath>>,
 }
@@ -30,14 +30,9 @@ pub(super) struct Manager {
 impl Manager {
     fn new() -> Arc<Self> {
         let path = super::startup::data_path();
-        let handle = path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
-        let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(path) });
-        // The address is stable for the lifetime of the manager and
-        // GE takes its own reference to the startup path (alive here), if present.
-        let renderer = ee_render::ge::game_hosts::new_texture_manager(
-            manager.address(),
-            std::ptr::with_exposed_provenance_mut(handle),
-        );
+        let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(path.clone()) });
+        // The address is stable for the lifetime of the manager; GE holds its own reference to the startup path.
+        let renderer = ee_render::ge::game_hosts::new_texture_manager(manager.address(), path.as_ref());
         manager.slot.store(renderer, Ordering::Release);
         manager
     }
@@ -65,7 +60,7 @@ impl Manager {
         let code = |result: Result<(), i32>| result.err().unwrap_or(texobj_tex::OK);
         match update {
             Update::Dump(file) => {
-                FileHandle::lend_spec(file, |file| manager.dump(file.raw()));
+                FileHandle::lend_spec(file, |file| manager.dump(file));
                 0
             }
             Update::Clear => code(manager.remove_all()),
@@ -77,7 +72,7 @@ impl Manager {
             Update::Path => {
                 // The game's path, kept alive while the manager takes its own reference to it (SetTexturePath).
                 *path = super::startup::data_path();
-                manager.set_path(path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle));
+                manager.set_path(path.as_ref());
                 0
             }
             Update::Load(name, desc, texture) => {

@@ -8,8 +8,7 @@
 //! unallocated string allocates it as [`UString::new`] (or [`UWideString::new`]) would.
 
 use std::borrow::Cow;
-use std::ffi::{c_char, CStr};
-use std::ptr;
+use std::ffi::CStr;
 use std::sync::{LazyLock, RwLock};
 
 use crate::fs::{FsFile, FsWrite};
@@ -62,11 +61,6 @@ impl UString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated): only for `ee_render`'s GE
-    /// strings, which still read through it; use [`UString::as_cstr`] or [`UString::bytes`].
-    pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), |r| if r.buf().is_empty() { ptr::null() } else { r.buf().as_ptr().cast() })
-    }
     /// `GetLength()`.
     pub fn length(&self) -> u32 {
         self.rec().map_or(0, |r| r.length)
@@ -260,11 +254,6 @@ impl UWideString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated): only for `ee_render`'s GE
-    /// strings, which still read through it; use [`UWideString::as_cstr`] or [`UWideString::bytes`].
-    pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), |r| if r.buf().is_empty() { ptr::null() } else { r.buf().as_ptr().cast() })
-    }
     /// `GetLength()` (characters).
     pub fn length(&self) -> u32 {
         self.rec().map_or(0, |r| r.length)

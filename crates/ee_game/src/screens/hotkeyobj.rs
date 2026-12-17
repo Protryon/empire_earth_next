@@ -366,7 +366,7 @@ pub trait HotKeyFile {
 impl HotKeyFile for ee_base::fs::GameFile {
     fn open(&mut self) {
         const READ: u32 = 1;
-        self.open(READ);
+        let _ = self.as_file_mut().open(READ);
     }
     fn read_count(&mut self, count: &mut u32) -> i32 {
         ee_base::fs::FsFile::read_u32(self).store_in(count)
@@ -375,7 +375,7 @@ impl HotKeyFile for ee_base::fs::GameFile {
         ee_base::fs::status_code(&ee_base::fs::FsFile::read_bytes(self, record))
     }
     fn close(&mut self) {
-        self.close();
+        let _ = self.as_file_mut().close();
     }
 }
 

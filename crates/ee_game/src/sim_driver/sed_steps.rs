@@ -449,7 +449,9 @@ fn write_elevation_file(owner: &crate::sim_world::WorldCell, name: &str, width: 
         hs(owner, O::SpecSetFile, file, &format!("{name}{extension}"));
         gc::spec_create(ee_base::fs::FileHandle::from_raw(file));
         if h(owner, O::SpecOpenWrite, file, &[]) == 0 {
-            ee_base::fs::FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().write_bytes(bytes));
+            ee_base::fs::FileHandle::from_raw(file as usize).with(|f| {
+                let _ = f.as_file_mut().write(bytes);
+            });
             crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
         }
         gc::h(gc::O::FxFileSpecDelete, file, &[]);

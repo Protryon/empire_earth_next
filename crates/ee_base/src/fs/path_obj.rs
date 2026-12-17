@@ -5,7 +5,7 @@ use std::ffi::{CStr, CString};
 use std::sync::{Arc, Mutex};
 
 use crate::fs::archive_obj::EeFsArchiveObj;
-use crate::fs::error::{Result, ResultCode};
+use crate::fs::error::Result;
 use crate::fs::handle::FileHandle;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories};
@@ -18,41 +18,6 @@ use crate::ustring::compare as ustring_compare;
 /// usable after the path changes.
 pub struct FoundFile(TempSpec);
 
-/// [`FoundFile::file`]: the file's length as a status code.
-pub struct FoundRef<'a>(pub FsFileRef<'a>);
-
-impl FoundRef<'_> {
-    /// `GetLength(out)` as a status: `out` is set when it succeeded.
-    pub fn length(&self, out: &mut u32) -> i32 {
-        self.0.length().store_in(out)
-    }
-
-    /// `GetFile()`'s bytes.
-    pub fn file_name_bytes(&self) -> &[u8] {
-        self.0.as_spec().file_name_bytes()
-    }
-}
-
-/// [`FoundFile::file_mut`]: open, read and close as status codes.
-pub struct FoundMut<'a>(pub FsFileMut<'a>);
-
-impl FoundMut<'_> {
-    /// `Open(access)` as a status.
-    pub fn open(&mut self, access: u32) -> i32 {
-        self.0.open(access).code()
-    }
-
-    /// `Read(out)` as a status and a count (see [`FsFileMut::read_bytes`]).
-    pub fn read_bytes(&mut self, out: &mut [u8]) -> (i32, Option<u32>) {
-        self.0.read_bytes(out)
-    }
-
-    /// `Close()` as a status.
-    pub fn close(&mut self) -> i32 {
-        self.0.close().code()
-    }
-}
-
 impl FoundFile {
     /// The file.
     pub fn as_file(&self) -> FsFileRef<'_> {
@@ -62,18 +27,6 @@ impl FoundFile {
     /// The file, mutably.
     pub fn as_file_mut(&mut self) -> FsFileMut<'_> {
         self.0 .0.as_file_mut()
-    }
-
-    /// The file with status-code calls, the form `ee_render`'s open-format reader still calls; the rest of the game
-    /// calls [`FoundFile::as_file`].
-    pub fn file(&self) -> FoundRef<'_> {
-        FoundRef(self.as_file())
-    }
-
-    /// The file with status-code calls, the form `ee_render`'s open-format reader still calls; the rest of the game
-    /// calls [`FoundFile::as_file_mut`].
-    pub fn file_mut(&mut self) -> FoundMut<'_> {
-        FoundMut(self.as_file_mut())
     }
 
     /// The spec (borrowed).
@@ -124,44 +77,6 @@ pub struct FsPath {
 /// A search path shared by the game and its resource managers (the C++ `FSPath` and its reference count): adding an
 /// archive through one owner is seen by every other.
 pub type SharedPath = Arc<Mutex<FsPath>>;
-
-/// The borrowed address of a shared path, for a resource manager that keeps it as an opaque handle (the texture
-/// manager's host operations). The handle stays valid while the caller's `Arc` (or a reference taken with
-/// [`retain_handle`]) lives.
-///
-/// The numbered path is left only for `ee_render`'s texture manager (`ge::texobj`, which keeps its path as a number
-/// and calls [`retain_handle`], [`release_handle`] and [`from_handle`]); the game keeps its [`SharedPath`]s typed.
-/// These go when that manager keeps a `SharedPath`.
-pub fn shared_handle(path: &SharedPath) -> usize {
-    Arc::as_ptr(path).expose_provenance()
-}
-
-/// Takes one more reference to the path behind `handle` (`Arc::increment_strong_count`).
-///
-/// # Safety
-/// `handle` is from [`shared_handle`] and its path is still alive.
-pub unsafe fn retain_handle(handle: usize) {
-    // SAFETY: the caller's contract
-    unsafe { Arc::increment_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
-}
-
-/// Gives back a reference taken with [`retain_handle`]; the last one frees the path.
-///
-/// # Safety
-/// The caller owns a reference taken with [`retain_handle`] on `handle` and does not use it again.
-pub unsafe fn release_handle(handle: usize) {
-    // SAFETY: the caller's contract
-    unsafe { Arc::decrement_strong_count(std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle)) }
-}
-
-/// The shared path behind a handle.
-///
-/// # Safety
-/// `handle` is from [`shared_handle`] and a reference to it is held for `'a`.
-pub unsafe fn from_handle<'a>(handle: usize) -> &'a Mutex<FsPath> {
-    // SAFETY: the caller's contract
-    unsafe { &*std::ptr::with_exposed_provenance::<Mutex<FsPath>>(handle) }
-}
 
 impl FsPath {
     /// A new shared path.
