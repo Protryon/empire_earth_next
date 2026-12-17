@@ -378,6 +378,7 @@ fn staging(b: &mut FakeBackend, host: &UserSummary) {
         civilization: None,
         ready,
         has_files: true,
+        reserved_name: None,
     };
     let other = |index, kind| Slot { kind, user: None, ready: false, team: 0, ..human(index, &me, 0, false) };
     let mut settings = ApiSettings { map_type: Some(3), unit_limit: Some(600), ..Default::default() };

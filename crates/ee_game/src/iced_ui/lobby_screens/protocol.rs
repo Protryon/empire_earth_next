@@ -553,6 +553,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             }
             let kind = match slot.kind {
                 ApiSlotKind::Open | ApiSlotKind::Observer => ws::SlotKind::Open,
+                ApiSlotKind::Reserved => {
+                    ws::SlotKind::Reserved { name: slot.reserved_name.clone().unwrap_or_default() }
+                }
                 ApiSlotKind::Closed => ws::SlotKind::Closed,
                 ApiSlotKind::Computer => ws::SlotKind::Computer,
                 ApiSlotKind::Human => match human(self) {
@@ -670,7 +673,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     ws::SlotKind::Open => ApiSlotKind::Open,
                     ws::SlotKind::Closed => ApiSlotKind::Closed,
                     ws::SlotKind::Computer => ApiSlotKind::Computer,
-                    ws::SlotKind::Human { .. } => return,
+                    ws::SlotKind::Human { .. } | ws::SlotKind::Reserved { .. } => return,
                 };
                 self.slot(slot, SlotPatch { kind: Some(kind), ..Default::default() })
             }

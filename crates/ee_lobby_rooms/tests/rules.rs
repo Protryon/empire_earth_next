@@ -400,6 +400,12 @@ fn launch_waits_for_ready_players_and_files() {
     games.set_ready(&game, &guest.id, true, &mut out).unwrap();
 
     games.update_settings(&game, &host.id, &serde_json::json!({"file": file('d').as_str()}), &mut out).unwrap();
+    assert_eq!(
+        code(games.set_ready(&game, &guest.id, true, &mut out)),
+        ProblemCode::FilesMissing,
+        "ready needs the file"
+    );
+    games.mark_has_files(&guest.id, &file('d'), &mut out);
     games.set_ready(&game, &guest.id, true, &mut out).unwrap();
     let mut out = Outbox::default();
     assert_eq!(
@@ -415,7 +421,6 @@ fn launch_waits_for_ready_players_and_files() {
         code(games.launch(&game, &host.id, named.as_ref(), true, &mut out, launch_of(&game))),
         ProblemCode::FilesMissing
     );
-    games.mark_has_files(&guest.id, &file('d'), &mut out);
     games.mark_has_files(&watcher.id, &file('d'), &mut out);
     assert!(out.events.iter().all(|(_, event)| !matches!(event, Event::Launch(_))));
 
@@ -479,4 +484,84 @@ fn shared_games_publish_before_returning_presence() {
     assert_eq!(published.len(), 2);
     assert_eq!(places.len(), 1);
     assert_eq!(shared.read(|games| games.games.len()), 1);
+}
+
+/// The host shares a saved game whose players are `host`, `guest` and `absent` (seats as the game's lobby sets them:
+/// the host's slot kept for its name, slot 1 reserved for `guest` on team 2 with colour 3, slot 2 for `absent`).
+fn saved_game(games: &mut Games, game: &Id) {
+    let host = member("host");
+    let mut out = Outbox::default();
+    let settings = serde_json::json!({"mode": "saved_game", "file": file('e').as_str(), "fileName": "Siege.ees"});
+    games.update_settings(game, &host.id, &settings, &mut out).unwrap();
+    let seat = |name: &str, team| SlotPatch {
+        kind: Some(SlotKind::Reserved),
+        reserved_name: Some(name.to_owned()),
+        team: Some(team),
+        color: Some(3),
+        ..SlotPatch::default()
+    };
+    let own = SlotPatch { reserved_name: Some("host".into()), ..SlotPatch::default() };
+    games.update_slot(game, &host.id, 0, &own, &mut out).unwrap();
+    games.update_slot(game, &host.id, 1, &seat("Guest", 2), &mut out).unwrap();
+    games.update_slot(game, &host.id, 2, &seat("absent", 1), &mut out).unwrap();
+    let closed = SlotPatch { kind: Some(SlotKind::Closed), ..SlotPatch::default() };
+    games.update_slot(game, &host.id, 3, &closed, &mut out).unwrap();
+}
+
+#[test]
+fn a_saved_games_players_join_their_reserved_seats() {
+    let (mut games, game) = hosted();
+    let host = member("host");
+    saved_game(&mut games, &game);
+    let staging = games.staging_for(&game, &host.id).unwrap();
+    assert_eq!(staging.slots[1].kind, SlotKind::Reserved);
+    assert_eq!(staging.slots[1].reserved_name.as_deref(), Some("Guest"));
+    assert_eq!(staging.slots[0].reserved_name.as_deref(), Some("host"), "the host's seat is kept for its name");
+    assert_eq!(staging.game.status, GameStatus::Open, "a reserved seat is open to its player");
+    let mut out = Outbox::default();
+    assert_eq!(
+        code(games.join(&game, member("stranger"), &join(false), &mut out)),
+        ProblemCode::NotInSavedGame,
+        "only the saved game's players join"
+    );
+    let reserved = SlotPatch { kind: Some(SlotKind::Reserved), ..SlotPatch::default() };
+    assert_eq!(code(games.update_slot(&game, &host.id, 3, &reserved, &mut out)), ProblemCode::Invalid, "no name");
+    let guest = member("guest");
+    joined(&mut games, &game, &guest);
+    let staging = games.staging_for(&game, &guest.id).unwrap();
+    let seat = &staging.slots[1];
+    assert_eq!((seat.kind, seat.team, seat.color), (SlotKind::Human, 2, Some(3)), "the seat keeps its team and colour");
+    assert_eq!(seat.user.as_ref().map(|user| user.name.as_str()), Some("guest"));
+    assert!(!seat.has_files, "the joiner fetches the saved game");
+    games.mark_has_files(&guest.id, &file('e'), &mut out);
+    games.set_ready(&game, &guest.id, true, &mut out).unwrap();
+    let named = games.launch_file(&game, &host.id).unwrap();
+    let refusal = games.launch(&game, &host.id, named.as_ref(), true, &mut out, launch_of(&game)).unwrap_err();
+    assert_eq!(refusal, RoomError::with_detail(ProblemCode::NotReady, "a saved game's player has not joined"));
+
+    // the player leaving keeps the seat for them again
+    games.leave_game(&game, &guest.id, &mut out).unwrap();
+    let staging = games.staging_for(&game, &host.id).unwrap();
+    assert_eq!((staging.slots[1].kind, staging.slots[1].team), (SlotKind::Reserved, 2));
+    assert_eq!(staging.slots[1].reserved_name.as_deref(), Some("Guest"));
+
+    // the host gives the absent player's seat to a computer: the game can start
+    joined(&mut games, &game, &guest);
+    games.mark_has_files(&guest.id, &file('e'), &mut out);
+    games.set_ready(&game, &guest.id, true, &mut out).unwrap();
+    let computer = SlotPatch { kind: Some(SlotKind::Computer), ..SlotPatch::default() };
+    games.update_slot(&game, &host.id, 2, &computer, &mut out).unwrap();
+    games.launch(&game, &host.id, named.as_ref(), true, &mut out, launch_of(&game)).unwrap();
+}
+
+#[test]
+fn another_game_type_releases_the_reserved_seats() {
+    let (mut games, game) = hosted();
+    let host = member("host");
+    saved_game(&mut games, &game);
+    let mut out = Outbox::default();
+    let staging = games.update_settings(&game, &host.id, &serde_json::json!({"mode": "random_map"}), &mut out).unwrap();
+    assert_eq!(staging.slots[1].kind, SlotKind::Open);
+    assert_eq!(staging.slots[0].reserved_name, None);
+    joined(&mut games, &game, &member("stranger"));
 }
