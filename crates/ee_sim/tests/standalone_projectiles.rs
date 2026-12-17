@@ -652,3 +652,70 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
         assert_eq!(world.units().get(id).unwrap().complex.mRoll, 0.);
     });
 }
+
+#[test]
+fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
+    fn words(bytes: &mut Vec<u8>, values: &[u32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+    fn floats(bytes: &mut Vec<u8>, values: &[f32]) {
+        bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+
+    let mut bytes = Vec::new();
+    words(&mut bytes, &[21, 4]); // handle counter includes gaps
+    for (kind, index, unit, handle) in [(0x21, 1, 2, 7), (0x40, 2, 1, 10), (0x40, 2, 1, 12)] {
+        words(&mut bytes, &[kind, index, 0, 0, unit, handle]);
+        bytes.push(1);
+        let mut transform = GeTransformation::IDENTITY;
+        transform.m[0][3] = 1.;
+        transform.m[1][3] = 7.25;
+        transform.m[2][3] = 2.;
+        floats(&mut bytes, transform.m.as_flattened());
+        floats(&mut bytes, &[1.]); // radius
+        if kind == 0x21 {
+            floats(&mut bytes, &[0.625, 0.000625, 1., 1., 2., 0., 10., 0.]);
+        } else {
+            words(&mut bytes, &[2]);
+            floats(&mut bytes, &[0.5]);
+            bytes.push(1);
+            floats(&mut bytes, &[10., 0., 1., 1., 0., 2.]);
+            words(&mut bytes, &[0]);
+        }
+    }
+    // A cosmetic glow does not need a model but still occupies its slot.
+    words(&mut bytes, &[0xd, 93, 0, 0, 2, 19]);
+    bytes.push(1);
+    words(&mut bytes, &[0; 6]);
+    words(&mut bytes, &[3, 0, 19, 12]); // ignore null, cancel glow and newest beam
+
+    let (mut world, [(a, from), (b, _)]) = fixture(true);
+    for end in 0..bytes.len() {
+        assert!(world.restore_native_effects(&bytes[..end]).is_err());
+    }
+    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
+    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [3, 4]);
+    assert!(world.restore_native_effects(&bytes).is_err());
+    let graphic = world.shared.graphic_effects.get(3) as u64;
+    queue_two_ticks(&mut world);
+    let store = Arc::new(WorldStore::new(world));
+    let turn = Server::default().step(&store, None, Turn::default());
+    assert!(turn.tick.unwrap().is_some());
+    let impacts: Vec<_> = turn
+        .outputs
+        .iter()
+        .filter_map(|out| match out {
+            Output::Effect {
+                request: EffectRequest { graphic_effect, place: EffectPlace::Placed { at } },
+                reserved: None,
+            } if *graphic_effect == graphic => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(impacts, [Ge3DPoint::new(1., 11., 2.), Ge3DPoint::new(1., 7.25, 2.)]);
+    store.update(|world| {
+        assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
+        assert_eq!(world.create_effect(icon(world, 4, from)).handle.0, 22);
+    });
+}
