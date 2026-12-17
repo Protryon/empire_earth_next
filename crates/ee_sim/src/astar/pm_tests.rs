@@ -914,7 +914,7 @@ fn graph_restore_leaves_waiters_in_place_until_a_manager_is_available() {
         }),
     );
     assert!(owner.update(prepare_graph_restore).is_none());
-    owner.update(|world| install(world));
+    owner.update(install);
     with_manager(owner, |_, _| assert!(owner.update(prepare_graph_restore).is_none())).unwrap();
     let next = owner.update(prepare_graph_restore).unwrap();
     assert!(!*called.lock().unwrap());
@@ -931,7 +931,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     let owner: &dyn GameWorld = &a;
     let other: &dyn GameWorld = &b;
     for session in [owner, other] {
-        session.update(|w| install(w));
+        session.update(install);
     }
     let handle = other.update(|w| {
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -1178,7 +1178,7 @@ fn cancelling_still_releases_the_request_when_the_manager_is_missing_or_busy() {
         assert_eq!(request::references(owner, handle), None);
     };
     cancel();
-    owner.update(|world| install(world));
+    owner.update(install);
     with_manager(owner, |_, _| cancel()).unwrap();
     cancel();
 }

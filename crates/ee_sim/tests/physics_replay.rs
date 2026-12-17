@@ -420,7 +420,7 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
 #[test]
 fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     let store = WorldStore::new(World::new());
-    store.update(|world| ee_sim::astar::pm::install(world));
+    store.update(ee_sim::astar::pm::install);
     let shared = store.shared();
     shared.clock.set_rate(2, 1.);
     shared.clock.update(|clock| {
