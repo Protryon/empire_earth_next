@@ -12,7 +12,6 @@ struct Host {
     base: i32,
     media: i32,
     target: bool,
-    impact: i32,
 }
 
 impl Effect3DHost for Host {
@@ -47,7 +46,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -65,10 +63,6 @@ impl Effect3DHost for Host {
             end: Ge3DPoint { x: 1.0, y: 8.0, z: 2.0 },
             has_target: self.target,
         }
-    }
-    fn tracer_impact(&mut self, _point: Ge3DPoint) -> i32 {
-        self.calls.push("impact".into());
-        self.impact
     }
     fn tracer_saved_target(&mut self, id: u32) {
         self.calls.push(format!("saved {id}"));
@@ -196,18 +190,17 @@ fn the_draw_stretches_the_model_and_restores_it() {
 }
 
 #[test]
-fn a_timed_beam_places_only_the_linked_impact_and_ends() {
+fn a_timed_beam_projects_the_impact_flag_and_ends() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     r.tracer.timed = true;
-    let mut h = Host { target: true, impact: 10, ..Default::default() };
+    let mut h = Host { target: true, ..Default::default() };
     let g = EeGfxGraphicFacts { tick_time: 125.0, param5: 0.55, ..facts() };
     let mut results = Vec::new();
     for _ in 0..9 {
         results.push(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0);
     }
-    // At age 0.375 the visual impact reports its result. The sim settles the later hit.
-    assert_eq!(results, [0, 0, 10, 0, 0, 0, 0, 0, 7]);
-    assert_eq!(h.calls.iter().filter(|c| *c == "impact").count(), 1);
+    assert_eq!(results, [0, 0, 0, 0, 0, 0, 0, 0, 7]);
+    assert!(r.tracer.impact_created);
     // each step aims first
     assert_eq!(&h.calls[..3], ["ends", "move", "ends"]);
     // A beam aimed at a point still places the linked effect.
@@ -217,7 +210,7 @@ fn a_timed_beam_places_only_the_linked_impact_and_ends() {
     for _ in 0..11 {
         run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
     }
-    assert_eq!(h.calls.iter().filter(|c| *c == "impact").count(), 1);
+    assert!(r.tracer.impact_created);
 }
 
 #[derive(Default)]

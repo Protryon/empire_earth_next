@@ -159,7 +159,6 @@ mod tests {
         fn model_at(&mut self, _index: u32) -> EeGfxModel {
             EeGfxModel::NULL
         }
-        fn shot_hit(&mut self, _at: Ge3DPoint) {}
         fn beam_start(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()
         }
