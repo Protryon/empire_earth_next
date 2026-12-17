@@ -21,33 +21,6 @@ impl SessionClock {
     pub fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
         self.saved().restored_tick_rate(previous_speed)
     }
-
-    #[cfg(test)]
-    pub(crate) fn set_rate(&self, ticks_per_second: u32, speed: f32) {
-        self.configure_rate(ticks_per_second, speed, false);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_standalone_rate(&self, ticks_per_second: u32, speed: f32) {
-        self.configure_rate(ticks_per_second, speed, true);
-    }
-
-    /// Commit game time before the draw. An observer can change the clock
-    /// and debt in between, so commit only the remaining fields afterwards.
-    #[cfg(test)]
-    fn begin_tick(&self, random: &RandomStream, start_ms: u32) -> Option<TickStart> {
-        let start = self.update(EeUnitsPhysicsSaved::start_tick)?;
-        let draw = lrintf(random.generate());
-        self.update(|saved| saved.consume_tick(start_ms, draw));
-        Some(start)
-    }
-
-    /// Return the pending game-start notification once, on the first
-    /// completed tick. An idle or terminal tick never reaches this point.
-    #[cfg(test)]
-    pub(crate) fn finish_tick(&self, end_ms: u32) -> bool {
-        self.update(|saved| saved.finish_tick(end_ms))
-    }
 }
 
 /// Host inputs sampled after the game-start notification has returned.
@@ -419,7 +392,7 @@ mod tests {
         };
         let mut world = crate::World::new();
         world.set_loaded_seed(Some(77));
-        world.shared.clock.update(|clock| *clock = saved);
+        world.install_legacy_physics(saved);
         world.reset_physics(i32::MAX, i32::MIN);
         world.restore_loaded_seed();
         assert_eq!(world.shared.random.seed(), 1);
@@ -460,7 +433,7 @@ mod tests {
             let tick = receiver.clock.saved().mCurrentTick;
             world.admit_live_batch(debt);
             // A timer callback changes the multiplier and may replace the session.
-            receiver.clock.set_rate(16, 0.5);
+            world.set_physics_rate(16, 0.5);
             replacement.admit_timer_rate(&receiver, 16, 1.5);
             assert_eq!(replacement.shared.clock.saved(), Default::default());
             assert_eq!(receiver.clock.saved().mTicksPerGameSecond, 32.);
@@ -476,12 +449,13 @@ mod tests {
 
     #[test]
     fn a_normal_rate_change_does_not_opt_in_to_standalone_weather() {
-        let clock = SessionClock::default();
-        clock.set_rate(2, 1.);
+        let mut world = crate::World::new();
+        let clock = world.shared.clock.clone();
+        world.set_physics_rate(2, 1.);
         assert_eq!(clock.standalone_speed(), None);
-        clock.set_standalone_rate(3, 1.5);
+        world.set_standalone_rate(3, 1.5);
         assert_eq!(clock.standalone_speed(), Some(1.5));
-        clock.set_rate(2, 1.);
+        world.set_physics_rate(2, 1.);
         assert_eq!(clock.standalone_speed(), Some(1.));
     }
 
@@ -491,11 +465,12 @@ mod tests {
         let other = crate::World::new();
         let untouched = other.shared.random.seed();
         let session = world.shared.clone();
-        session.clock.set_rate(2, 1.0);
-        session.clock.update(|s| {
-            s.mTicksToProcess = 1;
-            s.mAreaEffectsClock = 4100.;
-            s.mShiftModeClock = 3500.;
+        world.set_physics_rate(2, 1.0);
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mTicksToProcess: 1,
+            mAreaEffectsClock: 4100.,
+            mShiftModeClock: 3500.,
+            ..session.clock.saved()
         });
         let clocks = Arc::strong_count(&session.clock);
         let streams = Arc::strong_count(&session.random);
@@ -503,13 +478,13 @@ mod tests {
         assert_eq!(Arc::strong_count(&session.clock), clocks);
         assert_eq!(Arc::strong_count(&session.random), streams);
         assert_eq!(tick.clock_ms, 500.);
-        let player = session.clock.update(|saved| {
-            assert!(saved.area_check_due());
-            assert!(saved.shift_check_due());
-            saved.player_tick()
-        });
+        let mut saved = world.physics_snapshot(None);
+        assert!(saved.area_check_due());
+        assert!(saved.shift_check_due());
+        let player = saved.player_tick();
+        world.install_legacy_physics(saved);
         assert_eq!((player.game_time, player.tick_ms, player.elapsed), (500, 500, 500.));
-        session.clock.finish_tick(16);
+        world.finish_physics_tick(16);
         let saved = session.clock.saved();
         assert_eq!(saved.mAreaEffectsClock, 2600.);
         assert_eq!(saved.mShiftModeClock, 0.);
@@ -529,45 +504,50 @@ mod tests {
 
     #[test]
     fn idle_ticks_do_not_draw_and_final_ticks_consume_one_draw() {
-        let clock = SessionClock::default();
-        let random = RandomStream::default();
-        let seed = random.seed();
-        clock.set_rate(16, 1.0);
-        assert!(clock.begin_tick(&random, 90).is_none());
-        assert_eq!(random.seed(), seed);
-        clock.update(|s| {
-            s.mGameOver = true;
-            s.mTicksToProcess = 1;
-        });
-        let start = clock.begin_tick(&random, 91).unwrap();
-        assert!(start.game_over);
-        assert_eq!(start.clock_ms, 62.5);
-        assert_eq!(clock.saved().mGameTime, 62);
-        assert_eq!(clock.saved().mTicksToProcess, 0);
-        assert_ne!(random.seed(), seed);
+        let mut world = crate::World::new();
+        let seed = world.shared.random.seed();
+        world.set_physics_rate(16, 1.0);
+        assert!(PhysicsTick::begin(&mut world, 90).is_none());
+        assert_eq!(world.shared.random.seed(), seed);
+        world.finish_match();
+        world.admit_live_batch(1);
+        assert!(PhysicsTick::begin(&mut world, 91).is_none());
+        let saved = world.physics_snapshot(None);
+        assert!(saved.mGameOver);
+        assert_eq!(saved.mGameClock, 62.5);
+        assert_eq!(saved.mGameTime, 62);
+        assert_eq!(saved.mTicksToProcess, 0);
+        let mut expected = ee_base::random::LcgRandom::default();
+        expected.generate();
+        assert_eq!(world.shared.random.seed(), expected.seed);
     }
 
     #[test]
     fn draw_observers_see_committed_time_and_can_change_the_next_phase() {
         let mut world = crate::World::new();
-        let session = world.shared.clone();
+        world.set_physics_rate(16, 1.);
+        world.admit_live_batch(1);
+        let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
+        let session = store.shared();
         let clock = &session.clock;
-        clock.set_rate(16, 1.);
-        clock.update(|s| s.mTicksToProcess = 1);
         clock.publish();
-        let during_start = clock.clone();
+        let during_start = Arc::downgrade(&store);
         session.random.set_trace(Some(Arc::new(move |_, _| {
-            assert_eq!(during_start.published_time().game_ms(), Some(62));
-            during_start.update(|s| {
-                assert_eq!(s.mTicksToProcess, 1);
-                s.mTicksToProcess = 4;
-                s.mTickStartTime = 12;
-                s.mGameOver = true;
-                s.mTimeOfDayRuns = true;
-                s.mTimeOfDayStep = 0.125;
+            during_start.upgrade().unwrap().update(|world| {
+                assert_eq!(world.shared.clock.published_time().game_ms(), Some(62));
+                let mut saved = world.physics_snapshot(None);
+                assert_eq!(saved.mTicksToProcess, 1);
+                saved.mTicksToProcess = 4;
+                saved.mTickStartTime = 12;
+                saved.mGameOver = true;
+                saved.mTimeOfDayRuns = true;
+                saved.mTimeOfDayStep = 0.125;
+                world.install_legacy_physics(saved);
             });
         })));
-        let tick = PhysicsTick::begin(&mut world, 14).unwrap();
+        let start = store.update(crate::World::start_physics_tick).unwrap();
+        let draw = session.random.generate();
+        let tick = store.update(|world| world.consume_physics_tick(start, 14, draw)).unwrap();
         assert_eq!(tick.clock_ms, 62.5);
         let after_start = clock.saved();
         assert_eq!(after_start.mTicksToProcess, 3);
@@ -575,16 +555,23 @@ mod tests {
         assert_eq!(after_start.mTickStartTime, 14);
         assert!(after_start.mGameOver);
 
-        let during_wind = clock.clone();
+        let during_wind = Arc::downgrade(&store);
         session.random.set_trace(Some(Arc::new(move |_, _| {
-            during_wind.update(|s| {
-                assert_eq!(s.mTimeOfDayStep, 0.);
-                s.mGameTime = 900;
-                s.mTimeOfDayStep = -0.25;
+            during_wind.upgrade().unwrap().update(|world| {
+                let mut saved = world.physics_snapshot(None);
+                assert_eq!(saved.mTimeOfDayStep, 0.);
+                saved.mGameTime = 900;
+                saved.mTimeOfDayStep = -0.25;
+                world.install_legacy_physics(saved);
+                world.set_physics_rate(2, 1.);
             });
-            during_wind.set_rate(2, 1.);
         })));
-        let sample = clock.update(|saved| saved.prepare_weather(0.25, Some(62)));
+        let sample = store.update(|world| {
+            let mut saved = world.physics_snapshot(None);
+            let sample = saved.prepare_weather(0.25, Some(62));
+            world.install_legacy_physics(saved);
+            sample
+        });
         let weather = sample.finish(0., session.random.generate());
         session.random.set_trace(None);
         assert_eq!(weather.environment_ms, Some(62));
@@ -597,21 +584,22 @@ mod tests {
         assert_eq!(clock.saved().mTimeOfDayStep, -0.25);
         let player = clock.saved().player_tick();
         assert_eq!((player.game_time, player.tick_ms), (900, 500));
-        clock.finish_tick(15);
+        store.update(|world| world.finish_physics_tick(15));
     }
 
     #[test]
     fn clock_wrap_and_average_thresholds_are_independent() {
-        let clock = SessionClock::default();
-        clock.update(|s| {
-            s.mPreviousTickStartTime = -1010;
-            s.mTickStartTime = -10;
-            s.mTickWorkSum = 979;
-            s.mTickWorkCount = 1;
-            s.mNumTicksDone = u32::MAX;
+        let mut world = crate::World::new();
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mPreviousTickStartTime: -1010,
+            mTickStartTime: -10,
+            mTickWorkSum: 979,
+            mTickWorkCount: 1,
+            mNumTicksDone: u32::MAX,
+            ..Default::default()
         });
-        clock.finish_tick(11);
-        let s = clock.saved();
+        world.finish_physics_tick(11);
+        let s = world.physics_snapshot(None);
         assert_eq!((s.mTickWorkSum, s.mTickWorkCount, s.mAveragePhysicsUpdateTime), (0, 0, 500));
         assert_eq!((s.mTickGapSum, s.mTickGapCount, s.mAverageTimeBetweenPhysicsTicks), (0, 0, 1000));
         assert_eq!(s.mNumTicksDone, 0);
