@@ -129,7 +129,7 @@ pub trait Effect2DHost {
     fn tag_point(&mut self, _kind: u32, _index: u32) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
     }
-    fn weapon_point(&mut self, _site: i32) -> Ge3DPoint {
+    fn weapon_point(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn animation_sound(&mut self, _location: Ge3DPoint, _frame: u32, _changed: bool, _part0: bool) {}
@@ -299,8 +299,9 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn tag_point(&mut self, kind: u32, index: u32) -> EeGfx2DPoint {
         self.ask().tag_point(kind, index)
     }
-    fn weapon_point(&mut self, site: i32) -> Ge3DPoint {
-        crate::gfx::effect_obj::a_weapon_point(self.call, site)
+    fn weapon_point(&mut self) -> Ge3DPoint {
+        use ee_sim::world::effect_store::launch::{weapon_point, WeaponSite};
+        self.unit.read(|world, unit| weapon_point(world, &unit, WeaponSite::MuzzleFlash).0)
     }
     fn animation_sound(&mut self, location: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
         (self.animation_sound)(self.call, location, frame, changed, part0)

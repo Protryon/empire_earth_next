@@ -605,7 +605,7 @@ impl super::player::PlayerQuery for PlacementForClass {
             .by_handle_or_pending(self.0)
             .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
         let profile = super::uc_create::ClassProfile::in_world(world, self.0).unwrap_or_default();
-        let map = crate::world::WorldView::from_world(world).and_then(|w| w.map()).map_or(0, |map| map.handle());
+        let map = super::rec::order_map(world).map_or(0, |map| map.handle());
         PlacementWorld { map, player, land_building, profile }
     }
 }
@@ -1975,8 +1975,8 @@ pub(crate) mod game {
         fn placement_world(&mut self, class: u64, slot: usize, site: PlacementSite<'_>) -> PlacementWorld {
             use crate::units::player::PlayerQuery;
             self.records.records(|world| {
-                let placement =
-                    PlacementForClass(class).query_in(world, crate::units::player_units::Roster::Slot(slot));
+                let player = crate::units::rec::order_player(world, slot).map_or(0, |p| p.handle());
+                let placement = PlacementForClass(class).read(world, player);
                 if !placement.land_building && placement.profile.handle != 0 && !world.shared.camera.free() {
                     crate::units::player_rest::media_check(
                         world,
@@ -1993,7 +1993,7 @@ pub(crate) mod game {
                         *point =
                             crate::units::ucb_release::building_site(placement.profile.unit_type, tile, |center| {
                                 placement_tile(world, tile)?;
-                                Some(crate::terrain::ground::project_in(world, 0, center))
+                                Some(crate::terrain::ground::project_in(world, placement.map, center))
                             });
                     }
                     PlacementSite::Mine(tile, height) => {

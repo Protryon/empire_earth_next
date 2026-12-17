@@ -2,8 +2,8 @@
 //! Rust since the graphics + LLE cluster's second round, from `EEEffectHost.cpp`): each attaches the effect to its
 //! unit and graphic effect (`effect_obj.rs`), puts the entry's points, units and the unit's reads into its record and
 //! calls its class's constructor (`effect_rising.rs`, `effect_2d.rs`). The units, their classes, stats, owners and
-//! physical models are read through `ee_sim::world`'s views and `effect_reads.rs`' layout; the shooters' weapon
-//! points stay the units' C++ (`EECombatEffectWeaponPoint`, with its CBEW capture).
+//! physical models are read through `ee_sim::world`'s views and `effect_reads.rs`' layout; the simulation resolves
+//! weapon and attack points from the session model records and records CBEW.
 
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
@@ -19,7 +19,11 @@ use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
 use crate::gfx::manager_obj::EeGfxEffectArgs;
-use ee_sim::world::effect_store::{tracer::ProjectileLaunch, EffectEntry};
+use ee_sim::world::effect_store::{
+    launch::{self, WeaponSite},
+    tracer::ProjectileLaunch,
+    EffectEntry,
+};
 
 const SMOKE: i32 = 0x1e;
 const PARTICLE_2D: i32 = 0x2e;
@@ -121,19 +125,15 @@ fn graphic(e: EffectId, unit: u64) -> Gobj {
     Gobj((world().unit_graphic)(obj::effect_units(e), unit) as usize)
 }
 
-/// `PickPoint()` of a unit's graphic: one of its attack points by the game time, else its default point.
-fn pick_point(e: EffectId, unit: u64) -> Ge3DPoint {
-    let g = graphic(e, unit);
-    let time = (world().tick)().game_time;
-    g.pick(time as i32).unwrap_or_else(|| g.default_point())
+fn pick_point(token: EffectScope<'_>, unit: u64) -> Ge3DPoint {
+    let time = (world().tick)().game_time as i32;
+    effect_reads::EffectUnit { token, handle: unit, id: None }
+        .read(|world, unit| launch::attack_point(world, &unit, time))
 }
 
-/// The shooter's weapon point (`EECombatEffectWeaponPoint` at `site`: with the tag points at its animation when
-/// `test_list` finds them, else assumed) and whether its model has such points.
-fn weapon_point(e: EffectId, unit: u64, site: i32, test_list: bool) -> (Ge3DPoint, bool) {
-    let mut tagged = false;
-    let p = (world().weapon_point)(obj::effect_units(e), unit, site, test_list, &mut tagged);
-    (p, tagged)
+fn weapon_point(token: EffectScope<'_>, unit: u64, site: WeaponSite) -> (Ge3DPoint, bool) {
+    effect_reads::EffectUnit { token, handle: unit, id: None }
+        .read(|world, unit| launch::weapon_point(world, &unit, site))
 }
 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
@@ -235,8 +235,11 @@ fn unit_to_point(
     let (unit, target, g, goal) = (args.unit, args.at, args.graphic_effect, args.goal_index);
     if kind == SMOKE_MUZZLE_BLAST || kind == PROJECTILE_2D {
         attach(token, e, 0, g, kind, false);
-        let (start, _) =
-            if kind == PROJECTILE_2D { weapon_point(e, unit, 2, true) } else { weapon_point(e, unit, 5, false) };
+        let (start, _) = weapon_point(
+            token,
+            unit,
+            if kind == PROJECTILE_2D { WeaponSite::ProjectileToPoint } else { WeaponSite::BlastToPoint },
+        );
         edit(e, |r| r.sprite.start = start);
         edit(e, |r| r.sprite.draw_position = target);
         call(token, e, EeGfxEffect3DOp::CreateBetween, EffectArg::None);
@@ -255,7 +258,7 @@ fn unit_to_point(
     } else if kind == CITIZEN_BEAM {
         edit(e, |r| r.shot.end = target);
     } else {
-        let start = weapon_point(e, unit, 6, true).0;
+        let start = weapon_point(token, unit, WeaponSite::PulseBall).0;
         edit(e, |r| r.shot.path.start = start);
         edit(e, |r| r.shot.location = target);
     }
@@ -294,7 +297,7 @@ fn between_units(
         let target_id = if to == 0 { None } else { units.retain_effect_unit(to) };
         crate::gfx::effect_arena::with(e, |fx| (fx.head.target, fx.head.target_id) = (to, target_id));
         if to != 0 {
-            let target_point = pick_point(e, to);
+            let target_point = pick_point(token, to);
             edit(e, |r| r.tracer.target_point = target_point);
         }
         edit(e, |r| r.tracer.weapon_tag_point = tag);
@@ -303,9 +306,9 @@ fn between_units(
     }
     if let Geometry::Launch(ProjectileLaunch::Shot { target, color: c }) = geometry {
         attach(token, e, to, g, kind, false);
-        let (start, tagged) = weapon_point(e, from, 7, true);
+        let (start, tagged) = weapon_point(token, from, WeaponSite::Shot);
         edit(e, |r| r.shot.path.start = start);
-        let end = target.endpoint(tagged, pick_point(e, to));
+        let end = target.endpoint(tagged, pick_point(token, to));
         edit(e, |r| r.shot.location = end);
         edit(e, |r| r.shot.color = crate::gfx::effects::EeGfxColor { red: c[0], green: c[1], blue: c[2] });
         call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
@@ -333,7 +336,11 @@ fn between_units(
     let projectile = kind == PROJECTILE_2D;
     let Geometry::Projectile { target, high_arc } = geometry else { unreachable!("validated between-units effect") };
     let mut t = target.location;
-    let (start, _) = weapon_point(e, from, if projectile { 1 } else { 4 }, projectile);
+    let (start, _) = weapon_point(
+        token,
+        from,
+        if projectile { WeaponSite::ProjectileBetweenUnits } else { WeaponSite::BlastBetweenUnits },
+    );
     crate::gfx::tags::scale(&mut t, target.scale);
     let mut end = t.apply_point(graphic(e, to).default_point());
     if high_arc {

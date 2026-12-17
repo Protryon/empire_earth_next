@@ -305,7 +305,7 @@ pub fn ee_gamecpp_state_repair_restorables(
                 super::weather::ee_gamecpp_env_repair(owner, m as *mut c_void);
             }
             Restorable::Calamities(helper) => {
-                super::persist_parts::pch_repair(owner, helper);
+                super::persist_parts::pch_repair(owner, shared, helper);
             }
             Restorable::Doppelganger(r) => {
                 if let Some(repair) = ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared) {

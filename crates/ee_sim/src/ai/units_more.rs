@@ -168,7 +168,7 @@ fn exec(g: &Seat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V
     case_ops::exec(g, s, &m, None);
 }
 
-fn tree(g: &Game<'_>) -> Option<crate::ids::TechTreeId> {
+fn tree(g: &Seat<'_>) -> Option<crate::ids::TechTreeId> {
     g.me.tech_tree_id()
 }
 
@@ -195,7 +195,7 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
 
 /// Both tables use the same price snapshot. Compute only after creating the
 /// first table, as allocation can fail. Keep no recording handle across Lua calls.
-fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, node: Option<crate::ids::TechNodeId>, unit_type: i32, fields: c_int) {
+fn push_cost(l: LuaCtx<'_>, g: &Seat<'_>, node: Option<crate::ids::TechNodeId>, unit_type: i32, fields: c_int) {
     use crate::cp::Selection as _;
     l.create_table(0, fields);
     let (paid, listed) = node
@@ -232,7 +232,7 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let attacker = class_arg(l, s, 1);
     let target = class_arg(l, s, 2);
     let hurts = input
-        .game()
+        .command_seat(l)
         .and_then(|_| {
             s.read(|world, _| {
                 let a = class_at(world, attacker)?;
@@ -320,7 +320,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_RECORD);
     let unit_type = class_arg(l, s, 1);
-    let Some(g) = input.game() else {
+    let Some(g) = input.command_seat(l) else {
         l.push_nil();
         return 1;
     };
@@ -392,7 +392,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(l, me_ptr);
-    let g = input.game();
+    let g = input.command_seat(l);
     let Some((g, tr)) = g.and_then(|g| tree(&g).map(|tr| (g, tr))) else {
         l.create_table(0, 0);
         return 1;
@@ -512,7 +512,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let state = StateRef::charged(l, me_ptr, COST_RECORD);
     let index: i64 = if is_int(l, 1) { l.to_integer(1) as i32 as i64 } else { -1 };
-    let g = input.game();
+    let g = input.command_seat(l);
     let found = g.as_ref().and_then(|g| {
         let tr = tree(g)?;
         state.read(|world, _| {
@@ -570,7 +570,7 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if unit_type < 0 || what < 0 {
         return 0;
     }
-    let Some(g) = input.game() else { return 0 };
+    let Some(g) = input.command_seat(l) else { return 0 };
     if !case_ops::improve_cost(&g, unit_type, what, &mut c) {
         return 0;
     }
@@ -971,16 +971,18 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
-    let unit = g.own(s, id);
-    let Some(unit) = unit.filter(|_| is_int(l, 2) && (0..=15).contains(&l.to_integer(2))) else {
+    let unit = s.read(|world, state| {
+        let unit = g.own_in(world, state, id)?;
+        Some((unit.id(), unit.class_in(world)?.unit_type() as u32))
+    });
+    let Some((unit_id, unit_type)) = unit.filter(|_| is_int(l, 2) && (0..=15).contains(&l.to_integer(2))) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
     let improvement = int_at(l, 2);
-    let unit_type = unit.class().map_or(0, |c| c.unit_type()) as i64;
     if !crate::units::player::refs_of(g.world_owner(), me_ptr.0)
-        .is_some_and(|refs| refs.economy(|e| e.can_buy(unit_type as u32, improvement as i32, None)))
+        .is_some_and(|refs| refs.economy(|e| e.can_buy(unit_type, improvement, None)))
     {
         return result(l, CANNOT_AFFORD, 0, 0);
     }
@@ -989,7 +991,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         s,
         Execution::Borrowed,
         EEMessageID::kMessageImproveUnit,
-        &[V::I(unit.id() as i64), V::I(improvement as i64)],
+        &[V::I(i64::from(unit_id)), V::I(improvement as i64)],
     );
     result(l, OK, 1, 0)
 }

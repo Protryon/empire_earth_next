@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 168
+## Current implementation through round 169
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -29,9 +29,13 @@ first save has a temporarily inactive unit. The opponent gains wood on tick
 human victory on tick 4,096. Check these outcomes independently in addition
 to comparing the selected state and saved bytes with uninterrupted play.
 
-The standalone entry point advances at most one admitted tick. The caller
-still supplies the input batch, carries weather and daylight forward, drains
-outputs and handles failed playback. A failed turn can have committed earlier
+[Server::step](../../crates/ee_sim/src/units/offline_server.rs) drains first-tick
+repairs, reports skipped diagnostic dumps, delivers previously queued daylight
+actions, accepts a remote batch and runs at most one tick. Keep the server
+with its own store. Supply no new batch until the previous tick debt reaches
+zero. Read the ordered outputs even when the tick fails. The two-seat fixture
+still uses the lower-level advance entry point so it can inject reservations
+and exercise first-tick ordering independently. A failed turn can have committed earlier
 phases. Restore a checkpoint before retrying. This executable does not load
 arbitrary retail saves. Initial lobby setup and the complete live command
 and effect set remain outside its coverage.
@@ -111,7 +115,7 @@ piece is the ability to complete the same work from saved state and inputs.
   The [spell checkpoint](ee-sim-calamity-boundary.md) resolves class slots,
   unit links and contagion membership without loading any media.
 
-### Command ownership after round 168
+### Command ownership after round 169
 
 The [network bodies](../../crates/ee_sim/src/netmsg/bodies.rs) still ask the
 [game adapter](../../crates/ee_game/src/gamecpp/msg_host.rs) for some inputs.
@@ -132,8 +136,15 @@ The live and standalone queues share the decoder for immediate edits, including
 cheats, resignation and daylight. Deliver pending daylight at the recorded
 physics boundary. The two-seat proof runs a selection on tick 7, restores
 after tick 8 and checks the ID through the remaining commands. It runs with
-an unpublished clock. Other records, including general group orders, still
-need portable dispatch. An unsupported input reports its position.
+an unpublished clock. The [cursor checkpoint](../../crates/ee_sim/src/netmsg/replay_checkpoint.rs)
+includes unconsumed daylight edits. The snap issued on tick 8 takes effect
+on tick 9 and the toggle restores daylight cycling on tick 10. Group
+orders share all 24 variants and the live record writebacks. Nine selected-unit
+messages share the live member traversal. The separate JIT edit visits living
+complex units before toggling the sender. Tribute is already paid when the
+message executes. It uses the recipient seat even if the network slot changes.
+An unsupported input reports its position. Dispatch coverage alone does
+not establish parity for every order on a populated map.
 
 Use the accepted civilization data and logical departure as recorded inputs.
 The game can own packet exchange, chat and loading. The simulation applies accepted cheats and resignations. Audit

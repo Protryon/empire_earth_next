@@ -336,7 +336,7 @@ fn impact<H: Effect2DHost>(
         }
         // 0xe458e: the muzzle flash at the weapon tag point; 0
         EeGfxEffect3DOp::SetUp if kind == EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
-            let start = h.weapon_point(3);
+            let start = h.weapon_point();
             r.sprite.start = start;
             h.object_media();
             let first = h.frames(0).start;

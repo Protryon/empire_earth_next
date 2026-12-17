@@ -1526,7 +1526,7 @@ pub fn foundation_graphic(
 
 /// Model attachment and sound follow the complex link, but use the source
 /// unit's class and player even when the linked foundation is another unit.
-pub(super) fn linked_graphic(
+pub(crate) fn linked_graphic(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,

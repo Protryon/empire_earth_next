@@ -145,7 +145,9 @@ impl GraphicTable {
         collision: &super::collision::CollisionStore,
         layout: TurretLayout,
     ) -> usize {
-        self.push_with_geometry(owner, collision, GraphicGeometry { layout, initial_radius: None })
+        let weapon_counts =
+            std::array::from_fn(|part| owner.record.mTags.as_ref()?.weapon(part).map(|list| list.len() as u32));
+        self.push_with_geometry(owner, collision, GraphicGeometry { layout, initial_radius: None, weapon_counts })
     }
 
     /// Install geometry alongside the graphic definition, before any output
@@ -272,6 +274,10 @@ impl GraphicLibrary {
         self.lookup(handle as usize)?.geometry.initial_radius
     }
 
+    pub fn weapon_count(&self, handle: u64, animation: usize) -> Option<u32> {
+        *self.lookup(handle as usize)?.geometry.weapon_counts.get(animation)?
+    }
+
     pub fn turret_count(&self, handle: u64) -> usize {
         self.lookup(handle as usize).map_or(0, |row| row.geometry.layout.mounts().len())
     }
@@ -303,15 +309,17 @@ impl GraphicLibrary {
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
         let Some(row) = self.lookup(handle as usize) else { return GraphicPart::default() };
         let storage = row.storage.lock().unwrap();
-        part_snapshot(&storage, animation, tags, row.geometry.layout.mounts().len())
+        part_snapshot(&storage, animation, tags, &row.geometry)
     }
 }
 
-fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags, turrets: usize) -> GraphicPart {
+fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags, geometry: &GraphicGeometry) -> GraphicPart {
+    let turrets = geometry.layout.mounts().len();
     let r = &storage.record;
     let model = r.mModels.get(animation).copied().flatten();
     let list = r.mTags.as_ref().and_then(|lists| match tags {
-        Tags::Count | Tags::Weapon | Tags::WeaponWithTurrets => lists.weapon(animation),
+        Tags::Count => None,
+        Tags::Weapon | Tags::WeaponWithTurrets => lists.weapon(animation),
         Tags::Kind(kind) => lists.find(model?, kind),
     });
     let points = match (tags, list) {
@@ -326,7 +334,10 @@ fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags, turr
         top: point(r.mTopPoint),
         default_point: point(r.mDefaultPoint),
         turrets,
-        tag_count: list.map(|v| v.len()),
+        tag_count: match tags {
+            Tags::Count => geometry.weapon_counts.get(animation).copied().flatten().map(|n| n as usize),
+            _ => list.map(|v| v.len()),
+        },
         turret_models: if matches!(tags, Tags::WeaponWithTurrets) {
             storage.parts.turrets.iter().take(turrets).map(|p| p.mModel).collect()
         } else {

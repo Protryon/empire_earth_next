@@ -440,8 +440,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
         crate::astar::world_view::ee_astar_tile_flag(self.0, x, y)
     }
     fn naval_obstacle(&mut self, at: Tile) -> bool {
-        let map =
-            super::rec::MapSource::Published.select(self.0).expect("naval path requires a published region table");
+        let map = super::rec::MapSource::Order.select(self.0).expect("naval path requires a region table");
         let regions = map.unit_regions_ref().expect("published unit regions");
         super::uu_place::naval_occupied(at, regions.size(), |rx, ry| {
             regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
@@ -462,13 +461,15 @@ impl PlacementReader for super::uu_cases::View<'_> {
         super::tile_sight::VisibleTile(tile).query_in(self.0, player)
     }
     fn ground_at(&mut self, x: f32, y: f32) -> f32 {
-        super::rec::MapSource::terrain(0).select(self.0).expect("terrain map").terrain.mesh_z(x, y)
+        super::rec::MapSource::Order.select(self.0).expect("terrain map").terrain.mesh_z(x, y)
     }
     fn wall_corners(&mut self, map: u64, [x, y]: Tile) -> i32 {
         super::rec::MapSource::Installed(map).select(self.0).map_or(0, |m| m.raised_corners(x as u32, y as u32))
     }
     fn mesh_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
-        super::rec::MapSource::terrain(map).select(self.0).expect("terrain map").terrain.z(x as u32, y as u32)
+        use super::rec::MapSource;
+        let source = if map == 0 { MapSource::Order } else { MapSource::Installed(map) };
+        source.select(self.0).expect("terrain map").terrain.z(x as u32, y as u32)
     }
     fn hostile(&mut self, player: u64, other_id: i32) -> bool {
         crate::world::PlayerView::from_world_handle(self.0, player).is_some_and(|p| p.enemy(other_id as usize) != 0)
@@ -524,7 +525,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
             .unwrap_or_default()
     }
     fn map_handle(&mut self) -> u64 {
-        crate::units::rec::MapSource::Published.select(self.0).map_or(0, |map| map.as_handle())
+        crate::units::rec::MapSource::Order.select(self.0).map_or(0, |map| map.as_handle())
     }
     fn tile_handle(&mut self, map: u64, [x, y]: Tile) -> u64 {
         crate::units::rec::MapSource::Active(map)
@@ -1488,7 +1489,7 @@ pub(crate) fn pick_wall_pieces_in(world: &crate::World, map: u64, tiles: &[Tile]
     wall_pieces_in(&mut super::uu_cases::View(world), map, tiles)
 }
 
-fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Tile]) -> Vec<i32> {
+pub(super) fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Tile]) -> Vec<i32> {
     let count = tiles.len();
     let mut out = vec![0; count];
     let mut prev_height = 0.0f32;

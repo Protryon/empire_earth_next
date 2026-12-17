@@ -513,7 +513,7 @@ pub mod game {
             cu_body::game::complete_building(self.0, unit, false, true);
         }
         fn posts(&mut self, pieces: [u64; 2]) -> [([f32; 3], f32); 2] {
-            rec::MapSource::terrain(0)
+            rec::MapSource::Order
                 .read(self.0, |world, map| {
                     let points = pieces.map(|piece| unit_geom::position_of_in(world, rec::UnitKey::ComplexOf(piece)));
                     points.map(|p| (p, map.terrain.mesh_z(p[0], p[1])))
