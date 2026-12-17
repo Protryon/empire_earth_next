@@ -60,7 +60,7 @@ impl crate::units::player_native::PlayerMutation for Notification<'_> {
     fn apply_in(self, world: &mut World) {
         let view = crate::world::WorldView::from_world(world);
         let Some((me, mut event)) = self.resolve(world, view.map_or(0, |v| v.num_players())) else { return };
-        let now = view.map_or(0, |v| v.game_time() as i32);
+        let now = world.game_time_ms() as i32;
         let gaia = match &mut event {
             Event::Unit(_, Notice::Status(_)) | Event::Swaps(_) => Some(0),
             Event::Unit(_, notice) => view.map(|header| {
@@ -182,7 +182,7 @@ pub(crate) fn receive_flare(world: &mut World, player: u64, from: u64, (x, y): (
     }
     let Some(key) = CpHandle(player).units_key(world) else { return };
     let sender = PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32);
-    let now = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as i32);
+    let now = world.game_time_ms() as i32;
     if let Some(state) = world.ai_units_states_mut().get_mut(key) {
         state.event_add(EV_FLARE, 0, sender, x, y, now);
     }

@@ -459,7 +459,7 @@ impl GraphSearch {
         if citizen == EE_PATH_NO_UNIT {
             return GraphBudget::Fixed(crate::astar::path_splice::graph_revs(distance, allowed, false));
         }
-        let mut since = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+        let mut since = world.game_time_ms();
         if since > 4000 {
             since -= 4000;
         }

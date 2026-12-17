@@ -980,3 +980,18 @@ fn a_concrete_read_token_still_checks_each_leaf_borrow() {
         let _ = UnitView::of(&token, 1_u64);
     });
 }
+
+#[test]
+fn installed_time_is_explicit_and_never_replaces_a_live_header() {
+    let header = FakeWorld::default();
+    let mut world = crate::World::new();
+    world.shared.clock.update(|clock| clock.mGameTime = 37_500);
+    assert_eq!(world.game_time_ms(), 0);
+    world.shared.clock.set_standalone_rate(4, 1.);
+    assert_eq!(world.game_time_ms(), 37_500);
+    world.published_rts = Some(WorldView::fixture(&header).fixture_records());
+    assert_eq!(world.game_time_ms(), 0);
+    world.published_rts = None;
+    world.shared.clock.update(|clock| clock.mGameTime = 37_750);
+    assert_eq!(world.game_time_ms(), 37_750);
+}
