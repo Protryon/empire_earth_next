@@ -484,6 +484,10 @@ impl Tracer {
     }
 }
 
+#[cfg(not(test))]
+#[path = "flight_checkpoint.rs"]
+mod checkpoint;
+
 #[cfg(test)]
 mod tests {
     use super::*;
