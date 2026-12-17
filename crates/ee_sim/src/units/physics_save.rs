@@ -311,9 +311,9 @@ mod tests {
         failed.restore_loaded_seed();
         valid.restore_loaded_seed();
         assert_eq!(failed.random.seed(), 42);
-        assert!(failed.fixups.tasks().next().is_none());
+        assert!(failed.fixups.is_empty());
         assert_eq!(valid.random.seed(), 77);
-        assert!(valid.fixups.tasks().next().is_some());
+        assert!(!valid.fixups.is_empty());
     }
 
     #[derive(Clone, Copy)]
