@@ -80,7 +80,7 @@ impl<'w> Roster<'w> {
         }
     }
 
-    pub(super) fn player(self, slot: usize) -> Option<PlayerView<'w>> {
+    pub(crate) fn player(self, slot: usize) -> Option<PlayerView<'w>> {
         match self {
             Self::Published(view) => view.player(slot),
             Self::Installed(world) => PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?),
