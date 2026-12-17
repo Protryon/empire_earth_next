@@ -164,10 +164,63 @@ fn a_hosted_lan_game_joined_on_the_staging_screen_and_launched_direct() {
     host.staging_action(ws::Action::LaunchGame);
     wait(&mut [&mut host, &mut bob], &mut launches, "the launches", |_, got| got.len() == 2);
     for launch in launches {
-        let direct = lan_launch::direct_launch(launch, None, None).expect("a direct route");
+        let direct = lan_launch::direct_launch(launch, None, None, None).expect("a direct route");
         assert_eq!(
             (direct.host.to_string().as_str(), direct.game_port, direct.transfer_port),
             ("127.0.0.1", 40334, 40335)
         );
     }
+}
+
+#[test]
+fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() {
+    let runtime = NetRuntime::new().unwrap();
+    let lookup = |_: &str, _: &str| None;
+    let mut host = ProtocolLobby::new(backend(&runtime), "en", lookup);
+    let mut bob = ProtocolLobby::new(backend(&runtime), "en", lookup);
+    let mut launches = Vec::new();
+    host.backend_mut().host(LanHostForm {
+        game_name: "Locked".into(),
+        password: "pw".into(),
+        player_name: "Max".into(),
+    });
+    wait(&mut [&mut host], &mut launches, "the hosted game", |l, _| l[0].in_staging());
+    let lobby = found_lobby_url(host.backend().service().hosted_lobby().expect("a pocket lobby"));
+
+    // no password (a Direct Connect row cannot know): asked for, not a message
+    bob.backend_mut().join(lobby.clone(), "Bob", "");
+    let start = Instant::now();
+    let asked = loop {
+        bob.poll();
+        assert!(bob.dialog().is_none(), "{:?}", bob.dialog());
+        if let Some(asked) = bob.backend_mut().password_needed() {
+            break asked;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "no password asked for");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(asked, (lobby.clone(), "Bob".to_owned()));
+    bob.backend_mut().join(asked.0, &asked.1, "pw");
+    wait(&mut [&mut host, &mut bob], &mut launches, "Bob in the game", |l, _| l[1].in_staging());
+
+    // the host's saved game: shared, named in the settings, fetched by Bob
+    host.backend_mut().share_saved_game("Friday.ees", b"saved".to_vec());
+    wait(&mut [&mut host, &mut bob], &mut launches, "the saved game at Bob", |l, _| {
+        l[1].state().game_file.as_ref().is_some_and(|(name, data)| name == "Friday.ees" && data.bytes() == b"saved")
+    });
+    let settings = &host.state().staging.as_ref().unwrap().settings;
+    assert_eq!(settings.mode, Some(ee_lobby_api::GameMode::SavedGame));
+    let plan = crate::won_glue::internet::options(settings);
+    assert_eq!((plan.load_type, plan.file_name.as_deref()), (2, Some("Friday.ees")), "a saved game's launch");
+
+    // a wrong password is still a message
+    let mut eve = ProtocolLobby::new(backend(&runtime), "en", lookup);
+    eve.backend_mut().join(lobby, "Eve", "nope");
+    let start = Instant::now();
+    while eve.dialog().is_none() {
+        eve.poll();
+        assert!(start.elapsed() < Duration::from_secs(10), "no refusal");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(eve.backend_mut().password_needed().is_none());
 }

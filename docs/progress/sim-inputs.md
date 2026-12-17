@@ -4,7 +4,20 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 130. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 135. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+
+[Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
+snapshot, player, caster and target generations, location and elapsed tick.
+The simulation samples the caster's player and technology tree at spell
+start. It samples the target part again for special attack on update.
+Line of sight uses the loaded bonus and lifetime and the caster's live
+health at stop. An already repaired cast resumes without repeating payment
+or applying a second sight bonus. Morale uses the saved delay, duration, sign and applied flag.
+Logic bomb uses independent unsigned mark and disable thresholds and saved
+completion flags. Its placement reads the terrain height at the cast point
+and the live target position and model radius at disable. Restore must
+preserve the disabled state without replaying a completed action. Legacy
+capture addresses are meaningful only inside one live session.
 
 ## Intended boundary
 

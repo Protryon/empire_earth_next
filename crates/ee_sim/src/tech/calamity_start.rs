@@ -83,14 +83,6 @@ fn destroy_helper<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, helper: i
     h.call(s, &EeCalamityCall { index: helper, value: line, ..EeCalamityCall::new(EeCalamityOp::DestroyHelper) });
 }
 
-/// The sight change of the line of sight (`SightOffHere`, `SetSight(GetSight() + delta)`, `SightOnHere`).
-fn caster_sight<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, bonus: f32, add: bool) {
-    call(h, s, EeCalamityOp::CasterSightOff);
-    let sight = call(h, s, EeCalamityOp::CasterSight).x;
-    let sight = if add { sight + bonus } else { sight - bonus };
-    h.call(s, &EeCalamityCall { x: sight, ..EeCalamityCall::new(EeCalamityOp::CasterSightOn) });
-}
-
 /// One calamity's start: the class's `Start(calamity)`; whether it started (one that did not is deleted).
 pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityParams) -> bool {
     let has = |f: u32| p.flags & f != 0;
@@ -222,36 +214,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::LINE_OF_SIGHT => {
-            if !call(h, s, EeCalamityOp::CasterExists).ok {
-                return false;
-            }
-            caster_sight(h, s, p.sight_bonus, true);
-            true
-        }
-        kind::LOGIC_BOMB => {
-            if call(h, s, EeCalamityOp::TargetExists).ok && call(h, s, EeCalamityOp::TargetProtected).ok {
-                return false;
-            }
-            let mut at = [0.0; 3];
-            if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
-                let adjusted = step_at(h, s, 1, s.target);
-                at = [adjusted.x, adjusted.y, adjusted.z];
-                step_at(h, s, 4, at);
-            }
-            start_sound(h, s, Some(at));
-            true
-        }
-        kind::MORALE => {
-            if !call(h, s, EeCalamityOp::TargetExists).ok {
-                return false;
-            }
-            if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
-                s.effect_handle = step(h, s, 1).id;
-            }
-            start_sound(h, s, None);
-            true
-        }
         kind::TELEPORT => {
             if !(call(h, s, EeCalamityOp::CasterExists).ok && call(h, s, EeCalamityOp::CasterHitPoints).value > 0) {
                 return false;
@@ -281,7 +243,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
 
 /// One calamity's stop: the class's `Stop(calamity)` (before the calamity is deleted).
 pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityParams) {
-    let has = |f: u32| p.flags & f != 0;
     match p.class_enum {
         kind::EARTHQUAKE => stop_sounds(h, s, true),
         kind::HURRICANE => {
@@ -329,32 +290,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
                 step(h, s, 1);
             }
             destroy_effect(h, s);
-            stop_sounds(h, s, true);
-        }
-        kind::LINE_OF_SIGHT => {
-            if !call(h, s, EeCalamityOp::CasterExists).ok || !(call(h, s, EeCalamityOp::CasterHitPoints).value > 0) {
-                return;
-            }
-            caster_sight(h, s, p.sight_bonus, false);
-        }
-        kind::LOGIC_BOMB => {
-            if call(h, s, EeCalamityOp::TargetExists).ok {
-                // the target enabled again; a wonder (node kind 4) counts for its player again
-                if step(h, s, 2).value == 4 {
-                    step(h, s, 3);
-                }
-            }
-            destroy_effect(h, s);
-            stop_sounds(h, s, true);
-        }
-        kind::MORALE => {
-            if call(h, s, EeCalamityOp::TargetExists).ok {
-                // only a count the update took is given back
-                if s.bool1 {
-                    step(h, s, if has(EE_CALAMITY_POSITIVE) { 2 } else { 3 });
-                }
-                destroy_effect(h, s);
-            }
             stop_sounds(h, s, true);
         }
         kind::TELEPORT => {
@@ -538,21 +473,6 @@ mod tests {
         h.answer(Op::TargetExists, 0, ok());
         stop(&mut h, &mut EeCalamityState::default(), &params(kind::VOLCANO, 0));
         assert_eq!(h.ops(), vec![(Op::StopSound, 0), (Op::TargetExists, 0), (Op::KillTarget, 0)]);
-        // the morale gives back only a count it took
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        let mut s = EeCalamityState { bool1: true, ..Default::default() };
-        stop(&mut h, &mut s, &params(kind::MORALE, EE_CALAMITY_POSITIVE));
-        assert_eq!(h.log[1].1, 2);
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        stop(&mut h, &mut s, &params(kind::MORALE, 0));
-        assert_eq!(h.log[1].1, 3);
-        s.bool1 = false;
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        stop(&mut h, &mut s, &params(kind::MORALE, 0));
-        assert!(!h.ops().contains(&(Op::ClassStep, 3)));
     }
 
     #[test]
@@ -581,46 +501,5 @@ mod tests {
         let mut s = EeCalamityState::default();
         assert!(!start(&mut h, &mut s, &params(kind::TIME_WARP, 0)));
         assert_eq!(s.int2, -1);
-    }
-
-    #[test]
-    fn the_line_of_sight_adds_and_takes_back_its_bonus() {
-        let p = EeCalamityParams { sight_bonus: 3.0, ..params(kind::LINE_OF_SIGHT, 0) };
-        let mut h = Host::default();
-        assert!(!start(&mut h, &mut EeCalamityState::default(), &p));
-        h.answer(Op::CasterExists, 0, ok());
-        h.answer(Op::CasterSight, 0, EeCalamityReply { x: 8.0, ..Default::default() });
-        assert!(start(&mut h, &mut EeCalamityState::default(), &p));
-        assert_eq!(h.log.last().unwrap().3, 11.0);
-        // a dead caster keeps it
-        h.log.clear();
-        stop(&mut h, &mut EeCalamityState::default(), &p);
-        assert_eq!(h.ops(), vec![(Op::CasterExists, 0), (Op::CasterHitPoints, 0)]);
-        h.answer(Op::CasterHitPoints, 0, value(1));
-        h.log.clear();
-        stop(&mut h, &mut EeCalamityState::default(), &p);
-        assert_eq!(h.log.last().unwrap().3, 5.0);
-    }
-
-    #[test]
-    fn the_logic_bomb_spares_a_protected_target_and_gives_wonders_back() {
-        let p = params(kind::LOGIC_BOMB, EE_CALAMITY_EFFECT1);
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        h.answer(Op::TargetProtected, 0, ok());
-        assert!(!start(&mut h, &mut EeCalamityState::default(), &p));
-        h.answer(Op::TargetProtected, 0, EeCalamityReply::default());
-        h.answer(Op::CasterExists, 0, ok());
-        h.answer(Op::ClassStep, 1, EeCalamityReply { x: 1.0, y: 2.0, z: 3.0, ..Default::default() });
-        h.log.clear();
-        assert!(start(&mut h, &mut EeCalamityState::default(), &p));
-        let effect = h.log.iter().find(|l| l.0 == Op::ClassStep && l.1 == 4).unwrap();
-        assert_eq!((effect.3, effect.4, effect.5), (1.0, 2.0, 3.0));
-        let sound = h.log.last().unwrap();
-        assert_eq!((sound.0, sound.3), (Op::StartSound, 1.0));
-        h.answer(Op::ClassStep, 2, value(4));
-        h.log.clear();
-        stop(&mut h, &mut EeCalamityState::default(), &p);
-        assert!(h.ops().contains(&(Op::ClassStep, 3)));
     }
 }

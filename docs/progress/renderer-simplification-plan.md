@@ -2556,22 +2556,78 @@ Base `f56adbbcaf` (round 3 merged), then `origin/idiomatic-render` `0b06b44c33` 
   window or name handle that only its caller can vouch for, and they are now called only from inside the typed
   methods and `ScreenRef`.
 
-### R4, lane r4-gx round 5: single-owner surface metrics, GX's window as a GameWindow, the swap chain over the window (2026-12-16, branch `r4-gx`)
+### R4 dx7 lane, round 3: the DX7 object host as a trait, the screens and surfaces as shells (`r4-dx7`, 2026-12-16)
 
-Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged twice on the way (the second time at `dd53a38cd0`).
+Base: round 2's tip `ce013e50ad` merged with `origin/rust` (`e3ca04faf5`, then `0bbfe8822c`, `59593393fe` and
+`dd53a38cd0`).
 
-- **A surface's logical members live in the surface.**
-  - `EeDx7Surface` holds the `GESurface` base's logical width, height and shift (`LogicalSize` in a `Cell`), with
-    `logical`, `set_logical`, `logical_shift`, `set_logical_shift` and `logical_extent`.
-  - Its metrics read only itself. `Objects::surface_metrics`, `Objects::surface_logical`, and the unused `sf`,
-    `objects` and `object_of` are deleted.
-  - `cppobj::CppSurface` is the counted header alone. `SurfaceShell`'s logical calls go to the surface (r4-ge's
-    file: three bodies and the three fields).
-  - The replay's logical-size step also sets the object (one line in r4-dx7's `scrobj_replay.rs`). Its
-    `SurfaceMetrics` op is no longer asked, so r4-dx7 can delete the op and the replay's `logical` tuple.
+- The object host. `EeDx7ObjOp`, `EeDx7ObjHostFn`, the game's registered host (`set_game_obj_host`,
+  `dx7_game_obj_host`) and the `Objects` wrapper are gone. A `DX7Screen` and a `DX7Surface` hold a
+  `&'static dyn DxObjects`: `surface_new`, `surface_reference`, `surface_dereference`, `surface_gx`,
+  `surface_allocated_size`, `surface_logical`, `push_attached`, `probe_window`, `window_os`, `window_delete`,
+  `dispatch_events`. Nothing hands back a pointer to another surface's Rust object (`surface_object`, `object_of`
+  and `sf` are gone; detach asks for the child's GX surface, the screen's chain for `push_attached`). The game's
+  implementation is `GameObjects` (cppobj's `SurfaceShell`, game_hosts' `create_game_window` /
+  `delete_game_window`); `cppobj::made::surface_make` / `screen_make` take no host and are safe.
+- `EeDx7Screen`: `create` is safe and takes the name as `&str` (kept as a `String`: no `UString` copy through a
+  host), `start(&mut self)`, `destroy(self)`, `capture` / `release(&mut self, ...)` (still `unsafe`: the window is
+  a handle); the constructor's probe borrows the screen (`Probe { screen: &mut EeDx7Screen }`) instead of
+  re-reading a raw pointer per call; `monitor` (always null) is gone. `EeDx7Surface::create` returns the value.
+- The game's screen name: the game's host answered `NameNew` with null, so `dx7_screen_info` (the settings'
+  video-card box) read an empty name. It now reads the display's description, as the original did. No
+  `render_compare` set shows the settings screens.
+- `scrobj_replay.rs` owns its objects by number: a surface's handle is its serial (`without_provenance_mut`, never
+  followed), its `EeDx7Surface` sits in the replay's map and is taken out for a call on it (`with_object`,
+  `with_pair`), windows and screens are numbers too. The `UString copy` / `dtor` lines the host printed are traced
+  at the replay's call sites. `unsafe {` 58 -> 2 (the `capture` / `release` calls); `golden_scrobj.txt` and
+  `golden_raster.txt` unchanged. `scrobj_tests.rs` the same way (`unsafe {` 59 -> 4).
+- Item 2, the screens and surfaces: `ScreenState::screen` is `Option<ScreenShell>`; the GE screen record's `screen`
+  is a `ScreenShell` and its `primary_surface`, `secondary_surface`, `render_target` are `Option<SurfaceShell>`.
+  `EnumerationHost` names its screen type (`type Screen`: the tests keep numbers, the game a `ScreenShell`);
+  `screen_make` returns the shell and `screen_free` takes it. The DX7 rasterizer's screen calls and its record's
+  surface calls are safe; the activation's surface handles (`RasterHost` still passes `H`, as its golden fakes
+  do) become shells at one checked boundary (`made`). ee_game's `rast.rs` accessors answer the shells, so
+  `with_display` and `raster_create_surface` no longer rebuild a screen from its address
+  (`ge_direct::screen_create_surface` and `db_media::surface_size` are gone).
+- Item 3, the map terrain: not changed (the owner's correction: no ee_sim restructuring now). The World already
+  owns the maps (`World::maps: Vec<Box<Map>>`, `map_by_handle`), so terrain needs no new owner: the unchecked
+  part is that `rts::map::{map, map_mut, terrain, terrain_mut}` and `gamecpp::map::world_terrain` turn the
+  transitional handle (the `Box<Map>` address) back into a reference without asking the World. Retiring them takes
+  `&World` / `&mut World` at their 43 call sites in ee_game (the render-side readers through a published read, the
+  editor's writers through the world update), then `map_by_handle(_mut)` or `map()`.
+- Cross-lane edits (minimal, signature changes): `ge/cppobj.rs` (`surface_make`, `screen_make`, `screen_free`,
+  `SurfaceShell::{handle, logical_members}`, `ScreenShell::handle`), `ge/game_hosts.rs` (the op host removed),
+  `ge/rastobj.rs` and `ge/rastobj_tests.rs` (the record's typed fields; test fakes through `fake_screen` /
+  `fake_surface`); ee_game `gfxops_direct.rs`, `rast.rs`, `rts/ge_direct.rs`, `db_media.rs`, `mod.rs`,
+  `render_to.rs`, `startup.rs`, `won_glue.rs` (callers of the typed accessors).
+- Counts (dx7 `surfobj`, `scrobj`, `scrobj_replay`, `scrobj_tests`, `rastobj`, `state`, `raster`, ge `cppobj`,
+  `rastobj`, `game_hosts`; `ce013e50ad` -> tip): `unsafe {` 175 -> 55, `unsafe fn` 88 -> 81, `*mut c_void`
+  57 -> 38, `isize` 40 -> 7. Census `--ratchet origin/rust` PASS.
+- Checks, on `e496900817` (+ `87bc0dfb88`, the tests' `c_void` import), after merging `origin/rust` `bcb3b103fa`:
+  both builds link; `rust_build.py gate` PASS (on `87bc0dfb88`; the first run hit the import the merge had put
+  under `cfg(not(test))`); census `--ratchet origin/rust` PASS; oracle seed 2 PASS (106 digests, 4 without a
+  golden); `gates.sh` GATES PASS (tour; ai-game PT 9918, units [5, 28, 28], `alive_computers [2, 3]`,
+  `classic_lua` x2; lan-game PT 3515/3526). render_compare `core` run `20261216-205132-R8` against round 2's
+  `20261216-134419-R5`: 0% on every shot but the known row-814 strip (x 0-241, 0.0202%). An earlier run under
+  heavy load (three lanes' gates at once) stopped at `stone-home-near.again: no frame presented within 15 s`; the
+  rerun presented every frame.
+- Remaining: `RasterHost`'s surfaces are still `H` (its golden fakes number them, and `activate_screen` passes a
+  failed creation's null on as the original did): an associated surface type with `Option` needs the golden's
+  null cases spelled out first; the window and texture-manager handles (`GEWindow`, the record's `window` and
+  `texture`, `join_texture_manager`) wait for r4-ge's shells; `EeDx7Surface::attached` / `owner` / `parent` and
+  the `DxObjects` handles are `H` (the trait's methods are `unsafe` for that); the terrain handles (above).
+
+### R4, lane r4-gx round 5: GX's window as a GameWindow, the swap chain over the window (2026-12-16, branch `r4-gx`)
+
+Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged on the way, last at `3fc06734fc`.
+
+- **A surface's logical members: dropped at the last merge.** This round moved them from `cppobj::CppSurface` into
+  `EeDx7Surface`. r4-dx7's round 3 then replaced `Objects` with the `DxObjects` trait, whose `surface_logical` reads
+  the shell on purpose (a method holding the surface mutably may ask). The merge takes r4-dx7's `surfobj.rs`,
+  `scrobj_replay.rs` and `scrobj_tests.rs` and origin's `cppobj.rs` whole, so the logical members stay in the shell.
 - **GX keeps the game window as ee_base's `GameWindow`:**
   - the display object's and the primary surface's `window`;
-  - `set_cooperative_level` in the `Gx` trait, the gx ffi, DX7 `capture`/`release` and `Objects::window_os`;
+  - `set_cooperative_level` in the `Gx` trait, the gx ffi, DX7 `capture`/`release` and `DxObjects::window_os`;
   - `CreateAWindow`'s `WindowCalls`;
   - the presenter's swap-chain key;
   - ee_game's POSIX smoke test.
@@ -2606,9 +2662,9 @@ Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged twice on the way (the
   The ratchet passes.
 - **Checks:** CHECKS
 - **Remaining:**
-  - The attached surfaces are counted `GESurface` shells reached through `Objects`: the references, the
-    child's object and its size. Single ownership there needs the counted shell (`cppobj::CppCounted`, r4-ge's) to
-    become a Rust `Rc`, so that a surface can hold its children directly.
+  - The attached surfaces are counted `GESurface` shells reached through `DxObjects` handles. Single ownership
+    there needs the counted shell (`cppobj::CppCounted`, r4-ge's) to become a Rust `Rc`, so that a surface can hold
+    its children directly.
   - The screen's `ScreenRef::surface` is the same boundary.
   - In ge (r4-ge's): `smallobj::GameWindow::window` (a `*mut c_void` holding the number), its `Platform` taking
     `usize`, the `GEWindow` holder `Box<*mut GameWindow>` (`game_hosts.rs`, `probe_new_window`, `WindowDelete`),

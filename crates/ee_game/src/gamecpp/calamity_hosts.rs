@@ -18,12 +18,12 @@ pub fn ee_gamecpp_calamity_io_class(
     let links = crate::gamecpp::records::cal_links(c);
     if !loading {
         // SAFETY: the calamity's live class record
-        let id = crate::gamecpp::records::kl_mut(links.mClass as P).mID;
+        let id = crate::gamecpp::records::kl_mut(links.mClass).mID;
         return Pf(f).write_ulong(id as u32) as i32;
     }
     let mut id: i32 = 0;
     let result = Pf(f).read_long(&mut id) as i32;
-    links.mClass = super::calamity_objects::ee_gamecpp_calamity_class_of(manager, id as u32) as *mut _;
+    links.mClass = super::calamity_objects::ee_gamecpp_calamity_class_of(manager, id as u32).expose_provenance();
     result
 }
 

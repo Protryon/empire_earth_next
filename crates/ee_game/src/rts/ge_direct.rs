@@ -8,7 +8,7 @@ use core::ffi::c_void;
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
-use ee_render::ge::cppobj::{ScreenShell, SurfaceShell};
+use ee_render::ge::cppobj::SurfaceShell;
 
 use crate::gamecpp::records;
 use ee_base::math::types::GeRectangle;
@@ -51,7 +51,7 @@ pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
 }
 /// `GetSecondarySurface(inScreen)`.
 pub fn raster_secondary(rasterizer: usize, screen: u32) -> usize {
-    rs(rasterizer, screen).secondary_surface() as usize
+    rs(rasterizer, screen).secondary_surface().map_or(0, SurfaceShell::handle)
 }
 /// `SetWaitForVSync(inOn, inScreen)`.
 pub fn raster_vsync(rasterizer: usize, on: bool, screen: u32) {
@@ -71,7 +71,11 @@ pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32
 /// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
     let r = rs(rasterizer, screen);
-    assert_eq!(surface, r.secondary_surface() as usize, "the graphics draw on the screen's secondary surface");
+    assert_eq!(
+        surface,
+        r.secondary_surface().map_or(0, SurfaceShell::handle),
+        "the graphics draw on the screen's secondary surface"
+    );
     r.begin_scene()
 }
 /// Finish the scene on the selected screen.
@@ -93,7 +97,10 @@ pub fn raster_create_surface(
     description: &mut SurfaceDescription,
     slot: &mut *mut c_void,
 ) -> i32 {
-    screen_create_surface(rs(rasterizer, screen).screen_object() as usize, description, slot)
+    *slot = core::ptr::null_mut();
+    rs(rasterizer, screen)
+        .with_display(|display| display.create_surface(&mut RawGx, &mut RawHost, description, slot))
+        .expect("screen initialized")
 }
 /// Release the text lock.
 pub fn surf_text_unlock(surface: usize) {
@@ -113,14 +120,6 @@ pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
 /// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
     surface_shell(from).copy_to(surface_shell(to), source, destination)
-}
-
-/// `inScreen->CreateSurface(*inDescription, ioSurface)`.
-pub fn screen_create_surface(screen: usize, description: &mut SurfaceDescription, slot: &mut *mut c_void) -> i32 {
-    *slot = core::ptr::null_mut();
-    // SAFETY: the live `GEScreen*` the caller holds
-    let owner = unsafe { ScreenShell::from_handle(screen) }.expect("a GE screen").get();
-    owner.dx7.as_deref().expect("screen initialized").create_surface(&mut RawGx, &mut RawHost, description, slot)
 }
 
 // ---- the mouse (`gMouse`: its record and input lock, made and deleted here)

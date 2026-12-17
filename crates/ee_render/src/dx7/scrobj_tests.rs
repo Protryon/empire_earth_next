@@ -1,24 +1,30 @@
-//! `DX7Screen`/`DX7Surface` objects over the recorder and a test host (the C++ shells' operations: surfaces as boxed
-//! test records with a reference count, names as boxed strings, windows as numbers).
+//! `DX7Screen`/`DX7Surface` objects over the recorder and a test host (the C++ shells' operations: surfaces as
+//! numbered test records with a reference count, windows as numbers).
 
 use core::cell::RefCell;
 use core::ffi::c_void;
+use std::collections::BTreeMap;
 
 use crate::dx7::api::test_recorder::*;
 use crate::dx7::api::*;
 use crate::dx7::screen::VideoMode;
 use crate::dx7::scrobj::{self, EeDx7Screen};
-use crate::dx7::surfobj::{EeDx7ObjOp, EeDx7Surface};
+use crate::dx7::surface::LogicalMetrics;
+use crate::dx7::surfobj::{DxObjects, EeDx7Surface};
 
-/// A test `DX7Surface`: the object and the reference count.
+/// A test `GESurface`: its object (out of the map while a call runs on it), the reference count, the base's logical
+/// members.
 struct TestSurface {
-    object: *mut EeDx7Surface,
+    object: Option<EeDx7Surface>,
     refs: u32,
+    logical: (u32, u32, u32),
 }
 
 thread_local! {
     static EVENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static PROBE_FAILS: RefCell<bool> = const { RefCell::new(false) };
+    static SURFACES: RefCell<BTreeMap<usize, TestSurface>> = const { RefCell::new(BTreeMap::new()) };
+    static NEXT: RefCell<usize> = const { RefCell::new(0) };
 }
 
 /// The screen tests share the screen list and the capture statics: one at a time.
@@ -38,68 +44,94 @@ fn events() -> Vec<String> {
     EVENTS.with(|e| core::mem::take(&mut *e.borrow_mut()))
 }
 
-fn test_surface(h: H) -> &'static mut TestSurface {
-    unsafe { &mut *(h as *mut TestSurface) }
+/// The test record of surface `h`, borrowed for `f`.
+fn record<R>(h: H, f: impl FnOnce(&mut TestSurface) -> R) -> R {
+    SURFACES.with(|s| f(s.borrow_mut().get_mut(&h.addr()).expect("a live test surface")))
 }
 
-/// Deletes a surface as `~DX7Surface` does (the object's destructor over a recorder that logs nothing).
-fn delete_surface(h: H) {
-    let s = unsafe { Box::from_raw(h as *mut TestSurface) };
-    let (mut gx, _) = Recorder::pair();
-    unsafe { (*Box::from_raw(s.object)).delete(&mut gx) };
-    event(format!("delete {}", h as usize % 100_000));
+/// Runs `f` on surface `h`'s object, taken out of the map for the call.
+fn with<R>(h: H, f: impl FnOnce(&mut EeDx7Surface) -> R) -> R {
+    let mut object = record(h, |s| s.object.take()).expect("a surface not in use");
+    let result = f(&mut object);
+    record(h, |s| s.object = Some(object));
+    result
 }
 
-unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
-    match op {
-        EeDx7ObjOp::NameNew => {
-            let name = unsafe { &*(obj as *const String) }.clone();
-            Box::into_raw(Box::new(name)) as isize
-        }
-        EeDx7ObjOp::NameDelete => {
-            drop(unsafe { Box::from_raw(obj as *mut String) });
-            0
-        }
-        EeDx7ObjOp::SurfaceNew => {
-            let desc = unsafe { *(a as *const SurfaceDescription) };
-            let s = Box::into_raw(Box::new(TestSurface { object: core::ptr::null_mut(), refs: 1 }));
-            unsafe { (*s).object = EeDx7Surface::create(host, s as H, obj, desc, b as H) };
-            event(format!("new surface gx {}", obj as usize));
-            s as isize
-        }
-        EeDx7ObjOp::SurfaceObject => test_surface(obj).object as isize,
-        EeDx7ObjOp::SurfaceReference => {
-            test_surface(obj).refs += 1;
-            0
-        }
-        EeDx7ObjOp::SurfaceDereference => {
-            let s = test_surface(obj);
+/// Runs `f` on surfaces `a` and `b` (two distinct ones).
+fn with_pair<R>(a: H, b: H, f: impl FnOnce(&mut EeDx7Surface, &mut EeDx7Surface) -> R) -> R {
+    with(a, |a| with(b, |b| f(a, b)))
+}
+
+fn refs(h: H) -> u32 {
+    record(h, |s| s.refs)
+}
+
+/// The surfaces as the C++ shells were: `Reference`/`Dereference` on the test record, the last one deleting it as
+/// `~DX7Surface` does (the object's destructor over a recorder that logs nothing).
+struct TestObjects;
+
+impl DxObjects for TestObjects {
+    unsafe fn surface_new(&self, gx: H, desc: &SurfaceDescription, parent: H) -> H {
+        let id = NEXT.with(|n| {
+            *n.borrow_mut() += 1;
+            *n.borrow()
+        });
+        let h = core::ptr::without_provenance_mut(id);
+        let object = EeDx7Surface::create(&TestObjects, h, gx, *desc, parent);
+        SURFACES.with(|s| s.borrow_mut().insert(id, TestSurface { object: Some(object), refs: 1, logical: (0, 0, 0) }));
+        event(format!("new surface gx {}", gx as usize));
+        h
+    }
+    unsafe fn surface_reference(&self, surface: H) {
+        record(surface, |s| s.refs += 1);
+    }
+    unsafe fn surface_dereference(&self, surface: H) {
+        let last = record(surface, |s| {
             s.refs -= 1;
-            if s.refs == 0 {
-                delete_surface(obj);
-            }
-            0
-        }
-        EeDx7ObjOp::SurfaceAllocatedSize => unsafe { (*test_surface(obj).object).size_in_bytes() as isize },
-        EeDx7ObjOp::SurfaceMetrics => unreachable!("a surface reads its own logical size"),
-        EeDx7ObjOp::ProbeWindow => {
-            if PROBE_FAILS.with(|f| *f.borrow()) {
-                return K_NATIVE as isize;
-            }
-            unsafe { *(a as *mut H) = 77 as H };
-            event("probe window".into());
-            0
-        }
-        EeDx7ObjOp::WindowOs => obj as isize + 1000,
-        EeDx7ObjOp::WindowDelete => {
-            event(format!("delete window {}", obj as usize));
-            0
-        }
-        EeDx7ObjOp::DispatchEvents => {
-            event("dispatch".into());
-            0
+            s.refs == 0
+        });
+        if last {
+            let s = SURFACES.with(|s| s.borrow_mut().remove(&surface.addr())).expect("a live test surface");
+            let (mut gx, _) = Recorder::pair();
+            s.object.expect("a surface not in use").delete(&mut gx);
+            event(format!("delete {}", surface.addr()));
         }
     }
+    unsafe fn surface_gx(&self, surface: H) -> Option<GxSurface> {
+        with(surface, |o| GxSurface::of(o.gx))
+    }
+    unsafe fn surface_allocated_size(&self, surface: H) -> u32 {
+        with(surface, |o| o.size_in_bytes())
+    }
+    unsafe fn surface_logical(&self, surface: H) -> LogicalMetrics {
+        let l = record(surface, |s| s.logical);
+        LogicalMetrics { logical_width: l.0, logical_height: l.1, pixel_width: 0, pixel_height: 0, logical_shift: l.2 }
+    }
+    unsafe fn push_attached(&self, parent: H, child: H) {
+        with(parent, |o| o.attached.push(child));
+    }
+    fn probe_window(&self) -> (i32, H) {
+        if PROBE_FAILS.with(|f| *f.borrow()) {
+            return (K_NATIVE, NULL);
+        }
+        event("probe window".into());
+        (K_OK, 77 as H)
+    }
+    unsafe fn window_os(&self, window: H) -> Option<GameWindow> {
+        GameWindow::from_raw(window as usize + 1000)
+    }
+    unsafe fn window_delete(&self, window: H) {
+        event(format!("delete window {}", window as usize));
+    }
+    fn dispatch_events(&self) {
+        event("dispatch".into());
+    }
+}
+
+/// Drops the test's reference to `h`.
+fn dereference(h: H) {
+    // SAFETY: a test surface the test holds a reference to
+    unsafe { TestObjects.surface_dereference(h) };
 }
 
 fn desc(kind: u32, format: u32, depth: u32, w: u32, h: u32) -> SurfaceDescription {
@@ -121,21 +153,19 @@ fn desc(kind: u32, format: u32, depth: u32, w: u32, h: u32) -> SurfaceDescriptio
 /// A test surface over GX surface `gx` with a 16-bit 8 x 4 description (`kind` its type).
 fn new_surface(gx: usize, kind: u32) -> H {
     let d = desc(kind, 7, 16, 8, 4);
-    unsafe { host(EeDx7ObjOp::SurfaceNew, gx as H, &d as *const SurfaceDescription as isize, 0) as H }
-}
-
-fn obj(h: H) -> *mut EeDx7Surface {
-    test_surface(h).object
+    // SAFETY: the test's surfaces take any GX number and no parent
+    unsafe { TestObjects.surface_new(gx as H, &d, NULL) }
 }
 
 #[test]
 fn a_new_surface_is_unlocked_white_and_alone() {
     let s = new_surface(5, 1);
-    let o = unsafe { &*obj(s) };
-    assert_eq!(o.transparency, [1.0, 1.0, 1.0]);
-    assert!(!o.locked && !o.text_locked && o.attached.is_empty() && o.memory.is_null());
-    assert_eq!((o.gx as usize, o.bytes_per_row), (5, 0));
-    unsafe { host(EeDx7ObjOp::SurfaceDereference, s, 0, 0) };
+    with(s, |o| {
+        assert_eq!(o.transparency, [1.0, 1.0, 1.0]);
+        assert!(!o.locked && !o.text_locked && o.attached.is_empty() && o.memory.is_null());
+        assert_eq!((o.gx as usize, o.bytes_per_row), (5, 0));
+    });
+    dereference(s);
     events();
 }
 
@@ -143,19 +173,19 @@ fn a_new_surface_is_unlocked_white_and_alone() {
 fn attach_references_and_detach_releases() {
     let (mut gx, mut h) = Recorder::pair();
     let (a, b) = (new_surface(10, 1), new_surface(11, 1));
-    assert_eq!(unsafe { (*obj(a)).attach_surface(&mut gx, &mut h, &*obj(b)) }, K_OK);
-    assert_eq!(test_surface(b).refs, 2);
-    assert_eq!(unsafe { &(*obj(a)).attached }, &vec![b]);
+    assert_eq!(with_pair(a, b, |a, b| a.attach_surface(&mut gx, &mut h, b)), K_OK);
+    assert_eq!(refs(b), 2);
+    assert_eq!(with(a, |a| a.attached.clone()), vec![b]);
     // the size: 2 bytes x 8 x 4, plus the attached one's
-    assert_eq!(unsafe { (*obj(a)).size_in_bytes() }, 128);
+    assert_eq!(with(a, |a| a.size_in_bytes()), 128);
     gx.queue("delete_attached", &[GXERR_SURFACELOST]);
-    assert_eq!(unsafe { (*obj(a)).detach_surface(&mut gx, &mut h, 0) }, K_NATIVE);
-    assert_eq!(test_surface(b).refs, 2);
-    assert_eq!(unsafe { (*obj(a)).detach_surface(&mut gx, &mut h, 0) }, K_OK);
-    assert_eq!(test_surface(b).refs, 1);
+    assert_eq!(with(a, |a| a.detach_surface(&mut gx, &mut h, 0)), K_NATIVE);
+    assert_eq!(refs(b), 2);
+    assert_eq!(with(a, |a| a.detach_surface(&mut gx, &mut h, 0)), K_OK);
+    assert_eq!(refs(b), 1);
     gx.queue("add_attached", &[GXERR_SURFACELOST]);
-    assert_eq!(unsafe { (*obj(a)).attach_surface(&mut gx, &mut h, &*obj(b)) }, K_NATIVE);
-    assert_eq!(test_surface(b).refs, 1);
+    assert_eq!(with_pair(a, b, |a, b| a.attach_surface(&mut gx, &mut h, b)), K_NATIVE);
+    assert_eq!(refs(b), 1);
     assert_eq!(
         gx.log.borrow().clone(),
         [
@@ -168,7 +198,7 @@ fn attach_references_and_detach_releases() {
         ]
     );
     for s in [a, b] {
-        unsafe { host(EeDx7ObjOp::SurfaceDereference, s, 0, 0) };
+        dereference(s);
     }
     events();
 }
@@ -177,67 +207,64 @@ fn attach_references_and_detach_releases() {
 fn destroy_dereferences_the_attached_and_keeps_back_buffers() {
     let (mut gx, mut h) = Recorder::pair();
     let (a, b) = (new_surface(20, 2), new_surface(21, 7));
-    unsafe { (*obj(a)).attach_surface(&mut gx, &mut h, &*obj(b)) };
-    unsafe { host(EeDx7ObjOp::SurfaceDereference, b, 0, 0) }; // the driver's own reference
+    with_pair(a, b, |a, b| a.attach_surface(&mut gx, &mut h, b));
+    dereference(b); // the driver's own reference
     events();
     let (mut gx2, _) = Recorder::pair();
-    let (ta, tb) = (obj(a), obj(b));
     // the back buffer's GX surface is never released; the primary's is
-    unsafe { (*ta).text_locked = true };
-    let held = unsafe { Box::from_raw(a as *mut TestSurface) };
-    unsafe { (*Box::from_raw(held.object)).delete(&mut gx2) };
-    assert_eq!(events(), [format!("delete {}", b as usize % 100_000)]);
+    with(a, |a| a.text_locked = true);
+    let held = SURFACES.with(|s| s.borrow_mut().remove(&a.addr())).unwrap();
+    held.object.unwrap().delete(&mut gx2);
+    assert_eq!(events(), [format!("delete {}", b.addr())]);
     assert_eq!(gx2.log.borrow().clone(), ["surface_release 20"]);
-    let _ = tb;
 }
 
 #[test]
 fn lock_records_the_memory_and_pitch_and_unlock_clears() {
     let (mut gx, mut h) = Recorder::pair();
     let s = new_surface(30, 1);
-    assert_eq!(unsafe { (&mut *obj(s)).lock(&mut gx, &mut h) }, K_OK);
-    let o = unsafe { &*obj(s) };
-    assert!(o.locked);
-    assert_eq!((o.memory as usize, o.bytes_per_row), (0x1000, 1280));
-    gx.queue("unlock", &[GXERR_SURFACELOST]);
-    assert_eq!(unsafe { (&mut *obj(s)).unlock(&mut gx, &mut h) }, K_NATIVE);
-    assert!(unsafe { (*obj(s)).locked });
-    gx.queue("unlock", &[GXERR_NOTLOCKED]);
-    assert_eq!(unsafe { (&mut *obj(s)).unlock(&mut gx, &mut h) }, K_OK);
-    assert!(!unsafe { (*obj(s)).locked });
-    // a lost lock keeps the old address
-    gx.queue("lock", &[GXERR_SURFACELOST]);
-    assert_eq!(unsafe { (&mut *obj(s)).lock(&mut gx, &mut h) }, K_NOT_SUPPORTED);
-    assert_eq!(unsafe { (*obj(s)).memory } as usize, 0x1000);
-    unsafe { host(EeDx7ObjOp::SurfaceDereference, s, 0, 0) };
+    with(s, |o| {
+        assert_eq!(o.lock(&mut gx, &mut h), K_OK);
+        assert!(o.locked);
+        assert_eq!((o.memory as usize, o.bytes_per_row), (0x1000, 1280));
+        gx.queue("unlock", &[GXERR_SURFACELOST]);
+        assert_eq!(o.unlock(&mut gx, &mut h), K_NATIVE);
+        assert!(o.locked);
+        gx.queue("unlock", &[GXERR_NOTLOCKED]);
+        assert_eq!(o.unlock(&mut gx, &mut h), K_OK);
+        assert!(!o.locked);
+        // a lost lock keeps the old address
+        gx.queue("lock", &[GXERR_SURFACELOST]);
+        assert_eq!(o.lock(&mut gx, &mut h), K_NOT_SUPPORTED);
+        assert_eq!(o.memory as usize, 0x1000);
+    });
+    dereference(s);
     events();
 }
 
 #[test]
 fn text_lock_twice_is_already() {
     let s = new_surface(40, 1);
-    unsafe {
-        let sf = &mut *obj(s);
+    with(s, |sf| {
         assert_eq!(sf.text_lock(), K_OK);
         assert_eq!(sf.text_lock(), K_ALREADY);
         assert_eq!(sf.text_unlock(), K_OK);
         assert_eq!(sf.text_unlock(), K_ALREADY);
-        host(EeDx7ObjOp::SurfaceDereference, s, 0, 0);
-    }
+    });
+    dereference(s);
     events();
 }
 
 #[test]
 fn logical_size_prefers_the_explicit_size_then_the_shift() {
     let s = new_surface(50, 1);
-    unsafe {
-        let sf = &*obj(s);
+    with(s, |sf| {
         assert_eq!(sf.logical_size(0, 0, false), 8);
         assert_eq!(sf.logical_size(0, 1, true), 2);
         assert_eq!(sf.logical_size(0, 3, true), 4); // 4 >> 3 is 0: the pixels
         assert_eq!(sf.logical_size(99, 1, false), 99);
-        host(EeDx7ObjOp::SurfaceDereference, s, 0, 0);
-    }
+    });
+    dereference(s);
     events();
 }
 
@@ -245,19 +272,16 @@ fn logical_size_prefers_the_explicit_size_then_the_shift() {
 fn clear_and_copy_scale_the_logical_rectangles() {
     let (mut gx, mut h) = Recorder::pair();
     let (a, b) = (new_surface(60, 1), new_surface(61, 1));
-    use crate::dx7::surfobj::LogicalSize;
-    unsafe {
-        (*obj(a)).set_logical(LogicalSize { width: 0, height: 0, shift: 1 }); // 2x pixels
-        (*obj(b)).set_logical(LogicalSize { width: 4, height: 2, shift: 0 }); // an explicit 4 x 2 logical size over 8 x 4 pixels
-    }
+    record(a, |s| s.logical = (0, 0, 1)); // 2x pixels
+    record(b, |s| s.logical = (4, 2, 0)); // an explicit 4 x 2 logical size over 8 x 4 pixels
     let r = ee_base::math::types::GeRectangle { bottom: 3.0, left: 1.0, right: 2.0, top: 0.5 };
-    unsafe {
-        (*obj(a)).fill(&mut gx, &mut h, Some(r), [1.0, 0.0, 0.0], 1.0);
-        (*obj(a)).fill(&mut gx, &mut h, None, [0.0, 0.0, 1.0], 1.0);
-        (*obj(a)).blit_to(&mut gx, &mut h, &*obj(b), r, r, true);
-        (&mut *obj(a)).set_transparency_color(&mut gx, [0.0, 1.0, 0.0]);
-    }
-    assert_eq!(unsafe { (*obj(a)).transparency }, [0.0, 1.0, 0.0]);
+    with_pair(a, b, |a, b| {
+        a.fill(&mut gx, &mut h, Some(r), [1.0, 0.0, 0.0], 1.0);
+        a.fill(&mut gx, &mut h, None, [0.0, 0.0, 1.0], 1.0);
+        a.blit_to(&mut gx, &mut h, b, r, r, true);
+        a.set_transparency_color(&mut gx, [0.0, 1.0, 0.0]);
+        assert_eq!(a.transparency, [0.0, 1.0, 0.0]);
+    });
     assert_eq!(
         gx.log.borrow().clone(),
         [
@@ -268,7 +292,7 @@ fn clear_and_copy_scale_the_logical_rectangles() {
         ]
     );
     for s in [a, b] {
-        unsafe { host(EeDx7ObjOp::SurfaceDereference, s, 0, 0) };
+        dereference(s);
     }
     events();
 }
@@ -296,21 +320,17 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     gx.modes = vec![mode_desc(640, 480, 16), mode_desc(800, 600, 16), mode_desc(1024, 768, 32)];
     gx.display_mode = mode_desc(1024, 768, 32);
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
-    let name = String::from("primary");
     let owner = 0x5150 as H;
-    let mut state = unsafe {
-        EeDx7Screen::create(host, owner, NULL, GxDisplay::new(3).unwrap(), &name as *const String as H, true, false)
-    };
+    let mut state = EeDx7Screen::create(&TestObjects, owner, GxDisplay::new(3).unwrap(), "primary", true, false);
     let before = scrobj::screen_count();
-    let p = core::ptr::from_mut(&mut state);
-    unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
+    state.start(&mut gx, &mut h);
     let s = &state;
     assert_eq!(s.mode_count(), 3);
     assert_eq!(s.current_mode, 2);
     assert_eq!(s.current_video_mode(), s.video_mode(2));
     assert_eq!(s.video_mode(1).mWidth, 800);
     assert_eq!(s.video_mode(u32::MAX), VideoMode::default());
-    assert_eq!(unsafe { &*(s.name as *const String) }, "primary");
+    assert_eq!(s.name, "primary");
     // the probe window failed: no 32-bit support, nothing else asked
     assert!(!s.device32 && !s.texture32 && s.attached_to_desktop && !s.shares_primary);
     assert!(scrobj::screen_count() > before);
@@ -327,7 +347,7 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     gx.queue("set_mode", &[GXERR_SURFACELOST]);
     assert_eq!(screen.set_mode(&mut gx, &mut h, 1), K_NATIVE);
     assert_eq!(screen.current_mode, 1);
-    unsafe { state.destroy(&mut gx) };
+    state.destroy(&mut gx);
     assert!(!(0..scrobj::screen_count()).any(|i| scrobj::screen_at(i) == owner));
     assert_eq!(gx.log.borrow().last().map(String::as_str), Some("dd_release 3"));
     PROBE_FAILS.with(|f| *f.borrow_mut() = false);
@@ -340,31 +360,21 @@ fn capture_and_release_count_and_track_full_screen() {
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
-    let name = String::from("s");
-    let mut state = unsafe {
-        EeDx7Screen::create(
-            host,
-            0x6160 as H,
-            NULL,
-            GxDisplay::new(4).unwrap(),
-            &name as *const String as H,
-            true,
-            true,
-        )
-    };
-    let p = core::ptr::from_mut(&mut state);
-    unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
+    let mut state = EeDx7Screen::create(&TestObjects, 0x6160 as H, GxDisplay::new(4).unwrap(), "s", true, true);
+    state.start(&mut gx, &mut h);
     let before = scrobj::capture_state().captured;
-    assert_eq!(unsafe { EeDx7Screen::capture(p, &mut gx, &mut h, 5 as H, true) }, K_OK);
+    // SAFETY: the test host's windows are numbers
+    assert_eq!(unsafe { state.capture(&mut gx, &mut h, 5 as H, true) }, K_OK);
     let after = scrobj::capture_state();
     assert_eq!(after.captured, before.wrapping_add(1));
     assert!(state.full_screen);
-    assert_eq!(unsafe { EeDx7Screen::release(p, &mut gx, &mut h, 5 as H) }, K_OK);
+    // SAFETY: as above
+    assert_eq!(unsafe { state.release(&mut gx, &mut h, 5 as H) }, K_OK);
     assert!(!state.full_screen);
     assert_eq!(scrobj::capture_state().captured, before);
     // the window's platform window (the test host's WindowOs: + 1000) goes to the cooperative level
     assert!(gx.log.borrow().iter().any(|l| l.contains("1005")));
-    unsafe { state.destroy(&mut gx) };
+    state.destroy(&mut gx);
     PROBE_FAILS.with(|f| *f.borrow_mut() = false);
     events();
 }
@@ -375,20 +385,8 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
-    let name = String::from("s");
-    let mut state = unsafe {
-        EeDx7Screen::create(
-            host,
-            0x7170 as H,
-            NULL,
-            GxDisplay::new(4).unwrap(),
-            &name as *const String as H,
-            true,
-            true,
-        )
-    };
-    let p = core::ptr::from_mut(&mut state);
-    unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
+    let mut state = EeDx7Screen::create(&TestObjects, 0x7170 as H, GxDisplay::new(4).unwrap(), "s", true, true);
+    state.start(&mut gx, &mut h);
     events();
     let before = (state.mode_count(), state.current_mode, state.full_screen);
     let mut d = desc(2, 7, 16, 0, 0);
@@ -399,15 +397,13 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
     // the primary, then two back buffers, each attached to the one before
     assert_eq!(events().len(), 3);
     assert_eq!(d.mType, 7);
-    let primary = unsafe { &*obj(out) };
-    assert_eq!(primary.parent as usize, 0x7170);
-    assert_eq!(primary.attached.len(), 1);
-    let back = primary.attached[0];
-    assert_eq!(unsafe { (*obj(back)).attached.len() }, 1);
-    assert_eq!(unsafe { (*obj(back)).desc.mType }, 7);
-    unsafe { host(EeDx7ObjOp::SurfaceDereference, out, 0, 0) };
+    let (parent, attached) = with(out, |primary| (primary.parent, primary.attached.clone()));
+    assert_eq!(parent as usize, 0x7170);
+    assert_eq!(attached.len(), 1);
+    assert_eq!(with(attached[0], |back| (back.attached.len(), back.desc.mType)), (1, 7));
+    dereference(out);
     assert_eq!(events().len(), 3); // the chain is deleted from the primary down
-    unsafe { state.destroy(&mut gx) };
+    state.destroy(&mut gx);
     PROBE_FAILS.with(|f| *f.borrow_mut() = false);
 }
 
@@ -416,20 +412,8 @@ fn the_probe_window_is_captured_released_and_deleted() {
     let _serial = screen_tests();
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
-    let name = String::from("s");
-    let mut state = unsafe {
-        EeDx7Screen::create(
-            host,
-            0x8180 as H,
-            NULL,
-            GxDisplay::new(4).unwrap(),
-            &name as *const String as H,
-            true,
-            true,
-        )
-    };
-    let p = core::ptr::from_mut(&mut state);
-    unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
+    let mut state = EeDx7Screen::create(&TestObjects, 0x8180 as H, GxDisplay::new(4).unwrap(), "s", true, true);
+    state.start(&mut gx, &mut h);
     let e = events();
     assert_eq!(e.first().map(String::as_str), Some("probe window"));
     assert!(e.contains(&"delete window 77".to_string()));
@@ -437,7 +421,7 @@ fn the_probe_window_is_captured_released_and_deleted() {
     // the probe's 2 x 2 surface was made and dereferenced
     assert!(e.iter().any(|l| l.starts_with("new surface")) && e.iter().any(|l| l.starts_with("delete ")));
     let _ = VideoMode::default();
-    unsafe { state.destroy(&mut gx) };
+    state.destroy(&mut gx);
 }
 
 #[test]
@@ -465,7 +449,11 @@ impl scrobj::WindowCalls for WindowLog {
     }
     fn create(&mut self, p: &crate::dx7::screen::WindowParams) -> Option<GameWindow> {
         self.log.push(format!("create at={} {}x{} {:?}", p.create_at, p.width, p.height, p.options));
-        GameWindow::from_raw(7).filter(|_| !self.refuse)
+        if self.refuse {
+            None
+        } else {
+            GameWindow::from_raw(7)
+        }
     }
     fn failed(&mut self) {
         self.log.push("failed".into());

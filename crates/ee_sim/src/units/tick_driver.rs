@@ -193,7 +193,7 @@ impl<'a> AfterUnits<'a> {
 impl<'a> CalamityPhase<'a> {
     /// Each class callback can append a cast or retire the current slot.
     pub fn current(&mut self) -> Option<(ActiveCast<'_>, &Environment, f32)> {
-        Some((self.casts.current()?, &self.tick.environment, self.elapsed))
+        Some((self.casts.advance(self.tick.owner)?, &self.tick.environment, self.elapsed))
     }
 
     pub fn after_calamities(mut self) -> TickLog<'a> {

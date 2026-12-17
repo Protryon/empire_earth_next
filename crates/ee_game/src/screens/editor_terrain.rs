@@ -116,6 +116,7 @@ pub struct TerrainTab {
     terrains: Vec<Terrain>,
     pub(crate) entries: Vec<(String, String)>,
     pub(crate) ramps: Vec<Vec<[f32; 3]>>,
+    /// the editor's colours: their terrain type index and id
     colours: Vec<(usize, i32)>,
     /// each terrain's colour set (the colour list's line)
     pub(crate) sets: Vec<i32>,
@@ -132,7 +133,7 @@ impl TerrainTab {
             form,
             model,
             terrains: tables.terrains,
-            colours: tables.colours.into_iter().map(|c| (c.table, c.id)).collect(),
+            colours: tables.colours.into_iter().map(|c| (c.index, c.id)).collect(),
             ..Default::default()
         };
         t.model.lock().terrain = TerrainSelection {
@@ -162,7 +163,7 @@ impl TerrainTab {
         mut ramp: impl FnMut(usize) -> Vec<[f32; 3]>,
     ) {
         self.entries = self.terrains.iter().map(|terrain| entry(terrain.table)).collect();
-        self.ramps = self.colours.iter().map(|&(table, _)| ramp(table)).collect();
+        self.ramps = self.colours.iter().map(|&(index, _)| ramp(index)).collect();
     }
 
     fn post<H: SeplHost + ?Sized>(&self, h: &mut H, message: i32, terrain: usize) {

@@ -787,7 +787,8 @@ pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::typ
     #[cfg(not(test))]
     {
         let r = rast::rast_on(screen);
-        let surf = if secondary { r.secondary_surface() } else { r.primary_surface() } as usize;
+        let surf = if secondary { r.secondary_surface() } else { r.primary_surface() };
+        let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         exec_host(HostCmd::RastClear(surf, *rect));
     }
     #[cfg(test)]
@@ -1002,7 +1003,8 @@ pub(crate) fn surface_pixels(surface: P) -> Option<Vec<u32>> {
 pub(crate) fn target_pixel_format(screen: u32) -> i64 {
     #[cfg(not(test))]
     {
-        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target() as usize;
+        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target();
+        let rt = rt.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         crate::rts::ge_direct::desc(rt).mPixelFormat as i64
     }
     #[cfg(test)]
@@ -1016,7 +1018,8 @@ pub(crate) fn target_pixel_format(screen: u32) -> i64 {
 pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
     #[cfg(not(test))]
     {
-        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target() as usize;
+        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target();
+        let rt = rt.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         crate::rts::ge_direct::desc(rt).mPixelDepth as i64
     }
     #[cfg(test)]

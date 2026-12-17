@@ -13,8 +13,6 @@
 //! No reference made here is held across a call into C++.
 
 use std::cell::Cell;
-#[cfg(not(test))]
-use std::ffi::c_char;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
@@ -64,11 +62,14 @@ impl Drop for CppCounted {
     }
 }
 
-/// A `GESurface`: the counted object over its Rust surface (`mDX7`; dx7 surfobj.rs), which keeps the logical
-/// members itself.
+/// A `GESurface`: the counted object over its Rust surface (`mDX7`; dx7 surfobj.rs), then its logical members
+/// (`mLogicalShift`, `mLogicalWidth`, `mLogicalHeight`).
 #[repr(C)]
 pub struct CppSurface {
     pub counted: CppCounted,
+    pub logical_shift: Cell<u32>,
+    pub logical_width: u32,
+    pub logical_height: u32,
 }
 
 /// A reference-counted shell a host holds (`GETexture*`, `GESurface*`): its header, its strong count and its last
@@ -173,6 +174,11 @@ impl SurfaceShell {
         NonNull::new(std::ptr::with_exposed_provenance_mut::<CppSurface>(handle)).map(Self)
     }
 
+    /// The surface's address (`GESurface*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
+    }
+
     /// The reference-counted header.
     pub fn shared(self) -> Shared {
         Shared(self.0.cast())
@@ -196,17 +202,25 @@ impl SurfaceShell {
 
     /// `mLogicalShift`.
     pub fn logical_shift(self) -> u32 {
-        self.surface().logical_shift()
+        self.shell().logical_shift.get()
     }
 
     /// `SetLogicalShift(shift)`.
     pub fn set_logical_shift(self, shift: u32) {
-        self.surface().set_logical_shift(shift);
+        self.shell().logical_shift.set(shift);
     }
 
     /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size.
     pub fn logical_size(self, height: bool) -> u32 {
-        self.surface().logical_extent(height)
+        let shell = self.shell();
+        let set = if height { shell.logical_height } else { shell.logical_width };
+        self.surface().logical_size(set, shell.logical_shift.get(), height)
+    }
+
+    /// `mLogicalWidth`, `mLogicalHeight`, `mLogicalShift`: the logical members alone (the Rust surface is not read).
+    pub fn logical_members(self) -> (u32, u32, u32) {
+        let shell = self.shell();
+        (shell.logical_width, shell.logical_height, shell.logical_shift.get())
     }
 
     /// `GetAllocatedSize()`.
@@ -334,6 +348,11 @@ impl ScreenShell {
     /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(handle as *mut GameScreen).map(Self)
+    }
+
+    /// The screen's address (`GEScreen*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
     }
 
     /// The screen, borrowed for the caller's statement.
@@ -560,68 +579,54 @@ pub mod made {
     }
 
     /// `new GESurface(gx_surface, desc, parent)`.
-    ///
-    /// # Safety
-    /// `gx_surface`, `desc`, and `parent` are live.
     #[cfg(not(test))]
-    pub unsafe fn surface_make(
-        host: crate::dx7::surfobj::EeDx7ObjHostFn,
+    pub fn surface_make(
         gx_surface: *mut c_void,
-        desc: *const crate::dx7::api::SurfaceDescription,
+        desc: &crate::dx7::api::SurfaceDescription,
         parent: *mut c_void,
     ) -> *mut c_void {
         let b = std::ptr::with_exposed_provenance_mut::<CppSurface>(into_handle(CppSurface {
             counted: CppCounted::new(CountedKind::Surface),
+            logical_shift: Cell::new(0),
+            logical_width: 0,
+            logical_height: 0,
         }));
-        (*b).counted.rust.set(crate::dx7::surfobj::ee_dx7sf_new(host, b.cast(), gx_surface, desc, parent).cast());
+        let surface = crate::dx7::surfobj::ee_dx7sf_new(b.cast(), gx_surface, desc, parent);
+        // SAFETY: the shell was just made and its Rust object not yet set
+        unsafe { (*b).counted.rust.set(surface.cast()) };
         b.cast()
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
-    ///
-    /// # Safety
-    /// `name` is a C string.
     #[cfg(not(test))]
-    pub unsafe fn screen_make(
-        host: crate::dx7::surfobj::EeDx7ObjHostFn,
+    pub fn screen_make(
         dd: crate::dx7::api::GxDisplay,
-        name: *const c_char,
+        name: &str,
         attached: bool,
         shares_primary: bool,
-    ) -> *mut c_void {
+    ) -> ScreenShell {
+        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::scrobj::EeDx7Screen;
+        use crate::dx7::surfobj::GameObjects;
         let s = Box::into_raw(Box::new(GameScreen {
             texture_manager: core::ptr::null_mut(),
             rasterizer_index: 0,
             dx7: None,
         }));
-        let u = CppUString::from_bytes(std::ffi::CStr::from_ptr(name).to_bytes());
-        use crate::dx7::gx::{RawGx, RawHost};
-        use crate::dx7::scrobj::EeDx7Screen;
-        let dx7 = EeDx7Screen::create(
-            host,
-            s.cast(),
-            core::ptr::null_mut(),
-            dd,
-            std::ptr::from_ref(&u).cast_mut().cast(),
-            attached,
-            shares_primary,
-        );
-        let dx7 = (*s).dx7.insert(Box::new(dx7));
-        EeDx7Screen::start(dx7.as_mut(), &mut RawGx, &mut RawHost);
-        drop(u);
-        s.cast()
+        let dx7 = EeDx7Screen::create(&GameObjects, s.cast(), dd, name, attached, shares_primary);
+        // SAFETY: the screen was just made; its record is borrowed for the constructor only
+        let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
+        dx7.start(&mut RawGx, &mut RawHost);
+        ScreenShell(NonNull::new(s).expect("a box"))
     }
 
     /// `delete (GEScreen*)p`.
     ///
     /// # Safety
-    /// `p` is NULL or from [`screen_make`], not used again.
+    /// `screen` is from [`screen_make`], not used again.
     #[cfg(not(test))]
-    pub unsafe fn screen_free(p: *mut c_void) {
-        if p.is_null() {
-            return;
-        }
-        let mut b = Box::from_raw(p.cast::<GameScreen>());
+    pub unsafe fn screen_free(screen: ScreenShell) {
+        let mut b = Box::from_raw(screen.0.as_ptr());
         if let Some(screen) = b.dx7.take() {
             screen.destroy(&mut crate::dx7::gx::RawGx);
         }

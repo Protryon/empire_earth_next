@@ -1270,8 +1270,25 @@ def widget(g, form, key, what):
     raise RuntimeError(f'{what}: no iced widget {key!r} on form {form}: {keys}')
 
 
-def click_widget(g, coverage, form, key, what, timeout=60):
+def settled_widget(g, form, key, what, timeout=10):
+    """widget(), once two listings in a row (0.25 s apart) put the same keys at the same indexes: `iclick` names an
+    index, and a listing read while a screen still lays out its widgets (the main menu right after it shows) can
+    point the index at another widget (Single Player for MultiPlayer)."""
     i, listing = widget(g, form, key, what)
+    end = time.monotonic() + timeout
+    while True:
+        time.sleep(0.25)
+        j, again = widget(g, form, key, what)
+        same = {n: w['key'] for n, w in again.items()} == {n: w['key'] for n, w in listing.items()}
+        if same and i == j:
+            return i, again
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the iced widgets of form {form} did not settle in {timeout} s')
+        i, listing = j, again
+
+
+def click_widget(g, coverage, form, key, what, timeout=60):
+    i, listing = settled_widget(g, form, key, what)
     seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
     if coverage is not None:
         screen = 'editor' if form in EDITOR_FORMS else str(form)

@@ -298,7 +298,8 @@ impl Driver {
         let shift_due = players.shift_due;
         let (units, capture) = players.update_units(None);
         capture.unwrap();
-        let calamities = units.after_effects();
+        let mut calamities = units.after_effects();
+        assert!(calamities.current().is_none(), "fixture cannot run a game-owned calamity");
         // A scripted ignition targets the first passenger. The second
         // passenger is exposed to the same spread test as a live helper.
         let fire = ContagionFunctor {

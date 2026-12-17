@@ -2,11 +2,8 @@
 //! DirectDraw device, the current mode and the flags, the statics `sScreens`, `sScreensCaptured` and
 //! `sFirstCaptureWasAttachedToDesktop`, and every method of the class over [`crate::screen`]'s algorithms. The C++
 //! class keeps its vtable (the game calls it through `GEScreen`), `CreateAWindow` (the platform window calls) and one
-//! member, the object; every call on another object (the name's `UString`, the surfaces, the probe window) is a
-//! typed call on [`Objects`].
-//!
-//! No reference to the object lives across a host call: [`ScreenRef`] holds the raw pointer and re-reads the object
-//! per call (creating a surface or the probe window calls into C++).
+//! member, the object; every call on another object (the surfaces, the probe window) is a typed call on its
+//! [`DxObjects`].
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
 #[cfg(test)]
@@ -16,23 +13,21 @@ use crate::dx7::api::*;
 #[cfg(not(test))]
 use crate::dx7::screen::WindowParams;
 use crate::dx7::screen::{self, CaptureState, ScreenHost, SurfaceHost, VideoMode};
-use crate::dx7::surfobj::{EeDx7ObjHostFn, EeDx7Surface, Objects};
+use crate::dx7::surfobj::DxObjects;
 
 /// The screen.
 pub struct EeDx7Screen {
-    objects: Objects,
-    /// The C++ screen (`this`).
+    objects: &'static dyn DxObjects,
+    /// The C++ screen (`this`): the parent its surfaces record.
     owner: H,
     /// `mModes`.
     pub modes: Vec<VideoMode>,
     /// `mDesktopRectangle` (a `GERectangle`: bottom, left, right, top).
     pub desktop: [f32; 4],
-    /// `mName` (a C++ `UString*`).
-    pub name: H,
+    /// `mName`.
+    pub name: String,
     /// `mDirectDraw`.
     display: GxDisplay,
-    /// `mMonitor` (always NULL).
-    pub monitor: H,
     /// `mCurrentModeIndex`.
     pub current_mode: u32,
     pub attached_to_desktop: bool,
@@ -52,16 +47,10 @@ static SCREENS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 #[cfg(test)]
 static TEST_CAPTURE: Mutex<CaptureState> = Mutex::new(CaptureState { captured: 0, first_attached: false });
 
-/// # Safety
-/// `p` is live; the reference is not held across a host call.
-unsafe fn sc<'a>(p: *mut EeDx7Screen) -> &'a mut EeDx7Screen {
-    &mut *p
-}
-
 /// `sScreens[index]` (NULL past the list).
 #[cfg(test)]
 pub fn screen_at(index: usize) -> H {
-    SCREENS.lock().unwrap().get(index).map_or(NULL, |s| *s as H)
+    SCREENS.lock().unwrap().get(index).map_or(NULL, |s| core::ptr::without_provenance_mut(*s))
 }
 
 /// `sScreens.size()`.
@@ -87,91 +76,84 @@ pub(crate) fn reset_capture_state() {
     set_test_capture_state(CaptureState::default());
 }
 
-/// Surface creation copies only the callback and its owner. Only the startup
-/// probe has a screen pointer, so ordinary allocations cannot mutate display state.
-struct ScreenRef<S> {
-    state: S,
-    objects: Objects,
+/// The surface calls of a screen's `CreateSurface`: they reach the objects only, never the screen's state.
+struct Surfaces {
+    objects: &'static dyn DxObjects,
     owner: H,
 }
 
-impl<S> ScreenRef<S> {
-    /// The object of a `DX7Surface` this screen made: the one boundary where its surfaces are reached.
-    fn surface(&mut self, surface: H) -> &mut EeDx7Surface {
-        // SAFETY: `surface` is one this screen made and holds a reference to, so its object is live; `&mut self`
-        // keeps the borrow to one at a time
-        unsafe { &mut *self.objects.surface_object(surface) }
-    }
-}
-
-impl ScreenRef<*mut EeDx7Screen> {
-    /// The screen's state: the one boundary where it is reached through the C++ object's pointer.
-    fn screen(&mut self) -> &mut EeDx7Screen {
-        // SAFETY: a `ScreenRef` over a screen is made by the live screen for one call, and `&mut self` keeps the
-        // borrow to one at a time
-        unsafe { sc(self.state) }
-    }
-}
-
-impl<S> SurfaceHost for ScreenRef<S> {
+impl SurfaceHost for Surfaces {
     fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H {
-        // SAFETY: `gx_surface` is the GX surface just made; the owner is this live screen
+        // SAFETY: `gx_surface` is the GX surface just made; the parent is this live screen
         unsafe { self.objects.surface_new(surface_h(gx_surface), desc, self.owner) }
     }
     fn push_attached(&mut self, parent: H, child: H) {
-        self.surface(parent).attached.push(child);
+        // SAFETY: both are surfaces this screen just made and holds; neither is borrowed here
+        unsafe { self.objects.push_attached(parent, child) };
     }
 }
 
-impl ScreenHost for ScreenRef<*mut EeDx7Screen> {
+/// The constructor's probe over the screen being made.
+struct Probe<'a> {
+    screen: &'a mut EeDx7Screen,
+}
+
+impl SurfaceHost for Probe<'_> {
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H {
+        self.screen.surfaces().new_surface(gx_surface, desc)
+    }
+    fn push_attached(&mut self, parent: H, child: H) {
+        self.screen.surfaces().push_attached(parent, child);
+    }
+}
+
+impl ScreenHost for Probe<'_> {
     fn surface_gx(&mut self, surface: H) -> Option<GxSurface> {
-        GxSurface::of(self.surface(surface).gx)
+        // SAFETY: a surface the probe made and holds, not borrowed here
+        unsafe { self.screen.objects.surface_gx(surface) }
     }
     fn surface_dereference(&mut self, surface: H) {
-        // SAFETY: the surface is live and this screen holds its reference
-        unsafe { self.objects.surface_dereference(surface) };
+        // SAFETY: the surface is live and the probe holds its reference
+        unsafe { self.screen.objects.surface_dereference(surface) };
     }
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool) {
-        let s = self.screen();
-        s.can_min_filter = min_filter;
-        s.can_mag_filter = mag_filter;
+        self.screen.can_min_filter = min_filter;
+        self.screen.can_mag_filter = mag_filter;
     }
     fn push_mode(&mut self, mode: VideoMode) {
-        self.screen().modes.push(mode);
+        self.screen.modes.push(mode);
     }
     fn set_current_mode(&mut self, index: u32) {
-        self.screen().current_mode = index as u32;
+        self.screen.current_mode = index as u32;
     }
     fn create_probe_window(&mut self) -> (i32, H) {
-        // SAFETY: the screen is live
-        unsafe { self.objects.probe_window(self.owner) }
+        self.screen.objects.probe_window()
     }
     fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        // SAFETY: the object is live
-        unsafe { EeDx7Screen::capture(self.state, gx, host, window, false) }
+        // SAFETY: the probe window, live until `delete_window`
+        unsafe { self.screen.capture(gx, host, window, false) }
     }
     fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        // SAFETY: the object is live
-        unsafe { EeDx7Screen::release(self.state, gx, host, window) }
+        // SAFETY: as `capture_window`
+        unsafe { self.screen.release(gx, host, window) }
     }
     fn delete_window(&mut self, window: H) {
         // SAFETY: `window` is the probe window, not used again
-        unsafe { self.objects.window_delete(window) };
+        unsafe { self.screen.objects.window_delete(window) };
     }
     fn dispatch_window_events(&mut self) {
-        self.objects.dispatch_events();
+        self.screen.objects.dispatch_events();
     }
     fn mode_count(&mut self) -> u32 {
-        self.screen().modes.len() as u32
+        self.screen.modes.len() as u32
     }
     fn mode(&mut self, index: u32) -> VideoMode {
         // the probe reads mode `count` when no 800 x 600 x 16 mode exists: past the vector in the original, zeros here
-        self.screen().modes.get(index as usize).copied().unwrap_or_default()
+        self.screen.modes.get(index as usize).copied().unwrap_or_default()
     }
     fn set_32bit_support(&mut self, device: bool, texture: bool) {
-        let s = self.screen();
-        s.device32 = device;
-        s.texture32 = texture;
+        self.screen.device32 = device;
+        self.screen.texture32 = texture;
     }
 }
 
@@ -181,36 +163,28 @@ impl EeDx7Screen {
         self.display
     }
 
-    fn callbacks(&self) -> ScreenRef<()> {
-        ScreenRef { state: (), objects: self.objects, owner: self.owner }
+    fn surfaces(&self) -> Surfaces {
+        Surfaces { objects: self.objects, owner: self.owner }
     }
 
-    /// `DX7Screen(inMonitor, inDirectDraw, inName, inAttachedToDesktop, inSharesPrimary)`'s fields and name; the
-    /// device queries follow in [`Self::start`] (once the C++ holds the object).
-    ///
-    /// # Safety
-    /// `name` is a `UString*` the host copies. The owner and host remain valid
-    /// through destruction. SurfaceNew must return a live surface for this owner
-    /// and SurfaceObject must return that surface's Rust storage.
-    pub unsafe fn create(
-        host: EeDx7ObjHostFn,
+    /// `DX7Screen(NULL, inDirectDraw, inName, inAttachedToDesktop, inSharesPrimary)`'s fields and name; the device
+    /// queries follow in [`Self::start`] (once the screen is in place). `owner` is the screen's handle among
+    /// `objects`' (its surfaces' parent).
+    pub fn create(
+        objects: &'static dyn DxObjects,
         owner: H,
-        monitor: H,
         display: GxDisplay,
-        name: H,
+        name: &str,
         attached_to_desktop: bool,
         shares_primary: bool,
     ) -> Self {
-        let objects = Objects::new(host);
-        let name = objects.name_new(name);
         EeDx7Screen {
             objects,
             owner,
             modes: Vec::new(),
             desktop: [0.0; 4],
-            name,
+            name: name.to_owned(),
             display,
-            monitor,
             current_mode: 0,
             attached_to_desktop,
             full_screen: false,
@@ -225,12 +199,9 @@ impl EeDx7Screen {
     /// The rest of the constructor: lists the display modes, finds the current one, probes 32-bit support (not on
     /// macOS: GX renders and samples 32-bit everywhere, and a probe window took the key window from the full screen
     /// game window), registers the screen.
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn start<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O) {
-        let (dd, owner) = (sc(p).display(), sc(p).owner);
-        let mut probe = ScreenRef { state: p, objects: sc(p).objects, owner };
+    pub fn start<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) {
+        let (dd, owner) = (self.display(), self.owner);
+        let mut probe = Probe { screen: self };
         screen::initialize(gx, &mut probe, dd);
         if cfg!(target_os = "macos") {
             probe.set_32bit_support(true, true);
@@ -238,38 +209,33 @@ impl EeDx7Screen {
             screen::test_32bit_support(gx, host, &mut probe, dd);
         }
         #[cfg(test)]
-        SCREENS.lock().unwrap().push(owner as usize);
+        SCREENS.lock().unwrap().push(owner.addr());
+        #[cfg(not(test))]
+        let _ = owner;
     }
 
-    /// `~DX7Screen`: frees the name, leaves the screen list, releases the device, then frees the object.
-    ///
-    /// # Safety
-    /// The host and device must still be live and all borrowed screen handles released.
-    pub unsafe fn destroy<G: Gx>(self, gx: &mut G) {
-        let (objects, name, dd) = (self.objects, self.name, self.display());
-        objects.name_delete(name);
+    /// `~DX7Screen`: leaves the screen list and releases the device.
+    pub fn destroy<G: Gx>(self, gx: &mut G) {
         #[cfg(test)]
         {
-            let owner = self.owner as usize;
+            let owner = self.owner.addr();
             let mut screens = SCREENS.lock().unwrap();
             if let Some(i) = screens.iter().position(|s| *s == owner) {
                 screens.remove(i);
             }
         }
-        gx.release_display(dd);
+        gx.release_display(self.display());
     }
 
     /// `Capture`: takes the screen for `window` (a `GEWindow*`), full-screen exclusive or windowed.
     ///
     /// # Safety
-    /// `p` is live; `window` is a live `GEWindow`.
-    pub unsafe fn capture<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, window: H, exclusive: bool) -> i32 {
-        let os = sc(p).objects.window_os(window);
+    /// `window` is a live window of the screen's objects.
+    pub unsafe fn capture<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H, exclusive: bool) -> i32 {
+        let os = self.objects.window_os(window);
         let mut state = gx.capture_state();
-        let (dd, attached) = (sc(p).display(), sc(p).attached_to_desktop);
-        let mut full = sc(p).full_screen;
-        let result = screen::capture(gx, host, dd, os, exclusive, attached, &mut state, &mut full);
-        sc(p).full_screen = full;
+        let (dd, attached) = (self.display(), self.attached_to_desktop);
+        let result = screen::capture(gx, host, dd, os, exclusive, attached, &mut state, &mut self.full_screen);
         gx.set_capture_state(state);
         result
     }
@@ -277,13 +243,11 @@ impl EeDx7Screen {
     /// `Release`: back to the normal cooperative level; uncounts the capture.
     ///
     /// # Safety
-    /// `p` is live; `window` is a live `GEWindow`.
-    pub unsafe fn release<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        let os = sc(p).objects.window_os(window);
+    /// As [`Self::capture`].
+    pub unsafe fn release<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
+        let os = self.objects.window_os(window);
         let mut state = gx.capture_state();
-        let mut full = sc(p).full_screen;
-        let result = screen::release(gx, host, sc(p).display(), os, &mut state, &mut full);
-        sc(p).full_screen = full;
+        let result = screen::release(gx, host, self.display(), os, &mut state, &mut self.full_screen);
         let first_attached = gx.capture_state().first_attached; // release counts down only
         gx.set_capture_state(CaptureState { captured: state.captured, first_attached });
         result
@@ -297,7 +261,7 @@ impl EeDx7Screen {
         description: &mut SurfaceDescription,
         out: &mut H,
     ) -> i32 {
-        let mut surfaces = self.callbacks();
+        let mut surfaces = self.surfaces();
         screen::create_surface(gx, host, &mut surfaces, self.display(), description, out)
     }
 
