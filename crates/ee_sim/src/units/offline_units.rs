@@ -10,6 +10,10 @@
 //! Group checkpoints preserve running and pending orders, reservations and
 //! the finished list through the removal pass. Group path requests require
 //! the full match turn. Attached effects remain unsupported.
+//! Aircraft without airport links require the matching controller slots on
+//! their destination seat. Their weight is charged once during installation.
+#[path = "offline_units/flight.rs"]
+mod flight;
 #[path = "offline_units/group_lists.rs"]
 mod group_lists;
 #[path = "offline_units/group_order.rs"]
@@ -98,6 +102,7 @@ const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
 const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
+const WITH_FLIGHT: u8 = 128;
 const DETACHED_FROM_AI: u8 = 64;
 // Optional tail of a complex record. Space units accumulate recoil after
 // each eligible shot. Preserve all existing zero-roll encodings.
@@ -379,6 +384,7 @@ impl UnitArchive {
             archive.check_counts(world)?;
         }
         archive.validate()?;
+        archive.flight_controls(world, false)?;
         Ok(archive)
     }
 
@@ -395,6 +401,16 @@ impl UnitArchive {
             let b = &row.binding;
             if b.stored && (!b.registered || !b.indexed) {
                 return Err("incomplete live unit registration");
+            }
+            if let Some(cx) = &row.idle {
+                if let Some(flight) = &cx.flight {
+                    if cx.ambient.is_some() || b.class.as_ref().is_none_or(|c| !flight.valid(c.category)) {
+                        return Err("invalid aircraft record");
+                    }
+                } else if cx.worker.is_some() && b.class.as_ref().is_some_and(|c| flight::domain(c.category).is_some())
+                {
+                    return Err("missing aircraft state");
+                }
             }
             if row.idle.as_ref().is_some_and(|cx| cx.ambient.is_some())
                 && b.class
@@ -480,6 +496,7 @@ impl UnitArchive {
         self.queued.check_content(world, self, Some(&current.queued))?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
+        self.flight_controls(world, false)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
@@ -657,6 +674,7 @@ impl UnitArchive {
                         | roll
                         | construction
                         | if row.idle.as_ref().is_some_and(|idle| idle.detached) { DETACHED_FROM_AI } else { 0 }
+                        | if row.idle.as_ref().is_some_and(|idle| idle.flight.is_some()) { WITH_FLIGHT } else { 0 }
                         | row.resources.flags(),
                 )
                 .map_err(|_| "cannot write unit kind")?;
@@ -716,19 +734,14 @@ impl UnitArchive {
             let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
-                let has_roll = flags & WITH_ROLL != 0;
-                let has_construction = flags & WITH_CONSTRUCTION != 0;
-                let detached = flags & DETACHED_FROM_AI != 0;
-                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION | DETACHED_FROM_AI) != 0
-                    || ((detached || has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                if flags & 1 == 0
+                    && flags & (WITH_ROLL | WITH_CONSTRUCTION | DETACHED_FROM_AI | WITH_FLIGHT | resources::FLAGS) != 0
                 {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle = Some(
-                        Idle::read(&mut file, has_roll, has_construction, detached).map_err(|_| "invalid idle unit")?,
-                    );
+                    row.idle = Some(Idle::read(&mut file, flags).map_err(|_| "invalid idle unit")?);
                     row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
                 }
             }

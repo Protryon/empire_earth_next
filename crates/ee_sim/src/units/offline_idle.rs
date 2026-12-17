@@ -1,7 +1,7 @@
 //! Portable subset of a complex unit. The production complex save
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
-use super::{ambient::Ambient, orders::Orders, worker::Worker};
+use super::{ambient::Ambient, flight::Flight, orders::Orders, worker::Worker};
 use crate::ids::ActionHandle;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
@@ -13,6 +13,7 @@ const TECH_NONE: i32 = crate::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
     pub(super) orders: Orders,
+    pub(super) flight: Option<Flight>,
     pub(super) worker: Option<Box<Worker>>,
     pub(super) ambient: Option<Ambient>,
     last_hp: i32,
@@ -45,6 +46,7 @@ impl Idle {
         let idle = Self {
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
+            flight: Flight::capture(world, unit)?,
             worker,
             last_hp: cx.mLastHitPoints,
             power: cx.mPower,
@@ -126,6 +128,9 @@ impl Idle {
         if let Some(worker) = &self.worker {
             worker.apply(&mut fields);
         }
+        if let Some(flight) = &self.flight {
+            flight.apply(&mut fields);
+        }
         fields
     }
 
@@ -161,6 +166,9 @@ impl Idle {
         if let Some(worker) = &self.worker {
             worker.write(file)?;
         }
+        if let Some(flight) = &self.flight {
+            flight.write(file)?;
+        }
         if self.roll_bits != 0 {
             file.write_u32(self.roll_bits)?;
         }
@@ -174,12 +182,10 @@ impl Idle {
     pub(super) fn has_construction(&self) -> bool {
         self.production != 0 || self.foundation || self.shift
     }
-    pub(super) fn read(
-        file: &mut MemoryBuffer,
-        has_roll: bool,
-        has_construction: bool,
-        detached: bool,
-    ) -> Result<Self> {
+    pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
+        let has_roll = kind & super::WITH_ROLL != 0;
+        let has_construction = kind & super::WITH_CONSTRUCTION != 0;
+        let detached = kind & super::DETACHED_FROM_AI != 0;
         let last_hp = file.read_i32()?;
         let power = file.read_i32()?;
         let regeneration = file.read_i32()?;
@@ -202,6 +208,7 @@ impl Idle {
             orders: if flags & 16 != 0 { Orders::read(file)? } else { Orders::default() },
             ambient: if flags & 32 != 0 { Some(Ambient::read(file)?) } else { None },
             worker: if flags & 64 != 0 { Some(Box::new(Worker::read(file)?)) } else { None },
+            flight: if kind & super::WITH_FLIGHT != 0 { Some(Flight::read(file)?) } else { None },
             last_hp,
             power,
             regeneration,

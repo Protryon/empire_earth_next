@@ -1,4 +1,4 @@
-//! Land citizen and transport movement. The installed class owns the
+//! Land citizen, transport and aircraft movement. The installed class owns the
 //! physics model and linked script. Orders and group links are validated
 //! separately against the unit roster.
 use crate::{
@@ -80,10 +80,11 @@ impl Contact {
 }
 
 fn supports(class: &UnitClass) -> bool {
-    matches!(class.fields.mCategory, CITIZEN | TRANSPORT)
-        && class.fields.mIsComplex == 1
-        && class.fields.mDomains & EE_MOVEMENT_LAND != 0
-        && pm::model_kind_of_raw(class.links.mPhysicsModel.raw()) == Some(pm::Kind::Land as i32)
+    super::flight::supports(class)
+        || matches!(class.fields.mCategory, CITIZEN | TRANSPORT)
+            && class.fields.mIsComplex == 1
+            && class.fields.mDomains & EE_MOVEMENT_LAND != 0
+            && pm::model_kind_of_raw(class.links.mPhysicsModel.raw()) == Some(pm::Kind::Land as i32)
 }
 
 impl Worker {
@@ -172,6 +173,9 @@ impl Worker {
                         .into_iter()
                         .any(|id| id as u32 == kind)
                     })
+            }
+            kind if super::flight::domain(kind).is_some() => {
+                !self.citizen && self.command.is_none_or(|(action, _)| action == kActionIdle as u32)
             }
             _ => false,
         }
