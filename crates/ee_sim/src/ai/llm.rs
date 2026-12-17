@@ -41,6 +41,110 @@ pub struct LlmResponse {
     pub answer: Vec<u8>,
 }
 
+/// World state at the AI input boundary. A new map clears the tick counter
+/// and increments the generation, so a saved tick number alone is ambiguous.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ReplySlot {
+    generation: u64,
+    tick: u64,
+    pending: Option<LlmRequestId>,
+}
+
+impl ReplySlot {
+    pub(super) fn read(world: &crate::World) -> Self {
+        Self { generation: world.llm.generation, tick: world.tick_count(), pending: world.llm.in_flight }
+    }
+
+    /// Live transport is sampled only by the game. Late responses from a
+    /// detached game and duplicates are discarded before recording.
+    pub fn accept(self, response: LlmResponse) -> Option<Delivery> {
+        (self.pending == Some(response.id)).then_some(Delivery { tick: self.tick, response })
+    }
+
+    /// Commit only the sampled input, before the first micro script. The
+    /// request body, endpoint, credentials and transport timing stay private.
+    pub(super) fn consume(self, delivery: Delivery, recording: &crate::app::capture::Recording) -> Option<LlmResponse> {
+        let Delivery { tick, response } = delivery;
+        if self.tick != tick || self.pending != Some(response.id) {
+            return None;
+        }
+        if recording.active() {
+            let mut payload = crate::app::capture_record::Payload::default();
+            payload.hash64(response.id.generation).hash64(tick).i32(response.id.player).hash64(response.id.seq);
+            payload.0.extend_from_slice(&response.answer);
+            recording.commit(REPLY_TAG, &payload.0);
+        }
+        Some(response)
+    }
+}
+
+const REPLY_TAG: u32 = u32::from_le_bytes(*b"AIRE");
+
+/// A cancellation has an empty answer and releases the same sequence slot.
+pub struct Delivery {
+    tick: u64,
+    response: LlmResponse,
+}
+
+/// Ordered simulation inputs from an EE_SIM_CAPTURE stream. A standalone
+/// driver drains outgoing requests without submitting them to the network.
+#[derive(Default)]
+pub struct ReplyReplay(std::collections::VecDeque<Delivery>);
+
+impl ReplyReplay {
+    pub fn from_capture(mut stream: &[u8]) -> Result<Self, &'static str> {
+        fn read<const N: usize>(stream: &mut &[u8]) -> Result<[u8; N], &'static str> {
+            let (value, tail) = stream.split_first_chunk::<N>().ok_or("truncated AI capture")?;
+            *stream = tail;
+            Ok(*value)
+        }
+
+        let mut replies = Self::default();
+        while !stream.is_empty() {
+            let tag = u32::from_le_bytes(read(&mut stream)?);
+            let len = u32::from_le_bytes(read(&mut stream)?) as usize;
+            let (mut payload, tail) = stream.split_at_checked(len).ok_or("truncated capture record")?;
+            stream = tail;
+            if tag != REPLY_TAG {
+                continue;
+            }
+            let generation = u64::from_le_bytes(read(&mut payload)?);
+            let tick = u64::from_le_bytes(read(&mut payload)?);
+            let player = i32::from_le_bytes(read(&mut payload)?);
+            let seq = u64::from_le_bytes(read(&mut payload)?);
+            if let Some(prev) = replies.0.back() {
+                let id = prev.response.id;
+                if generation < id.generation || (generation == id.generation && (tick <= prev.tick || seq <= id.seq)) {
+                    return Err("unordered AI replies");
+                }
+            }
+            let id = LlmRequestId { generation, player, seq };
+            replies.0.push_back(Delivery { tick, response: LlmResponse { id, answer: payload.to_vec() } });
+        }
+        Ok(replies)
+    }
+
+    /// An early tick sees no response. A missed tick or different pending
+    /// request signals divergence and leaves the record available for diagnosis.
+    pub fn take(&mut self, slot: ReplySlot) -> Result<Option<Delivery>, &'static str> {
+        let Some(next) = self.0.front() else { return Ok(None) };
+        match (slot.generation, slot.tick).cmp(&(next.response.id.generation, next.tick)) {
+            std::cmp::Ordering::Less => Ok(None),
+            std::cmp::Ordering::Greater => Err("missed recorded AI reply"),
+            std::cmp::Ordering::Equal if slot.pending != Some(next.response.id) => Err("different AI request"),
+            std::cmp::Ordering::Equal => Ok(self.0.pop_front()),
+        }
+    }
+
+    pub fn finish(self) -> Result<(), &'static str> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err("unconsumed AI replies")
+        }
+    }
+}
+
 /// One answer slot a player (the player id's low four bits, as the old client's).
 fn slot(player: i32) -> usize {
     (if player >= 0 { player as usize } else { 0 }) & 15
@@ -283,6 +387,59 @@ mod tests {
 
     fn request(world: &mut crate::World, player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
         Submit { player, system, prompt }.apply_in(world)
+    }
+
+    #[test]
+    fn recorded_ai_replies_and_cancellations_replay_at_the_same_tick_without_transport() {
+        let mut live = online();
+        enable(&mut live);
+        let capture =
+            crate::app::capture::tests::recorded_on("AI replies", live.shared.recording.clone(), |recording| {
+                recording.commit(u32::from_le_bytes(*b"TEST"), b"unrelated");
+                for (tick, answer) in [(2, b"march".as_slice()), (4, b"".as_slice())] {
+                    assert_ne!(request(&mut live, 2, None, b"private prompt"), 0);
+                    let id = take_request(&mut live).id;
+                    while live.tick_count() < tick {
+                        live.note_tick();
+                    }
+                    let slot = ReplySlot::read(&live);
+                    let response = LlmResponse { id, answer: answer.to_vec() };
+                    let delivery = slot.accept(response).unwrap();
+                    live.llm.complete(slot.consume(delivery, recording).unwrap());
+                    assert!(ReplySlot::read(&live).accept(LlmResponse { id, answer: vec![] }).is_none());
+                }
+            });
+        assert_eq!(capture.len(), 8 + b"unrelated".len() + 2 * (8 + 28) + b"march".len());
+        let mut tape = ReplyReplay::from_capture(&capture).unwrap();
+        let mut replay = online();
+        enable(&mut replay);
+        for tick in 1..=4 {
+            replay.note_tick();
+            if tick == 1 || tick == 3 {
+                assert_ne!(request(&mut replay, 2, None, b"private prompt"), 0);
+                drop(take_request(&mut replay));
+            }
+            let slot = ReplySlot::read(&replay);
+            if tick == 2 {
+                assert_eq!(tape.take(ReplySlot { pending: None, ..slot }).err(), Some("different AI request"));
+                assert_eq!(tape.take(ReplySlot { tick: 3, ..slot }).err(), Some("missed recorded AI reply"));
+            }
+            if let Some(delivery) = tape.take(slot).unwrap() {
+                replay.llm.complete(slot.consume(delivery, &replay.shared.recording).unwrap());
+            }
+            assert!(tape.take(slot).unwrap().is_none());
+            let expected = match tick {
+                1 => (None, 0),
+                2 | 3 => (Some(b"march".to_vec()), 2),
+                _ => (None, 3),
+            };
+            assert_eq!(replay.llm.poll(2, 0), expected);
+        }
+        tape.finish().unwrap();
+        assert_eq!(live.llm.poll(2, 0), replay.llm.poll(2, 0));
+        assert!(ReplyReplay::from_capture(&capture[..capture.len() - 1]).is_err());
+        assert!(ReplyReplay::from_capture(&[capture.as_slice(), &capture].concat()).is_err());
+        assert!(ReplyReplay::from_capture(&capture).unwrap().finish().is_err());
     }
 
     #[test]

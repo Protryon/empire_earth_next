@@ -112,6 +112,7 @@ pub(crate) struct Tick {
     time: u32,
     session: Arc<Session>,
     trace: Option<String>,
+    pub input_tick: crate::ai::llm::ReplySlot,
 }
 
 impl Tick {
@@ -131,7 +132,7 @@ impl Tick {
         } else {
             None
         };
-        Some(Self { time, session: session.clone(), trace })
+        Some(Self { time, session: session.clone(), trace, input_tick: crate::ai::llm::ReplySlot::read(w) })
     }
 
     /// Emit this line after releasing the read and before loading the AI catalog.
@@ -139,7 +140,8 @@ impl Tick {
         self.trace.as_deref().map(str::as_bytes)
     }
 
-    pub fn start<'a>(self, response: Option<crate::ai::llm::LlmResponse>) -> Run<'a> {
+    pub fn start<'a>(self, delivery: Option<crate::ai::llm::Delivery>) -> Run<'a> {
+        let response = delivery.and_then(|input| self.input_tick.consume(input, &self.session.shared.recording));
         Run {
             tick: self,
             pending: None,
