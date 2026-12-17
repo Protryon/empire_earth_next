@@ -858,13 +858,15 @@ impl UnitReset {
         identity: Option<(u64, u64)>,
     ) -> u64 {
         use super::{eu_more::UnitRecords, goals::ScopedGoals};
+        let installed = owner.tick_session().map(|s| s.random.as_ref());
         let mut stage = ResetStage::Start { identity };
         let mut records = super::eu_more::Game::for_owner(owner);
         loop {
             let (unit, pending, random) = records.records(|world| {
                 let unit = *handle.get_or_insert_with(|| super::eu_more::publish_complex(world));
                 let pending = self.advance(world, unit, stage);
-                let random = matches!(pending, Some(ResetBoundary::Draw { .. })).then(|| world.shared.random.clone());
+                let random = (installed.is_none() && matches!(pending, Some(ResetBoundary::Draw { .. })))
+                    .then(|| world.shared.random.clone());
                 (unit, pending, random)
             });
             let Some(boundary) = pending else { return unit };
@@ -896,7 +898,7 @@ impl UnitReset {
                 ResetBoundary::Draw { has_class, has_stats } => ResetStage::Record {
                     has_class,
                     has_stats,
-                    heading: random.expect("heading draw").generate() * TWO_PI,
+                    heading: installed.or(random.as_deref()).expect("heading draw").generate() * TWO_PI,
                 },
                 ResetBoundary::Model(reset) => {
                     let cleared = reset.clear_model();
@@ -1324,9 +1326,14 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     #[cfg(not(test))]
-    let (plan, random) = super::unit_queries::UnitQueries { unit, class: 0 }
-        .inspect_target_for(h.world_owner(), |mut target| {
-            (target.plan(player, class, force), target.world.shared.random.clone())
+    let installed = h.world_owner().tick_session().map(|s| s.random.as_ref());
+    #[cfg(not(test))]
+    let (plan, pinned) =
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |mut target| {
+            let plan = target.plan(player, class, force);
+            let pinned = (installed.is_none() && matches!(plan, Some(Aside::Move { .. })))
+                .then(|| target.world.shared.random.clone());
+            (plan, pinned)
         });
     #[cfg(test)]
     let plan = S { h, unit }.plan(player, class, force);
@@ -1362,6 +1369,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     #[cfg(not(test))]
     let goal = {
         use super::goal_obj::GoalMutation;
+        let random = installed.or(pinned.as_deref()).expect("step aside stream");
         crate::units::uu_direct::ai_random_shuffle(&mut tiles, |min, max| random.generate_int(min, max));
         let Some(goal) = (AsideTiles { unit, tiles: &tiles }).commit_for(h.world_owner()) else { return false };
         goal

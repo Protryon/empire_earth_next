@@ -594,10 +594,12 @@ pub mod game {
             goal_from_u64(finish(self.owner, prepared))
         }
         fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
-            let random = GameGroups::for_owner(self.owner).inspect(|world, _| {
+            let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+            let pinned = GameGroups::for_owner(self.owner).inspect(|world, _| {
                 member_ids(world, group, out);
-                request.needs_draw(out).then(|| world.shared.random.clone())
+                (request.needs_draw(out) && installed.is_none()).then(|| world.shared.random.clone())
             });
+            let random = installed.or(pinned.as_deref());
             request.finish(self, out, |_, len| random.expect("group draw").generate_int(0, len as i32 - 1) as usize)
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
@@ -654,6 +656,7 @@ pub mod game {
                 &mut GameGroups::for_owner(self.owner),
                 player.0 as u64,
                 group.0 as u64,
+                self.owner.tick_session().map(|s| s.random.as_ref()),
             );
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host

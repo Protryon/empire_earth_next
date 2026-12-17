@@ -411,11 +411,20 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the
 /// buildings' host).
-pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
+pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    #[cfg(not(test))] installed: Option<&ee_base::random::RandomStream>,
+) -> bool {
     use ee_base::math::um::floor;
     let s = UnitContext { h, class, unit };
     #[cfg(not(test))]
-    let (site, random) = s.h.map_records(|world| (VolcanoSite::read(world, unit), world.shared.random.clone()));
+    let (site, pinned) = s.h.map_records(|world| {
+        (VolcanoSite::read(world, unit), installed.is_none().then(|| world.shared.random.clone()))
+    });
+    #[cfg(not(test))]
+    let random = installed.or(pinned.as_deref()).expect("eruption stream");
     #[cfg(test)]
     let site = s.h.volcano_site(unit);
     let site = site.unwrap_or_else(|| {
@@ -841,7 +850,7 @@ pub mod game {
     }
 
     pub(crate) fn erupt_volcano(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-        super::erupt_volcano(&mut Game::for_owner(owner), class, unit)
+        super::erupt_volcano(&mut Game::for_owner(owner), class, unit, owner.tick_session().map(|s| s.random.as_ref()))
     }
     pub fn distance_3d(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) -> f32 {
         super::distance_3d(&mut Game::for_owner(owner), unit, point)

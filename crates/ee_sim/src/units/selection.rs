@@ -465,9 +465,19 @@ impl Speaker {
 }
 
 /// Draw exactly once for each nonempty group, even during the acknowledgement delay.
-pub(super) fn acknowledge_group(h: &mut impl SelectionHost, player: u64, group: u64) {
-    let (count, random) = h.inspect(|world, _| (go::len(world, group as G), world.shared.random.clone()));
+pub(super) fn acknowledge_group(
+    h: &mut impl SelectionHost,
+    player: u64,
+    group: u64,
+    installed: Option<&ee_base::random::RandomStream>,
+) {
+    let (count, pinned) = h.inspect(|world, _| {
+        let count = go::len(world, group as G);
+        let pinned = (count != 0 && installed.is_none()).then(|| world.shared.random.clone());
+        (count, pinned)
+    });
     if count != 0 {
+        let random = installed.or(pinned.as_deref()).expect("acknowledgement stream");
         let index = random.generate_int(0, (count - 1) as i32) as usize;
         Speaker::Member { group, index }.play(h, player);
     }
