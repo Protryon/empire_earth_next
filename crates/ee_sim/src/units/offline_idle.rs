@@ -67,13 +67,19 @@ impl Idle {
             shift: cx.mHasShiftQueuedBuild,
         };
         // Reconstruct before accepting. New fields, outstanding paths, goals,
-        // cargo and links all have to be in their pristine state.
+        // and untracked links all have to be in their pristine state.
         // Validate the two aliases against their owned queues once all owners are known.
         let mut restored = idle.fields(cx.mCommand);
         // Each counted attacker must match a retained target in the complete goal archive.
         restored.mNumAttackers = cx.mNumAttackers;
         // Counted construction goals restore this field once per participating worker.
         restored.mNumBuilders = cx.mNumBuilders;
+        // Cargo validates both directions and all player-list holds separately.
+        restored.mCargo.clone_from(&cx.mCargo);
+        restored.mContainer = cx.mContainer;
+        restored.mCargoRoom = cx.mCargoRoom;
+        restored.mGarrisonCount = cx.mGarrisonCount;
+        restored.mGarrisonPopulation = cx.mGarrisonPopulation;
         // Resource links and their capacity claims use saved IDs on the unit row.
         restored.mGatheredResource = cx.mGatheredResource;
         restored.mLastResource = cx.mLastResource;
