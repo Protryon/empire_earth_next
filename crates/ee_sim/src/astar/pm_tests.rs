@@ -971,6 +971,31 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
 }
 
 #[test]
+fn synchronous_replies_leave_the_installed_queues_in_place() {
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    for (operation, expected) in [
+        (PathCall::HasAutoPath { unit: 0 }, PathReply::Flag(false)),
+        (PathCall::IsPathDone { unit: 0 }, PathReply::Flag(true)),
+        (PathCall::PathGoal { unit: 0 }, PathReply::Goal(None)),
+        (PathCall::SetRegionUpdates { on: true, now: true }, PathReply::Done),
+        (PathCall::AddPending { unit: 17, tile: (6, 2) }, PathReply::Done),
+    ] {
+        let result = run_call(owner, |_| Some((operation, ()))).unwrap();
+        assert_eq!(result.reply, expected);
+        assert!(result.running.is_none());
+        assert!(with_manager(owner, |_, _| ()).is_some());
+    }
+    with_manager(owner, |m, _| {
+        assert_eq!(m.pending, [Pending { unit: 17, x: 6, y: 2 }]);
+        assert!(m.updating_regions);
+        assert_eq!(m.next_region_time, 1);
+        call_then::<(), _>(owner, |_| panic!("busy manager should skip inputs"), |_, reply| assert!(reply.is_none()));
+    })
+    .unwrap();
+}
+
+#[test]
 fn captured_queue_queries_finish_with_their_opening_world_borrow() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
@@ -1027,6 +1052,7 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             let cell = self.cell.upgrade().unwrap();
             let world = cell.0.try_lock().expect("PMRQ must release the world");
+            assert!(world.path_manager.as_ref().unwrap().slot.try_lock().unwrap().is_none());
             let refs = request::get_in(&world, self.request).unwrap().references();
             self.counts.lock().unwrap().push(refs);
             Ok(bytes.len())

@@ -2196,13 +2196,32 @@ pub(super) fn prepare_path_with_input<'a, I, T>(
     begin: impl FnOnce(&mut crate::World) -> I,
     prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>, &I) -> T,
 ) -> (I, Option<Prepared<'a, T>>) {
+    let std::ops::ControlFlow::Continue(result) = open_path(
+        owner,
+        retained,
+        |world| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(begin(world)),
+        prepare,
+    );
+    result
+}
+
+/// A synchronous answer can finish in this edit, before detaching a
+/// manager or constructing services. Callback work uses the same borrow
+/// to bind its inputs to the generation it takes.
+fn open_path<'a, B, I, T>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    retained: Option<(PathServices<'a>, Running)>,
+    begin: impl FnOnce(&mut crate::World) -> std::ops::ControlFlow<B, I>,
+    prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>, &I) -> T,
+) -> std::ops::ControlFlow<B, (I, Option<Prepared<'a, T>>)> {
+    use std::ops::ControlFlow::Continue;
     owner.update(|world| {
-        let input = begin(world);
+        let input = begin(world)?;
         let (host, running) = match retained {
             Some((host, running)) => (host, Some(running)),
             None => {
                 let Some(installed) = world.path_manager.as_mut() else {
-                    return (input, None);
+                    return Continue((input, None));
                 };
                 let host = PathServices {
                     owner,
@@ -2216,7 +2235,7 @@ pub(super) fn prepare_path_with_input<'a, I, T>(
             let inputs = prepare(world, &mut running.manager, &host, &input);
             (running, inputs)
         });
-        (input, Some(Prepared { host, queues }))
+        Continue((input, Some(Prepared { host, queues })))
     })
 }
 
@@ -2310,43 +2329,67 @@ impl PathReply {
     }
 }
 
+/// Only the inputs needed by operations which cannot call out. The unit
+/// lookup precedes the queue borrow. An empty queue never claims a warning.
+#[derive(Clone, Copy)]
+enum QueueOp {
+    HasAutoPath(u64, u32),
+    IsPathDone(u64, u32),
+    PathGoal(u64, u32),
+    SetRegionUpdates { on: bool, now: bool, clock: PathClock },
+    AddPending(Pending),
+}
+
+impl QueueOp {
+    fn read(world: &crate::World, call: PathCall) -> Option<Self> {
+        let id = |unit| if unit == 0 { EE_PATH_NO_UNIT } else { super::pm_host::unit_id_in(world, unit) };
+        Some(match call {
+            PathCall::HasAutoPath { unit } => Self::HasAutoPath(unit, id(unit)),
+            PathCall::IsPathDone { unit } => Self::IsPathDone(unit, id(unit)),
+            PathCall::PathGoal { unit } => Self::PathGoal(unit, id(unit)),
+            PathCall::SetRegionUpdates { on, now } => Self::SetRegionUpdates {
+                on,
+                now,
+                clock: if on { PathClock::read(world) } else { PathClock::default() },
+            },
+            PathCall::AddPending { unit, tile } => Self::AddPending(Pending { unit, x: tile.0, y: tile.1 }),
+            _ => return None,
+        })
+    }
+
+    fn apply(self, m: &mut PathManager) -> (PathReply, Option<u64>) {
+        let missing = |unit, id, empty: bool| (!empty && unit != 0 && id == EE_PATH_NO_UNIT).then_some(unit);
+        match self {
+            Self::HasAutoPath(unit, id) => {
+                (PathReply::Flag(m.has_auto_path(unit, id)), missing(unit, id, m.auto_paths.is_empty()))
+            }
+            Self::IsPathDone(unit, id) => {
+                (PathReply::Flag(m.is_path_done(unit, id)), missing(unit, id, m.paths.is_empty()))
+            }
+            Self::PathGoal(unit, id) => (PathReply::Goal(m.path_goal(unit, id)), missing(unit, id, m.paths.is_empty())),
+            Self::SetRegionUpdates { on, now, clock } => {
+                m.set_region_updates(clock, on, now);
+                (PathReply::Done, None)
+            }
+            Self::AddPending(pending) => {
+                m.pending.push(pending);
+                (PathReply::Done, None)
+            }
+        }
+    }
+}
+
 /// A request is allocated with its queue ID and graph dimensions before
 /// starting a search. Other callbacks can replace the queues only afterwards.
 enum CallPlan {
-    Answer(PathReply, super::pm_host::MissingUnit),
     Graph { start: GraphStart, spec: GraphSpec, revs: i64 },
     Callbacks(PathCall),
 }
 
 impl PathManager {
-    /// Resolve a query against the queues and the unit table from the same
-    /// generation. Empty queues do not consume the missing-unit diagnostic.
     fn prepare_call(&mut self, world: &mut crate::World, c: PathCall) -> CallPlan {
         use PathCall as C;
-        let mut missing = None;
-        let mut id_for = |unit, empty: bool| {
-            if empty || unit == 0 {
-                return EE_PATH_NO_UNIT;
-            }
-            let id = super::pm_host::unit_id_in(world, unit);
-            missing = (id == EE_PATH_NO_UNIT).then_some(unit);
-            id
-        };
-        let reply = match c {
-            C::HasAutoPath { unit } => {
-                PathReply::Flag(self.has_auto_path(unit, id_for(unit, self.auto_paths.is_empty())))
-            }
-            C::IsPathDone { unit } => PathReply::Flag(self.is_path_done(unit, id_for(unit, self.paths.is_empty()))),
-            C::PathGoal { unit } => PathReply::Goal(self.path_goal(unit, id_for(unit, self.paths.is_empty()))),
-            C::SetRegionUpdates { on, now } => {
-                let clock = if on && !self.updating_regions { PathClock::read(world) } else { PathClock::default() };
-                self.set_region_updates(clock, on, now);
-                PathReply::Done
-            }
-            C::AddPending { unit, tile } => {
-                self.pending.push(Pending { unit, x: tile.0, y: tile.1 });
-                PathReply::Done
-            }
+        match c {
             C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
                 let player = player as i32;
                 let (request, count) =
@@ -2359,21 +2402,16 @@ impl PathManager {
                     player,
                     unlimited,
                 };
-                return CallPlan::Graph { start, spec: GraphSpec { kind: kind as i32, count }, revs };
+                CallPlan::Graph { start, spec: GraphSpec { kind: kind as i32, count }, revs }
             }
-            _ => return CallPlan::Callbacks(c),
-        };
-        CallPlan::Answer(reply, super::pm_host::MissingUnit::record(world, missing))
+            _ => CallPlan::Callbacks(c),
+        }
     }
 
-    /// Any diagnostics, callbacks and searches occur after the opening borrow.
+    /// Execute searches and other callbacks after the opening borrow.
     fn run_plan(&mut self, host: &mut dyn PathHost, plan: CallPlan) -> PathReply {
         use PathCall as C;
         let c = match plan {
-            CallPlan::Answer(reply, missing) => {
-                missing.emit();
-                return reply;
-            }
             CallPlan::Graph { start, spec, revs } => {
                 self.start_graph_path(host, start, spec, revs);
                 return PathReply::Request(start.target.request);
@@ -2405,7 +2443,7 @@ impl PathManager {
 
 /// The game's manager's call `c` in its PMRQ scope; [`PathReply::Done`] before the manager is made.
 pub fn call(owner: &dyn crate::world::game_hooks::GameWorld, c: PathCall) -> PathReply {
-    run_call(owner, |_| (), |_, _| Some((c, ()))).map_or(PathReply::Done, |completed| completed.reply)
+    run_call(owner, |_| Some((c, ()))).map_or(PathReply::Done, |completed| completed.reply)
 }
 
 /// Apply the unit's order and take the opening queue snapshot in one edit.
@@ -2415,49 +2453,82 @@ pub(crate) fn issue_order(
     order: impl FnOnce(&mut crate::World) -> Option<PathCall>,
     finish: impl FnOnce(&mut crate::World),
 ) {
-    let result = run_call(owner, order, |_, call| call.map(|c| (c, ())));
+    let result = run_call(owner, |world| order(world).map(|c| (c, ())));
     retire_call(owner, result, |world, _| finish(world));
 }
 
 /// Load a pending path by resolving the unit ID when taking its path queues.
 pub(crate) fn restore_pending(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64, tile: (i32, i32)) {
-    drop(run_call(
-        owner,
-        |_| (),
-        |world, _| {
-            let unit = crate::units::rec::unit_in(world, handle).map_or(0, |u| u.rts.mUnitID);
-            Some((PathCall::AddPending { unit, tile }, ()))
-        },
-    ));
+    drop(run_call(owner, |world| {
+        let unit = crate::units::rec::unit_in(world, handle).map_or(0, |u| u.rts.mUnitID);
+        Some((PathCall::AddPending { unit, tile }, ()))
+    }));
 }
 
 /// Drop the capture's request references before returning the queues.
 struct Completed<'a, T> {
     scope: Option<super::pm_capture::Scope<'a>>,
-    running: Running,
+    running: Option<Running>,
     reply: PathReply,
     data: T,
 }
 
 /// Read the caller's inputs alongside the queues. Keep the queues unavailable
 /// to reentrant calls through the final PMRQ write and reference releases.
-fn run_call<'a, I, T>(
+fn run_call<'a, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    begin: impl FnOnce(&mut crate::World) -> I,
-    inputs: impl FnOnce(&crate::World, &I) -> Option<(PathCall, T)>,
+    begin: impl FnOnce(&mut crate::World) -> Option<(PathCall, T)>,
 ) -> Option<Completed<'a, T>> {
-    let (_, prepared) = prepare_path_with_input(owner, None, begin, |world, m, host, input| {
-        let (c, data) = inputs(world, input)?;
-        let mut scope = super::pm_capture::open_call(world, m, host, &c);
-        let plan = m.prepare_call(world, c);
-        if let (Some(s), CallPlan::Answer(reply, _)) = (&mut scope, &plan) {
-            s.finish(world, m, Some((&c, reply)));
+    use std::ops::ControlFlow::{Break, Continue};
+    let opened = open_path(
+        owner,
+        None,
+        |world| {
+            let Some((call, data)) = begin(world) else { return Break(None) };
+            let operation = QueueOp::read(world, call);
+            if let Some(op) = operation {
+                let Some(installed) = world.path_manager.as_mut() else { return Break(None) };
+                if !installed.recording.active() || matches!(op, QueueOp::AddPending(_)) {
+                    let (reply, missing) = {
+                        let mut queues = installed.queues_mut();
+                        let Some(manager) = queues.as_mut() else { return Break(None) };
+                        op.apply(manager)
+                    };
+                    return Break(Some((reply, data, super::pm_host::MissingUnit::record(world, missing))));
+                }
+            }
+            Continue((call, data, operation))
+        },
+        |world, m, host, &(call, _, operation)| {
+            let mut scope = super::pm_capture::open_call(world, m, host, &call);
+            let action = if let Some(op) = operation {
+                let (reply, missing) = op.apply(m);
+                if let Some(s) = &mut scope {
+                    s.finish(world, m, Some((&call, &reply)));
+                }
+                Break((reply, super::pm_host::MissingUnit::record(world, missing)))
+            } else {
+                Continue(m.prepare_call(world, call))
+            };
+            (scope, action)
+        },
+    );
+    let ((c, data, _), prepared) = match opened {
+        Break(answer) => {
+            let (reply, data, missing) = answer?;
+            missing.emit();
+            return Some(Completed { scope: None, running: None, reply, data });
         }
-        Some((c, data, scope, plan))
-    });
-    let (mut host, mut running, prepared_call) = prepared?.into_manager()?;
-    let (c, data, mut scope, plan) = prepared_call?;
-    let reply = running.manager.run_plan(&mut host, plan);
+        Continue(detached) => detached,
+    };
+    let (mut host, mut running, (mut scope, action)) = prepared?.into_manager()?;
+    let reply = match action {
+        Break((reply, missing)) => {
+            missing.emit();
+            reply
+        }
+        Continue(plan) => running.manager.run_plan(&mut host, plan),
+    };
     if let Some(s) = scope.as_mut().filter(|s| s.active()) {
         let (_, resumed, ()) = prepare_path(owner, Some((host, running)), |world, m, _| {
             s.finish(world, m, Some((&c, &reply)));
@@ -2469,7 +2540,7 @@ fn run_call<'a, I, T>(
     if let Some(s) = &scope {
         s.commit();
     }
-    Some(Completed { scope, running, reply, data })
+    Some(Completed { scope, running: Some(running), reply, data })
 }
 
 /// Consume the reply in the same edit that retires the capture references.
@@ -2480,7 +2551,12 @@ pub(crate) fn call_then<T, R>(
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
 ) -> R {
-    let result = run_call(owner, |_| (), |world, _| Some(inputs(world)));
+    let result = run_call(owner, |world| {
+        // Lazy inputs can require a live unit. Skip the lookup when a
+        // nested call holds the queues, but still run the consumer.
+        world.path_manager.as_mut()?.queues_mut().as_ref()?;
+        Some(inputs(world))
+    });
     retire_call(owner, result, consume)
 }
 
