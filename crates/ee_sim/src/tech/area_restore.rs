@@ -100,9 +100,11 @@ impl AreaRestore {
                         continue;
                     };
                     self.phase = Phase::Replace(index, key);
-                    let list = &world.units().get(key).expect("validated effect owner").complex.mAffectingAreaEffects;
-                    if !list.is_empty() {
-                        return Some(AreaLinks { records: world.shared.areas.clone(), items: list.items.clone() });
+                    let handle = world.units().handle_of(key).expect("validated effect owner");
+                    if let Some(links) =
+                        AreaLinks::clear_unit(world, handle, crate::tech::area_effect::UnitEffectList::Affecting)
+                    {
+                        return Some(links);
                     }
                 }
                 Phase::Replace(index, key) => {
