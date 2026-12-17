@@ -438,6 +438,21 @@ impl CastAdmission {
 }
 
 impl EeCalamityLinks {
+    /// Destruction can reenter a cast. Observe the old link before
+    /// destroying its effect and let callers clear it after delivery.
+    #[cfg(not(test))]
+    pub(super) fn retire_effect(&mut self, owner: &dyn GameWorld, capture: bool) {
+        let effect = self.mEffectHandle.mValue;
+        if effect == 0 {
+            return;
+        }
+        if capture {
+            OrderObservation::DestroyEffect(effect).emit(owner);
+        }
+        owner.update(|world| world.destroy_effect(crate::world::effects::EffectHandle(effect)));
+        self.mEffectHandle.mValue = 0;
+    }
+
     /// Only a launch sets the sound position. This effect is fire-and-forget,
     /// so linked effects must receive their handles before the parent.
     fn launch_drop(&self, owner: &dyn GameWorld, graphic_effect: u64, capture: bool) -> Ge3DPoint {
@@ -1188,15 +1203,10 @@ impl Calamities {
             } else if links.mTargetUnit != 0 {
                 super::calamity_bomb::restore(owner, links.mTargetUnit as u64);
             }
-            let effect = links.mEffectHandle.mValue;
-            if effect != 0 {
-                if self.recording.active() {
-                    OrderObservation::DestroyEffect(effect).emit(owner);
-                }
-                crate::units::step::UnitStep::for_owner(owner, links.mTargetUnit as u64, |step| {
-                    step.world.destroy_effect(crate::world::effects::EffectHandle(effect))
-                });
-                self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
+            if links.mEffectHandle.mValue != 0 {
+                let mut links = links;
+                links.retire_effect(owner, self.recording.active());
+                self.edit_order(slot, handle, |head| head.links.mEffectHandle = links.mEffectHandle);
             }
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::MORALE {

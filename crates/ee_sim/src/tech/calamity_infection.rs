@@ -68,11 +68,23 @@ impl ContagionRuntime for Infection<'_, '_> {
     }
 }
 
+pub(super) fn install_empty(world: &mut crate::World, step: &InfectionStep<'_>) -> i32 {
+    let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
+    world.contagions.install_empty(source, Infection::read(step).flags)
+}
+
 pub(super) fn create(step: &InfectionStep<'_>, target: u64) -> i32 {
     let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
     contagion_store::create(&mut ContagionSession::new(step.owner, Infection::read(step)), source, target)
 }
 
+#[cfg(not(test))]
+pub(super) fn infect(step: &InfectionStep<'_>, active: &contagion_store::ActiveHelper, unit: u64) {
+    let session = ContagionSession::new(step.owner, Infection::read(step));
+    session.infect(active.helper.functor, unit, active.helper.calamity);
+}
+
+#[cfg(test)]
 pub(super) fn add_target(step: &InfectionStep<'_>, id: i32, target: u64) {
     contagion_store::add_target(&mut ContagionSession::new(step.owner, Infection::read(step)), id, target);
 }
