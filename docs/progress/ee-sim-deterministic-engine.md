@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 162
+## Current implementation through round 164
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -17,6 +17,14 @@ ordered events every tick with presentation immediate, delayed by up to
 13 ticks, and off. A fresh process receives the physics checkpoint, fixture state and
 ordered collision inputs. The parent compares every selected word. It cannot
 yet load and advance a complete match by itself.
+
+The [two-seat replay](../../crates/ee_sim/examples/support/match_replay.rs)
+uses a fixed roster and catalog, the game unit-order codec and the current
+scenario manager payload. Children restart after ticks 8, 12 and 24.
+Tick 8 has a temporarily inactive unit. An independent check expects the
+opponent to gain 17 wood on tick 16 and the local player to win on tick 40.
+The scenario has no published game header. It exercises a scripted branch
+of gameplay. Arbitrary player orders and lobby setup remain outside this test.
 
 The [output audit](ee-sim-output-audit.md) records where game delivery can
 still change the next tick. [All 20 calamity classes](ee-sim-calamity-boundary.md)
@@ -46,7 +54,8 @@ piece is the ability to complete the same work from saved state and inputs.
   into the next tick. The [standalone weather test](../../crates/ee_sim/tests/standalone_weather.rs)
   runs an enabled manager without a renderer. The synthetic physics replay
   checks deadlines alone. The [game adapter](../../crates/ee_game/src/gamecpp/weather.rs)
-  still reconstructs saved footprints from the legacy effects chunk.
+  still owns the legacy effects container. Standalone sessions share the
+  manager, storm and footprint codecs with the game and renderer.
   Cover that restore path in a standalone match. Existing storms can
   advance on an installed map with an explicit standalone clock rate.
   Standalone route choice uses the installed roster, last player slot
@@ -58,15 +67,19 @@ piece is the ability to complete the same work from saved state and inputs.
   Capture the same catalog and file outcomes at the match boundary. Test a
   longer sequence beyond the [scripted restore test](../../crates/ee_sim/tests/standalone_ai.rs).
   Replay validates the turn, catalog, roster and Lua session before it
-  consumes a reply.
+  consumes a reply. Restored players can run micro and scheduled strategy
+  with an installed roster and tech tree. The reply checkpoint stores
+  validated script and sequence data. Client credentials stay external.
 * **Scenarios and results.** The [simulation runner](../../crates/ee_sim/src/scenario/entry.rs)
   applies pending effects and advances the round. Supply difficulty,
   speed, step duration and logical dialog completions. The offline path
   omits UI and camera work, advances weather toggles and resolves results.
   The same player transition handles live and standalone departures.
   [Area queries](../../crates/ee_sim/tests/standalone_scenario.rs) can
-  use the installed roster, terrain and clock directly. Time and difficulty triggers and standalone victory resolution now
-  work without the published header. Full effect execution still needs it. Keep transport
+  use the installed roster, terrain and clock directly. The headerless runner handles
+  triggers, delayed player and selected object effects, dialog completion,
+  cinematic exit and victory. Unsupported cases produce errors. Keep the
+  distinction between a missing live header and an explicit offline roster. Keep transport
   admission and local options mirrors outside the engine.
 * **Orders and replay.** [Tick batches](../../crates/ee_sim/src/netmsg/batch.rs)
   carry clock inputs and order selection, logging and execution. Several
@@ -87,23 +100,23 @@ piece is the ability to complete the same work from saved state and inputs.
   The [spell checkpoint](ee-sim-calamity-boundary.md) resolves class slots,
   unit links and contagion membership without loading any media.
 
-### Command ownership after round 159
+### Command ownership after round 164
 
 The [network bodies](../../crates/ee_sim/src/netmsg/bodies.rs) still ask the
 [game adapter](../../crates/ee_game/src/gamecpp/msg_host.rs) for some inputs.
 These are static enum variant counts. One variant can serve multiple records.
 
-| Route | Round 157 | Round 159 | Responsibility |
-| --- | ---: | ---: | --- |
-| UnitCommand through the game | 12 | 0 | All 14 current variants run in simulation. |
-| Order through the game | 23 | 0 | All 24 current variants run in simulation, including gates. |
-| GameMessage | 11 | 8 | Civilization exchanges, loading, migration and flares. |
-| PlayerCommand | 9 | 6 | Cheats, removal, acknowledgement, shift mode, minimap and JIT UI. |
-| WorldCommand | 23 | 22 | Includes speed, cinematic, voting, session and display actions. |
+| Route | Round 157 | Round 159 | Round 164 | Responsibility |
+| --- | ---: | ---: | ---: | --- |
+| UnitCommand through the game | 12 | 0 | 0 | All 14 current variants run in simulation. |
+| Order through the game | 23 | 0 | 0 | All 24 current variants run in simulation, including gates. |
+| GameMessage | 11 | 8 | 8 | Civilization exchanges, loading, migration and flares. |
+| PlayerCommand | 9 | 6 | 6 | Cheats, removal, acknowledgement, shift mode, minimap and JIT UI. |
+| WorldCommand | 23 | 22 | 20 | Includes cinematic, session and display actions. |
 
 Use the accepted civilization data and logical departure as recorded inputs.
 The game can own packet exchange, chat and loading. Audit cheat outcomes,
-placement with free camera, sender resolution, speed changes and cinematic
+placement with free camera, sender resolution and cinematic
 completion before relying on a headless replay. Keep the two log positions
 and the path and created-class values written back to the executing record.
 The test adapter observes order dispatch with a script. Production uses
