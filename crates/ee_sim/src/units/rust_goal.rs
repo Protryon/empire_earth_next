@@ -1022,10 +1022,14 @@ impl ExploreHost for OpHost<'_> {
     fn rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<super::explore::RingSearch> {
         read_unit_for(self.owner, unit, |w, u| search.rings_in(w, u))
     }
-    fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::Fallback {
+    fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
-        match read_unit_for(self.owner, unit, |w, u| search.fallback_in(w, u)) {
-            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| {
+        let plan = read_unit_for(self.owner, unit, |w, u| match search.fallback_in(w, u) {
+            Fallback::OnMap(choice) => Ok(choice),
+            Fallback::OffMap { limits } => Err((limits, w.shared.random.clone())),
+        });
+        match plan {
+            Ok(choice) => choice.and_then(|choice| {
                 use crate::cp::Selection;
                 match choice.choose() {
                     std::ops::ControlFlow::Break(result) => result,
@@ -1035,8 +1039,8 @@ impl ExploreHost for OpHost<'_> {
                         Some((point.mX, point.mY))
                     }
                 }
-            })),
-            Fallback::OffMap { limits, random } => Fallback::OffMap { limits, random },
+            }),
+            Err((limits, random)) => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
         }
     }
     fn ring_tiles(
@@ -1100,9 +1104,6 @@ impl ExploreHost for OpHost<'_> {
             let _ = unit;
             super::uu_cases::read_records_in(self.owner, |view| super::explore::same_area(view.0, from, to))
         }
-    }
-    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
-        random.generate_int(low, high)
     }
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<super::explore::Explore> {
         let (mut search, player) =
@@ -2579,10 +2580,12 @@ mod work_site_tests {
         });
         assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
         assert!(host.tile_screen(handle, (3, 4), false));
-        assert!(matches!(
-            host.fallback(handle, &mut Default::default()),
-            super::super::explore::Fallback::OffMap { .. }
-        ));
+        let mut expected =
+            ee_base::random::LcgRandom { seed: host.owner.inspect(|w| w.shared.random.seed()), ..Default::default() };
+        expected.generate_int(0, -1);
+        expected.generate_int(0, -1);
+        assert_eq!(host.fallback(handle, &mut Default::default()), Some((-2, 0)));
+        assert_eq!(host.owner.inspect(|w| w.shared.random.seed()), expected.seed);
     }
 
     #[test]
