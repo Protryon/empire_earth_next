@@ -153,41 +153,45 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32) {
         camera_io::scenario_controls(session).map_or((0, 0), |camera| camera.path_progress())
     }
-    fn latency(value: u32) {
-        if let Some(m) = g::sound_manager() {
-            let _ = m.set_latency(value);
+}
+
+use ee_sim::world::outputs::CinematicCue;
+
+pub(crate) fn present_cinematic(cue: CinematicCue) {
+    match cue {
+        CinematicCue::AudioLatency(ms) => {
+            if let Some(m) = g::sound_manager() {
+                let _ = m.set_latency(ms);
+            }
         }
-    }
-    fn hide_messages() {
-        crate::screens::ui_objects::UiSignal::HideMessages.post();
-    }
-    fn stop_sounds() {
-        if let Some(m) = g::sound_manager() {
-            m.stop_all_one_shots();
+        CinematicCue::StopOneShots => {
+            if let Some(m) = g::sound_manager() {
+                m.stop_all_one_shots();
+            }
         }
-    }
-    fn letterbox_out() {
-        graphics_post(0x509, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
-    }
-    fn letterbox_in() {
-        graphics_post(0x508, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
-    }
-    fn close_main_form() {
-        crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
-    }
-    fn ui_state(state: u32) {
-        crate::screens::main_form_ffi::set_ui_state_of(crate::screens::ui_objects::main_game_form(), state as i64);
-    }
-    fn cursor_lock(locked: bool) {
-        crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = locked);
-    }
-    fn mouse_pointer(index: i32) {
-        crate::rts::mouse::with(|m| m.set_pointer(index));
-    }
-    fn center_mouse() {
-        let x = (window_size(false) / 2) as f32;
-        let y = (window_size(true) / 2) as f32;
-        crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
+        CinematicCue::HideMessages => {
+            crate::screens::ui_objects::UiSignal::HideMessages.post();
+        }
+        CinematicCue::Letterbox { enabled, duration_ms } => {
+            graphics_post(if enabled { 0x508 } else { 0x509 }, duration_ms as usize)
+        }
+        CinematicCue::CloseMainForm => {
+            crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
+        }
+        CinematicCue::EnterControls | CinematicCue::RestoreControls => {
+            let entering = matches!(cue, CinematicCue::EnterControls);
+            crate::screens::main_form_ffi::set_ui_state_of(
+                crate::screens::ui_objects::main_game_form(),
+                if entering { 0x11 } else { 0 },
+            );
+            crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);
+            crate::rts::mouse::with(|m| m.set_pointer(if entering { 6 } else { 0 }));
+            if !entering {
+                let x = (window_size(false) / 2) as f32;
+                let y = (window_size(true) / 2) as f32;
+                crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
+            }
+        }
     }
 }
 
@@ -217,10 +221,7 @@ fn present_dialog(
     view: ee_sim::world::WorldView<'_>,
     manager: ee_sim::ids::ScenarioManagerId,
 ) {
-    use ee_sim::scenario::{
-        entry::ScenarioGame,
-        round::{Dialog, DialogAction::*},
-    };
+    use ee_sim::scenario::round::{Dialog, DialogAction::*};
     if !g::have!(gCommunications)
         || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
     {
@@ -238,7 +239,7 @@ fn present_dialog(
             action
         });
         match action {
-            Stop => Game::stop_sounds(),
+            Stop => present_cinematic(CinematicCue::StopOneShots),
             Post(message) => key = crate::screens::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared }) {
@@ -247,8 +248,8 @@ fn present_dialog(
             }
             Move { unit, speed, facing } => message_move(unit, speed, facing),
             Hide => {
-                Game::hide_messages();
-                Game::stop_sounds();
+                present_cinematic(CinematicCue::HideMessages);
+                present_cinematic(CinematicCue::StopOneShots);
                 break;
             }
             Finish(_) => break,

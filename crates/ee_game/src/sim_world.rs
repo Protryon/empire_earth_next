@@ -695,7 +695,9 @@ impl WorldCell {
                     let _ = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
                 }
                 #[cfg(test)]
-                Output::ScenarioFade { .. } | Output::ScenarioCamera(_) => {}
+                Output::ScenarioFade { .. } | Output::ScenarioCamera(_) | Output::Cinematic(_) => {}
+                #[cfg(not(test))]
+                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
                 #[cfg(not(test))]
                 Output::ScenarioCamera(command) => crate::gamecpp::scenario_host::present_camera(self, command),
                 #[cfg(not(test))]

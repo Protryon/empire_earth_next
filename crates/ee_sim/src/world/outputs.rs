@@ -50,6 +50,19 @@ pub enum Acquired {
     Unknown,
 }
 
+/// Cinematic presentation is delivered synchronously between scenario
+/// edits. Only the game knows about audio devices, forms and the mouse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CinematicCue {
+    AudioLatency(u32),
+    StopOneShots,
+    HideMessages,
+    Letterbox { enabled: bool, duration_ms: u32 },
+    CloseMainForm,
+    EnterControls,
+    RestoreControls,
+}
+
 /// Synchronous scripted camera commands. Movement endpoints are ordered
 /// destination first, origin second. Unit references are save IDs and never
 /// retain a simulation record across presentation.
@@ -124,6 +137,7 @@ pub enum Output {
     ScenarioSoundFile(Vec<u8>),
     /// Display immediately, including the empty line sent to non-speakers.
     ScenarioDisplay(Vec<u8>),
+    Cinematic(CinematicCue),
     ScenarioCamera(ScenarioCamera),
     ScenarioFade {
         visible: bool,
@@ -188,7 +202,6 @@ impl MediaRequest {
         Self(Output::ScenarioCamera(command))
     }
 
-    #[cfg(not(test))]
     pub(crate) fn scenario_fade(visible: bool, duration_ms: u32) -> Self {
         Self(Output::ScenarioFade { visible, duration_ms })
     }
@@ -232,6 +245,10 @@ impl MediaRequest {
 }
 
 impl crate::World {
+    pub(crate) fn cinematic_cue(&mut self, cue: CinematicCue) {
+        self.outputs.push(Output::Cinematic(cue));
+    }
+
     #[cfg(not(test))]
     pub(crate) fn announce_adaptation(&mut self, colour: [f32; 3], name: Vec<u8>, acquired: Acquired) {
         self.outputs.push(Output::Adaptation { colour, name, acquired });
