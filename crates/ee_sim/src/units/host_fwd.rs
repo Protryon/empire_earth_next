@@ -202,8 +202,6 @@ pub(crate) fn restore_cloaks(
     }
 }
 
-use ee_data::world_constants::EEWorldConstant as W;
-
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
 pub(crate) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
     if let Some(ui) = owner.ui.current() {
@@ -569,15 +567,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         UnitStep::for_owner(self.world_owner(), unit, |step| {
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
-    }
-    fn start_fanaticism(&mut self, unit: u64) -> f32 {
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let rule = step.world.data.entry(W::kWorldFanaticism as u32);
-            let time = step.world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
-            let until = time.wrapping_add(rule.mLongValue as u32);
-            UnitEdit::Cloaked(until).apply_in(step.world, unit);
-            rule.mFloatValue
-        })
     }
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_context::with_stored_query_for(

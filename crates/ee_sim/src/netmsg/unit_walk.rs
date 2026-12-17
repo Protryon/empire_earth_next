@@ -61,6 +61,11 @@ impl Step {
 }
 
 enum Action {
+    #[cfg(not(test))]
+    Fanatic {
+        unit: u64,
+        notice: Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>,
+    },
     Run(Step),
     Research(Step),
     NoRoom,
@@ -177,6 +182,9 @@ impl Orders {
             let step = match self.walk {
                 Walk::Disband => Step::disband(v, self.player, unit),
                 Walk::Fanatic if v.in_set(unit, UNIT_SET_FANATICS) && v.hp(unit) > 0 => {
+                    #[cfg(not(test))]
+                    return Some(Action::Fanatic { unit, notice: None });
+                    #[cfg(test)]
                     Step::one(unit, UnitCommand::GoFanatic)
                 }
                 Walk::Halt => Step::one(unit, UnitCommand::Halt),
@@ -209,15 +217,19 @@ impl Members {
             let p = command_sender(world, slot)?;
             (p.as_handle(), p.objects.mActiveGroup.raw() as u64)
         };
-        let members = Self::start(&mut View(world), record, selection, PlacementMap::Active)?;
-        members.credit(world);
+        let mut members = Self::start(&mut View(world), record, selection, PlacementMap::Active)?;
+        members.admit(world);
         Some(members)
     }
 
-    /// Record the refund decision before changing the balance. The edit
-    /// publishes both the receipt and emitter before the kill callback.
+    /// Apply the health cost or refund in the edit that selected this member.
+    /// Publish both the receipt and emitter before the kill callback.
     #[cfg(not(test))]
-    fn credit(&self, world: &mut crate::World) {
+    fn admit(&mut self, world: &mut crate::World) {
+        if let Some(Action::Fanatic { unit, notice }) = &mut self.action {
+            *notice = crate::units::cu_world::go_fanatic(world, *unit);
+            return;
+        }
         let Some(Action::Run(step)) = &self.action else { return };
         if let Some(trace) = &step.trace {
             crate::netmsg::decisions::capture_decision(&world.shared.recording, DecisionKind::DisbandRefund, trace);
@@ -308,17 +320,26 @@ fn run(
 ) {
     let mut no_room = false;
     #[cfg(not(test))]
-    let mut replacement: Option<unit_commands::Replaced> = None;
+    enum Pending {
+        Replacement(unit_commands::Replaced),
+        Tint(u64),
+    }
+    #[cfg(not(test))]
+    let mut pending = None;
     loop {
         #[cfg(not(test))]
         let next = match pass {
             Pass::Ready(members) => Some(members),
             _ => owner.update(|world| {
-                if let Some(done) = replacement.take() {
-                    done.finish(world);
+                match pending.take() {
+                    Some(Pending::Replacement(done)) => done.finish(world),
+                    Some(Pending::Tint(unit)) => {
+                        crate::units::uc_body::UnitEdit::Tinted(true).apply_in(world, unit);
+                    }
+                    None => {}
                 }
-                let members = pass.read(&mut View(world))?;
-                members.credit(world);
+                let mut members = pass.read(&mut View(world))?;
+                members.admit(world);
                 Some(members)
             }),
         };
@@ -328,6 +349,13 @@ fn run(
         let exhausted = action.is_none();
         let research = matches!(action, Some(Action::Research(_)));
         match action {
+            #[cfg(not(test))]
+            Some(Action::Fanatic { unit, notice: Some(ui) }) => {
+                crate::units::host_fwd::post_424(&ui);
+                pending = Some(Pending::Tint(unit));
+            }
+            #[cfg(not(test))]
+            Some(Action::Fanatic { notice: None, .. }) => {}
             Some(Action::NoRoom) => no_room = true,
             Some(Action::Run(step) | Action::Research(step)) => {
                 #[cfg(test)]
@@ -343,7 +371,7 @@ fn run(
                     for _ in 0..step.repeats {
                         #[cfg(not(test))]
                         {
-                            replacement = command.apply(owner, step.unit);
+                            pending = command.apply(owner, step.unit).map(Pending::Replacement);
                         }
                         #[cfg(test)]
                         host.unit_command(step.unit, command);
@@ -360,7 +388,7 @@ fn run(
             None => {}
         }
         #[cfg(not(test))]
-        let complete = replacement.is_none();
+        let complete = pending.is_none();
         #[cfg(test)]
         let complete = true;
         if exhausted || (complete && !orders.pending()) {

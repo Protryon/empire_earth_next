@@ -56,7 +56,6 @@ impl UnitCommand {
                 );
                 crate::units::uck_kinds::game::current_action(owner, unit, false);
             }
-            Self::GoFanatic => cu_world::go_fanatic(&mut game, unit),
             Self::Jit => {
                 cu_cargo::toggle_jit(&mut game, unit);
                 cu_cargo::update_jit(&mut game, unit);

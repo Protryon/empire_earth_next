@@ -205,9 +205,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn set_animation_state(&mut self, unit: u64, animation: i64) {
         crate::units::cu_body::set_animation(self, unit, animation as i32 as i64, -1, false);
     }
-    fn set_hit_points(&mut self, unit: u64, hit_points: i64) {
-        crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, hit_points as i32 as i64);
-    }
     fn clear_gathered_resource(&mut self, unit: u64) {
         crate::units::cu_misc::set_gathered_resource(self, unit, 0);
     }
