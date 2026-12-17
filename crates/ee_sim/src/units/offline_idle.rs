@@ -35,6 +35,9 @@ pub(super) struct Idle {
     research_cleared: bool,
     pub(super) roll_bits: u32,
     pub(super) jobs: Option<Box<super::production::Production>>,
+    // Script detachment can target a producer or a unit without a
+    // movement model. Workers already store their own AI state.
+    ai_state: i32,
     production: i32,
     foundation: bool,
     shift: bool,
@@ -48,6 +51,7 @@ impl Idle {
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
             flight: Flight::capture(world, unit)?,
+            ai_state: if worker.is_none() { cx.mAIState } else { 0 },
             worker,
             last_hp: cx.mLastHitPoints,
             power: cx.mPower,
@@ -101,6 +105,7 @@ impl Idle {
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
         let mut fields = EeUnitsComplexUnitFields {
             mCommand: command,
+            mAIState: self.ai_state,
             mRoll: f32::from_bits(self.roll_bits),
             mProductionTime: self.production,
             mIsFoundation: self.foundation,
@@ -177,22 +182,30 @@ impl Idle {
         if self.roll_bits != 0 {
             file.write_u32(self.roll_bits)?;
         }
-        if self.has_construction() {
+        if self.has_extension() {
             file.write_i32(self.production)?;
-            file.write_u8(u8::from(self.foundation) | u8::from(self.shift) << 1 | u8::from(self.jobs.is_some()) << 2)?;
+            file.write_u8(
+                u8::from(self.foundation)
+                    | u8::from(self.shift) << 1
+                    | u8::from(self.jobs.is_some()) << 2
+                    | u8::from(self.ai_state != 0) << 3,
+            )?;
             if let Some(jobs) = &self.jobs {
                 jobs.write(file)?;
+            }
+            if self.ai_state != 0 {
+                file.write_i32(self.ai_state)?;
             }
         }
         Ok(())
     }
 
-    pub(super) fn has_construction(&self) -> bool {
-        self.production != 0 || self.foundation || self.shift || self.jobs.is_some()
+    pub(super) fn has_extension(&self) -> bool {
+        self.production != 0 || self.foundation || self.shift || self.jobs.is_some() || self.ai_state != 0
     }
     pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
         let has_roll = kind & super::WITH_ROLL != 0;
-        let has_construction = kind & super::WITH_CONSTRUCTION != 0;
+        let has_extension = kind & super::WITH_EXTENSION != 0;
         let detached = kind & super::DETACHED_FROM_AI != 0;
         let last_hp = file.read_i32()?;
         let power = file.read_i32()?;
@@ -211,6 +224,7 @@ impl Idle {
         }
         let mut state = Self {
             jobs: None,
+            ai_state: 0,
             production: 0,
             foundation: false,
             shift: false,
@@ -245,7 +259,7 @@ impl Idle {
                 0
             },
         };
-        if has_construction {
+        if has_extension {
             state.production = file.read_i32()?;
             let bits = file.read_u8()?;
             state.foundation = bits & 1 != 0;
@@ -253,7 +267,13 @@ impl Idle {
             if bits & 4 != 0 {
                 state.jobs = Some(Box::new(super::production::Production::read(file, state.research_cleared)?));
             }
-            if bits > 7 || !state.has_construction() {
+            if bits & 8 != 0 {
+                state.ai_state = file.read_i32()?;
+                if state.worker.is_some() || state.ai_state == 0 {
+                    return Err(Error::Failed);
+                }
+            }
+            if bits > 15 || !state.has_extension() {
                 return Err(Error::Failed);
             }
         }
